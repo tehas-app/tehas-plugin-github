@@ -22,3 +22,7 @@ manifest follow as the host's adapter host matures.
 - The vetted entry — routes, credentials, origins — is the host's, not this
   repository's; the adapter sends operation names and variables, never
   documents, and never fills its own targets.
+
+## Licence
+
+Apache-2.0, in `LICENSE` and `NOTICE`.
