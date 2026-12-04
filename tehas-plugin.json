@@ -1,0 +1,51 @@
+{
+  "plugin": 2,
+  "spec": "2.0.0-r11",
+  "name": "github",
+  "label": "GitHub",
+  "kind": "adapter",
+  "runtime": "component",
+  "asks": ["http"],
+  "origins": {
+    "api": {
+      "url": "https://api.github.com",
+      "credential": true,
+      "methods": ["GET", "POST", "PATCH", "PUT", "DELETE"],
+      "body": "bounded(8388608)"
+    },
+    "web": {
+      "url": "https://github.com",
+      "credential": false,
+      "methods": ["GET"],
+      "body": "none"
+    },
+    "assets": {
+      "url": "https://release-assets.githubusercontent.com",
+      "credential": false,
+      "methods": ["GET"],
+      "body": "none"
+    },
+    "objects": {
+      "url": "https://objects.githubusercontent.com",
+      "credential": false,
+      "methods": ["GET"],
+      "body": "none"
+    }
+  },
+  "adapter": {
+    "world": "tehas:adapter@2.0.0",
+    "component": "dist/wasm/adapter.wasm",
+    "realms": ["code-host", "tickets"],
+    "ports": [
+      "tickets",
+      "ticket-writes",
+      "blueprints",
+      "blueprint-writes",
+      "code-host",
+      "code-host-writes",
+      "identity",
+      "board"
+    ],
+    "credential": "github"
+  }
+}
