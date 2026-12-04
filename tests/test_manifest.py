@@ -1,0 +1,105 @@
+"""The manifest, `tehas-plugin.json`, read against the host's schema and the
+plugin standard's rules for an adapter plugin (tehas-standard v3,
+plugins.md sections 2a and 13).
+
+Run from the repository root, with the pinned tools of
+tests/requirements.txt installed:
+
+    python3 -I -m unittest discover -s tests
+"""
+
+import copy
+import hashlib
+import json
+import unittest
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+ROOT = Path(__file__).resolve().parent.parent
+MANIFEST = ROOT / "tehas-plugin.json"
+SCHEMA_DIR = ROOT / "schema"
+SCHEMA = SCHEMA_DIR / "plugin-manifest.schema.json"
+PINS = SCHEMA_DIR / "factory.sha256"
+
+# The adapter world's major follows the manifest's "plugin" number, as the
+# host API's does (plugins.md section 14, a versioned interface).
+WORLD = "tehas:adapter@2."
+
+
+def read_object(path: Path) -> dict[str, object]:
+    """A JSON object from `path`, or the test fails naming the file."""
+    if not path.is_file():
+        raise AssertionError(f"{path.relative_to(ROOT)}: missing")
+    value: object = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise AssertionError(f"{path.relative_to(ROOT)}: not a JSON object")
+    return value
+
+
+def schema_errors(manifest: dict[str, object]) -> list[str]:
+    """Each place `manifest` breaks the host's schema, as text."""
+    validator = Draft202012Validator(read_object(SCHEMA))
+    return [
+        f"{'/'.join(str(p) for p in e.absolute_path) or '(root)'}: {e.message}"
+        for e in validator.iter_errors(manifest)
+    ]
+
+
+def adapter_section(manifest: dict[str, object]) -> dict[str, object]:
+    section = manifest.get("adapter")
+    if not isinstance(section, dict):
+        raise AssertionError("tehas-plugin.json: no adapter object")
+    return section
+
+
+class SchemaCopy(unittest.TestCase):
+    def test_the_copy_is_the_one_pinned(self) -> None:
+        lines = PINS.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(lines, "schema/factory.sha256 pins nothing")
+        for line in lines:
+            digest, name = line.split(maxsplit=1)
+            data = (SCHEMA_DIR / name).read_bytes()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), digest, f"schema/{name} differs from its pin")
+
+    def test_the_schema_is_enforced_not_skipped(self) -> None:
+        # A validator that passes everything would pass the manifest too.
+        manifest = read_object(MANIFEST)
+        unknown = copy.deepcopy(manifest)
+        unknown["licence"] = "Apache-2.0"
+        self.assertTrue(schema_errors(unknown), "an unknown field is not refused")
+        ordinary = copy.deepcopy(manifest)
+        ordinary["kind"] = "plugin"
+        self.assertTrue(schema_errors(ordinary), "an ordinary plugin with http and an adapter object is not refused")
+
+
+class Manifest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.manifest = read_object(MANIFEST)
+
+    def test_it_passes_the_hosts_schema(self) -> None:
+        self.assertEqual(schema_errors(self.manifest), [])
+
+    def test_it_is_a_version_2_manifest(self) -> None:
+        self.assertEqual(self.manifest.get("plugin"), 2)
+
+    def test_it_is_an_adapter(self) -> None:
+        self.assertEqual(self.manifest.get("kind"), "adapter")
+
+    def test_it_asks_http_and_nothing_else(self) -> None:
+        # Section 13: an adapter asks http and nothing a view, schedule,
+        # hook, tool or gate needs.
+        self.assertEqual(self.manifest.get("asks"), ["http"])
+
+    def test_it_is_one_component(self) -> None:
+        self.assertEqual(self.manifest.get("runtime"), "component")
+
+    def test_it_implements_the_adapter_world(self) -> None:
+        world = adapter_section(self.manifest).get("world")
+        self.assertIsInstance(world, str)
+        assert isinstance(world, str)
+        self.assertTrue(world.startswith(WORLD), f"world {world!r} is not {WORLD}x.y")
+
+
+if __name__ == "__main__":
+    unittest.main()
