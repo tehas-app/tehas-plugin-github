@@ -26,6 +26,51 @@ PINS = SCHEMA_DIR / "factory.sha256"
 # host API's does (plugins.md section 14, a versioned interface).
 WORLD = "tehas:adapter@2."
 
+# The values the plugin specification's part 10.1 writes for this adapter,
+# at the revision its status line names. Each is pinned whole: a changed,
+# added or removed value fails here, not first at the host's vetting.
+SPEC = "2.0.0-r11"
+REALMS = ["code-host", "tickets"]
+PORTS = [
+    "tickets",
+    "ticket-writes",
+    "blueprints",
+    "blueprint-writes",
+    "code-host",
+    "code-host-writes",
+    "identity",
+    "board",
+]
+# The four origins the built-in adapter reaches today; the host's
+# credential goes to the API origin and to no other.
+ORIGINS: dict[str, object] = {
+    "api": {
+        "url": "https://api.github.com",
+        "credential": True,
+        "methods": ["GET", "POST", "PATCH", "PUT", "DELETE"],
+        "body": "bounded(8388608)",
+    },
+    "web": {
+        "url": "https://github.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
+    "assets": {
+        "url": "https://release-assets.githubusercontent.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
+    "objects": {
+        "url": "https://objects.githubusercontent.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
+}
+CREDENTIALED = ["api"]
+
 
 def read_object(path: Path) -> dict[str, object]:
     """A JSON object from `path`, or the test fails naming the file."""
@@ -99,6 +144,27 @@ class Manifest(unittest.TestCase):
         self.assertIsInstance(world, str)
         assert isinstance(world, str)
         self.assertTrue(world.startswith(WORLD), f"world {world!r} is not {WORLD}x.y")
+
+    def test_it_names_the_spec_revision(self) -> None:
+        self.assertEqual(self.manifest.get("spec"), SPEC)
+
+    def test_the_credential_goes_to_the_api_origin_alone(self) -> None:
+        origins = self.manifest.get("origins")
+        self.assertIsInstance(origins, dict, "no origins object")
+        assert isinstance(origins, dict)
+        credentialed = sorted(
+            name for name, origin in origins.items() if not isinstance(origin, dict) or origin.get("credential") is not False
+        )
+        self.assertEqual(credentialed, CREDENTIALED)
+
+    def test_it_reaches_the_four_origins_and_no_other(self) -> None:
+        self.assertEqual(self.manifest.get("origins"), ORIGINS)
+
+    def test_it_serves_the_realms_of_part_10_1(self) -> None:
+        self.assertEqual(adapter_section(self.manifest).get("realms"), REALMS)
+
+    def test_it_maps_the_ports_of_part_10_1(self) -> None:
+        self.assertEqual(adapter_section(self.manifest).get("ports"), PORTS)
 
 
 if __name__ == "__main__":
