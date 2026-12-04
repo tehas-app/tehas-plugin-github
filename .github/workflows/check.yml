@@ -2,7 +2,8 @@
 # names, on every pull request and on pushes to main:
 #   architecture  the canonical script's own tests, then the script, with
 #                 --base on a pull request and on a push;
-#   types         mypy --strict on the repository's own Python (R12);
+#   types         mypy --strict on the repository's own Python and
+#                 shellcheck on bin/ (R12);
 #   plugin        the manifest against the host's schema (R14). Building
 #                 dist/, comparing it with the committed one and running
 #                 tehas plugin check join with the adapter's code.
@@ -58,6 +59,8 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --no-deps --require-hashes -r tests/requirements.txt
       - name: mypy, strict
         run: '"$RUNNER_TEMP/venv/bin/mypy" --strict tests/'
+      - name: shellcheck
+        run: shellcheck -x bin/*
 
   plugin:
     runs-on: ubuntu-24.04
