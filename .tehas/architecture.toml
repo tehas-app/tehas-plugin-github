@@ -1,0 +1,5 @@
+# The architecture test's checks. scripts/architecture.py is the same in
+# every tehas repository and reads this file. Each max is a ratchet; a max
+# above 0 says why.
+version = 1
+method = "https://github.com/tehas-app/tehas-standard"

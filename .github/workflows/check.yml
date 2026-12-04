@@ -1,0 +1,78 @@
+# The repository's gate, the jobs repository conventions v3 section 3
+# names, on every pull request and on pushes to main:
+#   architecture  the canonical script's own tests, then the script, with
+#                 --base on a pull request and on a push;
+#   types         mypy --strict on the repository's own Python (R12);
+#   plugin        the manifest against the host's schema (R14). Building
+#                 dist/, comparing it with the committed one and running
+#                 tehas plugin check join with the adapter's code.
+# bin/verify runs the same steps on a workstation. No step reaches the
+# network except to install the pinned tools of tests/requirements.txt.
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  architecture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # architecture.py --base reads the base's files from git.
+          fetch-depth: 0
+      - name: the script's own tests
+        run: python3 -I scripts/architecture_test.py
+      - name: the architecture test
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # On a push the previous tip is the base, so the downgrade guard
+          # holds there too; a new branch has none.
+          if [ -n "$BASE_REF" ]; then
+            python3 -I scripts/architecture.py --base "origin/$BASE_REF"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            python3 -I scripts/architecture.py --base "$BEFORE"
+          else
+            python3 -I scripts/architecture.py
+          fi
+
+  types:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the pinned tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --no-deps --require-hashes -r tests/requirements.txt
+      - name: mypy, strict
+        run: '"$RUNNER_TEMP/venv/bin/mypy" --strict tests/'
+
+  plugin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the pinned tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --no-deps --require-hashes -r tests/requirements.txt
+      - name: the manifest against the host's schema
+        run: '"$RUNNER_TEMP/venv/bin/python" -I -m unittest discover -s tests -v'
+      - name: tehas plugin check
+        # Placeholder until tehas-factory#3301 ships the command and the
+        # adapter's dist/ exists (tehas-factory#3326); it does not fail.
+        run: echo "tehas plugin check is not available yet (tehas-factory#3301); skipped"
