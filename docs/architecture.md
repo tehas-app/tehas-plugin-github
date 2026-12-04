@@ -72,6 +72,7 @@ The departures this repository takes, each with its reason:
 | The tests' Python is held by `mypy --strict` in the `types` job, not by `py-escape` | In a plugin `py-escape` reads `src/` only, and the tests sit outside it | a minor of the standard that says otherwise |
 | No check library vendored (`profiles = []`) | The rust library's checks would match no file yet | tehas-factory#3326 |
 | No Kani proofs | No Rust code yet; the proofs start with the pure core when it moves here | tehas-factory#3326 |
+| The `types` and `plugin` jobs, and `bin/verify`, install the pinned tools of `tests/requirements.txt` from the package index; the standard's jobs run with no network | The Python tools (jsonschema, mypy) are not on the runner; each is pinned by version and by hash, installed with `--require-hashes` and `--no-deps`, and nothing else reaches the network | a runner image that carries the tools, or a minor of the standard that says otherwise |
 
 ## 9. Architecture decisions
 

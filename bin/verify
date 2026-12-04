@@ -6,8 +6,10 @@
 #         (default origin/main when it exists)
 #
 # It installs the pinned tools of tests/requirements.txt into .venv/ (by
-# hash, with uv where it is installed), then runs the architecture script's own tests, the architecture
-# test, mypy --strict and the manifest test.
+# hash, with uv where it is installed), then runs the architecture
+# script's own tests, the architecture test, mypy --strict, shellcheck on
+# bin/ and the manifest test. shellcheck comes from the system, as on the
+# workflow's runner; without it the gate fails.
 #
 # Exit status: 0 when every step passes; the first failing step's status
 # otherwise.
@@ -43,6 +45,8 @@ else
 fi
 echo "== mypy, strict"
 .venv/bin/mypy --strict tests/
+echo "== shellcheck"
+shellcheck -x bin/*
 echo "== the manifest against the host's schema"
 .venv/bin/python -I -m unittest discover -s tests
 echo "verify: ok"

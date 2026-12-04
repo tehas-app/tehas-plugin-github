@@ -36,14 +36,31 @@ The rules in short (coding standard v3; the questions are in
   hook, view, tool or gate of its own; one component whose imports are
   exactly the adapter world's; rebuilt from source to the same bytes.
 
-The departures this repository takes, each with its reason, are in
-`docs/architecture.md` section 8. The architecture test reads
-`.tehas/architecture.toml`; each count is a ratchet.
+The departures this repository takes (their reasons are in
+`docs/architecture.md` section 8):
+
+- No adapter code, no `dist/` and no `routes.json` until the code moves
+  here (tehas-factory#3326); the manifest already names
+  `dist/wasm/adapter.wasm`.
+- The `plugin` job builds nothing and compares no `dist/`;
+  `tehas plugin check` is a placeholder (tehas-factory#3301, #3326).
+- R11 to R14's checks count only `src/README.md` until the source is
+  here (tehas-factory#3326).
+- The tests' Python is held by `mypy --strict` in the `types` job, not
+  by `py-escape`, which reads `src/` only.
+- No check library vendored (`profiles = []`) and no Kani proofs while
+  there is no Rust (tehas-factory#3326).
+- The `types` and `plugin` jobs, and `bin/verify`, install the pinned
+  tools of `tests/requirements.txt` from the package index, by hash;
+  nothing else reaches the network.
+
+The architecture test reads `.tehas/architecture.toml`; each count is a
+ratchet.
 
 ## The gate
 
 ```
-bin/verify   # the architecture test and its tests, mypy, the manifest test
+bin/verify   # the architecture test and its tests, mypy, shellcheck, the manifest test
 ```
 
 The `check` workflow runs the same steps in its `architecture`, `types`
