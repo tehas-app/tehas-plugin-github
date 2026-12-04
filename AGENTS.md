@@ -17,7 +17,7 @@ until then this repository is the skeleton the code lands in.
 The rules in short (coding standard v3; the questions are in
 `docs/architecture-review.md`):
 
-- **R1 to R10.** One owner for each piece of knowledge; GitHub's paths,
+- **R1 to R10.** One owner for each piece of knowledge; GitHub's routes,
   fields and statuses known here and nowhere else in tehas; a pure core
   with the effects at the edge; typed seams; deep modules; GitHub's
   failures absorbed here and reported as the port's named outcomes;
@@ -62,6 +62,6 @@ and `plugin` jobs. Run `bin/verify` before you say a change is done.
   pull request when one is wrong.
 - **No secrets.** No token, key or credential in code, tests, logs or
   issues; the host holds the credential and it never enters the engine.
-- **Style.** Prose plain, in short sentences, with no em dashes; commit
-  subjects a plain statement of what changed, with no prefix; no
-  tool-generated trailers.
+- **Style.** Prose plain, in short sentences, joined by commas, colons
+  and semicolons; commit subjects a plain statement of what changed, with
+  no prefix; no tool-generated trailers.

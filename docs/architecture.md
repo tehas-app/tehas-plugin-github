@@ -9,7 +9,7 @@ and each section below grows with it.
 ## 1. Introduction and goals
 
 The GitHub adapter is the one implementation of tehas's GitHub port: the
-only code of the tehas system that knows GitHub's paths, fields, headers
+only code of the tehas system that knows GitHub's routes, fields, headers
 and statuses. Delivered as a blessed adapter plugin (plugin standard v3
 section 2a), it runs on the host's path only when the core calls it
 through a port, and does only what that call asks.
@@ -53,7 +53,7 @@ Container level (C4). Today the repository holds:
 | --- | --- | --- |
 | The manifest's shape | tehas-factory, `api/plugin-manifest.schema.json` | `schema/` here, a byte copy pinned by sha256 (0 hand copies) |
 | The origins GitHub is reached at | `tehas-plugin.json` | the vetted entry, which must name the same set with the same flags (by design) |
-| GitHub's paths, fields and statuses | tehas-factory `console/github` today; this repository after the move | nowhere else (the factory's architecture test counts them) |
+| GitHub's routes, fields and statuses | tehas-factory `console/github` today; this repository after the move | nowhere else (the factory's architecture test counts them) |
 
 **Ports, adapters and fakes.** The ports and their fakes are the
 factory's (`console/ports`). This repository is their GitHub adapter. The
