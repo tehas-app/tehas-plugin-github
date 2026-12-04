@@ -5,7 +5,8 @@ url = "https://github.com/tehas-app/tehas-standard"
 version = "v3"
 
 # The toolchains this repository builds or checks with, at the majors the
-# standard allows. List only the ones the repository uses.
+# standard allows. List only the ones the repository uses. The adapter is
+# Rust; its code and its pinned toolchain arrive with tehas-factory#3326.
 [platform]
 rust = "1.x"
 
