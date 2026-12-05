@@ -1,4 +1,4 @@
-# tehas-plugin-github-adapter
+# tehas-plugin-github
 
 The GitHub adapter of tehas, delivered as a blessed adapter plugin
 (`kind: "adapter"`) that implements the `tehas:adapter@2.0.0` world: the

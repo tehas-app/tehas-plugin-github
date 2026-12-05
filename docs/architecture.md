@@ -1,4 +1,4 @@
-# Architecture of tehas-plugin-github-adapter
+# Architecture of tehas-plugin-github
 
 Explanation. The architecture description this repository keeps under
 tehas-standard v3 (`v3/repository.md` section 2.1), in arc42's sections
