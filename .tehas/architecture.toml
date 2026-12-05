@@ -1,0 +1,18 @@
+# The architecture test's checks. scripts/architecture.py is the same in
+# every tehas repository and reads this file. Each max is a ratchet; a max
+# above 0 says why.
+#
+# Nothing is built here yet: the repository holds the README and the
+# licence. The checks v3 requires join as code lands (the adapter's Rust
+# core first), where they apply.
+
+version = 1
+method = "https://github.com/tehas-app/tehas-standard"
+
+[[check]]
+id = "py-escape"
+rule = "R12"
+what = "v3 R12: no Python escape hatch (# type: ignore, Any); the only Python here is the architecture script, vendored from the standard by sha256"
+pattern = '''#\s*type:\s*ignore|\btyping\.Any\b|from\s+typing\s+import\s+[^\n]*\bAny\b'''
+files = ["scripts/**/*.py"]
+max = 0
