@@ -1,0 +1,37 @@
+# The architecture test (tehas-standard v3, repository conventions §1 and
+# §3): the pinned scripts/architecture.py reads .tehas/tehas.toml and
+# .tehas/architecture.toml. On a pull request it compares with the base, so
+# a max is not raised or a check narrowed without its why. It installs
+# nothing and fetches only the standard's latest v3 stamp, which it reads
+# its check libraries from; it refuses to run when a file .tehas/tehas.toml
+# pins (itself included) differs from its sha256.
+name: architecture
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: architecture-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  architecture:
+    # The org's own runner: hosted minutes are billed. It has python3 and git.
+    runs-on: [self-hosted, tehas]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # --base reads the base's configuration from git.
+          fetch-depth: 0
+      - name: the architecture test
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            python3 -I scripts/architecture.py --base "origin/$BASE_REF" --summary "$GITHUB_STEP_SUMMARY"
+          else
+            python3 -I scripts/architecture.py --summary "$GITHUB_STEP_SUMMARY"
+          fi
