@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# The repository's gate on a workstation: the steps of the check workflow.
+#
+# Usage: bin/verify [base]
+#   base  the commit to compare the architecture test with
+#         (default origin/main when it exists)
+#
+# It installs the pinned tools of tests/requirements.txt into .venv/ (by
+# hash, with uv where it is installed), then runs the architecture
+# script's own tests, the architecture test, mypy --strict, shellcheck on
+# bin/ and the manifest test. shellcheck comes from the system, as on the
+# workflow's runner; without it the gate fails.
+#
+# Exit status: 0 when every step passes; the first failing step's status
+# otherwise.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+base=${1:-}
+if [ -z "$base" ] && git rev-parse --verify --quiet origin/main >/dev/null; then
+  base=origin/main
+fi
+
+if [ ! -x .venv/bin/python ] || ! cmp -s tests/requirements.txt .venv/requirements.txt; then
+  rm -rf .venv
+  if command -v uv >/dev/null; then
+    # uv brings its own Python where the system's has no venv module.
+    uv venv --quiet --python 3.12 .venv
+    VIRTUAL_ENV=.venv uv pip install --quiet --no-deps --require-hashes -r tests/requirements.txt
+  else
+    python3 -m venv .venv
+    .venv/bin/pip install --quiet --no-deps --require-hashes -r tests/requirements.txt
+  fi
+  cp tests/requirements.txt .venv/requirements.txt
+fi
+
+echo "== the architecture script's own tests"
+python3 -I scripts/architecture_test.py
+echo "== the architecture test"
+if [ -n "$base" ]; then
+  python3 -I scripts/architecture.py --base "$base"
+else
+  python3 -I scripts/architecture.py
+fi
+echo "== mypy, strict"
+.venv/bin/mypy --strict tests/
+echo "== shellcheck"
+shellcheck -x bin/*
+echo "== the manifest against the host's schema"
+.venv/bin/python -I -m unittest discover -s tests
+echo "verify: ok"

@@ -1,0 +1,7 @@
+# The Python tools the tests and the types job use, pinned exactly. The
+# lock, tests/requirements.txt, is written from this file with:
+#   uv pip compile --generate-hashes --python-version 3.12 tests/requirements.in -o tests/requirements.txt
+# and installed with pip --require-hashes.
+jsonschema==4.26.0
+mypy==2.4.1
+types-jsonschema==4.26.0.20261006
