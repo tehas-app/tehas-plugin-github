@@ -2,17 +2,25 @@
 # every tehas repository and reads this file. Each max is a ratchet; a max
 # above 0 says why.
 #
+<<<<<<< HEAD
 # In a plugin, R11 to R14's checks count in src/ only (dist/ is the host's
 # to vet). src/ holds no code yet: the adapter's source moves here in one
 # step with tehas-factory#3326, and these checks count it from that commit.
 # The checks of the rust library (github-rest, gh-argv, raw-statuses) join
 # then too, scoped to the modules that own GitHub's names.
+=======
+# Nothing is built here yet: the repository holds the README and the
+# licence. The checks v3 requires join as code lands (the adapter's Rust
+# core first), where they apply.
+
+>>>>>>> origin/main
 version = 1
 method = "https://github.com/tehas-app/tehas-standard"
 
 [[check]]
 id = "py-escape"
 rule = "R12"
+<<<<<<< HEAD
 what = "no Python escape hatch in src/: no type-ignore comment and no Any"
 pattern = '#\s*type:\s*ignore|\bAny\b'
 files = ["src/**"]
@@ -33,4 +41,9 @@ rule = "R14"
 what = "no model provider's host or key in src/; an adapter reaches only its origins through http.request"
 pattern = '(api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|OPENAI_API_KEY|ANTHROPIC_API_KEY)'
 files = ["src/**"]
+=======
+what = "v3 R12: no Python escape hatch (# type: ignore, Any); the only Python here is the architecture script, vendored from the standard by sha256"
+pattern = '''#\s*type:\s*ignore|\btyping\.Any\b|from\s+typing\s+import\s+[^\n]*\bAny\b'''
+files = ["scripts/**/*.py"]
+>>>>>>> origin/main
 max = 0

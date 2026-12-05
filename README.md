@@ -13,18 +13,16 @@ architecture test and the gate. The code stays in tehas-factory's
 `http.request` shell module there, and moves here in one step with
 tehas-factory#3326.
 
-- The rules this plugin meets: tehas-standard v3, named in
-  `.tehas/tehas.toml`; the plugin standard
-  [`v3/plugins.md`](https://github.com/tehas-app/tehas-standard/blob/main/v3/plugins.md):
-  section 2a (adapter plugins), section 8 (one component, exact imports),
-  section 13 (the conformance checklist), section 14 (hardening).
-- The spike result it builds on: a 314 KiB component that imports exactly
-  `tehas:adapter/{http,log,journal,ledger,notices,outcome}@2.0.0`, with 31
-  checks with counter assertions, reported on the epic.
-- `main` is the blessed branch: per section 11, every change to a blessed
-  plugin's protected main requires a person's approving review; work lands
-  by reviewed pull request only, never by direct push.
-- The vetted entry (routes, credentials, origins) is the host's, not this
+- The rules this plugin meets: tehas-standard [`v3/plugins.md`](https://github.com/tehas-app/tehas-standard/blob/v3/v3/plugins.md)
+  — §2a (adapter plugins), §8 (one component, exact imports), §13 (the
+  conformance checklist), §14 (hardening).
+- The spike result it builds on: 314 KiB component, imports exactly
+  `tehas:adapter/{http,log,journal,ledger,notices,outcome}@2.0.0`,
+  31 checks with counter assertions — reported on the epic.
+- `main` is the blessed branch: per §11, every change to a blessed plugin's
+  protected main requires a person's approving review; work lands by reviewed
+  pull request only, never by direct push.
+- The vetted entry — routes, credentials, origins — is the host's, not this
   repository's; the adapter sends operation names and variables, never
   documents, and never fills its own targets.
 
