@@ -17,6 +17,7 @@ what = "no Python escape hatch in src/: no type-ignore comment and no Any"
 pattern = '#\s*type:\s*ignore|\bAny\b'
 files = ["src/**"]
 max = 0
+why = "the scope changed from the base's scripts/: the architecture script there is the standard's copy, pinned by sha256 in .tehas/tehas.toml and checked by the standard's own tests, so this count covers the repository's own Python under src/, which is where the adapter's source lands with tehas-factory#3326"
 
 [[check]]
 id = "model-pure"
