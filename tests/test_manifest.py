@@ -11,6 +11,7 @@ tests/requirements.txt installed:
 import copy
 import hashlib
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -272,6 +273,49 @@ class Component(unittest.TestCase):
             rows.append((name, digest))
         names = [name for name, _ in rows]
         self.assertEqual(names, sorted(names), "the rows of HASHES are not sorted")
+
+    def test_every_file_under_dist_has_a_hashes_row(self) -> None:
+        # The host re-hashes dist/ whole (10.10), and the factory's check
+        # walks it the same way: a file with no row is a swapped file.
+        listed = {
+            line.split("  ", 1)[1]
+            for line in (ROOT / "dist" / "HASHES").read_text(encoding="utf-8").splitlines()
+        }
+        present = {
+            str(p.relative_to(ROOT / "dist"))
+            for p in (ROOT / "dist").rglob("*")
+            if p.is_file() and p.relative_to(ROOT / "dist") != Path("HASHES")
+        }
+        self.assertEqual(present, listed, "dist/ and HASHES name different files")
+
+    def test_the_provenance_file_names_the_vendored_crates(self) -> None:
+        # The vendored copies say, in data beside HASHES and not in prose,
+        # where each crate under crates/ was copied from and at which
+        # exact revision (the PM's ruling of 2026-12-06: no commit hash
+        # in BUILD.md; BUILD.md names this file).
+        provenance = ROOT / "dist" / "PROVENANCE"
+        self.assertTrue(provenance.is_file(), "dist/PROVENANCE: missing")
+        fields: dict[str, str] = {}
+        for line in provenance.read_text(encoding="utf-8").splitlines():
+            if not line or line.startswith("#"):
+                continue
+            key, sep, value = line.partition(" = ")
+            self.assertTrue(sep, f"{line!r}: not a key = value row")
+            self.assertNotIn("=", value, f"{line!r}: the value holds a second =")
+            self.assertNotIn(key, fields, f"{key}: named twice")
+            fields[key] = value
+        for crate in ("tehas-ports", "tehas-core"):
+            source = fields.get(f"{crate}.source", "")
+            self.assertTrue(source.startswith("tehas-factory "), f"{crate}: the source is not the factory")
+            self.assertRegex(fields.get(f"{crate}.rev", ""), r"\A[0-9a-f]{40}\Z", f"{crate}: the rev is not 40 lower-case hex")
+
+    def test_build_md_holds_no_hex_run(self) -> None:
+        # Prose stays hash-free (the ruling the vendoring rev moved under
+        # this law): digests and revisions live in the data files, and
+        # BUILD.md only names them.
+        text = (ROOT / "BUILD.md").read_text(encoding="utf-8")
+        hit = re.search(r"\b[0-9a-f]{7,40}\b", text)
+        self.assertIsNone(hit, f"BUILD.md carries a hex run: {hit.group(0) if hit else ''}")
 
     def test_the_export_names_the_realms_in_the_manifest_order(self) -> None:
         # The realm words are the manifest's, in the manifest's order: the
