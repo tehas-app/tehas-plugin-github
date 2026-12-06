@@ -1,0 +1,48 @@
+# The GitHub adapter as one component: the pure decision core, the typed
+# seam to the host's one way out, the shell that carries it, and the
+# export of the adapter world. The recipe, the toolchain and the provenance
+# of the vendored crates are in BUILD.md.
+#
+# The two features are the two shapes of this source. `component`, the
+# default, is what the build of the plugin ships: the pure modules,
+# `transport` and the two component modules, and none of the native effect
+# modules (the `gh` and `curl` paths, the shim, the runners), which the
+# factory's built-in adapter still runs from its own frozen copy until
+# tehas-factory#3327 removes that copy. `native` names those modules and
+# builds nothing else; it is not built here, as their crates of the factory
+# are the factory's workspace, and it exists so the split is a switch in
+# the code and not an edit. The two are never on together.
+cargo-features = ["panic-immediate-abort"]
+
+[package]
+name = "github-adapter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "github_adapter"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["component"]
+component = []
+native = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tehas-core = { path = "crates/tehas-core" }
+tehas-ports = { path = "crates/tehas-ports" }
+wit-bindgen = "0.64"
+
+[profile.release]
+# The component imports no WASI (spec 10.2), so a panic has nowhere to
+# print: it ends as a trap, which the host reads as the call failing. This
+# also keeps the std of the build-std pass out of the output, so the bytes
+# name no wasi:cli and wasi:io import. It needs the nightly toolchain that
+# rust-toolchain.toml pins, and its `-Z build-std` on the command line,
+# which is what makes the panic machinery of the copied std part of the
+# component's own build.
+panic = "immediate-abort"

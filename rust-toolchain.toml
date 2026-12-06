@@ -1,0 +1,12 @@
+# One exact toolchain, because "rebuilt from source to the same bytes"
+# needs one compiler, not a major (BUILD.md). The nightly is the one the
+# first build was made with: its `-Z build-std` lets the release profile
+# panic as immediate abort, which is what keeps the WASI clock, stdio and
+# environment imports of the standard library out of the component
+# (spec 10.2, the component imports no WASI). A change of this pin is a
+# change of the bytes: the next build re-runs the doubled build of
+# BUILD.md and the factory's `xtask adapter-component` before it ships.
+[toolchain]
+channel = "nightly-2026-08-21"
+components = ["rust-src", "rustfmt", "clippy"]
+targets = ["wasm32-wasip2"]

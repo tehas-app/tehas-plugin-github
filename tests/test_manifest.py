@@ -229,5 +229,69 @@ class Dist(unittest.TestCase):
                 )
 
 
+class Component(unittest.TestCase):
+    """The component's bytes, and the HASHES rows that hold them (spec
+    10.2: the world's component; 10.10: rebuilt here, re-hashed by the
+    host against `dist/HASHES`)."""
+
+    WASM = "wasm/adapter.wasm"
+
+    def test_the_component_bytes_are_committed(self) -> None:
+        wasm = ROOT / "dist" / self.WASM
+        self.assertTrue(wasm.is_file(), f"dist/{self.WASM}: missing; BUILD.md holds the recipe")
+        self.assertGreater(wasm.stat().st_size, 0, f"dist/{self.WASM} is empty")
+
+    def test_the_hashes_name_the_component(self) -> None:
+        names = {
+            line.split("  ", 1)[1]
+            for line in (ROOT / "dist" / "HASHES").read_text(encoding="utf-8").splitlines()
+        }
+        self.assertIn(self.WASM, names, "HASHES names no row for the component")
+
+    def test_the_hashes_are_rows_of_sha256sum_sorted_and_two_spaced(self) -> None:
+        # The format the recipe writes: 64 lower-case hex, two spaces, the
+        # path relative to dist/, the rows sorted, one per file.
+        hashes = ROOT / "dist" / "HASHES"
+        self.assertTrue(hashes.is_file(), "dist/HASHES: missing")
+        lines = hashes.read_text(encoding="utf-8").splitlines()
+        self.assertTrue(lines, "dist/HASHES names nothing")
+        rows: list[tuple[str, str]] = []
+        for line in lines:
+            parts = line.split("  ")
+            self.assertEqual(len(parts), 2, f"{line!r}: not hash, two spaces, name")
+            digest, name = parts
+            self.assertRegex(digest, r"\A[0-9a-f]{64}\Z", f"{line!r}: the hash is not 64 lower-case hex")
+            self.assertNotIn(" ", name, f"{line!r}: the name holds a space")
+            path = ROOT / "dist" / name
+            self.assertTrue(path.is_file(), f"{name}: named by HASHES, not under dist/")
+            self.assertEqual(
+                hashlib.sha256(path.read_bytes()).hexdigest(),
+                digest,
+                f"{name}: the bytes are not what the row says",
+            )
+            rows.append((name, digest))
+        names = [name for name, _ in rows]
+        self.assertEqual(names, sorted(names), "the rows of HASHES are not sorted")
+
+    def test_the_export_names_the_realms_in_the_manifest_order(self) -> None:
+        # The realm words are the manifest's, in the manifest's order: the
+        # host meets the supplier's realms by name, so the two lists are
+        # one list written twice.
+        wanted = {
+            "code-host": "CodeHost",
+            "issues": "Issues",
+            "tickets": "Tickets",
+        }
+        source = (ROOT / "src" / "adapter_export.rs").read_text(encoding="utf-8")
+        _, _, body = source.partition("fn realms()")
+        self.assertTrue(body, "the export of the world names no realms")
+        places = []
+        for realm in REALMS:
+            word = wanted[realm]
+            self.assertIn(f"Realm::{word}", body, f"the export answers no {realm} realm")
+            places.append(body.index(f"Realm::{word}"))
+        self.assertEqual(places, sorted(places), "the export's realms depart from the manifest's order")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -118,7 +118,7 @@ fn code(text: &str) -> String {
 
 /// The vendored table of markers: one row per kind but `Project`, a tab
 /// between the kind, the open text, the close text and the fields.
-const MARKERS: &str = include_str!("../../../host/markers.tsv");
+const MARKERS: &str = include_str!("../host/markers.tsv");
 
 /// A marker's row of the table, its fields by name with their values, and
 /// the text a block encloses.
@@ -269,7 +269,7 @@ pub fn cite_marker(m: &Marker) -> String {
 
 /// `host/labels.tsv` as the adapter was built with it. Nothing reads the
 /// installed copy at run time.
-const FILE: &str = include_str!("../../../host/labels.tsv");
+const FILE: &str = include_str!("../host/labels.tsv");
 
 /// The name, colour and text of each label of the table, in its order, as
 /// `prepare` makes them. A line the file does not give whole is left out;

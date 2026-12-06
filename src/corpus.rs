@@ -13,25 +13,32 @@
 //! is not in the corpus, a body given whole, or a request of anything but
 //! one document and its variables, is not sent.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+#[cfg(feature = "native")]
+use std::collections::HashSet;
+#[cfg(feature = "native")]
 use std::sync::OnceLock;
 
 /// The numbers one document of several asks: more go in another request.
+#[cfg(feature = "native")]
 pub(crate) const SLOTS: usize = 10;
 
 /// The alias of slot `k`.
+#[cfg(feature = "native")]
 pub(crate) fn slot(k: usize) -> String {
     format!("s{k}")
 }
 
 /// The aliases of the first `count` slots, in order: the items of a
 /// question of several as `GitHub::ask_aliased` reads them.
+#[cfg(feature = "native")]
 pub(crate) fn slots(count: usize) -> Vec<String> {
     (0..count.min(SLOTS)).map(slot).collect()
 }
 
 /// The variables of the slots, as a document declares them after its
 /// others: each a number and whether it is asked.
+#[cfg(feature = "native")]
 pub(crate) fn slot_vars() -> String {
     (0..SLOTS)
         .map(|k| format!(", $n{k}: Int!, $use{k}: Boolean!"))
@@ -40,6 +47,7 @@ pub(crate) fn slot_vars() -> String {
 
 /// The slots of a document: `field` asked of each slot's number under its
 /// alias, with `fields`, only where the slot is used.
+#[cfg(feature = "native")]
 pub(crate) fn slotted(field: &str, fields: &str) -> String {
     (0..SLOTS)
         .map(|k| {
@@ -54,6 +62,7 @@ pub(crate) fn slotted(field: &str, fields: &str) -> String {
 /// The fields that fill the slots with `numbers`, at most [`SLOTS`] of
 /// them, in order: each slot past the numbers is not used, and its number
 /// is 0, which no issue has.
+#[cfg(feature = "native")]
 pub(crate) fn fill(numbers: &[u64]) -> Vars {
     debug_assert!(numbers.len() <= SLOTS, "{} numbers", numbers.len());
     let mut vars = Vars::default();
@@ -71,9 +80,11 @@ pub(crate) fn fill(numbers: &[u64]) -> Vars {
 /// A request's variables beside the repository's, as gh's fields: `-F` for
 /// a number or a boolean, which gh types, `-f` for a string, and a list as
 /// one `-f` field an item.
+#[cfg(feature = "native")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Vars(Vec<String>);
 
+#[cfg(feature = "native")]
 impl Vars {
     /// A number or a boolean.
     pub(crate) fn typed(&mut self, key: &str, value: &str) -> &mut Self {
@@ -117,14 +128,28 @@ pub struct Operation {
 }
 
 /// Every document of the adapter, as each module lists the ones it sends.
+///
+/// The component build holds none: the modules that send graphql call the
+/// host's `http.request` through the shell with the caller work
+/// (tehas-factory#3325), and until then they are not part of the
+/// component, so they contribute no document to check. The mapping's
+/// bytes do not depend on this: they are the factory's generated ones,
+/// pinned by the manifest test and held by the factory's
+/// `xtask adapter-component`.
 fn documents() -> Vec<String> {
+    #[cfg(feature = "native")]
     let mut all = Vec::new();
-    all.extend(crate::forge::corpus());
-    all.extend(crate::gh::corpus());
-    all.extend(crate::vocabulary::corpus());
-    all.extend(crate::items::corpus());
-    all.extend(crate::ticket::corpus());
-    all.extend(crate::port::corpus());
+    #[cfg(feature = "native")]
+    {
+        all.extend(crate::forge::corpus());
+        all.extend(crate::gh::corpus());
+        all.extend(crate::vocabulary::corpus());
+        all.extend(crate::items::corpus());
+        all.extend(crate::ticket::corpus());
+        all.extend(crate::port::corpus());
+    }
+    #[cfg(not(feature = "native"))]
+    let all = Vec::new();
     all
 }
 
@@ -244,6 +269,7 @@ pub fn render() -> Result<String, String> {
 }
 
 /// The texts of the corpus, made once.
+#[cfg(feature = "native")]
 fn known() -> &'static HashSet<String> {
     static KNOWN: OnceLock<HashSet<String>> = OnceLock::new();
     KNOWN.get_or_init(|| {
@@ -260,6 +286,7 @@ fn known() -> &'static HashSet<String> {
 /// the corpus and its variables alone. Otherwise the reason it is not
 /// sent: a document not in the corpus, none or two, a body given whole
 /// (a batch is one), or a word that is no field.
+#[cfg(feature = "native")]
 pub(crate) fn refused(args: &[&str]) -> Option<&'static str> {
     if args.get(1) != Some(&"graphql") {
         return None;
@@ -290,11 +317,13 @@ pub(crate) fn refused(args: &[&str]) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "native")]
     fn some_document() -> String {
         operations().expect("the corpus").remove(0).text
     }
 
     #[test]
+    #[cfg(feature = "native")]
     fn the_slots_are_filled_in_order_and_the_rest_left_unused() {
         let words: Vec<String> = fill(&[12, 34]).words().map(str::to_string).collect();
         let mut want: Vec<String> = [
@@ -328,6 +357,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "native")]
     fn every_slot_is_declared_asked_and_guarded_by_its_own_flag() {
         let vars = slot_vars();
         let asks = slotted("issue", "number");
@@ -343,6 +373,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "native")]
     fn a_list_is_a_field_an_item_and_an_empty_one_no_field() {
         let mut vars = Vars::default();
         vars.list("labels", &["a", "b c"])
@@ -395,6 +426,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "native")]
     fn the_corpus_names_each_document_once_with_its_sha256() {
         let ops = operations().expect("the corpus");
         assert!(ops.len() > 30, "{}", ops.len());
@@ -424,6 +456,7 @@ mod tests {
 
     /// The hash is of the exact text: a text one byte longer is another.
     #[test]
+    #[cfg(feature = "native")]
     fn the_hash_is_the_texts_own() {
         let op = operations().expect("the corpus").remove(0);
         assert_eq!(
@@ -443,6 +476,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "native")]
     fn a_request_of_a_corpus_document_and_its_fields_passes() {
         let query = format!("query={}", some_document());
         assert_eq!(
@@ -454,6 +488,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "native")]
     fn an_unknown_document_is_refused() {
         assert_eq!(
             refused(&["api", "graphql", "-f", "query=query X { viewer { login } }"]),
@@ -465,6 +500,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "native")]
     fn two_documents_or_none_are_refused() {
         let query = format!("query={}", some_document());
         assert_eq!(
@@ -480,6 +516,7 @@ mod tests {
     /// A batched body, an array of operations, can only be given whole:
     /// gh's `--input`. No word but a field passes.
     #[test]
+    #[cfg(feature = "native")]
     fn a_body_given_whole_is_refused() {
         let query = format!("query={}", some_document());
         for extra in ["--input", "--input=batch.json", "-X", "--paginate", "-H"] {

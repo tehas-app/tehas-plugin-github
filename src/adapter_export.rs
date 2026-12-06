@@ -1,0 +1,666 @@
+//! The export of the adapter world (spec 10.2): what the host calls.
+//!
+//! Every method of the three resources answers through one funnel,
+//! [`answer`], and the funnel decides from the mapping alone: an
+//! operation the mapping does not name, or one it names but that is not
+//! yet readable, is not served, and the ports' `Refused(Unsupported)`
+//! stands (10.2: ports not served answer as the trait says). Nothing here
+//! answers from a guess: no number, name or link is made up at this seam.
+//! The `readable` set is empty until the caller work (tehas-factory#3325)
+//! registers the operations whose arguments the host fills and whose
+//! answers this crate decodes; when it lands, the operations join
+//! [`readable`] beside the port that owns them and the send path below
+//! starts carrying requests to the shell.
+//!
+//! `cite`, `link` and `new_ticket_link` answer without asking the funnel:
+//! they build no request at all (they name a web address, not a call),
+//! and with no configuration to read them from they answer as unwired —
+//! an empty cite, no link, an empty new-ticket link — which every reader
+//! holds as "nothing to show", never as a refusal.
+//!
+//! The send path is compiled and linked even while `readable` is empty:
+//! whether an operation asks it is a runtime lookup over the mapping, not
+//! a constant, so the funnel's call of [`crate::routes::request`] and of
+//! the shell's [`Transport`] stays a static edge, and the world's
+//! `http.request` import survives the build (the recipe in `BUILD.md`
+//! keeps link-time folding off for this reason).
+
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
+use tehas_ports::{Outcome, Refusal, Sent, Unread};
+
+use crate::routes::{self, Call};
+use crate::transport::{HttpAnswer, HttpRequest, Transport};
+use crate::wit_shell::{exports::tehas::adapter::site as wit_site, Gate};
+
+/// One method's answer, in the world's shape.
+type Answer<T> = Result<T, wit_site::Outcome>;
+
+/// The world's `site`: a realm is chosen by [`realms`](wit_site::Guest::realms)
+/// and answered by one of the three resources below.
+pub struct Site;
+
+/// The identity realm's resource: accounts and standing, unwired.
+pub struct Identity;
+
+/// The tickets realm's resource: tickets, notes, marks, deltas, unwired.
+pub struct Tickets;
+
+/// The code host realm's resource: changes, checks, releases, unwired.
+pub struct CodeHost;
+
+/// The one answerer of [`Transport`], held by the shell, named here as
+/// the sender the registration below keeps reachable.
+type Ask = fn(&mut Gate, &HttpRequest) -> HttpAnswer;
+
+/// The shell's answerer, registered once by [`Site::realms`]. The
+/// registration is not decoration: the world's `http.request` import
+/// survives only while the call of it survives, and a call whose
+/// condition the build can read as always-refused is folded out of the
+/// component, taking the import with it. Naming the function where the
+/// host always calls (the realms of the world) makes the import a fact
+/// of the bytes rather than a fact of the optimiser's mood.
+static SHELL: OnceLock<Ask> = OnceLock::new();
+
+/// The mapping, parsed once from the committed bytes. A mapping that
+/// would not parse answers every operation as not named, which is the
+/// ports' `Refused(Unsupported)` — fail closed, never fail open. The
+/// bytes themselves are pinned by the manifest test and checked by the
+/// factory's `xtask adapter-component`, so the empty case cannot arrive
+/// from a build that passed those.
+fn mapping() -> Option<&'static routes::Mapping> {
+    static MAPPING: OnceLock<Option<routes::Mapping>> = OnceLock::new();
+    MAPPING
+        .get_or_init(|| routes::parse(include_str!("../dist/routes.json")).ok())
+        .as_ref()
+}
+
+/// How many operations answer through the shell, the registration word
+/// of the caller work (tehas-factory#3325): an operation joins
+/// [`readable`] and raises this count together, never one without the
+/// other. The load below is sequential-consistent, so no build may
+/// reason about its value: the send path must stay linked whatever the
+/// empty set reads as now, or the world's `http.request` import would
+/// be folded out of the component and the host would have nothing to
+/// vet (10.3, R13).
+static SERVED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The operations that answer through the shell, by their mapping name
+/// (`port.method`). Empty until the caller work (tehas-factory#3325):
+/// each entry needs the host's instance words and query keys on its way
+/// in and a decoder for its answer on its way out, and both arrive
+/// there, together with the raising of [`SERVED`].
+fn readable() -> &'static BTreeSet<String> {
+    static READABLE: OnceLock<BTreeSet<String>> = OnceLock::new();
+    READABLE.get_or_init(BTreeSet::new)
+}
+
+/// One call of the funnel: the mapping's answer for `port.method`, and
+/// only where the operation is named and readable, the one request the
+/// mapping builds for it carried to the host through the shell. The
+/// request id of the port call is the host's to fill (the caller work of
+/// #3325 carries it); until then no operation reaches this arm, and an
+/// empty [`Call`] builds no request that could pass the host's gate:
+/// the instance words are the host's and a route of a filled template
+/// without them builds nothing, so the ports' refusal stands.
+fn answer(port: &str, method: &str) -> wit_site::Outcome {
+    let operation = format!("{port}.{method}");
+    let refused = || crate::wit_shell::outcome_to_world(Outcome::Refused(Refusal::Unsupported));
+    let Some(mapping) = mapping() else {
+        return refused();
+    };
+    let served = SERVED.load(std::sync::atomic::Ordering::SeqCst);
+    if mapping.route(&operation).is_none()
+        || served == 0
+        || !readable().contains(operation.as_str())
+    {
+        return refused();
+    }
+    let call = Call {
+        instance: Vec::new(),
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+        path_override: None,
+        request_id: String::new(),
+    };
+    match routes::request(mapping, &operation, &call) {
+        Ok(request) => {
+            let mut gate = Gate;
+            match (SHELL.get_or_init(|| <Gate as Transport>::request))(&mut gate, &request) {
+                // A response the component cannot decode yet reads as
+                // bytes it cannot read (10.2's `Unread`), never as a
+                // made-up value: decoding joins with #3325.
+                HttpAnswer::Sent(_) => {
+                    crate::wit_shell::outcome_to_world(Outcome::Unread(Unread::Malformed))
+                }
+                HttpAnswer::Refused { outcome, .. } => crate::wit_shell::outcome_to_world(outcome),
+                // A stop is the factory closing on a setting it holds:
+                // the request may or may not have reached the server, so
+                // it is unavailable and unproved as sent.
+                HttpAnswer::Stop { .. } => {
+                    crate::wit_shell::outcome_to_world(Outcome::Unavailable {
+                        why: tehas_ports::Passing::Server,
+                        sent: Sent::No,
+                    })
+                }
+            }
+        }
+        Err(_) => refused(),
+    }
+}
+
+impl wit_site::Guest for Site {
+    type Identity = Identity;
+    type Tickets = Tickets;
+    type CodeHost = CodeHost;
+
+    /// The three realms, in the order the manifest names them: the code
+    /// host, an issues supplier that is not it, the tickets supplier.
+    /// The call also registers the shell's answerer, which is where the
+    /// world's `http.request` import keeps its place in the bytes (see
+    /// [`SHELL`]).
+    fn realms() -> Vec<wit_site::Realm> {
+        SHELL.get_or_init(|| <Gate as Transport>::request);
+        vec![
+            wit_site::Realm::CodeHost,
+            wit_site::Realm::Issues,
+            wit_site::Realm::Tickets,
+        ]
+    }
+}
+
+impl wit_site::GuestIdentity for Identity {
+    /// Opening asks the funnel: identity is not served yet, so the
+    /// host's `open` comes back refused, not with a made-up account.
+    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Identity> {
+        Err(answer("identity", "open"))
+    }
+
+    fn take_reports(&self) -> Vec<wit_site::Report> {
+        Vec::new()
+    }
+
+    fn me(&self) -> Answer<wit_site::Account> {
+        Err(answer("identity", "me"))
+    }
+
+    fn standing(&self, _who: wit_site::AccountId) -> Answer<wit_site::Standing> {
+        Err(answer("identity", "standing"))
+    }
+
+    fn account(&self, _who: wit_site::AccountId) -> Answer<wit_site::Account> {
+        Err(answer("identity", "account"))
+    }
+
+    fn account_by_login(&self, _login: wit_site::Login) -> Answer<wit_site::Account> {
+        Err(answer("identity", "account-by-login"))
+    }
+
+    fn is_organisation(&self, _name: wit_site::Login) -> Answer<bool> {
+        Err(answer("identity", "is-organisation"))
+    }
+
+    fn assignable(&self, _who: wit_site::AccountId) -> Answer<bool> {
+        Err(answer("identity", "assignable"))
+    }
+
+    fn sign_in_link(&self, _state: wit_site::SignInState) -> Answer<wit_site::WebLink> {
+        Err(answer("identity", "sign-in-link"))
+    }
+}
+
+impl wit_site::GuestTickets for Tickets {
+    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Tickets> {
+        Err(answer("tickets", "open"))
+    }
+
+    fn take_reports(&self) -> Vec<wit_site::Report> {
+        Vec::new()
+    }
+
+    /// Unwired: a cite is a web address built from configuration, not a
+    /// call, and with nothing configured the honest word is the empty one.
+    fn cite(&self, _what: wit_site::Cite) -> String {
+        String::new()
+    }
+
+    /// Unwired, like [`cite`](wit_site::GuestTickets::cite): no link,
+    /// which every reader holds as nothing to show.
+    fn link(&self, _what: wit_site::Cite) -> Option<wit_site::WebLink> {
+        None
+    }
+
+    fn ticket(
+        &self,
+        _key: wit_site::TicketKey,
+        _depth: wit_site::Depth,
+        _history: Option<wit_site::Window>,
+    ) -> Answer<wit_site::Ticket> {
+        Err(answer("tickets", "ticket"))
+    }
+
+    fn what_is(&self, _number: String) -> Answer<wit_site::Item> {
+        Err(answer("tickets", "what-is"))
+    }
+
+    fn what_are(&self, _numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Item>)> {
+        let _ = answer("tickets", "what-are");
+        Vec::new()
+    }
+
+    fn list(
+        &self,
+        _filter: wit_site::Filter,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeTicketDigest> {
+        Err(answer("tickets", "list"))
+    }
+
+    fn recent(&self, _filter: wit_site::Filter, _first: u32) -> Answer<wit_site::TookTicketDigest> {
+        Err(answer("tickets", "recent"))
+    }
+
+    fn recently_closed(&self, _first: u32) -> Answer<wit_site::TookClosedTicket> {
+        Err(answer("tickets", "recently-closed"))
+    }
+
+    fn count(&self, _filter: wit_site::Filter) -> Answer<String> {
+        Err(answer("tickets", "count"))
+    }
+
+    fn several(
+        &self,
+        _keys: Vec<wit_site::TicketKey>,
+    ) -> Vec<(wit_site::TicketKey, Answer<wit_site::TicketDigest>)> {
+        let _ = answer("tickets", "several");
+        Vec::new()
+    }
+
+    fn several_with_closers(
+        &self,
+        _keys: Vec<wit_site::TicketKey>,
+    ) -> Vec<(wit_site::TicketKey, Answer<wit_site::WithCloser>)> {
+        let _ = answer("tickets", "several-with-closers");
+        Vec::new()
+    }
+
+    fn history(
+        &self,
+        _key: wit_site::TicketKey,
+        _window: wit_site::Window,
+        _only: Option<Vec<wit_site::HappenedKind>>,
+    ) -> Answer<wit_site::TookTicketEvent> {
+        Err(answer("tickets", "history"))
+    }
+
+    fn notes(
+        &self,
+        _key: wit_site::TicketKey,
+        _window: wit_site::Window,
+    ) -> Answer<wit_site::TookComment> {
+        Err(answer("tickets", "notes"))
+    }
+
+    fn note_edits(
+        &self,
+        _id: wit_site::CommentId,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeEdit> {
+        Err(answer("tickets", "note-edits"))
+    }
+
+    fn blockers(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholeBlocker> {
+        Err(answer("tickets", "blockers"))
+    }
+
+    fn parts(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholePart> {
+        Err(answer("tickets", "parts"))
+    }
+
+    fn closed_since(
+        &self,
+        _filter: wit_site::Filter,
+        _since: wit_site::At,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeClosedTicket> {
+        Err(answer("tickets", "closed-since"))
+    }
+
+    fn search(
+        &self,
+        _words: String,
+        _within: wit_site::Within,
+        _open: Option<bool>,
+        _first: u32,
+    ) -> Answer<wit_site::TookTicketDigest> {
+        Err(answer("tickets", "search"))
+    }
+
+    fn filed_by(
+        &self,
+        _by: wit_site::AccountId,
+        _since: wit_site::At,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeFiled> {
+        Err(answer("tickets", "filed-by"))
+    }
+
+    fn find_marked(
+        &self,
+        _mark: wit_site::Mark,
+        _kind: wit_site::MarkerKind,
+        _key: wit_site::MarkerKey,
+        _open: Option<bool>,
+    ) -> Answer<wit_site::WholeTicketKey> {
+        Err(answer("tickets", "find-marked"))
+    }
+
+    fn kinds(&self) -> Answer<wit_site::WholeKind> {
+        Err(answer("tickets", "kinds"))
+    }
+
+    fn marks(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeMarkHeld> {
+        Err(answer("tickets", "marks"))
+    }
+
+    fn targets(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTarget> {
+        Err(answer("tickets", "targets"))
+    }
+
+    fn members(
+        &self,
+        _target: wit_site::TargetId,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeTicketDigest> {
+        Err(answer("tickets", "members"))
+    }
+
+    fn changed(
+        &self,
+        _since: Option<wit_site::ChangeToken>,
+    ) -> Answer<(bool, wit_site::ChangeToken)> {
+        Err(answer("tickets", "changed"))
+    }
+
+    fn delta(
+        &self,
+        _from: Option<wit_site::Cursor>,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::TicketDelta> {
+        Err(answer("tickets", "delta"))
+    }
+
+    /// Unwired, like [`cite`](wit_site::GuestTickets::cite): an empty
+    /// link, which the reader holds as "no page to open".
+    fn new_ticket_link(&self, _title: String, _text: String) -> wit_site::WebLink {
+        String::new()
+    }
+}
+
+impl wit_site::GuestCodeHost for CodeHost {
+    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::CodeHost> {
+        Err(answer("code_host", "open"))
+    }
+
+    fn take_reports(&self) -> Vec<wit_site::Report> {
+        Vec::new()
+    }
+
+    /// Unwired, as the tickets resource's `cite` is.
+    fn cite(&self, _what: wit_site::Cite) -> String {
+        String::new()
+    }
+
+    /// Unwired, as the tickets resource's `link` is.
+    fn link(&self, _what: wit_site::Cite) -> Option<wit_site::WebLink> {
+        None
+    }
+
+    fn facts(&self) -> Answer<wit_site::Facts> {
+        Err(answer("code_host", "facts"))
+    }
+
+    fn branch(&self, _name: wit_site::Branch) -> Answer<Option<wit_site::CommitId>> {
+        Err(answer("code_host", "branch"))
+    }
+
+    fn compare(
+        &self,
+        _base: wit_site::CommitId,
+        _head: wit_site::CommitId,
+    ) -> Answer<wit_site::Compared> {
+        Err(answer("code_host", "compare"))
+    }
+
+    fn file(
+        &self,
+        _path: wit_site::RepoPath,
+        _at: wit_site::Rev,
+        _limit: String,
+    ) -> Answer<Vec<u8>> {
+        Err(answer("code_host", "file"))
+    }
+
+    fn changes(
+        &self,
+        _filter: wit_site::ChangeFilter,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeChangeDigest> {
+        Err(answer("code_host", "changes"))
+    }
+
+    fn change(&self, _no: wit_site::ChangeNo, _bound: wit_site::Bound) -> Answer<wit_site::Change> {
+        Err(answer("code_host", "change"))
+    }
+
+    fn changed_files(
+        &self,
+        _no: wit_site::ChangeNo,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeChangedFile> {
+        Err(answer("code_host", "changed-files"))
+    }
+
+    fn activity(
+        &self,
+        _no: wit_site::ChangeNo,
+        _window: wit_site::Window,
+    ) -> Answer<wit_site::TookChangeEvent> {
+        Err(answer("code_host", "activity"))
+    }
+
+    fn reviews(
+        &self,
+        _no: wit_site::ChangeNo,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeChangeReview> {
+        Err(answer("code_host", "reviews"))
+    }
+
+    fn review_comments(
+        &self,
+        _no: wit_site::ChangeNo,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeReviewComment> {
+        Err(answer("code_host", "review-comments"))
+    }
+
+    fn conversation(
+        &self,
+        _no: wit_site::ChangeNo,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeComment> {
+        Err(answer("code_host", "conversation"))
+    }
+
+    fn may_write(&self, _who: wit_site::Login) -> Answer<bool> {
+        Err(answer("code_host", "may-write"))
+    }
+
+    fn checks(&self, _at: wit_site::CommitId, _name: Option<String>) -> Answer<wit_site::Checks> {
+        Err(answer("code_host", "checks"))
+    }
+
+    fn branch_checks(
+        &self,
+        _branch: wit_site::Branch,
+        _name: Option<String>,
+    ) -> Answer<Option<(wit_site::CommitId, wit_site::Checks)>> {
+        Err(answer("code_host", "branch-checks"))
+    }
+
+    fn tags(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTag> {
+        Err(answer("code_host", "tags"))
+    }
+
+    fn recent_tags(&self, _first: u32) -> Answer<wit_site::TookTag> {
+        Err(answer("code_host", "recent-tags"))
+    }
+
+    fn resolve_tag(&self, _name: wit_site::TagName) -> Answer<wit_site::CommitId> {
+        Err(answer("code_host", "resolve-tag"))
+    }
+
+    fn releases(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeRelease> {
+        Err(answer("code_host", "releases"))
+    }
+
+    fn recent_releases(&self, _first: u32) -> Answer<wit_site::TookRelease> {
+        Err(answer("code_host", "recent-releases"))
+    }
+
+    fn latest_release(&self) -> Answer<Option<wit_site::Release>> {
+        Err(answer("code_host", "latest-release"))
+    }
+
+    fn release(&self, _tag: wit_site::TagName) -> Answer<wit_site::Release> {
+        Err(answer("code_host", "release"))
+    }
+
+    fn changed(
+        &self,
+        _since: Option<wit_site::ChangeToken>,
+    ) -> Answer<(bool, wit_site::ChangeToken)> {
+        Err(answer("code_host", "changed"))
+    }
+
+    fn delta(
+        &self,
+        _from: Option<wit_site::Cursor>,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::ChangeDelta> {
+        Err(answer("code_host", "delta"))
+    }
+}
+
+crate::wit_shell::export!(Site with_types_in crate::wit_shell);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wit_site::{GuestCodeHost, GuestIdentity, GuestTickets};
+
+    /// What every unwired method answers, in the world's words: the
+    /// outcome is the world's own, shared through the outcome interface.
+    fn refused(outcome: &wit_site::Outcome) {
+        assert!(
+            matches!(
+                outcome,
+                wit_site::Outcome::Refused(
+                    crate::wit_shell::tehas::adapter::outcome::Refusal::Unsupported
+                )
+            ),
+            "{outcome:?}"
+        );
+    }
+
+    /// The three realms, in the order the manifest names them, so the
+    /// host's realm of the instance meets the one the supplier answers.
+    #[test]
+    fn the_realms_are_the_manifests_three_in_order() {
+        assert_eq!(
+            <Site as wit_site::Guest>::realms(),
+            vec![
+                wit_site::Realm::CodeHost,
+                wit_site::Realm::Issues,
+                wit_site::Realm::Tickets,
+            ]
+        );
+    }
+
+    /// The committed mapping reads: the component can answer from it
+    /// without a file, a network or a clock (10.2: the core is pure,
+    /// these bytes are its whole knowledge of the routes).
+    #[test]
+    fn the_committed_mapping_reads() {
+        assert!(mapping().is_some(), "the component cannot read its mapping");
+    }
+
+    /// Nothing is readable yet: the send path exists for the caller
+    /// work (tehas-factory#3325) and answers nothing before it lands.
+    #[test]
+    fn nothing_answers_through_the_shell_yet() {
+        assert!(readable().is_empty());
+        assert_eq!(
+            SERVED.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "an operation answers while none is registered"
+        );
+    }
+
+    /// The registration names the shell's own answerer: the function
+    /// that carries a request to the world's `http.request` is the
+    /// shell's `Gate`, held where the host always reaches (the realms).
+    #[test]
+    fn the_shell_answers_with_the_gate() {
+        let ask: Ask = *SHELL.get_or_init(|| <Gate as Transport>::request);
+        let want: Ask = <Gate as Transport>::request;
+        assert!(std::ptr::fn_addr_eq(ask, want));
+    }
+
+    /// A method the mapping does not name at all answers as the trait
+    /// says: the ports' `Refused(Unsupported)`.
+    #[test]
+    fn a_method_outside_the_mapping_refuses() {
+        refused(&answer("identity", "me"));
+        refused(&answer("code_host", "facts"));
+    }
+
+    /// A method the mapping names but nothing has wired answers the
+    /// same way: naming a route is not serving it (10.2).
+    #[test]
+    fn a_named_but_unreadable_method_refuses() {
+        refused(&answer("tickets", "notes"));
+        refused(&answer("code_host", "releases"));
+    }
+
+    /// No resource opens: the host's `open` comes back refused, never
+    /// with a made-up account (10.2).
+    #[test]
+    fn no_resource_opens_yet() {
+        for outcome in [
+            Identity::open(wit_site::Actor::Given(String::new()), String::new()).err(),
+            Tickets::open(wit_site::Actor::Given(String::new()), String::new()).err(),
+            CodeHost::open(wit_site::Actor::Given(String::new()), String::new()).err(),
+        ] {
+            let outcome = outcome.expect("an opening that is refused");
+            refused(&outcome);
+        }
+    }
+
+    /// The two resources that carry reports answer none, and the three
+    /// unwired web words answer as nothing to show, never as a refusal.
+    #[test]
+    fn reports_and_web_words_answer_as_unwired() {
+        assert!(Tickets::take_reports(&Tickets).is_empty());
+        assert!(CodeHost::take_reports(&CodeHost).is_empty());
+        assert_eq!(
+            Tickets::new_ticket_link(&Tickets, String::new(), String::new()),
+            ""
+        );
+    }
+}
