@@ -1,6 +1,6 @@
 {
   "plugin": 2,
-  "spec": "2.0.0-r11",
+  "spec": "2.0.0-r13",
   "name": "github",
   "label": "GitHub",
   "kind": "adapter",
@@ -35,7 +35,7 @@
   "adapter": {
     "world": "tehas:adapter@2.0.0",
     "component": "dist/wasm/adapter.wasm",
-    "realms": ["code-host", "tickets"],
+    "realms": ["code-host", "issues", "tickets"],
     "ports": [
       "tickets",
       "ticket-writes",
