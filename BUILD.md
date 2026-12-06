@@ -2,14 +2,13 @@
 
 The component builds here, reproducibly, and nowhere else (plugin
 specification 10.10; the factory's `xtask adapter-component` only
-checks it). It is **blocked today**, on one named thing: the shipped
-`tehas:adapter@2.0.0` world (`wit/adapter.wit`, byte-copy of
-tehas-factory `api/adapter/adapter.wit`) names no
-`tehas:adapter/http` import, so the adapter's one way out does not
-exist to compile against. tehas-factory#3323 adds it; the factory's
-xtask refuses every component until then, and no `dist/wasm/adapter.wasm`
-is published meanwhile. This file says what the build will be when the
-world carries it.
+checks it). The shipped `tehas:adapter@2.0.0` world (`wit/adapter.wit`,
+byte-copy of tehas-factory `api/adapter/adapter.wit`) now names its
+`tehas:adapter/http` import (tehas-factory#4288): the adapter's one way
+out exists to compile against, and the factory's xtask checks a built
+component against it. No `dist/wasm/adapter.wasm` is here yet: the
+first build brings it, with the exact toolchain pin the recipe names.
+This file says what that build is.
 
 ## The recipe
 

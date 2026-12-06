@@ -11,9 +11,9 @@ one WebAssembly component that implements the `tehas:adapter` world. The
 adapter's source moved here in one step (tehas-factory#3326); this
 repository owns the component, its build and its docs, and the factory's
 `console/github` copy is marked frozen until tehas-factory#3327 deletes
-it. The component is not built yet: the shipped world names no
-`tehas:adapter/http` import, and `BUILD.md` says what the build will be
-once tehas-factory#3323 adds it.
+it. The world named its `tehas:adapter/http` import with
+tehas-factory#4288, and `wit/adapter.wit` carries that copy; the
+component itself is not built yet, and `BUILD.md` holds the recipe.
 
 ## Architecture
 
@@ -42,12 +42,12 @@ The rules in short (coding standard v3; the questions are in
 The departures this repository takes (their reasons are in
 `docs/architecture.md` section 8):
 
-- No `dist/wasm/` and no component: the shipped world names no
-  `tehas:adapter/http` import, so nothing compiles against it yet; the
-  manifest already names `dist/wasm/adapter.wasm`
-  (tehas-factory#3323; the recipe is in `BUILD.md`).
+- No `dist/wasm/` and no component bytes yet: the world carries the
+  http import (tehas-factory#4288); the first build adds the exact
+  toolchain pin and runs the recipe in `BUILD.md`; the manifest already
+  names `dist/wasm/adapter.wasm`.
 - The `plugin` job builds nothing and compares no component bytes;
-  `tehas plugin check` is a placeholder (tehas-factory#3301, #3323).
+  `tehas plugin check` is a placeholder (tehas-factory#3301).
 - The tests' Python is held by `mypy --strict` in the `types` job, not
   by `py-escape`, which reads `src/` only.
 - No check library vendored (`profiles = []`), and no Kani proofs while

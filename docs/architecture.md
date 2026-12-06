@@ -69,9 +69,9 @@ The departures this repository takes, each with its reason:
 
 | Departure | Reason | Until |
 | --- | --- | --- |
-| No `dist/wasm/` and no component bytes | The shipped `tehas:adapter` world names no `tehas:adapter/http` import, so the adapter's one way out does not exist to compile against; `xtask adapter-component` refuses every component meanwhile, and `BUILD.md` holds the recipe | tehas-factory#3323 |
-| The manifest names `dist/wasm/adapter.wasm`, which is not here | The manifest is written to the shape the code will take; nothing vets or installs this repository before the component is built | tehas-factory#3323 |
-| The `plugin` job builds nothing and compares no component bytes; `tehas plugin check` is a placeholder | The component cannot build yet (the world's missing import), and the command does not exist yet | tehas-factory#3323, #3301 |
+| No `dist/wasm/` and no component bytes | The world names its `tehas:adapter/http` import (tehas-factory#4288); the build is the next step, needing its one exact toolchain pin, and `BUILD.md` holds the recipe | the first component build |
+| The manifest names `dist/wasm/adapter.wasm`, which is not here | The manifest is written to the shape the code will take; nothing vets or installs this repository before the component is built | the first component build |
+| The `plugin` job builds nothing and compares no component bytes; `tehas plugin check` is a placeholder | The component is not built yet, and the command does not exist yet | tehas-factory#3301 |
 | The tests' Python is held by `mypy --strict` in the `types` job, not by `py-escape` | In a plugin `py-escape` reads `src/` only, and the tests sit outside it | a minor of the standard that says otherwise |
 | No check library vendored (`profiles = []`) | The rust library's checks join with the caller work, when the factory's callers take their ports from the adapter host | tehas-factory#3325 |
 | No Kani proofs | The pure core is not yet split from the effects, and a proof needs a pure module to stand on | tehas-factory#3227 |

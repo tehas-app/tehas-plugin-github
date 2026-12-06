@@ -14,12 +14,11 @@ The native effect modules the built-in adapter still runs (`gh.rs`,
 copy unchanged while the factory's built-in adapter still calls them
 (tehas-factory#3327 removes that path). The component's own shell —
 one module that answers `transport::Transport` with the world's
-`http.request` import — is the piece that waits: the shipped
-`tehas:adapter@2.0.0` world names no `tehas:adapter/http` yet
-(tehas-factory#3323), so the import cannot be written or vetted. Until
-it lands, no component exists to vet and `dist/wasm/adapter.wasm` is
-absent; `xtask adapter-component` in the factory refuses every
-component for exactly that reason and says so.
+`http.request` import — is the piece that waits on the build, not on
+the world: the world named its `tehas:adapter/http` import with
+tehas-factory#4288, so the shell can be written and vetted now. Until
+the first component lands, `dist/wasm/adapter.wasm` is absent and the
+factory's `xtask adapter-component` has no bytes of ours to check.
 
 The build recipe and its toolchain pin are in `BUILD.md`. `dist/`
 holds what the host vets and runs, built from here and committed:

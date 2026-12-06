@@ -2030,6 +2030,90 @@ interface outcome {
   }
 }
 
+/// The adapter's one way out (10.3), from the host's documented
+/// source `console/adapter-api/wit/host-http.wit`, byte for byte
+/// but for its import line: the same shapes the host's bindings read.
+interface http {
+  use outcome.{outcome, pool};
+
+  /// One `http.request` as the world hands it to the host: the origin id,
+  /// method, path and query as separate fields, the component's headers
+  /// and body. The addresses come from the resolver, never from here
+  /// (10.3).
+  record http-request {
+    /// The origin id from the manifest.
+    origin: string,
+    /// The host the request asks for; it must be the origin's host.
+    host: string,
+    /// The method, upper case.
+    method: string,
+    /// The path, starting with `/`, without its query.
+    path: string,
+    /// The query as a field of its own, without the `?`.
+    query: option<string>,
+    /// The headers the component asked for. The refused list stops any
+    /// of them that is the host's to set.
+    headers: list<tuple<string, string>>,
+    /// The request body, if any.
+    body: option<list<u8>>,
+    /// The budget pool the call draws on.
+    pool: pool,
+    /// `Tehas-Request-Id`, the 128 random bits of the port call.
+    request-id: string,
+  }
+
+  /// What the site answered, with only the allow-list's answer headers
+  /// (10.3). The body is capped by the reader, counted after
+  /// decompression (5.3).
+  record response {
+    /// The status the site answered with.
+    status: u16,
+    /// The body.
+    body: list<u8>,
+    /// The answer headers the egress seam read, filtered to the
+    /// allow-list before the caller sees any: `Set-Cookie`,
+    /// `WWW-Authenticate` and `Location` never reach the engine.
+    headers: list<tuple<string, string>>,
+  }
+
+  /// Refused, with the ports' outcome and the diagnostic cause apart
+  /// (5.4). The cause is one of the named words and never carries a
+  /// query, a header value or a secret.
+  record answer-refused {
+    /// The ports' outcome.
+    outcome: outcome,
+    /// The diagnostic cause, one of the named words.
+    cause: option<string>,
+  }
+
+  /// The adapter stops with 78: the credential a route needs is missing
+  /// or malformed, and the words name which setting is missing. The
+  /// serving arm turns this into the process exit; the gate itself sends
+  /// nothing.
+  record answer-stop {
+    /// Always 78: the config exit.
+    exit: s32,
+    /// The setting the factory holds and names.
+    setting: string,
+  }
+
+  /// What the gate answers an `http.request` with.
+  variant answer {
+    /// The gate held the request and the site answered. The headers are
+    /// the allow-list's alone.
+    sent(response),
+    /// Refused, with the ports' outcome and the diagnostic cause apart.
+    refused(answer-refused),
+    /// The adapter stops with 78, naming the setting.
+    stop(answer-stop),
+  }
+
+  /// The adapter's one way out (10.3): the request crosses the gate and
+  /// the gate answers. Bound to the port call in flight — outside one,
+  /// every request is refused.
+  request: func(req: http-request) -> answer;
+}
+
 /// What an adapter implements: the site's own answers, and one
 /// resource for each handle it makes.
 interface site {
@@ -2305,5 +2389,6 @@ interface site {
 /// what the host gives it.
 world adapter {
   import outcome;
+  import http;
   export site;
 }
