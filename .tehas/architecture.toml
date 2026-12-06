@@ -35,9 +35,10 @@ pattern = '\bstd::(time|net|fs|env|process)\b|\bSystemTime\b|\bInstant::now\b|\b
 files = ["src/**"]
 # The effect modules: the shell and the runners, the shim and the write
 # modules, the ports that reach the network, the clock and environment
-# reads. They hold all 23 measured lines between them; the core outside
-# these ten files is clean. The list shrinks when tehas-factory#3227
-# splits the pure core.
+# reads, and the component's one shell module, which joined the list
+# when it landed (its single hit is the one http::request call it owns).
+# The core outside these files is clean. The list shrinks when
+# tehas-factory#3227 splits the pure core.
 allowed = [
   "src/access.rs",
   "src/curl.rs",
@@ -49,10 +50,11 @@ allowed = [
   "src/port/code_host/download.rs",
   "src/port/site.rs",
   "src/shell.rs",
+  "src/wit_shell.rs",
 ]
 comment = "//"
 max = 0
-why = "the ten allowed files are the effects half of the frozen copy that moved with tehas-factory#3226; every effect line sits in one of them, so the max stays 0 outside them, and tehas-factory#3227 removes entries as the pure core splits out"
+why = "the allowed files are the effects half of the frozen copy that moved with tehas-factory#3226, plus the component's shell module, which the row's own text says joins allowed when it lands and which landed with the first component build; every effect line sits in one of them, so the max stays 0 outside them, and tehas-factory#3227 removes entries as the pure core splits out"
 
 [[check]]
 id = "plugin-provider"
