@@ -7,10 +7,13 @@ so the link names `main`; it moves to v3's date tag once v3 is stamped.
 This repository is the GitHub adapter of tehas, delivered as a blessed
 adapter plugin (`kind: "adapter"`, plugin standard v3 section 2a): the one
 implementation of the GitHub port, called by the core on its own path,
-one WebAssembly component that implements the `tehas:adapter` world. It
-holds no adapter code yet. The code lives in tehas-factory's
-`console/github` until it moves here in one step (tehas-factory#3326);
-until then this repository is the skeleton the code lands in.
+one WebAssembly component that implements the `tehas:adapter` world. The
+adapter's source moved here in one step (tehas-factory#3326); this
+repository owns the component, its build and its docs, and the factory's
+`console/github` copy is marked frozen until tehas-factory#3327 deletes
+it. The component is not built yet: the shipped world names no
+`tehas:adapter/http` import, and `BUILD.md` says what the build will be
+once tehas-factory#3323 adds it.
 
 ## Architecture
 
@@ -39,17 +42,17 @@ The rules in short (coding standard v3; the questions are in
 The departures this repository takes (their reasons are in
 `docs/architecture.md` section 8):
 
-- No adapter code, no `dist/` and no `routes.json` until the code moves
-  here (tehas-factory#3326); the manifest already names
-  `dist/wasm/adapter.wasm`.
-- The `plugin` job builds nothing and compares no `dist/`;
-  `tehas plugin check` is a placeholder (tehas-factory#3301, #3326).
-- R11 to R14's checks count only `src/README.md` until the source is
-  here (tehas-factory#3326).
+- No `dist/wasm/` and no component: the shipped world names no
+  `tehas:adapter/http` import, so nothing compiles against it yet; the
+  manifest already names `dist/wasm/adapter.wasm`
+  (tehas-factory#3323; the recipe is in `BUILD.md`).
+- The `plugin` job builds nothing and compares no component bytes;
+  `tehas plugin check` is a placeholder (tehas-factory#3301, #3323).
 - The tests' Python is held by `mypy --strict` in the `types` job, not
   by `py-escape`, which reads `src/` only.
-- No check library vendored (`profiles = []`) and no Kani proofs while
-  there is no Rust (tehas-factory#3326).
+- No check library vendored (`profiles = []`), and no Kani proofs while
+  the pure core is not split from the effects (tehas-factory#3227);
+  both join with the caller work (tehas-factory#3325).
 - The `types` and `plugin` jobs, and `bin/verify`, install the pinned
   tools of `tests/requirements.txt` from the package index, by hash;
   nothing else reaches the network.
