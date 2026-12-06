@@ -1,8 +1,8 @@
 # The few pure rules of the factory's core that the component's core calls:
 # the sum of a corpus document, the finder of a marker in a text, and the
 # hold of a spent budget. They are copied from the factory's `console/core`
-# at the revision BUILD.md names, because that crate is a workspace member
-# of the factory and no build outside it can take it: tehas-ports is the
+# at the revision dist/PROVENANCE names, because that crate is a workspace
+# member of the factory and no build outside it can take it: tehas-ports is the
 # ports' vendoring, and these three rules join it the same way for the
 # component build. The rules' owner stays the factory: a change there is
 # brought here by a commit that says so, and this copy moves whole or not

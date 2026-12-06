@@ -34,9 +34,12 @@ the one compiler that writes it. This file says what that build is.
    trait says, `Refused(Unsupported)`). Two crates the adapter's core
    names are the factory's workspace crates and are not published, so
    they are vendored under `crates/`: `tehas-ports` byte-for-byte from
-   tehas-factory `console/ports` at rev 2c897d2f0d9491aba01de2dd38ad32791adae0d8,
-   and `tehas-core` as the three helpers this crate calls (the sum, two
-   text laws, the spent floor), each with its provenance in its header.
+   tehas-factory `console/ports`, and `tehas-core` as the three helpers
+   this crate calls (the sum, two text laws, the spent floor). The exact
+   factory revision each was copied at is data, not prose: it lives in
+   `dist/PROVENANCE`, the file beside `HASHES` that names each vendored
+   crate's source and rev, read by the manifest test and held by the
+   digest lines.
    The release profile aborts on a panic (`panic = "immediate-abort"`,
    which is why the manifest opens with its cargo-features line) and
    links without `lto`: the call edge from the funnel to the shell must
