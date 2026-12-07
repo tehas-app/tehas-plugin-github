@@ -3,10 +3,10 @@
 # above 0 says why.
 #
 # In a plugin, R11 to R14's checks count in src/ only (dist/ is the host's
-# to vet). src/ holds no code yet: the adapter's source moves here in one
-# step with tehas-factory#3326, and these checks count it from that commit.
-# The checks of the rust library (github-rest, gh-argv, raw-statuses) join
-# then too, scoped to the modules that own GitHub's names.
+# to vet). src/ holds the adapter's source since the move with
+# tehas-factory#3326, and these checks count it from that commit. The checks
+# of the rust library (github-rest, gh-argv, raw-statuses) join with the
+# caller work, scoped to the modules that own GitHub's names.
 version = 1
 method = "https://github.com/tehas-app/tehas-standard"
 
@@ -17,7 +17,6 @@ what = "no Python escape hatch in src/: no type-ignore comment and no Any"
 pattern = '#\s*type:\s*ignore|\bAny\b'
 files = ["src/**"]
 max = 0
-why = "the scope changed from the base's scripts/: the architecture script there is the standard's copy, pinned by sha256 in .tehas/tehas.toml and checked by the standard's own tests, so this count covers the repository's own Python under src/, which is where the adapter's source lands with tehas-factory#3326"
 
 [[check]]
 id = "model-pure"
@@ -25,8 +24,15 @@ rule = "R13"
 what = "the adapter's core reads no clock, network, file, environment or process; the http.request calls live in one shell module, which joins allowed when it lands"
 pattern = '\bstd::(time|net|fs|env|process)\b|\bSystemTime\b|\bInstant::now\b|\bhttp::request\b|\bfetch\s*\(|\bDate\.now\b|\bnew Date\(\)'
 files = ["src/**"]
+# The component's one shell module: its single hit is the one
+# http::request call it owns. The effect modules of the native shape
+# left the list when that shape was removed.
+allowed = [
+  "src/wit_shell.rs",
+]
 comment = "//"
 max = 0
+why = "the one allowed file is the component's shell module, which the row's own text says joins allowed when it lands and which landed with the first component build; every effect line sits in it, so the max stays 0 outside it"
 
 [[check]]
 id = "plugin-provider"
@@ -34,4 +40,13 @@ rule = "R14"
 what = "no model provider's host or key in src/; an adapter reaches only its origins through http.request"
 pattern = '(api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|OPENAI_API_KEY|ANTHROPIC_API_KEY)'
 files = ["src/**"]
+max = 0
+
+[[check]]
+id = "rs-escape"
+rule = "R12"
+what = "no Rust escape hatch in src/: no allow or expect attribute, no unsafe, no transmute, no unreachable, panic or todo macro"
+pattern = '#!?\[(allow|expect)\(|\bunsafe\b|\bstd::mem::transmute\b|\bunreachable!\s*\(|\bpanic!\s*\(|\btodo!\s*\('
+files = ["src/**"]
+comment = "//"
 max = 0

@@ -2,9 +2,9 @@
 
 Explanation. The architecture description this repository keeps under
 tehas-standard v3 (`v3/repository.md` section 2.1), in arc42's sections
-and numbering. It describes the skeleton: the adapter's code moves here
-from tehas-factory's `console/github` in one step (tehas-factory#3326),
-and each section below grows with it.
+and numbering. It describes the repository after the move: the
+adapter's source came here from tehas-factory's `console/github` in one
+step (tehas-factory#3326), and each section below grows with the work.
 
 ## 1. Introduction and goals
 
@@ -46,6 +46,19 @@ Container level (C4). Today the repository holds:
 | The manifest | the plugin's kind, its one ask, its origins and the adapter world it implements | `tehas-plugin.json` |
 | The schema copy | the host's manifest schema, pinned by sha256 | `schema/` |
 | The manifest test | that the manifest fits the schema and the adapter rules | `tests/test_manifest.py` |
+| The adapter's source | GitHub's routes, fields, headers and statuses; the pure decisions and, in one shell module, the effects | `src/` (R11 to R14 count here) |
+| The world's copy | the `tehas:adapter@2.0.0` world as tehas-factory#4288 named its http import; not yet the factory's current copy | `wit/adapter.wit` |
+| The routes table | the generated method-and-shape mapping, and the digest list of the shipped bytes | `dist/routes.json`, `dist/HASHES` |
+| The build recipe | the component build as it runs, and the one compiler and reader it pins | `BUILD.md` |
+
+The adapter's source has one shape, the component: the pure core
+(`routes.rs`, `corpus.rs`), the typed seam (`transport.rs`), the one
+shell module (`wit_shell.rs`) and the export (`adapter_export.rs`). The
+native shape that came with the move, the built-in adapter's `gh` and
+`curl` effect code and the port readers over them, was removed whole:
+nothing here called it, and the factory runs its own frozen copy until
+tehas-factory#3327 deletes it. The port readers return with the caller
+work (tehas-factory#3325), written over the typed seam.
 
 **Knowledge map.** One owner for each piece of knowledge here:
 
@@ -53,7 +66,7 @@ Container level (C4). Today the repository holds:
 | --- | --- | --- |
 | The manifest's shape | tehas-factory, `api/plugin-manifest.schema.json` | `schema/` here, a byte copy pinned by sha256 (0 hand copies) |
 | The origins GitHub is reached at | `tehas-plugin.json` | the vetted entry, which must name the same set with the same flags (by design) |
-| GitHub's routes, fields and statuses | tehas-factory `console/github` today; this repository after the move | nowhere else (the factory's architecture test counts them) |
+| GitHub's routes, fields and statuses | this repository: `src/` and the generated `dist/routes.json`; the factory's `console/github` copy is frozen until tehas-factory#3327 deletes it | nowhere else (the factory's architecture test counts them) |
 
 **Ports, adapters and fakes.** The ports and their fakes are the
 factory's (`console/ports`). This repository is their GitHub adapter. The
@@ -65,13 +78,10 @@ The departures this repository takes, each with its reason:
 
 | Departure | Reason | Until |
 | --- | --- | --- |
-| No adapter code, no `dist/`, no `routes.json` | The code stays in tehas-factory's `console/github` until it moves in one step, so it never lives in two places (R1) | tehas-factory#3326 |
-| The `plugin` job builds nothing and compares no `dist/`; `tehas plugin check` is a placeholder | There is nothing to build yet, and the command does not exist yet | tehas-factory#3326, #3301 |
-| The manifest names `dist/wasm/adapter.wasm`, which is not here | The manifest is written to the shape the code will take; nothing vets or runs this repository before the code lands | tehas-factory#3326 |
-| R11 to R14's checks count only `src/README.md` | In a plugin they read `src/` only, and `src/` holds no code yet; a check whose files match nothing would hold at any count | tehas-factory#3326 |
+| The `plugin` job builds nothing and compares no component bytes; `tehas plugin check` is a placeholder | The command to compare them does not exist yet; the bytes it would compare are in `dist/`, built to the recipe; the factory has no command line check for them yet | tehas-factory#3301 |
 | The tests' Python is held by `mypy --strict` in the `types` job, not by `py-escape` | In a plugin `py-escape` reads `src/` only, and the tests sit outside it | a minor of the standard that says otherwise |
-| No check library vendored (`profiles = []`) | The rust library's checks would match no file yet | tehas-factory#3326 |
-| No Kani proofs | No Rust code yet; the proofs start with the pure core when it moves here | tehas-factory#3326 |
+| No check library vendored (`profiles = []`) | The rust library's checks join with the caller work, when the factory's callers take their ports from the adapter host | tehas-factory#3325 |
+| No Kani proofs | The proofs are not written yet; since the native shape left, the pure core stands apart from the one shell module, which is what a proof needs | #6 |
 | The `types` and `plugin` jobs, and `bin/verify`, install the pinned tools of `tests/requirements.txt` from the package index; the standard's jobs run with no network | The Python tools (jsonschema, mypy) are not on the runner; each is pinned by version and by hash, installed with `--require-hashes` and `--no-deps`, and nothing else reaches the network | a runner image that carries the tools, or a minor of the standard that says otherwise |
 
 ## 9. Architecture decisions

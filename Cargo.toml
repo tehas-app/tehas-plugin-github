@@ -1,0 +1,36 @@
+# The GitHub adapter as one component: the pure decision core, the typed
+# seam to the host's one way out, the shell that carries it, and the
+# export of the adapter world. The recipe, the toolchain and the provenance
+# of the vendored crates are in BUILD.md.
+#
+# The crate has one shape, the component: the pure modules, `transport`
+# and the two component modules. No feature selects another.
+cargo-features = ["panic-immediate-abort"]
+
+[package]
+name = "github-adapter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "github_adapter"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tehas-core = { path = "crates/tehas-core" }
+tehas-ports = { path = "crates/tehas-ports" }
+wit-bindgen = "0.64"
+
+[profile.release]
+# The component imports no WASI (spec 10.2), so a panic has nowhere to
+# print: it ends as a trap, which the host reads as the call failing. This
+# also keeps the std of the build-std pass out of the output, so the bytes
+# name no wasi:cli and wasi:io import. It needs the nightly toolchain that
+# rust-toolchain.toml pins, and its `-Z build-std` on the command line,
+# which is what makes the panic machinery of the copied std part of the
+# component's own build.
+panic = "immediate-abort"

@@ -1,0 +1,28 @@
+//! The GitHub adapter: tehas's terms answered from GitHub, as the adapter
+//! plugin the host vets and runs.
+//!
+//! The crate has one shape, the component: the pure decision core
+//! (`routes` and `corpus`), `transport` as the typed seam to the host's
+//! one way out, `wit_shell` as the one module that calls the world's
+//! `http.request`, and `adapter_export` as the export of the
+//! `tehas:adapter` world. The recipe is `BUILD.md`; the rules of the world
+//! are spec 10.2 and 10.3.
+//!
+//! The port's own answers join the component with the caller work
+//! (tehas-factory#3325), which is what will start sending real
+//! `http.request`s through the shell.
+//!
+//! No library crate depends on this one: a program's wiring does.
+
+// No crate-wide prohibition of unsafe code: the two wit-bindgen macro
+// calls write extern "C" ABI functions and handles into the shell and the
+// export, under that attribute by construction, so no guest of a world
+// could be built under it. No line of this crate's own source carries the
+// attribute: the gate of `architecture.toml` measures the text of `src/`
+// and holds the count.
+
+pub mod adapter_export;
+pub mod corpus;
+pub mod routes;
+pub mod transport;
+pub mod wit_shell;

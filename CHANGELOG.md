@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- The `component` feature, which gated nothing, and `tehas-core`'s
+  unused dependency on `tehas-ports` are gone, and the component is
+  rebuilt without them.
+- serde_json moves to 1.0.157 for RUSTSEC-2026-0649, and the component
+  is rebuilt with it.
+- The crate has one shape, the component. The `native` feature is gone,
+  and with it every module only it built: the `gh` and `curl` effect
+  code, the shim, the access and shell modules, the runners, the port
+  readers over them and their tests, fakes and fixtures (`host/`,
+  `tests/label_writes/`), and the two vendored `tehas-core` rules only
+  they called. That shape no longer compiled here, nothing in the
+  crate called it, and the factory's built-in adapter runs its own
+  frozen copy until tehas-factory#3327. The port readers return with
+  the caller work (tehas-factory#3325), over the typed `http.request`
+  seam.
+- The adapter's source moved here from tehas-factory's `console/github`
+  in one step (tehas-factory#3326): the pure decision core with the
+  port mapping, the request builder and the typed `http.request` seam,
+  the port implementations, and the native effect modules that still
+  serve the factory's built-in adapter until tehas-factory#3327. The
+  manifest follows spec 2.0.0-r13 and serves the three realms of 10.1:
+  `code-host`, `issues` and `tickets`. `dist/routes.json` carries the
+  factory generator's bytes, pinned by sha256 in the tests, with
+  `dist/HASHES` holding `dist/` against a swap; `wit/adapter.wit` copies
+  the world as tehas-factory#4288 named its http import. `BUILD.md` says
+  how the component is built.
 - The repository follows tehas-standard v3: the pointer
   `.tehas/tehas.toml` at `v3`, the canonical architecture script and its
   tests vendored and pinned by sha256, `.tehas/architecture.toml` with

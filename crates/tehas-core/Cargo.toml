@@ -1,0 +1,16 @@
+# The one pure rule of the factory's core that the component's core calls:
+# the sum of a corpus document. It is copied from the factory's `console/core`
+# at the revision dist/PROVENANCE names, because that crate is a workspace
+# member of the factory and no build outside it can take it: tehas-ports is the
+# ports' vendoring, and this rule joins it the same way for the
+# component build. The rule's owner stays the factory: a change there is
+# brought here by a commit that says so, and this copy moves whole or not
+# at all.
+[package]
+name = "tehas-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+sha2 = "0.11"

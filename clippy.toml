@@ -1,0 +1,12 @@
+# The lints of the factory's workspace that bind this crate too, and the
+# denial the adapter world's rule adds: time is call input, so a clock call
+# would trap in the component and is refused at the lint instead
+# (spec 10.2, "Time is call input").
+disallowed-macros = [
+  { path = "std::println", reason = "the component has no stdout: the ports' answer carries every word" },
+  { path = "std::print", reason = "the component has no stdout: the ports' answer carries every word" },
+]
+disallowed-methods = [
+  { path = "std::time::Instant::now", reason = "time is call input (spec 10.2): a method of the world takes the second it needs as an argument, and a clock call would trap" },
+  { path = "std::time::SystemTime::now", reason = "time is call input (spec 10.2): a method of the world takes the second it needs as an argument, and a clock call would trap" },
+]
