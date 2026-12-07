@@ -12,6 +12,7 @@ import copy
 import hashlib
 import json
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -317,17 +318,20 @@ class Component(unittest.TestCase):
         hit = re.search(r"\b[0-9a-f]{7,40}\b", text)
         self.assertIsNone(hit, f"BUILD.md carries a hex run: {hit.group(0) if hit else ''}")
 
-    def test_the_two_features_never_stand_together(self) -> None:
-        # lib.rs says the two features are never on together; the crate
-        # must say it too, at compile time: a build that asked for both
-        # would pull the native effect paths beside the component.
-        source = (ROOT / "src" / "lib.rs").read_text(encoding="utf-8")
-        self.assertRegex(
-            source,
-            r'#\[cfg\(all\(feature = "component", feature = "native"\)\)\]\s*'
-            r'(//[^\n]*\n\s*)*compile_error!',
-            "the crate does not refuse a build that asks for both shapes",
-        )
+    def test_the_crate_has_no_native_feature(self) -> None:
+        # The crate has one shape, the component: no feature names a
+        # second one, and no line of src/ is compiled only under it. The
+        # built-in adapter's effect paths went with that shape.
+        manifest = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+        features = manifest.get("features", {})
+        self.assertIsInstance(features, dict, "Cargo.toml: features is not a table")
+        self.assertNotIn("native", features, "Cargo.toml names a native feature")
+        hits = [
+            str(path.relative_to(ROOT))
+            for path in sorted((ROOT / "src").rglob("*.rs"))
+            if 'feature = "native"' in path.read_text(encoding="utf-8")
+        ]
+        self.assertEqual(hits, [], "src/ compiles code under a native feature")
 
     def test_the_export_names_the_realms_in_the_manifest_order(self) -> None:
         # The realm words are the manifest's, in the manifest's order: the
