@@ -82,7 +82,7 @@ static SHELL: OnceLock<Ask> = OnceLock::new();
 fn mapping() -> Option<&'static routes::Mapping> {
     static MAPPING: OnceLock<Option<routes::Mapping>> = OnceLock::new();
     MAPPING
-        .get_or_init(|| routes::parse(include_str!("../dist/routes.json")).ok())
+        .get_or_init(|| routes::parse(include_str!("routes.json")).ok())
         .as_ref()
 }
 

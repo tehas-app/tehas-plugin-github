@@ -855,7 +855,7 @@ mod tests {
 
     /// The committed mapping, as the component reads it.
     fn committed() -> Mapping {
-        parse(include_str!("../dist/routes.json")).expect("the committed mapping reads")
+        parse(include_str!("routes.json")).expect("the committed mapping reads")
     }
 
     fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {

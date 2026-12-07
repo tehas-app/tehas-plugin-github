@@ -11,6 +11,13 @@ headers and the body, and the host builds the address. The build is
 `dist/wasm/adapter.wasm`, with `rust-toolchain.toml` naming the one
 compiler that writes it. This file says what that build is.
 
+`dist/` is built, never tracked (plugin standard v3 section 3), and
+`.gitignore` names it. One command writes it and the release package:
+`bin/build <tag> <out-dir>`, below. The two files of `dist/` that are
+data and not built have a tracked home outside it, and `bin/build`
+copies them in: `src/routes.json` to `dist/routes.json`, and
+`crates/PROVENANCE` to `dist/PROVENANCE`.
+
 ## The recipe
 
 1. Toolchain: `rust-toolchain.toml` pins `nightly-2026-08-21` exactly,
@@ -41,9 +48,12 @@ compiler that writes it. This file says what that build is.
    published, so they are vendored under `crates/`: `tehas-ports`
    byte-for-byte from tehas-factory `console/ports`, and `tehas-core` as
    the one helper this crate calls (the sum). The exact factory revision
-   each was copied at is data, not prose: it lives in `dist/PROVENANCE`,
-   the file beside `HASHES` that names each vendored crate's source and
-   rev, read by the manifest test and held by the digest lines.
+   each was copied at is data, not prose: it lives in
+   `crates/PROVENANCE`, beside the crates, the file that names each
+   vendored crate's source and rev, read by the manifest test.
+   `bin/build` copies it to `dist/PROVENANCE`, where the package index
+   holds it. It lives beside the crates because it describes them, and a
+   vendoring change touches both in one commit.
    The release profile aborts on a panic (`panic = "immediate-abort"`,
    which is why the manifest opens with its cargo-features line) and
    links without `lto`: the call edge from the funnel to the shell must
@@ -61,7 +71,8 @@ compiler that writes it. This file says what that build is.
    The result is `target/wasm32-wasip2/release/github_adapter.wasm`:
    for this target the component is cargo's own — rustc writes the
    core and componentizes it against the world wit-bindgen embedded.
-   Copy it to `dist/wasm/adapter.wasm`.
+   `bin/build` runs this step offline (`--frozen`) and copies the result
+   to `dist/wasm/adapter.wasm`.
 
 4. Read it back with the pinned reader (`cargo install wasm-tools
    --version 1.264.0 --locked`; the build used 1.264.0):
@@ -74,20 +85,49 @@ compiler that writes it. This file says what that build is.
    `import tehas:adapter/http@2.0.0` and `export tehas:adapter/site@2.0.0`:
    two of the world's three imports and no wasi import at all. The world
    allows `log` and never owes it, and nothing here logs yet, so the
-   component does not import it. The digest
-   lines beside the bytes are rewritten from them with `sha256sum`
-   (relative names, two spaces, sorted).
+   component does not import it.
 
-5. `dist/routes.json` is never written here: the factory's generator
-   owns it (`xtask routes --out`), and the plugin test pins its sha256.
+5. The mapping is never written here: the factory's generator owns it
+   (`xtask routes --out`). Its bytes live in `src/routes.json`, where the
+   component compiles them in, and the manifest test pins their sha256.
+   In the package they sit at `dist/routes.json`, where the factory's
+   check reads them.
 
 6. The factory has no command line check for a component yet. Its
    loader's import check (tehas-factory#4352) is a library function, and
    these bytes have not been run through it. It allows exactly
    `outcome`, `http` and `log`, needs `http`, and refuses any wasi
    import. What is proven here: two clean builds of the same pin compare
-   byte for byte, the read back of step 4 shows `outcome` and `http` and
-   the export and no wasi, and the digest lines match the bytes.
+   byte for byte, give the same archive and the same package digest, and
+   the read back of step 4 shows `outcome` and `http` and the export and
+   no wasi.
+
+## The one command and the release package
+
+`bin/build <tag> <out-dir>` is the repository's one build command
+(plugin standard v3 section 3), and the release workflow runs it on the
+tagged commit. It runs steps 1 to 4 offline: `cargo build --frozen`
+with the pinned toolchain, the crates from the lockfile out of cargo's
+cache (filled beforehand by `cargo fetch --locked`, for the crates the
+host's build step needs, and `cargo fetch --locked -Z build-std --target
+wasm32-wasip2`, which fetches the standard library's crates too) and the
+two vendored crates under `crates/`. It writes the machine's own
+locations into the bytes as fixed words (cargo's home as `/cargo`, the
+toolchain's sources as `/rustc`, the checkout as `/build`), so a build
+on any host gives the same bytes, and the bytes differ from a plain
+step 3 build on purpose. It writes `dist/` afresh: the
+component, then the two data files copied from their tracked homes.
+Then it packs. It refuses a tree whose manifest, skill files or data
+differ from the commit.
+
+The packer is `tools/pack.py`, standard library only. It writes
+`<name>-<tag>.plugin.tgz` (section 3a): `tehas-plugin.json`, `dist/`
+whole, the skill files the manifest names (none today), and the index
+`tehas-package.sha256`, which lists every other file with its sha256.
+It prints the package digest, the sha256 of the index. The archive is
+written the same way every time, so two builds of one commit give the
+same archive and the same digest; `tests/test_package.py` holds every
+rule, and reads the `dist/` that `bin/build` wrote when there is one.
 
 ## What the component answers today
 

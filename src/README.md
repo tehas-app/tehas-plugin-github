@@ -16,12 +16,14 @@ and `curl` effect code, the shim, the runners and the port readers
 over them, is gone: nothing here called it, and the factory's built-in
 adapter runs its own frozen copy until tehas-factory#3327 deletes it.
 The port readers return with the caller work (tehas-factory#3325),
-written over `transport::Transport`. `dist/wasm/adapter.wasm` holds the
-component's bytes: the world's `outcome` and `http` imports, its `site`
-export, and no wasi, as `wasm-tools component wit` reads them back.
+written over `transport::Transport`. The component built from here,
+`dist/wasm/adapter.wasm`, has the world's `outcome` and `http` imports,
+its `site` export, and no wasi, as `wasm-tools component wit` reads
+them back.
 
-The build recipe and its toolchain pin are in `BUILD.md`. `dist/`
-holds what the host vets and runs, built from here and committed:
-`routes.json` is the factory generator's bytes, never a hand copy
-(`tests/test_manifest.py` pins its sha256), and `HASHES` holds `dist/`
-against a swap.
+`routes.json` here is the factory generator's bytes, never a hand copy
+(`tests/test_manifest.py` pins its sha256); the component compiles it
+in. The build recipe and its toolchain pin are in `BUILD.md`. `dist/`
+is built by `bin/build`, never tracked: it holds what the host vets and
+runs, the component and `routes.json` among it, and the release package
+carries it with the index `tehas-package.sha256`.

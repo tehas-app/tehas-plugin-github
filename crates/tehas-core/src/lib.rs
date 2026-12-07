@@ -1,6 +1,6 @@
 //! The one pure rule of `tehas-core` that this repository's component
 //! build needs. The item is a copy from the factory's `console/core` at
-//! the revision `dist/PROVENANCE` names, kept whole; nothing here is written
+//! the revision `crates/PROVENANCE` names, kept whole; nothing here is written
 //! fresh. The factory's crate is a workspace member and no build outside
 //! the factory takes it, so this rule is carried here the way
 //! `crates/tehas-ports` carries the ports: by copy, with one owner left

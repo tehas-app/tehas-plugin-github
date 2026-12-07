@@ -1,0 +1,385 @@
+"""The release package, `<name>-<tag>.plugin.tgz`, as plugin standard v3
+section 3a writes it: what the archive may hold, the index and its
+format, the archive's own rules, the reproducible writing, and the
+package digest.
+
+The packer is `tools/pack.py`. These tests read what it writes with the
+standard library's own readers, never with the packer's code.
+
+dist/ is built, never tracked. The laws run on a tree laid out as
+`bin/build` lays it out, from the tracked data and a stand-in for the
+component; the `Built` class reads the dist/ that `bin/build` wrote,
+when there is one.
+
+Run from the repository root, with the pinned tools of
+tests/requirements.txt installed:
+
+    python3 -I -m unittest discover -s tests
+"""
+
+import gzip
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from tools import pack  # noqa: E402
+
+PACKER = ROOT / "tools" / "pack.py"
+INDEX = "tehas-package.sha256"
+MANIFEST = "tehas-plugin.json"
+TAG = "v0.0.0-test"
+NAME = "github"
+INDEX_LINE = re.compile(r"\A([0-9a-f]{64})  (\S(?:.*\S)?)\Z")
+# The data bin/build copies into dist/, by its place in the package, and
+# its tracked source. dist/HASHES is gone: the index replaces it.
+DATA = {
+    "dist/PROVENANCE": ROOT / "crates" / "PROVENANCE",
+    "dist/routes.json": ROOT / "src" / "routes.json",
+}
+COMPONENT = "dist/wasm/adapter.wasm"
+# A component's preamble: the magic, version 0x0d and layer 1.
+PREAMBLE = b"\0asm\x0d\x00\x01\x00"
+STAND_IN = PREAMBLE + b"stand-in"
+
+
+def members(archive: Path) -> list[tarfile.TarInfo]:
+    with tarfile.open(archive, mode="r:gz") as tar:
+        return tar.getmembers()
+
+
+def entry_path(info: tarfile.TarInfo) -> str:
+    """The entry's path, without the slash a directory entry may end in."""
+    return info.name[:-1] if info.isdir() and info.name.endswith("/") else info.name
+
+
+def contents(archive: Path) -> dict[str, bytes]:
+    """Each regular file of the archive, by path, with its bytes."""
+    found: dict[str, bytes] = {}
+    with tarfile.open(archive, mode="r:gz") as tar:
+        for info in tar.getmembers():
+            if info.isfile():
+                handle = tar.extractfile(info)
+                assert handle is not None
+                found[info.name] = handle.read()
+    return found
+
+
+def built_tree(base: Path) -> Path:
+    """A tree laid out as bin/build lays it out: the manifest, the tracked
+    data copied into dist/, and a stand-in for the component."""
+    root = base / "tree"
+    root.mkdir()
+    shutil.copyfile(ROOT / MANIFEST, root / MANIFEST)
+    for place, source in DATA.items():
+        (root / place).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, root / place)
+    (root / COMPONENT).parent.mkdir(parents=True, exist_ok=True)
+    (root / COMPONENT).write_bytes(STAND_IN)
+    return root
+
+
+def fake_root(base: Path, manifest: dict[str, object]) -> Path:
+    """A plugin tree with a manifest and a small dist/, for the packer's refusals."""
+    root = base / "plugin"
+    (root / "dist" / "wasm").mkdir(parents=True)
+    (root / MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+    (root / "dist" / "routes.json").write_bytes(b"{}\n")
+    (root / "dist" / "wasm" / "a.wasm").write_bytes(b"\0asm")
+    return root
+
+
+class Packed(unittest.TestCase):
+    """A tree laid out as bin/build lays it out, packed once into a
+    temporary directory."""
+
+    tmp: tempfile.TemporaryDirectory[str]
+    tree: Path
+    archive: Path
+    digest: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.tree = built_tree(Path(cls.tmp.name))
+        result = pack.pack(cls.tree, TAG, Path(cls.tmp.name))
+        cls.archive = result.archive
+        cls.digest = result.digest
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
+    def test_the_archive_is_named_by_the_manifest_and_the_tag(self) -> None:
+        self.assertEqual(self.archive.name, f"{NAME}-{TAG}.plugin.tgz")
+        self.assertEqual(self.archive.parent, Path(self.tmp.name))
+
+    # The archive's rules (3a, "The archive").
+
+    def test_it_is_one_gzip_member(self) -> None:
+        data = self.archive.read_bytes()
+        self.assertEqual(data[:3], b"\x1f\x8b\x08", "not gzip with deflate")
+        unpacker = zlib.decompressobj(wbits=31)
+        unpacker.decompress(data)
+        self.assertTrue(unpacker.eof, "the gzip member does not end")
+        self.assertEqual(unpacker.unused_data, b"", "a second gzip member follows the first")
+
+    def test_the_gzip_header_holds_no_name_and_time_zero(self) -> None:
+        data = self.archive.read_bytes()
+        self.assertEqual(data[3], 0, "the gzip header sets a flag: a name, a comment or an extra field")
+        self.assertEqual(data[4:8], b"\0\0\0\0", "the gzip header's time is not 0")
+
+    def test_it_is_a_posix_tar(self) -> None:
+        raw = gzip.decompress(self.archive.read_bytes())
+        self.assertGreaterEqual(len(raw), 1024)
+        self.assertEqual(len(raw) % 512, 0, "the tar stream is not whole blocks")
+        self.assertEqual(raw[257:263], b"ustar\0", "the first header is not ustar or pax")
+
+    def test_every_entry_is_a_regular_file_or_a_directory(self) -> None:
+        for info in members(self.archive):
+            self.assertTrue(info.isfile() or info.isdir(), f"{info.name}: neither a regular file nor a directory")
+
+    def test_every_path_is_relative_utf8_with_no_dot_segment(self) -> None:
+        for info in members(self.archive):
+            path = entry_path(info)
+            path.encode("utf-8")
+            self.assertFalse(path.startswith("/"), f"{path}: absolute")
+            self.assertNotIn("\\", path, f"{path}: a backslash")
+            for segment in path.split("/"):
+                self.assertNotIn(segment, ("", ".", ".."), f"{path}: an empty, . or .. segment")
+
+    def test_no_two_entries_share_a_path(self) -> None:
+        paths = [entry_path(info) for info in members(self.archive)]
+        self.assertEqual(len(paths), len(set(paths)), "two entries share a path")
+
+    # Reproducible writing (3a, the builder SHOULD).
+
+    def test_the_entries_are_sorted_by_path_as_bytes(self) -> None:
+        paths = [entry_path(info).encode("utf-8") for info in members(self.archive)]
+        self.assertEqual(paths, sorted(paths))
+
+    def test_times_owners_and_groups_are_zero(self) -> None:
+        for info in members(self.archive):
+            self.assertEqual(info.mtime, 0, f"{info.name}: time")
+            self.assertEqual((info.uid, info.gid), (0, 0), f"{info.name}: owner or group")
+            self.assertEqual((info.uname, info.gname), ("", ""), f"{info.name}: owner or group name")
+
+    def test_modes_are_0644_or_0755(self) -> None:
+        for info in members(self.archive):
+            wanted = {0o755} if info.isdir() else {0o644, 0o755}
+            self.assertIn(info.mode, wanted, f"{info.name}: mode {info.mode:o}")
+
+    # What it holds (3a, "What it holds").
+
+    def test_the_root_holds_the_manifest_dist_and_the_index_alone(self) -> None:
+        # The manifest names no skill files, so there is no skills/.
+        tops = {entry_path(info).split("/")[0] for info in members(self.archive)}
+        self.assertEqual(tops, {MANIFEST, "dist", INDEX})
+
+    def test_dist_is_packed_whole(self) -> None:
+        packed = {p: b for p, b in contents(self.archive).items() if p.startswith("dist/")}
+        tree = {
+            p.relative_to(self.tree).as_posix(): p.read_bytes()
+            for p in (self.tree / "dist").rglob("*")
+            if p.is_file()
+        }
+        self.assertEqual(packed, tree)
+
+    def test_dist_holds_the_mapping_the_provenance_and_the_component(self) -> None:
+        # routes.json stays at dist/routes.json in the package, as the
+        # factory's check reads it; no dist/HASHES, since the index holds
+        # every file.
+        packed = {p: b for p, b in contents(self.archive).items() if p.startswith("dist/")}
+        self.assertEqual(set(packed), {*DATA, COMPONENT})
+        for place, source in DATA.items():
+            self.assertEqual(packed[place], source.read_bytes(), f"{place} is not its tracked source")
+
+    def test_the_manifest_is_the_commits_byte_for_byte(self) -> None:
+        self.assertEqual(contents(self.archive)[MANIFEST], (ROOT / MANIFEST).read_bytes())
+
+    # The index (3a, "The index").
+
+    def test_the_index_is_sha256sum_rows_ending_with_a_newline(self) -> None:
+        text = contents(self.archive)[INDEX].decode("utf-8")
+        self.assertTrue(text.endswith("\n"), "the index does not end with a newline")
+        lines = text[:-1].split("\n")
+        for line in lines:
+            self.assertRegex(line, INDEX_LINE, f"{line!r}: not 64 lower-case hex, two spaces, a path")
+
+    def test_the_index_is_sorted_by_path_as_bytes_each_path_once(self) -> None:
+        text = contents(self.archive)[INDEX].decode("utf-8")
+        paths = [line.split("  ", 1)[1].encode("utf-8") for line in text.splitlines()]
+        self.assertEqual(paths, sorted(paths), "the index is not sorted by path as bytes")
+        self.assertEqual(len(paths), len(set(paths)), "the index names a path twice")
+
+    def test_the_index_lists_every_other_file_and_nothing_else(self) -> None:
+        files = contents(self.archive)
+        rows = {}
+        for line in files[INDEX].decode("utf-8").splitlines():
+            digest, path = line.split("  ", 1)
+            rows[path] = digest
+        self.assertNotIn(INDEX, rows, "the index lists itself")
+        self.assertEqual(set(rows), set(files) - {INDEX})
+        for path, digest in rows.items():
+            self.assertEqual(hashlib.sha256(files[path]).hexdigest(), digest, f"{path}: not its row's hash")
+
+    # The digest, and the same digest twice.
+
+    def test_the_digest_is_the_sha256_of_the_index(self) -> None:
+        index = contents(self.archive)[INDEX]
+        self.assertEqual(self.digest, hashlib.sha256(index).hexdigest())
+
+    def test_two_packs_write_the_same_bytes_and_digest(self) -> None:
+        # The second pack reads a copy of the tree at another place, with
+        # other times and modes on its files: none of it reaches the archive.
+        with tempfile.TemporaryDirectory() as other:
+            copy = Path(other) / "tree"
+            copy.mkdir()
+            shutil.copy2(self.tree / MANIFEST, copy / MANIFEST)
+            shutil.copytree(self.tree / "dist", copy / "dist")
+            for path in [copy / MANIFEST, *(copy / "dist").rglob("*")]:
+                os.utime(path, (1_234_567_890, 1_234_567_890))
+                if path.is_file():
+                    path.chmod(0o600)
+            again = pack.pack(copy, TAG, Path(other))
+            self.assertEqual(again.digest, self.digest)
+            self.assertEqual(again.archive.read_bytes(), self.archive.read_bytes())
+
+    def test_the_command_writes_the_archive_and_prints_the_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as out:
+            done = subprocess.run(
+                [sys.executable, "-I", str(PACKER), str(self.tree), TAG, out],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(done.stdout, f"{self.digest}\n")
+            written = Path(out) / f"{NAME}-{TAG}.plugin.tgz"
+            self.assertEqual(written.read_bytes(), self.archive.read_bytes())
+
+
+@unittest.skipUnless((ROOT / "dist").is_dir(), "no dist/: bin/build has not run here")
+class Built(unittest.TestCase):
+    """The dist/ bin/build wrote: the tracked data, the component, and
+    nothing else; packed twice, the same bytes and digest."""
+
+    def test_dist_holds_the_data_and_the_component_alone(self) -> None:
+        present = {
+            p.relative_to(ROOT).as_posix() for p in (ROOT / "dist").rglob("*") if p.is_file() or p.is_symlink()
+        }
+        self.assertEqual(present, {*DATA, COMPONENT})
+        for place, source in DATA.items():
+            self.assertEqual((ROOT / place).read_bytes(), source.read_bytes(), f"{place} is not its tracked source")
+
+    def test_the_component_is_a_component(self) -> None:
+        data = (ROOT / COMPONENT).read_bytes()
+        self.assertEqual(data[: len(PREAMBLE)], PREAMBLE, f"{COMPONENT} is not a component")
+        self.assertGreater(len(data), len(STAND_IN), f"{COMPONENT} is the stand-in")
+
+    def test_two_packs_of_the_built_tree_agree(self) -> None:
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            first = pack.pack(ROOT, TAG, Path(one))
+            second = pack.pack(ROOT, TAG, Path(two))
+            self.assertEqual(first.digest, second.digest)
+            self.assertEqual(first.archive.read_bytes(), second.archive.read_bytes())
+
+
+class Skills(unittest.TestCase):
+    """skills/ goes into the package when the manifest names skill files,
+    and then only the files it names."""
+
+    def test_named_skill_files_are_packed_and_others_are_not(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake", "skills": ["skills/one/SKILL.md"]})
+            (root / "skills" / "one").mkdir(parents=True)
+            (root / "skills" / "one" / "SKILL.md").write_bytes(b"# one\n")
+            (root / "skills" / "loose.md").write_bytes(b"# loose\n")
+            result = pack.pack(root, TAG, Path(tmp))
+            files = contents(result.archive)
+            self.assertEqual(files["skills/one/SKILL.md"], b"# one\n")
+            self.assertNotIn("skills/loose.md", files)
+
+    def test_no_skills_named_means_no_skills_packed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake"})
+            (root / "skills").mkdir()
+            (root / "skills" / "loose.md").write_bytes(b"# loose\n")
+            result = pack.pack(root, TAG, Path(tmp))
+            tops = {entry_path(info).split("/")[0] for info in members(result.archive)}
+            self.assertEqual(tops, {MANIFEST, "dist", INDEX})
+
+
+class Refusals(unittest.TestCase):
+    """The packer writes nothing a host would refuse: it stops instead."""
+
+    def refused(self, root: Path, tag: str = TAG) -> None:
+        out = root.parent / "out"
+        out.mkdir(exist_ok=True)
+        with self.assertRaises(pack.PackError):
+            pack.pack(root, tag, out)
+        self.assertEqual(list(out.iterdir()), [], "a refused pack left a file behind")
+
+    def test_a_symbolic_link_in_dist_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake"})
+            (root / "dist" / "link").symlink_to("routes.json")
+            self.refused(root)
+
+    def test_a_fifo_in_dist_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake"})
+            os.mkfifo(root / "dist" / "pipe")
+            self.refused(root)
+
+    def test_a_backslash_in_a_name_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake"})
+            (root / "dist" / "a\\b").write_bytes(b"x")
+            self.refused(root)
+
+    def test_a_name_that_is_not_utf8_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake"})
+            with open(os.path.join(os.fsencode(root / "dist"), b"\xff.bin"), "wb") as handle:
+                handle.write(b"x")
+            self.refused(root)
+
+    def test_a_missing_dist_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake"})
+            shutil.rmtree(root / "dist")
+            self.refused(root)
+
+    def test_a_tag_that_is_not_one_file_name_word_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake"})
+            for tag in ("", "../v1", "v1/x", ".v1"):
+                self.refused(root, tag)
+
+    def test_a_named_skill_that_is_a_link_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake", "skills": ["skills/a.md"]})
+            (root / "skills").mkdir()
+            (root / "skills" / "a.md").symlink_to(root / MANIFEST)
+            self.refused(root)
+
+    def test_a_named_skill_outside_skills_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fake_root(Path(tmp), {"name": "fake", "skills": ["dist/routes.json"]})
+            self.refused(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

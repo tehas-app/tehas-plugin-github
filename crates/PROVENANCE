@@ -1,9 +1,9 @@
 # Vendored bytes: what each crate under crates/ was copied from, and at
 # which exact revision of the factory. Machine-read by
-# tests/test_manifest.py, named by BUILD.md, held by HASHES beside the
-# bytes it describes. A vendoring change rewrites these rows, rebuilds
-# (BUILD.md) and rewrites HASHES before it ships. The rules' owner
-# stays the factory: a copy moves whole or not at all.
+# tests/test_manifest.py and named by BUILD.md; bin/build copies it to
+# dist/PROVENANCE, where the package index holds it. A vendoring change
+# rewrites these rows and rebuilds (BUILD.md) before it ships. The
+# rules' owner stays the factory: a copy moves whole or not at all.
 tehas-ports.source = tehas-factory console/ports
 tehas-ports.rev = dd4305f2dd4004a790e478bd22cb1e7bf51d93c0
 tehas-core.source = tehas-factory console/core
