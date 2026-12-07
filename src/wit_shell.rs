@@ -241,129 +241,72 @@ fn unread_to_world(unread: Unread) -> world::Unread {
 mod tests {
     use super::*;
 
-    /// One typed request, every field filled, none left to a default.
-    fn request() -> HttpRequest {
-        HttpRequest {
-            origin: "api".to_string(),
-            host: "api.github.com".to_string(),
-            method: "GET".to_string(),
-            path: "/repos/o/r".to_string(),
-            query: Some("per_page=100".to_string()),
-            headers: vec![("accept".to_string(), "application/json".to_string())],
-            body: None,
-            pool: Pool::Calls,
-            request_id: "call-1".to_string(),
-        }
-    }
-
-    /// Every field of the typed request crosses the seam whole (10.3:
-    /// the words arrive separate, the pool names the budget).
+    /// Each of the eight outcomes reaches the world as its own case,
+    /// with what it carries whole: the export answers in the world's
+    /// words (10.2, the type owner is the world).
     #[test]
-    fn the_request_crosses_the_seam_whole() {
-        let crossed = to_world(&request());
-        assert_eq!(crossed.origin, "api");
-        assert_eq!(crossed.host, "api.github.com");
-        assert_eq!(crossed.method, "GET");
-        assert_eq!(crossed.path, "/repos/o/r");
-        assert_eq!(crossed.query.as_deref(), Some("per_page=100"));
-        assert_eq!(
-            crossed.headers,
-            vec![("accept".to_string(), "application/json".to_string())]
-        );
-        assert!(crossed.body.is_none());
-        assert!(matches!(crossed.pool, world::Pool::Calls));
-        assert_eq!(crossed.request_id, "call-1");
-    }
-
-    /// The three `Sent`s of a response arrive as the response itself.
-    #[test]
-    fn a_sent_answer_becomes_the_response_it_carries() {
-        let answer = from_answer(http::Answer::Sent(http::Response {
-            status: 200,
-            headers: vec![("etag".to_string(), "\"a\"".to_string())],
-            body: b"{}".to_vec(),
-        }));
-        let want = HttpAnswer::Sent(HttpResponse {
-            status: 200,
-            headers: vec![("etag".to_string(), "\"a\"".to_string())],
-            body: b"{}".to_vec(),
-        });
-        assert_eq!(answer, want);
-    }
-
-    /// A refusal keeps the outcome and the named cause apart (5.4).
-    #[test]
-    fn a_refused_answer_keeps_outcome_and_cause_apart() {
-        let answer = from_answer(http::Answer::Refused(http::AnswerRefused {
-            outcome: world::Outcome::Spent(world::OutcomeSpent {
-                pool: world::Pool::Search,
-                until: 123,
-            }),
-            cause: Some("spent".to_string()),
-        }));
-        let want = HttpAnswer::Refused {
-            outcome: Outcome::Spent {
-                pool: Pool::Search,
-                until: At::new(123),
-            },
-            cause: Some("spent".to_string()),
-        };
-        assert_eq!(answer, want);
-    }
-
-    /// A stop names the exit and the setting the factory holds.
-    #[test]
-    fn a_stop_names_the_exit_and_the_setting() {
-        let answer = from_answer(http::Answer::Stop(http::AnswerStop {
-            exit: 78,
-            setting: "github.token".to_string(),
-        }));
-        let want = HttpAnswer::Stop {
-            exit: 78,
-            setting: "github.token".to_string(),
-        };
-        assert_eq!(answer, want);
-    }
-
-    /// Each of the eight outcomes makes the round trip unchanged: the
-    /// same eight are written once on each side of the seam (10.2).
-    #[test]
-    fn every_outcome_makes_the_round_trip() {
-        for outcome in [
-            Outcome::NotFound,
-            Outcome::Conflict(Lost::HeadMoved),
-            Outcome::Refused(Refusal::NotMergeable),
-            Outcome::Forbidden,
-            Outcome::SignedOut,
-            Outcome::Spent {
+    fn every_outcome_reaches_the_world_as_its_own_case() {
+        assert!(matches!(
+            outcome_to_world(Outcome::NotFound),
+            world::Outcome::NotFound
+        ));
+        assert!(matches!(
+            outcome_to_world(Outcome::Conflict(Lost::HeadMoved)),
+            world::Outcome::Conflict(world::Lost::HeadMoved)
+        ));
+        assert!(matches!(
+            outcome_to_world(Outcome::Refused(Refusal::NotMergeable)),
+            world::Outcome::Refused(world::Refusal::NotMergeable)
+        ));
+        assert!(matches!(
+            outcome_to_world(Outcome::Forbidden),
+            world::Outcome::Forbidden
+        ));
+        assert!(matches!(
+            outcome_to_world(Outcome::SignedOut),
+            world::Outcome::SignedOut
+        ));
+        assert!(matches!(
+            outcome_to_world(Outcome::Spent {
                 pool: Pool::Priced,
                 until: At::new(7),
-            },
-            Outcome::Unavailable {
+            }),
+            world::Outcome::Spent(world::OutcomeSpent {
+                pool: world::Pool::Priced,
+                until: 7,
+            })
+        ));
+        assert!(matches!(
+            outcome_to_world(Outcome::Unavailable {
                 why: Passing::Timeout,
                 sent: Sent::Maybe,
-            },
-            Outcome::Unread(Unread::Cut),
-        ] {
-            let crossed = outcome_from_world(outcome_to_world(outcome.clone()));
-            assert_eq!(crossed, outcome);
-        }
+            }),
+            world::Outcome::Unavailable(world::OutcomeUnavailable {
+                why: world::Passing::Timeout,
+                sent: world::Sent::Maybe,
+            })
+        ));
+        assert!(matches!(
+            outcome_to_world(Outcome::Unread(Unread::Cut)),
+            world::Outcome::Unread(world::Unread::Cut)
+        ));
     }
 
-    /// The pools make the round trip both ways.
+    /// Each pool of the ports reaches the world as its own word.
     #[test]
-    fn every_pool_makes_the_round_trip() {
-        for pool in [Pool::Calls, Pool::Priced, Pool::Search, Pool::Writes] {
-            assert_eq!(
-                pool_to_world(pool),
-                match pool {
-                    Pool::Calls => world::Pool::Calls,
-                    Pool::Priced => world::Pool::Priced,
-                    Pool::Search => world::Pool::Search,
-                    Pool::Writes => world::Pool::Writes,
-                    _ => world::Pool::Unknown,
-                }
-            );
-        }
+    fn every_pool_reaches_the_world_as_its_own_word() {
+        assert_eq!(pool_to_world(Pool::Calls), world::Pool::Calls);
+        assert_eq!(pool_to_world(Pool::Priced), world::Pool::Priced);
+        assert_eq!(pool_to_world(Pool::Search), world::Pool::Search);
+        assert_eq!(pool_to_world(Pool::Writes), world::Pool::Writes);
+        assert_eq!(pool_to_world(Pool::Unknown), world::Pool::Unknown);
+    }
+
+    /// The world's `sent`, which the host's errors carry, reads as the
+    /// ports' own.
+    #[test]
+    fn the_worlds_sent_reads_as_the_ports() {
+        assert_eq!(sent_from_world(world::Sent::No), Sent::No);
+        assert_eq!(sent_from_world(world::Sent::Maybe), Sent::Maybe);
     }
 }

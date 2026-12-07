@@ -909,3 +909,101 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<HttpRequest,
         request_id: call.request_id.clone(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The committed mapping, as the component reads it.
+    fn committed() -> Mapping {
+        parse(include_str!("../dist/routes.json")).expect("the committed mapping reads")
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    /// A call of the caller's words alone.
+    fn call(arguments: &[(&str, &str)], query: &[(&str, &str)]) -> Call {
+        Call {
+            arguments: pairs(arguments),
+            query: pairs(query),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        }
+    }
+
+    /// The request names the route by its template and gives the
+    /// caller's value of each template variable beside it; the host
+    /// fills its own words and builds the address, so no filled path
+    /// ever leaves the core.
+    #[test]
+    fn a_request_names_the_template_and_its_args_never_a_filled_path() {
+        let request = request(
+            &committed(),
+            "tickets.notes",
+            &call(&[("number", "12")], &[("per_page", "100"), ("page", "2")]),
+        )
+        .expect("a request");
+        assert_eq!(request.origin, "api");
+        assert_eq!(request.method, "GET");
+        assert_eq!(request.path, "/repos/{owner}/{repo}/issues/{number}/comments");
+        assert_eq!(request.args, pairs(&[("number", "12")]));
+        assert_eq!(request.query, pairs(&[("per_page", "100"), ("page", "2")]));
+        assert!(request.headers.is_empty());
+        assert!(request.body.is_none());
+    }
+
+    /// A value crosses as the caller gave it: the host checks its type
+    /// and encodes it as one segment, so the core neither encodes nor
+    /// refuses a separator or a percent.
+    #[test]
+    fn a_value_crosses_unencoded() {
+        let request = request(
+            &committed(),
+            "labels.update",
+            &Call {
+                arguments: pairs(&[("name", "area/ui 100%")]),
+                query: Vec::new(),
+                variables: Vec::new(),
+                body: Some(b"{}".to_vec()),
+                trigger: Some(("labels.create".to_string(), 422)),
+            },
+        )
+        .expect("a request");
+        assert_eq!(request.path, "/repos/{owner}/{repo}/labels/{name}");
+        assert_eq!(request.args, pairs(&[("name", "area/ui 100%")]));
+        assert_eq!(request.body.as_deref(), Some(&b"{}"[..]));
+    }
+
+    /// The words the host fills are never the caller's: an argument that
+    /// names one builds nothing, and so does one that names no variable
+    /// of the template.
+    #[test]
+    fn the_hosts_words_are_never_the_callers() {
+        let m = committed();
+        assert!(request(&m, "tickets.notes", &call(&[("number", "1"), ("owner", "o")], &[])).is_err());
+        assert!(request(&m, "tickets.notes", &call(&[("number", "1"), ("repo", "r")], &[])).is_err());
+        assert!(request(&m, "tickets.notes", &call(&[("number", "1"), ("other", "x")], &[])).is_err());
+    }
+
+    /// A template variable of the caller's with no value builds nothing.
+    #[test]
+    fn a_missing_argument_builds_nothing() {
+        assert!(request(&committed(), "tickets.notes", &call(&[], &[])).is_err());
+    }
+
+    /// A query key the route does not list never leaves the core.
+    #[test]
+    fn an_unlisted_query_key_never_leaves() {
+        assert!(request(
+            &committed(),
+            "tickets.notes",
+            &call(&[("number", "1")], &[("state", "open")])
+        )
+        .is_err());
+    }
+}

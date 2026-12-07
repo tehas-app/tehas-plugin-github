@@ -91,3 +91,115 @@ pub trait Transport {
     /// the gate's every check.
     fn request(&mut self, request: &HttpRequest) -> HttpAnswer;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wit_shell::tehas::adapter::outcome::Sent as WorldSent;
+    use tehas_ports::{Passing, Refusal, Sent, Unread};
+
+    /// Every rule of the host, in the order the world numbers them.
+    const RULES: [Rule; 14] = [
+        Rule::NoCall,
+        Rule::Origin,
+        Rule::Method,
+        Rule::Route,
+        Rule::Path,
+        Rule::Query,
+        Rule::Header,
+        Rule::Body,
+        Rule::Writes,
+        Rule::Redirect,
+        Rule::Secret,
+        Rule::Paging,
+        Rule::Budget,
+        Rule::Unknown,
+    ];
+
+    /// Each error of the host reads as its one named outcome of the
+    /// ports. A refusal before the first byte is the request's own; a
+    /// refusal after send, and every `maybe`, say a write may have
+    /// happened.
+    #[test]
+    fn each_error_reads_as_its_named_outcome() {
+        let cases = [
+            (Error::Refused(Rule::Query), Outcome::Refused(Refusal::Invalid)),
+            (
+                Error::RefusedAfterSend(Rule::Redirect),
+                Outcome::Unavailable {
+                    why: Passing::Server,
+                    sent: Sent::Maybe,
+                },
+            ),
+            (
+                Error::Timeout(WorldSent::No),
+                Outcome::Unavailable {
+                    why: Passing::Timeout,
+                    sent: Sent::No,
+                },
+            ),
+            (
+                Error::Timeout(WorldSent::Maybe),
+                Outcome::Unavailable {
+                    why: Passing::Timeout,
+                    sent: Sent::Maybe,
+                },
+            ),
+            (
+                Error::Unavailable(WorldSent::No),
+                Outcome::Unavailable {
+                    why: Passing::Unreachable,
+                    sent: Sent::No,
+                },
+            ),
+            (
+                Error::Unavailable(WorldSent::Maybe),
+                Outcome::Unavailable {
+                    why: Passing::Unreachable,
+                    sent: Sent::Maybe,
+                },
+            ),
+            (Error::TooLarge, Outcome::Unread(Unread::TooLarge)),
+            (Error::Cut, Outcome::Unread(Unread::Cut)),
+            (
+                Error::Spent,
+                Outcome::Unavailable {
+                    why: Passing::Unreachable,
+                    sent: Sent::No,
+                },
+            ),
+        ];
+        for (error, want) in cases {
+            assert_eq!(failure(error).outcome, want, "{error:?}");
+        }
+    }
+
+    /// The rule a refusal names is kept beside the outcome, never folded
+    /// into it, on both kinds of refusal; no other error names one.
+    #[test]
+    fn the_rule_is_kept_apart_from_the_outcome() {
+        for rule in RULES {
+            let before = failure(Error::Refused(rule));
+            assert_eq!(before.rule, Some(rule));
+            assert_eq!(before.outcome, Outcome::Refused(Refusal::Invalid));
+            let after = failure(Error::RefusedAfterSend(rule));
+            assert_eq!(after.rule, Some(rule));
+            assert_eq!(
+                after.outcome,
+                Outcome::Unavailable {
+                    why: Passing::Server,
+                    sent: Sent::Maybe,
+                }
+            );
+        }
+        for error in [
+            Error::Timeout(WorldSent::Maybe),
+            Error::Unavailable(WorldSent::No),
+            Error::TooLarge,
+            Error::Cut,
+            Error::Spent,
+        ] {
+            assert_eq!(failure(error).rule, None, "{error:?}");
+        }
+    }
+}
