@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The world is copied again from the factory's `main`: `wit/` holds
+  `adapter.wit`, `http.wit` and `log.wit` byte for byte, and the old
+  copy's own `http` interface is gone. The shell takes the frozen http
+  shape of tehas-factory#4335: the request names an origin id, a method,
+  a route's path template with its values unencoded, the query pairs, the
+  headers and the body, and the host builds the address. The request
+  builder gives the template and its values, never a filled path, and no
+  host, pool or request id. Each host error reads as its named outcome
+  with the host's rule kept apart, a status of any kind is an answer, and
+  the adapter never asks again on its own. The plugin's own bad input is
+  refused as invalid. The old request and answer shapes and the stop
+  answer go with their tests, and the component is rebuilt: it imports
+  `outcome` and `http`, and no wasi.
 - The `component` feature, which gated nothing, and `tehas-core`'s
   unused dependency on `tehas-ports` are gone, and the component is
   rebuilt without them.

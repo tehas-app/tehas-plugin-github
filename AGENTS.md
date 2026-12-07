@@ -11,10 +11,11 @@ one WebAssembly component that implements the `tehas:adapter` world. The
 adapter's source moved here in one step (tehas-factory#3326); this
 repository owns the component, its build and its docs, and the factory's
 `console/github` copy is marked frozen until tehas-factory#3327 deletes
-it. The world named its `tehas:adapter/http` import with
-tehas-factory#4288, and `wit/adapter.wit` carries that copy. The
-component is built here from `src/` by the recipe in `BUILD.md`, and its
-bytes are `dist/wasm/adapter.wasm`, listed in `dist/HASHES`.
+it. `wit/` carries the world as byte copies of the factory's
+`adapter.wit`, `http.wit` and `log.wit`, with the frozen `http` import
+of tehas-factory#4335. The component is built here from `src/` by the
+recipe in `BUILD.md`, and its bytes are `dist/wasm/adapter.wasm`, listed
+in `dist/HASHES`.
 The crate has one shape, the component; no feature selects another, and
 the built-in adapter's `gh` and `curl` code is not here.
 
@@ -39,8 +40,9 @@ The rules in short (coding standard v3; the questions are in
   host's schema in this repository's own tests.
 - **The adapter plugin's rules** (plugin standard v3 sections 2a, 8 and
   13): `kind: "adapter"`, asks `http` and nothing else, no schedule,
-  hook, view, tool or gate of its own; one component whose imports are
-  exactly the adapter world's; rebuilt from source to the same bytes.
+  hook, view, tool or gate of its own; one component that imports only
+  the adapter world's interfaces, `http` among them, and no wasi;
+  rebuilt from source to the same bytes.
 
 The departures this repository takes (their reasons are in
 `docs/architecture.md` section 8):

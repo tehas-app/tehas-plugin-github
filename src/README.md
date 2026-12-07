@@ -5,8 +5,9 @@ tehas-factory's `console/github` in one step (tehas-factory#3326), and
 the crate has one shape, the component: the pure decision core,
 `routes.rs` (the port mapping and the one request builder that fills
 the host seam) and `corpus.rs` (the persisted operations);
-`transport.rs` (the typed `HttpRequest` / `HttpAnswer` seam to the
-host's `http.request`); `wit_shell.rs`, the one module that answers
+`transport.rs` (the typed seam to the host's `http.request`: the world's
+own `Outbound`, `Answer` and `Error`, and the one table from the host's
+errors to the ports' outcomes); `wit_shell.rs`, the one module that answers
 `transport::Transport` with the world's `http.request` import; and
 `adapter_export.rs`, the export of the world's `site`.
 
@@ -16,8 +17,8 @@ over them, is gone: nothing here called it, and the factory's built-in
 adapter runs its own frozen copy until tehas-factory#3327 deletes it.
 The port readers return with the caller work (tehas-factory#3325),
 written over `transport::Transport`. `dist/wasm/adapter.wasm` holds the
-component's bytes, the world's two imports and its `site` export whole
-and no wasi among them, as `wasm-tools component wit` reads them back.
+component's bytes: the world's `outcome` and `http` imports, its `site`
+export, and no wasi, as `wasm-tools component wit` reads them back.
 
 The build recipe and its toolchain pin are in `BUILD.md`. `dist/`
 holds what the host vets and runs, built from here and committed:

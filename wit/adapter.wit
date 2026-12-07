@@ -620,6 +620,10 @@ interface outcome {
   /// own tracker is on, so it can hold blueprints (and tickets, where they
   /// come from it).
   record facts {
+    /// The project's own id on the site, which a rename or a move keeps;
+    /// None from a site that gives none. A write handle pinned to an id
+    /// refuses every write where this is not it, None among them.
+    id: option<project-id>,
     /// The project's current name, after any rename or move. Where the
     /// site holds it to be the project the handle was made for, it is the
     /// configured spelling, so a name that differs means the project
@@ -1285,6 +1289,12 @@ interface outcome {
     normal,
   }
 
+  /// A project's own id on its site, made by the adapter: it stays when
+  /// the project is renamed or moved, and a project made again under the
+  /// same name has another. Setup records it, and a pinned write handle
+  /// compares it before it writes (`laws::pin`). Stored and compared only.
+  type project-id = string;
+
   /// A project as its site names it, for display. A caller never parses it.
   type project-name = string;
 
@@ -1572,6 +1582,12 @@ interface outcome {
     deleted: u32,
   }
 
+  /// An item's own id on a site, made by the adapter and read back: the
+  /// adapter promises it survives a move of the item. Stored and
+  /// compared only. Checked when made: 1 to 256 characters, the text of
+  /// the longest id a site of ours gives with room.
+  type stable-id = string;
+
   /// What an account may do on a project, least first, so a caller compares
   /// levels: `None < Read < Triage < Write < Maintain < Admin`. A site
   /// without the triage or the maintain level folds triage into `Read` and
@@ -1763,9 +1779,13 @@ interface outcome {
     labels: list<string>,
     /// The marks it carries now, each with the id the board read saw, as
     /// `Tickets::marks` answers them: the credit judge checks the pin
-    /// against these too (#4020). Empty where the read gave no ids, which
-    /// enforces nothing. A decision input unlike `labels`, and a second
-    /// look at the same labels: the board's own view, not a new read.
+    /// against these too (#4020). The answer names each mark the ticket
+    /// carries with the id the board saw: on a ticket that carries marks,
+    /// a list present and empty is refused as malformed (#4112), unlike a
+    /// withheld field, which enforces nothing. Missing, it reads as empty,
+    /// so it is refused there too. A decision input unlike `labels`, and a
+    /// second look at the same labels: the board's own view, not a new
+    /// read.
     marks-held: list<mark-held>,
     /// The target, with its title as the site names it now.
     target: option<target-name>,
@@ -1775,6 +1795,20 @@ interface outcome {
     /// holds this ticket. None when it is a part of none. Missing, it reads
     /// as None.
     parent: option<ref-ticket-key>,
+    /// The item's own id on the site, which the adapter promises survives
+    /// a move of the item. A law on it: no two items give one. None where
+    /// the site names none or the read did not ask; absent is allowed and
+    /// proves nothing. Missing, it reads as None.
+    stable-id: option<stable-id>,
+    /// Where the site itself holds the item's page. None where the read
+    /// gave none; a caller that must show a page takes `link`. Missing, it
+    /// reads as None.
+    url: option<web-link>,
+    /// The stable id of the ticket this one is a part of, where the site
+    /// has one and the read took it. None where it is a part of none, or
+    /// where the parent's stable id is unknown: `parent` says which of the
+    /// two. Missing, it reads as None.
+    parent-stable-id: option<stable-id>,
     /// When it was filed.
     created: at,
     /// When the site last saw the ticket change, as it records it: a
@@ -2028,90 +2062,6 @@ interface outcome {
     /// The titles and the text.
     everything,
   }
-}
-
-/// The adapter's one way out (10.3), from the host's documented
-/// source `console/adapter-api/wit/host-http.wit`, byte for byte
-/// but for its import line: the same shapes the host's bindings read.
-interface http {
-  use outcome.{outcome, pool};
-
-  /// One `http.request` as the world hands it to the host: the origin id,
-  /// method, path and query as separate fields, the component's headers
-  /// and body. The addresses come from the resolver, never from here
-  /// (10.3).
-  record http-request {
-    /// The origin id from the manifest.
-    origin: string,
-    /// The host the request asks for; it must be the origin's host.
-    host: string,
-    /// The method, upper case.
-    method: string,
-    /// The path, starting with `/`, without its query.
-    path: string,
-    /// The query as a field of its own, without the `?`.
-    query: option<string>,
-    /// The headers the component asked for. The refused list stops any
-    /// of them that is the host's to set.
-    headers: list<tuple<string, string>>,
-    /// The request body, if any.
-    body: option<list<u8>>,
-    /// The budget pool the call draws on.
-    pool: pool,
-    /// `Tehas-Request-Id`, the 128 random bits of the port call.
-    request-id: string,
-  }
-
-  /// What the site answered, with only the allow-list's answer headers
-  /// (10.3). The body is capped by the reader, counted after
-  /// decompression (5.3).
-  record response {
-    /// The status the site answered with.
-    status: u16,
-    /// The body.
-    body: list<u8>,
-    /// The answer headers the egress seam read, filtered to the
-    /// allow-list before the caller sees any: `Set-Cookie`,
-    /// `WWW-Authenticate` and `Location` never reach the engine.
-    headers: list<tuple<string, string>>,
-  }
-
-  /// Refused, with the ports' outcome and the diagnostic cause apart
-  /// (5.4). The cause is one of the named words and never carries a
-  /// query, a header value or a secret.
-  record answer-refused {
-    /// The ports' outcome.
-    outcome: outcome,
-    /// The diagnostic cause, one of the named words.
-    cause: option<string>,
-  }
-
-  /// The adapter stops with 78: the credential a route needs is missing
-  /// or malformed, and the words name which setting is missing. The
-  /// serving arm turns this into the process exit; the gate itself sends
-  /// nothing.
-  record answer-stop {
-    /// Always 78: the config exit.
-    exit: s32,
-    /// The setting the factory holds and names.
-    setting: string,
-  }
-
-  /// What the gate answers an `http.request` with.
-  variant answer {
-    /// The gate held the request and the site answered. The headers are
-    /// the allow-list's alone.
-    sent(response),
-    /// Refused, with the ports' outcome and the diagnostic cause apart.
-    refused(answer-refused),
-    /// The adapter stops with 78, naming the setting.
-    stop(answer-stop),
-  }
-
-  /// The adapter's one way out (10.3): the request crosses the gate and
-  /// the gate answers. Bound to the port call in flight — outside one,
-  /// every request is refused.
-  request: func(req: http-request) -> answer;
 }
 
 /// What an adapter implements: the site's own answers, and one
@@ -2390,5 +2340,6 @@ interface site {
 world adapter {
   import outcome;
   import http;
+  import log;
   export site;
 }

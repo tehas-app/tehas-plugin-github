@@ -23,7 +23,8 @@ Quality goals, in order:
    manifest and the vetted entry both list; the host holds the
    credential and fills in the target.
 2. **Vetted bytes.** The component rebuilds from `src/` to the bytes in
-   `dist/`, and its imports are exactly the adapter world's.
+   `dist/`, and it imports only the adapter world's interfaces, `http`
+   among them, and no wasi.
 3. **The same behaviour as the built-in adapter.** It passes every law of
    the ports, as the adapter inside the factory does today.
 
@@ -47,13 +48,15 @@ Container level (C4). Today the repository holds:
 | The schema copy | the host's manifest schema, pinned by sha256 | `schema/` |
 | The manifest test | that the manifest fits the schema and the adapter rules | `tests/test_manifest.py` |
 | The adapter's source | GitHub's routes, fields, headers and statuses; the pure decisions and, in one shell module, the effects | `src/` (R11 to R14 count here) |
-| The world's copy | the `tehas:adapter@2.0.0` world as tehas-factory#4288 named its http import; not yet the factory's current copy | `wit/adapter.wit` |
+| The world's copy | the `tehas:adapter@2.0.0` world, byte copies of the factory's `adapter.wit`, `http.wit` and `log.wit` | `wit/` |
 | The routes table | the generated method-and-shape mapping, and the digest list of the shipped bytes | `dist/routes.json`, `dist/HASHES` |
 | The build recipe | the component build as it runs, and the one compiler and reader it pins | `BUILD.md` |
 
 The adapter's source has one shape, the component: the pure core
-(`routes.rs`, `corpus.rs`), the typed seam (`transport.rs`), the one
-shell module (`wit_shell.rs`) and the export (`adapter_export.rs`). The
+(`routes.rs`, `corpus.rs`), the typed seam (`transport.rs`, the world's
+own request, answer and error, and the one table from the host's errors
+to the ports' outcomes), the one shell module (`wit_shell.rs`) and the
+export (`adapter_export.rs`). The
 native shape that came with the move, the built-in adapter's `gh` and
 `curl` effect code and the port readers over them, was removed whole:
 nothing here called it, and the factory runs its own frozen copy until
