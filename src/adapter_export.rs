@@ -28,10 +28,10 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use tehas_ports::{Outcome, Refusal, Sent, Unread};
+use tehas_ports::{Outcome, Refusal, Unread};
 
 use crate::routes::{self, Call};
-use crate::transport::{HttpAnswer, HttpRequest, Transport};
+use crate::transport::{self, Outbound, Transport};
 use crate::wit_shell::{exports::tehas::adapter::site as wit_site, Gate};
 
 /// One method's answer, in the world's shape.
@@ -52,7 +52,18 @@ pub struct CodeHost;
 
 /// The one answerer of [`Transport`], held by the shell, named here as
 /// the sender the registration below keeps reachable.
-type Ask = fn(&mut Gate, &HttpRequest) -> HttpAnswer;
+type Ask = fn(&mut Gate, &Outbound) -> Result<transport::Answer, transport::Error>;
+
+/// The registered answerer, as a [`Transport`]: what the funnel carries a
+/// request through, so the same [`ask`] runs over the shell in the
+/// component and over a fake host in the tests.
+struct Shell(Ask);
+
+impl Transport for Shell {
+    fn request(&mut self, request: &Outbound) -> Result<transport::Answer, transport::Error> {
+        (self.0)(&mut Gate, request)
+    }
+}
 
 /// The shell's answerer, registered once by [`Site::realms`]. The
 /// registration is not decoration: the world's `http.request` import
@@ -98,11 +109,8 @@ fn readable() -> &'static BTreeSet<String> {
 /// One call of the funnel: the mapping's answer for `port.method`, and
 /// only where the operation is named and readable, the one request the
 /// mapping builds for it carried to the host through the shell. The
-/// request id of the port call is the host's to fill (the caller work of
-/// #3325 carries it); until then no operation reaches this arm, and an
-/// empty [`Call`] builds no request that could pass the host's gate:
-/// the instance words are the host's and a route of a filled template
-/// without them builds nothing, so the ports' refusal stands.
+/// caller's words are the caller work's to give (#3325); until then no
+/// operation reaches [`ask`].
 fn answer(port: &str, method: &str) -> wit_site::Outcome {
     let operation = format!("{port}.{method}");
     let refused = || crate::wit_shell::outcome_to_world(Outcome::Refused(Refusal::Unsupported));
@@ -117,39 +125,43 @@ fn answer(port: &str, method: &str) -> wit_site::Outcome {
         return refused();
     }
     let call = Call {
-        instance: Vec::new(),
         arguments: Vec::new(),
         query: Vec::new(),
         variables: Vec::new(),
         body: None,
         trigger: None,
-        path_override: None,
-        request_id: String::new(),
     };
-    match routes::request(mapping, &operation, &call) {
-        Ok(request) => {
-            let mut gate = Gate;
-            match (SHELL.get_or_init(|| <Gate as Transport>::request))(&mut gate, &request) {
-                // A response the component cannot decode yet reads as
-                // bytes it cannot read (10.2's `Unread`), never as a
-                // made-up value: decoding joins with #3325.
-                HttpAnswer::Sent(_) => {
-                    crate::wit_shell::outcome_to_world(Outcome::Unread(Unread::Malformed))
-                }
-                HttpAnswer::Refused { outcome, .. } => crate::wit_shell::outcome_to_world(outcome),
-                // A stop is the factory closing on a setting it holds:
-                // the request may or may not have reached the server, so
-                // it is unavailable and unproved as sent.
-                HttpAnswer::Stop { .. } => {
-                    crate::wit_shell::outcome_to_world(Outcome::Unavailable {
-                        why: tehas_ports::Passing::Server,
-                        sent: Sent::No,
-                    })
-                }
-            }
-        }
-        Err(_) => refused(),
+    let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+    ask(&mut shell, mapping, &operation, &call)
+}
+
+/// The request the mapping builds for `operation` from the caller's
+/// words, asked of `host` once. Words the request cannot be built from
+/// are the plugin's own bad input and answer `Refused(Invalid)`: nothing
+/// reaches the host.
+fn ask<T: Transport>(
+    host: &mut T,
+    mapping: &routes::Mapping,
+    operation: &str,
+    call: &Call,
+) -> wit_site::Outcome {
+    match routes::request(mapping, operation, call) {
+        Ok(request) => send(host, &request),
+        Err(_) => crate::wit_shell::outcome_to_world(Outcome::Refused(Refusal::Invalid)),
     }
+}
+
+/// One request, asked of `host` once and never again on its own. An
+/// answer of any status is the site's, read by the decode arm; until
+/// decoding joins with #3325 it reads as bytes the component cannot read
+/// (10.2's `Unread`), never as a made-up value. An error is the host's,
+/// read by the one table, `transport::failure`.
+fn send<T: Transport>(host: &mut T, request: &Outbound) -> wit_site::Outcome {
+    let outcome = match host.request(request) {
+        Ok(_) => Outcome::Unread(Unread::Malformed),
+        Err(error) => transport::failure(error).outcome,
+    };
+    crate::wit_shell::outcome_to_world(outcome)
 }
 
 impl wit_site::Guest for Site {
@@ -735,7 +747,10 @@ mod tests {
         assert_eq!(asked.method, "GET");
         assert_eq!(asked.path, "/repos/{owner}/{repo}/issues/{number}/comments");
         assert_eq!(asked.args, vec![("number".to_string(), "12".to_string())]);
-        assert_eq!(asked.query, vec![("per_page".to_string(), "100".to_string())]);
+        assert_eq!(
+            asked.query,
+            vec![("per_page".to_string(), "100".to_string())]
+        );
         assert!(asked.headers.is_empty());
         assert!(asked.body.is_none());
     }
@@ -749,15 +764,22 @@ mod tests {
             Unread::Malformed,
         )));
         for code in [200, 204, 304, 404, 422, 500, 503] {
-            assert_eq!(word(&send(&mut fake(status(code)), &Outbound {
-                origin: "api".to_string(),
-                method: "GET".to_string(),
-                path: "/".to_string(),
-                args: Vec::new(),
-                query: Vec::new(),
-                headers: Vec::new(),
-                body: None,
-            })), unread, "{code}");
+            assert_eq!(
+                word(&send(
+                    &mut fake(status(code)),
+                    &Outbound {
+                        origin: "api".to_string(),
+                        method: "GET".to_string(),
+                        path: "/".to_string(),
+                        args: Vec::new(),
+                        query: Vec::new(),
+                        headers: Vec::new(),
+                        body: None,
+                    }
+                )),
+                unread,
+                "{code}"
+            );
         }
     }
 

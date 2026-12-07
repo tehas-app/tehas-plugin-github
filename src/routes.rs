@@ -662,28 +662,6 @@ fn typed_word(ty: &str) -> Result<(), String> {
     Err(format!("{ty} names no typed value of the mapping"))
 }
 
-/// One path segment of a filled template: never empty, never a step, no
-/// separator, and no percent at all, raw or encoded — the adapter
-/// escapes segments itself and a template holds no escape (10.1).
-pub fn check_segment(segment: &str) -> Result<(), String> {
-    if segment.is_empty() || segment == "." || segment == ".." {
-        return Err(format!("the segment {segment:?} walks the path"));
-    }
-    if segment.contains('/') {
-        return Err("a segment holds no separator".into());
-    }
-    if segment.contains('%') {
-        return Err("a segment carries no percent, raw or encoded".into());
-    }
-    if segment
-        .bytes()
-        .any(|b| b.is_ascii_control() || b == b'\0' || b == 0x7f)
-    {
-        return Err("a segment holds no control byte".into());
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------- writes
 
 /// One write of a call, as the cap counts it: the operation and whether
@@ -720,25 +698,20 @@ pub fn writes_over(most: u32, writes: &[Write]) -> Option<String> {
 
 // ------------------------------------------- the shell's one request builder
 
-use crate::transport::HttpRequest;
-use tehas_ports::Pool;
+use crate::transport::Outbound;
 
-/// The words of one call of the shell's builder: the instance words the
-/// host fills (`owner` and `repo`, never the adapter's), the caller's
-/// template words, the query keys it asked for with their values, the
-/// declared variables of a graphql call, a write's payload, the answer a
-/// conditional write follows, and the request id of the port call. A
-/// `path_override` is the replay harness's one door: a case that records
-/// a refusal asks for a path outside every template.
+/// The words of one call of the shell's builder: the caller's value of
+/// each template variable that is not the host's, the query keys it asked
+/// for with their values, the declared variables of a graphql call, a
+/// write's payload, and the answer a conditional write follows. The host
+/// fills its own words (`owner` and `repo`), the credential and the ids
+/// of the call: none of them is the caller's to give.
 pub struct Call {
-    pub instance: Vec<(String, String)>,
     pub arguments: Vec<(String, String)>,
     pub query: Vec<(String, String)>,
     pub variables: Vec<(String, String)>,
     pub body: Option<Vec<u8>>,
     pub trigger: Option<(String, u16)>,
-    pub path_override: Option<String>,
-    pub request_id: String,
 }
 
 /// The word `name` of a list of pairs.
@@ -748,35 +721,26 @@ fn word<'a>(list: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .map(|(_, v)| v.as_str())
 }
 
-/// A pool word of the mapping, as the ports' pool.
-pub fn pool(word: &str) -> Option<Pool> {
-    match word {
-        "calls" => Some(Pool::Calls),
-        "priced" => Some(Pool::Priced),
-        "search" => Some(Pool::Search),
-        "writes" => Some(Pool::Writes),
-        _ => None,
-    }
-}
-
-/// The one request the shell makes for `operation` (the move, #3326):
-/// the route's method and origin, its template filled by the rule of
-/// 10.1, the listed query keys and nothing else, the corpus document of
-/// a graphql call with the caller's declared variables, the payload of a
-/// write, the trigger of a conditional write, and the route's pool. It
-/// returns the host seam's own [`HttpRequest`]: what answers it is the
-/// host's gate of #3324, never this module. An operation the mapping
-/// does not name builds nothing; the ports' `Refused(Unsupported)`
-/// stands.
-pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<HttpRequest, String> {
+/// The one request the shell makes for `operation` (the move, #3326), in
+/// the world's [`Outbound`] (10.3): the route's origin id and method, its
+/// path TEMPLATE as the mapping names it, the caller's value of each of
+/// the template's variables that are not the host's, unencoded and in
+/// template order, the listed query keys and nothing else, unencoded, the
+/// corpus document of a graphql call with the caller's declared
+/// variables, and the payload of a write. The host checks and encodes
+/// each value, fills its own words and builds the address: no filled
+/// path, no host name, no pool and no request id leave the core. An
+/// operation the mapping does not name builds nothing; the ports'
+/// `Refused(Unsupported)` stands.
+pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, String> {
     let route = m
         .route(operation)
         .ok_or_else(|| format!("{operation} names no route of the mapping"))?;
-    let origin = m
-        .origins
-        .iter()
-        .find(|o| o.id == route.origin)
-        .ok_or_else(|| format!("{operation} names an origin the mapping does not declare"))?;
+    if !m.origins.iter().any(|o| o.id == route.origin) {
+        return Err(format!(
+            "{operation} names an origin the mapping does not declare"
+        ));
+    }
     // A conditional write is its own operation only with the answer it
     // follows named (10.1); a plain one may claim no trigger.
     match (&route.when, &call.trigger) {
@@ -801,59 +765,44 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<HttpRequest,
             }
         }
     }
-    // The template: the host fills the instance words, the caller fills
-    // the rest, and every filled segment passes the segment rule.
-    let path = match &call.path_override {
-        Some(path) => path.clone(),
-        None => {
-            let template = route
-                .path
-                .as_deref()
-                .ok_or_else(|| format!("{operation} names no path template"))?;
-            let mut out = String::new();
-            for (index, part) in template.split('/').enumerate() {
-                if index > 0 {
-                    out.push('/');
-                }
-                match part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
-                    Some(name) => {
-                        let var =
-                            route
-                                .variables
-                                .iter()
-                                .find(|v| v.name == name)
-                                .ok_or_else(|| {
-                                    format!("{{name}} in {operation}'s template names no variable",)
-                                })?;
-                        let value = match var.source.as_str() {
-                            "instance" => word(&call.instance, name).ok_or_else(|| {
-                                format!("{name} is the host's word: {operation} cannot fill it")
-                            })?,
-                            _ => word(&call.arguments, name).ok_or_else(|| {
-                                format!("{name} is the caller's word and none was given for {operation}")
-                            })?,
-                        };
-                        check_segment(value)
-                            .map_err(|why| format!("{operation}'s {name}: {why}"))?;
-                        out.push_str(value);
-                    }
-                    None => out.push_str(part),
-                }
-            }
-            out
+    // The template goes as it is. Each of its variables is the host's or
+    // the caller's: the host's are left to the host, and the caller gives
+    // a value for each of the rest, in template order.
+    let path = route
+        .path
+        .clone()
+        .ok_or_else(|| format!("{operation} names no path template"))?;
+    let mut args = Vec::new();
+    for part in path.split('/') {
+        let Some(name) = part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) else {
+            continue;
+        };
+        let var = route
+            .variables
+            .iter()
+            .find(|v| v.name == name)
+            .ok_or_else(|| format!("{{{name}}} in {operation}'s template names no variable"))?;
+        if var.source == "instance" {
+            continue;
         }
-    };
-    // The query: a key the route does not list never leaves the core.
-    let mut pairs = Vec::new();
-    for (key, value) in &call.query {
-        m.check_query_key(operation, key)?;
-        pairs.push(format!("{key}={value}"));
+        let value = word(&call.arguments, name).ok_or_else(|| {
+            format!("{name} is the caller's word and none was given for {operation}")
+        })?;
+        args.push((name.to_string(), value.to_string()));
     }
-    let query = if pairs.is_empty() {
-        None
-    } else {
-        Some(pairs.join("&"))
-    };
+    // Every argument fills one of those variables: a word of the host's,
+    // or one the template does not hold, never leaves the core.
+    for (name, _) in &call.arguments {
+        if !args.iter().any(|(k, _)| k == name) {
+            return Err(format!(
+                "{name} is no caller's variable of {operation}'s template"
+            ));
+        }
+    }
+    // The query: a key the route does not list never leaves the core.
+    for (key, _) in &call.query {
+        m.check_query_key(operation, key)?;
+    }
     // The body: only a write carries its own; a graphql call sends the
     // corpus's document and the caller's declared variables, never a
     // payload of its own, and never a document it invented (10.10).
@@ -889,24 +838,14 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<HttpRequest,
             (_, body) => body.clone(),
         },
     };
-    let pool_word = route
-        .pools
-        .first()
-        .map(String::as_str)
-        .ok_or_else(|| format!("{operation} names no pool"))?;
-    let pool = pool(pool_word).ok_or_else(|| {
-        format!("{operation} names the pool {pool_word}, which the ports do not know")
-    })?;
-    Ok(HttpRequest {
+    Ok(Outbound {
         origin: route.origin.clone(),
-        host: origin.host.clone(),
         method: route.method.clone().unwrap_or_else(|| "GET".into()),
         path,
-        query,
+        args,
+        query: call.query.clone(),
         headers: Vec::new(),
         body,
-        pool,
-        request_id: call.request_id.clone(),
     })
 }
 
@@ -950,7 +889,10 @@ mod tests {
         .expect("a request");
         assert_eq!(request.origin, "api");
         assert_eq!(request.method, "GET");
-        assert_eq!(request.path, "/repos/{owner}/{repo}/issues/{number}/comments");
+        assert_eq!(
+            request.path,
+            "/repos/{owner}/{repo}/issues/{number}/comments"
+        );
         assert_eq!(request.args, pairs(&[("number", "12")]));
         assert_eq!(request.query, pairs(&[("per_page", "100"), ("page", "2")]));
         assert!(request.headers.is_empty());
@@ -985,9 +927,24 @@ mod tests {
     #[test]
     fn the_hosts_words_are_never_the_callers() {
         let m = committed();
-        assert!(request(&m, "tickets.notes", &call(&[("number", "1"), ("owner", "o")], &[])).is_err());
-        assert!(request(&m, "tickets.notes", &call(&[("number", "1"), ("repo", "r")], &[])).is_err());
-        assert!(request(&m, "tickets.notes", &call(&[("number", "1"), ("other", "x")], &[])).is_err());
+        assert!(request(
+            &m,
+            "tickets.notes",
+            &call(&[("number", "1"), ("owner", "o")], &[])
+        )
+        .is_err());
+        assert!(request(
+            &m,
+            "tickets.notes",
+            &call(&[("number", "1"), ("repo", "r")], &[])
+        )
+        .is_err());
+        assert!(request(
+            &m,
+            "tickets.notes",
+            &call(&[("number", "1"), ("other", "x")], &[])
+        )
+        .is_err());
     }
 
     /// A template variable of the caller's with no value builds nothing.
