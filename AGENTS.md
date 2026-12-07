@@ -12,8 +12,9 @@ adapter's source moved here in one step (tehas-factory#3326); this
 repository owns the component, its build and its docs, and the factory's
 `console/github` copy is marked frozen until tehas-factory#3327 deletes
 it. The world named its `tehas:adapter/http` import with
-tehas-factory#4288, and `wit/adapter.wit` carries that copy; the
-component itself is not built yet, and `BUILD.md` holds the recipe.
+tehas-factory#4288, and `wit/adapter.wit` carries that copy. The
+component is built here from `src/` by the recipe in `BUILD.md`, and its
+bytes are `dist/wasm/adapter.wasm`, listed in `dist/HASHES`.
 
 ## Architecture
 
@@ -42,10 +43,6 @@ The rules in short (coding standard v3; the questions are in
 The departures this repository takes (their reasons are in
 `docs/architecture.md` section 8):
 
-- No `dist/wasm/` and no component bytes yet: the world carries the
-  http import (tehas-factory#4288); the first build adds the exact
-  toolchain pin and runs the recipe in `BUILD.md`; the manifest already
-  names `dist/wasm/adapter.wasm`.
 - The `plugin` job builds nothing and compares no component bytes;
   `tehas plugin check` is a placeholder (tehas-factory#3301).
 - The tests' Python is held by `mypy --strict` in the `types` job, not
