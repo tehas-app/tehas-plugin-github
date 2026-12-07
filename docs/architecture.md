@@ -47,7 +47,7 @@ Container level (C4). Today the repository holds:
 | The schema copy | the host's manifest schema, pinned by sha256 | `schema/` |
 | The manifest test | that the manifest fits the schema and the adapter rules | `tests/test_manifest.py` |
 | The adapter's source | GitHub's routes, fields, headers and statuses; the pure decisions and, in one shell module, the effects | `src/` (R11 to R14 count here) |
-| The world's copy | the shipped `tehas:adapter@2.0.0` world, byte for byte from tehas-factory `api/adapter/adapter.wit` | `wit/adapter.wit` |
+| The world's copy | the `tehas:adapter@2.0.0` world as tehas-factory#4288 named its http import; not yet the factory's current copy | `wit/adapter.wit` |
 | The routes table | the generated method-and-shape mapping, and the digest list of the shipped bytes | `dist/routes.json`, `dist/HASHES` |
 | The build recipe | the component build as it runs, and the one compiler and reader it pins | `BUILD.md` |
 
@@ -78,7 +78,7 @@ The departures this repository takes, each with its reason:
 
 | Departure | Reason | Until |
 | --- | --- | --- |
-| The `plugin` job builds nothing and compares no component bytes; `tehas plugin check` is a placeholder | The command to compare them does not exist yet; the bytes it would compare are in `dist/`, built to the recipe and checked by the factory's `xtask adapter-component` | tehas-factory#3301 |
+| The `plugin` job builds nothing and compares no component bytes; `tehas plugin check` is a placeholder | The command to compare them does not exist yet; the bytes it would compare are in `dist/`, built to the recipe; the factory has no command line check for them yet | tehas-factory#3301 |
 | The tests' Python is held by `mypy --strict` in the `types` job, not by `py-escape` | In a plugin `py-escape` reads `src/` only, and the tests sit outside it | a minor of the standard that says otherwise |
 | No check library vendored (`profiles = []`) | The rust library's checks join with the caller work, when the factory's callers take their ports from the adapter host | tehas-factory#3325 |
 | No Kani proofs | The proofs are not written yet; since the native shape left, the pure core stands apart from the one shell module, which is what a proof needs | #6 |

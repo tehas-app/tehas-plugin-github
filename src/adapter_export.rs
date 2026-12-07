@@ -66,9 +66,8 @@ static SHELL: OnceLock<Ask> = OnceLock::new();
 /// The mapping, parsed once from the committed bytes. A mapping that
 /// would not parse answers every operation as not named, which is the
 /// ports' `Refused(Unsupported)` — fail closed, never fail open. The
-/// bytes themselves are pinned by the manifest test and checked by the
-/// factory's `xtask adapter-component`, so the empty case cannot arrive
-/// from a build that passed those.
+/// bytes themselves are pinned by the manifest test, so the empty case
+/// cannot arrive from a build that passed it.
 fn mapping() -> Option<&'static routes::Mapping> {
     static MAPPING: OnceLock<Option<routes::Mapping>> = OnceLock::new();
     MAPPING

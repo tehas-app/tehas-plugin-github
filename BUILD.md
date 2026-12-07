@@ -1,12 +1,15 @@
 # Building the component
 
 The component builds here, reproducibly, and nowhere else (plugin
-specification 10.10; the factory's `xtask adapter-component` only checks
-it). The shipped `tehas:adapter@2.0.0` world (`wit/adapter.wit`,
-byte-copy of tehas-factory `api/adapter/adapter.wit`) names its
-`tehas:adapter/http` import (tehas-factory#4288), and the first build
-has landed: `dist/wasm/adapter.wasm`, with `rust-toolchain.toml` naming
-the one compiler that writes it. This file says what that build is.
+specification 10.10). The shipped `tehas:adapter@2.0.0` world named its
+`tehas:adapter/http` import with tehas-factory#4288, and
+`wit/adapter.wit` is the copy this build was made against. It is not yet
+the factory's current world: tehas-factory#4335 and tehas-factory#4352
+moved `http` into its own file and added the `log` import, and the world
+has since gained the project and item ids. The re-copy is its own
+change. The first build has landed: `dist/wasm/adapter.wasm`, with
+`rust-toolchain.toml` naming the one compiler that writes it. This file
+says what that build is.
 
 ## The recipe
 
@@ -17,30 +20,29 @@ the one compiler that writes it. This file says what that build is.
    - The target is `wasm32-wasip2`, not `wasm32-wasip1` with its `std`.
      A wasip1 build with `std` imports the `wasi_snapshot_preview1`
      shims (environment, fd_write, proc_exit), and componentizing those
-     maps them to `wasi:cli/*` and `wasi:io/*` imports — which the
-     factory's check refuses: the component may import the world's two
-     interfaces and, at most, `wasi:random/*` and `wasi:clocks/*`.
+     maps them to `wasi:cli/*` and `wasi:io/*` imports, which the host
+     refuses: a component imports the world's own interfaces and no wasi
+     at all (tehas-factory#4352).
    - The standard library is built from source with the nightly
    `-Z build-std`, so it carries exactly the core this world needs: the
      bytes import no wasi at all. Nightly is what offers `-Z build-std`,
      which is why the pin is a nightly and not a stable one.
 
 2. `src/` builds as one crate, of one shape, against `wit/adapter.wit`:
-   the crate declares no feature, and `tehas-core` depends on nothing
-   it does not use. The pure core links nothing; `wit_shell` is the one module that names the world's
-   `tehas:adapter/http` import and the one answerer of
-   `transport::Transport`; `adapter_export` exports the world's `site`,
-   and answers every port method through one funnel that reads only the
-   committed mapping (10.2: an operation not served answers as the
-   trait says, `Refused(Unsupported)`). Two crates the adapter's core
-   names are the factory's workspace crates and are not published, so
-   they are vendored under `crates/`: `tehas-ports` byte-for-byte from
-   tehas-factory `console/ports`, and `tehas-core` as the one helper
-   this crate calls (the sum). The exact
-   factory revision each was copied at is data, not prose: it lives in
-   `dist/PROVENANCE`, the file beside `HASHES` that names each vendored
-   crate's source and rev, read by the manifest test and held by the
-   digest lines.
+   the crate declares no feature, and `tehas-core` depends on nothing it
+   does not use. The pure core links nothing; `wit_shell` is the one
+   module that names the world's `tehas:adapter/http` import and the one
+   answerer of `transport::Transport`; `adapter_export` exports the
+   world's `site`, and answers every port method through one funnel that
+   reads only the committed mapping (10.2: an operation not served
+   answers as the trait says, `Refused(Unsupported)`). Two crates the
+   adapter's core names are the factory's workspace crates and are not
+   published, so they are vendored under `crates/`: `tehas-ports`
+   byte-for-byte from tehas-factory `console/ports`, and `tehas-core` as
+   the one helper this crate calls (the sum). The exact factory revision
+   each was copied at is data, not prose: it lives in `dist/PROVENANCE`,
+   the file beside `HASHES` that names each vendored crate's source and
+   rev, read by the manifest test and held by the digest lines.
    The release profile aborts on a panic (`panic = "immediate-abort"`,
    which is why the manifest opens with its cargo-features line) and
    links without `lto`: the call edge from the funnel to the shell must
@@ -76,17 +78,12 @@ the one compiler that writes it. This file says what that build is.
 5. `dist/routes.json` is never written here: the factory's generator
    owns it (`xtask routes --out`), and the plugin test pins its sha256.
 
-6. Check from the factory clone (its workspace root is `console/`):
-
-   ```
-   cd console && cargo run -p tehas-xtask -- adapter-component \
-     --dist <abs>/dist --wit <abs>/api/adapter/adapter.wit
-   ```
-
-   — the imports, the exports, the routes bytes and the digests, all
-   held or refused with its exit code. The check passed at exit 0 for
-   the bytes now in `dist/`, and two builds of the same pin compare
-   byte for byte.
+6. The factory has no command line check for a component yet. Its
+   loader's import check (tehas-factory#4352) is a library function, and
+   these bytes have not been run through it. What is proven here: two
+   clean builds of the same pin compare byte for byte, the read back of
+   step 4 shows the world's two imports and its export, and
+   `dist/HASHES` matches the bytes.
 
 ## What the component answers today
 

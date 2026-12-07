@@ -25,11 +25,9 @@
   manifest follows spec 2.0.0-r13 and serves the three realms of 10.1:
   `code-host`, `issues` and `tickets`. `dist/routes.json` carries the
   factory generator's bytes, pinned by sha256 in the tests, with
-  `dist/HASHES` holding `dist/` against a swap; `wit/adapter.wit` is
-  the world's byte copy. The component itself, and its exact toolchain
-  pin, wait on the world's `tehas:adapter/http` import
-  (tehas-factory#3323): `BUILD.md` says what the build will be, and the factory's
-  `xtask adapter-component` refuses every component meanwhile.
+  `dist/HASHES` holding `dist/` against a swap; `wit/adapter.wit` copies
+  the world as tehas-factory#4288 named its http import. `BUILD.md` says
+  how the component is built.
 - The repository follows tehas-standard v3: the pointer
   `.tehas/tehas.toml` at `v3`, the canonical architecture script and its
   tests vendored and pinned by sha256, `.tehas/architecture.toml` with

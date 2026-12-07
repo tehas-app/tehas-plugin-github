@@ -17,8 +17,7 @@ adapter runs its own frozen copy until tehas-factory#3327 deletes it.
 The port readers return with the caller work (tehas-factory#3325),
 written over `transport::Transport`. `dist/wasm/adapter.wasm` holds the
 component's bytes, the world's two imports and its `site` export whole
-and no wasi among them, and the factory's `xtask adapter-component`
-checks them.
+and no wasi among them, as `wasm-tools component wit` reads them back.
 
 The build recipe and its toolchain pin are in `BUILD.md`. `dist/`
 holds what the host vets and runs, built from here and committed:
