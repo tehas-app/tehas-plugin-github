@@ -14,8 +14,10 @@ repository owns the component, its build and its docs, and the factory's
 it. `wit/` carries the world as byte copies of the factory's
 `adapter.wit`, `http.wit` and `log.wit`, with the frozen `http` import
 of tehas-factory#4335. The component is built here from `src/` by the
-recipe in `BUILD.md`, and its bytes are `dist/wasm/adapter.wasm`, listed
-in `dist/HASHES`.
+one build command, `bin/build`, to the recipe in `BUILD.md`. `dist/` is
+built, never tracked: the release workflow runs `bin/build` on the
+tagged commit and ships the release package, `<name>-<tag>.plugin.tgz`,
+whose index `tehas-package.sha256` holds every file it carries.
 The crate has one shape, the component; no feature selects another, and
 the built-in adapter's `gh` and `curl` code is not here.
 
@@ -47,8 +49,7 @@ The rules in short (coding standard v3; the questions are in
 The departures this repository takes (their reasons are in
 `docs/architecture.md` section 8):
 
-- The `plugin` job builds nothing and compares no component bytes;
-  `tehas plugin check` is a placeholder (tehas-factory#3301).
+- `tehas plugin check` is a placeholder (tehas-factory#3301).
 - The tests' Python is held by `mypy --strict` in the `types` job, not
   by `py-escape`, which reads `src/` only.
 - No check library vendored (`profiles = []`); it joins with the caller
@@ -65,11 +66,14 @@ ratchet.
 ## The gate
 
 ```
-bin/verify   # the architecture test and its tests, mypy, shellcheck, the manifest test
+bin/verify   # the architecture test and its tests, mypy, shellcheck, the manifest and package tests
+bin/build <tag> <out-dir>   # the component, dist/ and the release package
 ```
 
 The `check` workflow runs the same steps in its `architecture`, `types`
-and `plugin` jobs. Run `bin/verify` before you say a change is done.
+and `plugin` jobs, and its `package` job runs `bin/build` and the tests
+over the `dist/` it wrote. Run `bin/verify` before you say a change is
+done.
 
 ## Rules for every change
 
@@ -79,9 +83,9 @@ and `plugin` jobs. Run `bin/verify` before you say a change is done.
   change reaches it through a pull request a person approves, never by a
   direct push (plugin standard v3 section 11).
 - **Do not edit your own gates** in a work cycle: `AGENTS.md`,
-  `.github/`, `.tehas/`, `scripts/architecture.py`,
-  `scripts/architecture_test.py`, `schema/` and `bin/verify`. Say in the
-  pull request when one is wrong.
+  `.github/` (the release workflow among them), `.tehas/`,
+  `scripts/architecture.py`, `scripts/architecture_test.py`, `schema/`
+  and `bin/verify`. Say in the pull request when one is wrong.
 - **No secrets.** No token, key or credential in code, tests, logs or
   issues; the host holds the credential and it never enters the engine.
 - **Style.** Prose plain, in short sentences, joined by commas, colons
