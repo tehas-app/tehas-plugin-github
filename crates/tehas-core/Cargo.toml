@@ -14,9 +14,3 @@ publish = false
 
 [dependencies]
 sha2 = "0.11"
-# Legacy: no item here uses tehas-ports since the spent-budget rule went
-# with the native shape. The line stays only because cargo folds a
-# crate's dependencies into its symbol names, so dropping it changes the
-# bytes in dist/ though no code changes. It goes with the next build of
-# new bytes, the caller work (tehas-factory#3325).
-tehas-ports = { path = "../tehas-ports" }

@@ -18,15 +18,6 @@ name = "github_adapter"
 path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
-[features]
-# Legacy: `component` gates nothing and selects nothing. It stays on by
-# default only because cargo folds the enabled features into the crate's
-# symbol names, so dropping it changes the bytes in dist/ though no code
-# changes. It goes with the next build of new bytes, the caller
-# work (tehas-factory#3325).
-default = ["component"]
-component = []
-
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

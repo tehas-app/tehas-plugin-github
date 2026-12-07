@@ -26,12 +26,8 @@ the one compiler that writes it. This file says what that build is.
      which is why the pin is a nightly and not a stable one.
 
 2. `src/` builds as one crate, of one shape, against `wit/adapter.wit`:
-   no feature selects another shape. The `component` feature is on by
-   default and gates nothing: cargo folds the enabled features, and a
-   crate's dependencies, into its symbol names, so it stays, with
-   `tehas-core`'s unused line on `tehas-ports`, until the next build of
-   new bytes (tehas-factory#3325). The pure core
-   links nothing; `wit_shell` is the one module that names the world's
+   the crate declares no feature, and `tehas-core` depends on nothing
+   it does not use. The pure core links nothing; `wit_shell` is the one module that names the world's
    `tehas:adapter/http` import and the one answerer of
    `transport::Transport`; `adapter_export` exports the world's `site`,
    and answers every port method through one funnel that reads only the
