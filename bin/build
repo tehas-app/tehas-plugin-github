@@ -9,10 +9,13 @@
 # It builds the component with the toolchain rust-toolchain.toml pins,
 # offline and from the lockfile (cargo --frozen: the crates come from
 # cargo's cache, filled beforehand by cargo fetch --locked, and the two
-# vendored crates under crates/), copies it to dist/wasm/adapter.wasm,
-# rewrites dist/HASHES, then packs the manifest and dist/ with
-# tools/pack.py, which prints the package digest. CARGO_TARGET_DIR is
-# honoured; the default is target/.
+# vendored crates under crates/). It writes dist/ afresh, which is never
+# tracked: the component at dist/wasm/adapter.wasm, and the data that is
+# not built copied from its tracked home, src/routes.json to
+# dist/routes.json and crates/PROVENANCE to dist/PROVENANCE. Then it
+# packs the manifest and dist/ with tools/pack.py, which writes the
+# index tehas-package.sha256 and prints the package digest.
+# CARGO_TARGET_DIR is honoured; the default is target/.
 #
 # Exit status: 0 when the package is written; the failing step's status
 # otherwise.
@@ -29,22 +32,20 @@ out=$(cd "$2" && pwd)
 cd "$(dirname "$0")/.."
 
 # The package's manifest and skill files are the commit's byte for byte
-# (section 3a): a tree that differs from its commit is not packed.
-if ! git diff --quiet HEAD -- tehas-plugin.json skills; then
-  echo "build: tehas-plugin.json or skills/ differs from the commit" >&2
+# (section 3a), and so is the data copied into dist/: a tree that
+# differs from its commit is not packed.
+if ! git diff --quiet HEAD -- tehas-plugin.json skills src/routes.json crates/PROVENANCE; then
+  echo "build: the manifest, skills/ or the data differs from the commit" >&2
   exit 1
 fi
 
 target=${CARGO_TARGET_DIR:-target}
 cargo build --frozen --release --target wasm32-wasip2 -Z build-std
-install -m 0644 "$target/wasm32-wasip2/release/github_adapter.wasm" dist/wasm/adapter.wasm
 
-# dist/HASHES: sha256sum rows of every other file of dist/, relative
-# names, sorted (BUILD.md, step 4).
-(
-  cd dist
-  find . -type f ! -path ./HASHES ! -path ./HASHES.new -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum -- > HASHES.new
-  mv HASHES.new HASHES
-)
+rm -rf dist
+mkdir -p dist/wasm
+install -m 0644 "$target/wasm32-wasip2/release/github_adapter.wasm" dist/wasm/adapter.wasm
+install -m 0644 src/routes.json dist/routes.json
+install -m 0644 crates/PROVENANCE dist/PROVENANCE
 
 python3 -I tools/pack.py . "$tag" "$out"
