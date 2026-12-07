@@ -23,8 +23,7 @@
 //! with the caller work (tehas-factory#3325), which is what will start
 //! sending real `http.request`s through the shell.
 //!
-//! No library crate depends on this one: a program's wiring does, the one
-//! place `architecture.toml`'s `adapter-wiring` check allows.
+//! No library crate depends on this one: a program's wiring does.
 
 // The prohibition stands for every shape but the component's. The
 // component shape carries the wit-bindgen glue that the two macro calls
@@ -36,6 +35,12 @@
 // text of `src/` and holds the count, and the native shape, where no
 // glue is compiled at all, keeps the prohibition whole.
 #![cfg_attr(not(feature = "component"), forbid(unsafe_code))]
+
+// The two shapes are alternatives, and the crate refuses the build that
+// would mix them: the native effect paths beside the component would
+// make the one shell no longer the only way out.
+#[cfg(all(feature = "component", feature = "native"))]
+compile_error!("component and native are alternatives: no build asks for both shapes at once");
 
 #[cfg(feature = "native")]
 mod access;

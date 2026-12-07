@@ -1,5 +1,5 @@
 //! The finder of one of our markers in a text: the copy of
-//! `console/core/src/text.rs` at the revision `BUILD.md` names, taken to
+//! `console/core/src/text.rs` at the revision `dist/PROVENANCE` names, taken to
 //! the two items the adapter's core asks (the file's other rules stay in
 //! the factory; a change to this rule is brought here by a commit that
 //! says so).

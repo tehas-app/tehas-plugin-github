@@ -1,5 +1,5 @@
 //! The hold of a spent budget: the copy of the two items the adapter's
-//! core asks from `console/core/src/retry.rs` at the revision `BUILD.md`
+//! core asks from `console/core/src/retry.rs` at the revision `dist/PROVENANCE`
 //! names. The rest of that rule, the retries themselves, stays in the
 //! factory; a change to this rule is brought here by a commit that says
 //! so.
