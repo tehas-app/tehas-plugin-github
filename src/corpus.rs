@@ -203,5 +203,4 @@ mod tests {
         assert_eq!(names, ["A", "B"]);
         assert!(collect(texts(&["query A { a } junk"])).is_err());
     }
-
 }
