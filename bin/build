@@ -40,7 +40,14 @@ if ! git diff --quiet HEAD -- tehas-plugin.json skills src/routes.json crates/PR
 fi
 
 target=${CARGO_TARGET_DIR:-target}
-cargo build --frozen --release --target wasm32-wasip2 -Z build-std
+# The bytes name no path of the machine that built them: cargo's home
+# (the crates' sources), the toolchain's sysroot (the standard library's
+# sources) and the checkout are each written as a fixed word, so a build
+# on any host, the release workflow's included, gives the same bytes.
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+sysroot=$(rustc --print sysroot)
+RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$sysroot=/rustc --remap-path-prefix=$PWD=/build" \
+  cargo build --frozen --release --target wasm32-wasip2 -Z build-std
 
 rm -rf dist
 mkdir -p dist/wasm
