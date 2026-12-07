@@ -1,0 +1,11 @@
+# The recordings under tests/recorded: GitHub's answers to the adapter's
+# calls, moved here from the factory, byte for byte, at the revision
+# below. Machine-read by tests/test_recorded.py; SHA256SUMS beside it
+# holds each file's digest as copied. The reason files of the old gh
+# runner (`.fail`) did not move: they hold gh's own words and exit codes,
+# not GitHub's answers. Two recordings were left out because they carry
+# a person's address as author data; neither is replayed. They are named
+# below.
+recorded.source = tehas-factory console/github/tests/recorded
+recorded.rev = 57daf405b546318d679eb8d4ee71d6ae5a55ac23
+recorded.left-out = anonymous/repos_tehas_app_tehas_rec_releases_git_tags_6223b38d60aaf9f0d173d1019a5206f3e8222193 code-host/tehas-rec-branch-checks/runs-a09d79baac4a6fa80120c3dc5e599b4e4eba40ad-1.json
