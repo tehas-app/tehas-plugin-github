@@ -6,6 +6,11 @@ package digest.
 The packer is `tools/pack.py`. These tests read what it writes with the
 standard library's own readers, never with the packer's code.
 
+dist/ is built, never tracked. The laws run on a tree laid out as
+`bin/build` lays it out, from the tracked data and a stand-in for the
+component; the `Built` class reads the dist/ that `bin/build` wrote,
+when there is one.
+
 Run from the repository root, with the pinned tools of
 tests/requirements.txt installed:
 
@@ -37,6 +42,16 @@ MANIFEST = "tehas-plugin.json"
 TAG = "v0.0.0-test"
 NAME = "github"
 INDEX_LINE = re.compile(r"\A([0-9a-f]{64})  (\S(?:.*\S)?)\Z")
+# The data bin/build copies into dist/, by its place in the package, and
+# its tracked source. dist/HASHES is gone: the index replaces it.
+DATA = {
+    "dist/PROVENANCE": ROOT / "crates" / "PROVENANCE",
+    "dist/routes.json": ROOT / "src" / "routes.json",
+}
+COMPONENT = "dist/wasm/adapter.wasm"
+# A component's preamble: the magic, version 0x0d and layer 1.
+PREAMBLE = b"\0asm\x0d\x00\x01\x00"
+STAND_IN = PREAMBLE + b"stand-in"
 
 
 def members(archive: Path) -> list[tarfile.TarInfo]:
@@ -61,6 +76,20 @@ def contents(archive: Path) -> dict[str, bytes]:
     return found
 
 
+def built_tree(base: Path) -> Path:
+    """A tree laid out as bin/build lays it out: the manifest, the tracked
+    data copied into dist/, and a stand-in for the component."""
+    root = base / "tree"
+    root.mkdir()
+    shutil.copyfile(ROOT / MANIFEST, root / MANIFEST)
+    for place, source in DATA.items():
+        (root / place).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, root / place)
+    (root / COMPONENT).parent.mkdir(parents=True, exist_ok=True)
+    (root / COMPONENT).write_bytes(STAND_IN)
+    return root
+
+
 def fake_root(base: Path, manifest: dict[str, object]) -> Path:
     """A plugin tree with a manifest and a small dist/, for the packer's refusals."""
     root = base / "plugin"
@@ -72,16 +101,19 @@ def fake_root(base: Path, manifest: dict[str, object]) -> Path:
 
 
 class Packed(unittest.TestCase):
-    """The repository's own dist/, packed once into a temporary directory."""
+    """A tree laid out as bin/build lays it out, packed once into a
+    temporary directory."""
 
     tmp: tempfile.TemporaryDirectory[str]
+    tree: Path
     archive: Path
     digest: str
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.tmp = tempfile.TemporaryDirectory()
-        result = pack.pack(ROOT, TAG, Path(cls.tmp.name))
+        cls.tree = built_tree(Path(cls.tmp.name))
+        result = pack.pack(cls.tree, TAG, Path(cls.tmp.name))
         cls.archive = result.archive
         cls.digest = result.digest
 
@@ -158,9 +190,20 @@ class Packed(unittest.TestCase):
     def test_dist_is_packed_whole(self) -> None:
         packed = {p: b for p, b in contents(self.archive).items() if p.startswith("dist/")}
         tree = {
-            p.relative_to(ROOT).as_posix(): p.read_bytes() for p in (ROOT / "dist").rglob("*") if p.is_file()
+            p.relative_to(self.tree).as_posix(): p.read_bytes()
+            for p in (self.tree / "dist").rglob("*")
+            if p.is_file()
         }
         self.assertEqual(packed, tree)
+
+    def test_dist_holds_the_mapping_the_provenance_and_the_component(self) -> None:
+        # routes.json stays at dist/routes.json in the package, as the
+        # factory's check reads it; no dist/HASHES, since the index holds
+        # every file.
+        packed = {p: b for p, b in contents(self.archive).items() if p.startswith("dist/")}
+        self.assertEqual(set(packed), {*DATA, COMPONENT})
+        for place, source in DATA.items():
+            self.assertEqual(packed[place], source.read_bytes(), f"{place} is not its tracked source")
 
     def test_the_manifest_is_the_commits_byte_for_byte(self) -> None:
         self.assertEqual(contents(self.archive)[MANIFEST], (ROOT / MANIFEST).read_bytes())
@@ -203,8 +246,8 @@ class Packed(unittest.TestCase):
         with tempfile.TemporaryDirectory() as other:
             copy = Path(other) / "tree"
             copy.mkdir()
-            shutil.copy2(ROOT / MANIFEST, copy / MANIFEST)
-            shutil.copytree(ROOT / "dist", copy / "dist")
+            shutil.copy2(self.tree / MANIFEST, copy / MANIFEST)
+            shutil.copytree(self.tree / "dist", copy / "dist")
             for path in [copy / MANIFEST, *(copy / "dist").rglob("*")]:
                 os.utime(path, (1_234_567_890, 1_234_567_890))
                 if path.is_file():
@@ -216,7 +259,7 @@ class Packed(unittest.TestCase):
     def test_the_command_writes_the_archive_and_prints_the_digest(self) -> None:
         with tempfile.TemporaryDirectory() as out:
             done = subprocess.run(
-                [sys.executable, "-I", str(PACKER), str(ROOT), TAG, out],
+                [sys.executable, "-I", str(PACKER), str(self.tree), TAG, out],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -225,6 +268,32 @@ class Packed(unittest.TestCase):
             self.assertEqual(done.stdout, f"{self.digest}\n")
             written = Path(out) / f"{NAME}-{TAG}.plugin.tgz"
             self.assertEqual(written.read_bytes(), self.archive.read_bytes())
+
+
+@unittest.skipUnless((ROOT / "dist").is_dir(), "no dist/: bin/build has not run here")
+class Built(unittest.TestCase):
+    """The dist/ bin/build wrote: the tracked data, the component, and
+    nothing else; packed twice, the same bytes and digest."""
+
+    def test_dist_holds_the_data_and_the_component_alone(self) -> None:
+        present = {
+            p.relative_to(ROOT).as_posix() for p in (ROOT / "dist").rglob("*") if p.is_file() or p.is_symlink()
+        }
+        self.assertEqual(present, {*DATA, COMPONENT})
+        for place, source in DATA.items():
+            self.assertEqual((ROOT / place).read_bytes(), source.read_bytes(), f"{place} is not its tracked source")
+
+    def test_the_component_is_a_component(self) -> None:
+        data = (ROOT / COMPONENT).read_bytes()
+        self.assertEqual(data[: len(PREAMBLE)], PREAMBLE, f"{COMPONENT} is not a component")
+        self.assertGreater(len(data), len(STAND_IN), f"{COMPONENT} is the stand-in")
+
+    def test_two_packs_of_the_built_tree_agree(self) -> None:
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            first = pack.pack(ROOT, TAG, Path(one))
+            second = pack.pack(ROOT, TAG, Path(two))
+            self.assertEqual(first.digest, second.digest)
+            self.assertEqual(first.archive.read_bytes(), second.archive.read_bytes())
 
 
 class Skills(unittest.TestCase):
