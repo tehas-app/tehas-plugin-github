@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- The release package: `bin/build <tag> <out-dir>` is the one build
+  command. It builds the component offline from the lockfile with the
+  pinned toolchain, writes `dist/` afresh, and packs
+  `<name>-<tag>.plugin.tgz` with `tools/pack.py` as plugin standard v3
+  section 3a says, printing the package digest. Two builds give the same
+  archive and the same digest. `tests/test_package.py` holds the
+  package's rules. The packer, its laws and the command come from the
+  earlier local package work.
+- `dist/` is no longer tracked, and `.gitignore` names it. The factory's
+  mapping moves to `src/routes.json`, where the component compiles it
+  in, and the vendoring rows to `crates/PROVENANCE`, beside the crates;
+  `bin/build` copies both into `dist/`, and the mapping stays at
+  `dist/routes.json` in the package. `dist/HASHES` goes: the package
+  index `tehas-package.sha256` replaces it. The component's bytes are
+  unchanged.
 - The world is copied again from the factory's `main`: `wit/` holds
   `adapter.wit`, `http.wit` and `log.wit` byte for byte, and the old
   copy's own `http` interface is gone. The shell takes the frozen http
