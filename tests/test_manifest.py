@@ -75,7 +75,7 @@ ORIGINS: dict[str, object] = {
 CREDENTIALED = ["api"]
 
 # The port mapping the host's gate reads (spec 10.1): the factory's own
-# generator writes these bytes (tehas-factory xtask routes --out), and
+# bytes, which no command writes or checks yet on either side, and
 # this repository carries them unchanged in src/, where the component
 # compiles them in; bin/build copies them to dist/routes.json in the
 # package. The sha256 is the factory's rendered mapping pinned whole: a

@@ -9,9 +9,9 @@
 //! file's download on the two download hosts. It maps nothing for the
 //! writes 2.1 does not ship: an unlisted call is `Refused(Unsupported)`.
 //!
-//! The file is generated, never hand-written: `xtask routes --out`
-//! renders it and `xtask routes --check` refuses drift, so the mapping
-//! and the corpus can never answer to different facts. Each entry names
+//! The file is never hand-written: it carries the factory's bytes
+//! unchanged, and the manifest test pins their sha256. No command writes
+//! or checks it yet, on either side. Each entry names
 //! the words the spec uses: operation, kind, method, path template,
 //! origin and pools, the typed value of every key, and the `when` of a
 //! conditional write's second step. The host fills `{owner}` and
@@ -388,9 +388,8 @@ fn mapping() -> Result<Mapping, String> {
     })
 }
 
-/// The file the generator writes: the mapping, pretty, with its final
-/// newline. `xtask routes --out` writes it; the tests hold the held file
-/// to it byte for byte.
+/// The mapping as its file reads: pretty, with its final newline. No
+/// command calls this yet.
 pub fn render() -> Result<String, String> {
     let made = serde_json::to_string_pretty(&mapping()?).map_err(|e| e.to_string())?;
     Ok(format!("{made}\n"))
@@ -402,7 +401,7 @@ pub fn parse(text: &str) -> Result<Mapping, String> {
     serde_json::from_str(text).map_err(|e| format!("the mapping does not read: {e}"))
 }
 
-/// The check the CI gate runs (`xtask routes --check`): the mapping
+/// The laws the mapping owes, for a check to run: the mapping
 /// reads, and every law the mapping owes holds — one version, declared
 /// origins, pool and credential words, a method and template on every
 /// route that speaks one, the sink's three words, and the documents and

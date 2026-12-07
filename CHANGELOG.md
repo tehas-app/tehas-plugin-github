@@ -19,8 +19,9 @@
   in, and the vendoring rows to `crates/PROVENANCE`, beside the crates;
   `bin/build` copies both into `dist/`, and the mapping stays at
   `dist/routes.json` in the package. `dist/HASHES` goes: the package
-  index `tehas-package.sha256` replaces it. The component's bytes are
-  unchanged.
+  index `tehas-package.sha256` replaces it. The move itself changed no
+  byte of the component; the release bytes change with the fixed words
+  of the first entry.
 - The world is copied again from the factory's `main`: `wit/` holds
   `adapter.wit`, `http.wit` and `log.wit` byte for byte, and the old
   copy's own `http` interface is gone. The shell takes the frozen http

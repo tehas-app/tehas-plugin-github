@@ -87,8 +87,9 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    allows `log` and never owes it, and nothing here logs yet, so the
    component does not import it.
 
-5. The mapping is never written here: the factory's generator owns it
-   (`xtask routes --out`). Its bytes live in `src/routes.json`, where the
+5. The mapping is never written here: it is the factory's bytes,
+   carried unchanged, and the factory has no command that writes or
+   checks it yet. Its bytes live in `src/routes.json`, where the
    component compiles them in, and the manifest test pins their sha256.
    In the package they sit at `dist/routes.json`, where the factory's
    check reads them.

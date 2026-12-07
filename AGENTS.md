@@ -56,9 +56,11 @@ The departures this repository takes (their reasons are in
   work (tehas-factory#3325).
 - No Kani proofs yet: the pure core now stands apart from the one shell
   module, and the proofs are written under #6.
-- The `types` and `plugin` jobs, and `bin/verify`, install the pinned
-  tools of `tests/requirements.txt` from the package index, by hash;
-  nothing else reaches the network.
+- The `types`, `plugin` and `package` jobs, and `bin/verify`, install
+  the pinned tools of `tests/requirements.txt` from the package index,
+  by hash; the `package` job and the release workflow also install the
+  pinned toolchain and fetch the locked crates, and the build runs
+  offline. Nothing else reaches the network.
 
 The architecture test reads `.tehas/architecture.toml`; each count is a
 ratchet.
