@@ -51,6 +51,15 @@ Container level (C4). Today the repository holds:
 | The routes table | the generated method-and-shape mapping, and the digest list of the shipped bytes | `dist/routes.json`, `dist/HASHES` |
 | The build recipe | the component build as it runs, and the one compiler and reader it pins | `BUILD.md` |
 
+The adapter's source has one shape, the component: the pure core
+(`routes.rs`, `corpus.rs`), the typed seam (`transport.rs`), the one
+shell module (`wit_shell.rs`) and the export (`adapter_export.rs`). The
+native shape that came with the move, the built-in adapter's `gh` and
+`curl` effect code and the port readers over them, was removed whole:
+nothing here called it, and the factory runs its own frozen copy until
+tehas-factory#3327 deletes it. The port readers return with the caller
+work (tehas-factory#3325), written over the typed seam.
+
 **Knowledge map.** One owner for each piece of knowledge here:
 
 | Knowledge | Owner | Known elsewhere |

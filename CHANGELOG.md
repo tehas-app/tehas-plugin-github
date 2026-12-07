@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The crate has one shape, the component. The `native` feature is gone,
+  and with it every module only it built: the `gh` and `curl` effect
+  code, the shim, the access and shell modules, the runners, the port
+  readers over them and their tests, fakes and fixtures (`host/`,
+  `tests/label_writes/`), and the two vendored `tehas-core` rules only
+  they called. That shape no longer compiled here, nothing in the
+  crate called it, and the factory's built-in adapter runs its own
+  frozen copy until #3327. The port readers return with the caller work
+  (#3325), over the typed `http.request` seam. The component's bytes
+  are unchanged.
 - The adapter's source moved here from tehas-factory's `console/github`
   in one step (tehas-factory#3326): the pure decision core with the
   port mapping, the request builder and the typed `http.request` seam,

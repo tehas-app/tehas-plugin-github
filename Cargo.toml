@@ -3,15 +3,8 @@
 # export of the adapter world. The recipe, the toolchain and the provenance
 # of the vendored crates are in BUILD.md.
 #
-# The two features are the two shapes of this source. `component`, the
-# default, is what the build of the plugin ships: the pure modules,
-# `transport` and the two component modules, and none of the native effect
-# modules (the `gh` and `curl` paths, the shim, the runners), which the
-# factory's built-in adapter still runs from its own frozen copy until
-# tehas-factory#3327 removes that copy. `native` names those modules and
-# builds nothing else; it is not built here, as their crates of the factory
-# are the factory's workspace, and it exists so the split is a switch in
-# the code and not an edit. The two are never on together.
+# The crate has one shape, the component: the pure modules, `transport`
+# and the two component modules. No feature selects another.
 cargo-features = ["panic-immediate-abort"]
 
 [package]
@@ -26,9 +19,13 @@ path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
 [features]
+# Legacy: `component` gates nothing and selects nothing. It stays on by
+# default only because cargo folds the enabled features into the crate's
+# symbol names, so dropping it changes the bytes in dist/ though no code
+# changes. It goes with the next build of new bytes, the caller
+# work (tehas-factory#3325).
 default = ["component"]
 component = []
-native = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

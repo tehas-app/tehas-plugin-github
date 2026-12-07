@@ -8,116 +8,9 @@
 //!
 //! [`operations`] is what the extractor (`xtask query-corpus`) writes:
 //! each document's operation name, its exact text and its sha256, the
-//! corpus a vetted entry names. [`refused`] is the gate check every
-//! GraphQL request of the adapter passes before gh is run: a document that
-//! is not in the corpus, a body given whole, or a request of anything but
-//! one document and its variables, is not sent.
+//! corpus a vetted entry names.
 
 use std::collections::BTreeMap;
-#[cfg(feature = "native")]
-use std::collections::HashSet;
-#[cfg(feature = "native")]
-use std::sync::OnceLock;
-
-/// The numbers one document of several asks: more go in another request.
-#[cfg(feature = "native")]
-pub(crate) const SLOTS: usize = 10;
-
-/// The alias of slot `k`.
-#[cfg(feature = "native")]
-pub(crate) fn slot(k: usize) -> String {
-    format!("s{k}")
-}
-
-/// The aliases of the first `count` slots, in order: the items of a
-/// question of several as `GitHub::ask_aliased` reads them.
-#[cfg(feature = "native")]
-pub(crate) fn slots(count: usize) -> Vec<String> {
-    (0..count.min(SLOTS)).map(slot).collect()
-}
-
-/// The variables of the slots, as a document declares them after its
-/// others: each a number and whether it is asked.
-#[cfg(feature = "native")]
-pub(crate) fn slot_vars() -> String {
-    (0..SLOTS)
-        .map(|k| format!(", $n{k}: Int!, $use{k}: Boolean!"))
-        .collect()
-}
-
-/// The slots of a document: `field` asked of each slot's number under its
-/// alias, with `fields`, only where the slot is used.
-#[cfg(feature = "native")]
-pub(crate) fn slotted(field: &str, fields: &str) -> String {
-    (0..SLOTS)
-        .map(|k| {
-            format!(
-                " {}: {field}(number: $n{k}) @include(if: $use{k}) {{ {fields} }}",
-                slot(k)
-            )
-        })
-        .collect()
-}
-
-/// The fields that fill the slots with `numbers`, at most [`SLOTS`] of
-/// them, in order: each slot past the numbers is not used, and its number
-/// is 0, which no issue has.
-#[cfg(feature = "native")]
-pub(crate) fn fill(numbers: &[u64]) -> Vars {
-    debug_assert!(numbers.len() <= SLOTS, "{} numbers", numbers.len());
-    let mut vars = Vars::default();
-    for k in 0..SLOTS {
-        let n = numbers.get(k).copied();
-        vars.typed(&format!("n{k}"), &n.unwrap_or(0).to_string());
-        vars.typed(
-            &format!("use{k}"),
-            if n.is_some() { "true" } else { "false" },
-        );
-    }
-    vars
-}
-
-/// A request's variables beside the repository's, as gh's fields: `-F` for
-/// a number or a boolean, which gh types, `-f` for a string, and a list as
-/// one `-f` field an item.
-#[cfg(feature = "native")]
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Vars(Vec<String>);
-
-#[cfg(feature = "native")]
-impl Vars {
-    /// A number or a boolean.
-    pub(crate) fn typed(&mut self, key: &str, value: &str) -> &mut Self {
-        self.0.extend(["-F".to_string(), format!("{key}={value}")]);
-        self
-    }
-
-    /// A string, never typed.
-    pub(crate) fn text(&mut self, key: &str, value: &str) -> &mut Self {
-        self.0.extend(["-f".to_string(), format!("{key}={value}")]);
-        self
-    }
-
-    /// A list of strings, an item a field. An empty list is no field: the
-    /// variable is not given, which a filter reads as no filter.
-    pub(crate) fn list<S: AsRef<str>>(&mut self, key: &str, items: &[S]) -> &mut Self {
-        for item in items {
-            self.text(&format!("{key}[]"), item.as_ref());
-        }
-        self
-    }
-
-    /// `other`'s fields after these.
-    pub(crate) fn extend(&mut self, other: &Vars) -> &mut Self {
-        self.0.extend(other.0.iter().cloned());
-        self
-    }
-
-    /// The words gh is given for them.
-    pub(crate) fn words(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(String::as_str)
-    }
-}
 
 /// One operation of the corpus, as the extractor writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,20 +30,7 @@ pub struct Operation {
 /// pinned by the manifest test and held by the factory's
 /// `xtask adapter-component`.
 fn documents() -> Vec<String> {
-    #[cfg(feature = "native")]
-    let mut all = Vec::new();
-    #[cfg(feature = "native")]
-    {
-        all.extend(crate::forge::corpus());
-        all.extend(crate::gh::corpus());
-        all.extend(crate::vocabulary::corpus());
-        all.extend(crate::items::corpus());
-        all.extend(crate::ticket::corpus());
-        all.extend(crate::port::corpus());
-    }
-    #[cfg(not(feature = "native"))]
-    let all = Vec::new();
-    all
+    Vec::new()
 }
 
 /// The name of the one operation `text` holds, which must be a named
@@ -268,125 +148,9 @@ pub fn render() -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The texts of the corpus, made once.
-#[cfg(feature = "native")]
-fn known() -> &'static HashSet<String> {
-    static KNOWN: OnceLock<HashSet<String>> = OnceLock::new();
-    KNOWN.get_or_init(|| {
-        operations()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|op| op.text)
-            .collect()
-    })
-}
-
-/// The gate check of a request gh is given, `args` the words after gh:
-/// None for one that is no GraphQL request, or for one of a document of
-/// the corpus and its variables alone. Otherwise the reason it is not
-/// sent: a document not in the corpus, none or two, a body given whole
-/// (a batch is one), or a word that is no field.
-#[cfg(feature = "native")]
-pub(crate) fn refused(args: &[&str]) -> Option<&'static str> {
-    if args.get(1) != Some(&"graphql") {
-        return None;
-    }
-    let mut documents = Vec::new();
-    let mut words = args[2..].iter();
-    while let Some(flag) = words.next() {
-        if !matches!(*flag, "-f" | "-F") {
-            return Some("a GraphQL request with a word that is no field");
-        }
-        let Some(field) = words.next() else {
-            return Some("a GraphQL request with a field that has no value");
-        };
-        match field.split_once('=') {
-            Some(("query", text)) => documents.push(text),
-            Some((key, _)) if !key.is_empty() => {}
-            _ => return Some("a GraphQL request with a field that has no name"),
-        }
-    }
-    match documents.as_slice() {
-        [text] if known().contains(*text) => None,
-        [_] => Some("a GraphQL document outside the corpus"),
-        _ => Some("a GraphQL request of no document or of two"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[cfg(feature = "native")]
-    fn some_document() -> String {
-        operations().expect("the corpus").remove(0).text
-    }
-
-    #[test]
-    #[cfg(feature = "native")]
-    fn the_slots_are_filled_in_order_and_the_rest_left_unused() {
-        let words: Vec<String> = fill(&[12, 34]).words().map(str::to_string).collect();
-        let mut want: Vec<String> = [
-            "-F",
-            "n0=12",
-            "-F",
-            "use0=true",
-            "-F",
-            "n1=34",
-            "-F",
-            "use1=true",
-        ]
-        .map(String::from)
-        .to_vec();
-        for k in 2..SLOTS {
-            want.extend([
-                "-F".into(),
-                format!("n{k}=0"),
-                "-F".into(),
-                format!("use{k}=false"),
-            ]);
-        }
-        assert_eq!(words, want);
-        // Every slot used: none is 0 or unused.
-        let full: Vec<u64> = (1..=SLOTS as u64).collect();
-        let words: Vec<String> = fill(&full).words().map(str::to_string).collect();
-        assert!(!words
-            .iter()
-            .any(|w| w.ends_with("=0") || w.ends_with("=false")));
-        assert_eq!(words.len(), 4 * SLOTS);
-    }
-
-    #[test]
-    #[cfg(feature = "native")]
-    fn every_slot_is_declared_asked_and_guarded_by_its_own_flag() {
-        let vars = slot_vars();
-        let asks = slotted("issue", "number");
-        for k in 0..SLOTS {
-            assert!(vars.contains(&format!("$n{k}: Int!, $use{k}: Boolean!")));
-            assert!(asks.contains(&format!(
-                " s{k}: issue(number: $n{k}) @include(if: $use{k}) {{ number }}"
-            )));
-        }
-        assert!(!vars.contains(&format!("$n{SLOTS}")));
-        assert_eq!(slots(3), ["s0", "s1", "s2"]);
-        assert_eq!(slots(SLOTS + 1).len(), SLOTS);
-    }
-
-    #[test]
-    #[cfg(feature = "native")]
-    fn a_list_is_a_field_an_item_and_an_empty_one_no_field() {
-        let mut vars = Vars::default();
-        vars.list("labels", &["a", "b c"])
-            .list::<&str>("states", &[]);
-        let words: Vec<&str> = vars.words().collect();
-        assert_eq!(words, ["-f", "labels[]=a", "-f", "labels[]=b c"]);
-        let mut typed = Vars::default();
-        typed.typed("first", "3").text("q", "x");
-        assert_eq!(
-            typed.words().collect::<Vec<_>>(),
-            ["-F", "first=3", "-f", "q=x"]
-        );
-    }
 
     #[test]
     fn an_operation_is_named_by_its_one_query() {
@@ -425,20 +189,6 @@ mod tests {
         }
     }
 
-    #[test]
-    #[cfg(feature = "native")]
-    fn the_corpus_names_each_document_once_with_its_sha256() {
-        let ops = operations().expect("the corpus");
-        assert!(ops.len() > 30, "{}", ops.len());
-        let mut names = HashSet::new();
-        for op in &ops {
-            assert!(names.insert(op.name.clone()), "{}", op.name);
-            assert_eq!(operation(&op.text).as_deref(), Ok(op.name.as_str()));
-            assert_eq!(op.sha256, tehas_core::sum::sha256_hex(op.text.as_bytes()));
-            assert_eq!(op.sha256.len(), 64);
-        }
-    }
-
     /// Two texts under one name make no corpus; the same text twice is
     /// one operation, and the operations are in the order of their names.
     #[test]
@@ -454,89 +204,4 @@ mod tests {
         assert!(collect(texts(&["query A { a } junk"])).is_err());
     }
 
-    /// The hash is of the exact text: a text one byte longer is another.
-    #[test]
-    #[cfg(feature = "native")]
-    fn the_hash_is_the_texts_own() {
-        let op = operations().expect("the corpus").remove(0);
-        assert_eq!(
-            op.sha256,
-            tehas_core::sum::sha256_hex(op.text.as_bytes()),
-            "{}",
-            op.name
-        );
-        assert_ne!(
-            op.sha256,
-            tehas_core::sum::sha256_hex(format!("{} ", op.text).as_bytes())
-        );
-        let file = render().expect("the file");
-        assert!(file.contains(&format!("\"sha256\": \"{}\"", op.sha256)));
-        assert!(file.contains(&format!("\"name\": \"{}\"", op.name)));
-        assert!(file.ends_with("}\n"));
-    }
-
-    #[test]
-    #[cfg(feature = "native")]
-    fn a_request_of_a_corpus_document_and_its_fields_passes() {
-        let query = format!("query={}", some_document());
-        assert_eq!(
-            refused(&["api", "graphql", "-F", "owner=o", "-f", "x[]=y", "-f", &query]),
-            None
-        );
-        assert_eq!(refused(&["api", "repos/o/r/issues/1"]), None);
-        assert_eq!(refused(&["api", "repos/o/r", "--paginate"]), None);
-    }
-
-    #[test]
-    #[cfg(feature = "native")]
-    fn an_unknown_document_is_refused() {
-        assert_eq!(
-            refused(&["api", "graphql", "-f", "query=query X { viewer { login } }"]),
-            Some("a GraphQL document outside the corpus")
-        );
-        let doc = some_document();
-        let longer = format!("query={doc} ");
-        assert!(refused(&["api", "graphql", "-f", &longer]).is_some());
-    }
-
-    #[test]
-    #[cfg(feature = "native")]
-    fn two_documents_or_none_are_refused() {
-        let query = format!("query={}", some_document());
-        assert_eq!(
-            refused(&["api", "graphql", "-f", &query, "-f", &query]),
-            Some("a GraphQL request of no document or of two")
-        );
-        assert_eq!(
-            refused(&["api", "graphql", "-F", "owner=o"]),
-            Some("a GraphQL request of no document or of two")
-        );
-    }
-
-    /// A batched body, an array of operations, can only be given whole:
-    /// gh's `--input`. No word but a field passes.
-    #[test]
-    #[cfg(feature = "native")]
-    fn a_body_given_whole_is_refused() {
-        let query = format!("query={}", some_document());
-        for extra in ["--input", "--input=batch.json", "-X", "--paginate", "-H"] {
-            assert_eq!(
-                refused(&["api", "graphql", "-f", &query, extra, "x"]),
-                Some("a GraphQL request with a word that is no field"),
-                "{extra}"
-            );
-        }
-        assert_eq!(
-            refused(&["api", "graphql", "-f", &query, "-f"]),
-            Some("a GraphQL request with a field that has no value")
-        );
-        assert_eq!(
-            refused(&["api", "graphql", "-f", &query, "-f", "=x"]),
-            Some("a GraphQL request with a field that has no name")
-        );
-        assert_eq!(
-            refused(&["api", "graphql", "-f", &query, "-f", "x"]),
-            Some("a GraphQL request with a field that has no name")
-        );
-    }
 }
