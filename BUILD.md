@@ -140,3 +140,21 @@ until it names an operation's instance words, query keys and decoder,
 the component answers nothing over `http.request`. The three web words
 (`cite`, `link`, `new_ticket_link`) are not calls and answer as unwired:
 an empty cite, no link, an empty new-ticket page.
+
+## The recordings and the replay law
+
+GitHub's recorded answers live in `tests/recorded`. They moved here
+from the factory's `console/github` byte for byte. `PROVENANCE` beside
+them names the source and the factory revision as data, and
+`SHA256SUMS` holds each file's digest. `tests/test_recorded.py` holds
+the copy: every file is listed and matches its row, and no reason file
+of the old gh runner came over.
+
+`tests/replay.rs` is the replay law. Each exchange of
+`tests/replay/exchanges.json` is built by `routes::request` from
+`src/routes.json` and checked field by field against the `Outbound` its
+recording answers. The fake in `tests/recorded_transport` plays the
+host: it fills the template with the call's values and its own owner
+and repo, and answers with the recording of that request. A request it
+has no recording of fails the test. The tests are not packed, and the
+component's bytes do not depend on them.

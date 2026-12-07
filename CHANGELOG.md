@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- GitHub's recorded answers move here from the factory's
+  `console/github`, byte for byte, under `tests/recorded`, with their
+  provenance and digests as data. The replay law, `tests/replay.rs`,
+  builds each listed exchange on today's seam and answers it from its
+  recording through a fake host. The reason files of the old gh runner
+  did not move.
 - The one build command writes the machine's own locations into the
   component as fixed words, so a build on any host gives the same
   bytes. The release bytes differ from the earlier tracked ones for
