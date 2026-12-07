@@ -1,15 +1,15 @@
 # Building the component
 
 The component builds here, reproducibly, and nowhere else (plugin
-specification 10.10). The shipped `tehas:adapter@2.0.0` world named its
-`tehas:adapter/http` import with tehas-factory#4288, and
-`wit/adapter.wit` is the copy this build was made against. It is not yet
-the factory's current world: tehas-factory#4335 and tehas-factory#4352
-moved `http` into its own file and added the `log` import, and the world
-has since gained the project and item ids. The re-copy is its own
-change. The first build has landed: `dist/wasm/adapter.wasm`, with
-`rust-toolchain.toml` naming the one compiler that writes it. This file
-says what that build is.
+specification 10.10). `wit/` holds the `tehas:adapter@2.0.0` world as
+the factory's `main` has it since tehas-factory#4352: `adapter.wit`,
+`http.wit` and `log.wit`, byte copies of the factory's `api/adapter/`.
+The world imports `outcome`, `http` and `log`, and its `http` is the
+request of tehas-factory#4335: the adapter names an origin id, a
+method, a route's path template with its values, the query pairs, the
+headers and the body, and the host builds the address. The build is
+`dist/wasm/adapter.wasm`, with `rust-toolchain.toml` naming the one
+compiler that writes it. This file says what that build is.
 
 ## The recipe
 
@@ -28,11 +28,12 @@ says what that build is.
      bytes import no wasi at all. Nightly is what offers `-Z build-std`,
      which is why the pin is a nightly and not a stable one.
 
-2. `src/` builds as one crate, of one shape, against `wit/adapter.wit`:
+2. `src/` builds as one crate, of one shape, against the world in `wit/`:
    the crate declares no feature, and `tehas-core` depends on nothing it
    does not use. The pure core links nothing; `wit_shell` is the one
    module that names the world's `tehas:adapter/http` import and the one
-   answerer of `transport::Transport`; `adapter_export` exports the
+   answerer of `transport::Transport`, whose request and answer are the
+   world's own types; `adapter_export` exports the
    world's `site`, and answers every port method through one funnel that
    reads only the committed mapping (10.2: an operation not served
    answers as the trait says, `Refused(Unsupported)`). Two crates the
@@ -70,8 +71,10 @@ says what that build is.
    ```
 
    The world it prints is `import tehas:adapter/outcome@2.0.0`,
-   `import tehas:adapter/http@2.0.0` and `export tehas:adapter/site@2.0.0`
-   — the world's two imports whole and no wasi import at all. The digest
+   `import tehas:adapter/http@2.0.0` and `export tehas:adapter/site@2.0.0`:
+   two of the world's three imports and no wasi import at all. The world
+   allows `log` and never owes it, and nothing here logs yet, so the
+   component does not import it. The digest
    lines beside the bytes are rewritten from them with `sha256sum`
    (relative names, two spaces, sorted).
 
@@ -80,10 +83,11 @@ says what that build is.
 
 6. The factory has no command line check for a component yet. Its
    loader's import check (tehas-factory#4352) is a library function, and
-   these bytes have not been run through it. What is proven here: two
-   clean builds of the same pin compare byte for byte, the read back of
-   step 4 shows the world's two imports and its export, and
-   `dist/HASHES` matches the bytes.
+   these bytes have not been run through it. It allows exactly
+   `outcome`, `http` and `log`, needs `http`, and refuses any wasi
+   import. What is proven here: two clean builds of the same pin compare
+   byte for byte, the read back of step 4 shows `outcome` and `http` and
+   the export and no wasi, and `dist/HASHES` matches the bytes.
 
 ## What the component answers today
 
