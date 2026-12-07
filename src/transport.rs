@@ -43,15 +43,15 @@ pub struct Failure {
 
 /// The host's error, as the ports' outcome with the rule kept apart.
 ///
-/// - `refused`: nothing left the host, and the request broke a rule of
-///   the host, so it is an input that does not keep its rule.
-/// - `refused-after-send`: the request went out and the host refused its
-///   answer, so a write may have happened: unavailable, sent `maybe`.
-/// - `timeout` and `unavailable` keep the host's `sent`.
-/// - `too-large` is an answer too large to give whole; `cut`, the paging
-///   limit, is more than the bound.
-/// - `spent` carries no pool and no time, so it cannot be the ports'
-///   `Spent` without a made-up value: it reads as unreachable, sent `no`.
+/// `refused` means nothing left the host and the request broke a rule of
+/// the host, so it is an input that does not keep its rule. With
+/// `refused-after-send` the request went out and the host refused its
+/// answer, so a write may have happened: unavailable, sent `maybe`.
+/// `timeout` and `unavailable` keep the host's `sent`. `too-large` is an
+/// answer too large to give whole; `cut`, the paging limit, is more than
+/// the bound. `spent` carries no pool and no time, so it cannot be the
+/// ports' `Spent` without a made-up value: it reads as unreachable, sent
+/// `no`.
 pub fn failure(error: Error) -> Failure {
     let (outcome, rule) = match error {
         Error::Refused(rule) => (Outcome::Refused(Refusal::Invalid), Some(rule)),

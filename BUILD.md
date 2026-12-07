@@ -87,7 +87,7 @@ compiler that writes it. This file says what that build is.
    `outcome`, `http` and `log`, needs `http`, and refuses any wasi
    import. What is proven here: two clean builds of the same pin compare
    byte for byte, the read back of step 4 shows `outcome` and `http` and
-   the export and no wasi, and `dist/HASHES` matches the bytes.
+   the export and no wasi, and the digest lines match the bytes.
 
 ## What the component answers today
 
