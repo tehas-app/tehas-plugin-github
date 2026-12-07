@@ -81,7 +81,7 @@ The departures this repository takes, each with its reason:
 | The `plugin` job builds nothing and compares no component bytes; `tehas plugin check` is a placeholder | The command to compare them does not exist yet; the bytes it would compare are in `dist/`, built to the recipe and checked by the factory's `xtask adapter-component` | tehas-factory#3301 |
 | The tests' Python is held by `mypy --strict` in the `types` job, not by `py-escape` | In a plugin `py-escape` reads `src/` only, and the tests sit outside it | a minor of the standard that says otherwise |
 | No check library vendored (`profiles = []`) | The rust library's checks join with the caller work, when the factory's callers take their ports from the adapter host | tehas-factory#3325 |
-| No Kani proofs | The pure core is not yet split from the effects, and a proof needs a pure module to stand on | tehas-factory#3227 |
+| No Kani proofs | The proofs are not written yet; since the native shape left, the pure core stands apart from the one shell module, which is what a proof needs | #6 |
 | The `types` and `plugin` jobs, and `bin/verify`, install the pinned tools of `tests/requirements.txt` from the package index; the standard's jobs run with no network | The Python tools (jsonschema, mypy) are not on the runner; each is pinned by version and by hash, installed with `--require-hashes` and `--no-deps`, and nothing else reaches the network | a runner image that carries the tools, or a minor of the standard that says otherwise |
 
 ## 9. Architecture decisions

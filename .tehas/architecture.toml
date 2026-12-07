@@ -16,16 +16,7 @@ rule = "R12"
 what = "no Python escape hatch in src/: no type-ignore comment and no Any"
 pattern = '#\s*type:\s*ignore|\bAny\b'
 files = ["src/**"]
-# The 21 lines, itemised at the move head (the word Any in prose, never a
-# type-ignore comment):
-#   src/curl.rs:300,805  src/forge.rs:308,635  src/gh.rs:368
-#   src/port/anonymous.rs:149  src/port/blueprint_writes.rs:160,398
-#   src/port/board.rs:218  src/port/board/work.rs:397
-#   src/port/code_host/activity.rs:158  src/port/code_host/checks.rs:544
-#   src/port/identity.rs:415  src/port/people.rs:42  src/rate.rs:6
-#   src/port/named.rs:9,10,15,19,23,27 (the Named::Any variant, six uses)
-max = 21
-why = "the scope changed from the base's scripts/: the architecture script there is the standard's copy, pinned by sha256 in .tehas/tehas.toml and checked by the standard's own tests, so this count covers the repository's own code under src/, which is where the adapter's source landed with tehas-factory#3326. The count is the word Any in prose comments and the Named::Any enum variant named six times: not one type-ignore comment, so the ratchet enters at today's measure and falls as the prose is reworded and the variant renamed"
+max = 0
 
 [[check]]
 id = "model-pure"
@@ -33,28 +24,15 @@ rule = "R13"
 what = "the adapter's core reads no clock, network, file, environment or process; the http.request calls live in one shell module, which joins allowed when it lands"
 pattern = '\bstd::(time|net|fs|env|process)\b|\bSystemTime\b|\bInstant::now\b|\bhttp::request\b|\bfetch\s*\(|\bDate\.now\b|\bnew Date\(\)'
 files = ["src/**"]
-# The effect modules: the shell and the runners, the shim and the write
-# modules, the ports that reach the network, the clock and environment
-# reads, and the component's one shell module, which joined the list
-# when it landed (its single hit is the one http::request call it owns).
-# The core outside these files is clean. The list shrinks when
-# tehas-factory#3227 splits the pure core.
+# The component's one shell module: its single hit is the one
+# http::request call it owns. The effect modules of the native shape
+# left the list when that shape was removed.
 allowed = [
-  "src/access.rs",
-  "src/curl.rs",
-  "src/gh.rs",
-  "src/gh_shim.rs",
-  "src/gh_writes.rs",
-  "src/port/anonymous.rs",
-  "src/port/blueprints.rs",
-  "src/port/code_host/download.rs",
-  "src/port/site.rs",
-  "src/shell.rs",
   "src/wit_shell.rs",
 ]
 comment = "//"
 max = 0
-why = "the allowed files are the effects half of the frozen copy that moved with tehas-factory#3226, plus the component's shell module, which the row's own text says joins allowed when it lands and which landed with the first component build; every effect line sits in one of them, so the max stays 0 outside them, and tehas-factory#3227 removes entries as the pure core splits out"
+why = "the one allowed file is the component's shell module, which the row's own text says joins allowed when it lands and which landed with the first component build; every effect line sits in it, so the max stays 0 outside it"
 
 [[check]]
 id = "plugin-provider"
@@ -71,9 +49,4 @@ what = "no Rust escape hatch in src/: no allow or expect attribute, no unsafe, n
 pattern = '#!?\[(allow|expect)\(|\bunsafe\b|\bstd::mem::transmute\b|\bunreachable!\s*\(|\bpanic!\s*\(|\btodo!\s*\('
 files = ["src/**"]
 comment = "//"
-# The five lines, itemised at the move head, all inside #[cfg(test)] blocks:
-#   src/items.rs:450,513 (the fake runner, module at 419)
-#   src/rate.rs:52 (the fake clock, module at 42)
-#   src/ticket.rs:1611,1614 (test assertions, module at 1545)
-max = 5
-why = "R12 enters with the moved source at its measured count: the five lines are panic assertions inside the test modules listed above, none in production code. The ratchet falls to zero as the fakes answer with outcomes instead of panicking"
+max = 0

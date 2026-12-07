@@ -15,6 +15,8 @@ it. The world named its `tehas:adapter/http` import with
 tehas-factory#4288, and `wit/adapter.wit` carries that copy. The
 component is built here from `src/` by the recipe in `BUILD.md`, and its
 bytes are `dist/wasm/adapter.wasm`, listed in `dist/HASHES`.
+The crate has one shape, the component; no feature selects another, and
+the built-in adapter's `gh` and `curl` code is not here.
 
 ## Architecture
 
@@ -47,9 +49,10 @@ The departures this repository takes (their reasons are in
   `tehas plugin check` is a placeholder (tehas-factory#3301).
 - The tests' Python is held by `mypy --strict` in the `types` job, not
   by `py-escape`, which reads `src/` only.
-- No check library vendored (`profiles = []`), and no Kani proofs while
-  the pure core is not split from the effects (tehas-factory#3227);
-  both join with the caller work (tehas-factory#3325).
+- No check library vendored (`profiles = []`); it joins with the caller
+  work (tehas-factory#3325).
+- No Kani proofs yet: the pure core now stands apart from the one shell
+  module, and the proofs are written under #6.
 - The `types` and `plugin` jobs, and `bin/verify`, install the pinned
   tools of `tests/requirements.txt` from the package index, by hash;
   nothing else reaches the network.
