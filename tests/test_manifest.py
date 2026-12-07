@@ -317,6 +317,18 @@ class Component(unittest.TestCase):
         hit = re.search(r"\b[0-9a-f]{7,40}\b", text)
         self.assertIsNone(hit, f"BUILD.md carries a hex run: {hit.group(0) if hit else ''}")
 
+    def test_the_two_features_never_stand_together(self) -> None:
+        # lib.rs says the two features are never on together; the crate
+        # must say it too, at compile time: a build that asked for both
+        # would pull the native effect paths beside the component.
+        source = (ROOT / "src" / "lib.rs").read_text(encoding="utf-8")
+        self.assertRegex(
+            source,
+            r'#\[cfg\(all\(feature = "component", feature = "native"\)\)\]\s*'
+            r'(//[^\n]*\n\s*)*compile_error!',
+            "the crate does not refuse a build that asks for both shapes",
+        )
+
     def test_the_export_names_the_realms_in_the_manifest_order(self) -> None:
         # The realm words are the manifest's, in the manifest's order: the
         # host meets the supplier's realms by name, so the two lists are
