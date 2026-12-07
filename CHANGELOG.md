@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The one build command writes the machine's own locations into the
+  component as fixed words, so a build on any host gives the same
+  bytes. The release bytes differ from the earlier tracked ones for
+  that reason alone.
 - The release package: `bin/build <tag> <out-dir>` is the one build
   command. It builds the component offline from the lockfile with the
   pinned toolchain, writes `dist/` afresh, and packs

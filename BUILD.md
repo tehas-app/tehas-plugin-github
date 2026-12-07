@@ -108,9 +108,14 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
 (plugin standard v3 section 3), and the release workflow runs it on the
 tagged commit. It runs steps 1 to 4 offline: `cargo build --frozen`
 with the pinned toolchain, the crates from the lockfile out of cargo's
-cache (filled beforehand by `cargo fetch --locked -Z build-std --target
+cache (filled beforehand by `cargo fetch --locked`, for the crates the
+host's build step needs, and `cargo fetch --locked -Z build-std --target
 wasm32-wasip2`, which fetches the standard library's crates too) and the
-two vendored crates under `crates/`. It writes `dist/` afresh: the
+two vendored crates under `crates/`. It writes the machine's own
+locations into the bytes as fixed words (cargo's home as `/cargo`, the
+toolchain's sources as `/rustc`, the checkout as `/build`), so a build
+on any host gives the same bytes, and the bytes differ from a plain
+step 3 build on purpose. It writes `dist/` afresh: the
 component, then the two data files copied from their tracked homes.
 Then it packs. It refuses a tree whose manifest, skill files or data
 differ from the commit.
