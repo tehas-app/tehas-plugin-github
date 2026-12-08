@@ -90,6 +90,11 @@ PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
 ROUTES_SHA256 = "17b5ada8119686307bd73e77b018b1fa2335688706e17838a9add82dcc3597fb"
+# The typed value words of part 10.1's table, closed, and the host's
+# composites that no route may ask for.
+TYPED_WORDS = frozenset({"number", "bigid", "sha", "ref", "tag", "label", "login", "datetime"})
+TEXT_WORD = re.compile(r"text\([1-9][0-9]*\)")
+HOST_COMPOSITES = frozenset({"head", "search"})
 
 
 def read_object(path: Path) -> dict[str, object]:
@@ -260,6 +265,34 @@ class Data(unittest.TestCase):
                     "none",
                     f"{route.get('operation')}: a credential on an origin the manifest keeps it from",
                 )
+
+    def test_every_variable_names_a_closed_typed_word_and_never_a_host_composite(self) -> None:
+        # Part 10.1's value table: a variable's type is one of the closed
+        # words, or text(N) with N a positive integer. The composites
+        # `head` and `search` are the host's to build, never a route's
+        # ask; a variable may be named head, its type never.
+        value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+        assert isinstance(value, dict)
+        routes = value.get("routes")
+        assert isinstance(routes, list)
+        seen = 0
+        for route in routes:
+            assert isinstance(route, dict)
+            variables = route.get("variables", [])
+            assert isinstance(variables, list)
+            for variable in variables:
+                assert isinstance(variable, dict)
+                ty = variable.get("ty")
+                where = f"{route.get('operation')}: {variable.get('name')}"
+                self.assertNotIn(ty, HOST_COMPOSITES, f"{where}: {ty} is the host's to build")
+                self.assertIsInstance(ty, str, f"{where}: no type")
+                assert isinstance(ty, str)
+                self.assertTrue(
+                    ty in TYPED_WORDS or TEXT_WORD.fullmatch(ty) is not None,
+                    f"{where}: {ty!r} is no typed word of the mapping",
+                )
+                seen += 1
+        self.assertTrue(seen, "the mapping names no variable")
 
     def test_the_provenance_file_names_the_vendored_crates(self) -> None:
         # The vendored copies say, in data beside the crates and not in
