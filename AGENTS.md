@@ -61,9 +61,10 @@ The departures this repository takes (their reasons are in
   are listed in BUILD.md, The proofs.
 - The `types`, `plugin` and `package` jobs, and `bin/verify`, install
   the pinned tools of `tests/requirements.txt` from the package index,
-  by hash. The `package` job and the release workflow install the
-  pinned toolchain and fetch the locked crates, and the build runs
-  offline; the release workflow installs no Python tools. The two
+  by hash. The `types` and `package` jobs and the release workflow
+  install the pinned toolchain and fetch the locked crates, and clippy
+  and the build run offline; the release workflow installs no Python
+  tools. The two
   `proofs` jobs install the pinned Kani, its bundle checked by sha256,
   and fetch the locked crates, and the proofs run offline. Past its
   checkout, the release workflow makes four calls of its own: it
