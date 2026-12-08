@@ -16,6 +16,20 @@ comparison and the module audit have nothing to answer here, and only
 the factory's TESTS constant, in console/core/src/plugin/dist.rs. The
 tests pin its words; if review moves them, this string and the fixture
 move together.
+
+Exit 0: the answer passes. Exit 1: the answer was read and fails the
+grade (a refusal, or a left line beyond the tests line). Exit 2: there
+is no answer to grade: no argument, an unreadable file, bytes that are
+not UTF-8, text that is not JSON, JSON nested past what the reader
+holds, a key given twice, or a missing key or wrong type. The reason is
+always one line: entries are quoted as JSON strings, so a newline inside
+one cannot split it.
+
+Two choices the rule implies, written down: an empty left passes (it
+leaves nothing beyond the tests), and the tests line given twice passes
+(every entry is on the allow-list). A key given twice is refused rather
+than read as its last value, so `"refusals": [...]` cannot be hidden by
+a later empty one.
 """
 
 import json
@@ -30,46 +44,76 @@ TESTS: Final[str] = "that the plugin's tests pass, which run in tehas plugin tes
 ALLOWED_LEFT: Final[tuple[str, ...]] = (TESTS,)
 
 
+class Unreadable(Exception):
+    """The answer cannot be graded at all: exit 2, with the reason."""
+
+
 def grade(answer: object) -> str:
-    """Return the empty word when the answer passes, one plain line otherwise."""
+    """Return the empty word when the answer passes, one plain line otherwise.
+
+    Raises Unreadable when the answer's shape leaves nothing to grade.
+    """
     if not isinstance(answer, dict):
-        return "the answer is not a JSON object"
+        raise Unreadable("the answer is not a JSON object")
     if "refusals" not in answer:
-        return "the answer has no refusals key"
+        raise Unreadable("the answer has no refusals key")
     refusals = answer["refusals"]
     if not isinstance(refusals, list):
-        return "the answer's refusals is not a list"
+        raise Unreadable("the answer's refusals is not a list")
     if "left" not in answer:
-        return "the answer has no left key"
+        raise Unreadable("the answer has no left key")
     left = answer["left"]
     if not isinstance(left, list):
-        return "the answer's left is not a list"
+        raise Unreadable("the answer's left is not a list")
     for entry in left:
         if not isinstance(entry, str):
-            return "the answer has a left entry that is not a string"
+            raise Unreadable("the answer has a left entry that is not a string")
+    for entry in left:
         if entry not in ALLOWED_LEFT:
-            return f"the answer leaves more than the tests: {entry}"
+            return f"the answer leaves more than the tests: {json.dumps(entry)}"
     if refusals:
-        return f"the answer carries {len(refusals)} refusal(s): {refusals[0]}"
+        return f"the answer carries {len(refusals)} refusal(s): {json.dumps(refusals[0])}"
     return ""
+
+
+def no_repeated_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Build one JSON object, refusing a key given twice."""
+    built: dict[str, object] = {}
+    for key, value in pairs:
+        if key in built:
+            raise Unreadable(f"the answer gives the key {json.dumps(key)} twice")
+        built[key] = value
+    return built
+
+
+def read(path: Path) -> object:
+    """The answer file as JSON, or Unreadable with the one-line reason."""
+    try:
+        data = path.read_bytes()
+    except OSError as error:
+        raise Unreadable(f"the answer cannot be read: {path}: {error.strerror}") from None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Unreadable(f"the answer is not UTF-8: {path}") from None
+    try:
+        return json.loads(text, object_pairs_hook=no_repeated_keys)
+    except RecursionError:
+        raise Unreadable(f"the answer nests deeper than the reader holds: {path}") from None
+    except ValueError as error:
+        reason = " ".join(str(error).split())
+        raise Unreadable(f"the answer is not JSON: {path}: {reason}") from None
 
 
 def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print("usage: plugin_check.py <answer.json>", file=sys.stderr)
         return 2
-    path = Path(argv[0])
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as error:
-        print(f"the answer cannot be read: {path}: {error}", file=sys.stderr)
+        why = grade(read(Path(argv[0])))
+    except Unreadable as error:
+        print(" ".join(str(error).split()), file=sys.stderr)
         return 2
-    try:
-        answer = json.loads(text)
-    except ValueError as error:
-        print(f"the answer is not JSON: {path}: {error}", file=sys.stderr)
-        return 2
-    why = grade(answer)
     if why:
         print(why, file=sys.stderr)
         return 1
