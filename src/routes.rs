@@ -1,45 +1,29 @@
-//! `routes.json`, the port mapping and the route table (#3326, part P2):
-//! the one owner (R1) of how the ports map onto the supplier, per the
-//! spec's route format (10.1), versioned by its `"mapping"` number. The
-//! first mapping covers what the built-in supports today: the rest
-//! routes read out of the adapter's own call sites, the graphql routes
-//! naming every document of the corpus by its operation name (10.10: a
-//! call site without a route, or a route naming a document the corpus
-//! lacks, is the check's to refuse), and the sink routes for the release
-//! file's download on the two download hosts. It maps nothing for the
-//! writes 2.1 does not ship: an unlisted call is `Refused(Unsupported)`.
+//! `routes.json`, the port mapping and the route table (#3326, part P2),
+//! read into its typed shape, and the one request builder over it. The
+//! file is the one owner (R1) of how the ports map onto the supplier, per
+//! the spec's route format (10.1), versioned by its `"mapping"` number:
+//! this module holds no second copy of a route, an origin or a pool, and
+//! builds none in code. An operation the file does not list is
+//! `Refused(Unsupported)`.
 //!
 //! The file is never hand-written: it carries the factory's bytes
-//! unchanged, and the manifest test pins their sha256. No command writes
-//! or checks it yet, on either side. Each entry names
+//! unchanged, and the manifest test pins their sha256 and ties its
+//! origins to the manifest's. Each entry names
 //! the words the spec uses: operation, kind, method, path template,
 //! origin and pools, the typed value of every key, and the `when` of a
 //! conditional write's second step. The host fills `{owner}` and
 //! `{repo}` from the instance; the adapter never names them, and the
 //! composites (`head`, the search string) are the host's to build.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 /// The mapping number of this file. A mapping is never edited in place:
 /// a new one is a new number, and a component built for one runs only
 /// under it (10.1).
 pub const MAPPING: u32 = 1;
 
-/// The four hosts the adapter reaches today, in the manifest's words:
-/// the API behind the factory's credential, the web host behind a
-/// person's, and the two download hosts behind none.
-pub const ORIGINS: [(&str, &str, &str); 4] = [
-    ("api", "api.github.com", "factory"),
-    ("web", "github.com", "person"),
-    ("objects", "objects.githubusercontent.com", "none"),
-    ("assets", "release-assets.githubusercontent.com", "none"),
-];
-
-/// The pool words of the ports.
-pub const POOLS: [&str; 4] = ["calls", "priced", "search", "writes"];
-
 /// One origin of the mapping.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Origin {
     pub id: String,
     pub host: String,
@@ -47,7 +31,7 @@ pub struct Origin {
 }
 
 /// What a route carries: the supplier's API family.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Rest,
@@ -57,7 +41,7 @@ pub enum Kind {
 
 /// The follow-up a conditional write answers: the operation it follows
 /// and the status that refusal came with (10.1).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct When {
     pub after: String,
     pub status: u16,
@@ -66,7 +50,7 @@ pub struct When {
 /// One variable of a document, or one key of a rest call: its name, its
 /// typed value, and who fills it — `instance` for the words the host
 /// fills from the instance, `argument` for the caller's.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Variable {
     pub name: String,
     pub ty: String,
@@ -78,33 +62,33 @@ pub struct Variable {
 /// their types, the pools its budget draws on, and whose credential it
 /// carries. A sink names what it accepts, the size it expects and the
 /// caller's limit; a conditional write names its `when`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Route {
     pub operation: String,
     pub kind: Kind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub method: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub path: Option<String>,
     pub origin: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub keys: Vec<(String, String)>,
     pub pools: Vec<String>,
     pub credential: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub accept: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub expect_size: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub limit: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub when: Option<When>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     pub variables: Vec<Variable>,
 }
 
 /// The whole mapping.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Mapping {
     pub mapping: u32,
     pub origins: Vec<Origin>,
@@ -131,381 +115,10 @@ impl Mapping {
     }
 }
 
-// ------------------------------------------------------------------ rest
-
-/// One rest route of the first mapping: its operation, method, template,
-/// origin, pools and the query keys it lists, each with its typed value.
-fn rest(
-    operation: &str,
-    method: &str,
-    path: &str,
-    origin: &str,
-    pools: &[&str],
-    keys: &[(&str, &str)],
-    when: Option<When>,
-) -> Route {
-    Route {
-        operation: operation.into(),
-        kind: Kind::Rest,
-        method: Some(method.into()),
-        path: Some(path.into()),
-        origin: origin.into(),
-        keys: keys
-            .iter()
-            .map(|(k, ty)| (k.to_string(), ty.to_string()))
-            .collect(),
-        pools: pools.iter().map(|p| p.to_string()).collect(),
-        credential: credential_of(origin),
-        accept: None,
-        expect_size: None,
-        limit: None,
-        when,
-        variables: vec![
-            Variable {
-                name: "owner".into(),
-                ty: "text(100)".into(),
-                source: "instance".into(),
-            },
-            Variable {
-                name: "repo".into(),
-                ty: "text(100)".into(),
-                source: "instance".into(),
-            },
-        ],
-    }
-}
-
-/// The credential one origin carries, from the origin table alone.
-fn credential_of(origin: &str) -> String {
-    ORIGINS
-        .iter()
-        .find(|(id, _, _)| *id == origin)
-        .map_or_else(|| "none".into(), |(_, _, c)| (*c).into())
-}
-
-/// The rest routes of the first mapping, read out of the adapter's own
-/// call sites: the ticket's notes and the code host's releases read, and
-/// the two label writes — the update conditional on the create's 422, a
-/// second write of the same call and a write the cap counts (10.1, 10.3).
-fn rest_routes() -> Vec<Route> {
-    let mut all = vec![
-        rest(
-            "tickets.notes",
-            "GET",
-            "/repos/{owner}/{repo}/issues/{number}/comments",
-            "api",
-            &["calls"],
-            &[("per_page", "number"), ("page", "number")],
-            None,
-        ),
-        rest(
-            "code_host.releases",
-            "GET",
-            "/repos/{owner}/{repo}/releases",
-            "api",
-            &["calls"],
-            &[("per_page", "number"), ("page", "number")],
-            None,
-        ),
-        rest(
-            "labels.create",
-            "POST",
-            "/repos/{owner}/{repo}/labels",
-            "api",
-            &["writes"],
-            &[],
-            None,
-        ),
-        rest(
-            "labels.update",
-            "PATCH",
-            "/repos/{owner}/{repo}/labels/{name}",
-            "api",
-            &["writes"],
-            &[],
-            Some(When {
-                after: "labels.create".into(),
-                status: 422,
-            }),
-        ),
-    ];
-    // The number and the label segment of those two fill from arguments
-    // the caller gives, so they name their own variables too.
-    for r in &mut all {
-        if r.path.as_deref().is_some_and(|p| p.contains("{number}")) {
-            r.variables.push(Variable {
-                name: "number".into(),
-                ty: "number".into(),
-                source: "argument".into(),
-            });
-        }
-        if r.path.as_deref().is_some_and(|p| p.contains("{name}")) {
-            r.variables.push(Variable {
-                name: "name".into(),
-                ty: "label".into(),
-                source: "argument".into(),
-            });
-        }
-    }
-    all
-}
-
-/// The sink routes: one release file's bytes, on the two hosts GitHub
-// sends a download to. No credential rides them; the answer is the file.
-fn sink_routes() -> Vec<Route> {
-    let mut all = Vec::new();
-    for (operation, origin, path) in [
-        ("code_host.download", "objects", "/objects/{name}"),
-        ("code_host.release_download", "assets", "/assets/{name}"),
-    ] {
-        all.push(Route {
-            operation: operation.into(),
-            kind: Kind::Sink,
-            method: Some("GET".into()),
-            path: Some(path.into()),
-            origin: origin.into(),
-            keys: Vec::new(),
-            pools: vec!["calls".into()],
-            credential: credential_of(origin),
-            accept: Some("application/octet-stream".into()),
-            expect_size: Some("1073741824".into()),
-            limit: Some("1073741824".into()),
-            when: None,
-            variables: vec![Variable {
-                name: "name".into(),
-                ty: "text(255)".into(),
-                source: "argument".into(),
-            }],
-        });
-    }
-    all
-}
-
-// --------------------------------------------------------------- graphql
-
-/// The typed word a GraphQL declaration names, in the spec's words:
-/// number, bigid, datetime, text(max), and text(32) for the enum names
-/// the corpus orders by. `head` and `search` are absent on purpose: the
-/// host builds those composites, never the adapter.
-fn typed(decl: &str) -> &'static str {
-    let base = decl.trim().trim_end_matches('!').trim();
-    let base = base.strip_prefix('[').unwrap_or(base);
-    let base = base.trim_end_matches('!').trim_end_matches(']').trim();
-    let base = base.trim_end_matches('!');
-    match base {
-        "Int" => "number",
-        "ID" => "bigid",
-        "DateTime" => "datetime",
-        "String" => "text(255)",
-        "Boolean" => "text(5)",
-        _ => "text(32)",
-    }
-}
-
-/// The variables a document declares: the words between the parentheses
-/// after the operation name, each `$name: Type` a name and a typed value.
-/// The host fills `owner` and `repo` from the instance; the caller gives
-/// the rest.
-fn declared(text: &str) -> Vec<Variable> {
-    let Some(open) = text.find('(') else {
-        return Vec::new();
-    };
-    let Some(close) = text[open..].find(')') else {
-        return Vec::new();
-    };
-    text[open + 1..open + close]
-        .split(',')
-        .filter_map(|part| {
-            let part = part.trim();
-            let (name, decl) = part.split_once(':')?;
-            let name = name.trim().strip_prefix('$')?;
-            let good = name.starts_with(|c: char| c.is_ascii_alphabetic())
-                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-            good.then(|| Variable {
-                name: name.to_string(),
-                ty: typed(decl).into(),
-                source: if name == "owner" || name == "repo" {
-                    "instance".into()
-                } else {
-                    "argument".into()
-                },
-            })
-        })
-        .collect()
-}
-
-/// The graphql routes: every document of the corpus, by its operation
-/// name, POSTed to the API's `/graphql`. The three question operations
-/// of the search pool draw on the search budget; the rest on calls.
-fn graphql_routes() -> Result<Vec<Route>, String> {
-    let mut all = Vec::new();
-    for op in crate::corpus::operations()? {
-        all.push(Route {
-            operation: op.name.clone(),
-            kind: Kind::Graphql,
-            method: Some("POST".into()),
-            path: Some("/graphql".into()),
-            origin: "api".into(),
-            keys: Vec::new(),
-            pools: vec![if op.name.starts_with("Search") {
-                "search".into()
-            } else {
-                "calls".into()
-            }],
-            credential: credential_of("api"),
-            accept: None,
-            expect_size: None,
-            limit: None,
-            when: None,
-            variables: declared(&op.text),
-        });
-    }
-    Ok(all)
-}
-
-// -------------------------------------------------------------- generate
-
-/// The mapping as it is written: the four origins, the rest routes, one
-/// route per document of the corpus, and the two sinks. Deterministic:
-/// the same tree renders the same bytes.
-fn mapping() -> Result<Mapping, String> {
-    Ok(Mapping {
-        mapping: MAPPING,
-        origins: ORIGINS
-            .iter()
-            .map(|(id, host, credential)| Origin {
-                id: (*id).into(),
-                host: (*host).into(),
-                credential: (*credential).into(),
-            })
-            .collect(),
-        routes: {
-            let mut all = rest_routes();
-            all.extend(graphql_routes()?);
-            all.extend(sink_routes());
-            all
-        },
-    })
-}
-
-/// The mapping as its file reads: pretty, with its final newline. No
-/// command calls this yet.
-pub fn render() -> Result<String, String> {
-    let made = serde_json::to_string_pretty(&mapping()?).map_err(|e| e.to_string())?;
-    Ok(format!("{made}\n"))
-}
-
 /// The mapping of a text, as it reads: the JSON taken at its word. A
 /// file that does not read as a mapping names why.
 pub fn parse(text: &str) -> Result<Mapping, String> {
     serde_json::from_str(text).map_err(|e| format!("the mapping does not read: {e}"))
-}
-
-/// The laws the mapping owes, for a check to run: the mapping
-/// reads, and every law the mapping owes holds — one version, declared
-/// origins, pool and credential words, a method and template on every
-/// route that speaks one, the sink's three words, and the documents and
-/// the routes answering to each other (10.10: a call site without a
-/// route, or a route without a document, fails the build).
-pub fn check(text: &str) -> Result<(), String> {
-    let m = parse(text)?;
-    if m.mapping != MAPPING {
-        return Err(format!(
-            "the mapping is version {}, not {MAPPING}",
-            m.mapping
-        ));
-    }
-    let mut ids: Vec<&str> = Vec::new();
-    for o in &m.origins {
-        if ids.contains(&o.id.as_str()) {
-            return Err(format!("the origin {} is declared twice", o.id));
-        }
-        ids.push(&o.id);
-    }
-    let mut operations: Vec<&str> = Vec::new();
-    let docs: Vec<String> = crate::corpus::operations()?
-        .into_iter()
-        .map(|o| o.name)
-        .collect();
-    let mut named: Vec<&str> = Vec::new();
-    for r in &m.routes {
-        if operations.contains(&r.operation.as_str()) {
-            return Err(format!("the operation {} is listed twice", r.operation));
-        }
-        operations.push(&r.operation);
-        if !ids.contains(&r.origin.as_str()) {
-            return Err(format!("{} names an undeclared origin", r.operation));
-        }
-        if r.pools.is_empty() {
-            return Err(format!("{} names no pool", r.operation));
-        }
-        for p in &r.pools {
-            if !POOLS.contains(&p.as_str()) {
-                return Err(format!("{} names the unknown pool {p}", r.operation));
-            }
-        }
-        if !matches!(r.credential.as_str(), "factory" | "person" | "none") {
-            return Err(format!(
-                "{} names the unknown credential {}",
-                r.operation, r.credential
-            ));
-        }
-        match r.kind {
-            Kind::Rest | Kind::Graphql => {
-                let method = r
-                    .method
-                    .as_deref()
-                    .ok_or_else(|| format!("{} names no method", r.operation))?;
-                if method.is_empty() || !method.bytes().all(|b| b.is_ascii_uppercase() || b == b'-')
-                {
-                    return Err(format!("{} names a method that is not a word", r.operation));
-                }
-                let path = r
-                    .path
-                    .as_deref()
-                    .ok_or_else(|| format!("{} names no path template", r.operation))?;
-                if !path.starts_with('/') || path.contains('*') {
-                    return Err(format!("{}'s path is not a template", r.operation));
-                }
-            }
-            Kind::Sink => {
-                for (what, held) in [
-                    ("accept", &r.accept),
-                    ("expect_size", &r.expect_size),
-                    ("limit", &r.limit),
-                ] {
-                    if held.is_none() {
-                        return Err(format!("{} names no {what}", r.operation));
-                    }
-                }
-            }
-        }
-        for (_, ty) in &r.keys {
-            typed_word(ty)?;
-        }
-        for v in &r.variables {
-            typed_word(&v.ty)?;
-        }
-        if r.kind == Kind::Graphql {
-            named.push(&r.operation);
-        } else if docs.iter().any(|d| d == &r.operation) {
-            return Err(format!(
-                "{} is a document, not a route of its kind",
-                r.operation
-            ));
-        }
-    }
-    for d in &docs {
-        if !named.contains(&d.as_str()) {
-            return Err(format!("the call site {d} has no route in the mapping"));
-        }
-    }
-    for n in &named {
-        if !docs.iter().any(|d| d == n) {
-            return Err(format!("the route {n} names a document the corpus lacks"));
-        }
-    }
-    Ok(())
 }
 
 // ----------------------------------------------------------- typed values
@@ -637,28 +250,6 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
             Ok(())
         }
     }
-}
-
-/// Whether `ty` is a word of the table at all — including the host's own
-/// composites, which no route may ask the adapter to supply (10.1).
-fn typed_word(ty: &str) -> Result<(), String> {
-    if ty == "head" || ty == "search" {
-        return Err(format!("{ty} is the host's to build, never a route's ask"));
-    }
-    if matches!(
-        ty,
-        "number" | "bigid" | "sha" | "ref" | "tag" | "label" | "login" | "datetime"
-    ) {
-        return Ok(());
-    }
-    let max = ty
-        .strip_prefix("text(")
-        .and_then(|r| r.strip_suffix(')'))
-        .and_then(|m| m.parse::<usize>().ok());
-    if max.is_some() {
-        return Ok(());
-    }
-    Err(format!("{ty} names no typed value of the mapping"))
 }
 
 // ---------------------------------------------------------------- writes
@@ -1052,8 +643,7 @@ mod proofs {
     }
 
     /// The host's composites are never the adapter's to fill, whatever
-    /// the value (every ASCII text of up to four bytes), and no route may
-    /// ask for them.
+    /// the value: every ASCII text of up to four bytes.
     #[kani::proof]
     #[kani::stub(std::fmt::format, no_message)]
     #[kani::stub(core::slice::memchr::memchr, first_byte)]
@@ -1062,8 +652,6 @@ mod proofs {
         let value = any_ascii::<4>();
         assert!(check_value("head", &value).is_err());
         assert!(check_value("search", &value).is_err());
-        assert!(typed_word("head").is_err());
-        assert!(typed_word("search").is_err());
     }
 
     // ------------------------------------------------------------ writes

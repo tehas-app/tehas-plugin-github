@@ -127,26 +127,6 @@ fn collect(texts: Vec<String>) -> Result<Vec<Operation>, String> {
         .collect())
 }
 
-/// The corpus file the extractor writes: one JSON object, each operation
-/// with its name, type, sha256 and exact text.
-pub fn render() -> Result<String, String> {
-    let ops: Vec<serde_json::Value> = operations()?
-        .into_iter()
-        .map(|op| {
-            serde_json::json!({
-                "name": op.name,
-                "type": "query",
-                "sha256": op.sha256,
-                "text": op.text,
-            })
-        })
-        .collect();
-    let file = serde_json::json!({ "corpus": 1, "operations": ops });
-    serde_json::to_string_pretty(&file)
-        .map(|s| s + "\n")
-        .map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
