@@ -839,3 +839,181 @@ mod tests {
         );
     }
 }
+
+/// Kani proofs of the funnel's pure part (#6): the request a call
+/// builds is asked of the host once and never again, the host's answer
+/// reads by the one table, and words the request cannot be built from
+/// reach no host and answer `Refused(Invalid)`.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+    use crate::transport::proofs::any_error;
+    use crate::transport::{failure, Error};
+    use crate::wit_shell::tehas::adapter::outcome as world;
+
+    /// Two outcomes of the world are the same case with the same words.
+    fn same(a: &world::Outcome, b: &world::Outcome) -> bool {
+        match (a, b) {
+            (world::Outcome::NotFound, world::Outcome::NotFound)
+            | (world::Outcome::Forbidden, world::Outcome::Forbidden)
+            | (world::Outcome::SignedOut, world::Outcome::SignedOut) => true,
+            (world::Outcome::Conflict(x), world::Outcome::Conflict(y)) => x == y,
+            (world::Outcome::Refused(x), world::Outcome::Refused(y)) => x == y,
+            (world::Outcome::Unread(x), world::Outcome::Unread(y)) => x == y,
+            (world::Outcome::Spent(x), world::Outcome::Spent(y)) => {
+                x.pool == y.pool && x.until == y.until
+            }
+            (world::Outcome::Unavailable(x), world::Outcome::Unavailable(y)) => {
+                x.why == y.why && x.sent == y.sent
+            }
+            _ => false,
+        }
+    }
+
+    /// A fake host: it counts what it is asked, keeps whether the
+    /// request it was asked is `want`, and answers with the one reply it
+    /// holds: an answer of a status with no headers and no body, or an
+    /// error of the host. It copies nothing of the request: the proof
+    /// compares in place.
+    struct Fake<'a> {
+        asked: usize,
+        as_built: bool,
+        want: &'a Outbound,
+        reply: Result<u16, Error>,
+    }
+
+    impl Transport for Fake<'_> {
+        fn request(&mut self, request: &Outbound) -> Result<transport::Answer, Error> {
+            self.asked += 1;
+            self.as_built = request.origin == self.want.origin
+                && request.method == self.want.method
+                && request.path == self.want.path
+                && request.args == self.want.args
+                && request.query == self.want.query
+                && request.headers == self.want.headers
+                && request.body == self.want.body;
+            self.reply.map(|status| transport::Answer {
+                status,
+                headers: Vec::new(),
+                body: Vec::new(),
+            })
+        }
+    }
+
+    /// A reply of the host, chosen freely: an answer of any status, or any error.
+    fn any_reply() -> Result<u16, Error> {
+        if kani::any() {
+            Ok(kani::any())
+        } else {
+            Err(any_error())
+        }
+    }
+
+    /// The outcome the funnel owes for one reply: an answer of any status
+    /// is the site's and reads as bytes the component cannot read yet;
+    /// an error reads by `transport::failure`.
+    fn owed(reply: Result<u16, Error>) -> world::Outcome {
+        crate::wit_shell::outcome_to_world(match reply {
+            Ok(_) => Outcome::Unread(Unread::Malformed),
+            Err(error) => failure(error).outcome,
+        })
+    }
+
+    /// One request is asked of the host exactly once, as it is, and the
+    /// reply reads as owed. Every reply: any status, any error.
+    #[kani::proof]
+    #[kani::unwind(40)]
+    fn a_request_is_asked_once_and_read_by_the_table() {
+        let request = Outbound {
+            origin: "api".to_string(),
+            method: "GET".to_string(),
+            path: "/repos/{owner}/{repo}/releases".to_string(),
+            args: Vec::new(),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: None,
+        };
+        let reply = any_reply();
+        let mut host = Fake {
+            asked: 0,
+            as_built: false,
+            want: &request,
+            reply,
+        };
+        let got = send(&mut host, &request);
+        assert!(host.asked == 1);
+        assert!(host.as_built);
+        assert!(same(&got, &owed(reply)));
+    }
+
+    /// What the funnel proof puts in place of `routes::request`: the
+    /// builder's answer chosen freely, the one request below or a
+    /// refusal. The funnel reads the builder's answer and nothing else,
+    /// so this proves its law for every answer the builder can give.
+    fn any_build(
+        _mapping: &routes::Mapping,
+        _operation: &str,
+        _call: &Call,
+    ) -> Result<Outbound, String> {
+        if kani::any() {
+            Ok(the_request())
+        } else {
+            Err(String::new())
+        }
+    }
+
+    /// The request of the funnel proof.
+    fn the_request() -> Outbound {
+        Outbound {
+            origin: "api".to_string(),
+            method: "GET".to_string(),
+            path: "/{o}/{n}".to_string(),
+            args: vec![("n".to_string(), "1".to_string())],
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: None,
+        }
+    }
+
+    /// The funnel's refusal and its one send: where the builder refuses
+    /// the caller's words, no host is asked and the answer is
+    /// `Refused(Invalid)`; where it builds, the host is asked once, with
+    /// that very request, and the reply reads as owed. Every answer of
+    /// the builder, every reply of the host.
+    #[kani::proof]
+    #[kani::stub(crate::routes::request, any_build)]
+    #[kani::unwind(12)]
+    fn the_funnel_refuses_unbuildable_words_and_asks_once() {
+        let mapping = routes::Mapping {
+            mapping: routes::MAPPING,
+            origins: Vec::new(),
+            routes: Vec::new(),
+        };
+        let call = Call {
+            arguments: Vec::new(),
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        let want = the_request();
+        let reply = any_reply();
+        let mut host = Fake {
+            asked: 0,
+            as_built: false,
+            want: &want,
+            reply,
+        };
+        let got = ask(&mut host, &mapping, "op", &call);
+        if host.asked == 0 {
+            assert!(matches!(
+                got,
+                world::Outcome::Refused(world::Refusal::Invalid)
+            ));
+        } else {
+            assert!(host.asked == 1);
+            assert!(host.as_built);
+            assert!(same(&got, &owed(reply)));
+        }
+    }
+}
