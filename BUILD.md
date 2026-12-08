@@ -2,14 +2,17 @@
 
 The component builds here, reproducibly, and nowhere else (plugin
 specification 10.10). `wit/` holds the `tehas:adapter@2.0.0` world as
-the factory's `main` has it since tehas-factory#4352: `adapter.wit`,
-`http.wit` and `log.wit`, byte copies of the factory's `api/adapter/`.
-The world imports `outcome`, `http` and `log`, and its `http` is the
-request of tehas-factory#4335: the adapter names an origin id, a
-method, a route's path template with its values, the query pairs, the
-headers and the body, and the host builds the address. The build is
-`dist/wasm/adapter.wasm`, with `rust-toolchain.toml` naming the one
-compiler that writes it. This file says what that build is.
+the factory's `main` has it since tehas-app/tehas-factory#4403, the
+revision `crates/PROVENANCE` names: four byte copies of the factory's
+`api/adapter/`, `adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`.
+The factory's `shapes-2.0.0.txt` beside them is its own drift list and
+is not copied. The world imports `outcome`, `http`, `log` and `blobs`,
+and its `http` is the request of tehas-factory#4335: the adapter names
+an origin id, a method, a route's path template with its values, the
+query pairs, the headers and the body, and the host builds the
+address. The build is `dist/wasm/adapter.wasm`, with
+`rust-toolchain.toml` naming the one compiler that writes it. This file
+says what that build is.
 
 `dist/` is built, never tracked (plugin standard v3 section 3), and
 `.gitignore` names it. One command writes it and the release package:
@@ -46,9 +49,12 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    answers as the trait says, `Refused(Unsupported)`). Two crates the
    adapter's core names are the factory's workspace crates and are not
    published, so they are vendored under `crates/`: `tehas-ports`
-   byte-for-byte from tehas-factory `console/ports`, and `tehas-core` as
-   the one helper this crate calls (the sum). The exact factory revision
-   each was copied at is data, not prose: it lives in
+   whole and byte for byte from tehas-factory `console/ports` (its
+   `src/` and `Cargo.toml`), and `tehas-core` as the one helper this
+   crate calls (the sum). Both are copied at the same revision as the
+   world, the factory's `main` since tehas-app/tehas-factory#4403. The
+   exact factory revision each was copied at is data, not prose: it
+   lives in
    `crates/PROVENANCE`, beside the crates, the file that names each
    vendored crate's source and rev, read by the manifest test.
    `bin/build` copies it to `dist/PROVENANCE`, where the package index
@@ -83,9 +89,9 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
 
    The world it prints is `import tehas:adapter/outcome@2.0.0`,
    `import tehas:adapter/http@2.0.0` and `export tehas:adapter/site@2.0.0`:
-   two of the world's three imports and no wasi import at all. The world
-   allows `log` and never owes it, and nothing here logs yet, so the
-   component does not import it.
+   two of the world's four imports and no wasi import at all. The world
+   allows `log` and `blobs` and never owes them, and nothing here logs
+   or reads a blob yet, so the component imports neither.
 
 5. The mapping is never written here: it is the factory's bytes,
    carried unchanged, and the factory has no command that writes or
@@ -94,14 +100,26 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    In the package they sit at `dist/routes.json`, where the factory's
    check reads them.
 
-6. The factory has no command line check for a component yet. Its
-   loader's import check (tehas-factory#4352) is a library function, and
-   these bytes have not been run through it. It allows exactly
-   `outcome`, `http` and `log`, needs `http`, and refuses any wasi
-   import. What is proven here: two clean builds of the same pin compare
-   byte for byte, give the same archive and the same package digest, and
-   the read back of step 4 shows `outcome` and `http` and the export and
-   no wasi.
+6. The bytes are held to the factory's world in two ways. The pinned
+   reader checks every type and function of the component against it,
+   from a factory checkout:
+
+   ```
+   wasm-tools component targets <factory>/api/adapter dist/wasm/adapter.wasm --world adapter
+   ```
+
+   It exits 0 when the component is of the world, and names the first
+   missing or mismatched export when it is not. The factory's own task,
+   `cargo xtask adapter-component --root <factory> --component
+   dist/wasm/adapter.wasm`, runs the loader's import check
+   (tehas-app/tehas-factory#4352) and holds the export names: it allows
+   exactly `outcome`, `http`, `log` and `blobs`, needs `http`, refuses
+   any wasi import and asks the one export, `site`. It reads names
+   only, so a component of an older world passes it too. What is proven
+   here as well: two clean builds of the same pin compare byte for
+   byte, give the same archive and the same package digest, and the
+   read back of step 4 shows `outcome` and `http` and the export and no
+   wasi.
 
 ## The one command and the release package
 
@@ -140,6 +158,15 @@ until it names an operation's instance words, query keys and decoder,
 the component answers nothing over `http.request`. The three web words
 (`cite`, `link`, `new_ticket_link`) are not calls and answer as unwired:
 an empty cite, no link, an empty new-ticket page.
+
+The world's newer resources, the tickets and code host writes, the
+blueprints and their writes and the board, wait for the same work: none
+opens, and every method that answers an outcome asks the one funnel and
+is `Refused(Unsupported)`, the code host's `download`, `archive` and
+`remote` among them. A step stops at its first part and a proposal at
+its branch, with that refusal, so a write never reads as done. The
+site's `meter` has no row, and `mark_name` and `marker_text` answer the
+empty word. The `blobs` import is not used.
 
 ## The proofs
 

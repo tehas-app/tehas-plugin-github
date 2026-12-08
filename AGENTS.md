@@ -12,9 +12,11 @@ adapter's source moved here in one step (tehas-factory#3326); this
 repository owns the component, its build and its docs, and the factory's
 `console/github` copy is marked frozen until tehas-factory#3327 deletes
 it. `wit/` carries the world as byte copies of the factory's
-`adapter.wit`, `http.wit` and `log.wit`, with the frozen `http` import
-of tehas-factory#4335. The component is built here from `src/` by the
-one build command, `bin/build`, to the recipe in `BUILD.md`. `dist/` is
+`adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
+`http` import of tehas-factory#4335; the operations the world added
+since answer `Refused(Unsupported)` until tehas-factory#3325. The
+component is built here from `src/` by the one build command,
+`bin/build`, to the recipe in `BUILD.md`. `dist/` is
 built, never tracked: the release workflow runs `bin/build` on the
 tagged commit and ships the release package, `<name>-<tag>.plugin.tgz`,
 whose index `tehas-package.sha256` holds every file it carries.

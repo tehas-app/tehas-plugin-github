@@ -22,7 +22,7 @@ max = 0
 id = "model-pure"
 rule = "R13"
 what = "the adapter's core reads no clock, network, file, environment or process; the http.request calls live in one shell module, which joins allowed when it lands"
-pattern = '\bstd::(time|net|fs|env|process)\b|\bSystemTime\b|\bInstant::now\b|\bhttp::request\b|\bfetch\s*\(|\bDate\.now\b|\bnew Date\(\)'
+pattern = '\bstd::(time|net|fs|env|process)\b|\bSystemTime\b|\bInstant::now\b|\bhttp::request\b|(?<!fn )\bfetch\s*\(|\bDate\.now\b|\bnew Date\(\)'
 files = ["src/**"]
 # The component's one shell module: its single hit is the one
 # http::request call it owns. The effect modules of the native shape
@@ -31,8 +31,11 @@ allowed = [
   "src/wit_shell.rs",
 ]
 comment = "//"
+# A Rust definition `fn fetch(` is a name the adapter world gives
+# (blueprints' fetch, which answers a request for the host to send), not
+# a call: the lookbehind leaves it out. A call of fetch still counts.
 max = 0
-why = "the one allowed file is the component's shell module, which the row's own text says joins allowed when it lands and which landed with the first component build; every effect line sits in it, so the max stays 0 outside it"
+why = "the one allowed file is the component's shell module, which the row's own text says joins allowed when it lands and which landed with the first component build; every effect line sits in it, so the max stays 0 outside it; the pattern leaves out a Rust definition `fn fetch(`, since the adapter world names a blueprints method fetch that answers a request for the host to send and makes none, and a call of fetch still counts"
 
 [[check]]
 id = "plugin-provider"

@@ -50,6 +50,25 @@ pub struct Tickets;
 /// The code host realm's resource: changes, checks, releases, unwired.
 pub struct CodeHost;
 
+/// The tickets realm's writes, unwired. This resource and the four below
+/// are new in the world, and they wait for the caller work
+/// (tehas-app/tehas-factory#3325): none opens, and every method that
+/// answers an outcome asks [`answer`], so it is the ports'
+/// `Refused(Unsupported)`.
+pub struct TicketWrites;
+
+/// The blueprints realm's reads, unwired (see [`TicketWrites`]).
+pub struct Blueprints;
+
+/// The blueprints realm's writes, unwired (see [`TicketWrites`]).
+pub struct BlueprintWrites;
+
+/// The code host realm's writes, unwired (see [`TicketWrites`]).
+pub struct CodeHostWrites;
+
+/// The joined reads, unwired (see [`TicketWrites`]).
+pub struct Board;
+
 /// The one answerer of [`Transport`], held by the shell, named here as
 /// the sender the registration below keeps reachable.
 type Ask = fn(&mut Gate, &Outbound) -> Result<transport::Answer, transport::Error>;
@@ -168,6 +187,11 @@ impl wit_site::Guest for Site {
     type Identity = Identity;
     type Tickets = Tickets;
     type CodeHost = CodeHost;
+    type TicketWrites = TicketWrites;
+    type Blueprints = Blueprints;
+    type BlueprintWrites = BlueprintWrites;
+    type CodeHostWrites = CodeHostWrites;
+    type Board = Board;
 
     /// The three realms, in the order the manifest names them: the code
     /// host, an issues supplier that is not it, the tickets supplier.
@@ -181,6 +205,22 @@ impl wit_site::Guest for Site {
             wit_site::Realm::Issues,
             wit_site::Realm::Tickets,
         ]
+    }
+
+    /// No call is made, so the meter has no row.
+    fn meter() -> Vec<wit_site::MeterRow> {
+        Vec::new()
+    }
+
+    /// Unwired, like the tickets resource's `cite`: a word this copy does
+    /// not name answers `""`, which is never written.
+    fn mark_name(_mark: wit_site::Mark) -> String {
+        String::new()
+    }
+
+    /// Unwired: an adapter that writes no marker names every marker `""`.
+    fn marker_text(_marker: wit_site::Marker) -> String {
+        String::new()
     }
 }
 
@@ -566,6 +606,495 @@ impl wit_site::GuestCodeHost for CodeHost {
     ) -> Answer<wit_site::ChangeDelta> {
         Err(answer("code_host", "delta"))
     }
+
+    fn download(
+        &self,
+        _tag: wit_site::TagName,
+        _file: wit_site::FileName,
+        _limit: String,
+    ) -> Answer<wit_site::Outbound> {
+        Err(answer("code_host", "download"))
+    }
+
+    fn archive(&self, _at: wit_site::CommitId, _limit: String) -> Answer<wit_site::Outbound> {
+        Err(answer("code_host", "archive"))
+    }
+
+    fn remote(&self, _access: wit_site::Access) -> Answer<wit_site::GitRemote> {
+        Err(answer("code_host", "remote"))
+    }
+}
+
+impl wit_site::GuestTicketWrites for TicketWrites {
+    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::TicketWrites> {
+        Err(answer("ticket_writes", "open"))
+    }
+
+    fn take_reports(&self) -> Vec<wit_site::Report> {
+        Vec::new()
+    }
+
+    /// Nothing is applied: the step stops at its first part, in the order
+    /// the world gives (the note, the marks off, the marks on, the close),
+    /// as the factory's own refusal of a step stops it.
+    fn apply(
+        &self,
+        _key: wit_site::TicketKey,
+        step: wit_site::Step,
+    ) -> (wit_site::AppliedStepPart, Option<wit_site::PostedCommentId>) {
+        let first = if step.note.is_some() || !step.markers.is_empty() {
+            wit_site::StepPart::Note
+        } else if let Some(m) = step.unmark.into_iter().next() {
+            wit_site::StepPart::Unmark(m)
+        } else if let Some(m) = step.mark.into_iter().next() {
+            wit_site::StepPart::Mark(m)
+        } else {
+            wit_site::StepPart::Close
+        };
+        let applied = wit_site::AppliedStepPart {
+            done: Vec::new(),
+            stopped: Some((first, answer("ticket_writes", "apply"))),
+        };
+        (applied, None)
+    }
+
+    fn prepare(&self) -> Result<(), wit_site::Unprepared> {
+        Err(wit_site::Unprepared {
+            mark: None,
+            why: answer("ticket_writes", "prepare"),
+        })
+    }
+
+    fn prepare_one(&self, _mark: wit_site::Mark) -> Answer<()> {
+        Err(answer("ticket_writes", "prepare-one"))
+    }
+
+    fn ensure_mark(&self, _spec: wit_site::MarkSpec) -> Answer<()> {
+        Err(answer("ticket_writes", "ensure-mark"))
+    }
+
+    fn mark(&self, _key: wit_site::TicketKey, _mark: wit_site::Mark) -> Answer<()> {
+        Err(answer("ticket_writes", "mark"))
+    }
+
+    fn unmark(&self, _key: wit_site::TicketKey, _mark: wit_site::Mark) -> Answer<()> {
+        Err(answer("ticket_writes", "unmark"))
+    }
+
+    fn close(&self, _key: wit_site::TicketKey, _reason: wit_site::CloseReason) -> Answer<()> {
+        Err(answer("ticket_writes", "close"))
+    }
+
+    fn close_at(
+        &self,
+        _key: wit_site::TicketKey,
+        _reason: wit_site::CloseReason,
+    ) -> Answer<Option<wit_site::At>> {
+        Err(answer("ticket_writes", "close-at"))
+    }
+
+    fn note(
+        &self,
+        _key: wit_site::TicketKey,
+        _body: String,
+        _markers: Vec<wit_site::Marker>,
+    ) -> Answer<wit_site::PostedCommentId> {
+        Err(answer("ticket_writes", "note"))
+    }
+
+    fn file(&self, _new: wit_site::NewTicket) -> Answer<wit_site::PostedTicketKey> {
+        Err(answer("ticket_writes", "file"))
+    }
+
+    fn edit(
+        &self,
+        _key: wit_site::TicketKey,
+        _title: Option<String>,
+        _text: Option<String>,
+        _markers: wit_site::MarkerEdit,
+        _since: wit_site::Revision,
+    ) -> Answer<wit_site::WebLink> {
+        Err(answer("ticket_writes", "edit"))
+    }
+
+    fn reopen(&self, _key: wit_site::TicketKey) -> Answer<()> {
+        Err(answer("ticket_writes", "reopen"))
+    }
+
+    fn set_kind(&self, _key: wit_site::TicketKey, _kind: Option<wit_site::Kind>) -> Answer<()> {
+        Err(answer("ticket_writes", "set-kind"))
+    }
+
+    fn set_priority(&self, _key: wit_site::TicketKey, _p: wit_site::Priority) -> Answer<()> {
+        Err(answer("ticket_writes", "set-priority"))
+    }
+
+    fn wait_on(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
+        Err(answer("ticket_writes", "wait-on"))
+    }
+
+    fn stop_waiting(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
+        Err(answer("ticket_writes", "stop-waiting"))
+    }
+
+    fn assign(&self, _key: wit_site::TicketKey, _who: wit_site::AccountId) -> Answer<()> {
+        Err(answer("ticket_writes", "assign"))
+    }
+
+    fn add_part(&self, _parent: wit_site::TicketKey, _child: wit_site::TicketKey) -> Answer<()> {
+        Err(answer("ticket_writes", "add-part"))
+    }
+
+    fn remove_part(&self, _parent: wit_site::TicketKey, _child: wit_site::TicketKey) -> Answer<()> {
+        Err(answer("ticket_writes", "remove-part"))
+    }
+
+    fn new_target(&self, _title: String, _due: Option<wit_site::At>) -> Answer<wit_site::TargetId> {
+        Err(answer("ticket_writes", "new-target"))
+    }
+
+    fn edit_target(&self, _id: wit_site::TargetId, _edit: wit_site::TargetEdit) -> Answer<()> {
+        Err(answer("ticket_writes", "edit-target"))
+    }
+
+    fn set_target(
+        &self,
+        _key: wit_site::TicketKey,
+        _target: Option<wit_site::TargetId>,
+    ) -> Answer<()> {
+        Err(answer("ticket_writes", "set-target"))
+    }
+}
+
+impl wit_site::GuestBlueprints for Blueprints {
+    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Blueprints> {
+        Err(answer("blueprints", "open"))
+    }
+
+    fn take_reports(&self) -> Vec<wit_site::Report> {
+        Vec::new()
+    }
+
+    /// Unwired, as the tickets resource's `cite` is.
+    fn cite(&self, _what: wit_site::Cite) -> String {
+        String::new()
+    }
+
+    /// Unwired, as the tickets resource's `link` is.
+    fn link(&self, _what: wit_site::Cite) -> Option<wit_site::WebLink> {
+        None
+    }
+
+    fn blueprint(
+        &self,
+        _no: wit_site::BlueprintNo,
+        _depth: wit_site::Depth,
+    ) -> Answer<wit_site::Blueprint> {
+        Err(answer("blueprints", "blueprint"))
+    }
+
+    fn several(
+        &self,
+        _nos: Vec<wit_site::BlueprintNo>,
+        _depth: wit_site::Depth,
+    ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::Blueprint>)> {
+        let _ = answer("blueprints", "several");
+        Vec::new()
+    }
+
+    fn comments(
+        &self,
+        _no: wit_site::BlueprintNo,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeComment> {
+        Err(answer("blueprints", "comments"))
+    }
+
+    fn comments_by_id(
+        &self,
+        _ids: Vec<wit_site::CommentId>,
+    ) -> Vec<(wit_site::CommentId, Answer<wit_site::Comment>)> {
+        let _ = answer("blueprints", "comments-by-id");
+        Vec::new()
+    }
+
+    fn body_edits(
+        &self,
+        _no: wit_site::BlueprintNo,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeEdit> {
+        Err(answer("blueprints", "body-edits"))
+    }
+
+    fn comment_edits(
+        &self,
+        _id: wit_site::CommentId,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeEdit> {
+        Err(answer("blueprints", "comment-edits"))
+    }
+
+    fn body_edits_of(
+        &self,
+        _nos: Vec<wit_site::BlueprintNo>,
+        _bound: wit_site::Bound,
+    ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)> {
+        let _ = answer("blueprints", "body-edits-of");
+        Vec::new()
+    }
+
+    fn body_edits_together(
+        &self,
+        _nos: Vec<wit_site::BlueprintNo>,
+        _bound: wit_site::Bound,
+    ) -> Answer<Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>> {
+        Err(answer("blueprints", "body-edits-together"))
+    }
+
+    fn comment_edits_of(
+        &self,
+        _ids: Vec<wit_site::CommentId>,
+        _bound: wit_site::Bound,
+    ) -> Vec<(wit_site::CommentId, Answer<wit_site::WholeEdit>)> {
+        let _ = answer("blueprints", "comment-edits-of");
+        Vec::new()
+    }
+
+    fn search(
+        &self,
+        _words: String,
+        _within: wit_site::Within,
+        _open: Option<bool>,
+        _first: u32,
+    ) -> Answer<wit_site::TookBlueprintHit> {
+        Err(answer("blueprints", "search"))
+    }
+
+    fn attachments(&self, _no: wit_site::BlueprintNo) -> Answer<wit_site::WholeAttachment> {
+        Err(answer("blueprints", "attachments"))
+    }
+
+    /// Unwired, as `cite` is: no request, and no attachment named.
+    fn attachments_in(&self, _text: String) -> Vec<wit_site::Attachment> {
+        Vec::new()
+    }
+
+    fn fetch(&self, _a: wit_site::AttachmentId, _limit: String) -> Answer<wit_site::Outbound> {
+        Err(answer("blueprints", "fetch"))
+    }
+
+    fn changed(
+        &self,
+        _since: Option<wit_site::ChangeToken>,
+    ) -> Answer<(bool, wit_site::ChangeToken)> {
+        Err(answer("blueprints", "changed"))
+    }
+
+    fn delta(
+        &self,
+        _from: Option<wit_site::Cursor>,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::BlueprintDelta> {
+        Err(answer("blueprints", "delta"))
+    }
+}
+
+impl wit_site::GuestBlueprintWrites for BlueprintWrites {
+    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::BlueprintWrites> {
+        Err(answer("blueprint_writes", "open"))
+    }
+
+    fn take_reports(&self) -> Vec<wit_site::Report> {
+        Vec::new()
+    }
+
+    fn open_blueprint(&self, _new: wit_site::NewBlueprint) -> Answer<wit_site::PostedBlueprintNo> {
+        Err(answer("blueprint_writes", "open-blueprint"))
+    }
+
+    fn edit(
+        &self,
+        _no: wit_site::BlueprintNo,
+        _title: Option<String>,
+        _body: Option<String>,
+        _markers: wit_site::MarkerEdit,
+        _since: wit_site::Revision,
+    ) -> Answer<wit_site::WebLink> {
+        Err(answer("blueprint_writes", "edit"))
+    }
+
+    fn comment(
+        &self,
+        _no: wit_site::BlueprintNo,
+        _body: String,
+        _markers: Vec<wit_site::Marker>,
+    ) -> Answer<wit_site::PostedCommentId> {
+        Err(answer("blueprint_writes", "comment"))
+    }
+
+    fn edit_comment(
+        &self,
+        _id: wit_site::CommentId,
+        _body: String,
+        _markers: wit_site::MarkerEdit,
+        _since: wit_site::Revision,
+    ) -> Answer<wit_site::WebLink> {
+        Err(answer("blueprint_writes", "edit-comment"))
+    }
+
+    fn close(&self, _no: wit_site::BlueprintNo, _done: bool) -> Answer<()> {
+        Err(answer("blueprint_writes", "close"))
+    }
+}
+
+impl wit_site::GuestCodeHostWrites for CodeHostWrites {
+    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::CodeHostWrites> {
+        Err(answer("code_host_writes", "open"))
+    }
+
+    fn take_reports(&self) -> Vec<wit_site::Report> {
+        Vec::new()
+    }
+
+    fn open_change(&self, _new: wit_site::NewChange) -> Answer<wit_site::PostedChangeNo> {
+        Err(answer("code_host_writes", "open-change"))
+    }
+
+    fn edit_change(
+        &self,
+        _no: wit_site::ChangeNo,
+        _title: Option<String>,
+        _body: Option<String>,
+        _markers: wit_site::MarkerEdit,
+    ) -> Answer<wit_site::WebLink> {
+        Err(answer("code_host_writes", "edit-change"))
+    }
+
+    fn mark_change(&self, _no: wit_site::ChangeNo, _mark: wit_site::Mark) -> Answer<()> {
+        Err(answer("code_host_writes", "mark-change"))
+    }
+
+    fn unmark_change(&self, _no: wit_site::ChangeNo, _mark: wit_site::Mark) -> Answer<()> {
+        Err(answer("code_host_writes", "unmark-change"))
+    }
+
+    fn comment_change(
+        &self,
+        _no: wit_site::ChangeNo,
+        _body: String,
+        _markers: Vec<wit_site::Marker>,
+    ) -> Answer<wit_site::PostedCommentId> {
+        Err(answer("code_host_writes", "comment-change"))
+    }
+
+    fn close_change(&self, _no: wit_site::ChangeNo) -> Answer<()> {
+        Err(answer("code_host_writes", "close-change"))
+    }
+
+    fn merge(
+        &self,
+        _no: wit_site::ChangeNo,
+        _head: wit_site::CommitId,
+        _how: wit_site::MergeHow,
+    ) -> Answer<()> {
+        Err(answer("code_host_writes", "merge"))
+    }
+
+    /// Nothing is made: the proposal stops at its first part, the branch.
+    fn propose(
+        &self,
+        _p: wit_site::Proposal,
+    ) -> Result<wit_site::Proposed, wit_site::AppliedProposalPart> {
+        Err(wit_site::AppliedProposalPart {
+            done: Vec::new(),
+            stopped: Some((
+                wit_site::ProposalPart::Branch,
+                answer("code_host_writes", "propose"),
+            )),
+        })
+    }
+
+    fn tag(&self, _name: wit_site::TagName, _at: wit_site::CommitId) -> Answer<()> {
+        Err(answer("code_host_writes", "tag"))
+    }
+
+    fn set_status(&self, _at: wit_site::CommitId, _status: wit_site::Status) -> Answer<()> {
+        Err(answer("code_host_writes", "set-status"))
+    }
+
+    fn new_release(&self, _new: wit_site::NewRelease) -> Answer<wit_site::PostedReleaseId> {
+        Err(answer("code_host_writes", "new-release"))
+    }
+
+    fn upload(
+        &self,
+        _release: wit_site::ReleaseId,
+        _name: wit_site::FileName,
+        _file: wit_site::Sum,
+    ) -> Answer<()> {
+        Err(answer("code_host_writes", "upload"))
+    }
+
+    fn publish_release(&self, _release: wit_site::ReleaseId) -> Answer<()> {
+        Err(answer("code_host_writes", "publish-release"))
+    }
+}
+
+impl wit_site::GuestBoard for Board {
+    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Board> {
+        Err(answer("board", "open"))
+    }
+
+    fn take_reports(&self) -> Vec<wit_site::Report> {
+        Vec::new()
+    }
+
+    fn open_work(
+        &self,
+        _ask: wit_site::BoardAsk,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::OpenWork> {
+        Err(answer("board", "open-work"))
+    }
+
+    fn work_item(
+        &self,
+        _key: wit_site::TicketKey,
+        _ask: wit_site::BoardAsk,
+    ) -> Answer<wit_site::WorkItem> {
+        Err(answer("board", "work-item"))
+    }
+
+    fn closed_work(
+        &self,
+        _ask: wit_site::BoardAsk,
+        _since: wit_site::At,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeTupleTicketKeyResultWorkItemOutcome> {
+        Err(answer("board", "closed-work"))
+    }
+
+    fn target_work(
+        &self,
+        _ask: wit_site::BoardAsk,
+        _target: wit_site::TargetId,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeTupleTicketKeyResultWorkItemOutcome> {
+        Err(answer("board", "target-work"))
+    }
+
+    fn open_changes(
+        &self,
+        _ask: wit_site::ChangeAsk,
+        _bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeChangeItem> {
+        Err(answer("board", "open-changes"))
+    }
+
+    fn as_blockers(&self, _numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Blocker>)> {
+        let _ = answer("board", "as-blockers");
+        Vec::new()
+    }
 }
 
 crate::wit_shell::export!(Site with_types_in crate::wit_shell);
@@ -574,7 +1103,10 @@ crate::wit_shell::export!(Site with_types_in crate::wit_shell);
 mod tests {
     use super::*;
     use crate::transport::{failure, Answer, Error, Outbound, Rule};
-    use wit_site::{GuestCodeHost, GuestIdentity, GuestTickets};
+    use wit_site::{
+        GuestBlueprintWrites, GuestBlueprints, GuestBoard, GuestCodeHost, GuestCodeHostWrites,
+        GuestIdentity, GuestTicketWrites, GuestTickets,
+    };
 
     /// What every unwired method answers, in the world's words: the
     /// outcome is the world's own, shared through the outcome interface.
@@ -662,6 +1194,87 @@ mod tests {
             let outcome = outcome.expect("an opening that is refused");
             refused(&outcome);
         }
+    }
+
+    /// The resources the world grew wait for the caller work
+    /// (tehas-app/tehas-factory#3325): none opens, each refused as not
+    /// served, never with a made-up handle (10.2).
+    #[test]
+    fn no_new_resource_opens_yet() {
+        let by = || wit_site::Actor::Given(String::new());
+        for outcome in [
+            TicketWrites::open(by(), String::new()).err(),
+            Blueprints::open(by(), String::new()).err(),
+            BlueprintWrites::open(by(), String::new()).err(),
+            CodeHostWrites::open(by(), String::new()).err(),
+            Board::open(by(), String::new()).err(),
+        ] {
+            let outcome = outcome.expect("an opening that is refused");
+            refused(&outcome);
+        }
+    }
+
+    /// The code host's new reads answer through the funnel, the one the
+    /// mapping names among them: naming a route is not serving it.
+    #[test]
+    fn the_code_hosts_new_reads_refuse() {
+        let host = CodeHost;
+        refused(
+            &host
+                .download(String::new(), String::new(), String::new())
+                .expect_err("refused"),
+        );
+        refused(
+            &host
+                .archive(String::new(), String::new())
+                .expect_err("refused"),
+        );
+        refused(&host.remote(wit_site::Access::Fetch).expect_err("refused"));
+    }
+
+    /// A step stops at its first part, in the world's order, with the
+    /// refusal, and nothing is done or posted.
+    #[test]
+    fn a_step_stops_at_its_first_part_refused() {
+        let step =
+            |note: Option<String>, unmark: Vec<wit_site::Mark>, mark: Vec<wit_site::Mark>| {
+                wit_site::Step {
+                    note,
+                    markers: Vec::new(),
+                    unmark,
+                    mark,
+                    close: None,
+                }
+            };
+        let m = wit_site::Mark::Unknown;
+        for (given, first) in [
+            (
+                step(Some(String::new()), vec![m.clone()], Vec::new()),
+                "Note",
+            ),
+            (step(None, vec![m.clone()], vec![m.clone()]), "Unmark"),
+            (step(None, Vec::new(), vec![m.clone()]), "Mark"),
+            (step(None, Vec::new(), Vec::new()), "Close"),
+        ] {
+            let (applied, posted) =
+                TicketWrites.apply(wit_site::TicketKey::Number(String::new()), given);
+            assert!(applied.done.is_empty());
+            assert!(posted.is_none());
+            let (part, outcome) = applied.stopped.expect("a step that stops");
+            assert!(
+                format!("{part:?}").starts_with(&format!("StepPart::{first}")),
+                "{part:?}"
+            );
+            refused(&outcome);
+        }
+    }
+
+    /// `prepare` fails before it tries a mark, refused.
+    #[test]
+    fn a_prepare_is_refused_before_any_mark() {
+        let why = TicketWrites.prepare().expect_err("refused");
+        assert!(why.mark.is_none());
+        refused(&why.why);
     }
 
     /// A fake host: it keeps every request it is asked and answers each
