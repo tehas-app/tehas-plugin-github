@@ -54,12 +54,15 @@ The departures this repository takes (their reasons are in
   by `py-escape`, which reads `src/` only.
 - No check library vendored (`profiles = []`); it joins with the caller
   work (tehas-factory#3325).
-- No Kani proofs yet: the pure core now stands apart from the one shell
-  module, and the proofs are written under #6.
+- The request builder, `routes::request`, carries no Kani proof yet:
+  the solver does not finish one (#6). The rest of the pure core is
+  proven (BUILD.md, The proofs).
 - The `types`, `plugin` and `package` jobs, and `bin/verify`, install
   the pinned tools of `tests/requirements.txt` from the package index,
   by hash; the `package` job and the release workflow also install the
   pinned toolchain and fetch the locked crates, and the build runs
+  offline; the two `proofs` jobs install the pinned Kani, its bundle
+  checked by sha256, and fetch the locked crates, and the proofs run
   offline. Nothing else reaches the network.
 
 The architecture test reads `.tehas/architecture.toml`; each count is a
@@ -70,11 +73,14 @@ ratchet.
 ```
 bin/verify   # the architecture test and its tests, mypy, shellcheck, the manifest and package tests
 bin/build <tag> <out-dir>   # the component, dist/ and the release package
+cargo kani -Z stubbing      # every proof of the #[cfg(kani)] modules (BUILD.md, The proofs)
 ```
 
 The `check` workflow runs the same steps in its `architecture`, `types`
 and `plugin` jobs, and its `package` job runs `bin/build` and the tests
-over the `dist/` it wrote. Run `bin/verify` before you say a change is
+over the `dist/` it wrote. Its `proofs` job runs `cargo kani` last, on a
+push to main only, and the release workflow runs it again before a
+final. Run `bin/verify` before you say a change is
 done.
 
 ## Rules for every change

@@ -9,11 +9,17 @@
 #                 check joins with tehas-factory#3301;
 #   package       bin/build with the pinned toolchain, cargo test (the
 #                 replay law among the Rust laws), then the tests again
-#                 over the dist/ it wrote. dist/ is never tracked.
+#                 over the dist/ it wrote. dist/ is never tracked;
+#   proofs        cargo kani, every proof of the #[cfg(kani)] modules, at
+#                 the pinned Kani, last: on a push to main only, once
+#                 every other job has passed (repository conventions v3
+#                 section 7: pull requests do not run the proofs).
 # bin/verify runs the architecture, types and plugin steps on a
 # workstation. No step reaches the network except to install the pinned
 # tools of tests/requirements.txt, and, in the package job, the pinned
-# toolchain and the locked crates before the offline build.
+# toolchain and the locked crates before the offline build, and in the
+# proofs job the pinned Kani, its checked bundle and the locked crates
+# before the offline proofs.
 name: check
 on:
   pull_request:
@@ -108,3 +114,37 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --no-deps --require-hashes -r tests/requirements.txt
       - name: the tests, over the dist/ bin/build wrote
         run: '"$RUNNER_TEMP/venv/bin/python" -I -m unittest discover -s tests -v'
+
+  proofs:
+    # The Kani proofs beside the code they prove, in #[cfg(kani)]
+    # modules (BUILD.md, The proofs). They run last and only on a push to
+    # main: the job needs every other job, and a pull request does not
+    # start it. Kani builds with its own nightly, the one
+    # rust-toolchain.toml pins.
+    if: github.event_name == 'push'
+    needs: [architecture, types, plugin, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      KANI_VERSION: 0.68.0
+      # The sha256 of kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz,
+      # as the release lists it. Change both together.
+      KANI_BUNDLE_SHA256: 32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Kani at the pinned version
+        run: |
+          cargo install --locked kani-verifier --version "$KANI_VERSION"
+          bundle=$RUNNER_TEMP/kani-$KANI_VERSION.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
+            "https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
+          cargo kani setup --use-local-bundle "$bundle"
+          cargo kani --version
+      - name: the locked crates, fetched before the offline proofs
+        run: cargo fetch --locked
+      - name: the proofs, offline
+        # -j needs terse output.
+        run: CARGO_NET_OFFLINE=true cargo kani -Z stubbing -j 2 --output-format terse
