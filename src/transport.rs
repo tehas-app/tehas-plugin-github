@@ -47,7 +47,7 @@ pub struct Failure {
 /// in `docs/architecture.md`, section 8: a refusal before the first byte
 /// is the request's own, a refusal after send says a write may have
 /// happened, and the host's own budget cut, `spent`, is the read cut
-/// short — the host reads its `spent` as its `cut`, and so does this
+/// short: the host reads its `spent` as its `cut`, and so does this
 /// table.
 pub fn failure(error: Error) -> Failure {
     let (outcome, rule) = match error {

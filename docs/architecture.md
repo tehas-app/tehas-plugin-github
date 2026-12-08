@@ -121,7 +121,7 @@ A reset is readable when the header holds a decimal of digits and
 nothing else; nothing is ever guessed. The header is read whatever case
 it came through in. The reader reads bytes by ASCII steps: the room is
 ASCII space, and a value ringed by a non-ASCII Unicode space is no
-room — such a reset reads as none, and such a zero as budget kept;
+room: such a reset reads as none, and such a zero as budget kept;
 GitHub answers in ASCII. The host's answer allow-list carries six header
 names by default, so the rate-limit headers may be absent: a limit then
 reads by the body's words, GitHub's own words of a limit plain or

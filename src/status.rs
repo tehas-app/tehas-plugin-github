@@ -351,9 +351,9 @@ mod tests {
     }
 
     /// The reader's own domain, listed whole: every header list the
-    /// reader's Kani harness drives — no header, or one, or two, each
+    /// reader's Kani harness drives (no header, or one, or two, each
     /// of the five names the answer can carry with one of the eight
-    /// values, one plus forty plus sixteen hundred lists — and on each
+    /// values, one plus forty plus sixteen hundred lists), and on each
     /// list the same three claims the harness makes: a reset is never
     /// negative, the reset is the one the headers say, and the budget
     /// flag is the one they say. The rule is written again over strs
@@ -368,7 +368,7 @@ mod tests {
             "X-RateLimit-Reset",
             "etag",
         ];
-        let values = ["0", "5", "12345", "-5", "12x", "", " 0 ", "0"];
+        let values = ["0", "5", "12345", "-5", "12x", "", " 0 ", "00"];
         let mut options = Vec::new();
         for name in names {
             for value in values {
@@ -443,7 +443,11 @@ mod tests {
 /// `the_reader_reads_every_list_of_the_harness_domain`, which is the
 /// header reader's proof. Together they hold the table total, refusing
 /// nothing raw, holding each of its rows, and guessing no time: a
-/// `Spent` carries only a reset the answer gave.
+/// `Spent` carries only a reset the answer gave. The body is one of
+/// four fixed bodies, chosen freely: an empty one, `{}`, and the plain
+/// and the secondary words of a limit in mixed case. The body's half of
+/// the 403 is proven over those four, not over every body; unit tests
+/// hold a few more bodies by example, which is not a proof.
 #[cfg(kani)]
 mod proofs {
     use super::*;
@@ -469,7 +473,7 @@ mod proofs {
             "X-RateLimit-Reset",
             "etag",
         ];
-        let values = ["0", "5", "12345", "-5", "12x", "", " 0 ", "0"];
+        let values = ["0", "5", "12345", "-5", "12x", "", " 0 ", "00"];
         let mut given = Vec::new();
         for _ in 0..n {
             given.push((one_of(&names), one_of(&values)));

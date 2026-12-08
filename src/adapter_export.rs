@@ -1999,7 +1999,7 @@ mod proofs {
 
     /// What the funnel puts in place of the status table: the table's
     /// own proof (`src/status.rs`) holds its rows, so the funnel's proof
-    /// asks only what the funnel itself owes — that it hands the table's
+    /// asks only what the funnel itself owes: that it hands the table's
     /// answer over whole. The stand-in is any outcome the table can name:
     /// None for the 2xx that pass to the body arm, which the funnel reads
     /// as the unread answer, and every named outcome the table's rows
