@@ -141,6 +141,44 @@ the component answers nothing over `http.request`. The three web words
 (`cite`, `link`, `new_ticket_link`) are not calls and answer as unwired:
 an empty cite, no link, an empty new-ticket page.
 
+## The proofs
+
+The pure core carries Kani proofs (repository conventions v3 section
+7), in `#[cfg(kani)]` modules at the end of the module each proves:
+`transport` (the host's error table), `routes` (the value checks, the
+write cap and the query keys), `adapter_export` (the funnel's one send
+and its refusal) and `corpus` (the document check). The request
+builder, `routes::request`, has none yet: Kani does not finish a
+harness of it (docs/architecture.md, section 8). A plain build
+does not see them, so the component's bytes and the package digest do
+not change with them.
+
+Run them from the repository root:
+
+```
+cargo kani -Z stubbing
+```
+
+The pinned Kani is 0.68.0 (`cargo install --locked kani-verifier
+--version 0.68.0`, then `cargo kani setup`). It builds with its own
+nightly, `nightly-2026-08-21`, the one `rust-toolchain.toml` pins, so
+the proofs and the component read the same compiler.
+
+`-Z stubbing` lets a proof put a function aside for another, and the
+proofs use three. `std::fmt::format` gives an empty message: each
+refusal of the core carries a message, no property reads it, and the
+formatter's own code is more than the solver can follow. The standard
+library's `memchr`, which the searches by a character use, is put
+aside for a search one byte at a time with the same answer. The
+funnel's proof puts `routes::request` aside for an answer chosen
+freely, a request or a refusal, so it holds for every answer the
+builder gives.
+
+Each harness proves its property for every input within a bound, and
+its doc comment says the bound: ASCII texts of a few bytes for the
+value checks, up to three writes for the write cap. A failed proof
+prints the input that breaks it.
+
 ## The recordings and the replay law
 
 GitHub's recorded answers live in `tests/recorded`. They moved here
