@@ -1,8 +1,7 @@
 # AGENTS.md
 
-This repository follows tehas-standard v3 (`.tehas/tehas.toml`):
-https://github.com/tehas-app/tehas-standard/tree/main/v3. v3 is a draft,
-so the link names `main`; it moves to v3's date tag once v3 is stamped.
+This repository follows tehas-standard std4 (`.tehas/tehas.toml`):
+https://github.com/tehas-app/tehas-standard/tree/std4/std4
 
 This repository is the GitHub adapter of tehas, delivered as a blessed
 adapter plugin (`kind: "adapter"`, plugin standard v3 section 2a): the one

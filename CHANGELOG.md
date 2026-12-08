@@ -29,6 +29,12 @@
   archive and remote, answer `Refused(Unsupported)` until
   tehas-app/tehas-factory#3325. The component's bytes and the package
   digest change with the world.
+- The repository follows tehas-standard std4, the line with no stamp:
+  `.tehas/tehas.toml` names it, and `scripts/architecture.py` and its
+  tests are the standard's copies, each pinned by sha256, taken with the
+  standard's `tools/dot_tehas.py sync`. The architecture test reads the
+  line's head at each run. The review page carries std4's questions, and
+  each page under `docs/` names its kind.
 
 ## v1.0.0-alpha.1 (2026-12-07)
 

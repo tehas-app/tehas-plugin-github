@@ -31,7 +31,7 @@ tehas-factory#3326.
 | Path | What |
 | --- | --- |
 | `tehas-plugin.json` | the manifest |
-| `.tehas/` | the pointer to tehas-standard v3 and the architecture test's checks |
+| `.tehas/` | the pointer to tehas-standard std4 and the architecture test's checks |
 | `scripts/` | the canonical architecture script and its tests, byte for byte |
 | `schema/` | tehas's manifest schema, copied and pinned |
 | `tests/` | the manifest test and the pinned Python tools |

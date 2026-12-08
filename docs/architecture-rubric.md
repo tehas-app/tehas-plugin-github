@@ -1,8 +1,10 @@
 # Architecture rubric
 
-Reference. What a grader reads, copied from tehas-standard v3,
-`v3/repository.md` section 6, as on `main` (v3 is a draft). The text and
-the tables are verbatim. The grades themselves are appended to
+Kind: reference
+
+What a grader reads, copied from tehas-standard std4,
+`std4/repository.md` section 6, at the line's head (2026-12-07). The text
+and the tables are verbatim. The grades themselves are appended to
 `docs/architecture.md` section 10.
 
 Each rule is graded on four bands, at adoption, before each release, and
