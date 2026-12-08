@@ -53,3 +53,13 @@ pattern = '#!?\[(allow|expect)\(|\bunsafe\b|\bstd::mem::transmute\b|\bunreachabl
 files = ["src/**"]
 comment = "//"
 max = 0
+
+[[check]]
+id = "core-inward"
+rule = "R8"
+what = "the pure core and the typed seam reach only the core, the seam and the world's bindings, never the shell module or the export"
+standard = "rust-inward"
+only = ["routes", "corpus", "transport", "bindings"]
+files = ["src/routes.rs", "src/corpus.rs", "src/transport.rs", "src/bindings.rs"]
+max = 0
+why = "dependencies point inward (R8): the world's types live in src/bindings.rs, which the core, the seam, the shell and the export share, so no file of the core or the seam imports src/wit_shell.rs or src/adapter_export.rs"
