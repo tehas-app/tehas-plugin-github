@@ -13,16 +13,16 @@ architecture test and the gate. The code stays in tehas-factory's
 `http.request` shell module there, and moves here in one step with
 tehas-factory#3326.
 
-- The rules this plugin meets: tehas-standard [`std4/plugins.md`](https://github.com/tehas-app/tehas-standard/blob/std4/std4/plugins.md)
-  — §2a (adapter plugins), §8 (one component, exact imports), §13 (the
+- The rules this plugin meets: tehas-standard [`std4/plugins.md`](https://github.com/tehas-app/tehas-standard/blob/std4/std4/plugins.md):
+  §2a (adapter plugins), §8 (one component, exact imports), §13 (the
   conformance checklist), §14 (hardening).
 - The spike result it builds on: 314 KiB component, imports exactly
   `tehas:adapter/{http,log,journal,ledger,notices,outcome}@2.0.0`,
-  31 checks with counter assertions — reported on the epic.
+  31 checks with counter assertions, reported on the epic.
 - `main` is the blessed branch: per §11, every change to a blessed plugin's
   protected main requires a person's approving review; work lands by reviewed
   pull request only, never by direct push.
-- The vetted entry — routes, credentials, origins — is the host's, not this
+- The vetted entry (routes, credentials, origins) is the host's, not this
   repository's; the adapter sends operation names and variables, never
   documents, and never fills its own targets.
 

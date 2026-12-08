@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The comments, the readme and the build notes no longer use the em
+  dash as punctuation; the plugin manifest schema keeps its own text.
+
+## v1.0.0-rc.2 (2026-12-08)
+
 - An answer of a status now reads through a pure status table
   (`src/status.rs`) on the send path, and comes back as the ports'
   named outcomes: `SignedOut`, `Forbidden`, `NotFound`, `Spent` until

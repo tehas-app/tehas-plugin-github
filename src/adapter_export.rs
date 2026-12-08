@@ -14,8 +14,8 @@
 //!
 //! `cite`, `link` and `new_ticket_link` answer without asking the funnel:
 //! they build no request at all (they name a web address, not a call),
-//! and with no configuration to read them from they answer as unwired —
-//! an empty cite, no link, an empty new-ticket link — which every reader
+//! and with no configuration to read them from they answer as unwired
+//! (an empty cite, no link, an empty new-ticket link), which every reader
 //! holds as "nothing to show", never as a refusal.
 //!
 //! The send path is compiled and linked even while `readable` is empty:
@@ -123,7 +123,7 @@ static SHELL: OnceLock<Ask> = OnceLock::new();
 
 /// The mapping, parsed once from the committed bytes. A mapping that
 /// would not parse answers every operation as not named, which is the
-/// ports' `Refused(Unsupported)` — fail closed, never fail open. The
+/// ports' `Refused(Unsupported)`: fail closed, never fail open. The
 /// bytes themselves are pinned by the manifest test, so the empty case
 /// cannot arrive from a build that passed it.
 fn mapping() -> Option<&'static routes::Mapping> {

@@ -64,7 +64,7 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    which is why the manifest opens with its cargo-features line) and
    links without `lto`: the call edge from the funnel to the shell must
    survive as written, and the funnel's liveness is held by a fact, not
-   a mood — the export registers the shell's answerer by name where the
+   a mood: the export registers the shell's answerer by name where the
    host always calls (the realms), so the `http.request` import is in
    the bytes whatever the optimiser makes of an empty readable set.
 
@@ -75,7 +75,7 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    ```
 
    The result is `target/wasm32-wasip2/release/github_adapter.wasm`:
-   for this target the component is cargo's own — rustc writes the
+   for this target the component is cargo's own: rustc writes the
    core and componentizes it against the world wit-bindgen embedded.
    `bin/build` runs this step offline (`--frozen`) and copies the result
    to `dist/wasm/adapter.wasm`.
@@ -154,8 +154,8 @@ rule, and reads the `dist/` that `bin/build` wrote when there is one.
 ## What the component answers today
 
 Three realms, in the order the manifest names them. Everything else
-arrives as the ports' `Refused(Unsupported)` — no resource opens, no
-term answers, no request leaves — because the caller work
+arrives as the ports' `Refused(Unsupported)` (no resource opens, no
+term answers, no request leaves), because the caller work
 (tehas-factory#3325) has not yet registered an operation as readable:
 until it names an operation's instance words, query keys and decoder,
 the component answers nothing over `http.request`. The three web words
