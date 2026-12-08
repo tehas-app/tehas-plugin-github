@@ -4,7 +4,7 @@ This repository follows tehas-standard std4 (`.tehas/tehas.toml`):
 https://github.com/tehas-app/tehas-standard/tree/std4/std4
 
 This repository is the GitHub adapter of tehas, delivered as a blessed
-adapter plugin (`kind: "adapter"`, plugin standard v3 section 2a): the one
+adapter plugin (`kind: "adapter"`, plugin standard std4 section 2a): the one
 implementation of the GitHub port, called by the core on its own path,
 one WebAssembly component that implements the `tehas:adapter` world. The
 adapter's source moved here in one step (tehas-factory#3326); this
@@ -24,7 +24,7 @@ the built-in adapter's `gh` and `curl` code is not here.
 
 ## Architecture
 
-The rules in short (coding standard v3; the questions are in
+The rules in short (coding standard std4; the questions are in
 `docs/architecture-review.md`):
 
 - **R1 to R10.** One owner for each piece of knowledge; GitHub's routes,
@@ -41,7 +41,7 @@ The rules in short (coding standard v3; the questions are in
   origins the manifest and the vetted entry both list; the host holds the
   credential and fills in the target. The manifest is read against the
   host's schema in this repository's own tests.
-- **The adapter plugin's rules** (plugin standard v3 sections 2a, 8 and
+- **The adapter plugin's rules** (plugin standard std4 sections 2a, 8 and
   13): `kind: "adapter"`, asks `http` and nothing else, no schedule,
   hook, view, tool or gate of its own; one component that imports only
   the adapter world's interfaces, `http` among them, and no wasi;
@@ -100,7 +100,7 @@ done.
   at the interface.
 - **Reviewed pull requests only.** `main` is the blessed branch: every
   change reaches it through a pull request a person approves, never by a
-  direct push (plugin standard v3 section 11).
+  direct push (plugin standard std4 section 11).
 - **Do not edit your own gates** in a work cycle: `AGENTS.md`,
   `.github/` (the release workflow among them), `.tehas/`,
   `scripts/architecture.py`, `scripts/architecture_test.py`, `schema/`
