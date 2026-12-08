@@ -27,8 +27,12 @@ wit-bindgen = "0.64"
 
 [lints.rust]
 # The Kani proofs sit in #[cfg(kani)] modules (BUILD.md, The proofs);
-# `kani` is the cfg the verifier sets, and no other build sets it.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+# `kani` is the verifier's own cfg, and no other build sets it.
+# `kani_reader_heap_free` is the second half of the reader harness's
+# gate: no proof run ever sets it, so the harness stays out of the
+# counted run until a heap-free reader fits the solver (BUILD.md, The
+# proofs).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(kani_reader_heap_free)"] }
 
 [profile.release]
 # The component imports no WASI (spec 10.2), so a panic has nowhere to

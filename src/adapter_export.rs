@@ -25,13 +25,16 @@
 //! `http.request` import survives the build (the recipe in `BUILD.md`
 //! keeps link-time folding off for this reason).
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Outcome, Pool, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
+use crate::bindings::tehas::adapter::outcome as world;
 use crate::routes::{self, Call};
+use crate::status;
 use crate::transport::{self, Outbound, Transport};
 use crate::wit_shell::Gate;
 
@@ -43,32 +46,56 @@ type Answer<T> = Result<T, wit_site::Outcome>;
 pub struct Site;
 
 /// The identity realm's resource: accounts and standing, unwired.
-pub struct Identity;
+#[derive(Default)]
+pub struct Identity {
+    reports: RefCell<Reports>,
+}
 
 /// The tickets realm's resource: tickets, notes, marks, deltas, unwired.
-pub struct Tickets;
+#[derive(Default)]
+pub struct Tickets {
+    reports: RefCell<Reports>,
+}
 
 /// The code host realm's resource: changes, checks, releases, unwired.
-pub struct CodeHost;
+#[derive(Default)]
+pub struct CodeHost {
+    reports: RefCell<Reports>,
+}
 
 /// The tickets realm's writes, unwired. This resource and the four below
 /// are new in the world, and they wait for the caller work
 /// (tehas-app/tehas-factory#3325): none opens, and every method that
-/// answers an outcome asks [`answer`], so it is the ports'
+/// answers an outcome asks [`Handle::answered`], so it is the ports'
 /// `Refused(Unsupported)`.
-pub struct TicketWrites;
+#[derive(Default)]
+pub struct TicketWrites {
+    reports: RefCell<Reports>,
+}
 
 /// The blueprints realm's reads, unwired (see [`TicketWrites`]).
-pub struct Blueprints;
+#[derive(Default)]
+pub struct Blueprints {
+    reports: RefCell<Reports>,
+}
 
 /// The blueprints realm's writes, unwired (see [`TicketWrites`]).
-pub struct BlueprintWrites;
+#[derive(Default)]
+pub struct BlueprintWrites {
+    reports: RefCell<Reports>,
+}
 
 /// The code host realm's writes, unwired (see [`TicketWrites`]).
-pub struct CodeHostWrites;
+#[derive(Default)]
+pub struct CodeHostWrites {
+    reports: RefCell<Reports>,
+}
 
 /// The joined reads, unwired (see [`TicketWrites`]).
-pub struct Board;
+#[derive(Default)]
+pub struct Board {
+    reports: RefCell<Reports>,
+}
 
 /// The one answerer of [`Transport`], held by the shell, named here as
 /// the sender the registration below keeps reachable.
@@ -131,9 +158,9 @@ fn readable() -> &'static BTreeSet<String> {
 /// mapping builds for it carried to the host through the shell. The
 /// caller's words are the caller work's to give (#3325); until then no
 /// operation reaches [`ask`].
-fn answer(port: &str, method: &str) -> wit_site::Outcome {
+fn answer_ports(port: &str, method: &str) -> Outcome {
     let operation = format!("{port}.{method}");
-    let refused = || crate::bindings::outcome_to_world(Outcome::Refused(Refusal::Unsupported));
+    let refused = || Outcome::Refused(Refusal::Unsupported);
     let Some(mapping) = mapping() else {
         return refused();
     };
@@ -152,36 +179,185 @@ fn answer(port: &str, method: &str) -> wit_site::Outcome {
         trigger: None,
     };
     let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
-    ask(&mut shell, mapping, &operation, &call)
+    ask_ports(&mut shell, mapping, &operation, &call)
+}
+
+/// One call of the funnel in the world's words: the opening's ask, where
+/// no handle exists to record on.
+fn answer(port: &str, method: &str) -> wit_site::Outcome {
+    crate::bindings::outcome_to_world(answer_ports(port, method))
 }
 
 /// The request the mapping builds for `operation` from the caller's
 /// words, asked of `host` once. Words the request cannot be built from
 /// are the plugin's own bad input and answer `Refused(Invalid)`: nothing
-/// reaches the host.
+/// reaches the host. The funnel's ask of the proofs and the interface
+/// tests: the same path, with no handle to record on.
+#[cfg(any(test, kani))]
 fn ask<T: Transport>(
     host: &mut T,
     mapping: &routes::Mapping,
     operation: &str,
     call: &Call,
 ) -> wit_site::Outcome {
+    ask_recorded(host, mapping, operation, call, None)
+}
+
+/// The same one ask, recording the outcome it answers on the handle's
+/// tally when the call is made on one.
+#[cfg(any(test, kani))]
+fn ask_recorded<T: Transport>(
+    host: &mut T,
+    mapping: &routes::Mapping,
+    operation: &str,
+    call: &Call,
+    reports: Option<&RefCell<Reports>>,
+) -> wit_site::Outcome {
+    let outcome = ask_ports(host, mapping, operation, call);
+    if let Some(reports) = reports {
+        reports.borrow_mut().record(port_of(operation), &outcome);
+    }
+    crate::bindings::outcome_to_world(outcome)
+}
+
+/// The one ask of the funnel in the ports' words, the one the tally
+/// keeps: the request the mapping builds for `operation`, asked of
+/// `host` once, its answer and its error read by the two tables.
+fn ask_ports<T: Transport>(
+    host: &mut T,
+    mapping: &routes::Mapping,
+    operation: &str,
+    call: &Call,
+) -> Outcome {
     match routes::request(mapping, operation, call) {
-        Ok(request) => send(host, &request),
-        Err(_) => crate::bindings::outcome_to_world(Outcome::Refused(Refusal::Invalid)),
+        Ok(request) => send(host, &request, pool_of(mapping, operation)),
+        Err(_) => Outcome::Refused(Refusal::Invalid),
     }
 }
 
-/// One request, asked of `host` once and never again on its own. An
-/// answer of any status is the site's, read by the decode arm; until
-/// decoding joins with #3325 it reads as bytes the component cannot read
-/// (10.2's `Unread`), never as a made-up value. An error is the host's,
-/// read by the one table, `transport::failure`.
-fn send<T: Transport>(host: &mut T, request: &Outbound) -> wit_site::Outcome {
-    let outcome = match host.request(request) {
-        Ok(_) => Outcome::Unread(Unread::Malformed),
-        Err(error) => transport::failure(error).outcome,
+/// The port word of an operation name (`port.method`).
+#[cfg(any(test, kani))]
+fn port_of(operation: &str) -> &str {
+    operation.split('.').next().unwrap_or(operation)
+}
+
+/// The reports a handle keeps, in the ports' shape of the world's
+/// `report`: one row per outcome its calls met, in the order the
+/// outcomes were first met, with how many calls met it. Every method
+/// that answers an outcome records it, and `take_reports` drains the
+/// rows, so the host reads each call once and no row is ever lost.
+#[derive(Default)]
+pub(crate) struct Reports {
+    rows: Vec<(String, Outcome, u32)>,
+}
+
+impl Reports {
+    /// One call of `port` met `outcome`: its row grows by one, or this
+    /// row is made here and now. The count holds at the largest number
+    /// it can name and never wraps.
+    fn record(&mut self, port: &str, outcome: &Outcome) {
+        for (row_port, row_outcome, calls) in &mut self.rows {
+            if row_port == port && row_outcome == outcome {
+                *calls = calls.saturating_add(1);
+                return;
+            }
+        }
+        self.rows.push((port.to_string(), outcome.clone(), 1));
+    }
+
+    /// Every row, and none left: what the next take reads is only what
+    /// the calls met since this one.
+    fn drain(&mut self) -> Vec<wit_site::Report> {
+        self.rows
+            .drain(..)
+            .map(|(port, outcome, calls)| wit_site::Report {
+                port: port_word(&port),
+                outcome: crate::bindings::outcome_to_world(outcome),
+                calls,
+            })
+            .collect()
+    }
+}
+
+/// The world's port word of a funnel port name. The five ports of the
+/// world name themselves; a write resource is none of the five, and
+/// names as the one word the host holds as not known.
+fn port_word(port: &str) -> world::PortName {
+    match port {
+        "tickets" => world::PortName::Tickets,
+        "blueprints" => world::PortName::Blueprints,
+        "code_host" => world::PortName::CodeHost,
+        "identity" => world::PortName::Identity,
+        "board" => world::PortName::Board,
+        _ => world::PortName::Unknown,
+    }
+}
+
+/// A resource the host can hold a handle to: it keeps the reports of
+/// the calls made on it, so `take_reports` can answer what stopped
+/// them, counted once each. While every `open` refuses no handle
+/// exists, and the answer is the empty list by construction; the tally
+/// makes it real the moment a handle opens.
+trait Handle {
+    /// The handle's own tally.
+    fn reports(&self) -> &RefCell<Reports>;
+
+    /// One method's answer through the funnel, recorded on the tally in
+    /// the ports' words and returned in the world's.
+    fn answered(&self, port: &str, method: &str) -> wit_site::Outcome {
+        let outcome = answer_ports(port, method);
+        self.reports().borrow_mut().record(port, &outcome);
+        crate::bindings::outcome_to_world(outcome)
+    }
+}
+
+macro_rules! handles {
+    ($($resource:ty),* $(,)?) => {
+        $(
+            impl Handle for $resource {
+                fn reports(&self) -> &RefCell<Reports> {
+                    &self.reports
+                }
+            }
+        )*
     };
-    crate::bindings::outcome_to_world(outcome)
+}
+
+handles!(
+    Identity,
+    Tickets,
+    CodeHost,
+    TicketWrites,
+    Blueprints,
+    BlueprintWrites,
+    CodeHostWrites,
+    Board,
+);
+
+/// The pool the status table reads for `operation`: the first pool its
+/// route names, in the ports' word. An operation with no route and no
+/// pool reads as the unknown pool, never as a pool of the budget.
+fn pool_of(mapping: &routes::Mapping, operation: &str) -> Pool {
+    status::pool(
+        mapping
+            .route(operation)
+            .and_then(|route| route.pools.first())
+            .map(String::as_str),
+    )
+}
+
+/// One request, asked of `host` once and never again on its own. An
+/// answer is the site's, read by the one status table, `status::decode`;
+/// the 2xx it passes on read as bytes the component cannot read until a
+/// reader is served (10.2's `Unread`). An error is the host's, read by
+/// the one table, `transport::failure`. The reasons of both tables are
+/// in `docs/architecture.md`, section 8.
+fn send<T: Transport>(host: &mut T, request: &Outbound, pool: Pool) -> Outcome {
+    match host.request(request) {
+        Ok(answer) => status::decode(answer.status, &answer.headers, &answer.body, pool)
+            .unwrap_or(Outcome::Unread(Unread::Malformed)),
+        Err(error) => transport::failure(error).outcome,
+    }
 }
 
 impl wit_site::Guest for Site {
@@ -213,10 +389,12 @@ impl wit_site::Guest for Site {
         Vec::new()
     }
 
-    /// Unwired, like the tickets resource's `cite`: a word this copy does
-    /// not name answers `""`, which is never written.
-    fn mark_name(_mark: wit_site::Mark) -> String {
-        String::new()
+    /// A mark of the closed set names the label of the word table, a
+    /// project names its own name when that keeps the rule, and a mark
+    /// that is no word names `""`, which is never written (decision
+    /// 178; `crate::table` keeps the words).
+    fn mark_name(mark: wit_site::Mark) -> String {
+        crate::table::mark_name(&mark)
     }
 
     /// Unwired: an adapter that writes no marker names every marker `""`.
@@ -233,35 +411,35 @@ impl wit_site::GuestIdentity for Identity {
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
-        Vec::new()
+        self.reports.borrow_mut().drain()
     }
 
     fn me(&self) -> Answer<wit_site::Account> {
-        Err(answer("identity", "me"))
+        Err(self.answered("identity", "me"))
     }
 
     fn standing(&self, _who: wit_site::AccountId) -> Answer<wit_site::Standing> {
-        Err(answer("identity", "standing"))
+        Err(self.answered("identity", "standing"))
     }
 
     fn account(&self, _who: wit_site::AccountId) -> Answer<wit_site::Account> {
-        Err(answer("identity", "account"))
+        Err(self.answered("identity", "account"))
     }
 
     fn account_by_login(&self, _login: wit_site::Login) -> Answer<wit_site::Account> {
-        Err(answer("identity", "account-by-login"))
+        Err(self.answered("identity", "account-by-login"))
     }
 
     fn is_organisation(&self, _name: wit_site::Login) -> Answer<bool> {
-        Err(answer("identity", "is-organisation"))
+        Err(self.answered("identity", "is-organisation"))
     }
 
     fn assignable(&self, _who: wit_site::AccountId) -> Answer<bool> {
-        Err(answer("identity", "assignable"))
+        Err(self.answered("identity", "assignable"))
     }
 
     fn sign_in_link(&self, _state: wit_site::SignInState) -> Answer<wit_site::WebLink> {
-        Err(answer("identity", "sign-in-link"))
+        Err(self.answered("identity", "sign-in-link"))
     }
 }
 
@@ -271,7 +449,7 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
-        Vec::new()
+        self.reports.borrow_mut().drain()
     }
 
     /// Unwired: a cite is a web address built from configuration, not a
@@ -292,15 +470,15 @@ impl wit_site::GuestTickets for Tickets {
         _depth: wit_site::Depth,
         _history: Option<wit_site::Window>,
     ) -> Answer<wit_site::Ticket> {
-        Err(answer("tickets", "ticket"))
+        Err(self.answered("tickets", "ticket"))
     }
 
     fn what_is(&self, _number: String) -> Answer<wit_site::Item> {
-        Err(answer("tickets", "what-is"))
+        Err(self.answered("tickets", "what-is"))
     }
 
     fn what_are(&self, _numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Item>)> {
-        let _ = answer("tickets", "what-are");
+        let _ = self.answered("tickets", "what-are");
         Vec::new()
     }
 
@@ -309,26 +487,26 @@ impl wit_site::GuestTickets for Tickets {
         _filter: wit_site::Filter,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTicketDigest> {
-        Err(answer("tickets", "list"))
+        Err(self.answered("tickets", "list"))
     }
 
     fn recent(&self, _filter: wit_site::Filter, _first: u32) -> Answer<wit_site::TookTicketDigest> {
-        Err(answer("tickets", "recent"))
+        Err(self.answered("tickets", "recent"))
     }
 
     fn recently_closed(&self, _first: u32) -> Answer<wit_site::TookClosedTicket> {
-        Err(answer("tickets", "recently-closed"))
+        Err(self.answered("tickets", "recently-closed"))
     }
 
     fn count(&self, _filter: wit_site::Filter) -> Answer<String> {
-        Err(answer("tickets", "count"))
+        Err(self.answered("tickets", "count"))
     }
 
     fn several(
         &self,
         _keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::TicketDigest>)> {
-        let _ = answer("tickets", "several");
+        let _ = self.answered("tickets", "several");
         Vec::new()
     }
 
@@ -336,7 +514,7 @@ impl wit_site::GuestTickets for Tickets {
         &self,
         _keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::WithCloser>)> {
-        let _ = answer("tickets", "several-with-closers");
+        let _ = self.answered("tickets", "several-with-closers");
         Vec::new()
     }
 
@@ -346,7 +524,7 @@ impl wit_site::GuestTickets for Tickets {
         _window: wit_site::Window,
         _only: Option<Vec<wit_site::HappenedKind>>,
     ) -> Answer<wit_site::TookTicketEvent> {
-        Err(answer("tickets", "history"))
+        Err(self.answered("tickets", "history"))
     }
 
     fn notes(
@@ -354,7 +532,7 @@ impl wit_site::GuestTickets for Tickets {
         _key: wit_site::TicketKey,
         _window: wit_site::Window,
     ) -> Answer<wit_site::TookComment> {
-        Err(answer("tickets", "notes"))
+        Err(self.answered("tickets", "notes"))
     }
 
     fn note_edits(
@@ -362,15 +540,15 @@ impl wit_site::GuestTickets for Tickets {
         _id: wit_site::CommentId,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        Err(answer("tickets", "note-edits"))
+        Err(self.answered("tickets", "note-edits"))
     }
 
     fn blockers(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholeBlocker> {
-        Err(answer("tickets", "blockers"))
+        Err(self.answered("tickets", "blockers"))
     }
 
     fn parts(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholePart> {
-        Err(answer("tickets", "parts"))
+        Err(self.answered("tickets", "parts"))
     }
 
     fn closed_since(
@@ -379,7 +557,7 @@ impl wit_site::GuestTickets for Tickets {
         _since: wit_site::At,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeClosedTicket> {
-        Err(answer("tickets", "closed-since"))
+        Err(self.answered("tickets", "closed-since"))
     }
 
     fn search(
@@ -389,7 +567,7 @@ impl wit_site::GuestTickets for Tickets {
         _open: Option<bool>,
         _first: u32,
     ) -> Answer<wit_site::TookTicketDigest> {
-        Err(answer("tickets", "search"))
+        Err(self.answered("tickets", "search"))
     }
 
     fn filed_by(
@@ -398,7 +576,7 @@ impl wit_site::GuestTickets for Tickets {
         _since: wit_site::At,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeFiled> {
-        Err(answer("tickets", "filed-by"))
+        Err(self.answered("tickets", "filed-by"))
     }
 
     fn find_marked(
@@ -408,19 +586,19 @@ impl wit_site::GuestTickets for Tickets {
         _key: wit_site::MarkerKey,
         _open: Option<bool>,
     ) -> Answer<wit_site::WholeTicketKey> {
-        Err(answer("tickets", "find-marked"))
+        Err(self.answered("tickets", "find-marked"))
     }
 
     fn kinds(&self) -> Answer<wit_site::WholeKind> {
-        Err(answer("tickets", "kinds"))
+        Err(self.answered("tickets", "kinds"))
     }
 
     fn marks(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeMarkHeld> {
-        Err(answer("tickets", "marks"))
+        Err(self.answered("tickets", "marks"))
     }
 
     fn targets(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTarget> {
-        Err(answer("tickets", "targets"))
+        Err(self.answered("tickets", "targets"))
     }
 
     fn members(
@@ -428,14 +606,14 @@ impl wit_site::GuestTickets for Tickets {
         _target: wit_site::TargetId,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTicketDigest> {
-        Err(answer("tickets", "members"))
+        Err(self.answered("tickets", "members"))
     }
 
     fn changed(
         &self,
         _since: Option<wit_site::ChangeToken>,
     ) -> Answer<(bool, wit_site::ChangeToken)> {
-        Err(answer("tickets", "changed"))
+        Err(self.answered("tickets", "changed"))
     }
 
     fn delta(
@@ -443,7 +621,7 @@ impl wit_site::GuestTickets for Tickets {
         _from: Option<wit_site::Cursor>,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::TicketDelta> {
-        Err(answer("tickets", "delta"))
+        Err(self.answered("tickets", "delta"))
     }
 
     /// Unwired, like [`cite`](wit_site::GuestTickets::cite): an empty
@@ -459,7 +637,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
-        Vec::new()
+        self.reports.borrow_mut().drain()
     }
 
     /// Unwired, as the tickets resource's `cite` is.
@@ -473,11 +651,11 @@ impl wit_site::GuestCodeHost for CodeHost {
     }
 
     fn facts(&self) -> Answer<wit_site::Facts> {
-        Err(answer("code_host", "facts"))
+        Err(self.answered("code_host", "facts"))
     }
 
     fn branch(&self, _name: wit_site::Branch) -> Answer<Option<wit_site::CommitId>> {
-        Err(answer("code_host", "branch"))
+        Err(self.answered("code_host", "branch"))
     }
 
     fn compare(
@@ -485,7 +663,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         _base: wit_site::CommitId,
         _head: wit_site::CommitId,
     ) -> Answer<wit_site::Compared> {
-        Err(answer("code_host", "compare"))
+        Err(self.answered("code_host", "compare"))
     }
 
     fn file(
@@ -494,7 +672,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         _at: wit_site::Rev,
         _limit: String,
     ) -> Answer<Vec<u8>> {
-        Err(answer("code_host", "file"))
+        Err(self.answered("code_host", "file"))
     }
 
     fn changes(
@@ -502,11 +680,11 @@ impl wit_site::GuestCodeHost for CodeHost {
         _filter: wit_site::ChangeFilter,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeDigest> {
-        Err(answer("code_host", "changes"))
+        Err(self.answered("code_host", "changes"))
     }
 
     fn change(&self, _no: wit_site::ChangeNo, _bound: wit_site::Bound) -> Answer<wit_site::Change> {
-        Err(answer("code_host", "change"))
+        Err(self.answered("code_host", "change"))
     }
 
     fn changed_files(
@@ -514,7 +692,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         _no: wit_site::ChangeNo,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangedFile> {
-        Err(answer("code_host", "changed-files"))
+        Err(self.answered("code_host", "changed-files"))
     }
 
     fn activity(
@@ -522,7 +700,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         _no: wit_site::ChangeNo,
         _window: wit_site::Window,
     ) -> Answer<wit_site::TookChangeEvent> {
-        Err(answer("code_host", "activity"))
+        Err(self.answered("code_host", "activity"))
     }
 
     fn reviews(
@@ -530,7 +708,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         _no: wit_site::ChangeNo,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeReview> {
-        Err(answer("code_host", "reviews"))
+        Err(self.answered("code_host", "reviews"))
     }
 
     fn review_comments(
@@ -538,7 +716,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         _no: wit_site::ChangeNo,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeReviewComment> {
-        Err(answer("code_host", "review-comments"))
+        Err(self.answered("code_host", "review-comments"))
     }
 
     fn conversation(
@@ -546,15 +724,15 @@ impl wit_site::GuestCodeHost for CodeHost {
         _no: wit_site::ChangeNo,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeComment> {
-        Err(answer("code_host", "conversation"))
+        Err(self.answered("code_host", "conversation"))
     }
 
     fn may_write(&self, _who: wit_site::Login) -> Answer<bool> {
-        Err(answer("code_host", "may-write"))
+        Err(self.answered("code_host", "may-write"))
     }
 
     fn checks(&self, _at: wit_site::CommitId, _name: Option<String>) -> Answer<wit_site::Checks> {
-        Err(answer("code_host", "checks"))
+        Err(self.answered("code_host", "checks"))
     }
 
     fn branch_checks(
@@ -562,42 +740,42 @@ impl wit_site::GuestCodeHost for CodeHost {
         _branch: wit_site::Branch,
         _name: Option<String>,
     ) -> Answer<Option<(wit_site::CommitId, wit_site::Checks)>> {
-        Err(answer("code_host", "branch-checks"))
+        Err(self.answered("code_host", "branch-checks"))
     }
 
     fn tags(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTag> {
-        Err(answer("code_host", "tags"))
+        Err(self.answered("code_host", "tags"))
     }
 
     fn recent_tags(&self, _first: u32) -> Answer<wit_site::TookTag> {
-        Err(answer("code_host", "recent-tags"))
+        Err(self.answered("code_host", "recent-tags"))
     }
 
     fn resolve_tag(&self, _name: wit_site::TagName) -> Answer<wit_site::CommitId> {
-        Err(answer("code_host", "resolve-tag"))
+        Err(self.answered("code_host", "resolve-tag"))
     }
 
     fn releases(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeRelease> {
-        Err(answer("code_host", "releases"))
+        Err(self.answered("code_host", "releases"))
     }
 
     fn recent_releases(&self, _first: u32) -> Answer<wit_site::TookRelease> {
-        Err(answer("code_host", "recent-releases"))
+        Err(self.answered("code_host", "recent-releases"))
     }
 
     fn latest_release(&self) -> Answer<Option<wit_site::Release>> {
-        Err(answer("code_host", "latest-release"))
+        Err(self.answered("code_host", "latest-release"))
     }
 
     fn release(&self, _tag: wit_site::TagName) -> Answer<wit_site::Release> {
-        Err(answer("code_host", "release"))
+        Err(self.answered("code_host", "release"))
     }
 
     fn changed(
         &self,
         _since: Option<wit_site::ChangeToken>,
     ) -> Answer<(bool, wit_site::ChangeToken)> {
-        Err(answer("code_host", "changed"))
+        Err(self.answered("code_host", "changed"))
     }
 
     fn delta(
@@ -605,7 +783,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         _from: Option<wit_site::Cursor>,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::ChangeDelta> {
-        Err(answer("code_host", "delta"))
+        Err(self.answered("code_host", "delta"))
     }
 
     fn download(
@@ -614,15 +792,15 @@ impl wit_site::GuestCodeHost for CodeHost {
         _file: wit_site::FileName,
         _limit: String,
     ) -> Answer<wit_site::Outbound> {
-        Err(answer("code_host", "download"))
+        Err(self.answered("code_host", "download"))
     }
 
     fn archive(&self, _at: wit_site::CommitId, _limit: String) -> Answer<wit_site::Outbound> {
-        Err(answer("code_host", "archive"))
+        Err(self.answered("code_host", "archive"))
     }
 
     fn remote(&self, _access: wit_site::Access) -> Answer<wit_site::GitRemote> {
-        Err(answer("code_host", "remote"))
+        Err(self.answered("code_host", "remote"))
     }
 }
 
@@ -632,7 +810,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
-        Vec::new()
+        self.reports.borrow_mut().drain()
     }
 
     /// Nothing is applied: the step stops at its first part, in the order
@@ -654,7 +832,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         };
         let applied = wit_site::AppliedStepPart {
             done: Vec::new(),
-            stopped: Some((first, answer("ticket_writes", "apply"))),
+            stopped: Some((first, self.answered("ticket_writes", "apply"))),
         };
         (applied, None)
     }
@@ -662,28 +840,28 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     fn prepare(&self) -> Result<(), wit_site::Unprepared> {
         Err(wit_site::Unprepared {
             mark: None,
-            why: answer("ticket_writes", "prepare"),
+            why: self.answered("ticket_writes", "prepare"),
         })
     }
 
     fn prepare_one(&self, _mark: wit_site::Mark) -> Answer<()> {
-        Err(answer("ticket_writes", "prepare-one"))
+        Err(self.answered("ticket_writes", "prepare-one"))
     }
 
     fn ensure_mark(&self, _spec: wit_site::MarkSpec) -> Answer<()> {
-        Err(answer("ticket_writes", "ensure-mark"))
+        Err(self.answered("ticket_writes", "ensure-mark"))
     }
 
     fn mark(&self, _key: wit_site::TicketKey, _mark: wit_site::Mark) -> Answer<()> {
-        Err(answer("ticket_writes", "mark"))
+        Err(self.answered("ticket_writes", "mark"))
     }
 
     fn unmark(&self, _key: wit_site::TicketKey, _mark: wit_site::Mark) -> Answer<()> {
-        Err(answer("ticket_writes", "unmark"))
+        Err(self.answered("ticket_writes", "unmark"))
     }
 
     fn close(&self, _key: wit_site::TicketKey, _reason: wit_site::CloseReason) -> Answer<()> {
-        Err(answer("ticket_writes", "close"))
+        Err(self.answered("ticket_writes", "close"))
     }
 
     fn close_at(
@@ -691,7 +869,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         _key: wit_site::TicketKey,
         _reason: wit_site::CloseReason,
     ) -> Answer<Option<wit_site::At>> {
-        Err(answer("ticket_writes", "close-at"))
+        Err(self.answered("ticket_writes", "close-at"))
     }
 
     fn note(
@@ -700,11 +878,11 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         _body: String,
         _markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        Err(answer("ticket_writes", "note"))
+        Err(self.answered("ticket_writes", "note"))
     }
 
     fn file(&self, _new: wit_site::NewTicket) -> Answer<wit_site::PostedTicketKey> {
-        Err(answer("ticket_writes", "file"))
+        Err(self.answered("ticket_writes", "file"))
     }
 
     fn edit(
@@ -715,47 +893,47 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         _markers: wit_site::MarkerEdit,
         _since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
-        Err(answer("ticket_writes", "edit"))
+        Err(self.answered("ticket_writes", "edit"))
     }
 
     fn reopen(&self, _key: wit_site::TicketKey) -> Answer<()> {
-        Err(answer("ticket_writes", "reopen"))
+        Err(self.answered("ticket_writes", "reopen"))
     }
 
     fn set_kind(&self, _key: wit_site::TicketKey, _kind: Option<wit_site::Kind>) -> Answer<()> {
-        Err(answer("ticket_writes", "set-kind"))
+        Err(self.answered("ticket_writes", "set-kind"))
     }
 
     fn set_priority(&self, _key: wit_site::TicketKey, _p: wit_site::Priority) -> Answer<()> {
-        Err(answer("ticket_writes", "set-priority"))
+        Err(self.answered("ticket_writes", "set-priority"))
     }
 
     fn wait_on(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
-        Err(answer("ticket_writes", "wait-on"))
+        Err(self.answered("ticket_writes", "wait-on"))
     }
 
     fn stop_waiting(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
-        Err(answer("ticket_writes", "stop-waiting"))
+        Err(self.answered("ticket_writes", "stop-waiting"))
     }
 
     fn assign(&self, _key: wit_site::TicketKey, _who: wit_site::AccountId) -> Answer<()> {
-        Err(answer("ticket_writes", "assign"))
+        Err(self.answered("ticket_writes", "assign"))
     }
 
     fn add_part(&self, _parent: wit_site::TicketKey, _child: wit_site::TicketKey) -> Answer<()> {
-        Err(answer("ticket_writes", "add-part"))
+        Err(self.answered("ticket_writes", "add-part"))
     }
 
     fn remove_part(&self, _parent: wit_site::TicketKey, _child: wit_site::TicketKey) -> Answer<()> {
-        Err(answer("ticket_writes", "remove-part"))
+        Err(self.answered("ticket_writes", "remove-part"))
     }
 
     fn new_target(&self, _title: String, _due: Option<wit_site::At>) -> Answer<wit_site::TargetId> {
-        Err(answer("ticket_writes", "new-target"))
+        Err(self.answered("ticket_writes", "new-target"))
     }
 
     fn edit_target(&self, _id: wit_site::TargetId, _edit: wit_site::TargetEdit) -> Answer<()> {
-        Err(answer("ticket_writes", "edit-target"))
+        Err(self.answered("ticket_writes", "edit-target"))
     }
 
     fn set_target(
@@ -763,7 +941,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         _key: wit_site::TicketKey,
         _target: Option<wit_site::TargetId>,
     ) -> Answer<()> {
-        Err(answer("ticket_writes", "set-target"))
+        Err(self.answered("ticket_writes", "set-target"))
     }
 }
 
@@ -773,7 +951,7 @@ impl wit_site::GuestBlueprints for Blueprints {
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
-        Vec::new()
+        self.reports.borrow_mut().drain()
     }
 
     /// Unwired, as the tickets resource's `cite` is.
@@ -791,7 +969,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _no: wit_site::BlueprintNo,
         _depth: wit_site::Depth,
     ) -> Answer<wit_site::Blueprint> {
-        Err(answer("blueprints", "blueprint"))
+        Err(self.answered("blueprints", "blueprint"))
     }
 
     fn several(
@@ -799,7 +977,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _nos: Vec<wit_site::BlueprintNo>,
         _depth: wit_site::Depth,
     ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::Blueprint>)> {
-        let _ = answer("blueprints", "several");
+        let _ = self.answered("blueprints", "several");
         Vec::new()
     }
 
@@ -808,14 +986,14 @@ impl wit_site::GuestBlueprints for Blueprints {
         _no: wit_site::BlueprintNo,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeComment> {
-        Err(answer("blueprints", "comments"))
+        Err(self.answered("blueprints", "comments"))
     }
 
     fn comments_by_id(
         &self,
         _ids: Vec<wit_site::CommentId>,
     ) -> Vec<(wit_site::CommentId, Answer<wit_site::Comment>)> {
-        let _ = answer("blueprints", "comments-by-id");
+        let _ = self.answered("blueprints", "comments-by-id");
         Vec::new()
     }
 
@@ -824,7 +1002,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _no: wit_site::BlueprintNo,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        Err(answer("blueprints", "body-edits"))
+        Err(self.answered("blueprints", "body-edits"))
     }
 
     fn comment_edits(
@@ -832,7 +1010,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _id: wit_site::CommentId,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        Err(answer("blueprints", "comment-edits"))
+        Err(self.answered("blueprints", "comment-edits"))
     }
 
     fn body_edits_of(
@@ -840,7 +1018,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _nos: Vec<wit_site::BlueprintNo>,
         _bound: wit_site::Bound,
     ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)> {
-        let _ = answer("blueprints", "body-edits-of");
+        let _ = self.answered("blueprints", "body-edits-of");
         Vec::new()
     }
 
@@ -849,7 +1027,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _nos: Vec<wit_site::BlueprintNo>,
         _bound: wit_site::Bound,
     ) -> Answer<Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>> {
-        Err(answer("blueprints", "body-edits-together"))
+        Err(self.answered("blueprints", "body-edits-together"))
     }
 
     fn comment_edits_of(
@@ -857,7 +1035,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _ids: Vec<wit_site::CommentId>,
         _bound: wit_site::Bound,
     ) -> Vec<(wit_site::CommentId, Answer<wit_site::WholeEdit>)> {
-        let _ = answer("blueprints", "comment-edits-of");
+        let _ = self.answered("blueprints", "comment-edits-of");
         Vec::new()
     }
 
@@ -868,11 +1046,11 @@ impl wit_site::GuestBlueprints for Blueprints {
         _open: Option<bool>,
         _first: u32,
     ) -> Answer<wit_site::TookBlueprintHit> {
-        Err(answer("blueprints", "search"))
+        Err(self.answered("blueprints", "search"))
     }
 
     fn attachments(&self, _no: wit_site::BlueprintNo) -> Answer<wit_site::WholeAttachment> {
-        Err(answer("blueprints", "attachments"))
+        Err(self.answered("blueprints", "attachments"))
     }
 
     /// Unwired, as `cite` is: no request, and no attachment named.
@@ -881,14 +1059,14 @@ impl wit_site::GuestBlueprints for Blueprints {
     }
 
     fn fetch(&self, _a: wit_site::AttachmentId, _limit: String) -> Answer<wit_site::Outbound> {
-        Err(answer("blueprints", "fetch"))
+        Err(self.answered("blueprints", "fetch"))
     }
 
     fn changed(
         &self,
         _since: Option<wit_site::ChangeToken>,
     ) -> Answer<(bool, wit_site::ChangeToken)> {
-        Err(answer("blueprints", "changed"))
+        Err(self.answered("blueprints", "changed"))
     }
 
     fn delta(
@@ -896,7 +1074,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _from: Option<wit_site::Cursor>,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::BlueprintDelta> {
-        Err(answer("blueprints", "delta"))
+        Err(self.answered("blueprints", "delta"))
     }
 }
 
@@ -906,11 +1084,11 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
-        Vec::new()
+        self.reports.borrow_mut().drain()
     }
 
     fn open_blueprint(&self, _new: wit_site::NewBlueprint) -> Answer<wit_site::PostedBlueprintNo> {
-        Err(answer("blueprint_writes", "open-blueprint"))
+        Err(self.answered("blueprint_writes", "open-blueprint"))
     }
 
     fn edit(
@@ -921,7 +1099,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         _markers: wit_site::MarkerEdit,
         _since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
-        Err(answer("blueprint_writes", "edit"))
+        Err(self.answered("blueprint_writes", "edit"))
     }
 
     fn comment(
@@ -930,7 +1108,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         _body: String,
         _markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        Err(answer("blueprint_writes", "comment"))
+        Err(self.answered("blueprint_writes", "comment"))
     }
 
     fn edit_comment(
@@ -940,11 +1118,11 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         _markers: wit_site::MarkerEdit,
         _since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
-        Err(answer("blueprint_writes", "edit-comment"))
+        Err(self.answered("blueprint_writes", "edit-comment"))
     }
 
     fn close(&self, _no: wit_site::BlueprintNo, _done: bool) -> Answer<()> {
-        Err(answer("blueprint_writes", "close"))
+        Err(self.answered("blueprint_writes", "close"))
     }
 }
 
@@ -954,11 +1132,11 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
-        Vec::new()
+        self.reports.borrow_mut().drain()
     }
 
     fn open_change(&self, _new: wit_site::NewChange) -> Answer<wit_site::PostedChangeNo> {
-        Err(answer("code_host_writes", "open-change"))
+        Err(self.answered("code_host_writes", "open-change"))
     }
 
     fn edit_change(
@@ -968,15 +1146,15 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         _body: Option<String>,
         _markers: wit_site::MarkerEdit,
     ) -> Answer<wit_site::WebLink> {
-        Err(answer("code_host_writes", "edit-change"))
+        Err(self.answered("code_host_writes", "edit-change"))
     }
 
     fn mark_change(&self, _no: wit_site::ChangeNo, _mark: wit_site::Mark) -> Answer<()> {
-        Err(answer("code_host_writes", "mark-change"))
+        Err(self.answered("code_host_writes", "mark-change"))
     }
 
     fn unmark_change(&self, _no: wit_site::ChangeNo, _mark: wit_site::Mark) -> Answer<()> {
-        Err(answer("code_host_writes", "unmark-change"))
+        Err(self.answered("code_host_writes", "unmark-change"))
     }
 
     fn comment_change(
@@ -985,11 +1163,11 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         _body: String,
         _markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        Err(answer("code_host_writes", "comment-change"))
+        Err(self.answered("code_host_writes", "comment-change"))
     }
 
     fn close_change(&self, _no: wit_site::ChangeNo) -> Answer<()> {
-        Err(answer("code_host_writes", "close-change"))
+        Err(self.answered("code_host_writes", "close-change"))
     }
 
     fn merge(
@@ -998,7 +1176,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         _head: wit_site::CommitId,
         _how: wit_site::MergeHow,
     ) -> Answer<()> {
-        Err(answer("code_host_writes", "merge"))
+        Err(self.answered("code_host_writes", "merge"))
     }
 
     /// Nothing is made: the proposal stops at its first part, the branch.
@@ -1010,21 +1188,21 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
             done: Vec::new(),
             stopped: Some((
                 wit_site::ProposalPart::Branch,
-                answer("code_host_writes", "propose"),
+                self.answered("code_host_writes", "propose"),
             )),
         })
     }
 
     fn tag(&self, _name: wit_site::TagName, _at: wit_site::CommitId) -> Answer<()> {
-        Err(answer("code_host_writes", "tag"))
+        Err(self.answered("code_host_writes", "tag"))
     }
 
     fn set_status(&self, _at: wit_site::CommitId, _status: wit_site::Status) -> Answer<()> {
-        Err(answer("code_host_writes", "set-status"))
+        Err(self.answered("code_host_writes", "set-status"))
     }
 
     fn new_release(&self, _new: wit_site::NewRelease) -> Answer<wit_site::PostedReleaseId> {
-        Err(answer("code_host_writes", "new-release"))
+        Err(self.answered("code_host_writes", "new-release"))
     }
 
     fn upload(
@@ -1033,11 +1211,11 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         _name: wit_site::FileName,
         _file: wit_site::Sum,
     ) -> Answer<()> {
-        Err(answer("code_host_writes", "upload"))
+        Err(self.answered("code_host_writes", "upload"))
     }
 
     fn publish_release(&self, _release: wit_site::ReleaseId) -> Answer<()> {
-        Err(answer("code_host_writes", "publish-release"))
+        Err(self.answered("code_host_writes", "publish-release"))
     }
 }
 
@@ -1047,7 +1225,7 @@ impl wit_site::GuestBoard for Board {
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
-        Vec::new()
+        self.reports.borrow_mut().drain()
     }
 
     fn open_work(
@@ -1055,7 +1233,7 @@ impl wit_site::GuestBoard for Board {
         _ask: wit_site::BoardAsk,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::OpenWork> {
-        Err(answer("board", "open-work"))
+        Err(self.answered("board", "open-work"))
     }
 
     fn work_item(
@@ -1063,7 +1241,7 @@ impl wit_site::GuestBoard for Board {
         _key: wit_site::TicketKey,
         _ask: wit_site::BoardAsk,
     ) -> Answer<wit_site::WorkItem> {
-        Err(answer("board", "work-item"))
+        Err(self.answered("board", "work-item"))
     }
 
     fn closed_work(
@@ -1072,7 +1250,7 @@ impl wit_site::GuestBoard for Board {
         _since: wit_site::At,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTupleTicketKeyResultWorkItemOutcome> {
-        Err(answer("board", "closed-work"))
+        Err(self.answered("board", "closed-work"))
     }
 
     fn target_work(
@@ -1081,7 +1259,7 @@ impl wit_site::GuestBoard for Board {
         _target: wit_site::TargetId,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTupleTicketKeyResultWorkItemOutcome> {
-        Err(answer("board", "target-work"))
+        Err(self.answered("board", "target-work"))
     }
 
     fn open_changes(
@@ -1089,11 +1267,11 @@ impl wit_site::GuestBoard for Board {
         _ask: wit_site::ChangeAsk,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeItem> {
-        Err(answer("board", "open-changes"))
+        Err(self.answered("board", "open-changes"))
     }
 
     fn as_blockers(&self, _numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Blocker>)> {
-        let _ = answer("board", "as-blockers");
+        let _ = self.answered("board", "as-blockers");
         Vec::new()
     }
 }
@@ -1219,7 +1397,7 @@ mod tests {
     /// mapping names among them: naming a route is not serving it.
     #[test]
     fn the_code_hosts_new_reads_refuse() {
-        let host = CodeHost;
+        let host = CodeHost::default();
         refused(
             &host
                 .download(String::new(), String::new(), String::new())
@@ -1257,8 +1435,8 @@ mod tests {
             (step(None, Vec::new(), vec![m.clone()]), "Mark"),
             (step(None, Vec::new(), Vec::new()), "Close"),
         ] {
-            let (applied, posted) =
-                TicketWrites.apply(wit_site::TicketKey::Number(String::new()), given);
+            let writes = TicketWrites::default();
+            let (applied, posted) = writes.apply(wit_site::TicketKey::Number(String::new()), given);
             assert!(applied.done.is_empty());
             assert!(posted.is_none());
             let (part, outcome) = applied.stopped.expect("a step that stops");
@@ -1273,7 +1451,7 @@ mod tests {
     /// `prepare` fails before it tries a mark, refused.
     #[test]
     fn a_prepare_is_refused_before_any_mark() {
-        let why = TicketWrites.prepare().expect_err("refused");
+        let why = TicketWrites::default().prepare().expect_err("refused");
         assert!(why.mark.is_none());
         refused(&why.why);
     }
@@ -1337,7 +1515,7 @@ mod tests {
             body: Some(b"{}".to_vec()),
         };
         let mut host = fake(status(200));
-        let _ = send(&mut host, &request);
+        let _ = send(&mut host, &request, Pool::Calls);
         assert_eq!(host.asked.len(), 1);
         let asked = &host.asked[0];
         assert_eq!(asked.origin, request.origin);
@@ -1369,32 +1547,245 @@ mod tests {
         assert!(asked.body.is_none());
     }
 
-    /// A status of any kind is an answer of the site, read by the decode
-    /// arm, never by the host's error table: until decoding joins with
-    /// tehas-factory#3325 every answer reads as bytes it cannot read.
+    /// An answer of one host word, with the headers and body it carries.
+    fn answered(status: u16, headers: &[(&str, &str)], body: &[u8]) -> Result<Answer, Error> {
+        Ok(Answer {
+            status,
+            headers: headers
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            body: body.to_vec(),
+        })
+    }
+
+    /// Every status reads through the one table into the ports' named
+    /// outcome: the signed-out credential, the denial, the missing item,
+    /// the server's own failure, and every other non-2xx failing closed
+    /// as an unread answer. A 2xx passes to the body arm, which reads as
+    /// bytes the component cannot read until a reader is served
+    /// (tehas-factory#3325); a failure status is never that arm.
     #[test]
-    fn a_non_2xx_status_is_an_answer() {
-        let unread = word(&crate::bindings::outcome_to_world(Outcome::Unread(
-            Unread::Malformed,
-        )));
-        for code in [200, 204, 304, 404, 422, 500, 503] {
-            assert_eq!(
-                word(&send(
-                    &mut fake(status(code)),
-                    &Outbound {
-                        origin: "api".to_string(),
-                        method: "GET".to_string(),
-                        path: "/".to_string(),
-                        args: Vec::new(),
-                        query: Vec::new(),
-                        headers: Vec::new(),
-                        body: None,
-                    }
-                )),
-                unread,
-                "{code}"
+    fn a_status_answer_decodes_to_its_named_outcome() {
+        let m = mapping().expect("the committed mapping");
+        let want =
+            |outcome: tehas_ports::Outcome| word(&crate::bindings::outcome_to_world(outcome));
+        let server = || {
+            want(tehas_ports::Outcome::Unavailable {
+                why: tehas_ports::Passing::Server,
+                sent: tehas_ports::Sent::Maybe,
+            })
+        };
+        let cases = [
+            (401, want(tehas_ports::Outcome::SignedOut)),
+            (403, want(tehas_ports::Outcome::Forbidden)),
+            (404, want(tehas_ports::Outcome::NotFound)),
+            (410, want(tehas_ports::Outcome::NotFound)),
+            (500, server()),
+            (503, server()),
+            (304, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
+            (422, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
+            (200, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
+        ];
+        for (code, want) in cases {
+            let got = ask(&mut fake(status(code)), m, "tickets.notes", &notes_call());
+            assert_eq!(word(&got), want, "{code}");
+        }
+    }
+
+    /// A limit reads as the pool spent until the reset GitHub itself
+    /// gave, uncapped: 429, and a 403 whose headers say no budget left or
+    /// whose body says GitHub's limit words, each with a readable reset.
+    /// The pool is the route's first pool, and the time is the header's
+    /// own, in GitHub's words.
+    #[test]
+    fn a_rate_limit_is_spent_until_the_reset_github_gave() {
+        let m = mapping().expect("the committed mapping");
+        let want = word(&crate::bindings::outcome_to_world(
+            tehas_ports::Outcome::Spent {
+                pool: tehas_ports::Pool::Calls,
+                until: tehas_ports::At::new(12345),
+            },
+        ));
+        let cases = [
+            (
+                429u16,
+                &[
+                    ("x-ratelimit-remaining", "0"),
+                    ("x-ratelimit-reset", "12345"),
+                ][..],
+                &b"{}"[..],
+            ),
+            (
+                403,
+                &[
+                    ("x-ratelimit-remaining", "0"),
+                    ("x-ratelimit-reset", "12345"),
+                ][..],
+                &b"{}"[..],
+            ),
+            (
+                403,
+                &[("x-ratelimit-reset", "12345")][..],
+                &b"API Rate Limit exceeded"[..],
+            ),
+            (429, &[("x-ratelimit-reset", "12345")][..], &b"{}"[..]),
+        ];
+        for (code, headers, body) in cases {
+            let reply = answered(code, headers, body);
+            let got = ask(&mut fake(reply), m, "tickets.notes", &notes_call());
+            assert_eq!(word(&got), want, "{code} {headers:?}");
+        }
+    }
+
+    /// A limit with no readable reset is a passing failure, never a
+    /// guessed time: 429 with the rate-limit headers absent (the host's
+    /// default answer carries none until tehas-factory#3345 grants the
+    /// extra), and a reset that is not a decimal of digits.
+    #[test]
+    fn a_rate_limit_with_no_reset_is_a_passing_failure() {
+        let m = mapping().expect("the committed mapping");
+        let want = word(&crate::bindings::outcome_to_world(
+            tehas_ports::Outcome::Unavailable {
+                why: tehas_ports::Passing::Server,
+                sent: tehas_ports::Sent::Maybe,
+            },
+        ));
+        let cases = [
+            (429u16, &[][..], &b"{}"[..]),
+            (429, &[("x-ratelimit-remaining", "0")][..], &b"{}"[..]),
+            (403, &[("x-ratelimit-remaining", "0")][..], &b"{}"[..]),
+            (
+                403,
+                &[("x-ratelimit-reset", "not a time")][..],
+                &b"secondary rate limit"[..],
+            ),
+            (429, &[("x-ratelimit-reset", "-5")][..], &b"{}"[..]),
+            (429, &[("etag", "\"a\"")][..], &b"API RATE LIMIT"[..]),
+        ];
+        for (code, headers, body) in cases {
+            let reply = answered(code, headers, body);
+            let got = ask(&mut fake(reply), m, "tickets.notes", &notes_call());
+            assert_eq!(word(&got), want, "{code} {headers:?}");
+        }
+    }
+
+    /// A 403 that is no limit is the plain denial: no zero remaining, no
+    /// limit words, no reset to read.
+    #[test]
+    fn a_403_that_is_no_limit_is_forbidden() {
+        let m = mapping().expect("the committed mapping");
+        let want = word(&crate::bindings::outcome_to_world(
+            tehas_ports::Outcome::Forbidden,
+        ));
+        let cases = [
+            (&[][..], &b"{}"[..]),
+            (&[("x-ratelimit-remaining", "5")][..], &b"{}"[..]),
+            (&[("etag", "\"a\"")][..], &b"no words of a limit here"[..]),
+        ];
+        for (headers, body) in cases {
+            let reply = answered(403, headers, body);
+            let got = ask(&mut fake(reply), m, "tickets.notes", &notes_call());
+            assert_eq!(word(&got), want, "{headers:?}");
+        }
+    }
+
+    /// An answer header is read whatever case the host let it through in:
+    /// the rate-limit words spelled as the spec names them still find the
+    /// reset and the zero.
+    #[test]
+    fn an_answer_header_is_read_whatever_its_case() {
+        let m = mapping().expect("the committed mapping");
+        let want = word(&crate::bindings::outcome_to_world(
+            tehas_ports::Outcome::Spent {
+                pool: tehas_ports::Pool::Calls,
+                until: tehas_ports::At::new(12345),
+            },
+        ));
+        let reply = answered(
+            429,
+            &[
+                ("X-RateLimit-Remaining", "0"),
+                ("X-RateLimit-Reset", "12345"),
+            ],
+            b"{}",
+        );
+        let got = ask(&mut fake(reply), m, "tickets.notes", &notes_call());
+        assert_eq!(word(&got), want);
+    }
+
+    /// A failed call on a handle is counted once per outcome it met, and
+    /// taken once: the first take reads one row per port and outcome,
+    /// with the calls it met, and the second reads only what the calls
+    /// met since. The tally fills on the funnel's every answer.
+    #[test]
+    fn each_failed_call_is_counted_once_and_taken_once() {
+        let m = mapping().expect("the committed mapping");
+        let handle = Tickets::default();
+        let tally = handle.reports();
+        for _ in 0..3 {
+            let _ = ask_recorded(
+                &mut fake(status(404)),
+                m,
+                "tickets.notes",
+                &notes_call(),
+                Some(tally),
             );
         }
+        let _ = ask_recorded(
+            &mut fake(Err(Error::Cut)),
+            m,
+            "tickets.notes",
+            &notes_call(),
+            Some(tally),
+        );
+        // A method the mapping does not serve yet answers through the
+        // funnel too, and its refusal is a met outcome.
+        let _ = handle.what_is(String::new());
+        let rows = Tickets::take_reports(&handle);
+        let got: Vec<(world::PortName, String, u32)> = rows
+            .iter()
+            .map(|row| (row.port, word(&row.outcome), row.calls))
+            .collect();
+        let name =
+            |outcome: tehas_ports::Outcome| word(&crate::bindings::outcome_to_world(outcome));
+        assert_eq!(
+            got,
+            vec![
+                (
+                    world::PortName::Tickets,
+                    name(tehas_ports::Outcome::NotFound),
+                    3,
+                ),
+                (
+                    world::PortName::Tickets,
+                    name(tehas_ports::Outcome::Unread(Unread::Cut)),
+                    1,
+                ),
+                (
+                    world::PortName::Tickets,
+                    name(tehas_ports::Outcome::Refused(Refusal::Unsupported)),
+                    1,
+                ),
+            ],
+            "{got:?}"
+        );
+        assert!(
+            Tickets::take_reports(&handle).is_empty(),
+            "a second take read rows that were already taken"
+        );
+
+        // A write resource is none of the world's five ports: its row
+        // names the one word the host holds as not known.
+        let writes = TicketWrites::default();
+        let _ = writes.mark(
+            wit_site::TicketKey::Number(String::new()),
+            wit_site::Mark::Unknown,
+        );
+        let rows = TicketWrites::take_reports(&writes);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].port, world::PortName::Unknown);
+        assert_eq!(rows[0].calls, 1);
     }
 
     /// Each error of the host answers as its named outcome, and the
@@ -1441,16 +1832,98 @@ mod tests {
         );
     }
 
-    /// The two resources that carry reports answer none, and the three
-    /// unwired web words answer as nothing to show, never as a refusal.
+    /// A handle made now has met no call, so its reports are the empty
+    /// list, and the three unwired web words answer as nothing to show,
+    /// never as a refusal.
     #[test]
     fn reports_and_web_words_answer_as_unwired() {
-        assert!(Tickets::take_reports(&Tickets).is_empty());
-        assert!(CodeHost::take_reports(&CodeHost).is_empty());
+        assert!(Tickets::take_reports(&Tickets::default()).is_empty());
+        assert!(CodeHost::take_reports(&CodeHost::default()).is_empty());
         assert_eq!(
-            Tickets::new_ticket_link(&Tickets, String::new(), String::new()),
+            Tickets::new_ticket_link(&Tickets::default(), String::new(), String::new()),
             ""
         );
+    }
+
+    /// The marks of the closed set name the labels of the word table,
+    /// read through the world's export: the acts, the states, the
+    /// choices and the epic, the twenty words, so the host can invert
+    /// them and a caller writes no word of its own.
+    #[test]
+    fn every_mark_of_the_closed_set_names_its_label() {
+        use crate::bindings::tehas::adapter::outcome::{Act, Choice, State};
+        let cases = [
+            (wit_site::Mark::Act(Act::Approve), "tehas:ready"),
+            (wit_site::Mark::Act(Act::Plan), "tehas:plan"),
+            (wit_site::Mark::Act(Act::Refine), "tehas:refine"),
+            (wit_site::Mark::Act(Act::Finish), "tehas:finish"),
+            (wit_site::Mark::Act(Act::Block), "tehas:blocked"),
+            (wit_site::Mark::Act(Act::Pause), "tehas:pause"),
+            (wit_site::Mark::State(State::Running), "tehas:running"),
+            (wit_site::Mark::State(State::Planning), "tehas:planning"),
+            (wit_site::Mark::State(State::Refreshing), "tehas:refreshing"),
+            (
+                wit_site::Mark::State(State::AwaitingMerge),
+                "tehas:awaiting-merge",
+            ),
+            (wit_site::Mark::State(State::Shipped), "tehas:shipped"),
+            (wit_site::Mark::State(State::Question), "tehas:question"),
+            (
+                wit_site::Mark::State(State::NeedsPerson),
+                "needs-human-attention",
+            ),
+            (wit_site::Mark::State(State::Replaced), "tehas:replaced"),
+            (wit_site::Mark::State(State::Refined), "tehas:refined"),
+            (
+                wit_site::Mark::State(State::Escalated),
+                "tehas:millwright-escalated",
+            ),
+            (wit_site::Mark::State(State::Proposal), "tehas:improvement"),
+            (wit_site::Mark::Choice(Choice::Lean), "tehas:lean"),
+            (wit_site::Mark::Choice(Choice::Classic), "tehas:classic"),
+            (wit_site::Mark::Epic, "epic"),
+        ];
+        assert_eq!(cases.len(), 20, "the closed set is twenty words");
+        for (mark, want) in cases {
+            let named = <Site as wit_site::Guest>::mark_name(mark.clone());
+            assert_eq!(named, want, "{mark:?}");
+        }
+    }
+
+    /// A project names itself when its name keeps the rule of the
+    /// world's `mark-name` word, and names nothing when it does not.
+    #[test]
+    fn a_project_mark_names_itself_only_when_valid() {
+        for name in ["area/ui", "tehas ok: 1/A-B_c.d", &"x".repeat(50)] {
+            assert_eq!(
+                <Site as wit_site::Guest>::mark_name(wit_site::Mark::Project(name.to_string())),
+                name,
+                "{name:?}"
+            );
+        }
+        for name in ["", &"x".repeat(51), "bad*name", "a\tb", "n\u{e9}me"] {
+            assert_eq!(
+                <Site as wit_site::Guest>::mark_name(wit_site::Mark::Project(name.to_string())),
+                "",
+                "{name:?}"
+            );
+        }
+    }
+
+    /// A mark that is no word, and every unknown case, name nothing:
+    /// they are never written.
+    #[test]
+    fn unknown_names_nothing() {
+        use crate::bindings::tehas::adapter::outcome::{Act, Choice, State};
+        for mark in [
+            wit_site::Mark::Unknown,
+            wit_site::Mark::Act(Act::Unknown),
+            wit_site::Mark::State(State::Unknown),
+            wit_site::Mark::Choice(Choice::Unknown),
+        ] {
+            let named = <Site as wit_site::Guest>::mark_name(mark.clone());
+            assert_eq!(named, "", "{mark:?}");
+        }
     }
 }
 
@@ -1464,6 +1937,7 @@ mod proofs {
     use crate::bindings::tehas::adapter::outcome as world;
     use crate::transport::proofs::any_error;
     use crate::transport::{failure, Error};
+    use tehas_ports::{At, Passing, Sent};
 
     /// Two outcomes of the world are the same case with the same words.
     fn same(a: &world::Outcome, b: &world::Outcome) -> bool {
@@ -1523,19 +1997,69 @@ mod proofs {
         }
     }
 
-    /// The outcome the funnel owes for one reply: an answer of any status
-    /// is the site's and reads as bytes the component cannot read yet;
-    /// an error reads by `transport::failure`.
-    fn owed(reply: Result<u16, Error>) -> world::Outcome {
-        crate::bindings::outcome_to_world(match reply {
-            Ok(_) => Outcome::Unread(Unread::Malformed),
-            Err(error) => failure(error).outcome,
-        })
+    /// What the funnel puts in place of the status table: the table's
+    /// own proof (`src/status.rs`) holds its rows, so the funnel's proof
+    /// asks only what the funnel itself owes — that it hands the table's
+    /// answer over whole. The stand-in is any outcome the table can name:
+    /// None for the 2xx that pass to the body arm, which the funnel reads
+    /// as the unread answer, and every named outcome the table's rows
+    /// carry, `Spent` with the pool the funnel was given.
+    fn decodes_any(
+        _status: u16,
+        _headers: &[(String, String)],
+        _body: &[u8],
+        pool: Pool,
+    ) -> Option<Outcome> {
+        match kani::any::<u8>() % 7 {
+            0 => None,
+            1 => Some(Outcome::SignedOut),
+            2 => Some(Outcome::Forbidden),
+            3 => Some(Outcome::NotFound),
+            4 => Some(Outcome::Spent {
+                pool,
+                until: At::new(kani::any::<i64>()),
+            }),
+            5 => Some(Outcome::Unavailable {
+                why: Passing::Server,
+                sent: Sent::Maybe,
+            }),
+            _ => Some(Outcome::Unread(Unread::Malformed)),
+        }
+    }
+
+    /// The outcome the funnel owes for one error of the host: the one
+    /// error table's, unchanged. An answer's outcome is the table's, held
+    /// by `decodes_any`, so the proof holds the funnel to naming no
+    /// outcome of its own: `owed_by_the_answer`.
+    fn owed(error: Error) -> world::Outcome {
+        crate::bindings::outcome_to_world(failure(error).outcome)
+    }
+
+    /// Whether `got` is an outcome the funnel may answer for one reply
+    /// of the host: one of the status table's named outcomes, the `Spent`
+    /// carrying the pool the funnel was given, or the body arm's unread
+    /// answer. Nothing else: no raw status, no invented outcome, never
+    /// the world's `Conflict`.
+    fn owed_by_the_answer(got: &world::Outcome, pool: world::Pool) -> bool {
+        match got {
+            world::Outcome::SignedOut
+            | world::Outcome::Forbidden
+            | world::Outcome::NotFound
+            | world::Outcome::Unread(world::Unread::Malformed) => true,
+            world::Outcome::Spent(spent) => spent.pool == pool,
+            world::Outcome::Unavailable(unavailable) => {
+                unavailable.why == world::Passing::Server && unavailable.sent == world::Sent::Maybe
+            }
+            _ => false,
+        }
     }
 
     /// One request is asked of the host exactly once, as it is, and the
-    /// reply reads as owed. Every reply: any status, any error.
+    /// reply reads as owed: an answer through the status table, stood in
+    /// for its own proof, and an error through `transport::failure`.
+    /// Every reply: any status, any error.
     #[kani::proof]
+    #[kani::stub(crate::status::decode, decodes_any)]
     #[kani::unwind(40)]
     fn a_request_is_asked_once_and_read_by_the_table() {
         let request = Outbound {
@@ -1554,10 +2078,13 @@ mod proofs {
             want: &request,
             reply,
         };
-        let got = send(&mut host, &request);
+        let got = crate::bindings::outcome_to_world(send(&mut host, &request, Pool::Unknown));
         assert!(host.asked == 1);
         assert!(host.as_built);
-        assert!(same(&got, &owed(reply)));
+        match reply {
+            Ok(_) => assert!(owed_by_the_answer(&got, world::Pool::Unknown)),
+            Err(error) => assert!(same(&got, &owed(error))),
+        }
     }
 
     /// What the funnel's build proof puts in place of `routes::request`:
@@ -1612,10 +2139,12 @@ mod proofs {
     }
 
     /// Where the builder builds, the funnel asks the host once, with
-    /// that very request, and the reply reads as owed. Every reply of
-    /// the host.
+    /// that very request, and the reply reads as owed: an answer through
+    /// the status table, stood in for its own proof, and an error through
+    /// `transport::failure`. Every reply of the host.
     #[kani::proof]
     #[kani::stub(crate::routes::request, builds)]
+    #[kani::stub(crate::status::decode, decodes_any)]
     #[kani::unwind(12)]
     fn the_funnel_sends_what_the_builder_built_once() {
         let (mapping, call) = the_words();
@@ -1630,7 +2159,10 @@ mod proofs {
         let got = ask(&mut host, &mapping, "op", &call);
         assert!(host.asked == 1);
         assert!(host.as_built);
-        assert!(same(&got, &owed(reply)));
+        match reply {
+            Ok(_) => assert!(owed_by_the_answer(&got, world::Pool::Unknown)),
+            Err(error) => assert!(same(&got, &owed(error))),
+        }
     }
 
     /// Where the builder refuses the caller's words, the funnel asks no

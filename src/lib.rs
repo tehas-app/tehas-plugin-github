@@ -27,5 +27,7 @@ pub mod adapter_export;
 pub mod bindings;
 pub mod corpus;
 pub mod routes;
+pub mod status;
+pub mod table;
 pub mod transport;
 pub mod wit_shell;
