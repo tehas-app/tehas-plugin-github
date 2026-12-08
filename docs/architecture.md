@@ -103,4 +103,4 @@ The table of grades, appended, never rewritten (rubric:
 | Date | Commit | Grade | By |
 | --- | --- | --- | --- |
 | | | not graded: the repository holds no code to grade; the first grade is taken when the code lands | |
-| 2026-12-08 | 94254bd18bf0d5724f9314ae9485a04f5b0572f2 | R1 partial, R2 met, R3 met, R4 met, R5 mostly, R6 mostly, R7 met, R8 partial, R9 met, R10 met, R11 met (no page or view), R12 mostly, R13 met, R14 mostly; the adapter plugin's rules mostly. Adopting: passes. Conformant: not yet (R1, R6, R8, R12, R14 and the adapter plugin's rules below met) | a reviewer who saw only the code and the rubric; confirmed |
+| 2026-12-08 | 94254bd18bf0d5724f9314ae9485a04f5b0572f2 | R1 partial, R2 met, R3 met, R4 met, R5 mostly, R6 mostly, R7 met, R8 partial, R9 met, R10 met, R11 met (no page or view), R12 mostly, R13 met, R14 mostly; the adapter plugin's rules mostly. Adopting: passes. Conformant: not yet (R1, R6, R8, R12, R14 and the adapter plugin's rules below met) | a grader who saw only the code and the rubric; confirmed |
