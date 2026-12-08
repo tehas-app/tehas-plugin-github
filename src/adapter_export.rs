@@ -946,23 +946,27 @@ mod proofs {
         assert!(same(&got, &owed(reply)));
     }
 
-    /// What the funnel proof puts in place of `routes::request`: the
-    /// builder's answer chosen freely, the one request below or a
-    /// refusal. The funnel reads the builder's answer and nothing else,
-    /// so this proves its law for every answer the builder can give.
-    fn any_build(
+    /// What the funnel's build proof puts in place of `routes::request`:
+    /// a builder that builds, and builds the one request below.
+    fn builds(
         _mapping: &routes::Mapping,
         _operation: &str,
         _call: &Call,
     ) -> Result<Outbound, String> {
-        if kani::any() {
-            Ok(the_request())
-        } else {
-            Err(String::new())
-        }
+        Ok(the_request())
     }
 
-    /// The request of the funnel proof.
+    /// What the funnel's refusal proof puts in place of
+    /// `routes::request`: a builder that refuses the caller's words.
+    fn refuses(
+        _mapping: &routes::Mapping,
+        _operation: &str,
+        _call: &Call,
+    ) -> Result<Outbound, String> {
+        Err(String::new())
+    }
+
+    /// The request of the funnel proofs.
     fn the_request() -> Outbound {
         Outbound {
             origin: "api".to_string(),
@@ -975,15 +979,9 @@ mod proofs {
         }
     }
 
-    /// The funnel's refusal and its one send: where the builder refuses
-    /// the caller's words, no host is asked and the answer is
-    /// `Refused(Invalid)`; where it builds, the host is asked once, with
-    /// that very request, and the reply reads as owed. Every answer of
-    /// the builder, every reply of the host.
-    #[kani::proof]
-    #[kani::stub(crate::routes::request, any_build)]
-    #[kani::unwind(12)]
-    fn the_funnel_refuses_unbuildable_words_and_asks_once() {
+    /// The words of the funnel proofs: the funnel hands them to the
+    /// builder and reads nothing of them itself.
+    fn the_words() -> (routes::Mapping, Call) {
         let mapping = routes::Mapping {
             mapping: routes::MAPPING,
             origins: Vec::new(),
@@ -996,6 +994,17 @@ mod proofs {
             body: None,
             trigger: None,
         };
+        (mapping, call)
+    }
+
+    /// Where the builder builds, the funnel asks the host once, with
+    /// that very request, and the reply reads as owed. Every reply of
+    /// the host.
+    #[kani::proof]
+    #[kani::stub(crate::routes::request, builds)]
+    #[kani::unwind(12)]
+    fn the_funnel_sends_what_the_builder_built_once() {
+        let (mapping, call) = the_words();
         let want = the_request();
         let reply = any_reply();
         let mut host = Fake {
@@ -1005,15 +1014,32 @@ mod proofs {
             reply,
         };
         let got = ask(&mut host, &mapping, "op", &call);
-        if host.asked == 0 {
-            assert!(matches!(
-                got,
-                world::Outcome::Refused(world::Refusal::Invalid)
-            ));
-        } else {
-            assert!(host.asked == 1);
-            assert!(host.as_built);
-            assert!(same(&got, &owed(reply)));
-        }
+        assert!(host.asked == 1);
+        assert!(host.as_built);
+        assert!(same(&got, &owed(reply)));
+    }
+
+    /// Where the builder refuses the caller's words, the funnel asks no
+    /// host and answers `Refused(Invalid)`. Every reply the host would
+    /// have given.
+    #[kani::proof]
+    #[kani::stub(crate::routes::request, refuses)]
+    #[kani::unwind(12)]
+    fn the_funnel_refuses_unbuildable_words_and_asks_no_one() {
+        let (mapping, call) = the_words();
+        let want = the_request();
+        let reply = any_reply();
+        let mut host = Fake {
+            asked: 0,
+            as_built: false,
+            want: &want,
+            reply,
+        };
+        let got = ask(&mut host, &mapping, "op", &call);
+        assert!(host.asked == 0);
+        assert!(matches!(
+            got,
+            world::Outcome::Refused(world::Refusal::Invalid)
+        ));
     }
 }
