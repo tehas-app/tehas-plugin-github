@@ -11,6 +11,19 @@
   person's address as author data, and neither is replayed.
   `tests/recorded/PROVENANCE` names them, and the recordings law holds
   them out.
+- The crate's version is 1.0.0, the version every pre-release of
+  v1.0.0 and the final build from; the tag names only the package. The
+  version enters the compiler's metadata, so the component's bytes and
+  the package digest change once with it.
+- The pure core carries Kani proofs, in `#[cfg(kani)]` modules, and the
+  workflows run them on a push to main and before a final release. The
+  request builder and some properties of the value checks are not
+  proven yet (docs/architecture.md, section 8).
+- The package job runs clippy with warnings denied, for the host and
+  for the component.
+
+## v1.0.0-alpha.1 (2026-12-07)
+
 - The one build command writes the machine's own locations into the
   component as fixed words, so a build on any host gives the same
   bytes. The release bytes differ from the earlier tracked ones for
