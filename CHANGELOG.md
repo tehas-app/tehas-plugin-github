@@ -21,6 +21,14 @@
   proven yet (docs/architecture.md, section 8).
 - The package job runs clippy with warnings denied, for the host and
   for the component.
+- The adapter's world and the vendored crates are refreshed to the
+  factory's main of tehas-app/tehas-factory#4403: `wit/` carries four
+  byte copies, `blobs.wit` the new one, and `crates/tehas-ports` is
+  copied whole again. The new operations, the tickets and code host
+  writes, the blueprints, the board and the code host's download,
+  archive and remote, answer `Refused(Unsupported)` until
+  tehas-app/tehas-factory#3325. The component's bytes and the package
+  digest change with the world.
 
 ## v1.0.0-alpha.1 (2026-12-07)
 
