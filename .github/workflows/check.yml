@@ -8,7 +8,8 @@
 #                 package laws, over the tracked sources; tehas plugin
 #                 check joins with tehas-factory#3301;
 #   package       bin/build with the pinned toolchain, cargo test (the
-#                 replay law among the Rust laws), then the tests again
+#                 replay law among the Rust laws), clippy in its two
+#                 forms with -D warnings (R12), then the tests again
 #                 over the dist/ it wrote. dist/ is never tracked;
 #   proofs        cargo kani, every proof of the #[cfg(kani)] modules, at
 #                 the pinned Kani, last: on a push to main only, once
@@ -108,6 +109,13 @@ jobs:
         run: CARGO_NET_OFFLINE=true bin/build check "$RUNNER_TEMP/package"
       - name: the Rust laws, the replay law among them, offline
         run: CARGO_NET_OFFLINE=true cargo test --frozen
+      - name: clippy, the host and the component, offline
+        # Two forms: the host's with every target, and the component's
+        # with -Z build-std. The two do not join: --all-targets with
+        # build-std fails on a duplicate lang item.
+        run: |
+          CARGO_NET_OFFLINE=true cargo clippy --frozen --all-targets -- -D warnings
+          CARGO_NET_OFFLINE=true cargo clippy --frozen --release --target wasm32-wasip2 -Z build-std -- -D warnings
       - name: the pinned tools
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
