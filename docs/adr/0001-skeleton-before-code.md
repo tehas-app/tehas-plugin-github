@@ -5,6 +5,8 @@ date: 2026-12-04
 
 # The skeleton before the code
 
+Kind: explanation
+
 ## Context and Problem Statement
 
 The GitHub adapter becomes a plugin (tehas-factory#3321). Its code lives
