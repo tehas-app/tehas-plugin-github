@@ -173,10 +173,24 @@ empty word. The `blobs` import is not used.
 The pure core carries Kani proofs (repository conventions std4 section
 7), in `#[cfg(kani)]` modules at the end of the module each proves:
 `transport` (the host's error table), `routes` (some of the value
-checks, the write cap and the query keys), `adapter_export` (the funnel's one send
-and its refusal) and `corpus` (that the corpus is empty). The request
-builder, `routes::request`, has none yet: Kani does not finish a
-harness of it, nor of several value check properties
+checks, the write cap and the query keys), `status` (that the table
+answers every status and refuses nothing raw, that each of its rows
+holds, and that a spent never guesses its time; the three harnesses
+stand the header reading in by a freely chosen value of the range the
+reader's exhaustive test bounds it to, so each proof stays small and
+the two together cover every header list), `adapter_export` (the
+funnel's one send and its refusal) and `corpus` (that the corpus is
+empty). The header reader carries no harness in the counted run: its
+own harness, kept in the tree, needs a heap-free form of the reader
+to fit, as the solver ran past the 24 GiB memory cap of a proof run
+over the heap-allocated header strings at unwind 30, once over the
+str reader and once over the byte reader (docs/architecture.md,
+section 8); it sits behind the cfg `kani_reader_heap_free`, which no
+proof run sets. The reader is proven instead by the exhaustive cargo
+test `the_reader_reads_every_list_of_the_harness_domain`, which lists
+all 1641 header lists of the harness's domain and asserts its three
+claims. The request builder, `routes::request`, has none yet: Kani
+does not finish a harness of it, nor of several value check properties
 (docs/architecture.md, section 8). A plain build
 does not see them, so the component's bytes and the package digest do
 not change with them.

@@ -5,13 +5,19 @@ tehas-factory's `console/github` in one step (tehas-factory#3326), and
 the crate has one shape, the component: the pure decision core,
 `routes.rs` (the port mapping and the one request builder that fills
 the host seam) and `corpus.rs` (the persisted operations);
+`status.rs` (the one status table: what an answer of each status reads
+as in the ports' named outcomes, and the pool word of a route);
+`table.rs` (the word table: the closed set's twenty words, their GitHub
+labels, and the rule a project's mark name keeps);
 `transport.rs` (the typed seam to the host's `http.request`: the world's
 own `Outbound`, `Answer` and `Error`, and the one table from the host's
 errors to the ports' outcomes); `bindings.rs`, the world's types and
 the ports' outcome in the world's words, which the core, the seam, the
 shell and the export share; `wit_shell.rs`, the one module that answers
 `transport::Transport` with the world's `http.request` import; and
-`adapter_export.rs`, the export of the world's `site`. No module of the
+`adapter_export.rs`, the export of the world's `site`, whose handles
+tally the outcomes their calls met and drain them through
+`take_reports`. No module of the
 core takes anything from the shell.
 
 The native shape that came with the move, the built-in adapter's `gh`

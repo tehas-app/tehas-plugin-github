@@ -58,12 +58,16 @@ Container level (C4). Today the repository holds:
 | The build recipe | the component build as it runs, and the one compiler and reader it pins | `BUILD.md` |
 
 The adapter's source has one shape, the component: the pure core
-(`routes.rs`, `corpus.rs`), the typed seam (`transport.rs`, the world's
+(`routes.rs`, `corpus.rs`), the status table (`status.rs`, what an
+answer of each status reads as in the ports' named outcomes), the word
+table (`table.rs`, the closed set's twenty words and the rule a mark
+name keeps), the typed seam (`transport.rs`, the world's
 own request, answer and error, and the one table from the host's errors
 to the ports' outcomes), the world's bindings (`bindings.rs`, the
 world's types and the outcome in its words, shared by the core, the
 seam, the shell and the export), the one shell module (`wit_shell.rs`)
-and the export (`adapter_export.rs`). The core and the seam take the
+and the export (`adapter_export.rs`, whose handles tally the outcomes
+their calls met). The core and the seam take the
 world from the bindings, never from the shell (R8). The
 native shape that came with the move, the built-in adapter's `gh` and
 `curl` effect code and the port readers over them, was removed whole:
@@ -81,12 +85,101 @@ work (tehas-factory#3325), written over the typed seam.
 | GitHub's routes, fields and statuses | this repository: `src/` and its own route table, `src/routes.json`; the factory's `console/github` copy is frozen until tehas-factory#3327 deletes it | nowhere else (the factory's architecture test counts them) |
 | The adapter world's types | tehas-factory, `api/adapter` | `wit/`, byte copies; in code only through `src/bindings.rs`, which the core, the seam, the shell and the export share (0 hand copies) |
 | What each host error means in the ports' words | `transport::failure`, the one table in `src/transport.rs` | nowhere else |
+| What each status of the site reads as in the ports' words, and the limit words | `status::decode` in `src/status.rs`, the one table, section 8 | nowhere else in this repository: the funnel calls it and no other module reads a status; the host reads a status for its sink alone, in its own table, whose own comment says the adapter maps a status itself everywhere else |
+| The closed set's twenty words and their GitHub labels, and the rule a project's mark name keeps | `src/table.rs`, the plugin its one owner (decision 178) | the factory's `console/github` copy, frozen until tehas-factory#3327 deletes it; the host inverts the words at the site open |
+| The reports a handle tallies | `Reports` in `src/adapter_export.rs`, drained by `take_reports` | nowhere else; the row shape is the world's `report` record |
 
 **Ports, adapters and fakes.** The ports and their fakes are the
 factory's (`console/ports`). This repository is their GitHub adapter. The
 ports it maps are listed in the manifest's `adapter.ports`.
 
 ## 8. Crosscutting concepts
+
+### Failures
+
+One reading for each kind of failure, so a port call always answers a
+named outcome and no raw status or host text passes up. The tables and
+their reasons live here; the code keeps the rule, not the reasons.
+
+The status table is `status::decode` in `src/status.rs`, the one owner;
+the funnel reads every answer through it. The host reads a status only
+where an answer reaches it alone, its sink, and says of every other path
+that the adapter maps the status itself.
+
+| Status | Outcome |
+| --- | --- |
+| 2xx | passes to the body arm, which reads as `Unread(Malformed)` until a reader is served (tehas-app/tehas-factory#3325); a failure status never reads as that arm |
+| 401 | `SignedOut` |
+| 403, not a limit | `Forbidden` |
+| 404, 410 | `NotFound` |
+| 429, or 403 with `x-ratelimit-remaining: 0` or GitHub's words of a limit in the body, with a readable `x-ratelimit-reset` | `Spent{pool, until}`: the pool is the first pool the route names, and `until` is the reset as GitHub gave it |
+| the same, with no readable reset | `Unavailable{Server, Maybe}` |
+| 500 to 599 | `Unavailable{Server, Maybe}` |
+| any other status | `Unread(Malformed)` |
+
+A reset is readable when the header holds a decimal of digits and
+nothing else; nothing is ever guessed. The header is read whatever case
+it came through in. The reader reads bytes by ASCII steps: the room is
+ASCII space, and a value ringed by a non-ASCII Unicode space is no
+room — such a reset reads as none, and such a zero as budget kept;
+GitHub answers in ASCII. The host's answer allow-list carries six header
+names by default, so the rate-limit headers may be absent: a limit then
+reads by the body's words, GitHub's own words of a limit plain or
+secondary, and with no readable reset it reads as
+`Unavailable{Server, Maybe}`. The grant of the extra rate-limit headers
+joins with the default vetted entry (tehas-app/tehas-factory#3345).
+
+The host's errors read through `transport::failure`, one table, the rule
+a refusal names kept beside the outcome and never folded into it:
+
+| Host error | Outcome | Reason |
+| --- | --- | --- |
+| refused | `Refused(Invalid)` | nothing left the host: the request broke a rule of the host, as an input that does not keep its rule |
+| refused-after-send | `Unavailable{Server, Maybe}` | the request went out and the host refused its answer: a write may have happened, the host never sends again on its own, and the caller decides |
+| timeout, unavailable | `Unavailable` keeping the host's `sent` | the host's own word of the passing, and of whether a request went out |
+| too-large | `Unread(TooLarge)` | an answer too large to give whole |
+| cut | `Unread(Cut)` | the paging limit: more than the bound |
+| spent | `Unread(Cut)` | the host's own budget of requests for the pass: a read cut short, which is how the host itself reads it |
+
+No clock. 2.0.0 rules `now` out, so a `Spent` carries the reset GitHub
+gave, uncapped: no one-hour cap and no one-minute floor, which the
+native rules of the built-in adapter could only read with a clock. When
+no reset is readable the row answers `Unavailable{Server, Maybe}`,
+never a made-up time. The cap and the floor join with a clock import,
+ruled out of 2.0.0 and later as an add-only import.
+
+The floor of the decode: no operation is served until the adapter host
+serves the component (tehas-app/tehas-factory#3339), so the funnel's
+answer arm is reached at runtime only once it does. The decode is
+proven at the funnel by the named tests
+(`a_status_answer_decodes_to_its_named_outcome`,
+`a_rate_limit_is_spent_until_the_reset_github_gave`,
+`a_rate_limit_with_no_reset_is_a_passing_failure`,
+`a_403_that_is_no_limit_is_forbidden` and
+`an_answer_header_is_read_whatever_its_case` in
+`src/adapter_export.rs`), held in the pure module's own tests and Kani
+proofs (`src/status.rs`): the table's totality, its rows and its
+no-guessing by its three harnesses, and the header reader by the
+exhaustive test `the_reader_reads_every_list_of_the_harness_domain`,
+which lists all 1641 header lists of the reader harness's domain and
+asserts its three claims; run by `cargo test` and the proofs jobs on
+every landing.
+
+The reports. Each resource keeps a `Reports` tally: one row per port
+and outcome its calls met, in the order the outcomes were first met,
+with how many calls met it, the count saturating and never wrapping.
+Every method that answers an outcome records it on the handle, and
+`take_reports` drains the rows, so the host reads each call once. While
+every `open` refuses no handle exists, so the host cannot ask and the
+empty list is vacuous, not a lie; the tally makes the answer real the
+moment a handle opens.
+
+The words. `Site::mark_name` answers from `src/table.rs`, the closed
+set's one owner: each act, state and choice names the label of the
+twenty words, the epic names `epic`, a project names its own name when
+that keeps the world's `mark-name` rule, and a mark that is no word
+names `""`, which is never written. The host reads the words at the site
+open and inverts them; the plugin adds no decoder of its own.
 
 The departures this repository takes, each with its reason:
 
@@ -97,7 +190,8 @@ The departures this repository takes, each with its reason:
 | No check library vendored (`profiles = []`) | The rust library's checks join with the caller work, when the factory's callers take their ports from the adapter host | tehas-factory#3325 |
 | The request builder, `routes::request`, carries no proof | Kani 0.68.0 did not finish a harness of it in thirteen minutes, on a route of two short segments, with the formatter and `memchr` put aside; its laws stay held by the tests at the interface and by the replay law. The funnel's use of it is proven for a builder that builds and for one that refuses | #6 |
 | Some properties of the value checks carry no proof: the shape and length of a sha, the length of a big id and of a label, a login, a ref, a tag, the shape and length of a datetime, and input that is not ASCII; and a text has no harness at all: its length cap, its control byte rule and the parse of `text(N)` | The harnesses of the first ran past twenty minutes or 24 GB and were dropped; the tests at the interface hold them all | #6 |
-| No pure module has a pinned property test (std4 R13): `src/routes.rs` (the value checks, the query keys and the request builder), `src/corpus.rs` (the operation reader and the corpus), `src/transport.rs` (the host error table) and `src/bindings.rs` (the outcome in the world's words) are held by tests at the interface, the replay law and the Kani proofs above, none by a property test | std4 adds the rule; nothing in the crate runs a property test yet. The plan: pinned property tests for the value checks of `src/routes.rs` first, then for the status decoder the coming R6 work adds, each at a small number of cases on every pull request and at a larger number in the release gate | the property tests for the value checks and the status decoder land, pinned, and run at both numbers |
+| The header reader carries no harness in the counted run: it is proven by the exhaustive test, not by Kani | Kani 0.68.0 did not finish its harness: over the heap-allocated header strings at unwind 30 the solver ran past the 24 GiB memory cap of a proof run, once over the str reader and once over the byte reader, and died in propositional reduction with no failed check. The exhaustive test `the_reader_reads_every_list_of_the_harness_domain` lists all 1641 header lists of the harness's domain and asserts its three claims; the harness stays in the tree behind the cfg `kani_reader_heap_free`, which no proof run sets, so the domain cannot shrink without the test's count line failing | a heap-free form of the reader that fits the solver (tehas-app/tehas-plugin-github#6) |
+| No pure module has a pinned property test (std4 R13): `src/routes.rs` (the value checks, the query keys and the request builder), `src/corpus.rs` (the operation reader and the corpus), `src/transport.rs` (the host error table), `src/status.rs` (the status table), `src/table.rs` (the word table) and `src/bindings.rs` (the outcome in the world's words) are held by tests at the interface, the replay law and the Kani proofs above, none by a property test | std4 adds the rule; nothing in the crate runs a property test yet, and the crate index and the lockfile hold no property crate: adding one is a lockfile change and a fetch, which this repository does not take unasked. The plan: pinned property tests for the value checks of `src/routes.rs` first, then for the status table of `src/status.rs`, each at a small number of cases on every pull request and at a larger number in the release gate | the property tests for the value checks and the status table land, pinned, and run at both numbers |
 | The `types`, `plugin` and `package` jobs, and `bin/verify`, install the pinned tools of `tests/requirements.txt` from the package index; the `types` and `package` jobs and the release workflow install the pinned toolchain and fetch the locked crates, the `package` job installs the pinned wasm-tools by version from its lockfile, and the release workflow installs no Python tools; the two `proofs` jobs install the pinned Kani, its bundle checked by sha256, and fetch the locked crates; the standard's jobs run with no network | The Python tools (jsonschema, mypy), the pinned nightly, wasm-tools and Kani are not on the runner, and each is pinned its own way: the Python tools by version and by hash in `tests/requirements.txt`, installed with `--require-hashes` and `--no-deps`; the nightly by its dated channel in `rust-toolchain.toml`, which `rustup` installs, with no sha256 of its own written here; wasm-tools by its version, 1.264.0, through `cargo install --locked`, its crates' sums coming from the crate index and its own lockfile, with no sha256 of its own written here; Kani by its version through `cargo install --locked`, and its bundle by the sha256 the workflows name. The crates come from the lockfile with `cargo fetch --locked`, and clippy, the build, the import read-back and the proofs run offline. Past its checkout, the release workflow makes four calls of its own: it fetches `main` from GitHub to check the tag is on it, asks GitHub whether a release of the tag exists, signs the build provenance with Sigstore's public instance and stores it with GitHub, and creates the release on GitHub with its one asset. Nothing else reaches the network | a runner image that carries the tools, or a minor of the standard that says otherwise |
 
 ## 9. Architecture decisions
