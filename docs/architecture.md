@@ -58,8 +58,11 @@ Container level (C4). Today the repository holds:
 The adapter's source has one shape, the component: the pure core
 (`routes.rs`, `corpus.rs`), the typed seam (`transport.rs`, the world's
 own request, answer and error, and the one table from the host's errors
-to the ports' outcomes), the one shell module (`wit_shell.rs`) and the
-export (`adapter_export.rs`). The
+to the ports' outcomes), the world's bindings (`bindings.rs`, the
+world's types and the outcome in its words, shared by the core, the
+seam, the shell and the export), the one shell module (`wit_shell.rs`)
+and the export (`adapter_export.rs`). The core and the seam take the
+world from the bindings, never from the shell (R8). The
 native shape that came with the move, the built-in adapter's `gh` and
 `curl` effect code and the port readers over them, was removed whole:
 nothing here called it, and the factory runs its own frozen copy until
