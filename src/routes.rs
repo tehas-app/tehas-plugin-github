@@ -255,8 +255,8 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
 // ---------------------------------------------------------------- writes
 
 /// One write of a call, as the cap counts it: the operation and whether
-/// it is conditional: the follow-up of another write's refusal, which
-/// the cap counts like any other write (10.3).
+/// it is conditional (the follow-up of another write's refusal, which
+/// the cap counts like any other write, 10.3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Write {
     pub operation: String,

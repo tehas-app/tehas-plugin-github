@@ -75,8 +75,8 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    ```
 
    The result is `target/wasm32-wasip2/release/github_adapter.wasm`:
-   for this target the component is cargo's own: rustc writes the
-   core and componentizes it against the world wit-bindgen embedded.
+   for this target the component is cargo's own (rustc writes the
+   core and componentizes it against the world wit-bindgen embedded).
    `bin/build` runs this step offline (`--frozen`) and copies the result
    to `dist/wasm/adapter.wasm`.
 
