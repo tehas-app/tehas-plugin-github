@@ -14,10 +14,10 @@
 //! every `maybe`, say a write may have happened: the host never sends a
 //! request again on its own, and neither does the adapter.
 
-pub use crate::wit_shell::tehas::adapter::http::{Answer, Error, Outbound, Rule};
+pub use crate::bindings::tehas::adapter::http::{Answer, Error, Outbound, Rule};
 use tehas_ports::{Outcome, Passing, Refusal, Sent, Unread};
 
-use crate::wit_shell::sent_from_world;
+use crate::bindings::sent_from_world;
 
 /// The one effect the split core asks for an HTTP exchange: the world's
 /// request in, the site's answer or the host's error out. A status of
@@ -92,7 +92,7 @@ pub fn failure(error: Error) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wit_shell::tehas::adapter::outcome::Sent as WorldSent;
+    use crate::bindings::tehas::adapter::outcome::Sent as WorldSent;
     use tehas_ports::{Passing, Refusal, Sent, Unread};
 
     /// Every rule of the host, in the order the world numbers them.
@@ -210,7 +210,7 @@ mod tests {
 #[cfg(kani)]
 pub(crate) mod proofs {
     use super::*;
-    use crate::wit_shell::tehas::adapter::outcome::Sent as WorldSent;
+    use crate::bindings::tehas::adapter::outcome::Sent as WorldSent;
 
     /// A rule of the host: the world's fourteen, chosen freely.
     pub(crate) fn any_rule() -> Rule {

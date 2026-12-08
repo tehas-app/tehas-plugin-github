@@ -15,12 +15,14 @@
   v1.0.0 and the final build from; the tag names only the package. The
   version enters the compiler's metadata, so the component's bytes and
   the package digest change once with it.
-- The pure core carries Kani proofs, in `#[cfg(kani)]` modules, and the
-  workflows run them on a push to main and before a final release. The
-  request builder and some properties of the value checks are not
-  proven yet (docs/architecture.md, section 8).
-- The package job runs clippy with warnings denied, for the host and
-  for the component.
+- The pure core carries Kani proofs, in `#[cfg(kani)]` modules. The
+  `check` workflow runs them on a push to main, and the release
+  workflow runs them before a final and before a release candidate;
+  only an alpha or a beta goes without, as std4 asks. The request
+  builder and some properties of the value checks are not proven yet
+  (docs/architecture.md, section 8).
+- clippy runs with warnings denied, for the host and for the
+  component, in the `types` job.
 - The adapter's world and the vendored crates are refreshed to the
   factory's main of tehas-app/tehas-factory#4403: `wit/` carries four
   byte copies, `blobs.wit` the new one, and `crates/tehas-ports` is
@@ -35,6 +37,19 @@
   standard's `tools/dot_tehas.py sync`. The architecture test reads the
   line's head at each run. The review page carries std4's questions, and
   each page under `docs/` names its kind.
+- The route table lives in `src/routes.json` alone: the table built in
+  code, and the functions that only it served, are gone. The manifest
+  owns the origins; tests tie the mapping's ids and hosts to it in full,
+  hold that no route carries a credential to an origin the manifest
+  grants none, and hold that every value a route names is a closed typed
+  word, never one of the host's composites.
+- The world's bindings have a module of their own, and the pure core no
+  longer reaches the shell; the architecture test counts it.
+- The `package` job reads the component's imports back and fails on
+  any outside the adapter world.
+- The missing property tests are listed as a departure.
+- The pages name std4's rules. The component's bytes and the package
+  digest change.
 
 ## v1.0.0-alpha.1 (2026-12-07)
 

@@ -7,9 +7,12 @@ the crate has one shape, the component: the pure decision core,
 the host seam) and `corpus.rs` (the persisted operations);
 `transport.rs` (the typed seam to the host's `http.request`: the world's
 own `Outbound`, `Answer` and `Error`, and the one table from the host's
-errors to the ports' outcomes); `wit_shell.rs`, the one module that answers
+errors to the ports' outcomes); `bindings.rs`, the world's types and
+the ports' outcome in the world's words, which the core, the seam, the
+shell and the export share; `wit_shell.rs`, the one module that answers
 `transport::Transport` with the world's `http.request` import; and
-`adapter_export.rs`, the export of the world's `site`.
+`adapter_export.rs`, the export of the world's `site`. No module of the
+core takes anything from the shell.
 
 The native shape that came with the move, the built-in adapter's `gh`
 and `curl` effect code, the shim, the runners and the port readers

@@ -1,4 +1,4 @@
-"""Pack a built plugin tree into its release package (plugin standard v3
+"""Pack a built plugin tree into its release package (plugin standard std4
 section 3a), and print the package digest.
 
 Usage: python3 -I tools/pack.py <root> <tag> <out-dir>

@@ -1,5 +1,5 @@
 """The manifest, `tehas-plugin.json`, read against the host's schema and the
-plugin standard's rules for an adapter plugin (tehas-standard v3,
+plugin standard's rules for an adapter plugin (tehas-standard std4,
 plugins.md sections 2a and 13).
 
 Run from the repository root, with the pinned tools of
@@ -44,8 +44,10 @@ PORTS = [
     "identity",
     "board",
 ]
-# The four origins the built-in adapter reaches today; the host's
-# credential goes to the API origin and to no other.
+# The four origins of part 10.1's manifest, which the built-in adapter
+# reaches today; the host's credential goes to the API origin and to no
+# other. The manifest owns them; the mapping's copy of each id and host
+# is tied to the manifest's below.
 ORIGINS: dict[str, object] = {
     "api": {
         "url": "https://api.github.com",
@@ -88,6 +90,11 @@ PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
 ROUTES_SHA256 = "17b5ada8119686307bd73e77b018b1fa2335688706e17838a9add82dcc3597fb"
+# The typed value words of part 10.1's table, closed, and the host's
+# composites that no route may ask for.
+TYPED_WORDS = frozenset({"number", "bigid", "sha", "ref", "tag", "label", "login", "datetime"})
+TEXT_WORD = re.compile(r"text\([1-9][0-9]*\)")
+HOST_COMPOSITES = frozenset({"head", "search"})
 
 
 def read_object(path: Path) -> dict[str, object]:
@@ -107,6 +114,17 @@ def schema_errors(manifest: dict[str, object]) -> list[str]:
         f"{'/'.join(str(p) for p in e.absolute_path) or '(root)'}: {e.message}"
         for e in validator.iter_errors(manifest)
     ]
+
+
+def mapping_origins() -> list[dict[str, object]]:
+    """The origins of the mapping, `src/routes.json`, each an object."""
+    value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+    if not isinstance(value, dict) or not isinstance(value.get("origins"), list):
+        raise AssertionError("src/routes.json: no origins list")
+    origins = [o for o in value["origins"] if isinstance(o, dict)]
+    if len(origins) != len(value["origins"]):
+        raise AssertionError("src/routes.json: an origin that is not an object")
+    return origins
 
 
 def adapter_section(manifest: dict[str, object]) -> dict[str, object]:
@@ -207,18 +225,84 @@ class Data(unittest.TestCase):
         self.assertIsInstance(routes, list, "the mapping holds no routes")
         assert isinstance(routes, list)
         self.assertTrue(routes, "the mapping holds no routes")
-        origins = value.get("origins")
-        assert isinstance(origins, list)
-        named = {str(o.get("id")) for o in origins if isinstance(o, dict)}
+
+    def test_the_mapping_reaches_the_manifests_origins_at_their_hosts(self) -> None:
+        # The manifest owns the origins: it is what the host's schema and
+        # the vetted entry read. The mapping is the factory's bytes,
+        # carried unchanged, so its copy of each id and host is tied to
+        # the manifest here, whole.
         declared = read_object(MANIFEST)["origins"]
-        self.assertIsInstance(declared, dict, "no origins object")
         assert isinstance(declared, dict)
-        manifest_origins = {str(name) for name in declared}
-        self.assertEqual(
-            named,
-            manifest_origins,
-            "the mapping and the manifest name different origins",
-        )
+        hosts: dict[str, str] = {}
+        for name, origin in declared.items():
+            assert isinstance(origin, dict)
+            url = origin.get("url")
+            assert isinstance(url, str)
+            hosts[str(name)] = url.removeprefix("https://")
+        mapped = {str(o.get("id")): o.get("host") for o in mapping_origins()}
+        self.assertEqual(len(mapped), len(mapping_origins()), "the mapping names an origin twice")
+        self.assertEqual(mapped, hosts, "the mapping and the manifest name different origins or hosts")
+
+    def test_no_route_carries_a_credential_to_an_origin_the_manifest_keeps_it_from(self) -> None:
+        # The manifest's flag says whether an origin takes the credential
+        # at all, and the host's gate attaches one only where the flag is
+        # true; a route's credential word names the kind. A route on an
+        # origin the manifest keeps the credential from names none.
+        declared = read_object(MANIFEST)["origins"]
+        assert isinstance(declared, dict)
+        value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+        assert isinstance(value, dict)
+        routes = value.get("routes")
+        assert isinstance(routes, list)
+        for route in routes:
+            assert isinstance(route, dict)
+            origin = declared.get(str(route.get("origin")))
+            self.assertIsInstance(origin, dict, f"{route.get('operation')}: an origin the manifest does not name")
+            assert isinstance(origin, dict)
+            if origin.get("credential") is False:
+                self.assertEqual(
+                    route.get("credential"),
+                    "none",
+                    f"{route.get('operation')}: a credential on an origin the manifest keeps it from",
+                )
+
+    def test_every_typed_value_names_a_closed_typed_word_and_never_a_host_composite(self) -> None:
+        # Part 10.1's value table: each typed value a route names, a
+        # variable's type and a query key's type alike (the two the
+        # removed mapping check read), is one of the closed words, or
+        # text(N) with N a positive integer. The composites `head` and
+        # `search` are the host's to build, never a route's ask; a value
+        # may be named head, its type never.
+        value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+        assert isinstance(value, dict)
+        routes = value.get("routes")
+        assert isinstance(routes, list)
+        typed: list[tuple[str, object]] = []
+        for route in routes:
+            assert isinstance(route, dict)
+            operation = route.get("operation")
+            variables = route.get("variables", [])
+            assert isinstance(variables, list)
+            for variable in variables:
+                assert isinstance(variable, dict)
+                typed.append((f"{operation}: the variable {variable.get('name')}", variable.get("ty")))
+            keys = route.get("keys", [])
+            assert isinstance(keys, list)
+            for key in keys:
+                self.assertIsInstance(key, list, f"{operation}: a key that is not a pair")
+                assert isinstance(key, list)
+                self.assertEqual(len(key), 2, f"{operation}: a key that is not a pair")
+                typed.append((f"{operation}: the key {key[0]}", key[1]))
+        self.assertTrue(any(" the variable " in where for where, _ in typed), "the mapping names no variable")
+        self.assertTrue(any(" the key " in where for where, _ in typed), "the mapping names no query key")
+        for where, ty in typed:
+            self.assertNotIn(ty, HOST_COMPOSITES, f"{where}: {ty} is the host's to build")
+            self.assertIsInstance(ty, str, f"{where}: no type")
+            assert isinstance(ty, str)
+            self.assertTrue(
+                ty in TYPED_WORDS or TEXT_WORD.fullmatch(ty) is not None,
+                f"{where}: {ty!r} is no typed word of the mapping",
+            )
 
     def test_the_provenance_file_names_the_vendored_crates(self) -> None:
         # The vendored copies say, in data beside the crates and not in
@@ -242,7 +326,7 @@ class Data(unittest.TestCase):
 
 
 class Tree(unittest.TestCase):
-    """dist/ is built, never tracked (plugin standard v3 section 3): the
+    """dist/ is built, never tracked (plugin standard std4 section 3): the
     release workflow runs bin/build and ships the package, and the host
     never reads dist/ from the tree."""
 

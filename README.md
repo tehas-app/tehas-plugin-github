@@ -13,7 +13,7 @@ architecture test and the gate. The code stays in tehas-factory's
 `http.request` shell module there, and moves here in one step with
 tehas-factory#3326.
 
-- The rules this plugin meets: tehas-standard [`v3/plugins.md`](https://github.com/tehas-app/tehas-standard/blob/v3/v3/plugins.md)
+- The rules this plugin meets: tehas-standard [`std4/plugins.md`](https://github.com/tehas-app/tehas-standard/blob/std4/std4/plugins.md)
   — §2a (adapter plugins), §8 (one component, exact imports), §13 (the
   conformance checklist), §14 (hardening).
 - The spike result it builds on: 314 KiB component, imports exactly

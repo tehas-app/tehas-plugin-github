@@ -14,7 +14,7 @@ address. The build is `dist/wasm/adapter.wasm`, with
 `rust-toolchain.toml` naming the one compiler that writes it. This file
 says what that build is.
 
-`dist/` is built, never tracked (plugin standard v3 section 3), and
+`dist/` is built, never tracked (plugin standard std4 section 3), and
 `.gitignore` names it. One command writes it and the release package:
 `bin/build <tag> <out-dir>`, below. The two files of `dist/` that are
 data and not built have a tracked home outside it, and `bin/build`
@@ -124,7 +124,7 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
 ## The one command and the release package
 
 `bin/build <tag> <out-dir>` is the repository's one build command
-(plugin standard v3 section 3), and the release workflow runs it on the
+(plugin standard std4 section 3), and the release workflow runs it on the
 tagged commit. It runs steps 1 to 4 offline: `cargo build --frozen`
 with the pinned toolchain, the crates from the lockfile out of cargo's
 cache (filled beforehand by `cargo fetch --locked`, for the crates the
@@ -170,7 +170,7 @@ empty word. The `blobs` import is not used.
 
 ## The proofs
 
-The pure core carries Kani proofs (repository conventions v3 section
+The pure core carries Kani proofs (repository conventions std4 section
 7), in `#[cfg(kani)]` modules at the end of the module each proves:
 `transport` (the host's error table), `routes` (some of the value
 checks, the write cap and the query keys), `adapter_export` (the funnel's one send

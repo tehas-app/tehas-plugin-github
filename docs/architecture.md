@@ -12,7 +12,7 @@ step (tehas-factory#3326), and each section below grows with the work.
 
 The GitHub adapter is the one implementation of tehas's GitHub port: the
 only code of the tehas system that knows GitHub's routes, fields, headers
-and statuses. Delivered as a blessed adapter plugin (plugin standard v3
+and statuses. Delivered as a blessed adapter plugin (plugin standard std4
 section 2a), it runs on the host's path only when the core calls it
 through a port, and does only what that call asks.
 
@@ -60,8 +60,11 @@ Container level (C4). Today the repository holds:
 The adapter's source has one shape, the component: the pure core
 (`routes.rs`, `corpus.rs`), the typed seam (`transport.rs`, the world's
 own request, answer and error, and the one table from the host's errors
-to the ports' outcomes), the one shell module (`wit_shell.rs`) and the
-export (`adapter_export.rs`). The
+to the ports' outcomes), the world's bindings (`bindings.rs`, the
+world's types and the outcome in its words, shared by the core, the
+seam, the shell and the export), the one shell module (`wit_shell.rs`)
+and the export (`adapter_export.rs`). The core and the seam take the
+world from the bindings, never from the shell (R8). The
 native shape that came with the move, the built-in adapter's `gh` and
 `curl` effect code and the port readers over them, was removed whole:
 nothing here called it, and the factory runs its own frozen copy until
@@ -73,8 +76,11 @@ work (tehas-factory#3325), written over the typed seam.
 | Knowledge | Owner | Known elsewhere |
 | --- | --- | --- |
 | The manifest's shape | tehas-factory, `api/plugin-manifest.schema.json` | `schema/` here, a byte copy pinned by sha256 (0 hand copies) |
-| The origins GitHub is reached at | `tehas-plugin.json` | the vetted entry, which must name the same set with the same flags (by design) |
+| The origins GitHub is reached at: each id, host and credential flag | `tehas-plugin.json`, which the host's schema and the vetted entry read | the origins of `src/routes.json`, the factory's bytes, whose ids and hosts `tests/test_manifest.py` ties to the manifest's whole (1 tied copy); `ORIGINS` in `tests/test_manifest.py`, the pin of part 10.1's values, compared whole (1 tied copy); the vetted entry, which must name the same set with the same flags (by design). The mapping's credential word for `web` is `person` while the manifest's flag is false; the host's gate attaches a credential only where the flag is true, no route of the mapping rides `web`, and a test holds that no route names a credential on an origin whose flag is false; the factory's mapping is to say `none` for `web` (tehas-app/tehas-factory#3341), and the word stays known here until it does |
+| GitHub's route table: each operation's kind, method, path template, origin, pools, typed keys and credential kind | `src/routes.json`, the factory's bytes, carried unchanged and pinned by sha256 | `dist/routes.json`, the copy `bin/build` makes (by construction); no route, origin or pool is written in the component's code (0 code copies): which operations are writes, and which is conditional, is read from the mapping (`Mapping::is_write`, its `writes` pool and `when`), and the test `the_writes_are_the_routes_on_the_writes_pool` holds it; the Kani proof of the write cap names the two writes in a stand-in for `Mapping::is_write` inside `#[cfg(kani)]` only, since a proof cannot read the file within a bound, and the same test ties that stand-in to the mapping |
 | GitHub's routes, fields and statuses | this repository: `src/` and its own route table, `src/routes.json`; the factory's `console/github` copy is frozen until tehas-factory#3327 deletes it | nowhere else (the factory's architecture test counts them) |
+| The adapter world's types | tehas-factory, `api/adapter` | `wit/`, byte copies; in code only through `src/bindings.rs`, which the core, the seam, the shell and the export share (0 hand copies) |
+| What each host error means in the ports' words | `transport::failure`, the one table in `src/transport.rs` | nowhere else |
 
 **Ports, adapters and fakes.** The ports and their fakes are the
 factory's (`console/ports`). This repository is their GitHub adapter. The
@@ -91,7 +97,8 @@ The departures this repository takes, each with its reason:
 | No check library vendored (`profiles = []`) | The rust library's checks join with the caller work, when the factory's callers take their ports from the adapter host | tehas-factory#3325 |
 | The request builder, `routes::request`, carries no proof | Kani 0.68.0 did not finish a harness of it in thirteen minutes, on a route of two short segments, with the formatter and `memchr` put aside; its laws stay held by the tests at the interface and by the replay law. The funnel's use of it is proven for a builder that builds and for one that refuses | #6 |
 | Some properties of the value checks carry no proof: the shape and length of a sha, the length of a big id and of a label, a login, a ref, a tag, the shape and length of a datetime, and input that is not ASCII; and a text has no harness at all: its length cap, its control byte rule and the parse of `text(N)` | The harnesses of the first ran past twenty minutes or 24 GB and were dropped; the tests at the interface hold them all | #6 |
-| The `types`, `plugin` and `package` jobs, and `bin/verify`, install the pinned tools of `tests/requirements.txt` from the package index; the `package` job and the release workflow install the pinned toolchain and fetch the locked crates, and the release workflow installs no Python tools; the two `proofs` jobs install the pinned Kani, its bundle checked by sha256, and fetch the locked crates; the standard's jobs run with no network | The Python tools (jsonschema, mypy) and the pinned nightly are not on the runner; each tool is pinned by version and by hash, installed with `--require-hashes` and `--no-deps`; the crates come from the lockfile with `cargo fetch --locked`, and the build and the proofs run offline. Past its checkout, the release workflow makes four calls of its own: it fetches `main` from GitHub to check the tag is on it, asks GitHub whether a release of the tag exists, signs the build provenance with Sigstore's public instance and stores it with GitHub, and creates the release on GitHub with its one asset. Nothing else reaches the network | a runner image that carries the tools, or a minor of the standard that says otherwise |
+| No pure module has a pinned property test (std4 R13): `src/routes.rs` (the value checks, the query keys and the request builder), `src/corpus.rs` (the operation reader and the corpus), `src/transport.rs` (the host error table) and `src/bindings.rs` (the outcome in the world's words) are held by tests at the interface, the replay law and the Kani proofs above, none by a property test | std4 adds the rule; nothing in the crate runs a property test yet. The plan: pinned property tests for the value checks of `src/routes.rs` first, then for the status decoder the coming R6 work adds, each at a small number of cases on every pull request and at a larger number in the release gate | the property tests for the value checks and the status decoder land, pinned, and run at both numbers |
+| The `types`, `plugin` and `package` jobs, and `bin/verify`, install the pinned tools of `tests/requirements.txt` from the package index; the `types` and `package` jobs and the release workflow install the pinned toolchain and fetch the locked crates, the `package` job installs the pinned wasm-tools by version from its lockfile, and the release workflow installs no Python tools; the two `proofs` jobs install the pinned Kani, its bundle checked by sha256, and fetch the locked crates; the standard's jobs run with no network | The Python tools (jsonschema, mypy), the pinned nightly, wasm-tools and Kani are not on the runner, and each is pinned its own way: the Python tools by version and by hash in `tests/requirements.txt`, installed with `--require-hashes` and `--no-deps`; the nightly by its dated channel in `rust-toolchain.toml`, which `rustup` installs, with no sha256 of its own written here; wasm-tools by its version, 1.264.0, through `cargo install --locked`, its crates' sums coming from the crate index and its own lockfile, with no sha256 of its own written here; Kani by its version through `cargo install --locked`, and its bundle by the sha256 the workflows name. The crates come from the lockfile with `cargo fetch --locked`, and clippy, the build, the import read-back and the proofs run offline. Past its checkout, the release workflow makes four calls of its own: it fetches `main` from GitHub to check the tag is on it, asks GitHub whether a release of the tag exists, signs the build provenance with Sigstore's public instance and stores it with GitHub, and creates the release on GitHub with its one asset. Nothing else reaches the network | a runner image that carries the tools, or a minor of the standard that says otherwise |
 
 ## 9. Architecture decisions
 

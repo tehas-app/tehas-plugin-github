@@ -3,7 +3,7 @@
 A byte copy of tehas's manifest schema, `api/plugin-manifest.schema.json`
 from tehas-factory's `v2.1` branch, as tehas-factory#3435 left it. The
 manifest test (`tests/test_manifest.py`) reads the manifest against it,
-as coding standard v3 R14 asks of a plugin's own tests.
+as coding standard std4 R14 asks of a plugin's own tests.
 
 `factory.sha256` records the file's sha256, and the test checks it. Do
 not edit the copy. To take a newer one, copy the file again from

@@ -30,9 +30,10 @@ use std::sync::OnceLock;
 
 use tehas_ports::{Outcome, Refusal, Unread};
 
+use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::routes::{self, Call};
 use crate::transport::{self, Outbound, Transport};
-use crate::wit_shell::{exports::tehas::adapter::site as wit_site, Gate};
+use crate::wit_shell::Gate;
 
 /// One method's answer, in the world's shape.
 type Answer<T> = Result<T, wit_site::Outcome>;
@@ -132,7 +133,7 @@ fn readable() -> &'static BTreeSet<String> {
 /// operation reaches [`ask`].
 fn answer(port: &str, method: &str) -> wit_site::Outcome {
     let operation = format!("{port}.{method}");
-    let refused = || crate::wit_shell::outcome_to_world(Outcome::Refused(Refusal::Unsupported));
+    let refused = || crate::bindings::outcome_to_world(Outcome::Refused(Refusal::Unsupported));
     let Some(mapping) = mapping() else {
         return refused();
     };
@@ -166,7 +167,7 @@ fn ask<T: Transport>(
 ) -> wit_site::Outcome {
     match routes::request(mapping, operation, call) {
         Ok(request) => send(host, &request),
-        Err(_) => crate::wit_shell::outcome_to_world(Outcome::Refused(Refusal::Invalid)),
+        Err(_) => crate::bindings::outcome_to_world(Outcome::Refused(Refusal::Invalid)),
     }
 }
 
@@ -180,7 +181,7 @@ fn send<T: Transport>(host: &mut T, request: &Outbound) -> wit_site::Outcome {
         Ok(_) => Outcome::Unread(Unread::Malformed),
         Err(error) => transport::failure(error).outcome,
     };
-    crate::wit_shell::outcome_to_world(outcome)
+    crate::bindings::outcome_to_world(outcome)
 }
 
 impl wit_site::Guest for Site {
@@ -1097,7 +1098,7 @@ impl wit_site::GuestBoard for Board {
     }
 }
 
-crate::wit_shell::export!(Site with_types_in crate::wit_shell);
+crate::bindings::export!(Site with_types_in crate::bindings);
 
 #[cfg(test)]
 mod tests {
@@ -1115,7 +1116,7 @@ mod tests {
             matches!(
                 outcome,
                 wit_site::Outcome::Refused(
-                    crate::wit_shell::tehas::adapter::outcome::Refusal::Unsupported
+                    crate::bindings::tehas::adapter::outcome::Refusal::Unsupported
                 )
             ),
             "{outcome:?}"
@@ -1373,7 +1374,7 @@ mod tests {
     /// tehas-factory#3325 every answer reads as bytes it cannot read.
     #[test]
     fn a_non_2xx_status_is_an_answer() {
-        let unread = word(&crate::wit_shell::outcome_to_world(Outcome::Unread(
+        let unread = word(&crate::bindings::outcome_to_world(Outcome::Unread(
             Unread::Malformed,
         )));
         for code in [200, 204, 304, 404, 422, 500, 503] {
@@ -1400,7 +1401,7 @@ mod tests {
     /// adapter asks once: it never sends a request again on its own.
     #[test]
     fn an_error_answers_as_its_named_outcome_and_is_never_retried() {
-        use crate::wit_shell::tehas::adapter::outcome::Sent as WorldSent;
+        use crate::bindings::tehas::adapter::outcome::Sent as WorldSent;
         let m = mapping().expect("the committed mapping");
         for error in [
             Error::Refused(Rule::Route),
@@ -1413,7 +1414,7 @@ mod tests {
         ] {
             let mut host = fake(Err(error));
             let got = ask(&mut host, m, "tickets.notes", &notes_call());
-            let want = crate::wit_shell::outcome_to_world(failure(error).outcome);
+            let want = crate::bindings::outcome_to_world(failure(error).outcome);
             assert_eq!(word(&got), word(&want), "{error:?}");
             assert_eq!(host.asked.len(), 1, "{error:?} was asked again");
         }
@@ -1433,7 +1434,7 @@ mod tests {
             matches!(
                 got,
                 wit_site::Outcome::Refused(
-                    crate::wit_shell::tehas::adapter::outcome::Refusal::Invalid
+                    crate::bindings::tehas::adapter::outcome::Refusal::Invalid
                 )
             ),
             "{got:?}"
@@ -1460,9 +1461,9 @@ mod tests {
 #[cfg(kani)]
 mod proofs {
     use super::*;
+    use crate::bindings::tehas::adapter::outcome as world;
     use crate::transport::proofs::any_error;
     use crate::transport::{failure, Error};
-    use crate::wit_shell::tehas::adapter::outcome as world;
 
     /// Two outcomes of the world are the same case with the same words.
     fn same(a: &world::Outcome, b: &world::Outcome) -> bool {
@@ -1526,7 +1527,7 @@ mod proofs {
     /// is the site's and reads as bytes the component cannot read yet;
     /// an error reads by `transport::failure`.
     fn owed(reply: Result<u16, Error>) -> world::Outcome {
-        crate::wit_shell::outcome_to_world(match reply {
+        crate::bindings::outcome_to_world(match reply {
             Ok(_) => Outcome::Unread(Unread::Malformed),
             Err(error) => failure(error).outcome,
         })

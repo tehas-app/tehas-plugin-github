@@ -1,12 +1,15 @@
-# The release workflow (plugin standard v3 section 3a): on a v* tag on
+# The release workflow (plugin standard std4 section 3a): on a v* tag on
 # the protected main, it checks out the tagged commit, runs the one build
 # command bin/build offline with the pinned toolchain, attests the
 # package, and attaches it as the release's one asset,
 # <name>-<tag>.plugin.tgz. A tag with a hyphen (v1.0.0-rc.1) makes a
-# pre-release. It never replaces a release that exists. A final (a tag
-# with no hyphen) is released only when the proofs job, every Kani proof
-# at the pinned version on the tagged commit, has passed; a pre-release
-# may go without them (repository conventions v3 section 7).
+# pre-release. It never replaces a release that exists. A final and a
+# release candidate (-rc.N) are released only when the proofs job, every
+# Kani proof at the pinned version on the tagged commit, has passed; only
+# an alpha or a beta (-alpha.N, -beta.N) may go without them (repository
+# conventions std4 section 7). The kind job reads the tag by a strict
+# pattern and fails closed: a tag that is not clearly an alpha or a beta
+# needs the proofs.
 name: release
 on:
   push:
@@ -16,10 +19,31 @@ concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
 jobs:
+  kind:
+    # Whether the tag is an alpha or a beta, the only tags that may go
+    # without the proofs: vMAJOR.MINOR.PATCH-alpha.N or -beta.N, whole.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      skip-proofs: ${{ steps.kind.outputs.skip-proofs }}
+    steps:
+      - name: the tag's kind, by a strict pattern
+        id: kind
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-(alpha|beta)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "skip-proofs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip-proofs=false" >> "$GITHUB_OUTPUT"
+          fi
+
   proofs:
     # Every proof of the #[cfg(kani)] modules, at the pinned Kani, on the
-    # tagged commit. Skipped for a pre-release.
-    if: ${{ !contains(github.ref_name, '-') }}
+    # tagged commit. Skipped only for an alpha or a beta.
+    needs: kind
+    if: ${{ needs.kind.outputs.skip-proofs != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -48,12 +72,14 @@ jobs:
         run: CARGO_NET_OFFLINE=true cargo kani -Z stubbing -j 2 --output-format terse
 
   release:
-    # A final waits for the proofs; a pre-release, whose proofs job is
-    # skipped, does not.
-    needs: proofs
+    # A final and a release candidate wait for the proofs to pass; an
+    # alpha or a beta, whose proofs job is skipped, does not. A failed
+    # kind job releases nothing.
+    needs: [kind, proofs]
     if: >-
-      ${{ !cancelled() && (needs.proofs.result == 'success' ||
-      (needs.proofs.result == 'skipped' && contains(github.ref_name, '-'))) }}
+      ${{ !cancelled() && needs.kind.result == 'success' &&
+      (needs.proofs.result == 'success' ||
+      (needs.proofs.result == 'skipped' && needs.kind.outputs.skip-proofs == 'true')) }}
     # GitHub's hosted runner: the package is never built on a machine of
     # ours (section 3a, a hosted build platform).
     runs-on: ubuntu-24.04
