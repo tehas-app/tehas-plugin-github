@@ -12,7 +12,7 @@ step (tehas-factory#3326), and each section below grows with the work.
 
 The GitHub adapter is the one implementation of tehas's GitHub port: the
 only code of the tehas system that knows GitHub's routes, fields, headers
-and statuses. Delivered as a blessed adapter plugin (plugin standard v3
+and statuses. Delivered as a blessed adapter plugin (plugin standard std4
 section 2a), it runs on the host's path only when the core calls it
 through a port, and does only what that call asks.
 

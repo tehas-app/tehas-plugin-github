@@ -1,5 +1,5 @@
 """The manifest, `tehas-plugin.json`, read against the host's schema and the
-plugin standard's rules for an adapter plugin (tehas-standard v3,
+plugin standard's rules for an adapter plugin (tehas-standard std4,
 plugins.md sections 2a and 13).
 
 Run from the repository root, with the pinned tools of
@@ -316,7 +316,7 @@ class Data(unittest.TestCase):
 
 
 class Tree(unittest.TestCase):
-    """dist/ is built, never tracked (plugin standard v3 section 3): the
+    """dist/ is built, never tracked (plugin standard std4 section 3): the
     release workflow runs bin/build and ships the package, and the host
     never reads dist/ from the tree."""
 

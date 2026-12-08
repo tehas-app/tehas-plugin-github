@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The repository's one build command (plugin standard v3 section 3): the
+# The repository's one build command (plugin standard std4 section 3): the
 # recipe of BUILD.md, offline, then the release package of section 3a.
 #
 # Usage: bin/build <tag> <out-dir>

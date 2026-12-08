@@ -1,4 +1,4 @@
-"""The release package, `<name>-<tag>.plugin.tgz`, as plugin standard v3
+"""The release package, `<name>-<tag>.plugin.tgz`, as plugin standard std4
 section 3a writes it: what the archive may hold, the index and its
 format, the archive's own rules, the reproducible writing, and the
 package digest.
