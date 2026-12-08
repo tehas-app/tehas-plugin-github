@@ -54,9 +54,10 @@ The departures this repository takes (their reasons are in
   by `py-escape`, which reads `src/` only.
 - No check library vendored (`profiles = []`); it joins with the caller
   work (tehas-factory#3325).
-- The request builder, `routes::request`, carries no Kani proof yet:
-  the solver does not finish one (#6). The rest of the pure core is
-  proven (BUILD.md, The proofs).
+- The request builder, `routes::request`, and several properties of
+  the value checks carry no Kani proof yet: the solver does not finish
+  them (#6; docs/architecture.md, section 8). The proofs that do run
+  are listed in BUILD.md, The proofs.
 - The `types`, `plugin` and `package` jobs, and `bin/verify`, install
   the pinned tools of `tests/requirements.txt` from the package index,
   by hash; the `package` job and the release workflow also install the
