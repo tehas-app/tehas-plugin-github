@@ -2,6 +2,9 @@
 calls, moved from the factory byte for byte. `PROVENANCE` names the
 factory revision they came from, as data; `SHA256SUMS` holds each file's
 digest as copied, and the copy holds while every file matches its row.
+The recordings `PROVENANCE` names as left out stay out: no file under
+tests/recorded, no row of `SHA256SUMS` and no exchange of the replay law
+names one.
 
 Run from the repository root, with the pinned tools of
 tests/requirements.txt installed:
@@ -10,6 +13,7 @@ tests/requirements.txt installed:
 """
 
 import hashlib
+import json
 import re
 import unittest
 from pathlib import Path
@@ -18,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RECORDED = ROOT / "tests" / "recorded"
 PROVENANCE = RECORDED / "PROVENANCE"
 SUMS = RECORDED / "SHA256SUMS"
+EXCHANGES = ROOT / "tests" / "replay" / "exchanges.json"
 # The two data files that describe the copy and are not part of it.
 OWN = {Path("PROVENANCE"), Path("SHA256SUMS")}
 
@@ -31,17 +36,42 @@ def rows() -> list[tuple[str, str]]:
     return out
 
 
+def provenance() -> dict[str, str]:
+    """The key = value rows of PROVENANCE; a row of another form, or a key
+    named twice, is refused with the reason."""
+    fields: dict[str, str] = {}
+    for line in PROVENANCE.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition(" = ")
+        if not sep:
+            raise ValueError(f"{line!r}: not a key = value row")
+        if key in fields:
+            raise ValueError(f"{key}: named twice")
+        fields[key] = value
+    return fields
+
+
+def left_out(value: str) -> list[str]:
+    """The names of the recorded.left-out row: relative names under
+    tests/recorded, split on single spaces, each once. A row that does not
+    read so is refused with the reason."""
+    names = value.split(" ")
+    if not value or "" in names:
+        raise ValueError(f"{value!r}: not names split by single spaces")
+    for name in names:
+        parts = name.split("/")
+        if name.startswith("/") or any(p in ("", ".", "..") for p in parts):
+            raise ValueError(f"{name!r}: not a relative name under tests/recorded")
+    if len(names) != len(set(names)):
+        raise ValueError(f"{value!r}: a name is given twice")
+    return names
+
+
 class TheRecordings(unittest.TestCase):
     def test_the_provenance_names_the_factory_revision(self) -> None:
         self.assertTrue(PROVENANCE.is_file(), "tests/recorded/PROVENANCE: missing")
-        fields: dict[str, str] = {}
-        for line in PROVENANCE.read_text(encoding="utf-8").splitlines():
-            if not line or line.startswith("#"):
-                continue
-            key, sep, value = line.partition(" = ")
-            self.assertTrue(sep, f"{line!r}: not a key = value row")
-            self.assertNotIn(key, fields, f"{key}: named twice")
-            fields[key] = value
+        fields = provenance()
         self.assertEqual(
             fields.get("recorded.source"),
             "tehas-factory console/github/tests/recorded",
@@ -52,6 +82,25 @@ class TheRecordings(unittest.TestCase):
             r"\A[0-9a-f]{40}\Z",
             "the revision is not 40 lower-case hex",
         )
+
+    def test_the_recordings_left_out_stay_out(self) -> None:
+        # Two recordings carry a person's address as author data and did
+        # not move; neither is replayed. The row names them, and this law
+        # holds them out of the copy, the sums and the replay law.
+        value = provenance().get("recorded.left-out")
+        self.assertIsNotNone(value, "PROVENANCE has no recorded.left-out row")
+        assert value is not None
+        names = left_out(value)
+        listed = {name for _, name in rows()}
+        data: object = json.loads(EXCHANGES.read_text(encoding="utf-8"))
+        assert isinstance(data, dict)
+        exchanges = data.get("exchanges")
+        assert isinstance(exchanges, list)
+        asked = {x.get("recording") for x in exchanges if isinstance(x, dict)}
+        for name in names:
+            self.assertFalse((RECORDED / name).exists(), f"{name}: left out, but present")
+            self.assertNotIn(name, listed, f"{name}: left out, but SHA256SUMS lists it")
+            self.assertNotIn(name, asked, f"{name}: left out, but an exchange names it")
 
     def test_the_sums_are_rows_of_sha256sum_sorted(self) -> None:
         listed = rows()
