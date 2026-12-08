@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- An answer of a status now reads through a pure status table
+  (`src/status.rs`) on the send path, and comes back as the ports'
+  named outcomes: `SignedOut`, `Forbidden`, `NotFound`, `Spent` until
+  the reset GitHub itself gave, `Unavailable{Server, Maybe}` where no
+  reset reads, and every other status failing closed as
+  `Unread(Malformed)`. No raw status passes up. The headers are read
+  whatever their case, the body's words of a limit are read, and
+  nothing is guessed.
+- The reader of the rate-limit headers reads bytes by ASCII steps: a
+  byte trim for the room, an ASCII fold for the names, and a digit
+  fold by hand in place of a parse. Every ASCII value reads as before;
+  the one difference is a value ringed by a non-ASCII Unicode space,
+  which no longer trims: such a reset reads as none, and such a zero
+  as budget kept. GitHub answers in ASCII, and a test over the whole
+  proved domain holds the reading on every header list.
+- The header reader is proved by that test, not by Kani: the exhaustive
+  test `the_reader_reads_every_list_of_the_harness_domain` lists all
+  1641 header lists of the harness's domain and asserts its three
+  claims. The reader's own harness ran past the 24 GiB memory cap of a
+  proof run over the heap-allocated header strings at unwind 30, once
+  as a str reader and once as a byte reader, so it stays in the tree
+  out of the counted run, behind a configuration the proof runs never
+  set, until a heap-free form of the reader fits the solver
+  (docs/architecture.md, section 8).
+- The host's `spent` error reads as `Unread(Cut)`, the read cut short,
+  as the host reads its own budget; it read as
+  `Unavailable{Unreachable, No}` before.
+- A handle tallies the outcomes its calls met, one row per port and
+  outcome counted once each, and `take_reports` drains the rows; the
+  host now reads what stopped the calls.
+- `mark_name` answers the closed set from the word table
+  (`src/table.rs`): the twenty labels for the acts, the states, the
+  choices and the epic, a project's own name for a valid mark name,
+  and `""` for a mark that is no word.
+- Section 8 now holds a "Failures" concept: both tables with their
+  reasons, the no-clock limit on `Spent`, the reports tally, the words,
+  and the floor the decode is proven at the funnel; the code comments
+  that duplicated it are trimmed.
 - The grading harness for a `tehas plugin check --json` answer is
   `tools/plugin_check.py`: the check is met when the answer carries no
   refusal and leaves nothing but the line that the plugin's own tests

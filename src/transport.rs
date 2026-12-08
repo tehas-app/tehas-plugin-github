@@ -41,17 +41,14 @@ pub struct Failure {
     pub rule: Option<Rule>,
 }
 
-/// The host's error, as the ports' outcome with the rule kept apart.
-///
-/// `refused` means nothing left the host and the request broke a rule of
-/// the host, so it is an input that does not keep its rule. With
-/// `refused-after-send` the request went out and the host refused its
-/// answer, so a write may have happened: unavailable, sent `maybe`.
-/// `timeout` and `unavailable` keep the host's `sent`. `too-large` is an
-/// answer too large to give whole; `cut`, the paging limit, is more than
-/// the bound. `spent` carries no pool and no time, so it cannot be the
-/// ports' `Spent` without a made-up value: it reads as unreachable, sent
-/// `no`.
+/// The host's error, as the ports' outcome with the rule kept apart: the
+/// rule a refusal names is kept beside the outcome, never folded into
+/// it, and it names no value of the request. The reasons of the rows are
+/// in `docs/architecture.md`, section 8: a refusal before the first byte
+/// is the request's own, a refusal after send says a write may have
+/// happened, and the host's own budget cut, `spent`, is the read cut
+/// short: the host reads its `spent` as its `cut`, and so does this
+/// table.
 pub fn failure(error: Error) -> Failure {
     let (outcome, rule) = match error {
         Error::Refused(rule) => (Outcome::Refused(Refusal::Invalid), Some(rule)),
@@ -78,13 +75,7 @@ pub fn failure(error: Error) -> Failure {
         ),
         Error::TooLarge => (Outcome::Unread(Unread::TooLarge), None),
         Error::Cut => (Outcome::Unread(Unread::Cut), None),
-        Error::Spent => (
-            Outcome::Unavailable {
-                why: Passing::Unreachable,
-                sent: Sent::No,
-            },
-            None,
-        ),
+        Error::Spent => (Outcome::Unread(Unread::Cut), None),
     };
     Failure { outcome, rule }
 }
@@ -161,13 +152,9 @@ mod tests {
             ),
             (Error::TooLarge, Outcome::Unread(Unread::TooLarge)),
             (Error::Cut, Outcome::Unread(Unread::Cut)),
-            (
-                Error::Spent,
-                Outcome::Unavailable {
-                    why: Passing::Unreachable,
-                    sent: Sent::No,
-                },
-            ),
+            // The host's own budget cut short the read: the host reads
+            // its `spent` as its `cut`, and so do we.
+            (Error::Spent, Outcome::Unread(Unread::Cut)),
         ];
         for (error, want) in cases {
             assert_eq!(failure(error).outcome, want, "{error:?}");
