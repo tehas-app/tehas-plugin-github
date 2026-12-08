@@ -44,8 +44,10 @@ PORTS = [
     "identity",
     "board",
 ]
-# The four origins the built-in adapter reaches today; the host's
-# credential goes to the API origin and to no other.
+# The four origins of part 10.1's manifest, which the built-in adapter
+# reaches today; the host's credential goes to the API origin and to no
+# other. The manifest owns them; the mapping's copy of each id and host
+# is tied to the manifest's below.
 ORIGINS: dict[str, object] = {
     "api": {
         "url": "https://api.github.com",
@@ -107,6 +109,17 @@ def schema_errors(manifest: dict[str, object]) -> list[str]:
         f"{'/'.join(str(p) for p in e.absolute_path) or '(root)'}: {e.message}"
         for e in validator.iter_errors(manifest)
     ]
+
+
+def mapping_origins() -> list[dict[str, object]]:
+    """The origins of the mapping, `src/routes.json`, each an object."""
+    value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+    if not isinstance(value, dict) or not isinstance(value.get("origins"), list):
+        raise AssertionError("src/routes.json: no origins list")
+    origins = [o for o in value["origins"] if isinstance(o, dict)]
+    if len(origins) != len(value["origins"]):
+        raise AssertionError("src/routes.json: an origin that is not an object")
+    return origins
 
 
 def adapter_section(manifest: dict[str, object]) -> dict[str, object]:
@@ -207,18 +220,46 @@ class Data(unittest.TestCase):
         self.assertIsInstance(routes, list, "the mapping holds no routes")
         assert isinstance(routes, list)
         self.assertTrue(routes, "the mapping holds no routes")
-        origins = value.get("origins")
-        assert isinstance(origins, list)
-        named = {str(o.get("id")) for o in origins if isinstance(o, dict)}
+
+    def test_the_mapping_reaches_the_manifests_origins_at_their_hosts(self) -> None:
+        # The manifest owns the origins: it is what the host's schema and
+        # the vetted entry read. The mapping is the factory's bytes,
+        # carried unchanged, so its copy of each id and host is tied to
+        # the manifest here, whole.
         declared = read_object(MANIFEST)["origins"]
-        self.assertIsInstance(declared, dict, "no origins object")
         assert isinstance(declared, dict)
-        manifest_origins = {str(name) for name in declared}
-        self.assertEqual(
-            named,
-            manifest_origins,
-            "the mapping and the manifest name different origins",
-        )
+        hosts: dict[str, str] = {}
+        for name, origin in declared.items():
+            assert isinstance(origin, dict)
+            url = origin.get("url")
+            assert isinstance(url, str)
+            hosts[str(name)] = url.removeprefix("https://")
+        mapped = {str(o.get("id")): o.get("host") for o in mapping_origins()}
+        self.assertEqual(len(mapped), len(mapping_origins()), "the mapping names an origin twice")
+        self.assertEqual(mapped, hosts, "the mapping and the manifest name different origins or hosts")
+
+    def test_no_route_carries_a_credential_to_an_origin_the_manifest_keeps_it_from(self) -> None:
+        # The manifest's flag says whether an origin takes the credential
+        # at all, and the host's gate attaches one only where the flag is
+        # true; a route's credential word names the kind. A route on an
+        # origin the manifest keeps the credential from names none.
+        declared = read_object(MANIFEST)["origins"]
+        assert isinstance(declared, dict)
+        value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+        assert isinstance(value, dict)
+        routes = value.get("routes")
+        assert isinstance(routes, list)
+        for route in routes:
+            assert isinstance(route, dict)
+            origin = declared.get(str(route.get("origin")))
+            self.assertIsInstance(origin, dict, f"{route.get('operation')}: an origin the manifest does not name")
+            assert isinstance(origin, dict)
+            if origin.get("credential") is False:
+                self.assertEqual(
+                    route.get("credential"),
+                    "none",
+                    f"{route.get('operation')}: a credential on an origin the manifest keeps it from",
+                )
 
     def test_the_provenance_file_names_the_vendored_crates(self) -> None:
         # The vendored copies say, in data beside the crates and not in
