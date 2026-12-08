@@ -52,6 +52,32 @@ COMPONENT = "dist/wasm/adapter.wasm"
 # A component's preamble: the magic, version 0x0d and layer 1.
 PREAMBLE = b"\0asm\x0d\x00\x01\x00"
 STAND_IN = PREAMBLE + b"stand-in"
+# The world the component implements, the byte copy of the factory's, and
+# the reader BUILD.md pins for reading a component's world back.
+WORLD_WIT = ROOT / "wit" / "adapter.wit"
+WASM_TOOLS = "1.264.0"
+
+
+def world_imports(text: str) -> set[str]:
+    """The interfaces the adapter world of `text` imports, by full name:
+    the only imports a component of it may have."""
+    package = re.search(r"^package ([a-z][a-z0-9-]*:[a-z][a-z0-9-]*)@(\S+);$", text, re.MULTILINE)
+    if package is None:
+        raise AssertionError("wit/adapter.wit: no package line")
+    world = re.search(r"^world adapter \{\n(.*?)^\}", text, re.MULTILINE | re.DOTALL)
+    if world is None:
+        raise AssertionError("wit/adapter.wit: no adapter world")
+    names = re.findall(r"^\s*import ([a-z][a-z0-9-]*);$", world.group(1), re.MULTILINE)
+    return {f"{package.group(1)}/{name}@{package.group(2)}" for name in names}
+
+
+def imports_outside_the_world(printed: str) -> list[str]:
+    """Each import of a component's world, as `wasm-tools component wit`
+    prints it, that the adapter world does not import: a wasi import
+    among them."""
+    allowed = world_imports(WORLD_WIT.read_text(encoding="utf-8"))
+    found = re.findall(r"^\s*import ([^;]+);$", printed, re.MULTILINE)
+    return [name for name in found if name not in allowed]
 
 
 def members(archive: Path) -> list[tarfile.TarInfo]:
@@ -270,6 +296,38 @@ class Packed(unittest.TestCase):
             self.assertEqual(written.read_bytes(), self.archive.read_bytes())
 
 
+class Imports(unittest.TestCase):
+    """The adapter plugin's rule: the component imports only the adapter
+    world's interfaces, and no wasi. The reader of a printed world is
+    held here on its own; the `Built` class runs it over the component."""
+
+    def test_the_worlds_imports_are_read_from_its_text(self) -> None:
+        text = (
+            "package tehas:adapter@2.1.0;\n\ninterface a {}\n\n"
+            "world other {\n  import b;\n}\n\n"
+            "world adapter {\n  import a;\n  import c;\n  export site;\n}\n"
+        )
+        self.assertEqual(world_imports(text), {"tehas:adapter/a@2.1.0", "tehas:adapter/c@2.1.0"})
+
+    def test_the_copy_of_the_world_names_imports(self) -> None:
+        self.assertTrue(world_imports(WORLD_WIT.read_text(encoding="utf-8")), "wit/adapter.wit: the world imports nothing")
+
+    def test_a_world_import_passes_and_a_wasi_import_does_not(self) -> None:
+        printed = (
+            "package root:component;\n\nworld root {\n"
+            "  import tehas:adapter/outcome@2.0.0;\n"
+            "  import tehas:adapter/http@2.0.0;\n"
+            "  import wasi:io/streams@0.2.6;\n"
+            "  import tehas:adapter/other@2.0.0;\n"
+            "  import tehas:adapter/http@3.0.0;\n\n"
+            "  export tehas:adapter/site@2.0.0;\n}\n"
+        )
+        self.assertEqual(
+            imports_outside_the_world(printed),
+            ["wasi:io/streams@0.2.6", "tehas:adapter/other@2.0.0", "tehas:adapter/http@3.0.0"],
+        )
+
+
 @unittest.skipUnless((ROOT / "dist").is_dir(), "no dist/: bin/build has not run here")
 class Built(unittest.TestCase):
     """The dist/ bin/build wrote: the tracked data, the component, and
@@ -287,6 +345,22 @@ class Built(unittest.TestCase):
         data = (ROOT / COMPONENT).read_bytes()
         self.assertEqual(data[: len(PREAMBLE)], PREAMBLE, f"{COMPONENT} is not a component")
         self.assertGreater(len(data), len(STAND_IN), f"{COMPONENT} is the stand-in")
+
+    def test_the_component_imports_the_adapter_world_alone(self) -> None:
+        # Read back with the pinned reader, when it is on PATH: the
+        # package job installs it and runs this over the dist/ it wrote.
+        tool = shutil.which("wasm-tools")
+        if tool is None:
+            self.skipTest("wasm-tools is not on PATH")
+        assert tool is not None
+        version = subprocess.run([tool, "--version"], capture_output=True, text=True, check=True).stdout.split()
+        if version[1:2] != [WASM_TOOLS]:
+            self.skipTest(f"wasm-tools is not the pinned {WASM_TOOLS}")
+        printed = subprocess.run(
+            [tool, "component", "wit", str(ROOT / COMPONENT)], capture_output=True, text=True, check=True
+        ).stdout
+        self.assertRegex(printed, r"(?m)^\s*import ", f"{COMPONENT} prints no import")
+        self.assertEqual(imports_outside_the_world(printed), [], f"{COMPONENT} imports outside the adapter world")
 
     def test_two_packs_of_the_built_tree_agree(self) -> None:
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
