@@ -35,6 +35,21 @@
   standard's `tools/dot_tehas.py sync`. The architecture test reads the
   line's head at each run. The review page carries std4's questions, and
   each page under `docs/` names its kind.
+- The route table lives in `src/routes.json` alone: the table built in
+  code, and the functions that only it served, are gone. The manifest
+  owns the origins; tests tie the mapping's ids and hosts to it in full,
+  hold that no route carries a credential to an origin the manifest
+  grants none, and hold that every value a route names is a closed typed
+  word, never one of the host's composites.
+- The world's bindings have a module of their own, and the pure core no
+  longer reaches the shell; the architecture test counts it.
+- clippy runs in the `types` job, and the `package` job reads the
+  component's imports back and fails on any outside the adapter world.
+- A final and a release candidate are released only when every proof has
+  passed on the tagged commit; only an alpha or a beta goes without, as
+  std4 asks. The missing property tests are listed as a departure.
+- The pages name std4's rules. The component's bytes and the package
+  digest change.
 
 ## v1.0.0-alpha.1 (2026-12-07)
 
