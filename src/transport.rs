@@ -203,3 +203,100 @@ mod tests {
         }
     }
 }
+
+/// Kani proofs of [`failure`] (#6): for every error the host can give,
+/// the table answers, keeps the rule apart from the outcome, and says
+/// `Sent::Maybe` exactly where a write may have happened.
+#[cfg(kani)]
+pub(crate) mod proofs {
+    use super::*;
+    use crate::wit_shell::tehas::adapter::outcome::Sent as WorldSent;
+
+    /// A rule of the host: the world's fourteen, chosen freely.
+    pub(crate) fn any_rule() -> Rule {
+        match kani::any::<u8>() % 14 {
+            0 => Rule::NoCall,
+            1 => Rule::Origin,
+            2 => Rule::Method,
+            3 => Rule::Route,
+            4 => Rule::Path,
+            5 => Rule::Query,
+            6 => Rule::Header,
+            7 => Rule::Body,
+            8 => Rule::Writes,
+            9 => Rule::Redirect,
+            10 => Rule::Secret,
+            11 => Rule::Paging,
+            12 => Rule::Budget,
+            _ => Rule::Unknown,
+        }
+    }
+
+    /// A `sent` of the world, chosen freely.
+    pub(crate) fn any_sent() -> WorldSent {
+        if kani::any() {
+            WorldSent::No
+        } else {
+            WorldSent::Maybe
+        }
+    }
+
+    /// An error of the host, chosen freely: each of the seven cases, with any rule or
+    /// `sent` it carries.
+    pub(crate) fn any_error() -> Error {
+        match kani::any::<u8>() % 7 {
+            0 => Error::Refused(any_rule()),
+            1 => Error::RefusedAfterSend(any_rule()),
+            2 => Error::Timeout(any_sent()),
+            3 => Error::Unavailable(any_sent()),
+            4 => Error::TooLarge,
+            5 => Error::Cut,
+            _ => Error::Spent,
+        }
+    }
+
+    /// `failure` is total, and the rule is kept apart: the failure names
+    /// a rule exactly when the host refused, and it is the rule the host
+    /// named; the outcome names no rule. Only a refusal before the first
+    /// byte is the request's own bad input.
+    #[kani::proof]
+    fn failure_is_total_and_keeps_the_rule_apart() {
+        let error = any_error();
+        let got = failure(error);
+        match error {
+            Error::Refused(rule) | Error::RefusedAfterSend(rule) => {
+                assert!(got.rule == Some(rule));
+            }
+            _ => {
+                assert!(got.rule.is_none());
+            }
+        }
+        let refused_before = matches!(error, Error::Refused(_));
+        assert!(refused_before == (got.outcome == Outcome::Refused(Refusal::Invalid)));
+        assert!(!matches!(got.outcome, Outcome::Refused(r) if r != Refusal::Invalid));
+    }
+
+    /// `Sent::Maybe` exactly where a write may have happened: a refusal
+    /// after send, and a timeout or an unreachable origin whose `sent`
+    /// was `maybe`. Every other error says nothing left (`Sent::No`) or
+    /// is not an unavailable outcome at all.
+    #[kani::proof]
+    fn sent_maybe_exactly_where_a_write_may_have_happened() {
+        let error = any_error();
+        let got = failure(error);
+        let may_have = matches!(
+            error,
+            Error::RefusedAfterSend(_)
+                | Error::Timeout(WorldSent::Maybe)
+                | Error::Unavailable(WorldSent::Maybe)
+        );
+        let says_maybe = matches!(
+            got.outcome,
+            Outcome::Unavailable {
+                sent: Sent::Maybe,
+                ..
+            }
+        );
+        assert!(may_have == says_maybe);
+    }
+}

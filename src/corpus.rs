@@ -203,3 +203,18 @@ mod tests {
         assert!(collect(texts(&["query A { a } junk"])).is_err());
     }
 }
+
+/// Kani proofs of the corpus (#6).
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// The corpus is empty today: `operations` answers with no document.
+    /// That the builder then refuses every graphql route is held by the
+    /// tests, not here.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn the_corpus_is_empty() {
+        assert!(operations() == Ok(Vec::new()));
+    }
+}

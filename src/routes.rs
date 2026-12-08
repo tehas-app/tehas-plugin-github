@@ -963,3 +963,195 @@ mod tests {
         .is_err());
     }
 }
+
+/// Kani proofs of the value checks, the write cap and the query keys
+/// (#6). Each harness names its bound; within it the property
+/// holds for every input, where a test shows it for some.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// A text of at most `N` ASCII bytes, chosen freely.
+    fn any_ascii<const N: usize>() -> String {
+        let bytes: [u8; N] = kani::any();
+        kani::assume(bytes.iter().all(|b| *b < 0x80));
+        let len: usize = kani::any_where(|l| *l <= N);
+        core::str::from_utf8(&bytes[..len])
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    /// One of `words`, chosen freely.
+    fn one_of(words: &[&str]) -> String {
+        let at: usize = kani::any_where(|i| *i < words.len());
+        words[at].to_string()
+    }
+
+    /// What the proofs put in place of `std::fmt::format`: an empty
+    /// message. Each refusal of the core carries a message the callers
+    /// read only as text; no property proven here reads it, and a
+    /// message is made by the formatter, which ends or aborts. Without
+    /// this stand-in the solver works through the formatter's own code
+    /// for every refusal, which no bound here can afford.
+    fn no_message(_args: std::fmt::Arguments<'_>) -> String {
+        String::new()
+    }
+
+    /// What the proofs put in place of the standard library's `memchr`,
+    /// which finds a byte for `str::split` and the other searches by a
+    /// character: the same answer, the first place of `x` in `text`,
+    /// found one byte at a time. The library's own reads a word at a
+    /// time from an aligned address, which the solver cannot follow at
+    /// any bound worth stating.
+    fn first_byte(x: u8, text: &[u8]) -> Option<usize> {
+        text.iter().position(|b| *b == x)
+    }
+
+    // ------------------------------------------------------ value checks
+
+    fn digits_of_at_most(value: &str, most: usize) -> bool {
+        !value.is_empty() && value.len() <= most && value.bytes().all(|b| b.is_ascii_digit())
+    }
+
+    /// A number is a decimal of at most ten digits, and nothing else:
+    /// every ASCII text of up to eleven bytes.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_message)]
+    #[kani::stub(core::slice::memchr::memchr, first_byte)]
+    #[kani::unwind(13)]
+    fn a_number_is_ten_digits_and_nothing_else() {
+        let value = any_ascii::<11>();
+        assert!(check_value("number", &value).is_ok() == digits_of_at_most(&value, 10));
+    }
+
+    /// A bigid is a decimal of digits, and nothing else: every ASCII
+    /// text of up to four bytes.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_message)]
+    #[kani::stub(core::slice::memchr::memchr, first_byte)]
+    #[kani::unwind(10)]
+    fn a_bigid_is_digits_and_nothing_else() {
+        let value = any_ascii::<4>();
+        assert!(check_value("bigid", &value).is_ok() == digits_of_at_most(&value, 20));
+    }
+
+    fn label_byte(b: u8) -> bool {
+        b.is_ascii_alphanumeric() || matches!(b, b':' | b'-' | b'_')
+    }
+
+    /// A label is the table's characters, and nothing else: every ASCII
+    /// text of up to eight bytes.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_message)]
+    #[kani::stub(core::slice::memchr::memchr, first_byte)]
+    #[kani::unwind(10)]
+    fn a_label_is_the_tables_characters() {
+        let value = any_ascii::<8>();
+        let want = !value.is_empty() && value.bytes().all(label_byte);
+        assert!(check_value("label", &value).is_ok() == want);
+    }
+
+    /// The host's composites are never the adapter's to fill, whatever
+    /// the value (every ASCII text of up to four bytes), and no route may
+    /// ask for them.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_message)]
+    #[kani::stub(core::slice::memchr::memchr, first_byte)]
+    #[kani::unwind(10)]
+    fn the_hosts_composites_are_refused() {
+        let value = any_ascii::<4>();
+        assert!(check_value("head", &value).is_err());
+        assert!(check_value("search", &value).is_err());
+        assert!(typed_word("head").is_err());
+        assert!(typed_word("search").is_err());
+    }
+
+    // ------------------------------------------------------------ writes
+
+    /// The write cap: a call goes over exactly when it names a write the
+    /// mapping does not list, or makes more writes than the cap, a
+    /// conditional second write counted like any. Every cap, every call
+    /// of up to three writes among the two listed and one unlisted.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_message)]
+    #[kani::stub(core::slice::memchr::memchr, first_byte)]
+    #[kani::unwind(16)]
+    fn the_write_cap_counts_every_write_and_refuses_the_unlisted() {
+        let most: u32 = kani::any();
+        let n: usize = kani::any_where(|n| *n <= 3);
+        let mut writes = Vec::new();
+        for _ in 0..n {
+            writes.push(Write {
+                operation: one_of(&["labels.create", "labels.update", "labels.delete"]),
+                conditional: kani::any(),
+            });
+        }
+        let unlisted = writes.iter().any(|w| w.operation == "labels.delete");
+        let over = n as u64 > u64::from(most);
+        assert!(writes_over(most, &writes).is_some() == (unlisted || over));
+    }
+
+    // ---------------------------------------------------- the query keys
+    //
+    // A small route of the mapping's shape: one route `op` on the origin
+    // `api`, with the template `/{o}/{n}` and the one query key `k`. The
+    // check reads the words only by equality.
+
+    /// The small route.
+    fn small_route() -> Route {
+        Route {
+            operation: "op".into(),
+            kind: Kind::Rest,
+            method: Some("GET".into()),
+            path: Some("/{o}/{n}".into()),
+            origin: "api".into(),
+            keys: vec![("k".into(), String::new())],
+            pools: Vec::new(),
+            credential: String::new(),
+            accept: None,
+            expect_size: None,
+            limit: None,
+            when: None,
+            variables: vec![
+                Variable {
+                    name: "o".into(),
+                    ty: String::new(),
+                    source: "instance".into(),
+                },
+                Variable {
+                    name: "n".into(),
+                    ty: String::new(),
+                    source: "argument".into(),
+                },
+            ],
+        }
+    }
+
+    /// A mapping of the origin `api` and the one `route`.
+    fn mapping_of(route: Route) -> Mapping {
+        Mapping {
+            mapping: MAPPING,
+            origins: vec![Origin {
+                id: "api".into(),
+                host: String::new(),
+                credential: String::new(),
+            }],
+            routes: vec![route],
+        }
+    }
+
+    /// A key is listed for its operation or refused, and an operation
+    /// the mapping does not name lists none: `k` and `q`, asked for `op`
+    /// and for `zz`.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_message)]
+    #[kani::stub(core::slice::memchr::memchr, first_byte)]
+    #[kani::unwind(10)]
+    fn a_query_key_is_listed_or_refused() {
+        let m = mapping_of(small_route());
+        let operation = one_of(&["op", "zz"]);
+        let key = one_of(&["k", "q"]);
+        let listed = operation == "op" && key == "k";
+        assert!(m.check_query_key(&operation, &key).is_ok() == listed);
+    }
+}
