@@ -91,8 +91,10 @@ The `check` workflow runs the same steps in its `architecture`, `types`
 and `plugin` jobs, and its `package` job runs `bin/build` and the tests
 over the `dist/` it wrote. Its `proofs` job runs `cargo kani` last, on a
 push to main only, and the release workflow runs it again before a
-final. Run `bin/verify` before you say a change is
-done.
+final and before a release candidate; only an alpha or a beta goes
+without it (repository conventions std4 section 7), and a tag that is
+not clearly one of those needs it. Run `bin/verify` before you say a
+change is done.
 
 ## Rules for every change
 
