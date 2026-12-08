@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.0.0-rc.1 (2026-12-08)
 
 - GitHub's recorded answers move here from the factory's
   `console/github`, byte for byte, under `tests/recorded`, with their
