@@ -146,9 +146,12 @@ an empty cite, no link, an empty new-ticket page.
 GitHub's recorded answers live in `tests/recorded`. They moved here
 from the factory's `console/github` byte for byte. `PROVENANCE` beside
 them names the source and the factory revision as data, and
-`SHA256SUMS` holds each file's digest. `tests/test_recorded.py` holds
-the copy: every file is listed and matches its row, and no reason file
-of the old gh runner came over.
+`SHA256SUMS` holds each file's digest. Two recordings were left out:
+they carry a person's address as author data, and neither is replayed.
+`PROVENANCE` names them in its `recorded.left-out` row.
+`tests/test_recorded.py` holds the copy: every file is listed and
+matches its row, no reason file of the old gh runner came over, and
+neither recording left out is in the copy, its sums or the replay law.
 
 `tests/replay.rs` is the replay law. Each exchange of
 `tests/replay/exchanges.json` is built by `routes::request` from

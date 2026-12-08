@@ -7,7 +7,10 @@
   provenance and digests as data. The replay law, `tests/replay.rs`,
   builds each listed exchange on today's seam and answers it from its
   recording through a fake host. The reason files of the old gh runner
-  did not move.
+  did not move. Two recordings did not move either: they carry a
+  person's address as author data, and neither is replayed.
+  `tests/recorded/PROVENANCE` names them, and the recordings law holds
+  them out.
 - The one build command writes the machine's own locations into the
   component as fixed words, so a build on any host gives the same
   bytes. The release bytes differ from the earlier tracked ones for
