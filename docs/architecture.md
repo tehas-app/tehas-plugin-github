@@ -1,7 +1,9 @@
 # Architecture of tehas-plugin-github
 
-Explanation. The architecture description this repository keeps under
-tehas-standard v3 (`v3/repository.md` section 2.1), in arc42's sections
+Kind: explanation
+
+The architecture description this repository keeps under
+tehas-standard std4 (`std4/repository.md` section 2.1), in arc42's sections
 and numbering. It describes the repository after the move: the
 adapter's source came here from tehas-factory's `console/github` in one
 step (tehas-factory#3326), and each section below grows with the work.
