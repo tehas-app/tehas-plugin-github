@@ -1,26 +1,31 @@
-# The repository's gate, the jobs repository conventions v3 section 3
+# The repository's gate, the jobs repository conventions std4 section 3
 # names, on every pull request and on pushes to main:
 #   architecture  the canonical script's own tests, then the script, with
 #                 --base on a pull request and on a push;
 #   types         mypy --strict on the repository's own Python (tests/
-#                 and tools/) and shellcheck on bin/ (R12);
+#                 and tools/), shellcheck on bin/, and clippy in its two
+#                 forms with -D warnings, with the pinned toolchain,
+#                 offline after the locked fetch (R12);
 #   plugin        the manifest against the host's schema (R14), and the
 #                 package laws, over the tracked sources; tehas plugin
 #                 check joins with tehas-factory#3301;
 #   package       bin/build with the pinned toolchain, cargo test (the
-#                 replay law among the Rust laws), clippy in its two
-#                 forms with -D warnings (R12), then the tests again
-#                 over the dist/ it wrote. dist/ is never tracked;
+#                 replay law among the Rust laws), then the tests again
+#                 over the dist/ it wrote, and reads the component's
+#                 imports back with the pinned wasm-tools. dist/ is never
+#                 tracked;
 #   proofs        cargo kani, every proof of the #[cfg(kani)] modules, at
 #                 the pinned Kani, last: on a push to main only, once
-#                 every other job has passed (repository conventions v3
+#                 every other job has passed (repository conventions std4
 #                 section 7: pull requests do not run the proofs).
 # bin/verify runs the architecture, types and plugin steps on a
 # workstation. No step reaches the network except to install the pinned
-# tools of tests/requirements.txt, and, in the package job, the pinned
-# toolchain and the locked crates before the offline build, and in the
-# proofs job the pinned Kani, its checked bundle and the locked crates
-# before the offline proofs.
+# tools of tests/requirements.txt, and, in the types and package jobs, the
+# pinned toolchain and the locked crates before the offline clippy and
+# build, in the package job the pinned wasm-tools, installed by version
+# from its lockfile before the offline build, and in the proofs job the
+# pinned Kani, its checked bundle and the locked crates before the
+# offline proofs.
 name: check
 on:
   pull_request:
@@ -60,7 +65,7 @@ jobs:
 
   types:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,6 +78,19 @@ jobs:
         run: '"$RUNNER_TEMP/venv/bin/mypy" --strict --explicit-package-bases tests/ tools/'
       - name: shellcheck
         run: shellcheck -x bin/*
+      - name: the pinned toolchain
+        run: rustup toolchain install
+      - name: the locked crates, fetched before the offline clippy
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked -Z build-std --target wasm32-wasip2
+      - name: clippy, the host and the component, offline
+        # Two forms: the host's with every target, and the component's
+        # with -Z build-std. The two do not join: --all-targets with
+        # build-std fails on a duplicate lang item.
+        run: |
+          CARGO_NET_OFFLINE=true cargo clippy --frozen --all-targets -- -D warnings
+          CARGO_NET_OFFLINE=true cargo clippy --frozen --release --target wasm32-wasip2 -Z build-std -- -D warnings
 
   plugin:
     runs-on: ubuntu-24.04
@@ -105,23 +123,46 @@ jobs:
         run: |
           cargo fetch --locked
           cargo fetch --locked -Z build-std --target wasm32-wasip2
+      - name: the pinned wasm-tools, the reader of the component's world
+        # BUILD.md pins it: the same version reads the world back by hand.
+        run: |
+          cargo install --locked wasm-tools --version 1.264.0
+          wasm-tools --version
       - name: build and pack, offline
         run: CARGO_NET_OFFLINE=true bin/build check "$RUNNER_TEMP/package"
       - name: the Rust laws, the replay law among them, offline
         run: CARGO_NET_OFFLINE=true cargo test --frozen
-      - name: clippy, the host and the component, offline
-        # Two forms: the host's with every target, and the component's
-        # with -Z build-std. The two do not join: --all-targets with
-        # build-std fails on a duplicate lang item.
-        run: |
-          CARGO_NET_OFFLINE=true cargo clippy --frozen --all-targets -- -D warnings
-          CARGO_NET_OFFLINE=true cargo clippy --frozen --release --target wasm32-wasip2 -Z build-std -- -D warnings
       - name: the pinned tools
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --no-deps --require-hashes -r tests/requirements.txt
       - name: the tests, over the dist/ bin/build wrote
         run: '"$RUNNER_TEMP/venv/bin/python" -I -m unittest discover -s tests -v'
+      - name: the component imports the adapter world alone, offline
+        # The adapter plugin's rule: the component fits the world of wit/,
+        # the byte copy of the factory's, and imports none of its own,
+        # no wasi above all. Each import it prints must be one the world
+        # names.
+        run: |
+          wasm-tools component targets wit dist/wasm/adapter.wasm --world adapter
+          wasm-tools component wit dist/wasm/adapter.wasm > "$RUNNER_TEMP/world.wit"
+          cat "$RUNNER_TEMP/world.wit"
+          allowed=$(sed -n '/^world adapter {$/,/^}$/s/^  import \([a-z][a-z0-9-]*\);$/\1/p' wit/adapter.wit)
+          package=$(sed -n 's/^package \(.*\);$/\1/p' wit/adapter.wit)
+          test -n "$allowed" && test -n "$package"
+          found=0
+          while read -r name; do
+            found=1
+            ok=no
+            for interface in $allowed; do
+              if [ "$name" = "${package%@*}/$interface@${package#*@}" ]; then ok=yes; fi
+            done
+            if [ "$ok" = no ]; then
+              echo "dist/wasm/adapter.wasm imports $name, outside the adapter world" >&2
+              exit 1
+            fi
+          done < <(sed -n 's/^  import \([^;]*\);$/\1/p' "$RUNNER_TEMP/world.wit")
+          test "$found" = 1
 
   proofs:
     # The Kani proofs beside the code they prove, in #[cfg(kani)]
