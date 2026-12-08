@@ -1,0 +1,8 @@
+{
+  "refusals": [
+    "tehas-plugin.json: asks: weather: is not a grant 2.0 knows, of the standard's §5 and the host's own list"
+  ],
+  "left": [
+    "that the plugin's tests pass, which run in tehas plugin test"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "refusals": [],
+  "left": [
+    "that the plugin's tests pass, which run in tehas plugin test",
+    "each vendor library against its upstream, which needs a fetch only tehas plugin review runs",
+    "that the engine parses each JavaScript file, which needs the engine",
+    "each WebAssembly module's audit of part 1.1: its imports, features and name section"
+  ]
+}

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- The grading harness for a `tehas plugin check --json` answer is
+  `tools/plugin_check.py`: the check is met when the answer carries no
+  refusal and leaves nothing but the line that the plugin's own tests
+  pass. Its fixtures under `tests/plugin_check/` pin the `left` and
+  `refusals` arrays of the factory's review samples, and the four-line
+  left of `dist.rs`, the shape before tehas-factory#3301 shrinks it,
+  fails the harness, so an answer of an old binary goes red and not
+  silently. It exits 1 for an answer that fails the grade and 2 when
+  there is nothing to grade (not UTF-8, not JSON, nested too deep, a key
+  given twice, a missing key or a wrong type), with the reason always on
+  one line.
+
 ## v1.0.0-rc.1 (2026-12-08)
 
 - GitHub's recorded answers move here from the factory's
