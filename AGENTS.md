@@ -60,11 +60,17 @@ The departures this repository takes (their reasons are in
   are listed in BUILD.md, The proofs.
 - The `types`, `plugin` and `package` jobs, and `bin/verify`, install
   the pinned tools of `tests/requirements.txt` from the package index,
-  by hash; the `package` job and the release workflow also install the
+  by hash. The `package` job and the release workflow install the
   pinned toolchain and fetch the locked crates, and the build runs
-  offline; the two `proofs` jobs install the pinned Kani, its bundle
-  checked by sha256, and fetch the locked crates, and the proofs run
-  offline. Nothing else reaches the network.
+  offline; the release workflow installs no Python tools. The two
+  `proofs` jobs install the pinned Kani, its bundle checked by sha256,
+  and fetch the locked crates, and the proofs run offline. Past its
+  checkout, the release workflow makes four calls of its own: it
+  fetches `main` from GitHub to check the tag is on it, asks GitHub
+  whether a release of the tag exists, signs the build provenance with
+  Sigstore's public instance and stores it with GitHub, and creates the
+  release on GitHub with its one asset. Nothing else reaches the
+  network.
 
 The architecture test reads `.tehas/architecture.toml`; each count is a
 ratchet.
