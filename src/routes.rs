@@ -263,17 +263,32 @@ pub struct Write {
     pub conditional: bool,
 }
 
-/// The write operations of the first mapping, conditional ones marked.
-/// An operation the mapping does not list is not a write the adapter may
-/// make: 2.1 refuses merge, its own release words and the rest.
-pub const WRITE_OPS: [(&str, bool); 2] = [("labels.create", false), ("labels.update", true)];
+impl Mapping {
+    /// Whether `operation` is a write of the mapping: a route that draws
+    /// on the `writes` pool. Which operations are writes, and which of
+    /// them is conditional (its `when`), is the mapping's alone; no list
+    /// of them is written in code.
+    pub fn is_write(&self, operation: &str) -> bool {
+        self.route(operation)
+            .is_some_and(|r| r.pools.iter().any(|p| p == "writes"))
+    }
+}
 
-/// Whether `writes` goes over a cap of `most`: a conditional second
-/// write is still a write the cap counts, and a request of an unlisted
-/// operation is refused however roomy the cap. None when the call fits.
-pub fn writes_over(most: u32, writes: &[Write]) -> Option<String> {
+/// Whether `writes` goes over a cap of `most`, where `is_write` names the
+/// write operations, [`Mapping::is_write`] of the parsed mapping on every
+/// call: a conditional second write is still a write the cap counts, and
+/// a request of an operation that is not a write is refused however
+/// roomy the cap. None when the call fits. The write set is a parameter
+/// so the rule is proven for the mapping's shape without parsing the
+/// file inside a proof.
+///
+/// No port call makes a write in 2.1 yet, so nothing but its test and
+/// its proof calls this today. It and [`Write`] stay because the cap is
+/// the core's own rule (10.3), which the write calls of the caller work
+/// (tehas-factory#3325) will ask, and its Kani proof holds the rule now.
+pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write]) -> Option<String> {
     for w in writes {
-        if !WRITE_OPS.iter().any(|(op, _)| *op == w.operation) {
+        if !is_write(&w.operation) {
             return Some(format!(
                 "{} is not a write operation of the mapping",
                 w.operation
@@ -543,6 +558,29 @@ mod tests {
         assert!(request(&committed(), "tickets.notes", &call(&[], &[])).is_err());
     }
 
+    /// The writes are the mapping's: the routes on the `writes` pool,
+    /// the conditional one among them by its `when`, and nothing else.
+    #[test]
+    fn the_writes_are_the_routes_on_the_writes_pool() {
+        let m = committed();
+        let writes: Vec<(&str, bool)> = m
+            .routes
+            .iter()
+            .filter(|r| m.is_write(&r.operation))
+            .map(|r| (r.operation.as_str(), r.when.is_some()))
+            .collect();
+        assert_eq!(writes, [("labels.create", false), ("labels.update", true)]);
+        let write = |operation: &str, conditional: bool| Write {
+            operation: operation.into(),
+            conditional,
+        };
+        let both = [write("labels.create", false), write("labels.update", true)];
+        assert_eq!(writes_over(|op| m.is_write(op), 2, &both), None);
+        assert!(writes_over(|op| m.is_write(op), 1, &both).is_some());
+        assert!(writes_over(|op| m.is_write(op), 9, &[write("tickets.notes", false)]).is_some());
+        assert!(writes_over(|op| m.is_write(op), 9, &[write("labels.delete", false)]).is_some());
+    }
+
     /// A query key the route does not list never leaves the core.
     #[test]
     fn an_unlisted_query_key_never_leaves() {
@@ -656,10 +694,19 @@ mod proofs {
 
     // ------------------------------------------------------------ writes
 
-    /// The write cap: a call goes over exactly when it names a write the
-    /// mapping does not list, or makes more writes than the cap, a
+    /// The write operations of the mapping's shape: the stand-in for
+    /// [`Mapping::is_write`] over the parsed mapping, which a proof cannot
+    /// read from `routes.json` within any bound. The test
+    /// `the_writes_are_the_routes_on_the_writes_pool` holds that the
+    /// committed mapping's writes are these two.
+    fn a_write(operation: &str) -> bool {
+        operation == "labels.create" || operation == "labels.update"
+    }
+
+    /// The write cap: a call goes over exactly when it names an operation
+    /// that is not a write, or makes more writes than the cap, a
     /// conditional second write counted like any. Every cap, every call
-    /// of up to three writes among the two listed and one unlisted.
+    /// of up to three writes among the two writes and one other.
     #[kani::proof]
     #[kani::stub(std::fmt::format, no_message)]
     #[kani::stub(core::slice::memchr::memchr, first_byte)]
@@ -676,7 +723,7 @@ mod proofs {
         }
         let unlisted = writes.iter().any(|w| w.operation == "labels.delete");
         let over = n as u64 > u64::from(most);
-        assert!(writes_over(most, &writes).is_some() == (unlisted || over));
+        assert!(writes_over(a_write, most, &writes).is_some() == (unlisted || over));
     }
 
     // ---------------------------------------------------- the query keys
