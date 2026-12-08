@@ -3,7 +3,10 @@
 # command bin/build offline with the pinned toolchain, attests the
 # package, and attaches it as the release's one asset,
 # <name>-<tag>.plugin.tgz. A tag with a hyphen (v1.0.0-rc.1) makes a
-# pre-release. It never replaces a release that exists.
+# pre-release. It never replaces a release that exists. A final (a tag
+# with no hyphen) is released only when the proofs job, every Kani proof
+# at the pinned version on the tagged commit, has passed; a pre-release
+# may go without them (repository conventions v3 section 7).
 name: release
 on:
   push:
@@ -13,7 +16,44 @@ concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
 jobs:
+  proofs:
+    # Every proof of the #[cfg(kani)] modules, at the pinned Kani, on the
+    # tagged commit. Skipped for a pre-release.
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      KANI_VERSION: 0.68.0
+      # The sha256 of kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz,
+      # as the release lists it. Change both together.
+      KANI_BUNDLE_SHA256: 32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Kani at the pinned version
+        run: |
+          cargo install --locked kani-verifier --version "$KANI_VERSION"
+          bundle=$RUNNER_TEMP/kani-$KANI_VERSION.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
+            "https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
+          cargo kani setup --use-local-bundle "$bundle"
+          cargo kani --version
+      - name: the locked crates, fetched before the offline proofs
+        run: cargo fetch --locked
+      - name: the proofs, offline
+        run: CARGO_NET_OFFLINE=true cargo kani -Z stubbing -j 2 --output-format terse
+
   release:
+    # A final waits for the proofs; a pre-release, whose proofs job is
+    # skipped, does not.
+    needs: proofs
+    if: >-
+      ${{ !cancelled() && (needs.proofs.result == 'success' ||
+      (needs.proofs.result == 'skipped' && contains(github.ref_name, '-'))) }}
     # GitHub's hosted runner: the package is never built on a machine of
     # ours (section 3a, a hosted build platform).
     runs-on: ubuntu-24.04
