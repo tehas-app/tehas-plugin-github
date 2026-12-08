@@ -119,7 +119,10 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    here as well: two clean builds of the same pin compare byte for
    byte, give the same archive and the same package digest, and the
    read back of step 4 shows `outcome` and `http` and the export and no
-   wasi.
+   wasi. The `check` workflow's `package` job holds the lot: it runs
+   `bin/build` twice offline and compares the two out-dirs with `diff -r`,
+   and reads the imports back with the pinned reader, failing on any
+   import the world of `wit/` does not name, a wasi one above all.
 
 ## The one command and the release package
 

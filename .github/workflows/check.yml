@@ -12,8 +12,9 @@
 #   package       bin/build with the pinned toolchain, cargo test (the
 #                 replay law among the Rust laws), then the tests again
 #                 over the dist/ it wrote, and reads the component's
-#                 imports back with the pinned wasm-tools. dist/ is never
-#                 tracked;
+#                 imports back with the pinned wasm-tools; a second clean
+#                 bin/build is compared with the first byte for byte by
+#                 diff. dist/ is never tracked;
 #   proofs        cargo kani, every proof of the #[cfg(kani)] modules, at
 #                 the pinned Kani, last: on a push to main only, once
 #                 every other job has passed (repository conventions std4
@@ -130,6 +131,17 @@ jobs:
           wasm-tools --version
       - name: build and pack, offline
         run: CARGO_NET_OFFLINE=true bin/build check "$RUNNER_TEMP/package"
+      - name: a second clean build, byte for byte the same, offline
+        # BUILD.md's claim, held here: two clean runs of bin/build on one
+        # commit write the same component, the same archive and the same
+        # package digest. The second run gets a target directory of its
+        # own, so cargo compiles every unit again rather than finding the
+        # first run's output fresh; it sits under the checkout, where the
+        # path remap of bin/build covers it as it covers target/. diff -r
+        # says plainly whether the two out-dirs agree.
+        run: |
+          CARGO_TARGET_DIR=target-repeat CARGO_NET_OFFLINE=true bin/build check "$RUNNER_TEMP/repeat"
+          diff -r "$RUNNER_TEMP/package" "$RUNNER_TEMP/repeat"
       - name: the Rust laws, the replay law among them, offline
         run: CARGO_NET_OFFLINE=true cargo test --frozen
       - name: the pinned tools
