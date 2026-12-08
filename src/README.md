@@ -21,9 +21,11 @@ written over `transport::Transport`. The component built from here,
 its `site` export, and no wasi, as `wasm-tools component wit` reads
 them back.
 
-`routes.json` here is the factory generator's bytes, never a hand copy
-(`tests/test_manifest.py` pins its sha256); the component compiles it
-in. The build recipe and its toolchain pin are in `BUILD.md`. `dist/`
+`routes.json` here is this repository's own route table: the factory's
+bytes, carried unchanged, never a hand copy (`tests/test_manifest.py`
+pins its sha256). No command writes or checks it yet, on either side.
+The component compiles it in, and `bin/build` copies it to
+`dist/routes.json`. The build recipe and its toolchain pin are in `BUILD.md`. `dist/`
 is built by `bin/build`, never tracked: it holds what the host vets and
 runs, the component and `routes.json` among it, and the release package
 carries it with the index `tehas-package.sha256`.

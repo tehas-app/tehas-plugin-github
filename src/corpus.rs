@@ -26,8 +26,8 @@ pub struct Operation {
 /// host's `http.request` through the shell with the caller work
 /// (tehas-factory#3325), and until then they are not part of the
 /// component, so they contribute no document to check. The mapping's
-/// bytes do not depend on this: they are the factory's generated ones,
-/// pinned by the manifest test.
+/// bytes do not depend on this: they are the factory's, carried
+/// unchanged in `src/routes.json`, and pinned by the manifest test.
 fn documents() -> Vec<String> {
     Vec::new()
 }

@@ -50,7 +50,7 @@ Container level (C4). Today the repository holds:
 | The manifest test | that the manifest fits the schema and the adapter rules | `tests/test_manifest.py` |
 | The adapter's source | GitHub's routes, fields, headers and statuses; the pure decisions and, in one shell module, the effects | `src/` (R11 to R14 count here) |
 | The world's copy | the `tehas:adapter@2.0.0` world, byte copies of the factory's `adapter.wit`, `http.wit` and `log.wit` | `wit/` |
-| The routes table | the generated method-and-shape mapping | `src/routes.json`, copied to `dist/routes.json` by `bin/build` |
+| The routes table | this repository's own method-and-shape mapping: the factory's bytes, carried unchanged; no command writes or checks it yet | `src/routes.json`, copied to `dist/routes.json` by `bin/build` |
 | The vendoring rows | what each crate under `crates/` was copied from, and at which revision | `crates/PROVENANCE`, copied to `dist/PROVENANCE` by `bin/build` |
 | The build command and the packer | the one build, offline, and the release package with its index and digest | `bin/build`, `tools/pack.py`, held by `tests/test_package.py` |
 | The build recipe | the component build as it runs, and the one compiler and reader it pins | `BUILD.md` |
@@ -72,7 +72,7 @@ work (tehas-factory#3325), written over the typed seam.
 | --- | --- | --- |
 | The manifest's shape | tehas-factory, `api/plugin-manifest.schema.json` | `schema/` here, a byte copy pinned by sha256 (0 hand copies) |
 | The origins GitHub is reached at | `tehas-plugin.json` | the vetted entry, which must name the same set with the same flags (by design) |
-| GitHub's routes, fields and statuses | this repository: `src/` and the generated `src/routes.json`; the factory's `console/github` copy is frozen until tehas-factory#3327 deletes it | nowhere else (the factory's architecture test counts them) |
+| GitHub's routes, fields and statuses | this repository: `src/` and its own route table, `src/routes.json`; the factory's `console/github` copy is frozen until tehas-factory#3327 deletes it | nowhere else (the factory's architecture test counts them) |
 
 **Ports, adapters and fakes.** The ports and their fakes are the
 factory's (`console/ports`). This repository is their GitHub adapter. The
