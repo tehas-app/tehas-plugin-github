@@ -266,33 +266,43 @@ class Data(unittest.TestCase):
                     f"{route.get('operation')}: a credential on an origin the manifest keeps it from",
                 )
 
-    def test_every_variable_names_a_closed_typed_word_and_never_a_host_composite(self) -> None:
-        # Part 10.1's value table: a variable's type is one of the closed
-        # words, or text(N) with N a positive integer. The composites
-        # `head` and `search` are the host's to build, never a route's
-        # ask; a variable may be named head, its type never.
+    def test_every_typed_value_names_a_closed_typed_word_and_never_a_host_composite(self) -> None:
+        # Part 10.1's value table: each typed value a route names, a
+        # variable's type and a query key's type alike (the two the
+        # removed mapping check read), is one of the closed words, or
+        # text(N) with N a positive integer. The composites `head` and
+        # `search` are the host's to build, never a route's ask; a value
+        # may be named head, its type never.
         value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
         assert isinstance(value, dict)
         routes = value.get("routes")
         assert isinstance(routes, list)
-        seen = 0
+        typed: list[tuple[str, object]] = []
         for route in routes:
             assert isinstance(route, dict)
+            operation = route.get("operation")
             variables = route.get("variables", [])
             assert isinstance(variables, list)
             for variable in variables:
                 assert isinstance(variable, dict)
-                ty = variable.get("ty")
-                where = f"{route.get('operation')}: {variable.get('name')}"
-                self.assertNotIn(ty, HOST_COMPOSITES, f"{where}: {ty} is the host's to build")
-                self.assertIsInstance(ty, str, f"{where}: no type")
-                assert isinstance(ty, str)
-                self.assertTrue(
-                    ty in TYPED_WORDS or TEXT_WORD.fullmatch(ty) is not None,
-                    f"{where}: {ty!r} is no typed word of the mapping",
-                )
-                seen += 1
-        self.assertTrue(seen, "the mapping names no variable")
+                typed.append((f"{operation}: the variable {variable.get('name')}", variable.get("ty")))
+            keys = route.get("keys", [])
+            assert isinstance(keys, list)
+            for key in keys:
+                self.assertIsInstance(key, list, f"{operation}: a key that is not a pair")
+                assert isinstance(key, list)
+                self.assertEqual(len(key), 2, f"{operation}: a key that is not a pair")
+                typed.append((f"{operation}: the key {key[0]}", key[1]))
+        self.assertTrue(any(" the variable " in where for where, _ in typed), "the mapping names no variable")
+        self.assertTrue(any(" the key " in where for where, _ in typed), "the mapping names no query key")
+        for where, ty in typed:
+            self.assertNotIn(ty, HOST_COMPOSITES, f"{where}: {ty} is the host's to build")
+            self.assertIsInstance(ty, str, f"{where}: no type")
+            assert isinstance(ty, str)
+            self.assertTrue(
+                ty in TYPED_WORDS or TEXT_WORD.fullmatch(ty) is not None,
+                f"{where}: {ty!r} is no typed word of the mapping",
+            )
 
     def test_the_provenance_file_names_the_vendored_crates(self) -> None:
         # The vendored copies say, in data beside the crates and not in
