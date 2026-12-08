@@ -209,9 +209,9 @@ mod tests {
 mod proofs {
     use super::*;
 
-    /// The corpus is empty today: `operations` answers with no document,
-    /// so every graphql route of the mapping names a document the
-    /// component does not hold, and the builder refuses it.
+    /// The corpus is empty today: `operations` answers with no document.
+    /// That the builder then refuses every graphql route is held by the
+    /// tests, not here.
     #[kani::proof]
     #[kani::unwind(4)]
     fn the_corpus_is_empty() {

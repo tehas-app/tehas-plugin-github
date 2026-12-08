@@ -145,11 +145,12 @@ an empty cite, no link, an empty new-ticket page.
 
 The pure core carries Kani proofs (repository conventions v3 section
 7), in `#[cfg(kani)]` modules at the end of the module each proves:
-`transport` (the host's error table), `routes` (the value checks, the
-write cap and the query keys), `adapter_export` (the funnel's one send
-and its refusal) and `corpus` (the document check). The request
+`transport` (the host's error table), `routes` (some of the value
+checks, the write cap and the query keys), `adapter_export` (the funnel's one send
+and its refusal) and `corpus` (that the corpus is empty). The request
 builder, `routes::request`, has none yet: Kani does not finish a
-harness of it (docs/architecture.md, section 8). A plain build
+harness of it, nor of several value check properties
+(docs/architecture.md, section 8). A plain build
 does not see them, so the component's bytes and the package digest do
 not change with them.
 
@@ -170,9 +171,8 @@ refusal of the core carries a message, no property reads it, and the
 formatter's own code is more than the solver can follow. The standard
 library's `memchr`, which the searches by a character use, is put
 aside for a search one byte at a time with the same answer. The
-funnel's proof puts `routes::request` aside for an answer chosen
-freely, a request or a refusal, so it holds for every answer the
-builder gives.
+funnel's two proofs put `routes::request` aside, one for a builder
+that builds a request and one for a builder that refuses.
 
 Each harness proves its property for every input within a bound, and
 its doc comment says the bound: ASCII texts of a few bytes for the
