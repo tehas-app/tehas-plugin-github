@@ -71,8 +71,10 @@ The departures this repository takes (their reasons are in
   fetches `main` from GitHub to check the tag is on it, asks GitHub
   whether a release of the tag exists, signs the build provenance with
   Sigstore's public instance and stores it with GitHub, and creates the
-  release on GitHub with its one asset. Nothing else reaches the
-  network.
+  release on GitHub with its one asset. The `package` job also
+  installs the pinned wasm-tools by version from its lockfile, before
+  the offline build, to read the component's imports back. Nothing
+  else reaches the network.
 
 The architecture test reads `.tehas/architecture.toml`; each count is a
 ratchet.
