@@ -440,6 +440,22 @@ fn comment_answer(path: &str) -> Vec<u8> {
     format!(r#"{{"data":{{"repository":{{"id":"R_kgDOV9AT5Q"}},"nodes":[{node}]}}}}"#).into_bytes()
 }
 
+/// A CommentsHistory answer whose every comment node names `repository`
+/// as its own: the shape the factory's document gives once it selects
+/// the comment's repository. The rest of the bytes are the recording's.
+fn with_comment_repository(body: &[u8], repository: &str) -> Vec<u8> {
+    let mut answer: serde_json::Value = serde_json::from_slice(body).expect("a recording is json");
+    for node in answer["data"]["nodes"]
+        .as_array_mut()
+        .expect("the nodes")
+        .iter_mut()
+        .filter(|n| n.is_object())
+    {
+        node["repository"] = serde_json::json!({ "id": repository });
+    }
+    serde_json::to_vec(&answer).expect("json")
+}
+
 /// One issue node of the BodiesHistory shape, carried under an alias. The
 /// node's bytes come from a recording; the wrapper is composed from the
 /// document's own selection shape.
@@ -722,8 +738,8 @@ fn reads_graphql_a_history_answer_that_is_not_whole_answers_none() {
 /// gives whole, oldest first, the editor folded, the text without markers.
 #[test]
 fn reads_graphql_the_note_edits_read_gives_the_versions_oldest_first() {
-    let edits = reads_graphql::note_edits(&recorded("edits/live/nodes.answer.json"))
-        .expect("the whole history");
+    let live = with_comment_repository(&recorded("edits/live/nodes.answer.json"), "R_kgDOV9AT5Q");
+    let edits = reads_graphql::note_edits(&live).expect("the whole history");
     assert_eq!(edits.len(), 2);
     assert_eq!(edits[0].after, "Kept.");
     assert_eq!(edits[0].at, 1_795_702_471);
@@ -737,6 +753,27 @@ fn reads_graphql_the_note_edits_read_gives_the_versions_oldest_first() {
         assert!(matches!(by.realm, site::Realm::CodeHost));
         assert!(edit.markers.is_empty());
     }
+}
+
+/// A comment is read only as the instance's own: the global id the read
+/// asks by names no repository, so a node whose repository is not the
+/// answered repository, or a node that names none, reads None, whole
+/// read and batch alike. A comment of another project the credential can
+/// see never answers as this project's history.
+#[test]
+fn reads_graphql_a_comment_of_another_repository_reads_none() {
+    let live = recorded("edits/live/nodes.answer.json");
+    for body in [
+        with_comment_repository(&live, "R_other_private"),
+        with_comment_repository(&live, ""),
+        live.clone(),
+    ] {
+        assert!(reads_graphql::note_edits(&body).is_none());
+        assert!(reads_graphql::comment_edits_of(&body).is_none());
+    }
+    let own = with_comment_repository(&live, "R_kgDOV9AT5Q");
+    assert!(reads_graphql::note_edits(&own).is_some());
+    assert!(reads_graphql::comment_edits_of(&own).is_some());
 }
 
 /// The note edits refusals, each a bare comment node of a recording held
@@ -1269,8 +1306,8 @@ fn reads_graphql_the_together_read_fails_where_one_node_does_not_read() {
 /// be named and fails the read.
 #[test]
 fn reads_graphql_the_comment_edits_of_read_keys_the_comments_it_reads() {
-    let got = reads_graphql::comment_edits_of(&recorded("edits/live/nodes.answer.json"))
-        .expect("the batch");
+    let live = with_comment_repository(&recorded("edits/live/nodes.answer.json"), "R_kgDOV9AT5Q");
+    let got = reads_graphql::comment_edits_of(&live).expect("the batch");
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].0, "IC_kwDOV9AT5c8AAAABrNMQ6A");
     assert_eq!(got[0].1.as_ref().expect("whole").len(), 2);

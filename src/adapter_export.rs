@@ -122,7 +122,18 @@ struct Shell(Ask);
 
 impl Transport for Shell {
     fn request(&mut self, request: &Outbound) -> Result<transport::Answer, transport::Error> {
-        (self.0)(&mut Gate, request)
+        // The unit laws drive the handles themselves: there the shell
+        // answers from the fake host the law sets for its thread, and
+        // never reaches the world's import, which a native build lacks.
+        #[cfg(test)]
+        {
+            let _ = self.0;
+            tests::faked(request)
+        }
+        #[cfg(not(test))]
+        {
+            (self.0)(&mut Gate, request)
+        }
     }
 }
 
@@ -2093,8 +2104,83 @@ mod tests {
     use super::*;
     use crate::transport::{failure, Answer, Error, Outbound, Rule};
     use wit_site::{
-        GuestBlueprintWrites, GuestCodeHost, GuestCodeHostWrites, GuestTicketWrites, GuestTickets,
+        GuestBlueprintWrites, GuestBlueprints, GuestBoard, GuestCodeHost, GuestCodeHostWrites,
+        GuestTicketWrites, GuestTickets,
     };
+
+    /// The fake host of one thread's law: the requests it was asked, and
+    /// the replies it gives in turn, the last one again for every ask
+    /// past them.
+    type Faked = (Vec<Outbound>, Vec<Result<Answer, Error>>);
+
+    thread_local! {
+        static FAKED: RefCell<Option<Faked>> = const { RefCell::new(None) };
+    }
+
+    /// What the shell answers in a unit law: the thread's fake host, or,
+    /// where the law set none, the host's refusal of a route it does not
+    /// hold, so no law ever reaches the world's import.
+    pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
+        FAKED.with(|faked| {
+            let mut faked = faked.borrow_mut();
+            let Some((asked, replies)) = faked.as_mut() else {
+                return Err(Error::Refused(Rule::Route));
+            };
+            asked.push(request.clone());
+            match replies.len() {
+                0 => Err(Error::Refused(Rule::Route)),
+                1 => replies[0].clone(),
+                _ => replies.remove(0),
+            }
+        })
+    }
+
+    /// Runs `law` with the handles' shell answering from `replies`, and
+    /// gives back what the law returned beside every request it asked.
+    fn through<R>(
+        replies: Vec<Result<Answer, Error>>,
+        law: impl FnOnce() -> R,
+    ) -> (R, Vec<Outbound>) {
+        FAKED.with(|faked| *faked.borrow_mut() = Some((Vec::new(), replies)));
+        let got = law();
+        let asked = FAKED
+            .with(|faked| faked.borrow_mut().take())
+            .map(|(asked, _)| asked)
+            .unwrap_or_default();
+        (got, asked)
+    }
+
+    /// The three reads of a comment's history ask the site by the
+    /// comment's global id, which names no repository: the answer could
+    /// be a comment of any repository the credential reads. Until the
+    /// factory's document selects the comment's repository, each answers
+    /// the ports' `Refused(Unsupported)` through its handle and asks no
+    /// host; the batch answers each asked id so, one answer per id.
+    #[test]
+    fn the_comment_history_reads_refuse_before_any_request() {
+        let body = br#"{"data":{"repository":{"id":"R_kgDOV9AT5Q"},"nodes":[]}}"#;
+        let ok = || answered(200, &[], body);
+        let (got, asked) = through(vec![ok()], || {
+            Tickets::default().note_edits("IC_kwDOV9AT5c8AAAABrNMQ6A".to_string(), 10)
+        });
+        refused(&got.expect_err("refused"));
+        assert!(asked.is_empty(), "note-edits asked the host");
+        let (got, asked) = through(vec![ok()], || {
+            Blueprints::default().comment_edits("IC_kwDOV9AT5c8AAAABrNMQ6A".to_string(), 10)
+        });
+        refused(&got.expect_err("refused"));
+        assert!(asked.is_empty(), "comment-edits asked the host");
+        let ids = vec!["IC_a".to_string(), "IC_b".to_string()];
+        let (got, asked) = through(vec![ok()], || {
+            Blueprints::default().comment_edits_of(ids.clone(), 10)
+        });
+        assert!(asked.is_empty(), "comment-edits-of asked the host");
+        assert_eq!(got.len(), 2, "one answer per asked id");
+        for ((id, answer), want) in got.iter().zip(&ids) {
+            assert_eq!(id, want);
+            refused(answer.as_ref().expect_err("refused"));
+        }
+    }
 
     /// What every unwired method answers, in the world's words: the
     /// outcome is the world's own, shared through the outcome interface.
@@ -2176,7 +2262,6 @@ mod tests {
             // The ticket realm: the history, the edits, the links, the
             // lists, the vocabulary, the search and the closers.
             ("tickets", "history", "IssueEvents"),
-            ("tickets", "note-edits", "CommentsHistory"),
             ("tickets", "blockers", "IssueBlockers"),
             ("tickets", "parts", "IssueParts"),
             ("tickets", "recent", "SearchIssues"),
@@ -2191,10 +2276,8 @@ mod tests {
             // The blueprint realm: its edits, beside the tickets' notes.
             ("blueprints", "search", "SearchIssues"),
             ("blueprints", "body-edits", "BodiesHistory"),
-            ("blueprints", "comment-edits", "CommentsHistory"),
             ("blueprints", "body-edits-of", "BodiesHistory"),
             ("blueprints", "body-edits-together", "BodiesHistory"),
-            ("blueprints", "comment-edits-of", "CommentsHistory"),
             // The board's files, which the code host answers.
             ("code_host", "changed-files", "BoardMoreFiles"),
             // The board realm: the queue page, the aliased blockers and
