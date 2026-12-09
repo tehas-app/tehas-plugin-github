@@ -10,15 +10,15 @@
 //! the one ruled departure (the repository `name` of every graphql
 //! route is an instance word beside `owner`), and the manifest test
 //! pins their sha256 and ties its origins to the manifest's. Each entry
-//! names
-//! the words the spec uses: operation, kind, method, path template,
-//! origin and pools, the typed value of every key, and the `when` of a
-//! conditional write's second step. The host fills `{owner}` and
-//! `{repo}` from the instance; on a persisted graphql route it fills
-//! `owner` and `name` from the instance and every other variable, an
-//! argument word, from the typed arguments of the port call in flight.
-//! The adapter names none of a graphql route's variables, and the
-//! composites (`head`, the search string) are the host's to build.
+//! names the words the spec uses: operation, kind, method, path
+//! template, origin and pools, the typed value of every key, and the
+//! `when` of a conditional write's second step. The host fills
+//! `{owner}` and `{repo}` from the instance; on a persisted graphql
+//! route it fills `owner` and `name` from the instance and every other
+//! variable, an argument word, from the typed arguments of the port
+//! call in flight. The adapter names none of a graphql route's
+//! variables, and the composites (`head`, the search string) are the
+//! host's to build.
 
 use serde::Deserialize;
 

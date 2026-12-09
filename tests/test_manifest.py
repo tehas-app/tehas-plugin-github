@@ -405,9 +405,9 @@ class Data(unittest.TestCase):
     def test_the_provenance_file_names_the_vendored_crates(self) -> None:
         # The vendored copies say, in data beside the crates and not in
         # prose, where each crate under crates/ was copied from and at
-        # which exact revision (the ruling of 2026-12-06 on this
-        # repository's build page: no commit hash in BUILD.md; BUILD.md
-        # names this file).
+        # which exact revision. BUILD.md, The recipe, says so: the
+        # revision is data, not prose, so BUILD.md names no commit hash
+        # and names this file instead.
         self.assertTrue(PROVENANCE.is_file(), "crates/PROVENANCE: missing")
         fields: dict[str, str] = {}
         for line in PROVENANCE.read_text(encoding="utf-8").splitlines():

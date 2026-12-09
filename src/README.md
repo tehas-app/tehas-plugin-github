@@ -32,19 +32,19 @@ The served reads of the caller work (tehas-factory#3325) answer over
 `transport::Transport`; the readers of their answers return the same
 way. What answers today, in plain words: the two rest reads (a
 ticket's comment page and the release list), the viewer, the code
-host's branch, tags, a branch's checks, change files, changes page
-and change timeline, the ticket realm's twelve reads (history,
-blockers, parts, the recent list and the search, closed since, kinds,
-marks, list, count, the aliased closers and the batch digests), the
-blueprint realm's search and its body edits, and the board's queue
-page, aliased blockers and open changes: twenty nine registrations in
-all, each answering whole or refusing, nothing made up. The edits of
-a note or a comment, the checks at a commit, the facts and the recent
-tags answer `Refused(Unsupported)` until the factory's documents can
-answer them whole. The component built from here,
-`dist/wasm/adapter.wasm`, has the world's `outcome` and `http` imports,
-its `site` export, and no wasi, as `wasm-tools component wit` reads
-them back.
+host's branch, tags, a branch's checks of one check name, change
+files, changes page and change timeline, the ticket realm's twelve
+reads (history, blockers, parts, the recent list and the search,
+closed since, kinds, marks, list, count, the aliased closers and the
+batch digests), the blueprint realm's search and its body edits, and
+the board's queue page, aliased blockers and open changes: twenty nine
+registrations in all, each answering whole or refusing, nothing made
+up. The edits of a note or a comment, the checks at a commit, the
+facts and the recent tags answer `Refused(Unsupported)` until the
+factory's documents can answer them whole. The component built from
+here, `dist/wasm/adapter.wasm`, has the world's `outcome` and `http`
+imports, its `site` export, and no wasi, as `wasm-tools component wit`
+reads them back.
 
 `routes.json` here is this repository's own route table: the factory's
 bytes, never a hand copy (`tests/test_manifest.py` pins its sha256),

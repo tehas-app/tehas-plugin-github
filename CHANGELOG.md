@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- No served read ignores a filter, an ask or a window it cannot honour:
+  each refuses it, `Refused(Unsupported)` recorded on the handle's
+  tally, before any request. The changes read (`PullsList`) carries the
+  states, the head and one mark, and refuses an author, closing
+  blueprints, a merge time, an update time, numbers, bodies and more
+  than one mark (the list's labels take a change carrying any of
+  several). The board's open work (`OpenWork`) refuses a filter that
+  names a mark, a kind or a target. The board's open changes
+  (`BoardPulls`) carry the states and the head alone, and refuse a
+  filter past them and an ask of files, closing blueprints, siblings or
+  activity, and they are ordered by number as a number. The branch
+  checks (`BranchChecks` requires a check name) refuse every check of a
+  branch, a call with no name; the factory change is an optional check
+  name. Each of these reads widens when a factory document carries what
+  it refuses. The closed-since read keeps the tickets closed at or after
+  its time: the document's `since` takes a ticket updated since. A
+  single keyed read (the history, the blockers, the parts, the changed
+  files, the activity, the body edits) answers `NotFound` where the
+  site's NOT_FOUND error, scoped to its asked field, vouches for the
+  null there, and the tag resolve read where the site answers its ref
+  null; every other error stays `Unread(Malformed)`. The together read
+  of body edits fails only on what names no one number, and keeps each
+  number's own `Unread` with it. A link read from the site keeps the
+  world's web link rule or its item is `Unread(Malformed)`; the search
+  reads count their raw nodes against the call's `first` before dropping
+  any; and the batch comment edits, still unregistered, are keyed by the
+  ids asked.
 - The served reads fail closed where their documents cannot answer
   whole. Six reads registered earlier in this cycle leave the served
   set and answer `Refused(Unsupported)`, each until a factory document
@@ -35,51 +62,52 @@
   the owner and the name, and the component holds those words when it
   loads the mapping. `src/operations.json`, the persisted operations,
   ships in the release package as `dist/operations.json`.
-- The read realms ship their typed readers, realm by realm. Twenty
-  five reads register beside the ten served since the caller work,
-  each on its typed reader, its laws written first (RED then GREEN),
-  and one registration row in the served set: the ticket realm's
-  history, note edits, blockers, parts, recent list, search, closed
-  since, kinds, marks with stable ids, list, count, the aliased
-  closers and the batch digests, the last two on the one aliased
-  document; the blueprint realm's own search and its body and comment
-  edits; the board's queue page, aliased blockers and open changes,
-  with a change's files answered on the code host; and the code
-  host's changes page and a change's timeline. Every variable of
-  every one of them is the host's: the body names the operation and
-  gives no variable of the component's own, and a read whose answer
-  does not decode reads the ports' `Unread(Malformed)`, nothing made
-  up. The reads the committed mapping holds no route for (the single
-  ticket, the single blueprint, the compare and the file, the release
-  lookups, the write probes and the changed and delta reads) and the
-  reads the corpus holds no document for (the targets, the members,
-  the filed and marked finds, the reviews, the review comments and
-  the conversation) stay refused as they were: a read registers only
-  when it answers whole.
+- The read realms ship their typed readers, realm by realm. Twenty five
+  reads register beside the ten served since the caller work, each on
+  its typed reader, its laws written first (RED then GREEN), and one
+  registration row in the served set: the ticket realm's history,
+  blockers, parts, recent list, search, closed since, kinds, marks with
+  stable ids, list, count, the aliased closers and the batch digests,
+  the last two on the one aliased document; the blueprint realm's own
+  search and its body edits; the board's queue page, aliased blockers
+  and open changes, with a change's files answered on the code host; and
+  the code host's changes page and a change's timeline. Every variable
+  of every one of them is the host's: the body names the operation and
+  gives no variable of the component's own, and a read whose answer does
+  not decode reads the ports' `Unread(Malformed)`, nothing made up. The
+  reads the committed mapping holds no route for (the single ticket, the
+  single blueprint, the compare and the file, the release lookups, the
+  write probes and the changed and delta reads) and the reads the corpus
+  holds no document for (the targets, the members, the filed and marked
+  finds, the reviews, the review comments and the conversation) stay
+  refused as they were: a read registers only when it answers whole. The
+  note edits and the comment edits registered here too and are withdrawn
+  since, as the entry on the reads that fail closed says.
 - The persisted reads answer. The repository name of every persisted
-  graphql route is an instance word beside the owner, so the host
-  fills both from the instance; every other variable of a graphql
-  route stays an argument word, as the factory's bytes have it, which
-  the host fills from the typed arguments of the port call in flight.
-  That is the mapping's one departure from the factory's bytes, the
-  ruling of 2026-12-09 on tehas-factory#3326: no route, operation,
-  path, origin or pool departs. The component gives no word on a
-  persisted route: a graphql body names its operation and gives no
-  variable, a mapping whose graphql routes do not keep those source
-  words does not load, so every operation then refuses before any
-  request, and no route lets the caller choose the repository's owner
-  or name (the laws go first, RED then GREEN; `tests/test_manifest.py`
-  pins the mapping bytes and their one departure, which joins the
-  factory's bytes again with the caller work, tehas-factory#3325).
-  Seven persisted code host reads register beside the two rest reads and the viewer,
-  each through its typed reader from the last round: the head of a
-  branch, the commit a tag peels to, the tag list whole and by page,
-  the checks of a commit and of a branch, and the repository's facts.
+  graphql route is an instance word beside the owner, so the host fills
+  both from the instance; every other variable of a graphql route stays
+  an argument word, as the factory's bytes have it, which the host fills
+  from the typed arguments of the port call in flight. That is the
+  mapping's one departure from the factory's bytes, the ruling of
+  2026-12-09 on tehas-factory#3326: no route, operation, path, origin or
+  pool departs. The component gives no word on a persisted route: a
+  graphql body names its operation and gives no variable, a mapping
+  whose graphql routes do not keep those source words does not load, so
+  every operation then refuses before any request, and no route lets the
+  caller choose the repository's owner or name (the laws go first, RED
+  then GREEN; `tests/test_manifest.py` pins the mapping bytes and their
+  one departure, which joins the factory's bytes again with the caller
+  work, tehas-factory#3325). Persisted code host reads register beside
+  the two rest reads and the viewer, each through its typed reader from
+  the last round: the head of a branch, the commit a tag peels to, the
+  tag list whole and the checks of a branch. The tag list by page, the
+  checks of a commit and the repository's facts registered here too and
+  are withdrawn since, as the entry on the reads that fail closed says.
   A host that holds no persisted route yet answers these requests with
   its own refusal; the reads build, send once, and fail closed like
-  every other answer. The per repository reads of the other realms
-  still wait for their typed readers: a read registers only when it
-  answers whole.
+  every other answer. The per repository reads of the other realms still
+  wait for their typed readers: a read registers only when it answers
+  whole.
 - The served reads answer values, not unread words. The persisted
   operations join the release: `src/operations.json` is a byte copy of
   the factory's query corpus, pinned by `tests/operations/PROVENANCE`

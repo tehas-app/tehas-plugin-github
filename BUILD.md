@@ -196,22 +196,29 @@ unread word: `Unread(Cut)` where more pages follow or the list is
 longer than the caller's bound, `Unread(Inconsistent)` where a count
 disagrees with the nodes given, and `Unread(Malformed)` only for an
 answer that does not parse as its document, more nodes than its
-`first` among them. A filtered read refuses, `Refused(Unsupported)`,
-a filter its document cannot express, and a read of a window refuses
-the window last, before any request. A batch read answers each asked
-key once, in the order asked, a number the site holds not as
-`NotFound` alone. The graphql reads ask through the persisted
-operations: the body names the operation, never the document text
-(the factory's decision 196), and gives no variable: the host fills
-the owner and the name from the instance and every other variable
-from the port call in flight, and a mapping whose graphql routes do
-not keep those words does not load. An operation the corpus does not
-hold builds nothing, before any request. Every operation outside
-them, read or write, arrives as the ports' `Refused(Unsupported)`,
-and words a request cannot be built from never reach the host: fail
-closed, never sent. The three web words (`cite`, `link`,
-`new_ticket_link`) are not calls and answer as unwired: an empty
-cite, no link, an empty new-ticket page.
+`first` among them. A filtered read refuses, `Refused(Unsupported)`, a
+filter or an ask its document cannot express, and a read of a window
+refuses the window last, before any request: the changes, the board's
+open work and open changes, and the branch checks of no check name
+among them. The closed-since read keeps the tickets closed at or after
+its time, the document's `since` taking a ticket updated since. A
+single keyed read answers `NotFound` where the site's NOT_FOUND error,
+scoped to its asked field, vouches for the null there. A link read
+from the site keeps the world's web link rule, or its item is
+`Unread(Malformed)`. A batch read answers each asked key once, in the
+order asked, a number the site holds not as `NotFound` alone; the
+together read of body edits fails only on what names no one number.
+The graphql reads ask through the persisted operations: the body names
+the operation, never the document text (the factory's decision 196),
+and gives no variable: the host fills the owner and the name from the
+instance and every other variable from the port call in flight, and a
+mapping whose graphql routes do not keep those words does not load. An
+operation the corpus does not hold builds nothing, before any request.
+Every operation outside them, read or write, arrives as the ports'
+`Refused(Unsupported)`, and words a request cannot be built from never
+reach the host: fail closed, never sent. The three web words (`cite`,
+`link`, `new_ticket_link`) are not calls and answer as unwired: an
+empty cite, no link, an empty new-ticket page.
 
 The three write realms, the tickets writes, the blueprint writes and
 the code host writes, wait for their work: none opens, and every
