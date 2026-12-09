@@ -9,16 +9,15 @@
   blueprints, a merge time, an update time, numbers, bodies and more
   than one mark (the list's labels take a change carrying any of
   several). The board's open work (`OpenWork`) refuses a filter that
-  names a mark, a kind or a target, and an ask the document cannot
-  fill: a depth other than a cut of no note, a history window, a window
-  of any kind, the closing changes and a control ticket; it reads each
-  ticket cut, with no note, history or closing change, and the marks
-  not read narrow nothing it reads. The history (`IssueEvents`) keeps
-  its `only`: each kind maps onto the item types of the document's
-  `$types`, which the host fills, and the read keeps the events of
-  those item types alone; an `only` that names the priority or the
-  unknown, which no item type gives, or no kind at all, is refused.
-  The board's open changes
+  names a mark, a kind or a target, and an ask the document cannot fill:
+  a depth other than a cut of no note, a history window, a window of any
+  kind, the closing changes and a control ticket; it reads each ticket
+  cut, with no note, history or closing change, and the marks not read
+  narrow nothing it reads. The history (`IssueEvents`) keeps its `only`:
+  each kind maps onto the item types of the document's `$types`, which
+  the host fills, and the read keeps the events of those item types
+  alone; an `only` that names the priority or the unknown, which no item
+  type gives, or no kind at all, is refused. The board's open changes
   (`BoardPulls`) carry the states and the head alone, and refuse a
   filter past them and an ask of files, closing blueprints, siblings or
   activity, and they are ordered by number as a number. The branch
@@ -31,14 +30,18 @@
   files, the activity, the body edits) answers `NotFound` where the
   site's NOT_FOUND error, scoped to its asked field, vouches for the
   null there, or where a NOT_FOUND scoped to the repository vouches for
-  a repository null, and the tag resolve read where the site answers
-  its ref null; every other error stays `Unread(Malformed)`. The together read
-  of body edits fails only on what names no one number, and keeps each
-  number's own `Unread` with it. A link read from the site keeps the
-  world's web link rule or its item is `Unread(Malformed)`; the search
-  reads count their raw nodes against the call's `first` before dropping
-  any; and the batch comment edits, still unregistered, are keyed by the
-  ids asked.
+  a repository null, and the tag resolve read where the site answers its
+  ref null; every other error stays `Unread(Malformed)`. The together
+  read of body edits fails only on what names no one number, and keeps
+  each number's own `Unread` with it. A link read from the site keeps
+  the world's web link rule or its item is `Unread(Malformed)`; the
+  search reads count their raw nodes against the call's `first` before
+  dropping any; and the batch comment edits, still unregistered, are
+  keyed by the ids asked. The new ticket link, which the component
+  cannot build (the host fills the owner and the name and never tells
+  them), answers `https://adapter.invalid/`, a link that keeps the web
+  link rule and opens nothing, in place of an empty text that kept no
+  rule.
 - The served reads fail closed where their documents cannot answer
   whole. Six reads registered earlier in this cycle leave the served
   set and answer `Refused(Unsupported)`, each until a factory document

@@ -218,7 +218,8 @@ Every operation outside them, read or write, arrives as the ports'
 `Refused(Unsupported)`, and words a request cannot be built from never
 reach the host: fail closed, never sent. The three web words (`cite`,
 `link`, `new_ticket_link`) are not calls and answer as unwired: an
-empty cite, no link, an empty new-ticket page.
+empty cite, no link, and a new-ticket link that keeps the web link
+rule and opens nothing (`https://adapter.invalid/`).
 
 The three write realms, the tickets writes, the blueprint writes and
 the code host writes, wait for their work: none opens, and every
