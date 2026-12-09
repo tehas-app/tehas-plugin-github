@@ -1398,6 +1398,28 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> R
     Ok(())
 }
 
+/// Whether the open work document can fill `ask`, decided before any
+/// request. `OpenWork` reads each open ticket cut, with no note, no
+/// history and no closing change, and no control ticket beside them: a
+/// depth past a cut of no note, a history window, a window of any kind,
+/// the closing changes and a control ticket are the ports'
+/// `Refused(Unsupported)`, not an answer of empty lists the ask never
+/// meant. The marks not read narrow nothing it reads. The filter is held
+/// by [`filter_carried`].
+fn open_work_carried(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
+    filter_carried(&ask.filter, Carries::OpenWork)?;
+    let cut_alone = matches!(ask.depth, world::Depth::Cut(world::DepthCut { notes: 0 }));
+    if !cut_alone
+        || ask.history.is_some()
+        || !ask.history_by_kind.is_empty()
+        || ask.changes.is_some()
+        || ask.control.is_some()
+    {
+        return Err(Refusal::Unsupported);
+    }
+    Ok(())
+}
+
 /// A check decided before any request, on a handle: what it refuses is
 /// recorded on the handle's tally and answered, and nothing is asked.
 fn checked_on<H: Handle>(handle: &H, port: &str, check: Result<(), Refusal>) -> Answer<()> {
@@ -2417,18 +2439,16 @@ impl wit_site::GuestBoard for Board {
     /// variable, the host filling the page; the answer names each issue it
     /// holds, and an issue it cannot vouch whole is unread, alone. The
     /// control is none: no host asks it, so a component answers none.
-    /// The filter is kept: the document carries no mark, kind or target,
-    /// so a filter that names one is refused before any request.
+    /// The ask is kept: the document carries no mark, kind or target and
+    /// reads each ticket cut, with no note, history or closing change, so
+    /// an ask that names one is refused before any request
+    /// ([`open_work_carried`]).
     fn open_work(
         &self,
         ask: wit_site::BoardAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::OpenWork> {
-        checked_on(
-            self,
-            "board",
-            filter_carried(&ask.filter, Carries::OpenWork),
-        )?;
+        checked_on(self, "board", open_work_carried(&ask))?;
         let items = self.read_words("board", "open-work", no_words(), read_open_work)?;
         let items = self.within("board", items, bound)?;
         Ok(wit_site::OpenWork {
@@ -3119,6 +3139,91 @@ mod tests {
                 Board::default().open_work(board_ask(filter), 50)
             });
             assert_eq!(asked.len(), 1, "open work of open {open:?}");
+        }
+    }
+
+    /// `board.open_work` keeps the rest of its ask: the open work
+    /// document reads each ticket cut, with no note, no history and no
+    /// closing change. A depth past a cut of no note, a history window,
+    /// a window of any kind, the closing changes and a control ticket each
+    /// answer the ports' `Refused(Unsupported)`, recorded on the handle's
+    /// tally, before any request. The marks not read narrow nothing the
+    /// document reads, so they ask once, as the cut of no note does.
+    #[test]
+    fn an_open_work_ask_the_document_cannot_fill_is_refused_before_any_request() {
+        let none = || answered(200, &[], b"{}");
+        let ask = || board_ask(any_filter());
+        let refusing: Vec<(&str, wit_site::BoardAsk)> = vec![
+            (
+                "a cut of notes",
+                wit_site::BoardAsk {
+                    depth: world::Depth::Cut(world::DepthCut { notes: 5 }),
+                    ..ask()
+                },
+            ),
+            (
+                "the last notes",
+                wit_site::BoardAsk {
+                    depth: world::Depth::Last(world::DepthLast { notes: 0 }),
+                    ..ask()
+                },
+            ),
+            (
+                "every note",
+                wit_site::BoardAsk {
+                    depth: world::Depth::All,
+                    ..ask()
+                },
+            ),
+            (
+                "a history",
+                wit_site::BoardAsk {
+                    history: Some(wit_site::Window::Whole(100)),
+                    ..ask()
+                },
+            ),
+            (
+                "a history by kind",
+                wit_site::BoardAsk {
+                    history_by_kind: vec![(
+                        wit_site::HappenedKind::Marked,
+                        wit_site::Window::Whole(50),
+                    )],
+                    ..ask()
+                },
+            ),
+            (
+                "the closing changes",
+                wit_site::BoardAsk {
+                    changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(10))),
+                    ..ask()
+                },
+            ),
+            (
+                "a control ticket",
+                wit_site::BoardAsk {
+                    control: Some(wit_site::TicketKey::Number("1".to_string())),
+                    ..ask()
+                },
+            ),
+        ];
+        for (name, refused_ask) in refusing {
+            let handle = Board::default();
+            let (got, asked) = through(vec![none()], || handle.open_work(refused_ask, 50));
+            refused(&got.expect_err(name));
+            assert!(asked.is_empty(), "open work asked for {name}");
+            assert!(
+                tallied_unsupported(&Board::take_reports(&handle)),
+                "{name} is not on the tally"
+            );
+        }
+        let not_read = wit_site::BoardAsk {
+            marks_not_read: vec![wit_site::Mark::Epic],
+            ..ask()
+        };
+        for kept in [ask(), not_read] {
+            let (_, asked) = through(vec![none()], || Board::default().open_work(kept, 50));
+            assert_eq!(asked.len(), 1, "open work of a cut of no note");
         }
     }
 

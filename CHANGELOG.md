@@ -9,7 +9,11 @@
   blueprints, a merge time, an update time, numbers, bodies and more
   than one mark (the list's labels take a change carrying any of
   several). The board's open work (`OpenWork`) refuses a filter that
-  names a mark, a kind or a target. The board's open changes
+  names a mark, a kind or a target, and an ask the document cannot
+  fill: a depth other than a cut of no note, a history window, a window
+  of any kind, the closing changes and a control ticket; it reads each
+  ticket cut, with no note, history or closing change, and the marks
+  not read narrow nothing it reads. The board's open changes
   (`BoardPulls`) carry the states and the head alone, and refuse a
   filter past them and an ask of files, closing blueprints, siblings or
   activity, and they are ordered by number as a number. The branch
