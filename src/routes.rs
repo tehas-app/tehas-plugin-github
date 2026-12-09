@@ -301,6 +301,18 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
     None
 }
 
+/// The two writes of the committed mapping, each with whether it is
+/// conditional (its `when`): the one home of that list. The stand-in
+/// `a_write` of the proofs and the test
+/// `the_writes_are_the_routes_on_the_writes_pool` both read it, so the
+/// proof of the write cap holds for the writes the mapping has, and a
+/// rename in this list turns the test red. The mapping stays the only
+/// owner of the writes (R1): this list belongs to the test and proof
+/// code alone, and no build of the component sees it or the code that
+/// reads it.
+#[cfg(any(test, kani))]
+const WRITE_SET: [(&str, bool); 2] = [("labels.create", false), ("labels.update", true)];
+
 // ------------------------------------------- the shell's one request builder
 
 use crate::transport::Outbound;
@@ -569,12 +581,18 @@ mod tests {
             .filter(|r| m.is_write(&r.operation))
             .map(|r| (r.operation.as_str(), r.when.is_some()))
             .collect();
-        assert_eq!(writes, [("labels.create", false), ("labels.update", true)]);
+        assert_eq!(writes, WRITE_SET);
         let write = |operation: &str, conditional: bool| Write {
             operation: operation.into(),
             conditional,
         };
-        let both = [write("labels.create", false), write("labels.update", true)];
+        let both: Vec<Write> = WRITE_SET
+            .iter()
+            .map(|(operation, conditional)| Write {
+                operation: (*operation).into(),
+                conditional: *conditional,
+            })
+            .collect();
         assert_eq!(writes_over(|op| m.is_write(op), 2, &both), None);
         assert!(writes_over(|op| m.is_write(op), 1, &both).is_some());
         assert!(writes_over(|op| m.is_write(op), 9, &[write("tickets.notes", false)]).is_some());
@@ -696,11 +714,12 @@ mod proofs {
 
     /// The write operations of the mapping's shape: the stand-in for
     /// [`Mapping::is_write`] over the parsed mapping, which a proof cannot
-    /// read from `routes.json` within any bound. The test
-    /// `the_writes_are_the_routes_on_the_writes_pool` holds that the
-    /// committed mapping's writes are these two.
+    /// read from `routes.json` within any bound. It reads the names from
+    /// `WRITE_SET`, the one home of the two writes, which the test
+    /// `the_writes_are_the_routes_on_the_writes_pool` ties to the
+    /// committed mapping.
     fn a_write(operation: &str) -> bool {
-        operation == "labels.create" || operation == "labels.update"
+        WRITE_SET.iter().any(|(name, _)| *name == operation)
     }
 
     /// The write cap: a call goes over exactly when it names an operation
