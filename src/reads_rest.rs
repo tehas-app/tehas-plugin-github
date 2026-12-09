@@ -512,8 +512,9 @@ const ROWS: &[Row] = &[
 
 /// The markers of `body` and the text without them, as the factory's
 /// reading gives them: the markers in the order they stand, the text
-/// without the wrapped ones.
-fn read_markers(body: &str) -> (String, Vec<wit_site::Marker>) {
+/// without the wrapped ones. Shared with the graphql readers, which
+/// read a comment edit's diff with the same one rule (R1).
+pub(crate) fn read_markers(body: &str) -> (String, Vec<wit_site::Marker>) {
     let lines = lines(body);
     let dead = dead(body, &lines);
     let mut found = wrapped(body, &lines, &dead);

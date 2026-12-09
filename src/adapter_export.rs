@@ -228,6 +228,109 @@ const SERVED_READS: &[ServedRead] = &[
         method: "facts",
         operation: "Repository",
     },
+    // The ticket realm: the history, the edits, the links, the lists, the
+    // vocabulary, the search and the closers, each on its persisted
+    // operation, the host filling every variable.
+    ServedRead {
+        port: "tickets",
+        method: "history",
+        operation: "IssueEvents",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "note-edits",
+        operation: "CommentsHistory",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "blockers",
+        operation: "IssueBlockers",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "parts",
+        operation: "IssueParts",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "recent",
+        operation: "SearchIssues",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "search",
+        operation: "SearchIssues",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "closed-since",
+        operation: "ClosedSince",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "kinds",
+        operation: "IssueTypes",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "marks",
+        operation: "LabelsWithIds",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "list",
+        operation: "IssueList",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "count",
+        operation: "SearchCount",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "several-with-closers",
+        operation: "IssuesWithClosers",
+    },
+    // The blueprint realm: its search beside the tickets' own, and its
+    // edits, the comments' and the bodies', on the same comment-history
+    // and aliased-body documents.
+    ServedRead {
+        port: "blueprints",
+        method: "search",
+        operation: "SearchIssues",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "body-edits",
+        operation: "BodiesHistory",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "comment-edits",
+        operation: "CommentsHistory",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "body-edits-of",
+        operation: "BodiesHistory",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "body-edits-together",
+        operation: "BodiesHistory",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "comment-edits-of",
+        operation: "CommentsHistory",
+    },
+    // The board's files, which the code host answers through the board
+    // document that names one change's files.
+    ServedRead {
+        port: "code_host",
+        method: "changed-files",
+        operation: "BoardMoreFiles",
+    },
 ];
 
 /// The operations that answer through the shell, made once from
@@ -466,6 +569,144 @@ fn read_branch_checks(
 /// The reader of the facts read: what the site says of the project.
 fn read_facts(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Facts> {
     crate::reads_graphql::facts(body)
+}
+
+/// The reader of the history read: the ticket's events, oldest first.
+fn read_history(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookTicketEvent> {
+    crate::reads_graphql::history(body)
+}
+
+/// The reader of the note edits read and the blueprint comment edits
+/// read: the whole edit history of the one comment.
+fn read_note_edits(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeEdit> {
+    crate::reads_graphql::note_edits(body)
+}
+
+/// The reader of the batch comment edits read: each comment's own answer,
+/// keyed by the id the site names.
+fn read_comment_edits_of(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
+    crate::reads_graphql::comment_edits_of(body)
+}
+
+/// The reader of the blockers read: what the ticket waits on, whole.
+fn read_blockers(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeBlocker> {
+    crate::reads_graphql::blockers(body)
+}
+
+/// The reader of the parts read: the ticket's parts, whole.
+fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholePart> {
+    crate::reads_graphql::parts(body)
+}
+
+/// The reader of the recent read and the ticket search read: the first
+/// digests of the search and the word on whether the site holds more.
+fn read_recent(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookTicketDigest> {
+    crate::reads_graphql::recent(body)
+}
+
+/// The reader of the blueprint search read: the first hits of the search.
+fn read_blueprint_hits(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<wit_site::TookBlueprintHit> {
+    crate::reads_graphql::blueprint_hits(body)
+}
+
+/// The reader of the closed-since read: the closed tickets, whole.
+fn read_closed_since(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<wit_site::WholeClosedTicket> {
+    crate::reads_graphql::closed_since(body)
+}
+
+/// The reader of the kinds read: the types of ticket the site holds.
+fn read_kinds(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeKind> {
+    crate::reads_graphql::kinds(body)
+}
+
+/// The reader of the marks read: the marks the site holds, with ids.
+fn read_marks_held(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeMarkHeld> {
+    crate::reads_graphql::marks_held(body)
+}
+
+/// The reader of the list read: the filter's tickets, whole.
+fn read_list(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeTicketDigest> {
+    crate::reads_graphql::list(body)
+}
+
+/// The reader of the count read: the site's number, as a plain word.
+fn read_count(_headers: &[(String, String)], body: &[u8]) -> Option<String> {
+    crate::reads_graphql::count(body)
+}
+
+/// The reader of the several-with-closers read: each asked number with
+/// its digest, its closer and its merged changes.
+fn read_several_with_closers(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<Vec<(String, wit_site::WithCloser)>> {
+    crate::reads_graphql::several_with_closers(body)
+}
+
+/// The reader of the body edits read: the whole edit history of the one
+/// blueprint.
+fn read_body_edits(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeEdit> {
+    crate::reads_graphql::body_edits(body)
+}
+
+/// The reader of the batch body edits read: each blueprint's own answer.
+fn read_body_edits_of(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
+    crate::reads_graphql::body_edits_of(body)
+}
+
+/// The reader of the together read: the batch that answers whole or not
+/// at all.
+fn read_body_edits_together(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
+    crate::reads_graphql::body_edits_together(body)
+}
+
+/// The reader of the changed-files read: the files a change changes,
+/// whole.
+fn read_changed_files(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<wit_site::WholeChangedFile> {
+    crate::reads_graphql::changed_files(body)
+}
+
+/// The batch arm of the edits reads: each number's own answer, a number
+/// the reader could not vouch whole carrying the ports' unread word
+/// alone (never recorded: the item's failure is the value's, not a call
+/// the handle met).
+fn item_answers(
+    asked: Vec<(String, Option<wit_site::WholeEdit>)>,
+) -> Vec<(String, Answer<wit_site::WholeEdit>)> {
+    asked
+        .into_iter()
+        .map(|(number, edits)| {
+            (
+                number,
+                edits.map_or_else(
+                    || {
+                        Err(crate::bindings::outcome_to_world(Outcome::Unread(
+                            Unread::Malformed,
+                        )))
+                    },
+                    Ok,
+                ),
+            )
+        })
+        .collect()
 }
 
 /// The one ask of the funnel that answers a value: the request the
@@ -821,11 +1062,11 @@ impl wit_site::GuestTickets for Tickets {
         _filter: wit_site::Filter,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTicketDigest> {
-        Err(self.answered("tickets", "list"))
+        self.read_words("tickets", "list", no_words(), read_list)
     }
 
     fn recent(&self, _filter: wit_site::Filter, _first: u32) -> Answer<wit_site::TookTicketDigest> {
-        Err(self.answered("tickets", "recent"))
+        self.read_words("tickets", "recent", no_words(), read_recent)
     }
 
     fn recently_closed(&self, _first: u32) -> Answer<wit_site::TookClosedTicket> {
@@ -833,7 +1074,7 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     fn count(&self, _filter: wit_site::Filter) -> Answer<String> {
-        Err(self.answered("tickets", "count"))
+        self.read_words("tickets", "count", no_words(), read_count)
     }
 
     fn several(
@@ -848,8 +1089,22 @@ impl wit_site::GuestTickets for Tickets {
         &self,
         _keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::WithCloser>)> {
-        let _ = self.answered("tickets", "several-with-closers");
-        Vec::new()
+        // The host fills every number of the aliased question; the answer
+        // names each number it holds, and the list keeps the site's order.
+        // A failure of the read itself is recorded by the funnel alone and
+        // answers the empty list, as the batch reads do.
+        match self.read_words(
+            "tickets",
+            "several-with-closers",
+            no_words(),
+            read_several_with_closers,
+        ) {
+            Ok(items) => items
+                .into_iter()
+                .map(|(number, closer)| (wit_site::TicketKey::Number(number), Ok(closer)))
+                .collect(),
+            Err(_) => Vec::new(),
+        }
     }
 
     fn history(
@@ -858,7 +1113,7 @@ impl wit_site::GuestTickets for Tickets {
         _window: wit_site::Window,
         _only: Option<Vec<wit_site::HappenedKind>>,
     ) -> Answer<wit_site::TookTicketEvent> {
-        Err(self.answered("tickets", "history"))
+        self.read_words("tickets", "history", no_words(), read_history)
     }
 
     /// A served read: the caller's words go to the funnel, the number
@@ -883,15 +1138,15 @@ impl wit_site::GuestTickets for Tickets {
         _id: wit_site::CommentId,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        Err(self.answered("tickets", "note-edits"))
+        self.read_words("tickets", "note-edits", no_words(), read_note_edits)
     }
 
     fn blockers(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholeBlocker> {
-        Err(self.answered("tickets", "blockers"))
+        self.read_words("tickets", "blockers", no_words(), read_blockers)
     }
 
     fn parts(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholePart> {
-        Err(self.answered("tickets", "parts"))
+        self.read_words("tickets", "parts", no_words(), read_parts)
     }
 
     fn closed_since(
@@ -900,7 +1155,7 @@ impl wit_site::GuestTickets for Tickets {
         _since: wit_site::At,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeClosedTicket> {
-        Err(self.answered("tickets", "closed-since"))
+        self.read_words("tickets", "closed-since", no_words(), read_closed_since)
     }
 
     fn search(
@@ -910,7 +1165,7 @@ impl wit_site::GuestTickets for Tickets {
         _open: Option<bool>,
         _first: u32,
     ) -> Answer<wit_site::TookTicketDigest> {
-        Err(self.answered("tickets", "search"))
+        self.read_words("tickets", "search", no_words(), read_recent)
     }
 
     fn filed_by(
@@ -933,11 +1188,11 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     fn kinds(&self) -> Answer<wit_site::WholeKind> {
-        Err(self.answered("tickets", "kinds"))
+        self.read_words("tickets", "kinds", no_words(), read_kinds)
     }
 
     fn marks(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeMarkHeld> {
-        Err(self.answered("tickets", "marks"))
+        self.read_words("tickets", "marks", no_words(), read_marks_held)
     }
 
     fn targets(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTarget> {
@@ -1046,7 +1301,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         _no: wit_site::ChangeNo,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangedFile> {
-        Err(self.answered("code_host", "changed-files"))
+        self.read_words("code_host", "changed-files", no_words(), read_changed_files)
     }
 
     fn activity(
@@ -1386,7 +1641,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _no: wit_site::BlueprintNo,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        Err(self.answered("blueprints", "body-edits"))
+        self.read_words("blueprints", "body-edits", no_words(), read_body_edits)
     }
 
     fn comment_edits(
@@ -1394,7 +1649,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _id: wit_site::CommentId,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        Err(self.answered("blueprints", "comment-edits"))
+        self.read_words("blueprints", "comment-edits", no_words(), read_note_edits)
     }
 
     fn body_edits_of(
@@ -1402,8 +1657,17 @@ impl wit_site::GuestBlueprints for Blueprints {
         _nos: Vec<wit_site::BlueprintNo>,
         _bound: wit_site::Bound,
     ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)> {
-        let _ = self.answered("blueprints", "body-edits-of");
-        Vec::new()
+        // The host fills every alias; the answer names each number it
+        // holds, and a number it cannot vouch whole is unread, alone.
+        match self.read_words(
+            "blueprints",
+            "body-edits-of",
+            no_words(),
+            read_body_edits_of,
+        ) {
+            Ok(asked) => item_answers(asked),
+            Err(_) => Vec::new(),
+        }
     }
 
     fn body_edits_together(
@@ -1411,7 +1675,13 @@ impl wit_site::GuestBlueprints for Blueprints {
         _nos: Vec<wit_site::BlueprintNo>,
         _bound: wit_site::Bound,
     ) -> Answer<Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>> {
-        Err(self.answered("blueprints", "body-edits-together"))
+        self.read_words(
+            "blueprints",
+            "body-edits-together",
+            no_words(),
+            read_body_edits_together,
+        )
+        .map(item_answers)
     }
 
     fn comment_edits_of(
@@ -1419,8 +1689,17 @@ impl wit_site::GuestBlueprints for Blueprints {
         _ids: Vec<wit_site::CommentId>,
         _bound: wit_site::Bound,
     ) -> Vec<(wit_site::CommentId, Answer<wit_site::WholeEdit>)> {
-        let _ = self.answered("blueprints", "comment-edits-of");
-        Vec::new()
+        // The host fills every id; the answer keys itself by the ids the
+        // site gives, and a comment it cannot vouch whole is unread, alone.
+        match self.read_words(
+            "blueprints",
+            "comment-edits-of",
+            no_words(),
+            read_comment_edits_of,
+        ) {
+            Ok(asked) => item_answers(asked),
+            Err(_) => Vec::new(),
+        }
     }
 
     fn search(
@@ -1430,7 +1709,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _open: Option<bool>,
         _first: u32,
     ) -> Answer<wit_site::TookBlueprintHit> {
-        Err(self.answered("blueprints", "search"))
+        self.read_words("blueprints", "search", no_words(), read_blueprint_hits)
     }
 
     fn attachments(&self, _no: wit_site::BlueprintNo) -> Answer<wit_site::WholeAttachment> {
