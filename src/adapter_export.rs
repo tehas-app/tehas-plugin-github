@@ -226,10 +226,11 @@ fn no_words() -> Call {
 
 /// The caller's words of the notes read: the number of the ticket, the
 /// one template variable the route asks of the caller, and the page
-/// size of the window under the route's listed key. A ticket named by
-/// a key and not a number gives no word for `number`: the request
-/// cannot be built, the funnel answers the ports' `Refused(Invalid)`
-/// and the host is never asked, fail closed (10.2).
+/// size of the window and the first page, under the route's listed
+/// keys. A ticket named by a key and not a number gives no word for
+/// `number`: the request cannot be built, the funnel answers the
+/// ports' `Refused(Invalid)` and the host is never asked, fail closed
+/// (10.2).
 fn notes_words(key: &wit_site::TicketKey, window: &wit_site::Window) -> Call {
     let arguments = match key {
         wit_site::TicketKey::Number(number) => {
@@ -239,20 +240,20 @@ fn notes_words(key: &wit_site::TicketKey, window: &wit_site::Window) -> Call {
     };
     Call {
         arguments,
-        query: per_page(window_page_size(window)),
+        query: first_page(window_page_size(window)),
         variables: Vec::new(),
         body: None,
         trigger: None,
     }
 }
 
-/// The caller's words of the releases read: the size of the list under
-/// the route's listed key; the route holds no template variable of the
-/// caller's.
+/// The caller's words of the releases read: the size of the list and
+/// the first page, under the route's listed keys; the route holds no
+/// template variable of the caller's.
 fn releases_words(bound: wit_site::Bound) -> Call {
     Call {
         arguments: Vec::new(),
-        query: per_page(bound),
+        query: first_page(bound),
         variables: Vec::new(),
         body: None,
         trigger: None,
@@ -260,7 +261,8 @@ fn releases_words(bound: wit_site::Bound) -> Call {
 }
 
 /// The page size the window asks for: the newest `last`, or the whole
-/// list up to its bound, each read in one page of that size.
+/// list up to its bound, each read in pages of no more than the size
+/// GitHub answers.
 fn window_page_size(window: &wit_site::Window) -> u32 {
     match window {
         wit_site::Window::Whole(bound) => *bound,
@@ -268,9 +270,16 @@ fn window_page_size(window: &wit_site::Window) -> u32 {
     }
 }
 
-/// The one query key both served reads list, filled with the size.
-fn per_page(size: u32) -> Vec<(String, String)> {
-    vec![("per_page".to_string(), size.to_string())]
+/// The largest page GitHub answers for a rest list.
+const PAGE_SIZE_MAX: u32 = 100;
+
+/// The two query keys both served reads list, the size of the page
+/// under its cap and the first page of the list.
+fn first_page(size: u32) -> Vec<(String, String)> {
+    vec![
+        ("per_page".to_string(), size.min(PAGE_SIZE_MAX).to_string()),
+        ("page".to_string(), "1".to_string()),
+    ]
 }
 
 /// One call of the funnel: the mapping's answer for `port.method`, and
@@ -1548,13 +1557,16 @@ mod tests {
         assert_eq!(asked.args, vec![("number".to_string(), "12".to_string())]);
         assert_eq!(
             asked.query,
-            vec![("per_page".to_string(), "100".to_string())]
+            vec![
+                ("per_page".to_string(), "100".to_string()),
+                ("page".to_string(), "1".to_string()),
+            ]
         );
         assert!(asked.headers.is_empty());
         assert!(asked.body.is_none());
 
-        // The whole window rides the same key, and the releases read
-        // gives the size of the list and nothing else.
+        // The whole window rides the same keys, the first page with it,
+        // and no page asks more than the page size GitHub answers.
         let mut host = fake(status(200));
         let _ = ask(
             &mut host,
@@ -1564,7 +1576,24 @@ mod tests {
         );
         assert_eq!(
             host.asked[0].query,
-            vec![("per_page".to_string(), "50".to_string())]
+            vec![
+                ("per_page".to_string(), "50".to_string()),
+                ("page".to_string(), "1".to_string()),
+            ]
+        );
+        let mut host = fake(status(200));
+        let _ = ask(
+            &mut host,
+            m,
+            "tickets.notes",
+            &notes_words(&key, &wit_site::Window::Whole(u32::MAX)),
+        );
+        assert_eq!(
+            host.asked[0].query,
+            vec![
+                ("per_page".to_string(), "100".to_string()),
+                ("page".to_string(), "1".to_string()),
+            ]
         );
         let mut host = fake(status(200));
         let _ = ask(&mut host, m, "code_host.releases", &releases_words(100));
@@ -1575,7 +1604,24 @@ mod tests {
         assert!(asked.args.is_empty());
         assert_eq!(
             asked.query,
-            vec![("per_page".to_string(), "100".to_string())]
+            vec![
+                ("per_page".to_string(), "100".to_string()),
+                ("page".to_string(), "1".to_string()),
+            ]
+        );
+        let mut host = fake(status(200));
+        let _ = ask(
+            &mut host,
+            m,
+            "code_host.releases",
+            &releases_words(u32::MAX),
+        );
+        assert_eq!(
+            host.asked[0].query,
+            vec![
+                ("per_page".to_string(), "100".to_string()),
+                ("page".to_string(), "1".to_string()),
+            ]
         );
 
         // A keyed ticket has no number for the route: the words build
