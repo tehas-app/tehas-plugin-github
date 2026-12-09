@@ -742,19 +742,13 @@ fn read_open_changes(
 }
 
 /// The reader of the changes read: the changes the filter took, whole.
-fn read_changes(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Option<wit_site::WholeChangeDigest> {
+fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeChangeDigest> {
     crate::reads_graphql::changes(body)
 }
 
 /// The reader of the activity read: the change's events, in the site's
 /// order, with the word on whether the site holds more.
-fn read_activity(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Option<wit_site::TookChangeEvent> {
+fn read_activity(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookChangeEvent> {
     crate::reads_graphql::activity(body)
 }
 

@@ -1642,8 +1642,8 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
 /// changes).
 #[test]
 fn reads_graphql_the_changes_read_holds_the_filtered_list() {
-    let items = reads_graphql::changes(&recorded("code-host/widget/changes-OPEN.json"))
-        .expect("the page");
+    let items =
+        reads_graphql::changes(&recorded("code-host/widget/changes-OPEN.json")).expect("the page");
     assert_eq!(items.len(), 5);
     assert_eq!(
         items.iter().map(|d| d.no.clone()).collect::<Vec<_>>(),
@@ -1670,7 +1670,10 @@ fn reads_graphql_the_changes_read_holds_the_filtered_list() {
     assert_eq!(author.login, "tehas-bot");
     assert_eq!(author.id.as_deref(), Some("900"));
     assert!(matches!(author.kind, outcome::AccountKind::Bot));
-    assert_eq!(first.editor.as_ref().expect("the editor").login, "tehas-bot");
+    assert_eq!(
+        first.editor.as_ref().expect("the editor").login,
+        "tehas-bot"
+    );
     assert!(matches!(
         first.merge_state,
         outcome::Mergeable::No(outcome::NotMergeable::Blocked)
@@ -1790,7 +1793,10 @@ fn reads_graphql_the_activity_read_keeps_the_kinds_it_names() {
     ];
     let got = reads_graphql::activity(&timeline_body(&nodes, false, None)).expect("the timeline");
     assert_eq!(
-        got.items.iter().map(|e| happened_word(&e.what)).collect::<Vec<_>>(),
+        got.items
+            .iter()
+            .map(|e| happened_word(&e.what))
+            .collect::<Vec<_>>(),
         [
             "pushed",
             "commented",
@@ -1817,10 +1823,19 @@ fn reads_graphql_the_activity_read_keeps_the_kinds_it_names() {
         .iter()
         .find(|e| happened_word(&e.what).starts_with("unmarked"))
         .expect("the unmarking");
-    assert!(unmark.by.is_none(), "an actor the site names not names nobody");
+    assert!(
+        unmark.by.is_none(),
+        "an actor the site names not names nobody"
+    );
     let force = got.items.last().expect("the last push");
-    assert!(force.committed.is_none(), "a force push with no commit names none");
-    assert_eq!(force.by.as_ref().expect("the force pusher").login, "tehas-bot");
+    assert!(
+        force.committed.is_none(),
+        "a force push with no commit names none"
+    );
+    assert_eq!(
+        force.by.as_ref().expect("the force pusher").login,
+        "tehas-bot"
+    );
 }
 
 /// The activity read's other arms: a kind the copy knows not standing as
@@ -1848,11 +1863,10 @@ fn reads_graphql_the_activity_read_keeps_the_site_order_and_fails_closed() {
     let late =
         r#"{"__typename":"PullRequestCommit","commit":{"committedDate":"2026-01-04T09:00:00Z"}}"#
             .to_string();
-    let early =
-        r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-04T08:00:00Z","actor":null}"#
-            .to_string();
-    let got = reads_graphql::activity(&timeline_body(&[late, early.clone()], false, None))
-        .expect("two");
+    let early = r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-04T08:00:00Z","actor":null}"#
+        .to_string();
+    let got =
+        reads_graphql::activity(&timeline_body(&[late, early.clone()], false, None)).expect("two");
     assert_eq!(happened_word(&got.items[0].what), "pushed");
     assert_eq!(happened_word(&got.items[1].what), "reopened");
     // The page info's more word, with the cursor to read on from.
@@ -1864,22 +1878,18 @@ fn reads_graphql_the_activity_read_keeps_the_site_order_and_fails_closed() {
         "more without a cursor to read on from is no answer"
     );
     // A known kind the site cannot time fails the read whole.
-    assert!(
-        reads_graphql::activity(&timeline_body(
-            &[r#"{"__typename":"PullRequestCommit","commit":null}"#.to_string()],
-            false,
-            None
-        ))
-        .is_none()
-    );
-    assert!(
-        reads_graphql::activity(&timeline_body(
-            &[r#"{"__typename":"IssueComment","createdAt":null,"author":null}"#.to_string()],
-            false,
-            None
-        ))
-        .is_none()
-    );
+    assert!(reads_graphql::activity(&timeline_body(
+        &[r#"{"__typename":"PullRequestCommit","commit":null}"#.to_string()],
+        false,
+        None
+    ))
+    .is_none());
+    assert!(reads_graphql::activity(&timeline_body(
+        &[r#"{"__typename":"IssueComment","createdAt":null,"author":null}"#.to_string()],
+        false,
+        None
+    ))
+    .is_none());
     assert!(
         reads_graphql::activity(br#"{"data":{"repository":null}}"#).is_none(),
         "no pull request answers nothing"
