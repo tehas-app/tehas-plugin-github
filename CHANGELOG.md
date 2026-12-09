@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The build notes name the factory change that froze the adapter world,
+  tehas-factory#4527, as the source of `wit/`. Notes only.
 - The world's doc lines now read in the world's own words: `wit/` is
   recopied byte for byte from the factory's frozen adapter world. No
   type, function or shape changed: the world's imports, its types and
