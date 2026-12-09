@@ -1081,7 +1081,79 @@ impl wit_site::GuestIdentity for Identity {
     }
 }
 
+/// The document a filtered read asks, by what of a filter it carries.
+#[derive(Clone, Copy)]
+enum Carries {
+    /// The site's search (`SearchCount`, `SearchIssues`): open or
+    /// closed, and every mark of `carrying` as a word a hit must hold.
+    /// No kind, no target, and no `carrying_any`.
+    Search,
+    /// The issues list (`IssueList`): open or closed, one mark (its
+    /// labels take a ticket carrying any of several, never every one),
+    /// and the target. No kind, and no `carrying_any`.
+    IssueList,
+    /// The closed issues since a time (`ClosedSince`): no mark, no kind
+    /// and no target; it lists closed tickets alone.
+    ClosedSince,
+}
+
+/// Whether `by` can express `filter`, decided before any request: the
+/// ports' `Refused(Unsupported)` for what the document cannot carry,
+/// and `Refused(Invalid)` for the caller's own bad input (a mark of no
+/// word, a target that is no number, open tickets asked of the closed
+/// read). The filter is kept: the host fills the document's variables
+/// from the port call in flight, and only what this rule lets pass is
+/// asked at all.
+fn filter_carried(filter: &wit_site::Filter, by: Carries) -> Result<(), Refusal> {
+    let unnamed = filter
+        .carrying
+        .iter()
+        .chain(&filter.carrying_any)
+        .any(|mark| crate::table::mark_name(mark).is_empty());
+    if unnamed {
+        return Err(Refusal::Invalid);
+    }
+    let any = !filter.carrying_any.is_empty();
+    match by {
+        Carries::Search => {
+            if any || filter.kind.is_some() || filter.target.is_some() {
+                return Err(Refusal::Unsupported);
+            }
+        }
+        Carries::IssueList => {
+            if any || filter.kind.is_some() || filter.carrying.len() > 1 {
+                return Err(Refusal::Unsupported);
+            }
+            if let Some(target) = &filter.target {
+                if routes::check_value("number", target).is_err() {
+                    return Err(Refusal::Invalid);
+                }
+            }
+        }
+        Carries::ClosedSince => {
+            if filter.open == Some(true) {
+                return Err(Refusal::Invalid);
+            }
+            if any
+                || !filter.carrying.is_empty()
+                || filter.kind.is_some()
+                || filter.target.is_some()
+            {
+                return Err(Refusal::Unsupported);
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Tickets {
+    /// The filter's check on the handle: what [`filter_carried`] refuses
+    /// is recorded and answered before any request.
+    fn filtered(&self, filter: &wit_site::Filter, by: Carries) -> Answer<()> {
+        filter_carried(filter, by)
+            .map_err(|refusal| self.recorded("tickets", Outcome::Refused(refusal)))
+    }
+
     /// A search's hits, only where no hit names a parent: the search
     /// document selects no repository of a hit, so whether a parent is
     /// of this project or another cannot be told, and the read refuses,
@@ -1146,13 +1218,15 @@ impl wit_site::GuestTickets for Tickets {
 
     fn list(
         &self,
-        _filter: wit_site::Filter,
+        filter: wit_site::Filter,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTicketDigest> {
+        self.filtered(&filter, Carries::IssueList)?;
         self.read_words("tickets", "list", no_words(), read_list)
     }
 
-    fn recent(&self, _filter: wit_site::Filter, _first: u32) -> Answer<wit_site::TookTicketDigest> {
+    fn recent(&self, filter: wit_site::Filter, _first: u32) -> Answer<wit_site::TookTicketDigest> {
+        self.filtered(&filter, Carries::Search)?;
         let took = self.read_words("tickets", "recent", no_words(), read_recent)?;
         self.no_parent_told("tickets", took)
     }
@@ -1161,7 +1235,8 @@ impl wit_site::GuestTickets for Tickets {
         Err(self.answered("tickets", "recently-closed"))
     }
 
-    fn count(&self, _filter: wit_site::Filter) -> Answer<String> {
+    fn count(&self, filter: wit_site::Filter) -> Answer<String> {
+        self.filtered(&filter, Carries::Search)?;
         self.read_words("tickets", "count", no_words(), read_count)
     }
 
@@ -1248,10 +1323,11 @@ impl wit_site::GuestTickets for Tickets {
 
     fn closed_since(
         &self,
-        _filter: wit_site::Filter,
+        filter: wit_site::Filter,
         _since: wit_site::At,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeClosedTicket> {
+        self.filtered(&filter, Carries::ClosedSince)?;
         self.read_words("tickets", "closed-since", no_words(), read_closed_since)
     }
 
