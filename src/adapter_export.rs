@@ -1414,11 +1414,11 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> R
 /// Whether the open work document can fill `ask`, decided before any
 /// request. `OpenWork` reads each open ticket cut, with no note, no
 /// history and no closing change, and no control ticket beside them: a
-/// depth past a cut of no note, a history window, a window of any kind,
-/// the closing changes and a control ticket are the ports'
-/// `Refused(Unsupported)`, not an answer of empty lists the ask never
-/// meant. The marks not read narrow nothing it reads. The filter is held
-/// by [`filter_carried`].
+/// depth past a cut of no note, a history window, a window kept per
+/// kind of happening, the closing changes and a control ticket are the
+/// ports' `Refused(Unsupported)`, not an answer of empty lists the ask
+/// never meant. The marks not read narrow nothing it reads. The filter
+/// is held by [`filter_carried`].
 fn open_work_carried(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
     filter_carried(&ask.filter, Carries::OpenWork)?;
     let cut_alone = matches!(ask.depth, world::Depth::Cut(world::DepthCut { notes: 0 }));
@@ -3242,10 +3242,11 @@ mod tests {
     /// `board.open_work` keeps the rest of its ask: the open work
     /// document reads each ticket cut, with no note, no history and no
     /// closing change. A depth past a cut of no note, a history window,
-    /// a window of any kind, the closing changes and a control ticket each
-    /// answer the ports' `Refused(Unsupported)`, recorded on the handle's
-    /// tally, before any request. The marks not read narrow nothing the
-    /// document reads, so they ask once, as the cut of no note does.
+    /// a window kept per kind of happening, the closing changes and a
+    /// control ticket each answer the ports' `Refused(Unsupported)`,
+    /// recorded on the handle's tally, before any request. The marks not
+    /// read narrow nothing the document reads, so they ask once, as the
+    /// cut of no note does.
     #[test]
     fn an_open_work_ask_the_document_cannot_fill_is_refused_before_any_request() {
         let none = || answered(200, &[], b"{}");
