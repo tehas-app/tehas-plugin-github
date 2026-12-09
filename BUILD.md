@@ -210,11 +210,12 @@ mapping's number rule `Refused(Invalid)`, recorded; and an answer of an
 issue or a pull request of another number than the one asked is
 `Unread(Malformed)`, recorded. The changed files read checks its key
 alone: its document selects no number of its change. The tag resolve
-read checks its name before any request by the mapping's rule for the
-document's `ref` argument, which the host fills with the name under
-`refs/tags/`: a name whose ref breaks it is `Refused(Invalid)`,
-recorded; and an answer of a ref of another name than the one asked is
-`Unread(Malformed)`, recorded. A link read
+read and the branch checks check the name they are keyed by before any
+request, by the mapping's rule for the document's `ref` argument, which
+the host fills with the name under `refs/tags/` or `refs/heads/`: a
+name whose ref breaks it is `Refused(Invalid)`, recorded; and an answer
+of a ref of another name than the one asked is `Unread(Malformed)`,
+recorded. A link read
 from the site keeps the world's web link rule, or its item is
 `Unread(Malformed)`. A batch read answers each asked key once, in the
 order asked, a number the site holds not as `NotFound` alone. A

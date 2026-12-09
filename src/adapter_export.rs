@@ -620,12 +620,13 @@ fn read_tags(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeT
 }
 
 /// The reader of the branch checks read: the branch's head beside its
-/// checks, or the honest answer that the site holds no such branch.
+/// checks and the name of the branch answered, or the honest answer
+/// that the site holds no such branch.
 fn read_branch_checks(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<Option<(wit_site::CommitId, wit_site::Checks)>> {
-    crate::reads_graphql::branch_checks(body)
+) -> Got<Option<(String, wit_site::CommitId, wit_site::Checks)>> {
+    crate::reads_graphql::branch_checks_named(body)
 }
 
 /// The reader of the history read: the ticket's events, oldest first,
@@ -2009,10 +2010,12 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// document requires a check name, so every check of a branch (no
     /// name) cannot be asked: `Refused(Unsupported)`, recorded, before
     /// any request (the factory's document change, an optional check
-    /// name, is named in `CHANGELOG.md`).
+    /// name, is named in `CHANGELOG.md`). The branch's name is checked
+    /// before any request and the branch answered held to it
+    /// ([`Handle::asked_ref`], [`Handle::held_to`]).
     fn branch_checks(
         &self,
-        _branch: wit_site::Branch,
+        branch: wit_site::Branch,
         name: Option<String>,
     ) -> Answer<Option<(wit_site::CommitId, wit_site::Checks)>> {
         let named = if name.is_some() {
@@ -2021,7 +2024,16 @@ impl wit_site::GuestCodeHost for CodeHost {
             Err(Refusal::Unsupported)
         };
         checked_on(self, "code_host", named)?;
-        self.read_words("code_host", "branch-checks", no_words(), read_branch_checks)
+        let prefix = crate::reads_graphql::HEADS;
+        self.asked_ref("code_host", "branch-checks", prefix, &branch)?;
+        let words = no_words();
+        let Some((answered, head, checks)) =
+            self.read_words("code_host", "branch-checks", words, read_branch_checks)?
+        else {
+            return Ok(None);
+        };
+        self.held_to("code_host", branch.as_str(), answered.as_str())?;
+        Ok(Some((head, checks)))
     }
 
     /// A served persisted read: the body names `Tags` and gives no
@@ -3390,19 +3402,34 @@ mod tests {
             r#"{{"data":{{"repository":{{"ref":{{"name":"v1.0.0","target":{{"__typename":"Commit","oid":"{oid}"}}}}}}}}}}"#
         )
         .into_bytes();
+        let branch_checks = format!(
+            r#"{{"data":{{"repository":{{"ref":{{"name":"main","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"{oid}","checkSuites":{{"totalCount":0,"nodes":[]}},"status":{{"contexts":[]}}}}}}}}}}}}"#
+        )
+        .into_bytes();
         fn failed<V>(got: Result<V, wit_site::Outcome>) -> String {
             got.err().map_or("ok".to_string(), |o| word(&o))
         }
         // Each read: its name, the prefix its ref is asked under, the
         // name its answer gives, the answer, and the read by the name.
         type NamedRead = Box<dyn Fn(String) -> String>;
-        let reads: Vec<(&str, &str, &str, Vec<u8>, NamedRead)> = vec![(
-            "resolve-tag",
-            crate::reads_graphql::TAGS,
-            "v1.0.0",
-            tag,
-            Box::new(|name| failed(CodeHost::default().resolve_tag(name))),
-        )];
+        let reads: Vec<(&str, &str, &str, Vec<u8>, NamedRead)> = vec![
+            (
+                "resolve-tag",
+                crate::reads_graphql::TAGS,
+                "v1.0.0",
+                tag,
+                Box::new(|name| failed(CodeHost::default().resolve_tag(name))),
+            ),
+            (
+                "branch-checks",
+                crate::reads_graphql::HEADS,
+                "main",
+                branch_checks,
+                Box::new(|name| {
+                    failed(CodeHost::default().branch_checks(name, Some("build".to_string())))
+                }),
+            ),
+        ];
         for (read_name, prefix, answered_name, body, read) in reads {
             let bound = 255 - prefix.len();
             let broken = [

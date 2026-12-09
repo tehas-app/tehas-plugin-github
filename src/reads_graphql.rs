@@ -482,14 +482,14 @@ fn newest_of_each(
 
 /// The BranchChecks answer read: the branch's head and its checks, or
 /// the honest answer that the site holds no such branch, or the refusal.
-fn read_branch_checks(body: &[u8]) -> Read<Option<(wit_site::CommitId, wit_site::Checks)>> {
+fn read_branch_checks(body: &[u8]) -> Read<Option<(String, wit_site::CommitId, wit_site::Checks)>> {
     let answer = data(body)?;
     let at = match ref_of(&answer) {
         Some(None) => return Some(Ok(None)),
         Some(Some(at)) => at,
         None => return None,
     };
-    text(at, "name").filter(|n| !n.is_empty())?;
+    let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
     if text(at, "prefix")? != HEADS {
         return None;
     }
@@ -567,7 +567,7 @@ fn read_branch_checks(body: &[u8]) -> Read<Option<(wit_site::CommitId, wit_site:
     let mut runs = newest_of_each(runs, &workflows)?;
     runs.extend(statuses);
     let overall = overall(&runs);
-    Some(Ok(Some((head, wit_site::Checks { runs, overall }))))
+    Some(Ok(Some((name, head, wit_site::Checks { runs, overall }))))
 }
 
 /// The viewer read (`Viewer`): the port's account of the credential's
@@ -710,13 +710,22 @@ fn recent_tags_of(body: &[u8]) -> Read<wit_site::TookTag> {
 /// name. A list the answer cannot vouch whole answers None.
 pub fn checks(body: &[u8]) -> Got<wit_site::Checks> {
     worded(read_branch_checks(body))?
-        .map(|(_, checks)| checks)
+        .map(|(_, _, checks)| checks)
         .ok_or(Unread::Malformed)
 }
 
 /// The branch's head and its checks (`BranchChecks`): the commit the
 /// branch names and its checks, None when the site holds no such branch.
 pub fn branch_checks(body: &[u8]) -> Got<Option<(wit_site::CommitId, wit_site::Checks)>> {
+    Ok(branch_checks_named(body)?.map(|(_, head, checks)| (head, checks)))
+}
+
+/// The branch's head and its checks (`BranchChecks`), as
+/// [`branch_checks`], beside the name of the branch the site answered,
+/// so the read can hold it to the branch asked.
+pub fn branch_checks_named(
+    body: &[u8],
+) -> Got<Option<(String, wit_site::CommitId, wit_site::Checks)>> {
     worded(read_branch_checks(body))
 }
 

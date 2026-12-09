@@ -40,9 +40,10 @@
   number rule is `Refused(Invalid)`; an answer of an issue or a pull
   request of another number than the one asked is `Unread(Malformed)`,
   but for the changed files, whose document selects no number of its
-  change. The tag resolve read checks its name before any request by the
-  mapping's rule for the document's `ref` argument, the name under
-  `refs/tags/`: a name whose ref breaks it is `Refused(Invalid)`; an
+  change. The tag resolve read and the branch checks check the name they
+  are keyed by before any request, by the mapping's rule for the
+  document's `ref` argument, the name under `refs/tags/` or
+  `refs/heads/`: a name whose ref breaks it is `Refused(Invalid)`; an
   answer of a ref of another name than the one asked is
   `Unread(Malformed)`. Each is recorded. The aliased batch reads (the
   several digests, with closers or not, the body edits of several
