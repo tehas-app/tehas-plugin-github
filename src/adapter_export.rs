@@ -1729,7 +1729,8 @@ mod tests {
     }
 
     /// The served reads, whole: the two rest reads, the viewer read,
-    /// and the seven persisted code host reads, each named beside the
+    /// the persisted code host reads, the ticket realm's reads, the
+    /// blueprint realm's edits and the board's files, each named beside the
     /// port and method it answers and the operation of the mapping it
     /// calls. A read joins [`SERVED_READS`] only when the component
     /// answers it whole: its method gives the call (a persisted read
@@ -1750,6 +1751,29 @@ mod tests {
             ("code_host", "checks", "BranchChecks"),
             ("code_host", "branch-checks", "BranchChecks"),
             ("code_host", "facts", "Repository"),
+            // The ticket realm: the history, the edits, the links, the
+            // lists, the vocabulary, the search and the closers.
+            ("tickets", "history", "IssueEvents"),
+            ("tickets", "note-edits", "CommentsHistory"),
+            ("tickets", "blockers", "IssueBlockers"),
+            ("tickets", "parts", "IssueParts"),
+            ("tickets", "recent", "SearchIssues"),
+            ("tickets", "search", "SearchIssues"),
+            ("tickets", "closed-since", "ClosedSince"),
+            ("tickets", "kinds", "IssueTypes"),
+            ("tickets", "marks", "LabelsWithIds"),
+            ("tickets", "list", "IssueList"),
+            ("tickets", "count", "SearchCount"),
+            ("tickets", "several-with-closers", "IssuesWithClosers"),
+            // The blueprint realm: its edits, beside the tickets' notes.
+            ("blueprints", "search", "SearchIssues"),
+            ("blueprints", "body-edits", "BodiesHistory"),
+            ("blueprints", "comment-edits", "CommentsHistory"),
+            ("blueprints", "body-edits-of", "BodiesHistory"),
+            ("blueprints", "body-edits-together", "BodiesHistory"),
+            ("blueprints", "comment-edits-of", "CommentsHistory"),
+            // The board's files, which the code host answers.
+            ("code_host", "changed-files", "BoardMoreFiles"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
             .iter()
@@ -1839,7 +1863,7 @@ mod tests {
         // Reads of a realm that opens but whose route the mapping
         // does not hold, so no word can be given for them:
         refused(&answer("code_host", "compare"));
-        refused(&answer("tickets", "recent"));
+        refused(&answer("tickets", "members"));
         // Routes the mapping holds that this round does not register:
         // the sink reads ride an origin of their own, and the writes
         // wait for their realm to open at all.

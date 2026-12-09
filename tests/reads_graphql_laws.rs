@@ -418,3 +418,745 @@ fn reads_graphql_the_facts_read_refuses_a_missing_node() {
     assert!(reads_graphql::facts(br#"{"data":{"repository":null}}"#).is_none());
     assert!(reads_graphql::facts(br#"{"data":{"repository":{"nameWithOwner":"a/b"}}}"#).is_none());
 }
+
+// ---------------------------------------------------------------------------
+// The ticket realm's readers, the blueprint edits and the board's files.
+//
+// Bodies a document has no recording for are composed from the document's
+// own selection shape and named so in the law's comment. Where a recording
+// holds the node under the alias of an older question, the node is carried
+// whole under the alias the committed document gives, the recording itself
+// left untouched.
+
+use github_adapter::bindings::exports::tehas::adapter::site;
+use github_adapter::bindings::tehas::adapter::outcome;
+
+/// A comment node recording is a bare node; this gives it the answer the
+/// CommentsHistory document asks for: the repository with its id and the
+/// one node under `nodes`. The bytes of the node come from the recording.
+fn comment_answer(path: &str) -> Vec<u8> {
+    let node = recorded(path);
+    let node = String::from_utf8(node).expect("a recording is utf-8");
+    format!(r#"{{"data":{{"repository":{{"id":"R_kgDOV9AT5Q"}},"nodes":[{node}]}}}}"#).into_bytes()
+}
+
+/// One issue node of the BodiesHistory shape, carried under an alias. The
+/// node's bytes come from a recording; the wrapper is composed from the
+/// document's own selection shape.
+fn bodies_answer(alias: &str, node: &str) -> Vec<u8> {
+    format!(r#"{{"data":{{"repository":{{"{alias}":{node}}}}}}}"#).into_bytes()
+}
+
+/// The node of an IssuesWithClosers recording under a later alias: the
+/// recording holds it under the alias of an older question; the node is
+/// carried whole, under `to`, into a fresh answer.
+fn reslot(path: &str, from: &str, to: &str) -> Vec<u8> {
+    let text: serde_json::Value =
+        serde_json::from_slice(&recorded(path)).expect("a recording is json");
+    let mut repository =
+        text["data"]["repository"].as_object().expect("a repository node").clone();
+    let node = repository.remove(from).expect("the alias is there");
+    repository.insert(to.to_string(), node);
+    serde_json::to_vec(&serde_json::json!({ "data": { "repository": repository } })).unwrap()
+}
+
+/// A mark, as one word of the law.
+fn mark_word(mark: &site::Mark) -> String {
+    match mark {
+        site::Mark::Act(a) => format!("act:{a:?}"),
+        site::Mark::State(s) => format!("state:{s:?}"),
+        site::Mark::Choice(c) => format!("choice:{c:?}"),
+        site::Mark::Epic => "epic".to_string(),
+        site::Mark::Project(n) => format!("project:{n}"),
+        site::Mark::Unknown => "unknown".to_string(),
+    }
+}
+
+/// A kind, as one word of the law.
+fn kind_word(kind: &site::Kind) -> String {
+    match kind {
+        site::Kind::Feature => "feature".to_string(),
+        site::Kind::Bug => "bug".to_string(),
+        site::Kind::Task => "task".to_string(),
+        site::Kind::Epic => "epic".to_string(),
+        site::Kind::Other(n) => format!("other:{n}"),
+        site::Kind::Unknown => "unknown".to_string(),
+    }
+}
+
+/// What happened, as one word of the law, its content where it has one.
+fn what_word(what: &site::Happened) -> String {
+    match what {
+        site::Happened::Marked(m) => format!("marked:{}", mark_word(m)),
+        site::Happened::Unmarked(m) => format!("unmarked:{}", mark_word(m)),
+        site::Happened::Kind(k) => {
+            format!("kind:{}", k.as_ref().map_or_else(|| "none".to_string(), kind_word))
+        }
+        site::Happened::Priority(_) => "priority".to_string(),
+        site::Happened::BlockerAdded(_) => "blocker-added".to_string(),
+        site::Happened::BlockerRemoved(_) => "blocker-removed".to_string(),
+        site::Happened::Assigned(_) => "assigned".to_string(),
+        site::Happened::Unassigned(_) => "unassigned".to_string(),
+        site::Happened::Targeted(t) => {
+            format!("targeted:{}", t.as_deref().unwrap_or("none"))
+        }
+        site::Happened::Retitled(r) => format!("retitled:{}>{}", r.from, r.to),
+        site::Happened::Closed(c) => {
+            let reason = match c.reason {
+                site::CloseReason::Done => "done",
+                site::CloseReason::NotPlanned => "not-planned",
+                site::CloseReason::Duplicate(_) => "duplicate",
+            };
+            format!("closed:{reason}:{}", closer_word(c.closer.as_ref()))
+        }
+        site::Happened::Reopened => "reopened".to_string(),
+        site::Happened::Unknown => "unknown".to_string(),
+    }
+}
+
+/// A closer, as one word of the law.
+fn closer_word(closer: Option<&site::Closer>) -> String {
+    match closer {
+        None => "none".to_string(),
+        Some(site::Closer::Change(c)) => format!("change:{}:{}", c.no, c.merged),
+        Some(site::Closer::Commit(o)) => format!("commit:{o}"),
+        Some(site::Closer::Account(a)) => format!("account:{}", a.login),
+        Some(site::Closer::ChangeElsewhere(c)) => {
+            format!("change-elsewhere:{}:{}:{}", c.project, c.item, c.link)
+        }
+        Some(site::Closer::Unknown) => "unknown".to_string(),
+    }
+}
+
+/// A ticket state, as one word.
+fn state_word(state: &site::TicketState) -> &'static str {
+    match state {
+        site::TicketState::Open => "open",
+        site::TicketState::Closed(site::CloseReason::Done) => "closed:done",
+        site::TicketState::Closed(site::CloseReason::NotPlanned) => "closed:not-planned",
+        site::TicketState::Closed(site::CloseReason::Duplicate(_)) => "closed:duplicate",
+    }
+}
+
+/// A digest held by the few words the laws check.
+fn assert_digest(digest: &site::TicketDigest, number: &str, title: &str, state: &str) {
+    match &digest.key {
+        site::TicketKey::Number(n) => assert_eq!(n, number),
+        site::TicketKey::Key(k) => panic!("a number was expected, not {k}"),
+    }
+    assert_eq!(digest.title, title);
+    assert_eq!(state_word(&digest.state), state);
+}
+
+/// The history read of the whole window: the thirteen events, the one
+/// whose label no mark can have dropped, the twelve kept in the order the
+/// site lists them with the three of one second put additions first, the
+/// closed one naming its merged change of this project, and the milestoned
+/// one of the other title read as the unknown happening.
+#[test]
+fn reads_graphql_the_history_read_keeps_the_window_and_orders_the_events() {
+    let took = reads_graphql::history(&recorded("issue-20/history.json")).expect("history");
+    assert!(!took.more);
+    assert_eq!(took.items.len(), 12, "{:?}", took.items.iter().map(|e| what_word(&e.what)).collect::<Vec<_>>());
+    let what: Vec<String> = took.items.iter().map(|e| what_word(&e.what)).collect();
+    assert_eq!(
+        what,
+        [
+            "marked:project:bug",
+            "kind:feature",
+            "unknown",
+            "targeted:none",
+            "targeted:3",
+            "assigned",
+            "retitled:Ship importer>Ship the importer",
+            "blocker-added",
+            "marked:state:Running",
+            "marked:state:Shipped",
+            "closed:done:change:31:true",
+            "unmarked:state:Running",
+        ]
+    );
+    let at: Vec<Option<i64>> = took.items.iter().map(|e| e.at).collect();
+    assert_eq!(
+        at,
+        [
+            Some(1_769_936_405),
+            Some(1_769_936_410),
+            Some(1_769_936_460),
+            Some(1_769_936_520),
+            Some(1_769_936_580),
+            Some(1_769_936_640),
+            Some(1_769_936_700),
+            Some(1_769_936_760),
+            Some(1_770_019_200),
+            Some(1_770_116_400),
+            Some(1_770_116_400),
+            Some(1_770_116_400),
+        ]
+    );
+    let by: Vec<Option<&str>> =
+        took.items.iter().map(|e| e.by.as_ref().map(|a| a.login.as_str())).collect();
+    assert_eq!(
+        by,
+        [
+            Some("alice"),
+            Some("alice"),
+            Some("alice"),
+            Some("alice"),
+            Some("alice"),
+            Some("alice"),
+            Some("bob"),
+            Some("alice"),
+            Some("tehas-bot"),
+            Some("tehas-bot"),
+            Some("tehas-bot"),
+            Some("tehas-bot"),
+        ]
+    );
+    // The closed event names the merged change of this project.
+    let closed = &took.items[10];
+    let site::Happened::Closed(c) = &closed.what else { panic!("not closed") };
+    let Some(site::Closer::Change(change)) = &c.closer else { panic!("not a change") };
+    assert_eq!(change.no, "31");
+    assert!(change.merged);
+    // The assigned event names the account the site assigned.
+    let site::Happened::Assigned(who) = &took.items[5].what else { panic!("not assigned") };
+    assert_eq!(who.login, "bob");
+    assert!(matches!(who.kind, outcome::AccountKind::Person));
+    // The blocker of this project is named here.
+    let site::Happened::BlockerAdded(on) = &took.items[7].what else { panic!("not added") };
+    let site::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = on else {
+        panic!("{on:?}")
+    };
+    assert_eq!(n, "23");
+    // The mark events of the closed set carry their state; a label that is
+    // no word of it is kept as the project's own.
+    let site::Happened::Marked(site::Mark::Project(name)) = &took.items[0].what else {
+        panic!("not a project mark")
+    };
+    assert_eq!(name, "bug");
+    assert!(took.items[0].mark_id.is_none() && took.items[0].event_id.is_none());
+}
+
+/// The history refusals: a page that says more follows but gives no word
+/// to read on from, a node that is no node, and a retitled event with a
+/// title missing (composed from the IssueEvents document's selection
+/// shape).
+#[test]
+fn reads_graphql_a_history_answer_that_is_not_whole_answers_none() {
+    let no_cursor = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"milestone":null,"events":{"pageInfo":{"hasNextPage":true,"endCursor":null},"nodes":[]}}}}}"#;
+    assert!(reads_graphql::history(no_cursor.as_bytes()).is_none());
+    let bad_node = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"milestone":null,"events":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":["no node"]}}}}}"#;
+    assert!(reads_graphql::history(bad_node.as_bytes()).is_none());
+    let no_title = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"milestone":null,"events":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"__typename":"RenamedTitleEvent","createdAt":"2026-02-01T09:05:00Z","actor":null,"currentTitle":"New"}]}}}}}"#;
+    assert!(reads_graphql::history(no_title.as_bytes()).is_none());
+    let null_issue = r#"{"data":{"repository":{"databaseId":7001,"issue":null}}}"#;
+    assert!(reads_graphql::history(null_issue.as_bytes()).is_none());
+}
+
+/// The note edits read of the live comment: the two versions the site
+/// gives whole, oldest first, the editor folded, the text without markers.
+#[test]
+fn reads_graphql_the_note_edits_read_gives_the_versions_oldest_first() {
+    let edits = reads_graphql::note_edits(&recorded("edits/live/nodes.answer.json"))
+        .expect("the whole history");
+    assert_eq!(edits.len(), 2);
+    assert_eq!(edits[0].after, "Kept.");
+    assert_eq!(edits[0].at, 1_795_702_471);
+    assert_eq!(edits[1].after, "Kept, edited.");
+    assert_eq!(edits[1].at, 1_795_702_478);
+    for edit in &edits {
+        let by = edit.by.as_ref().expect("the site names the editor");
+        assert_eq!(by.login, "janit");
+        assert_eq!(by.id.as_deref(), Some("198965"));
+        assert!(matches!(by.kind, outcome::AccountKind::Person));
+        assert!(matches!(by.realm, site::Realm::CodeHost));
+        assert!(edit.markers.is_empty());
+    }
+}
+
+/// The note edits refusals, each a bare comment node of a recording held
+/// under the CommentsHistory answer shape: a deleted version, a count not
+/// its nodes, a node that is no comment, a null version, a history past a
+/// page, no node at all and two nodes for one comment.
+#[test]
+fn reads_graphql_a_note_edits_answer_that_may_be_cut_answers_none() {
+    for file in [
+        "edits/deleted-version/issue-7.json",
+        "edits/count-off/issue-7.json",
+        "edits/not-a-comment/node-IC_kwDOAbCdEf6VEd0001.json",
+        "edits/null-version/issue-7.json",
+        "edits/too-many/issue-7.json",
+    ] {
+        assert!(reads_graphql::note_edits(&comment_answer(file)).is_none(), "{file}");
+    }
+    let none = r#"{"data":{"repository":{"id":"R_x"},"nodes":[]}}"#;
+    assert!(reads_graphql::note_edits(none.as_bytes()).is_none());
+    let node = String::from_utf8(recorded("edits/live/nodes.answer.json")).unwrap();
+    let node = &node[node.find(r#"{"__typename":"IssueComment""#).expect("the node")..node.len() - 3];
+    let two = format!(r#"{{"data":{{"repository":{{"id":"R_x"}},"nodes":[{node},{node}]}}}}"#);
+    assert!(reads_graphql::note_edits(two.as_bytes()).is_none());
+}
+
+/// The blockers read of the live answer: the one change of this project
+/// the ticket waits on, open.
+#[test]
+fn reads_graphql_the_blockers_read_holds_the_changes_of_this_project() {
+    let blockers = reads_graphql::blockers(&recorded("issue-20/blockers.json")).expect("blockers");
+    assert_eq!(blockers.len(), 1);
+    let site::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = &blockers[0].on
+    else {
+        panic!("{:?}", blockers[0].on)
+    };
+    assert_eq!(n, "23");
+    assert!(matches!(blockers[0].state, site::BlockerState::Open));
+}
+
+/// The blockers refusals: a count not its nodes and a state word the port
+/// does not know (composed from the IssueBlockers document's shape).
+#[test]
+fn reads_graphql_a_blockers_answer_that_may_be_cut_answers_none() {
+    let short = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"blockedBy":{"totalCount":2,"nodes":[{"number":23,"state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
+    assert!(reads_graphql::blockers(short.as_bytes()).is_none());
+    let weird = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"blockedBy":{"totalCount":1,"nodes":[{"number":23,"state":"WEIRD","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
+    assert!(reads_graphql::blockers(weird.as_bytes()).is_none());
+}
+
+/// The parts read of the live answer: the three parts, two of this
+/// project and one elsewhere, each with its open word.
+#[test]
+fn reads_graphql_the_parts_read_holds_the_parts_in_order() {
+    let parts = reads_graphql::parts(&recorded("issue-20/parts.json")).expect("parts");
+    assert_eq!(parts.len(), 3);
+    let site::RefTicketKey::Here(site::TicketKey::Number(first)) = &parts[0].key else {
+        panic!("{:?}", parts[0].key)
+    };
+    assert_eq!(first, "21");
+    assert!(parts[0].open);
+    assert!(!parts[1].open);
+    let site::RefTicketKey::Elsewhere(last) = &parts[2].key else { panic!("{:?}", parts[2].key) };
+    assert_eq!(last.project, "octo/tools");
+    assert_eq!(last.item, "5");
+}
+
+/// The parts refusal: a page info saying more follows (composed from the
+/// IssueParts document's shape).
+#[test]
+fn reads_graphql_a_parts_page_that_may_hold_more_answers_none() {
+    let more = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"subIssues":{"totalCount":1,"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[{"number":21,"state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
+    assert!(reads_graphql::parts(more.as_bytes()).is_none());
+}
+
+/// The recent and the search reads of the search answer: the digests the
+/// site lists, an item that is no issue skipped, and more from the page
+/// info's word (composed from the SearchIssues document's selection shape,
+/// for which no recording stands).
+#[test]
+fn reads_graphql_the_search_read_gives_the_digests_and_the_word_for_more() {
+    let body = r#"{"data":{"search":{"pageInfo":{"hasNextPage":true},"nodes":[{"number":20,"title":"Ship the importer","body":"Import the old data.","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/20","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-02T08:00:00Z","author":{"__typename":"User","login":"Alice","databaseId":101},"issueType":{"name":"Feature"},"milestone":{"number":3,"title":"v2"},"labels":{"totalCount":1,"nodes":[{"id":"LA_1","name":"tehas:ready"}]},"parent":null},{"__typename":"Discussion"},{"number":21,"title":"Part two","body":"","state":"CLOSED","stateReason":"NOT_PLANNED","url":"https://github.com/acme/widget/issues/21","createdAt":"2026-02-02T09:00:00Z","updatedAt":"2026-02-03T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":{"number":20,"repository":{"databaseId":7101,"nameWithOwner":"octo/tools"}}}]}}}"#;
+    let took = reads_graphql::recent(body.as_bytes()).expect("the first page");
+    assert!(took.more);
+    assert_eq!(took.items.len(), 2);
+    assert_digest(&took.items[0], "20", "Ship the importer", "open");
+    assert_eq!(took.items[0].author.as_ref().expect("the author").login, "alice");
+    assert_eq!(
+        took.items[0].marks.iter().map(mark_word).collect::<Vec<_>>(),
+        ["act:Approve"]
+    );
+    assert_eq!(took.items[0].marks_held.len(), 1);
+    assert_eq!(took.items[0].marks_held[0].id, "LA_1");
+    assert_eq!(
+        took.items[0].target.as_ref().expect("the target").title,
+        "v2",
+        "the target names the milestone"
+    );
+    assert_digest(&took.items[1], "21", "Part two", "closed:not-planned");
+    let site::RefTicketKey::Elsewhere(parent) = took.items[1].parent.as_ref().expect("the parent")
+    else {
+        panic!("the parent of another project is named there")
+    };
+    assert_eq!(parent.project, "octo/tools");
+    assert_eq!(parent.item, "20");
+    assert!(took.items[1].author.is_none());
+}
+
+/// The search refusals: a digest that cannot be read whole and a label
+/// count not its nodes (composed from the SearchIssues document's shape).
+#[test]
+fn reads_graphql_a_search_answer_that_cannot_be_read_answers_none() {
+    let bad = r#"{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":0,"title":"x","body":"","state":"OPEN","stateReason":null,"url":"u","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null}]}}}"#;
+    assert!(reads_graphql::recent(bad.as_bytes()).is_none());
+    let marks_off = r#"{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":1,"title":"x","body":"","state":"OPEN","stateReason":null,"url":"u","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":2,"nodes":[{"name":"bug"}]},"parent":null}]}}}"#;
+    assert!(reads_graphql::recent(marks_off.as_bytes()).is_none());
+    let no_parent = r#"{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":1,"title":"x","body":"","state":"OPEN","stateReason":null,"url":"u","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]}}]}}}"#;
+    assert!(reads_graphql::recent(no_parent.as_bytes()).is_none());
+}
+
+/// The blueprint search read: the hits the site lists, in its order
+/// (composed from the SearchIssues document's selection shape, for which
+/// no recording stands).
+#[test]
+fn reads_graphql_the_blueprint_hits_read_names_the_blueprints() {
+    let body = r#"{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":7,"title":"The plan","body":"","state":"OPEN","stateReason":null,"url":"u","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null},{"number":8,"title":"Done","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"u","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null}]}}}"#;
+    let took = reads_graphql::blueprint_hits(body.as_bytes()).expect("hits");
+    assert!(!took.more);
+    assert_eq!(took.items.len(), 2);
+    assert_eq!(took.items[0].no, "7");
+    assert_eq!(took.items[0].title, "The plan");
+    assert!(took.items[0].open);
+    assert!(!took.items[1].open);
+}
+
+/// The closed-since read of the whole window: the one closed report, its
+/// digest, its closing time, the hand that closed it and no merged change.
+#[test]
+fn reads_graphql_the_closed_since_read_holds_the_closed_window() {
+    let file = "closed/since-2026-11-27-Y3Vyc29yOnYyOpK0MjAyNi0xMS0yN1QwODowNzo0N1rPAAAAAYvs0Gg=.json";
+    let closed = reads_graphql::closed_since(&recorded(file)).expect("the whole window");
+    assert_eq!(closed.len(), 1);
+    assert_digest(&closed[0].digest, "61", "report 051", "closed:done");
+    assert_eq!(closed[0].closed, 1_795_767_120);
+    assert_eq!(closed[0].digest.created, 1_795_766_869);
+    assert_eq!(closer_word(closed[0].closer.as_ref()), "account:janit");
+    assert_eq!(closed[0].part_count, 0);
+    assert!(closed[0].merged.is_empty());
+    assert_eq!(closed[0].digest.revision.len(), 129, "two sums joined by a colon");
+}
+
+/// The closed-since refusals: a page saying more follows, a ticket that
+/// is not closed, a missing closing time, and a changes count not its
+/// nodes (composed from the ClosedSince document's shape).
+#[test]
+fn reads_graphql_a_closed_since_answer_that_may_be_cut_answers_none() {
+    let node = r#"{"number":61,"title":"r","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"u","createdAt":"2026-11-27T08:07:49Z","updatedAt":"2026-11-27T08:12:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closedAt":"2026-11-27T08:12:00Z","closes":{"nodes":[]},"subIssues":{"totalCount":0},"closedByPullRequestsReferences":{"totalCount":0,"nodes":[]}}"#;
+    let open = node.replace("\"CLOSED\"", "\"OPEN\"");
+    assert!(reads_graphql::closed_since(&closed_body(&[&open], false)).is_none());
+    let no_at = node.replace("\"closedAt\":\"2026-11-27T08:12:00Z\",", "");
+    assert!(reads_graphql::closed_since(&closed_body(&[&no_at], false)).is_none());
+    let cut = node.replace("\"closedByPullRequestsReferences\":{\"totalCount\":0,\"nodes\":[]}", "\"closedByPullRequestsReferences\":{\"totalCount\":1,\"nodes\":[]}");
+    assert!(reads_graphql::closed_since(&closed_body(&[&cut], false)).is_none());
+    let more = closed_body(&[node], true);
+    assert!(reads_graphql::closed_since(&more).is_none());
+    let refs_null = node.replace("\"closedByPullRequestsReferences\":{\"totalCount\":0,\"nodes\":[]}", "\"closedByPullRequestsReferences\":null");
+    assert!(reads_graphql::closed_since(&closed_body(&[&refs_null], false)).is_none());
+}
+
+/// One ClosedSince answer of the given nodes.
+fn closed_body(nodes: &[&str], has_next: bool) -> Vec<u8> {
+    let joined = nodes.join(",");
+    format!(
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issues":{{"pageInfo":{{"hasNextPage":{has_next},"endCursor":"NA"}},"nodes":[{joined}]}}}}}}}}"#
+    )
+    .into_bytes()
+}
+
+/// The kinds read of the live repository: the three types the site holds,
+/// in its order.
+#[test]
+fn reads_graphql_the_kinds_read_holds_the_types_of_the_site() {
+    let kinds = reads_graphql::kinds(&recorded("vocabulary/live/types-first.json")).expect("kinds");
+    let words: Vec<String> = kinds.iter().map(kind_word).collect();
+    assert_eq!(words, ["task", "bug", "feature"]);
+}
+
+/// The kinds refusals: a page saying more follows and one type counted
+/// twice (composed from the IssueTypes document's shape).
+#[test]
+fn reads_graphql_a_kinds_answer_that_may_be_cut_answers_none() {
+    let more = r#"{"data":{"repository":{"issueTypes":{"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[{"name":"Task"}]}}}}"#;
+    assert!(reads_graphql::kinds(more.as_bytes()).is_none());
+    let twice = r#"{"data":{"repository":{"issueTypes":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"name":"Task"},{"name":"Task"}]}}}}"#;
+    assert!(reads_graphql::kinds(twice.as_bytes()).is_none());
+}
+
+/// The marks read of the live repository: the thirty-seven labels, in the
+/// site's order, each with the id the board read saw; the closed set's
+/// words and the project's own names held apart.
+#[test]
+fn reads_graphql_the_marks_read_holds_the_labels_with_their_ids() {
+    let marks = reads_graphql::marks_held(&recorded("vocabulary/live/labels-first.json"))
+        .expect("marks");
+    assert_eq!(marks.len(), 37);
+    assert_eq!(mark_word(&marks[0].mark), "project:accessibility");
+    assert_eq!(marks[0].id, "LA_kwDOVB1zmM8AAAAC72ed4g");
+    let epic = marks.iter().find(|m| matches!(m.mark, site::Mark::Epic)).expect("the epic");
+    assert!(!epic.id.is_empty());
+    let ready = marks
+        .iter()
+        .find(|m| mark_word(&m.mark) == "act:Approve")
+        .expect("tehas:ready");
+    assert!(!ready.id.is_empty(), "every held mark carries its id");
+    assert!(marks.iter().all(|m| !m.id.is_empty()));
+}
+
+/// The marks refusals: a page saying more follows, a label with no id,
+/// one mark twice and one id twice (composed from the LabelsWithIds
+/// document's shape).
+#[test]
+fn reads_graphql_a_marks_answer_that_cannot_be_vouched_answers_none() {
+    let more = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[{"id":"LA_1","name":"bug"}]}}}}"#;
+    assert!(reads_graphql::marks_held(more.as_bytes()).is_none());
+    let no_id = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"name":"bug"}]}}}}"#;
+    assert!(reads_graphql::marks_held(no_id.as_bytes()).is_none());
+    let twice = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"LA_1","name":"bug"},{"id":"LA_2","name":"bug"}]}}}}"#;
+    assert!(reads_graphql::marks_held(twice.as_bytes()).is_none());
+    let same_id = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"LA_1","name":"bug"},{"id":"LA_1","name":"tehas:ready"}]}}}}"#;
+    assert!(reads_graphql::marks_held(same_id.as_bytes()).is_none());
+}
+
+/// The list read of the five tickets: every digest whole, the marks of
+/// the closed set beside the site's own names, the bot author folded.
+#[test]
+fn reads_graphql_the_list_read_holds_the_whole_list() {
+    let list = reads_graphql::list(&recorded("five/list.json")).expect("the whole list");
+    assert_eq!(list.len(), 5);
+    assert_digest(&list[0], "20", list[0].title.as_str(), "closed:done");
+    assert_digest(&list[1], "21", list[1].title.as_str(), "open");
+    assert_digest(&list[4], "25", list[4].title.as_str(), "open");
+    let bot = &list[3];
+    assert_digest(bot, "23", bot.title.as_str(), "open");
+    let author = bot.author.as_ref().expect("the author");
+    assert_eq!(author.login, "tehas-bot");
+    assert!(matches!(author.kind, outcome::AccountKind::Bot));
+    assert_eq!(author.id.as_deref(), Some("900"));
+    let words: Vec<String> = list[0].marks.iter().map(mark_word).collect();
+    assert!(words.contains(&"project:bug".to_string()));
+    assert_eq!(list[0].labels.len(), 3, "every label of the site is kept");
+    assert!(list[0].marks_held.is_empty(), "the list gives no ids, so none is held");
+    assert_eq!(list[0].target.as_ref().expect("the milestone").id, "3");
+    assert!(list.iter().all(|d| d.parent.is_none()), "none of the five is a part");
+    // The whole window of thirty: a part of this project is named here.
+    let list = reads_graphql::list(&recorded("list/list.json")).expect("the whole window");
+    assert_eq!(list.len(), 30);
+    let part = &list[2];
+    assert_digest(part, "3", part.title.as_str(), "closed:done");
+    let site::RefTicketKey::Here(site::TicketKey::Number(parent)) =
+        part.parent.as_ref().expect("a part of this project")
+    else {
+        panic!("the part of this project is named here")
+    };
+    assert_eq!(parent, "2");
+    assert!(list.iter().any(|d| d.marks.iter().any(|m| mark_word(m).starts_with("project:history-075"))), "a hundred labels read whole beside the answer");
+}
+
+/// The list refusal: a page info saying more follows (composed from the
+/// IssueList document's shape).
+#[test]
+fn reads_graphql_a_list_page_that_may_hold_more_answers_none() {
+    let more = r#"{"data":{"repository":{"databaseId":7001,"issues":{"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[]}}}}"#;
+    assert!(reads_graphql::list(more.as_bytes()).is_none());
+}
+
+/// The count read: the number the site gives, as a plain decimal word
+/// (composed from the SearchCount document's shape, for which no
+/// recording stands).
+#[test]
+fn reads_graphql_the_count_read_gives_the_sites_number() {
+    assert_eq!(
+        reads_graphql::count(br#"{"data":{"search":{"issueCount":42}}}"#).as_deref(),
+        Some("42")
+    );
+    assert_eq!(
+        reads_graphql::count(br#"{"data":{"search":{"issueCount":0}}}"#).as_deref(),
+        Some("0")
+    );
+}
+
+/// The count refusals: no issue count, and one that is no number
+/// (composed from the SearchCount document's shape).
+#[test]
+fn reads_graphql_a_count_without_a_number_answers_none() {
+    assert!(reads_graphql::count(br#"{"data":{"search":{}}}"#).is_none());
+    assert!(reads_graphql::count(br#"{"data":{"search":{"issueCount":"42"}}}"#).is_none());
+    assert!(reads_graphql::count(br#"{"data":{"search":{"issueCount":null}}}"#).is_none());
+    assert!(reads_graphql::count(br#"{"data":{"search":null}}"#).is_none());
+}
+
+/// The several-with-closers read of the closed ticket: the node of the
+/// live closers recording, carried under the alias the committed document
+/// gives, with the commit that closed it and the merged change of this
+/// project beside its digest.
+#[test]
+fn reads_graphql_the_closers_read_holds_the_digest_the_closer_and_the_changes() {
+    let body = reslot("closers/b52-several-947.json", "i947", "s0");
+    let got = reads_graphql::several_with_closers(&body).expect("the closers");
+    assert_eq!(got.len(), 1);
+    let (number, with) = &got[0];
+    assert_eq!(number, "947");
+    assert_digest(&with.digest, "947", with.digest.title.as_str(), "closed:done");
+    assert_eq!(closer_word(with.closer.as_ref()), "commit:b9bd2e108c28c40bd77090bdeb9668b828e6b8aa");
+    assert_eq!(with.merged.len(), 1, "the merged change of this project");
+    assert_eq!(with.merged[0].no, "950");
+    let site::ChangeState::Merged(merged) = &with.merged[0].state else { panic!("merged") };
+    assert_eq!(merged.commit.as_deref(), Some("e17fce8a248496ba22182c25d028a81607b0c1dd"));
+}
+
+/// The several-with-closers read of an open ticket: no closer and no
+/// merged change (composed from the IssuesWithClosers document's shape);
+/// an alias left out is not asked; and the refusals: a present alias the
+/// site holds not, and a node that does not read whole.
+#[test]
+fn reads_graphql_the_closers_read_fails_closed_on_a_node_it_cannot_name() {
+    let open = r#"{"number":951,"title":"Open","body":"","state":"OPEN","stateReason":null,"url":"u","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closes":{"nodes":[]},"closedByPullRequestsReferences":{"totalCount":0,"nodes":[]}}"#;
+    let body = format!(r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{open}}}}}}}"#);
+    let got = reads_graphql::several_with_closers(body.as_bytes()).expect("open");
+    assert_eq!(got.len(), 1);
+    assert!(got[0].1.closer.is_none());
+    assert!(got[0].1.merged.is_empty());
+    let empty = r#"{"data":{"repository":{"databaseId":1411216280}}}"#;
+    assert_eq!(reads_graphql::several_with_closers(empty.as_bytes()).expect("none asked").len(), 0);
+    let null = r#"{"data":{"repository":{"databaseId":1411216280,"s0":null}}}"#;
+    assert!(reads_graphql::several_with_closers(null.as_bytes()).is_none());
+    let bad = r#"{"data":{"repository":{"databaseId":1411216280,"s0":{"number":1}}}}"#;
+    assert!(reads_graphql::several_with_closers(bad.as_bytes()).is_none());
+}
+
+/// The body edits read of the never-edited issue: the three versions the
+/// site gives whole, oldest first, under the one alias asked (the node of
+/// a recording carried under the alias the committed document gives).
+#[test]
+fn reads_graphql_the_body_edits_read_gives_the_versions_oldest_first() {
+    let node = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
+    let edits = reads_graphql::body_edits(&bodies_answer("s0", &node)).expect("the history");
+    assert_eq!(edits.len(), 3);
+    assert_eq!(edits[0].after, "Do it.");
+    assert_eq!(edits[0].at, 1_795_165_200);
+    assert_eq!(edits[2].after, "Do it today.\r\n\r\nThe page shows the defaults.");
+    assert_eq!(edits[2].by.as_ref().expect("the editor").login, "octo-dev");
+    assert_eq!(edits[1].by.as_ref().expect("the bot").login, "tehas-bot");
+    assert!(matches!(edits[1].by.as_ref().expect("the bot").kind, outcome::AccountKind::Bot));
+}
+
+/// The body edits refusals: a deleted version, a count not its nodes, two
+/// aliases asked where one number was, no alias at all, and a null node
+/// the read cannot name (the nodes of recordings carried under the alias
+/// the committed document gives).
+#[test]
+fn reads_graphql_a_body_edits_answer_that_may_be_cut_answers_none() {
+    for file in [
+        "edits/deleted-version/issue-7.json",
+        "edits/count-off/issue-7.json",
+        "edits/too-many/issue-7.json",
+        "edits/no-login/issue-7.json",
+    ] {
+        let node = String::from_utf8(recorded(file)).unwrap();
+        assert!(reads_graphql::body_edits(&bodies_answer("s0", &node)).is_none(), "{file}");
+    }
+    let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
+    assert!(reads_graphql::body_edits(&bodies_answer("s0", &good)).is_some());
+    let two = format!(r#"{{"data":{{"repository":{{"s0":{good},"s2":{good}}}}}}}"#);
+    assert!(reads_graphql::body_edits(two.as_bytes()).is_none());
+    let none = r#"{"data":{"repository":{}}}"#;
+    assert!(reads_graphql::body_edits(none.as_bytes()).is_none());
+    let null = r#"{"data":{"repository":{"s0":null}}}"#;
+    assert!(reads_graphql::body_edits(null.as_bytes()).is_none());
+}
+
+/// The batch body edits read: two numbers asked, one reading whole and
+/// one that does not, each with its own answer; the nodes of recordings
+/// carried under the aliases the committed document gives.
+#[test]
+fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
+    let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
+    let bad = String::from_utf8(recorded("edits/count-off/issue-7.json")).unwrap();
+    let body = format!(r#"{{"data":{{"repository":{{"s0":{good},"s3":{bad}}}}}}}"#);
+    let got = reads_graphql::body_edits_of(body.as_bytes()).expect("the batch");
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].0, "7");
+    assert_eq!(got[0].1.as_ref().expect("whole").len(), 3);
+    assert_eq!(got[1].0, "7", "both nodes are of one number as the site answered it");
+    assert!(got[1].1.is_none(), "the one that does not read whole answers none");
+}
+
+/// The batch body edits read of a whole answer must answer together: one
+/// node that does not read whole fails the read, where `body-edits-of`
+/// fails that number alone.
+#[test]
+fn reads_graphql_the_together_read_fails_where_one_node_does_not_read() {
+    let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
+    let bad = String::from_utf8(recorded("edits/count-off/issue-7.json")).unwrap();
+    let both = format!(r#"{{"data":{{"repository":{{"s0":{good},"s3":{bad}}}}}}}"#);
+    assert!(reads_graphql::body_edits_together(both.as_bytes()).is_none());
+    let all = format!(r#"{{"data":{{"repository":{{"s0":{good},"s3":{good}}}}}}}"#);
+    let got = reads_graphql::body_edits_together(all.as_bytes()).expect("together");
+    assert_eq!(got.len(), 2);
+    assert!(got.iter().all(|(_, e)| e.as_ref().is_some_and(|e| e.len() == 3)));
+}
+
+/// The batch comment edits read of the live comment: the one comment,
+/// keyed by the id the site gives, with its two versions; a node that is
+/// no comment answers none for that id alone; a present null node cannot
+/// be named and fails the read.
+#[test]
+fn reads_graphql_the_comment_edits_of_read_keys_the_comments_it_reads() {
+    let got = reads_graphql::comment_edits_of(&recorded("edits/live/nodes.answer.json"))
+        .expect("the batch");
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].0, "IC_kwDOV9AT5c8AAAABrNMQ6A");
+    assert_eq!(got[0].1.as_ref().expect("whole").len(), 2);
+    let got = reads_graphql::comment_edits_of(&comment_answer(
+        "edits/not-a-comment/node-IC_kwDOAbCdEf6VEd0001.json",
+    ))
+    .expect("the batch of one unread comment");
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].0, "IC_kwDOAbCdEf6VEd0001");
+    assert!(got[0].1.is_none());
+    let null = r#"{"data":{"repository":{"id":"R_x"},"nodes":[null]}}"#;
+    assert!(reads_graphql::comment_edits_of(null.as_bytes()).is_none());
+}
+
+/// The changed-files read of a whole page: the files the change carries,
+/// with their counts (composed from the BoardMoreFiles document's
+/// selection shape, for which no whole recording stands).
+#[test]
+fn reads_graphql_the_changed_files_read_holds_the_files() {
+    let body = r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"path":"src/a.rs","additions":3,"deletions":1},{"path":"docs/b.md","additions":0,"deletions":7}]}}}}}"#;
+    let files = reads_graphql::changed_files(body.as_bytes()).expect("the files");
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].path, "src/a.rs");
+    assert_eq!(files[0].added, 3);
+    assert_eq!(files[0].deleted, 1);
+    assert_eq!(files[1].path, "docs/b.md");
+}
+
+/// The changed-files refusal: the live page where the count is a hundred
+/// and one and the node one, and a page info saying more follows.
+#[test]
+fn reads_graphql_changed_files_of_a_page_that_may_be_cut_answers_none() {
+    assert!(reads_graphql::changed_files(&recorded(
+        "board/files-paged/files-40-Y3Vyc29yOnYyOpHOAAAAZA==.json"
+    ))
+    .is_none());
+    let more = r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":1,"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[{"path":"a","additions":1,"deletions":0}]}}}}}"#;
+    assert!(reads_graphql::changed_files(more.as_bytes()).is_none());
+}
+
+/// Every new reader refuses every answer that is no answer at all.
+#[test]
+fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
+    for body in UNREADABLE {
+        assert!(reads_graphql::history(body).is_none(), "history");
+        assert!(reads_graphql::note_edits(body).is_none(), "note_edits");
+        assert!(reads_graphql::blockers(body).is_none(), "blockers");
+        assert!(reads_graphql::parts(body).is_none(), "parts");
+        assert!(reads_graphql::recent(body).is_none(), "recent");
+        assert!(reads_graphql::blueprint_hits(body).is_none(), "blueprint_hits");
+        assert!(reads_graphql::closed_since(body).is_none(), "closed_since");
+        assert!(reads_graphql::kinds(body).is_none(), "kinds");
+        assert!(reads_graphql::marks_held(body).is_none(), "marks_held");
+        assert!(reads_graphql::list(body).is_none(), "list");
+        assert!(reads_graphql::count(body).is_none(), "count");
+        assert!(
+            reads_graphql::several_with_closers(body).is_none(),
+            "several_with_closers"
+        );
+        assert!(reads_graphql::body_edits(body).is_none(), "body_edits");
+        assert!(reads_graphql::body_edits_of(body).is_none(), "body_edits_of");
+        assert!(
+            reads_graphql::body_edits_together(body).is_none(),
+            "body_edits_together"
+        );
+        assert!(reads_graphql::comment_edits_of(body).is_none(), "comment_edits_of");
+        assert!(reads_graphql::changed_files(body).is_none(), "changed_files");
+    }
+}
