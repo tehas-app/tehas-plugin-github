@@ -80,22 +80,25 @@ CREDENTIALED = ["api"]
 # bytes, which no command writes or checks yet on either side, and
 # this repository carries them in src/, where the component compiles
 # them in; bin/build copies them to dist/routes.json in the package.
-# The one departure from the factory's bytes is the final boss ruling of
-# 2026-12-09 (msg 6231): on every persisted graphql route the
-# repository name is an instance word beside the owner, so the host
-# fills both, as the factory's persisted operation gate requires every
-# variable of a persisted route to be an instance word; the mapping
-# joins the factory's bytes again with the caller work (tehas
-# factory#3325). The sha256 pins the mapping whole: a changed, added or
-# removed route, or a route that takes back a caller's word, fails here,
-# not first at the host's vetting.
+# The one departure from the factory's bytes is the ruling of 2026-12-09
+# on tehas-factory#3326: on every persisted graphql route the variable
+# `name`, the repository's name, is an instance word beside `owner`, so
+# the host fills both from the instance. Every other variable of a
+# graphql route stays an argument word, as the factory's bytes have it,
+# which the host fills from the typed arguments of the port call in
+# flight; the component still gives no variable of its own. Nothing
+# else departs: no route, operation, path, origin or pool. The mapping
+# joins the factory's bytes again with the caller work
+# (tehas-factory#3325). The sha256 pins the mapping whole: a changed,
+# added or removed route, or a source word moved either way, fails
+# here, not first at the host's vetting.
 ROUTES = ROOT / "src" / "routes.json"
 # What each vendored crate under crates/ was copied from, as data beside
 # the crates it describes; bin/build copies it to dist/PROVENANCE.
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "f54a16c9dbcf9ec61948a61d43c09cee1afab01bbab9afc950fa905246099128"
+ROUTES_SHA256 = "e2603a16a4b25277477ac98961f66634eddd704d8f6f65d76dfcaf63c130635b"
 # The typed value words of part 10.1's table, closed, and the host's
 # composites that no route may ask for.
 TYPED_WORDS = frozenset({"number", "bigid", "sha", "ref", "tag", "label", "login", "datetime"})
@@ -232,13 +235,14 @@ class Data(unittest.TestCase):
         assert isinstance(routes, list)
         self.assertTrue(routes, "the mapping holds no routes")
 
-    def test_every_variable_of_a_persisted_route_is_the_hosts(self) -> None:
-        # The factory's persisted operation gate: every variable of a
-        # persisted graphql route is an instance word the host fills.
-        # The component refuses every graphql read before any request
-        # when a graphql route names a caller's word (the runtime law
-        # is in the component's tests); this law pins the committed
-        # bytes so the refusal never arrives from a build.
+    def test_owner_and_name_are_the_only_instance_words_of_a_persisted_route(self) -> None:
+        # The one ruled departure from the factory's bytes: on every
+        # persisted graphql route `owner` and `name` are instance words
+        # and every other variable is an argument word, filled by the
+        # host from the port call in flight. The component refuses the
+        # whole mapping at load when this does not hold (the runtime
+        # law is in tests/operations_laws.rs); this law pins the
+        # committed bytes so the refusal never arrives from a build.
         value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
         self.assertIsInstance(value, dict)
         assert isinstance(value, dict)
@@ -258,10 +262,12 @@ class Data(unittest.TestCase):
             for variable in variables:
                 self.assertIsInstance(variable, dict)
                 assert isinstance(variable, dict)
+                name = variable.get("name")
+                want = "instance" if name in ("owner", "name") else "argument"
                 self.assertEqual(
                     variable.get("source"),
-                    "instance",
-                    f"{route.get('operation')}: the variable {variable.get('name')} names a caller's word",
+                    want,
+                    f"{route.get('operation')}: the variable {name} is not an {want} word",
                 )
         self.assertGreater(persisted, 50, f"the mapping holds {persisted} graphql routes")
 

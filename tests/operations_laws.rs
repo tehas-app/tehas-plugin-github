@@ -1,10 +1,11 @@
 //! The laws of the persisted operations over the one request builder: a
 //! graphql request names its operation and never the document text (the
 //! factory's decision 196); the host fills every variable of a persisted
-//! operation, so a mapping that lets a caller name a word on a graphql
-//! route refuses every graphql read before any request, a call that names
-//! a variable builds nothing, and no route lets the caller choose the
-//! repository's owner or name. A graphql operation the corpus does not
+//! operation, owner and name from the instance and the rest from the
+//! port call in flight, so a mapping whose graphql routes do not keep
+//! those words does not load, a call that names a variable builds
+//! nothing, and no route lets the caller choose the repository's owner
+//! or name. A graphql operation the corpus does not
 //! hold builds nothing, so the funnel reaches no host. The bytes of the
 //! corpus copy, its recorded source and its tie to the routes are the
 //! law of `tests/test_operations.py`; the runtime refusal of the funnel
@@ -75,22 +76,27 @@ fn a_graphql_request_names_its_operation_and_never_a_document() {
     assert!(served > 50, "the mapping holds {served} graphql routes");
 }
 
-/// Every variable of a persisted route is the host's word: the mapping
-/// names no `argument` on a graphql route, so the factory's persisted
-/// operation gate takes the whole set and the component sends no words
-/// of its own.
+/// The one ruled departure from the factory's bytes: on every persisted
+/// graphql route `owner` and `name` are instance words, and every other
+/// variable is an argument word the host fills from the port call in
+/// flight. Nothing else is an instance word.
 #[test]
-fn every_variable_of_a_persisted_route_is_the_hosts() {
+fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
     let m = committed();
     for route in m.routes.iter().filter(|r| r.kind == Kind::Graphql) {
         for variable in &route.variables {
+            let want = match variable.name.as_str() {
+                "owner" | "name" => "instance",
+                _ => "argument",
+            };
             assert_eq!(
-                variable.source, "instance",
-                "{}: the variable {} names a caller's word",
+                variable.source, want,
+                "{}: the variable {} is not an {want} word",
                 route.operation, variable.name
             );
         }
     }
+    assert!(m.graphql_words_are_the_hosts());
 }
 
 /// No route lets the caller choose the repository: the owner and the
@@ -135,59 +141,49 @@ fn no_route_lets_the_caller_choose_the_repository() {
     }
 }
 
-/// Fail closed, as the corpus check does: a graphql route whose
-/// variables are not all the host's words refuses every graphql read
-/// before any request. One such route in the mapping is enough: the
-/// whole set of persisted reads answers as unbuildable, the clean route
-/// among them, so no request of any graphql operation leaves the core.
+/// The committed text of the mapping with one variable's source word
+/// changed on one graphql route: `operation`'s variable `name` takes
+/// `source`.
+fn with_source(operation: &str, name: &str, source: &str) -> String {
+    let mut text: Value =
+        serde_json::from_str(include_str!("../src/routes.json")).expect("the mapping is json");
+    let route = text["routes"]
+        .as_array_mut()
+        .expect("the routes")
+        .iter_mut()
+        .find(|r| r["operation"] == operation)
+        .expect("the route");
+    let variable = route["variables"]
+        .as_array_mut()
+        .expect("the variables")
+        .iter_mut()
+        .find(|v| v["name"] == name)
+        .expect("the variable");
+    variable["source"] = Value::String(source.to_string());
+    text.to_string()
+}
+
+/// Fail closed, at load: a mapping whose graphql routes do not keep the
+/// ruled words (owner and name instance, every other variable an
+/// argument) does not load, and the component then answers every
+/// operation as not named. The committed mapping loads. One such route
+/// is enough: a caller word made an instance word (`q`, `cursor`), and
+/// a repository word handed to the caller (`name`, `owner`), each
+/// refuse the whole mapping.
 #[test]
-fn a_route_naming_a_callers_word_refuses_every_graphql_read() {
-    let host_variable = Variable {
-        name: "owner".to_string(),
-        ty: "text(255)".to_string(),
-        source: "instance".to_string(),
-    };
-    let caller_variable = Variable {
-        name: "name".to_string(),
-        ty: "text(255)".to_string(),
-        source: "argument".to_string(),
-    };
-    let route = |operation: &str, variables: Vec<Variable>| Route {
-        operation: operation.to_string(),
-        kind: Kind::Graphql,
-        method: Some("POST".to_string()),
-        path: Some("/graphql".to_string()),
-        origin: "api".to_string(),
-        keys: Vec::new(),
-        pools: vec!["calls".to_string()],
-        credential: "factory".to_string(),
-        accept: None,
-        expect_size: None,
-        limit: None,
-        when: None,
-        variables,
-    };
-    let m = Mapping {
-        mapping: routes::MAPPING,
-        origins: vec![Origin {
-            id: "api".to_string(),
-            host: String::new(),
-            credential: "factory".to_string(),
-        }],
-        // One clean route beside one that hands the caller the repository.
-        routes: vec![
-            route("Viewer", Vec::new()),
-            route("Branch", vec![host_variable, caller_variable]),
-        ],
-    };
-    assert!(
-        routes::request(&m, "Viewer", &no_words()).is_err(),
-        "a clean graphql read built a request while another route named a caller's word"
-    );
-    assert!(
-        routes::request(&m, "Branch", &no_words()).is_err(),
-        "a route naming a caller's word built a request"
-    );
+fn a_mapping_that_breaks_the_instance_words_does_not_load() {
+    assert!(routes::load(include_str!("../src/routes.json")).is_ok());
+    for (operation, name, source) in [
+        ("SearchIssues", "q", "instance"),
+        ("Tags", "after", "instance"),
+        ("Branch", "name", "argument"),
+        ("Branch", "owner", "argument"),
+    ] {
+        assert!(
+            routes::load(&with_source(operation, name, source)).is_err(),
+            "{operation}.{name} as {source} loaded"
+        );
+    }
 }
 
 /// A persisted operation gives the host every variable: a graphql call

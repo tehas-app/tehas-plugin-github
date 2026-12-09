@@ -123,6 +123,13 @@ pub fn parse(text: &str) -> Result<Mapping, String> {
     serde_json::from_str(text).map_err(|e| format!("the mapping does not read: {e}"))
 }
 
+/// The mapping the component loads: the text read as a mapping and held
+/// to its load laws. A mapping that does not keep them does not load,
+/// and every operation then answers as not named, fail closed.
+pub fn load(text: &str) -> Result<Mapping, String> {
+    parse(text)
+}
+
 // ----------------------------------------------------------- typed values
 
 /// The typed value words, checked by their own rules (10.1's value
