@@ -85,8 +85,14 @@ fn each_read_realm_opens() {
     let code_host = <CodeHost as GuestCodeHost>::open(by(), String::new());
     let blueprints = <Blueprints as GuestBlueprints>::open(by(), String::new());
     let board = <Board as GuestBoard>::open(by(), String::new());
-    assert!(identity.is_ok(), "the identity realm did not open: {identity:?}");
-    assert!(tickets.is_ok(), "the tickets realm did not open: {tickets:?}");
+    assert!(
+        identity.is_ok(),
+        "the identity realm did not open: {identity:?}"
+    );
+    assert!(
+        tickets.is_ok(),
+        "the tickets realm did not open: {tickets:?}"
+    );
     assert!(
         code_host.is_ok(),
         "the code host realm did not open: {code_host:?}"
@@ -110,38 +116,30 @@ fn each_read_realm_opens() {
 fn each_write_realm_still_refuses() {
     install_resolver();
     let by = || Actor::Given(String::new());
-    let opened = |name: &str, outcome: OutcomeWord| {
-        match outcome {
-            Err(o) => assert!(
-                matches!(o, Outcome::Refused(Refusal::Unsupported)),
-                "{name}: {o:?}"
-            ),
-            Ok(()) => panic!("{name} opened while it must refuse"),
-        }
+    let opened = |name: &str, outcome: OutcomeWord| match outcome {
+        Err(o) => assert!(
+            matches!(o, Outcome::Refused(Refusal::Unsupported)),
+            "{name}: {o:?}"
+        ),
+        Ok(()) => panic!("{name} opened while it must refuse"),
     };
     opened(
         "the tickets writes",
-        <TicketWrites as GuestTicketWrites>::open(by(), String::new())
-            .map(|h| {
-                std::mem::forget(h);
-            })
-            ,
+        <TicketWrites as GuestTicketWrites>::open(by(), String::new()).map(|h| {
+            std::mem::forget(h);
+        }),
     );
     opened(
         "the blueprint writes",
-        <BlueprintWrites as GuestBlueprintWrites>::open(by(), String::new())
-            .map(|h| {
-                std::mem::forget(h);
-            })
-            ,
+        <BlueprintWrites as GuestBlueprintWrites>::open(by(), String::new()).map(|h| {
+            std::mem::forget(h);
+        }),
     );
     opened(
         "the code host writes",
-        <CodeHostWrites as GuestCodeHostWrites>::open(by(), String::new())
-            .map(|h| {
-                std::mem::forget(h);
-            })
-            ,
+        <CodeHostWrites as GuestCodeHostWrites>::open(by(), String::new()).map(|h| {
+            std::mem::forget(h);
+        }),
     );
 }
 

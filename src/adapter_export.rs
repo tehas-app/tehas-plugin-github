@@ -182,20 +182,20 @@ fn readable() -> &'static BTreeSet<String> {
 enum Serving {
     /// Nothing answers: the ports' `Refused(Unsupported)` stands.
     Refused,
-    /// The operation answers through the shell: its mapping, its
-    /// mapping name, and the caller's words the request is built from.
+    /// The operation answers through the shell: its mapping and its
+    /// mapping name. The caller's words come with the method's own
+    /// arguments, which [`Handle::answered_words`] carries along.
     Ask {
         mapping: &'static routes::Mapping,
         operation: String,
-        call: Call,
     },
 }
 
 /// The gates' answer for `port.method`: the mapping's route must name
 /// it, something must be served, and it must be readable (the caller
-/// work, tehas-factory#3325, registers both together). The caller's
-/// words are the caller work's to give (#3325); until then no operation
-/// reaches [`ask`].
+/// work, tehas-factory#3325, registers both together). Where the gates
+/// serve, the method gives the caller's words and the request is built
+/// from them by [`crate::routes::request`].
 fn serving(port: &str, method: &str) -> Serving {
     let operation = format!("{port}.{method}");
     let Some(mapping) = mapping() else {
@@ -208,17 +208,69 @@ fn serving(port: &str, method: &str) -> Serving {
     {
         return Serving::Refused;
     }
-    Serving::Ask {
-        mapping,
-        operation,
-        call: Call {
-            arguments: Vec::new(),
-            query: Vec::new(),
-            variables: Vec::new(),
-            body: None,
-            trigger: None,
-        },
+    Serving::Ask { mapping, operation }
+}
+
+/// A call of no words of its own: for a gate that serves an operation
+/// whose method gives none, so the builder meets exactly what the
+/// caller did not give.
+fn no_words() -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
     }
+}
+
+/// The caller's words of the notes read: the number of the ticket, the
+/// one template variable the route asks of the caller, and the page
+/// size of the window under the route's listed key. A ticket named by
+/// a key and not a number gives no word for `number`: the request
+/// cannot be built, the funnel answers the ports' `Refused(Invalid)`
+/// and the host is never asked, fail closed (10.2).
+fn notes_words(key: &wit_site::TicketKey, window: &wit_site::Window) -> Call {
+    let arguments = match key {
+        wit_site::TicketKey::Number(number) => {
+            vec![("number".to_string(), number.clone())]
+        }
+        wit_site::TicketKey::Key(_) => Vec::new(),
+    };
+    Call {
+        arguments,
+        query: per_page(window_page_size(window)),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The caller's words of the releases read: the size of the list under
+/// the route's listed key; the route holds no template variable of the
+/// caller's.
+fn releases_words(bound: wit_site::Bound) -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: per_page(bound),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The page size the window asks for: the newest `last`, or the whole
+/// list up to its bound, each read in one page of that size.
+fn window_page_size(window: &wit_site::Window) -> u32 {
+    match window {
+        wit_site::Window::Whole(bound) => *bound,
+        wit_site::Window::Last(first) => *first,
+    }
+}
+
+/// The one query key both served reads list, filled with the size.
+fn per_page(size: u32) -> Vec<(String, String)> {
+    vec![("per_page".to_string(), size.to_string())]
 }
 
 /// One call of the funnel: the mapping's answer for `port.method`, and
@@ -227,13 +279,9 @@ fn serving(port: &str, method: &str) -> Serving {
 fn answer_ports(port: &str, method: &str) -> Outcome {
     match serving(port, method) {
         Serving::Refused => Outcome::Refused(Refusal::Unsupported),
-        Serving::Ask {
-            mapping,
-            operation,
-            call,
-        } => {
+        Serving::Ask { mapping, operation } => {
             let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
-            ask_ports(&mut shell, mapping, &operation, &call)
+            ask_ports(&mut shell, mapping, &operation, &no_words())
         }
     }
 }
@@ -368,22 +416,27 @@ trait Handle {
         self.recorded(port_of(operation), outcome)
     }
 
-    /// One method's answer through the gates: what is not served
-    /// records its refusal, what is served asks the shell through the
-    /// one recording path; both write the tally through
+    /// One method's answer through the gates with the caller's words
+    /// it gives: what is not served records its refusal, what is
+    /// served asks the shell through the one recording path with the
+    /// call the method brings; both write the tally through
     /// [`Handle::recorded`] alone.
-    fn answered(&self, port: &str, method: &str) -> wit_site::Outcome {
+    fn answered_words(&self, port: &str, method: &str, call: Call) -> wit_site::Outcome {
         match serving(port, method) {
             Serving::Refused => self.recorded(port, Outcome::Refused(Refusal::Unsupported)),
-            Serving::Ask {
-                mapping,
-                operation,
-                call,
-            } => {
+            Serving::Ask { mapping, operation } => {
                 let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
                 self.answered_by(&mut shell, mapping, &operation, &call)
             }
         }
+    }
+
+    /// One method's answer through the gates with no words of its own:
+    /// what is not served records its refusal, what is served asks the
+    /// shell with an empty call, the builder then meeting exactly the
+    /// words the method did not give.
+    fn answered(&self, port: &str, method: &str) -> wit_site::Outcome {
+        self.answered_words(port, method, no_words())
     }
 }
 
@@ -610,12 +663,15 @@ impl wit_site::GuestTickets for Tickets {
         Err(self.answered("tickets", "history"))
     }
 
+    /// A served read: the caller's words go to the funnel, the number
+    /// of the ticket and the window's page size, and the answer reads
+    /// by the two tables.
     fn notes(
         &self,
-        _key: wit_site::TicketKey,
-        _window: wit_site::Window,
+        key: wit_site::TicketKey,
+        window: wit_site::Window,
     ) -> Answer<wit_site::TookComment> {
-        Err(self.answered("tickets", "notes"))
+        Err(self.answered_words("tickets", "notes", notes_words(&key, &window)))
     }
 
     fn note_edits(
@@ -843,8 +899,10 @@ impl wit_site::GuestCodeHost for CodeHost {
         Err(self.answered("code_host", "resolve-tag"))
     }
 
-    fn releases(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeRelease> {
-        Err(self.answered("code_host", "releases"))
+    /// A served read: the caller's word is the list's size under the
+    /// route's listed key, and the answer reads by the two tables.
+    fn releases(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeRelease> {
+        Err(self.answered_words("code_host", "releases", releases_words(bound)))
     }
 
     fn recent_releases(&self, _first: u32) -> Answer<wit_site::TookRelease> {
@@ -1380,8 +1438,7 @@ mod tests {
     use super::*;
     use crate::transport::{failure, Answer, Error, Outbound, Rule};
     use wit_site::{
-        GuestBlueprintWrites, GuestCodeHost, GuestCodeHostWrites, GuestTicketWrites,
-        GuestTickets,
+        GuestBlueprintWrites, GuestCodeHost, GuestCodeHostWrites, GuestTicketWrites, GuestTickets,
     };
 
     /// What every unwired method answers, in the world's words: the
@@ -1468,6 +1525,81 @@ mod tests {
         refused(&answer("code_host", "release_download"));
         refused(&answer("labels", "create"));
         refused(&answer("labels", "update"));
+    }
+
+    /// Each served read carries the caller's own words to the funnel:
+    /// the number of the ticket and the page size of the window for
+    /// the notes read, the size of the list for the releases read, and
+    /// nothing else. A ticket named by a key and not a number gives no
+    /// word for the route's `number`: no host is asked and the answer
+    /// is the ports' invalid input, fail closed.
+    #[test]
+    fn the_served_reads_carry_their_words() {
+        let m = mapping().expect("the committed mapping");
+        let key = wit_site::TicketKey::Number("12".to_string());
+        let window = wit_site::Window::Last(100);
+        let mut host = fake(status(200));
+        let _ = ask(&mut host, m, "tickets.notes", &notes_words(&key, &window));
+        assert_eq!(host.asked.len(), 1);
+        let asked = &host.asked[0];
+        assert_eq!(asked.origin, "api");
+        assert_eq!(asked.method, "GET");
+        assert_eq!(asked.path, "/repos/{owner}/{repo}/issues/{number}/comments");
+        assert_eq!(asked.args, vec![("number".to_string(), "12".to_string())]);
+        assert_eq!(
+            asked.query,
+            vec![("per_page".to_string(), "100".to_string())]
+        );
+        assert!(asked.headers.is_empty());
+        assert!(asked.body.is_none());
+
+        // The whole window rides the same key, and the releases read
+        // gives the size of the list and nothing else.
+        let mut host = fake(status(200));
+        let _ = ask(
+            &mut host,
+            m,
+            "tickets.notes",
+            &notes_words(&key, &wit_site::Window::Whole(50)),
+        );
+        assert_eq!(
+            host.asked[0].query,
+            vec![("per_page".to_string(), "50".to_string())]
+        );
+        let mut host = fake(status(200));
+        let _ = ask(&mut host, m, "code_host.releases", &releases_words(100));
+        let asked = &host.asked[0];
+        assert_eq!(asked.origin, "api");
+        assert_eq!(asked.method, "GET");
+        assert_eq!(asked.path, "/repos/{owner}/{repo}/releases");
+        assert!(asked.args.is_empty());
+        assert_eq!(
+            asked.query,
+            vec![("per_page".to_string(), "100".to_string())]
+        );
+
+        // A keyed ticket has no number for the route: the words build
+        // nothing, no host is asked, and the answer is invalid.
+        let mut host = fake(status(200));
+        let got = ask(
+            &mut host,
+            m,
+            "tickets.notes",
+            &notes_words(
+                &wit_site::TicketKey::Key("somewhere/else".to_string()),
+                &window,
+            ),
+        );
+        assert!(host.asked.is_empty(), "a request left on no number");
+        assert!(
+            matches!(
+                got,
+                wit_site::Outcome::Refused(
+                    crate::bindings::tehas::adapter::outcome::Refusal::Invalid
+                )
+            ),
+            "{got:?}"
+        );
     }
 
     /// A served read whose answer the tables cannot decode fails closed
