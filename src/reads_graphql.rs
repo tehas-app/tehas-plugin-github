@@ -7,7 +7,10 @@
 //! holds, `Inconsistent` where its count disagrees with the nodes it
 //! gives or it names one thing twice, and `Malformed` only for an
 //! answer that does not parse as its document (one that does not
-//! decode, whose `data` is null, or that carries `errors`). The words of the values (the folded logins, the peeled commits,
+//! decode, whose `data` is null, or that carries `errors`). A single
+//! keyed read whose answer is the site's word that it holds nothing
+//! under the key ([`holds_none`]) is the ports' `NotFound`, decided
+//! before its reader reads. The words of the values (the folded logins, the peeled commits,
 //! the newest run of each App and name) are the factory's, held in its
 //! GitHub port; this module reads them the same way, for GitHub's
 //! fields are known here and nowhere else (R1).
@@ -1981,6 +1984,87 @@ pub enum Slot<V> {
 /// The aliases a batch document holds, `s0` to `s9`.
 pub const ALIASES: usize = 10;
 
+/// The paths the errors of an answer name, where every error is the
+/// site's NOT_FOUND with a path of words: the one error an answer may
+/// carry and still be read, for it names where the site holds nothing.
+/// None where any error is of another type or names no such path; no
+/// errors (none given, or null) is the empty list. The aliased reads
+/// and the single reads hold an answer's errors by this one rule.
+fn not_found_paths(answer: &serde_json::Map<String, Value>) -> Option<Vec<Vec<&str>>> {
+    match answer.get("errors") {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(errors) => errors
+            .as_array()?
+            .iter()
+            .map(|error| {
+                if text(error, "type")? != "NOT_FOUND" {
+                    return None;
+                }
+                error
+                    .get("path")
+                    .and_then(Value::as_array)?
+                    .iter()
+                    .map(Value::as_str)
+                    .collect()
+            })
+            .collect(),
+    }
+}
+
+/// Where a single keyed read asks its one item, and how the site says it
+/// holds none there.
+#[derive(Clone, Copy, Debug)]
+pub enum Asked {
+    /// A null at this path that a NOT_FOUND error scoped to the same path
+    /// vouches for: the rule the aliased reads hold for one alias, for
+    /// the one keyed field of a single read (an issue, a change, an
+    /// alias asked alone).
+    Vouched(&'static [&'static str]),
+    /// A null at this path, the site's own answer for a ref it holds not,
+    /// which it gives with no error; a NOT_FOUND scoped to the path is the
+    /// same word.
+    Null(&'static [&'static str]),
+}
+
+/// Whether a single read's answer is the site's word that it holds
+/// nothing at the asked path: the data whole down to the path, a null
+/// there, and every error a NOT_FOUND scoped to that same path, at least
+/// one of them where the rule asks a vouch. Another error, a NOT_FOUND
+/// scoped elsewhere, a null no error vouches for where one is asked, and
+/// a value at the path are not that word, and the answer is read on by
+/// its reader, where what does not parse is `Malformed`.
+pub fn holds_none(body: &[u8], asked: Asked) -> bool {
+    let (path, vouched) = match asked {
+        Asked::Vouched(path) => (path, true),
+        Asked::Null(path) => (path, false),
+    };
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    let Some(answer) = value.as_object() else {
+        return false;
+    };
+    let Some(mut at) = answer.get("data").filter(|d| d.is_object()) else {
+        return false;
+    };
+    for key in path {
+        if !at.is_object() {
+            return false;
+        }
+        let Some(next) = at.get(*key) else {
+            return false;
+        };
+        at = next;
+    }
+    if !at.is_null() {
+        return false;
+    }
+    let Some(paths) = not_found_paths(answer) else {
+        return false;
+    };
+    paths.iter().all(|named| named.as_slice() == path) && (!vouched || !paths.is_empty())
+}
+
 /// The index of an alias word, `s0` to `s9`.
 fn alias_index(alias: &str) -> Option<usize> {
     let digit = alias.strip_prefix('s')?;
@@ -2010,24 +2094,14 @@ fn aliased_of<V>(
     let repository = data.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let mut not_found: BTreeSet<usize> = BTreeSet::new();
-    match answer.get("errors") {
-        None | Some(Value::Null) => {}
-        Some(errors) => {
-            for error in errors.as_array()? {
-                if text(error, "type")? != "NOT_FOUND" {
-                    return None;
-                }
-                let path = error.get("path").and_then(Value::as_array)?;
-                let [root, alias] = path.as_slice() else {
-                    return None;
-                };
-                let alias = alias.as_str()?;
-                if root.as_str()? != "repository" || !repository.get(alias)?.is_null() {
-                    return None;
-                }
-                not_found.insert(alias_index(alias)?);
-            }
+    for path in not_found_paths(answer)? {
+        let [root, alias] = path.as_slice() else {
+            return None;
+        };
+        if *root != "repository" || !repository.get(*alias)?.is_null() {
+            return None;
         }
+        not_found.insert(alias_index(alias)?);
     }
     let mut slots = Vec::with_capacity(ALIASES);
     for index in 0..ALIASES {

@@ -41,7 +41,7 @@ use tehas_ports::{Outcome, Pool, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as world;
-use crate::reads_graphql::{Slot, ALIASES};
+use crate::reads_graphql::{Asked, Slot, ALIASES};
 use crate::routes::{self, Call};
 use crate::status;
 use crate::transport::{self, Outbound, Transport};
@@ -547,6 +547,22 @@ fn ask_ports<T: Transport>(
     }
 }
 
+/// Where the issue documents (`IssueEvents`, `IssueBlockers`,
+/// `IssueParts`) ask their one ticket.
+const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
+
+/// Where the change documents (`PullEvents`, `BoardMoreFiles`) ask their
+/// one change.
+const ASKED_PULL: Asked = Asked::Vouched(&["repository", "pullRequest"]);
+
+/// Where the aliased bodies document (`BodiesHistory`) asks one blueprint
+/// alone: the first alias.
+const ASKED_ALONE: Asked = Asked::Vouched(&["repository", "s0"]);
+
+/// Where the one tag document (`OneTag`) asks its ref, which the site
+/// answers null with no error when it holds no such ref.
+const ASKED_REF: Asked = Asked::Null(&["repository", "ref"]);
+
 /// A reader's answer: the ports' value, or the unread word for why the
 /// answer is no value.
 type Got<V> = Result<V, Unread>;
@@ -801,12 +817,17 @@ fn item_answers(
 /// arms read by the two tables as [`ask_ports`] reads them, and the 2xx
 /// arm reads by `read`, its unread word for a body that does not
 /// decode. Words the request cannot be built from answer
-/// `Refused(Invalid)` and reach no host, as in [`ask_ports`].
+/// `Refused(Invalid)` and reach no host, as in [`ask_ports`]. A single
+/// keyed read names where it `asked` its one item: a 2xx answer that is
+/// the site's word that it holds nothing there
+/// ([`crate::reads_graphql::holds_none`]) is the ports' `NotFound`,
+/// before the reader reads.
 fn ask_value<T: Transport, V>(
     host: &mut T,
     mapping: &routes::Mapping,
     operation: &str,
     call: &Call,
+    asked: Option<Asked>,
     read: Reader<V>,
 ) -> Result<V, Outcome> {
     match routes::request(mapping, operation, call) {
@@ -818,6 +839,11 @@ fn ask_value<T: Transport, V>(
                 pool_of(mapping, operation),
             ) {
                 Some(outcome) => Err(outcome),
+                None if asked
+                    .is_some_and(|asked| crate::reads_graphql::holds_none(&answer.body, asked)) =>
+                {
+                    Err(Outcome::NotFound)
+                }
                 None => read(&answer.headers, &answer.body).map_err(Outcome::Unread),
             },
             Err(error) => Err(transport::failure(error).outcome),
@@ -925,11 +951,31 @@ trait Handle {
     /// to its named outcome. Failures write the tally through
     /// [`Handle::recorded`] alone; a value records no row.
     fn read_words<V>(&self, port: &str, method: &str, call: Call, read: Reader<V>) -> Answer<V> {
+        self.read_asked(port, method, call, None, read)
+    }
+
+    /// A single keyed read through the gates, as [`Handle::read_words`],
+    /// with no words of its own and the path it `asked` its one item at:
+    /// the site's word that it holds nothing there is the ports'
+    /// `NotFound`, recorded ([`ask_value`]).
+    fn read_keyed<V>(&self, port: &str, method: &str, asked: Asked, read: Reader<V>) -> Answer<V> {
+        self.read_asked(port, method, no_words(), Some(asked), read)
+    }
+
+    /// The one path of [`Handle::read_words`] and [`Handle::read_keyed`].
+    fn read_asked<V>(
+        &self,
+        port: &str,
+        method: &str,
+        call: Call,
+        asked: Option<Asked>,
+        read: Reader<V>,
+    ) -> Answer<V> {
         match serving(port, method) {
             Serving::Refused => Err(self.recorded(port, Outcome::Refused(Refusal::Unsupported))),
             Serving::Ask { mapping, operation } => {
                 let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
-                match ask_value(&mut shell, mapping, &operation, &call, read) {
+                match ask_value(&mut shell, mapping, &operation, &call, asked, read) {
                     Ok(value) => Ok(value),
                     Err(outcome) => Err(self.recorded(port, outcome)),
                 }
@@ -1458,7 +1504,7 @@ impl wit_site::GuestTickets for Tickets {
         _only: Option<Vec<wit_site::HappenedKind>>,
     ) -> Answer<wit_site::TookTicketEvent> {
         let bound = self.whole_window("tickets", &window)?;
-        let took = self.read_words("tickets", "history", no_words(), read_history)?;
+        let took = self.read_keyed("tickets", "history", ASKED_ISSUE, read_history)?;
         if took.more {
             return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
         }
@@ -1501,11 +1547,11 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     fn blockers(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholeBlocker> {
-        self.read_words("tickets", "blockers", no_words(), read_blockers)
+        self.read_keyed("tickets", "blockers", ASKED_ISSUE, read_blockers)
     }
 
     fn parts(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholePart> {
-        self.read_words("tickets", "parts", no_words(), read_parts)
+        self.read_keyed("tickets", "parts", ASKED_ISSUE, read_parts)
     }
 
     /// The tickets closed at or after `since`. The document's `since` is
@@ -1692,7 +1738,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangedFile> {
         let files =
-            self.read_words("code_host", "changed-files", no_words(), read_changed_files)?;
+            self.read_keyed("code_host", "changed-files", ASKED_PULL, read_changed_files)?;
         self.within("code_host", files, bound)
     }
 
@@ -1709,7 +1755,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         window: wit_site::Window,
     ) -> Answer<wit_site::TookChangeEvent> {
         let bound = self.whole_window("code_host", &window)?;
-        let took = self.read_words("code_host", "activity", no_words(), read_activity)?;
+        let took = self.read_keyed("code_host", "activity", ASKED_PULL, read_activity)?;
         if took.more {
             return Err(self.recorded("code_host", Outcome::Unread(Unread::Cut)));
         }
@@ -1793,7 +1839,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// variable (the host fills the ref from the port call in flight),
     /// and the 2xx answer reads into the peeled commit the tag names.
     fn resolve_tag(&self, _name: wit_site::TagName) -> Answer<wit_site::CommitId> {
-        self.read_words("code_host", "resolve-tag", no_words(), read_one_tag)
+        self.read_keyed("code_host", "resolve-tag", ASKED_REF, read_one_tag)
     }
 
     /// A served read: the caller's word is the list's size under the
@@ -2059,7 +2105,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         _no: wit_site::BlueprintNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        let edits = self.read_words("blueprints", "body-edits", no_words(), read_body_edits)?;
+        let edits = self.read_keyed("blueprints", "body-edits", ASKED_ALONE, read_body_edits)?;
         self.within("blueprints", edits, bound)
     }
 
@@ -2766,6 +2812,144 @@ mod tests {
             CodeHost::default().branch_checks("main".to_string(), Some("build".to_string()))
         });
         assert_eq!(asked.len(), 1, "branch checks of one name");
+    }
+
+    /// A single read's answer: a null at `repository.<field>` beside the
+    /// errors given.
+    fn null_at(field: &str, errors: &str) -> Vec<u8> {
+        format!(
+            r#"{{"data":{{"repository":{{"databaseId":1,"{field}":null}}}},"errors":{errors}}}"#
+        )
+        .into_bytes()
+    }
+
+    /// One error of the given type, scoped to `repository.<field>`.
+    fn error_at(kind: &str, field: &str) -> String {
+        format!(r#"[{{"type":"{kind}","path":["repository","{field}"],"message":"x"}}]"#)
+    }
+
+    /// One single read run through its handle: its failure, if it fails.
+    type SingleRead = Box<dyn Fn() -> Option<wit_site::Outcome>>;
+
+    /// The single keyed graphql reads, each beside the field its document
+    /// asks the one item at, run through its handle.
+    fn single_reads() -> Vec<(&'static str, &'static str, SingleRead)> {
+        let key = || wit_site::TicketKey::Number("999999".to_string());
+        vec![
+            (
+                "history",
+                "issue",
+                Box::new(move || {
+                    Tickets::default()
+                        .history(key(), wit_site::Window::Whole(10), None)
+                        .err()
+                }),
+            ),
+            (
+                "blockers",
+                "issue",
+                Box::new(move || Tickets::default().blockers(key()).err()),
+            ),
+            (
+                "parts",
+                "issue",
+                Box::new(move || Tickets::default().parts(key()).err()),
+            ),
+            (
+                "changed-files",
+                "pullRequest",
+                Box::new(|| {
+                    CodeHost::default()
+                        .changed_files("999999".to_string(), 10)
+                        .err()
+                }),
+            ),
+            (
+                "activity",
+                "pullRequest",
+                Box::new(|| {
+                    CodeHost::default()
+                        .activity("999999".to_string(), wit_site::Window::Whole(10))
+                        .err()
+                }),
+            ),
+            (
+                "body-edits",
+                "s0",
+                Box::new(|| {
+                    Blueprints::default()
+                        .body_edits("999999".to_string(), 10)
+                        .err()
+                }),
+            ),
+        ]
+    }
+
+    /// A single keyed graphql read answers the ports' `NotFound` where the
+    /// site holds nothing under the key: a null at the asked field that a
+    /// NOT_FOUND error scoped to that same field vouches for, the rule the
+    /// aliased batch reads hold for one alias. Every other error beside
+    /// the null (another type, or a NOT_FOUND scoped elsewhere), and a null
+    /// no error vouches for, stays `Unread(Malformed)`. The tag resolve read
+    /// asks a ref, which the site answers null with no error when it holds
+    /// none: that null is its `NotFound`.
+    #[test]
+    fn a_single_read_of_a_key_the_site_holds_not_is_not_found() {
+        let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        for (name, field, read) in single_reads() {
+            let cases = [
+                (null_at(field, &error_at("NOT_FOUND", field)), &not_found),
+                (null_at(field, &error_at("FORBIDDEN", field)), &malformed),
+                (
+                    null_at(field, &error_at("NOT_FOUND", "elsewhere")),
+                    &malformed,
+                ),
+                (null_at(field, "null"), &malformed),
+            ];
+            for (body, want) in cases {
+                let (got, asked) = through(vec![answered(200, &[], &body)], &read);
+                assert_eq!(asked.len(), 1, "{name}");
+                let got = got.map(|outcome| word(&outcome));
+                assert_eq!(
+                    got.as_ref(),
+                    Some(want),
+                    "{name}: {}",
+                    String::from_utf8_lossy(&body)
+                );
+            }
+        }
+        let (got, _) = through(vec![answered(200, &[], &null_at("ref", "null"))], || {
+            CodeHost::default().resolve_tag("v9.9.9".to_string())
+        });
+        assert_eq!(
+            got.err().map(|outcome| word(&outcome)).as_ref(),
+            Some(&not_found),
+            "resolve-tag of a ref the site holds not"
+        );
+        let (got, _) = through(
+            vec![answered(
+                200,
+                &[],
+                &null_at("ref", &error_at("FORBIDDEN", "ref")),
+            )],
+            || CodeHost::default().resolve_tag("v9.9.9".to_string()),
+        );
+        assert_eq!(
+            got.err().map(|outcome| word(&outcome)).as_ref(),
+            Some(&malformed)
+        );
+        // The NotFound reaches the handle's tally as the read met it.
+        let handle = Tickets::default();
+        let body = null_at("issue", &error_at("NOT_FOUND", "issue"));
+        let _ = through(vec![answered(200, &[], &body)], || {
+            handle.parts(wit_site::TicketKey::Number("999999".to_string()))
+        });
+        let rows = Tickets::take_reports(&handle);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(word(&rows[0].outcome), not_found);
     }
 
     /// A board ask of the given filter, reading nothing else.
