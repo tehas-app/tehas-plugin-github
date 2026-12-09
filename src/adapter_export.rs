@@ -331,6 +331,24 @@ const SERVED_READS: &[ServedRead] = &[
         method: "changed-files",
         operation: "BoardMoreFiles",
     },
+    // The board realm: the queue page, the aliased blockers and the open
+    // changes, each on its persisted operation, the host filling every
+    // variable.
+    ServedRead {
+        port: "board",
+        method: "open-work",
+        operation: "OpenWork",
+    },
+    ServedRead {
+        port: "board",
+        method: "as-blockers",
+        operation: "ItemsWithState",
+    },
+    ServedRead {
+        port: "board",
+        method: "open-changes",
+        operation: "BoardPulls",
+    },
 ];
 
 /// The operations that answer through the shell, made once from
@@ -682,6 +700,48 @@ fn read_changed_files(
     body: &[u8],
 ) -> Option<wit_site::WholeChangedFile> {
     crate::reads_graphql::changed_files(body)
+}
+
+/// The reader of the open work read: the open issues of the one page,
+/// each with its own answer.
+fn read_open_work(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<Vec<(String, Option<wit_site::WorkItem>)>> {
+    crate::reads_graphql::open_work(body)
+}
+
+/// The reader of the as-blockers read: each number the site names, with
+/// its state.
+fn read_as_blockers(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<Vec<(String, Option<wit_site::Blocker>)>> {
+    crate::reads_graphql::as_blockers(body)
+}
+
+/// The reader of the open changes read: the open changes, whole, in the
+/// order of their numbers.
+fn read_open_changes(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<wit_site::WholeChangeItem> {
+    crate::reads_graphql::open_changes(body)
+}
+
+/// One entry of a batch read: the value the answer vouched for it, or the
+/// ports' unread word for the one entry it could not vouch (never
+/// recorded: the item's failure is the value's, not a call the handle
+/// met).
+fn entry_answer<V>(value: Option<V>) -> Answer<V> {
+    value.map_or_else(
+        || {
+            Err(crate::bindings::outcome_to_world(Outcome::Unread(
+                Unread::Malformed,
+            )))
+        },
+        Ok,
+    )
 }
 
 /// The batch arm of the edits reads: each number's own answer, a number
@@ -1895,12 +1955,23 @@ impl wit_site::GuestBoard for Board {
         self.reports.borrow_mut().drain()
     }
 
+    /// A served persisted read: the body names `OpenWork` and gives no
+    /// variable, the host filling the page; the answer names each issue it
+    /// holds, and an issue it cannot vouch whole is unread, alone. The
+    /// control is none: no host asks it, so a component answers none.
     fn open_work(
         &self,
         _ask: wit_site::BoardAsk,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::OpenWork> {
-        Err(self.answered("board", "open-work"))
+        let items = self.read_words("board", "open-work", no_words(), read_open_work)?;
+        Ok(wit_site::OpenWork {
+            items: items
+                .into_iter()
+                .map(|(number, item)| (wit_site::TicketKey::Number(number), entry_answer(item)))
+                .collect(),
+            control: None,
+        })
     }
 
     fn work_item(
@@ -1929,17 +2000,33 @@ impl wit_site::GuestBoard for Board {
         Err(self.answered("board", "target-work"))
     }
 
+    /// A served persisted read: the body names `BoardPulls` and gives no
+    /// variable, the host filling the states, the branch and the page; the
+    /// 2xx answer reads into the changes, in the order of their numbers.
+    /// Files, siblings, closing blueprints and activity stand as this one
+    /// question did not ask them.
     fn open_changes(
         &self,
         _ask: wit_site::ChangeAsk,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeItem> {
-        Err(self.answered("board", "open-changes"))
+        self.read_words("board", "open-changes", no_words(), read_open_changes)
     }
 
+    /// A served persisted read: the body names `ItemsWithState` and gives
+    /// no variable, the host filling every number of the aliased question;
+    /// the answer keys itself by the numbers the site gives, and a number
+    /// it cannot vouch whole is unread, alone. A failure of the read itself
+    /// is recorded by the funnel alone and answers the empty list, as the
+    /// batch reads do.
     fn as_blockers(&self, _numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Blocker>)> {
-        let _ = self.answered("board", "as-blockers");
-        Vec::new()
+        match self.read_words("board", "as-blockers", no_words(), read_as_blockers) {
+            Ok(asked) => asked
+                .into_iter()
+                .map(|(number, blocker)| (number, entry_answer(blocker)))
+                .collect(),
+            Err(_) => Vec::new(),
+        }
     }
 }
 
@@ -2053,6 +2140,11 @@ mod tests {
             ("blueprints", "comment-edits-of", "CommentsHistory"),
             // The board's files, which the code host answers.
             ("code_host", "changed-files", "BoardMoreFiles"),
+            // The board realm: the queue page, the aliased blockers and
+            // the open changes.
+            ("board", "open-work", "OpenWork"),
+            ("board", "as-blockers", "ItemsWithState"),
+            ("board", "open-changes", "BoardPulls"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
             .iter()

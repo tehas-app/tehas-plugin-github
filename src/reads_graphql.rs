@@ -15,7 +15,8 @@
 //! IssueBlockers, IssueParts, SearchIssues, SearchCount, ClosedSince,
 //! IssueTypes, LabelsWithIds, IssueList, IssuesWithClosers, BodiesHistory
 //! and BoardMoreFiles for the ticket realm, the blueprint edits and the
-//! board's files. A list the one answer cannot vouch whole (a page of a
+//! board's files; and OpenWork, ItemsWithState and BoardPulls for the
+//! board. A list the one answer cannot vouch whole (a page of a
 //! hundred, or a count that differs from the nodes it gives) is no
 //! whole answer and answers None: the reader has no second question to
 //! ask, and the factory's long way belongs to the caller work
@@ -1809,6 +1810,303 @@ pub fn several_with_closers(body: &[u8]) -> Option<Vec<(String, wit_site::WithCl
         }
     }
     Some(out)
+}
+
+// The board's readers: the queue page, the aliased blockers and the open
+// changes. The words of the values are the factory's, held in its GitHub
+// port; these readers read them the same way (R1).
+
+/// The parts of a work item, whole in the one answer: the page info saying
+/// nothing follows, the count its nodes, each part named here or there
+/// with its open word. A page the single answer cannot vouch whole is no
+/// answer for the item: the reader has no second question to ask.
+fn parts_of(sub_issues: &Value, here: Option<u64>) -> Option<Vec<wit_site::Part>> {
+    let nodes = last_page(sub_issues)?;
+    if nodes.len() >= ONE_PAGE
+        || sub_issues.get("totalCount").and_then(Value::as_u64)? != nodes.len() as u64
+    {
+        return None;
+    }
+    nodes
+        .iter()
+        .map(|node| {
+            Some(wit_site::Part {
+                key: ref_ticket_of(node, here)?,
+                open: open_of(text(node, "state")?)?,
+            })
+        })
+        .collect()
+}
+
+/// What an open issue waits on, whole: the count its nodes, each named
+/// here or there with its open or closed word. Only an issue stands in
+/// `blockedBy`, so the merged word is none of these.
+fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Option<Vec<wit_site::Blocker>> {
+    let mut out = Vec::new();
+    for node in whole_nodes(blocked_by)? {
+        let on = ref_item_of(node, here)?;
+        let state = match text(node, "state")? {
+            "OPEN" => wit::BlockerState::Open,
+            "CLOSED" => wit::BlockerState::Closed,
+            _ => return None,
+        };
+        out.push(wit_site::Blocker { on, state });
+    }
+    Some(out)
+}
+
+/// The changes that name an open issue, from their one page, each once in
+/// the site's order: a source that is no pull request names no change and
+/// is passed over, and a count the nodes do not reach is no answer for the
+/// item.
+fn mentions_of(mentions: &Value, here: Option<u64>) -> Option<Vec<wit::RefChangeNo>> {
+    let total = mentions.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = mentions.get("nodes").and_then(Value::as_array)?;
+    if total != nodes.len() as u64 || nodes.len() >= ONE_PAGE {
+        return None;
+    }
+    let mut out: Vec<wit::RefChangeNo> = Vec::new();
+    let mut seen: Vec<(Option<String>, String)> = Vec::new();
+    for node in nodes {
+        if node.is_null() {
+            continue;
+        }
+        if !node.is_object() {
+            return None;
+        }
+        let Some(source) = node.get("source").filter(|s| s.is_object()) else {
+            continue;
+        };
+        if text(source, "__typename")? != "PullRequest" {
+            continue;
+        }
+        let number = number_of(source)?;
+        let (id, name) = repo_of(source)?;
+        let key = if here.is_some() && id == here {
+            (None, number.clone())
+        } else {
+            (Some(name.to_string()), number.clone())
+        };
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key.clone());
+        out.push(match key {
+            (None, item) => wit::RefChangeNo::Here(item),
+            (Some(project), item) => {
+                wit::RefChangeNo::Elsewhere(wit::RefChangeNoElsewhere { project, item })
+            }
+        });
+    }
+    Some(out)
+}
+
+/// One open issue of the queue page as its work item, None when the item
+/// cannot be vouched whole; it then fails alone, not the page. The issue
+/// is its own blueprint; its text is kept cut as the queue asks and whole
+/// beside it, its notes, history and closing changes are what the plain
+/// document does not ask, so they stand as lists not read: empty, with the
+/// word for more, the factory's own `not_read`. The board reads the label
+/// ids, so a label the marks read cannot hold fails the item (#4049).
+fn work_item_of(node: &Value, here: Option<u64>) -> Option<wit_site::WorkItem> {
+    let digest = digest_of(node, here)?;
+    if !matches!(digest.state, wit::TicketState::Open) {
+        return None;
+    }
+    let labels = node.get("labels").filter(|l| l.is_object())?;
+    for label in labels.get("nodes").and_then(Value::as_array)? {
+        text(label, "id").filter(|s| !s.is_empty())?;
+    }
+    let body = text(node, "body")?.to_string();
+    let (text, markers) = crate::reads_rest::read_markers(&body);
+    let parts = parts_of(node.get("subIssues").filter(|s| !s.is_null())?, here)?;
+    let blockers = blockers_of(node.get("blockedBy").filter(|b| !b.is_null())?, here)?;
+    let assignees = node.get("assignees").filter(|a| !a.is_null())?;
+    let total = assignees.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = assignees.get("nodes").and_then(Value::as_array)?;
+    if total != nodes.len() as u64 || nodes.len() >= ONE_PAGE {
+        return None;
+    }
+    let mut assigned = Vec::with_capacity(nodes.len());
+    for who in nodes {
+        if !who.is_object() {
+            return None;
+        }
+        assigned.push(account_of(who)?);
+    }
+    let mentioned_by = mentions_of(node.get("mentions").filter(|m| !m.is_null())?, here)?;
+    let (edited, editor) = edited_of(node)?;
+    let comments = node.get("comments").filter(|c| !c.is_null())?;
+    let count = comments.get("totalCount").and_then(Value::as_u64)?;
+    let blueprint = wit_site::Blueprint {
+        no: match &digest.key {
+            wit_site::TicketKey::Number(number) => number.clone(),
+            wit_site::TicketKey::Key(key) => key.clone(),
+        },
+        title: digest.title.clone(),
+        body: text.clone(),
+        raw: Some(body.clone()),
+        open: true,
+        author: digest.author.clone(),
+        author_relation: None,
+        editor: editor.clone(),
+        created: digest.created,
+        edited,
+        revision: digest.revision.clone(),
+        markers: markers.clone(),
+        comments: wit_site::TookComment {
+            items: Vec::new(),
+            more: count > 0,
+        },
+        link: digest.link.clone(),
+    };
+    let ticket = wit_site::Ticket {
+        digest,
+        text: text.chars().take(CUT_TEXT).collect(),
+        raw: Some(body),
+        closed: None,
+        closer: None,
+        parts,
+        blockers,
+        assignees: assigned,
+        markers,
+        mentioned_by,
+        history: wit_site::TookTicketEvent {
+            items: Vec::new(),
+            more: true,
+        },
+    };
+    Some(wit_site::WorkItem {
+        ticket,
+        notes: wit_site::TookComment {
+            items: Vec::new(),
+            more: true,
+        },
+        blueprints: vec![blueprint],
+        changes: wit::TookChangeDigest {
+            items: Vec::new(),
+            more: true,
+        },
+    })
+}
+
+/// The cut of a queue page's own text, the factory's `CUT_TEXT`.
+const CUT_TEXT: usize = 200;
+
+/// The open work read (`OpenWork`): the open issues of the one page, each
+/// its own answer, in the site's order. The page must be the list: no
+/// page info saying more follows, and the count saying as many as the
+/// nodes give. A null node has no number to fail and fails the read, as
+/// does a number given twice; an issue that does not read whole fails its
+/// entry alone. The control is none: no host asks it, so a component
+/// answers none.
+pub fn open_work(body: &[u8]) -> Option<Vec<(String, Option<wit_site::WorkItem>)>> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issues = repository.get("issues").filter(|i| !i.is_null())?;
+    let nodes = last_page(issues)?;
+    if nodes.len() >= ONE_PAGE
+        || issues.get("totalCount").and_then(Value::as_u64)? != nodes.len() as u64
+    {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for node in nodes {
+        let number = number_of(node)?;
+        if seen.contains(&number) {
+            return None;
+        }
+        seen.push(number.clone());
+        out.push((number, work_item_of(node, here)));
+    }
+    Some(out)
+}
+
+/// One aliased node of the blockers question as a blocker, None when the
+/// item is no item of this read: a type the ports carry not, and a state
+/// the kind does not give, each fails its entry alone.
+fn blocker_of(node: &Value, number: &str) -> Option<wit_site::Blocker> {
+    let (on, change) = match text(node, "__typename")? {
+        "Issue" => (
+            wit_site::Item::Ticket(wit_site::TicketKey::Number(number.to_string())),
+            false,
+        ),
+        "PullRequest" => (wit_site::Item::Change(number.to_string()), true),
+        _ => return None,
+    };
+    let state = match text(node, "state")? {
+        "OPEN" => wit::BlockerState::Open,
+        "CLOSED" => wit::BlockerState::Closed,
+        "MERGED" if change => wit::BlockerState::Merged,
+        _ => return None,
+    };
+    Some(wit_site::Blocker {
+        on: wit::RefItem::Here(on),
+        state,
+    })
+}
+
+/// The as-blockers read (`ItemsWithState`): each alias the answer holds,
+/// keyed by the number the site itself names, with its state. An alias the
+/// answer leaves out was not asked; an alias the site holds not cannot be
+/// named (the component gives no words, so it cannot say which number the
+/// null stood for) and fails the read whole, fail closed. A node of
+/// another type, or of a state its kind does not give, answers none for
+/// that number alone.
+pub fn as_blockers(body: &[u8]) -> Option<Vec<(String, Option<wit_site::Blocker>)>> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let mut out = Vec::new();
+    for digit in 0..10 {
+        match repository.get(format!("s{digit}")) {
+            None => {}
+            Some(Value::Null) => return None,
+            Some(node) if node.is_object() => {
+                let number = number_of(node)?;
+                out.push((number.clone(), blocker_of(node, &number)));
+            }
+            Some(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+/// The open changes read (`BoardPulls`): the open changes of the one page,
+/// in the order of their numbers: the count its nodes, the page info
+/// saying nothing follows, and every digest read whole beside its marks,
+/// the blueprints it closes and its newest edit. Files, siblings, closing
+/// blueprints and activity are what this document does not ask: none is
+/// made up. A change that cannot be read whole is no answer, fail closed;
+/// a number given twice does not add up.
+pub fn open_changes(body: &[u8]) -> Option<wit_site::WholeChangeItem> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
+    let nodes = whole_nodes(pulls)?;
+    let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
+    if page.get("hasNextPage").and_then(Value::as_bool)? {
+        return None;
+    }
+    let mut items: Vec<wit_site::ChangeItem> = nodes
+        .iter()
+        .map(|node| {
+            Some(wit_site::ChangeItem {
+                change: pull_of(node, here)?,
+                files: None,
+                closing: Vec::new(),
+                siblings: Vec::new(),
+                activity: None,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    items.sort_by_key(|item| item.change.no.clone());
+    if items.windows(2).any(|w| w[0].change.no == w[1].change.no) {
+        return None;
+    }
+    Some(items)
 }
 
 /// The changed-files read (`BoardMoreFiles`): the files a change changes,

@@ -1298,10 +1298,12 @@ fn work_body(nodes: &[String], total: u64, has_next: bool) -> Vec<u8> {
 /// more.
 #[test]
 fn reads_graphql_the_open_work_read_holds_the_queue_page() {
-    let got =
-        reads_graphql::open_work(&recorded("work/queue/work-first.json")).expect("the page");
+    let got = reads_graphql::open_work(&recorded("work/queue/work-first.json")).expect("the page");
     let numbers: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(numbers, ["7", "3", "1", "8", "9", "11", "12", "14", "16", "18"]);
+    assert_eq!(
+        numbers,
+        ["7", "3", "1", "8", "9", "11", "12", "14", "16", "18"]
+    );
     assert!(
         got[3].1.is_none(),
         "the parts page that says more follows fails its item alone"
@@ -1311,7 +1313,10 @@ fn reads_graphql_the_open_work_read_holds_the_queue_page() {
         "the blocker count that is not its nodes fails its item alone"
     );
     let seven = got[0].1.as_ref().expect("the first item reads whole");
-    assert!(seven.notes.items.is_empty() && seven.notes.more, "the notes are not read");
+    assert!(
+        seven.notes.items.is_empty() && seven.notes.more,
+        "the notes are not read"
+    );
     assert!(
         seven.ticket.history.items.is_empty() && seven.ticket.history.more,
         "the history is not read"
@@ -1325,8 +1330,14 @@ fn reads_graphql_the_open_work_read_holds_the_queue_page() {
     let blueprint = &seven.blueprints[0];
     assert_eq!(blueprint.no, "7");
     assert!(blueprint.open);
-    assert_eq!(blueprint.author.as_ref().expect("the author").login, "alice");
-    assert!(!blueprint.body.contains("<!--"), "the body stands without the markers");
+    assert_eq!(
+        blueprint.author.as_ref().expect("the author").login,
+        "alice"
+    );
+    assert!(
+        !blueprint.body.contains("<!--"),
+        "the body stands without the markers"
+    );
     assert!(blueprint
         .raw
         .as_ref()
@@ -1339,14 +1350,21 @@ fn reads_graphql_the_open_work_read_holds_the_queue_page() {
         200,
         "the text is cut as the queue asks"
     );
-    assert_eq!(seven.ticket.markers.len(), 1, "the markers stand apart from the text");
+    assert_eq!(
+        seven.ticket.markers.len(),
+        1,
+        "the markers stand apart from the text"
+    );
     assert_eq!(
         seven.ticket.mentioned_by.len(),
         2,
         "an issue that names the ticket is no change"
     );
     let outcome::RefChangeNo::Here(first) = &seven.ticket.mentioned_by[0] else {
-        panic!("the change of this project is named here: {:?}", seven.ticket.mentioned_by[0])
+        panic!(
+            "the change of this project is named here: {:?}",
+            seven.ticket.mentioned_by[0]
+        )
     };
     assert_eq!(first, "21");
     let outcome::RefChangeNo::Elsewhere(last) = &seven.ticket.mentioned_by[1] else {
@@ -1354,11 +1372,16 @@ fn reads_graphql_the_open_work_read_holds_the_queue_page() {
     };
     assert_eq!(last.project, "other/lib");
     assert_eq!(last.item, "4");
-    // The epic of the page: its marks and the assignee the site names.
-    let sixteen = got[9].1.as_ref().expect("the epic reads whole");
+    // The marks of the first item, and the assignee the site names on 9.
     assert_eq!(
-        sixteen.ticket.digest.marks.iter().map(mark_word).collect::<Vec<_>>(),
-        ["epic"]
+        seven
+            .ticket
+            .digest
+            .marks
+            .iter()
+            .map(mark_word)
+            .collect::<Vec<_>>(),
+        ["project:bug", "act:Approve"]
     );
     let nine = got[4].1.as_ref().expect("the assigned issue reads whole");
     assert_eq!(nine.ticket.assignees.len(), 1);
@@ -1377,25 +1400,32 @@ fn reads_graphql_the_open_work_read_holds_the_queue_page() {
 #[test]
 fn reads_graphql_an_open_work_answer_that_is_no_page_answers_none() {
     let node = work_node(7);
-    assert!(reads_graphql::open_work(&work_body(&[node.clone()], 1, true)).is_none());
-    assert!(reads_graphql::open_work(&work_body(&[node.clone()], 2, false)).is_none());
+    assert!(reads_graphql::open_work(&work_body(std::slice::from_ref(&node), 1, true)).is_none());
+    assert!(reads_graphql::open_work(&work_body(std::slice::from_ref(&node), 2, false)).is_none());
     assert!(
         reads_graphql::open_work(br#"{"data":{"repository":{"databaseId":7001,"issues":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}"#).is_none()
     );
     let no_number = node.replace(r#""number":7,"#, "");
     assert!(reads_graphql::open_work(&work_body(&[no_number], 1, false)).is_none());
-    let same = format!(r#"[{node},{node}]"#);
-    let doubled = format!(
-        r#"{{"data":{{"repository":{{"databaseId":7001,"issues":{{"totalCount":2,"pageInfo":{{"hasNextPage":false,"endCursor":"NA"}},"nodes":{same}}}}}}}}"#
+    assert!(
+        reads_graphql::open_work(&work_body(&[node.clone(), node.clone()], 2, false)).is_none()
     );
-    assert!(reads_graphql::open_work(doubled.as_bytes()).is_none());
     // The board reads the label ids, so a label without one fails the item.
-    let no_id = node.replace(r#""labels":{"totalCount":0,"nodes":[]}"#, r#""labels":{"totalCount":1,"nodes":[{"name":"tehas:ready"}]}"#);
+    let no_id = node.replace(
+        r#""labels":{"totalCount":0,"nodes":[]}"#,
+        r#""labels":{"totalCount":1,"nodes":[{"name":"tehas:ready"}]}"#,
+    );
     let got = reads_graphql::open_work(&work_body(&[no_id], 1, false)).expect("the page");
     assert_eq!(got.len(), 1);
-    assert!(got[0].1.is_none(), "a label the board cannot hold fails its item");
+    assert!(
+        got[0].1.is_none(),
+        "a label the board cannot hold fails its item"
+    );
     // A ticket the site answers closed is no open work.
-    let closed = node.replace(r#""state":"OPEN","stateReason":null"#, r#""state":"CLOSED","stateReason":"COMPLETED""#);
+    let closed = node.replace(
+        r#""state":"OPEN","stateReason":null"#,
+        r#""state":"CLOSED","stateReason":"COMPLETED""#,
+    );
     let got = reads_graphql::open_work(&work_body(&[closed], 1, false)).expect("the page");
     assert!(got[0].1.is_none(), "closed work is not open work");
 }
@@ -1412,8 +1442,7 @@ fn reads_graphql_the_as_blockers_read_names_each_number_it_owns() {
     assert_eq!(got.len(), 4);
     assert_eq!(got[0].0, "3");
     let blocker = got[0].1.as_ref().expect("the issue reads");
-    let outcome::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = &blocker.on
-    else {
+    let outcome::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = &blocker.on else {
         panic!("{:?}", blocker.on)
     };
     assert_eq!(n, "3");
@@ -1449,7 +1478,7 @@ fn reads_graphql_the_as_blockers_read_fails_closed_on_a_node_it_cannot_name() {
     assert!(reads_graphql::as_blockers(no_repository.as_bytes()).is_none());
     // An alias the answer leaves out was not asked: it takes no part.
     let got = reads_graphql::as_blockers(
-        r#"{"data":{"repository":{"s4":{"__typename":"Issue","number":12,"state":"CLOSED"}}}}"#,
+        br#"{"data":{"repository":{"s4":{"__typename":"Issue","number":12,"state":"CLOSED"}}}}"#,
     )
     .expect("the one asked");
     assert_eq!(got.len(), 1);
@@ -1460,7 +1489,7 @@ fn reads_graphql_the_as_blockers_read_fails_closed_on_a_node_it_cannot_name() {
     ));
     // A merged state is the change's word alone.
     let got = reads_graphql::as_blockers(
-        r#"{"data":{"repository":{"s0":{"__typename":"Issue","number":5,"state":"MERGED"}}}}"#,
+        br#"{"data":{"repository":{"s0":{"__typename":"Issue","number":5,"state":"MERGED"}}}}"#,
     )
     .expect("the one asked");
     assert!(got[0].1.is_none(), "an issue is never merged");
@@ -1508,9 +1537,10 @@ fn reads_graphql_the_open_changes_read_holds_the_list_in_number_order() {
         first.marks.iter().map(mark_word).collect::<Vec<_>>(),
         ["state:Refreshing"]
     );
-    assert_eq!(
-        first.closes,
-        [outcome::RefBlueprintNo::Here("7".to_string())]
+    assert!(
+        matches!(&first.closes[..], [outcome::RefBlueprintNo::Here(no)] if no == "7"),
+        "{:?}",
+        first.closes
     );
     let size = first.size.as_ref().expect("the size the page gives");
     assert_eq!((size.files, size.added, size.deleted), (2, 52, 3));
@@ -1536,19 +1566,25 @@ fn reads_graphql_the_open_changes_read_holds_the_list_in_number_order() {
 #[test]
 fn reads_graphql_an_open_changes_answer_that_may_be_cut_answers_none() {
     let node = pull_node(21);
-    assert!(reads_graphql::open_changes(&pulls_body(&[node.clone()], 1, true)).is_none());
-    assert!(reads_graphql::open_changes(&pulls_body(&[node.clone()], 2, false)).is_none());
+    assert!(
+        reads_graphql::open_changes(&pulls_body(std::slice::from_ref(&node), 1, true)).is_none()
+    );
+    assert!(
+        reads_graphql::open_changes(&pulls_body(std::slice::from_ref(&node), 2, false)).is_none()
+    );
     assert!(reads_graphql::open_changes(
         br#"{"data":{"repository":{"databaseId":7001,"pullRequests":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}"#
     )
     .is_none());
-    let no_head = node.replace(r#""headRefOid":"0015a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8","#, "");
-    assert!(reads_graphql::open_changes(&pulls_body(&[no_head], 1, false)).is_none());
-    let doubled = format!(r#"[{node},{node}]"#);
-    let twice = format!(
-        r#"{{"data":{{"repository":{{"databaseId":7001,"pullRequests":{{"totalCount":2,"pageInfo":{{"hasNextPage":false,"endCursor":"NA"}},"nodes":{doubled}}}}}}}}}"#
+    let no_head = node.replace(
+        r#""headRefOid":"0015a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8","#,
+        "",
     );
-    assert!(reads_graphql::open_changes(twice.as_bytes()).is_none());
+    assert!(reads_graphql::open_changes(&pulls_body(&[no_head], 1, false)).is_none());
+    assert!(
+        reads_graphql::open_changes(&pulls_body(&[node.clone(), node], 2, false)).is_none(),
+        "a number given twice does not add up"
+    );
 }
 
 /// Every new reader refuses every answer that is no answer at all.
@@ -1592,9 +1628,6 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
         );
         assert!(reads_graphql::open_work(body).is_none(), "open_work");
         assert!(reads_graphql::as_blockers(body).is_none(), "as_blockers");
-        assert!(
-            reads_graphql::open_changes(body).is_none(),
-            "open_changes"
-        );
+        assert!(reads_graphql::open_changes(body).is_none(), "open_changes");
     }
 }
