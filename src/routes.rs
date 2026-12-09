@@ -48,8 +48,8 @@ pub struct When {
 }
 
 /// One variable of a document, or one key of a rest call: its name, its
-/// typed value, and who fills it: `instance` for the words the host
-/// fills from the instance, `argument` for the caller's.
+/// typed value, and who fills it (`instance` for the words the host
+/// fills from the instance, `argument` for the caller's).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Variable {
     pub name: String,

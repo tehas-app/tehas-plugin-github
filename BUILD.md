@@ -64,8 +64,8 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    which is why the manifest opens with its cargo-features line) and
    links without `lto`: the call edge from the funnel to the shell must
    survive as written, and the funnel's liveness is held by a fact, not
-   a mood: the export registers the shell's answerer by name where the
-   host always calls (the realms), so the `http.request` import is in
+   a mood (the export registers the shell's answerer by name where the
+   host always calls, the realms), so the `http.request` import is in
    the bytes whatever the optimiser makes of an empty readable set.
 
 3. Build (from the repository root):
