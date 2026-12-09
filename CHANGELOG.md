@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- The persisted reads answer. The repository name of every persisted
+  graphql route is an instance word beside the owner: the host fills
+  both, as its persisted operation gate requires every variable of a
+  persisted route to be the host's, filled from the instance and the
+  port call in flight. The component gives no word on a persisted
+  route: a graphql body names its operation and gives no variable, a
+  mapping that lets a caller name one word on any graphql route
+  refuses every graphql read before any request, fail closed as the
+  corpus check does, and no route lets the caller choose the
+  repository's owner or name (the laws go first, RED then GREEN;
+  `tests/test_manifest.py` pins the mapping bytes and their one
+  departure from the factory's copy, which joins the factory's bytes
+  again with the caller work, tehas-factory#3325). Seven persisted
+  code host reads register beside the two rest reads and the viewer,
+  each through its typed reader from the last round: the head of a
+  branch, the commit a tag peels to, the tag list whole and by page,
+  the checks of a commit and of a branch, and the repository's facts.
+  A host that holds no persisted route yet answers these requests with
+  its own refusal; the reads build, send once, and fail closed like
+  every other answer. The per repository reads of the other realms
+  still wait for their typed readers: a read registers only when it
+  answers whole.
 - The served reads answer values, not unread words. The persisted
   operations join the release: `src/operations.json` is a byte copy of
   the factory's query corpus, pinned by `tests/operations/PROVENANCE`

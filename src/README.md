@@ -36,8 +36,14 @@ its `site` export, and no wasi, as `wasm-tools component wit` reads
 them back.
 
 `routes.json` here is this repository's own route table: the factory's
-bytes, carried unchanged, never a hand copy (`tests/test_manifest.py`
-pins its sha256). No command writes or checks it yet, on either side.
+bytes, never a hand copy (`tests/test_manifest.py` pins its sha256),
+with one departure the final boss ruled on 2026-12-09: on every
+persisted graphql route the repository name is an instance word beside
+the owner, so the host fills both, as its persisted operation gate
+requires every variable of a persisted route to be the host's; the
+mapping joins the factory's bytes again with the caller work
+(tehas-factory#3325). No command writes or checks it yet, on either
+side.
 The component compiles it in, and `bin/build` copies it to
 `dist/routes.json`. `operations.json` beside it is likewise the
 factory's bytes, the copy of its query corpus that `tests/operations/

@@ -161,19 +161,25 @@ realms open their handles at the opening, identity, tickets, the code
 host, the blueprints and the board, and reads on a handle answer
 through the one funnel. The reads that answer are the two rest reads
 the committed mapping holds, `tickets.notes` and `code_host.releases`,
-and the graphql viewer read `Viewer` (registered with the caller work,
-tehas-factory#3325): each entry names its route in `routes.json`, its
-instance words the host fills, its listed query keys and the caller's
-arguments, the request is built by `routes::request` and carried by the
-one `http.request`, and the answer reads by the status table and the
-error table; the 2xx arm reads into the ports' value by the typed
-reader of the module the registration names (`reads_rest.rs` for the
-rest answers, `reads_graphql.rs` for the graphql ones), and answers the
+and nine graphql reads through the persisted operations (registered
+with the caller work, tehas-factory#3325): the viewer `Viewer`, and
+the seven code host reads `Branch`, `OneTag`, `Tags` (whole and by
+page), `BranchChecks` (of a commit and of a branch) and `Repository`.
+Each entry names its route in `routes.json`, its instance words the
+host fills, its listed query keys and the caller's arguments, the
+request is built by `routes::request` and carried by the one
+`http.request`, and the answer reads by the status table and the error
+table; the 2xx arm reads into the ports' value by the typed reader of
+the module the registration names (`reads_rest.rs` for the rest
+answers, `reads_graphql.rs` for the graphql ones), and answers the
 ports' `Unread(Malformed)` only for a body that does not decode. The
 graphql reads ask through the persisted operations: the body names the
-operation and its typed variables, never the document text (the
-factory's decision 196), and an operation the corpus does not hold
-builds nothing, before any request. Every
+operation, never the document text (the factory's decision 196), and
+gives no variable: every variable of a persisted route is the host's
+word, filled from the instance and the port call in flight, and a
+mapping that lets a caller name one word on any graphql route refuses
+every graphql read before any request. An operation the corpus does
+not hold builds nothing, before any request. Every
 operation outside them, read or write, arrives as the
 ports' `Refused(Unsupported)`, and words a request cannot be built
 from never reach the host: fail closed, never sent. The three web
