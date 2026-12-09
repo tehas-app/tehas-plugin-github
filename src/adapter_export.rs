@@ -2694,6 +2694,193 @@ mod tests {
         assert!(unread_as(&got.expect_err("malformed"), Unread::Malformed));
     }
 
+    /// One open ticket node of the aliased documents, numbered `n`.
+    fn ticket_node(n: u64) -> String {
+        format!(
+            r#"{{"__typename":"Issue","number":{n},"title":"t","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/{n}","createdAt":"2026-02-02T09:00:00Z","updatedAt":"2026-02-03T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null,"closedByPullRequestsReferences":null,"createdAt":"2026-02-02T09:00:00Z","userContentEdits":{{"totalCount":0,"nodes":[]}}}}"#
+        )
+    }
+
+    /// An aliased answer: each alias with its node (or `null`), and the
+    /// errors the site gave beside them.
+    fn aliased_answer(aliases: &[(&str, String)], errors: &str) -> Vec<u8> {
+        let joined: Vec<String> = aliases
+            .iter()
+            .map(|(alias, node)| format!(r#""{alias}":{node}"#))
+            .collect();
+        format!(
+            r#"{{"data":{{"repository":{{"databaseId":1,{}}}}},"errors":{errors}}}"#,
+            joined.join(",")
+        )
+        .into_bytes()
+    }
+
+    /// A NOT_FOUND error scoped to one alias's path.
+    fn not_found_at(alias: &str) -> String {
+        format!(
+            r#"{{"type":"NOT_FOUND","path":["repository","{alias}"],"message":"Could not resolve"}}"#
+        )
+    }
+
+    /// The answers of a batch, each key with its outcome word: `ok`, or
+    /// the outcome as the world spells it.
+    fn batch_words<K: std::fmt::Debug, V>(
+        got: &[(K, Result<V, wit_site::Outcome>)],
+    ) -> Vec<String> {
+        got.iter()
+            .map(|(key, answer)| match answer {
+                Ok(_) => format!("{key:?} ok"),
+                Err(outcome) => format!("{key:?} {}", word(outcome)),
+            })
+            .collect()
+    }
+
+    /// The batch reads answer the keys asked: alias i is the i-th asked
+    /// key, and each asked key has exactly one answer, in the order asked.
+    /// A null alias that carries a NOT_FOUND error scoped to its own path
+    /// is `NotFound` for that key alone; any other error, an answer that
+    /// leaves an asked key out, one that names a number not asked, and
+    /// one with an alias past the keys, each fail the read, and every key
+    /// then answers the read's outcome, as it does when the host fails.
+    /// More than ten keys, the aliases a document holds, are refused,
+    /// `Refused(Invalid)` for each, and a key that is no number cannot be
+    /// asked by number, `Refused(Unsupported)` for each; neither asks the
+    /// host. No key is ever dropped, and none is made up.
+    #[test]
+    fn a_batch_answers_each_asked_key_once_in_the_order_asked() {
+        let n = |k: &str| wit_site::TicketKey::Number(k.to_string());
+        let reply = |body: Vec<u8>| vec![answered(200, &[], &body)];
+        let found = || {
+            aliased_answer(
+                &[("s0", ticket_node(7)), ("s1", "null".to_string())],
+                &format!("[{}]", not_found_at("s1")),
+            )
+        };
+        let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        let (got, asked) = through(reply(found()), || {
+            Tickets::default().several(vec![n("7"), n("31")])
+        });
+        assert_eq!(asked.len(), 1);
+        assert_eq!(
+            batch_words(&got),
+            [
+                format!("{:?} ok", n("7")),
+                format!("{:?} {not_found}", n("31"))
+            ]
+        );
+        let (got, _) = through(reply(found()), || {
+            Tickets::default().several_with_closers(vec![n("7"), n("31")])
+        });
+        assert_eq!(
+            batch_words(&got),
+            [
+                format!("{:?} ok", n("7")),
+                format!("{:?} {not_found}", n("31"))
+            ]
+        );
+        let blockers = || {
+            aliased_answer(
+                &[
+                    (
+                        "s0",
+                        r#"{"__typename":"Issue","number":3,"state":"OPEN"}"#.to_string(),
+                    ),
+                    ("s1", "null".to_string()),
+                ],
+                &format!("[{}]", not_found_at("s1")),
+            )
+        };
+        let (got, _) = through(reply(blockers()), || {
+            Board::default().as_blockers(vec!["3".to_string(), "999999".to_string()])
+        });
+        assert_eq!(
+            batch_words(&got),
+            ["\"3\" ok".to_string(), format!("\"999999\" {not_found}")]
+        );
+        let (got, _) = through(reply(found()), || {
+            Blueprints::default().body_edits_of(vec!["7".to_string(), "31".to_string()], 10)
+        });
+        assert_eq!(
+            batch_words(&got),
+            ["\"7\" ok".to_string(), format!("\"31\" {not_found}")]
+        );
+        // What fails the read gives every asked key the read's outcome.
+        let failing = [
+            aliased_answer(
+                &[("s0", ticket_node(7)), ("s1", "null".to_string())],
+                r#"[{"type":"FORBIDDEN","path":["repository","s1"]}]"#,
+            ),
+            aliased_answer(
+                &[("s0", ticket_node(7)), ("s1", ticket_node(31))],
+                &format!("[{}]", not_found_at("s1")),
+            ),
+            aliased_answer(
+                &[("s0", ticket_node(7)), ("s1", "null".to_string())],
+                "null",
+            ),
+            aliased_answer(&[("s0", ticket_node(7))], "null"),
+            aliased_answer(
+                &[("s0", ticket_node(7)), ("s1", ticket_node(424242))],
+                "null",
+            ),
+            aliased_answer(
+                &[
+                    ("s0", ticket_node(7)),
+                    ("s1", ticket_node(31)),
+                    ("s2", ticket_node(5)),
+                ],
+                "null",
+            ),
+        ];
+        for body in failing {
+            let (got, _) = through(reply(body.clone()), || {
+                Tickets::default().several(vec![n("7"), n("31")])
+            });
+            assert_eq!(
+                batch_words(&got),
+                [
+                    format!("{:?} {malformed}", n("7")),
+                    format!("{:?} {malformed}", n("31"))
+                ],
+                "{}",
+                String::from_utf8_lossy(&body)
+            );
+        }
+        let (got, _) = through(vec![answered(503, &[], b"")], || {
+            Tickets::default().several(vec![n("7"), n("31")])
+        });
+        assert_eq!(got.len(), 2, "a failed read still answers each key");
+        assert!(got.iter().all(|(_, a)| a.is_err()));
+        // More than ten keys, and a key that is no number, ask no host.
+        let eleven: Vec<wit_site::TicketKey> = (1..=11).map(|i| n(&i.to_string())).collect();
+        let (got, asked) = through(reply(found()), || {
+            Tickets::default().several(eleven.clone())
+        });
+        assert!(asked.is_empty());
+        assert_eq!(got.len(), 11);
+        assert!(got.iter().all(|(_, a)| a.as_ref().is_err_and(invalid)));
+        let keyed = vec![n("7"), wit_site::TicketKey::Key("elsewhere/7".to_string())];
+        let (got, asked) = through(reply(found()), || Tickets::default().several(keyed.clone()));
+        assert!(asked.is_empty());
+        assert_eq!(got.len(), 2);
+        for (answer, key) in got.iter().zip(&keyed) {
+            assert_eq!(format!("{:?}", answer.0), format!("{key:?}"));
+            refused(answer.1.as_ref().expect_err("refused"));
+        }
+        let numbers: Vec<String> = (1..=11).map(|i| i.to_string()).collect();
+        let (got, asked) = through(reply(blockers()), || {
+            Board::default().as_blockers(numbers.clone())
+        });
+        assert!(asked.is_empty());
+        assert_eq!(got.len(), 11);
+        let (got, asked) = through(reply(found()), || Tickets::default().several(Vec::new()));
+        assert!(asked.is_empty());
+        assert!(got.is_empty());
+    }
+
     /// The reads the corpus holds no whole document for answer the ports'
     /// `Refused(Unsupported)` through their handles and ask no host: the
     /// checks at a commit (the one checks document asks a ref by name and
