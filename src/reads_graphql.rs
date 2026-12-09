@@ -123,8 +123,13 @@ const PEEL_MAX: usize = 3;
 /// workflow runs. The App is known by its slug, never by its id.
 const ACTIONS: &str = "github-actions";
 
-/// The prefix of a branch ref: only a ref under it is a branch.
-const HEADS: &str = "refs/heads/";
+/// The prefix of a branch ref: only a ref under it is a branch. The
+/// host asks a branch's ref by its name under it.
+pub(crate) const HEADS: &str = "refs/heads/";
+
+/// The prefix of a tag ref: the host asks a tag's ref by its name under
+/// it.
+pub(crate) const TAGS: &str = "refs/tags/";
 
 /// The data of a whole answer: JSON that is an object, no `errors` that
 /// says anything, and a `data` that is not null. None is the refusal.
@@ -628,18 +633,24 @@ fn branch_of(body: &[u8]) -> Option<Option<wit_site::CommitId>> {
 /// tags; a target that names no commit answers None, as does a ref the
 /// site holds not.
 pub fn one_tag(body: &[u8]) -> Got<wit_site::CommitId> {
+    one_tag_named(body).map(|(_, commit)| commit)
+}
+
+/// The one tag read (`OneTag`), as [`one_tag`], beside the name of the
+/// ref the site answered, so the read can hold it to the tag asked.
+pub fn one_tag_named(body: &[u8]) -> Got<(String, wit_site::CommitId)> {
     one_tag_of(body).ok_or(Unread::Malformed)
 }
 
 /// The one tag answer read, None where it does not parse.
-fn one_tag_of(body: &[u8]) -> Option<wit_site::CommitId> {
+fn one_tag_of(body: &[u8]) -> Option<(String, wit_site::CommitId)> {
     let answer = data(body)?;
     let Some(Some(at)) = ref_of(&answer) else {
         return None;
     };
-    text(at, "name").filter(|n| !n.is_empty())?;
+    let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
     let target = at.get("target").filter(|t| !t.is_null())?;
-    peel(target, 0)
+    Some((name, peel(target, 0)?))
 }
 
 /// The tags read (`Tags`): the project's tags, as GitHub lists refs,

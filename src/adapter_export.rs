@@ -608,9 +608,10 @@ fn read_branch(_headers: &[(String, String)], body: &[u8]) -> Got<Option<wit_sit
     crate::reads_graphql::branch(body)
 }
 
-/// The reader of the tag resolve read: the peeled commit a tag names.
-fn read_one_tag(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::CommitId> {
-    crate::reads_graphql::one_tag(body)
+/// The reader of the tag resolve read: the peeled commit a tag names,
+/// beside the name of the ref answered.
+fn read_one_tag(_headers: &[(String, String)], body: &[u8]) -> Got<(String, wit_site::CommitId)> {
+    crate::reads_graphql::one_tag_named(body)
 }
 
 /// The reader of the tags read: the project's tags, whole.
@@ -1054,10 +1055,45 @@ trait Handle {
         read: Reader<(u64, V)>,
     ) -> Answer<V> {
         let (answered, value) = self.read_keyed(port, method, asked, read)?;
-        if answered != number {
+        self.held_to(port, &number, &answered)?;
+        Ok(value)
+    }
+
+    /// The item a keyed read answered held to the one it asked: an item
+    /// of another number or name is no answer of the read,
+    /// `Unread(Malformed)`, recorded.
+    fn held_to<K: PartialEq + ?Sized>(&self, port: &str, asked: &K, answered: &K) -> Answer<()> {
+        if answered != asked {
             return Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
         }
-        Ok(value)
+        Ok(())
+    }
+
+    /// The name a read keyed by a ref asks, checked before any request
+    /// by the mapping's own rule for the document's `ref` argument, which
+    /// the host fills with the name under `prefix` (`refs/tags/`,
+    /// `refs/heads/`): a name whose ref breaks the rule, or a document
+    /// with no such argument, is `Refused(Invalid)`, recorded, and no
+    /// host asked. A read the gates do not serve answers as they say.
+    fn asked_ref(&self, port: &str, method: &str, prefix: &str, name: &str) -> Answer<()> {
+        let Serving::Ask { mapping, operation } = serving(port, method) else {
+            return Ok(());
+        };
+        let taken = mapping
+            .route(&operation)
+            .and_then(|route| {
+                route
+                    .variables
+                    .iter()
+                    .find(|variable| variable.name == "ref" && variable.source == "argument")
+            })
+            .is_some_and(|variable| {
+                routes::check_value(&variable.ty, &format!("{prefix}{name}")).is_ok()
+            });
+        if !taken {
+            return Err(self.recorded(port, Outcome::Refused(Refusal::Invalid)));
+        }
+        Ok(())
     }
 
     /// The one path of [`Handle::read_words`] and [`Handle::read_keyed`].
@@ -2007,8 +2043,15 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// A served persisted read: the body names `OneTag` and gives no
     /// variable (the host fills the ref from the port call in flight),
     /// and the 2xx answer reads into the peeled commit the tag names.
-    fn resolve_tag(&self, _name: wit_site::TagName) -> Answer<wit_site::CommitId> {
-        self.read_keyed("code_host", "resolve-tag", ASKED_REF, read_one_tag)
+    /// The name is checked before any request and the ref answered held
+    /// to it ([`Handle::asked_ref`], [`Handle::held_to`]).
+    fn resolve_tag(&self, name: wit_site::TagName) -> Answer<wit_site::CommitId> {
+        let prefix = crate::reads_graphql::TAGS;
+        self.asked_ref("code_host", "resolve-tag", prefix, &name)?;
+        let (answered, commit) =
+            self.read_keyed("code_host", "resolve-tag", ASKED_REF, read_one_tag)?;
+        self.held_to("code_host", name.as_str(), answered.as_str())?;
+        Ok(commit)
     }
 
     /// A served read: the caller's word is the list's size under the
@@ -3323,6 +3366,87 @@ mod tests {
             .map(|row| (word(&row.outcome), row.calls))
             .collect();
         assert_eq!(rows, [(unsupported, 1), (invalid, 1), (malformed, 1)]);
+    }
+
+    /// A read keyed by a ref's name checks the name before any request,
+    /// by the mapping's own rule for the document's `ref` argument, which
+    /// the host fills with the name under its prefix: a name whose ref
+    /// breaks the rule (a control byte, or one byte past its bound) is
+    /// `Refused(Invalid)`, recorded once, and no host asked. A name whose
+    /// ref meets the bound exactly is asked. After the answer, the ref the
+    /// site answered must be the one asked: a ref of another name is no
+    /// answer of the read, `Unread(Malformed)`, recorded. The asked name
+    /// itself answers.
+    #[test]
+    fn a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_that_name() {
+        let invalid = word(&crate::bindings::outcome_to_world(Outcome::Refused(
+            Refusal::Invalid,
+        )));
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        let oid = "0123456789abcdef0123456789abcdef01234567";
+        let tag = format!(
+            r#"{{"data":{{"repository":{{"ref":{{"name":"v1.0.0","target":{{"__typename":"Commit","oid":"{oid}"}}}}}}}}}}"#
+        )
+        .into_bytes();
+        fn failed<V>(got: Result<V, wit_site::Outcome>) -> String {
+            got.err().map_or("ok".to_string(), |o| word(&o))
+        }
+        // Each read: its name, the prefix its ref is asked under, the
+        // name its answer gives, the answer, and the read by the name.
+        type NamedRead = Box<dyn Fn(String) -> String>;
+        let reads: Vec<(&str, &str, &str, Vec<u8>, NamedRead)> = vec![(
+            "resolve-tag",
+            crate::reads_graphql::TAGS,
+            "v1.0.0",
+            tag,
+            Box::new(|name| failed(CodeHost::default().resolve_tag(name))),
+        )];
+        for (read_name, prefix, answered_name, body, read) in reads {
+            let bound = 255 - prefix.len();
+            let broken = [
+                format!("{answered_name}\n"),
+                format!("{answered_name}\u{7f}"),
+                "a".repeat(bound + 1),
+            ];
+            for name in broken {
+                let (got, asked) = through(vec![answered(200, &[], &body)], || read(name.clone()));
+                assert_eq!(got, invalid, "{read_name} of {name:?}");
+                assert!(asked.is_empty(), "{read_name} asked the host of {name:?}");
+            }
+            let (_, asked) = through(vec![answered(200, &[], &body)], || read("a".repeat(bound)));
+            assert_eq!(asked.len(), 1, "{read_name} of a name at the bound");
+            let (got, asked) = through(vec![answered(200, &[], &body)], || {
+                read(answered_name.to_string())
+            });
+            assert_eq!(got, "ok", "{read_name} of the name asked");
+            assert_eq!(asked.len(), 1, "{read_name}");
+            let (got, asked) = through(vec![answered(200, &[], &body)], || {
+                read(format!("{answered_name}x"))
+            });
+            assert_eq!(got, malformed, "{read_name} answered for another name");
+            assert_eq!(asked.len(), 1, "{read_name}");
+        }
+        // Each refusal and each answer of another name is recorded once.
+        let handle = CodeHost::default();
+        let _ = through(Vec::new(), || handle.resolve_tag("v1\n".to_string()));
+        let _ = through(
+            vec![answered(
+                200,
+                &[],
+                format!(
+                    r#"{{"data":{{"repository":{{"ref":{{"name":"v1.0.0","target":{{"__typename":"Commit","oid":"{oid}"}}}}}}}}}}"#
+                )
+                .as_bytes(),
+            )],
+            || handle.resolve_tag("v2.0.0".to_string()),
+        );
+        let rows: Vec<(String, u32)> = CodeHost::take_reports(&handle)
+            .iter()
+            .map(|row| (word(&row.outcome), row.calls))
+            .collect();
+        assert_eq!(rows, [(invalid, 1), (malformed, 1)]);
     }
 
     /// The aliased batch reads answer the ports' `NotFound` for every key
