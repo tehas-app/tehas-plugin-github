@@ -1627,6 +1627,36 @@ mod tests {
         );
     }
 
+    /// The served reads, whole: the two rest reads, the viewer read,
+    /// and the seven persisted code host reads, each named beside the
+    /// port and method it answers and the operation of the mapping it
+    /// calls. A read joins [`SERVED_READS`] only when the component
+    /// answers it whole: its method gives the call (a persisted read
+    /// gives no word, the host fills every variable of a persisted
+    /// operation), the mapping names its route, its document stands in
+    /// the corpus, and a typed reader reads its answer into the ports'
+    /// value. This law is the list the registration must match.
+    #[test]
+    fn the_served_reads_are_the_reads_the_component_answers() {
+        let want: Vec<(&str, &str, &str)> = vec![
+            ("tickets", "notes", "tickets.notes"),
+            ("code_host", "releases", "code_host.releases"),
+            ("identity", "me", "Viewer"),
+            ("code_host", "branch", "Branch"),
+            ("code_host", "resolve-tag", "OneTag"),
+            ("code_host", "tags", "Tags"),
+            ("code_host", "recent-tags", "Tags"),
+            ("code_host", "checks", "BranchChecks"),
+            ("code_host", "branch-checks", "BranchChecks"),
+            ("code_host", "facts", "Repository"),
+        ];
+        let got: Vec<(&str, &str, &str)> = SERVED_READS
+            .iter()
+            .map(|read| (read.port, read.method, read.operation))
+            .collect();
+        assert_eq!(got, want);
+    }
+
     /// The gates open for each served read: the mapping names its route,
     /// something is served, and it is readable, so the funnel asks the
     /// shell for it rather than refusing. A served read that is not

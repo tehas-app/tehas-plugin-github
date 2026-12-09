@@ -226,6 +226,92 @@ class Data(unittest.TestCase):
         assert isinstance(routes, list)
         self.assertTrue(routes, "the mapping holds no routes")
 
+    def test_every_variable_of_a_persisted_route_is_the_hosts(self) -> None:
+        # The factory's persisted operation gate: every variable of a
+        # persisted graphql route is an instance word the host fills.
+        # The component refuses every graphql read before any request
+        # when a graphql route names a caller's word (the runtime law
+        # is in the component's tests); this law pins the committed
+        # bytes so the refusal never arrives from a build.
+        value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+        self.assertIsInstance(value, dict)
+        assert isinstance(value, dict)
+        routes = value.get("routes")
+        self.assertIsInstance(routes, list)
+        assert isinstance(routes, list)
+        persisted = 0
+        for route in routes:
+            self.assertIsInstance(route, dict)
+            assert isinstance(route, dict)
+            if route.get("kind") != "graphql":
+                continue
+            persisted += 1
+            variables = route.get("variables", [])
+            self.assertIsInstance(variables, list)
+            assert isinstance(variables, list)
+            for variable in variables:
+                self.assertIsInstance(variable, dict)
+                assert isinstance(variable, dict)
+                self.assertEqual(
+                    variable.get("source"),
+                    "instance",
+                    f"{route.get('operation')}: the variable {variable.get('name')} names a caller's word",
+                )
+        self.assertGreater(persisted, 50, f"the mapping holds {persisted} graphql routes")
+
+    def test_no_route_lets_the_caller_choose_the_repository(self) -> None:
+        # The repository is the host's (part 10.1): the owner and repo
+        # words of every route, and the repository name of a graphql
+        # route, are instance words the host fills. The name of a rest
+        # or sink route names a label or an object, never a repository,
+        # and stays the caller's.
+        value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+        self.assertIsInstance(value, dict)
+        assert isinstance(value, dict)
+        routes = value.get("routes")
+        self.assertIsInstance(routes, list)
+        assert isinstance(routes, list)
+        for route in routes:
+            self.assertIsInstance(route, dict)
+            assert isinstance(route, dict)
+            operation = route.get("operation")
+            variables = route.get("variables", [])
+            self.assertIsInstance(variables, list)
+            assert isinstance(variables, list)
+            for variable in variables:
+                self.assertIsInstance(variable, dict)
+                assert isinstance(variable, dict)
+                name = variable.get("name")
+                host_word = name in ("owner", "repo") or (
+                    route.get("kind") == "graphql" and name == "name"
+                )
+                if host_word:
+                    self.assertEqual(
+                        variable.get("source"),
+                        "instance",
+                        f"{operation}: the caller may choose the repository word {name}",
+                    )
+            path = route.get("path")
+            if isinstance(path, str):
+                for part in path.split("/"):
+                    if part in ("{owner}", "{repo}"):
+                        word = part[1:-1]
+                        named = [
+                            v
+                            for v in variables
+                            if isinstance(v, dict) and v.get("name") == word
+                        ]
+                        self.assertEqual(
+                            len(named),
+                            1,
+                            f"{operation}: the template word {word} names no variable",
+                        )
+                        self.assertEqual(
+                            named[0].get("source"),
+                            "instance",
+                            f"{operation}: the caller may fill the repository word {word}",
+                        )
+
     def test_the_mapping_reaches_the_manifests_origins_at_their_hosts(self) -> None:
         # The manifest owns the origins: it is what the host's schema and
         # the vetted entry read. The mapping is the factory's bytes,
