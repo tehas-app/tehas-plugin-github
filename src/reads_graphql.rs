@@ -1991,9 +1991,10 @@ fn alias_index(alias: &str) -> Option<usize> {
 /// The aliased answer of a batch document, one slot per alias in order,
 /// each node read by `read` with the answered project's id. An error is
 /// taken only where it is NOT_FOUND, scoped to an alias's own path, and
-/// that alias is null: the site's word that it holds nothing there. Any
-/// other error, and a null no such error vouches for, is an answer that
-/// does not parse as the document, `Malformed`, for the whole read.
+/// that alias is null: the site's word that it holds nothing there.
+/// Every other error, and a null no such error vouches for, is an
+/// answer that does not parse as the document, `Malformed`, for the
+/// whole read.
 fn aliased<V>(body: &[u8], read: impl Fn(&Value, Option<u64>) -> Read<V>) -> Got<Vec<Slot<V>>> {
     aliased_of(body, read).ok_or(Unread::Malformed)
 }

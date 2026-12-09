@@ -2598,7 +2598,8 @@ mod tests {
         for (body, want, read) in cases {
             let (got, asked) = through(reply(body), &read);
             assert_eq!(asked.len(), 1, "{body}");
-            let got = got.unwrap_or_else(|| panic!("a value for {body}"));
+            assert!(got.is_some(), "a value for {body}");
+            let got = got.expect("an unread answer");
             assert!(unread_as(&got, want), "{body}: {got:?}, want {want:?}");
         }
         // The word reaches the handle's tally as the read met it.
