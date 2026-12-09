@@ -1754,12 +1754,22 @@ impl wit_site::GuestCodeHost for CodeHost {
 
     /// A served persisted read: the body names `BranchChecks` and gives
     /// no variable, and the 2xx answer reads into the branch's head
-    /// beside its checks, None when the site holds no such branch.
+    /// beside its checks, None when the site holds no such branch. The
+    /// document requires a check name, so every check of a branch (no
+    /// name) cannot be asked: `Refused(Unsupported)`, recorded, before
+    /// any request (the factory's document change, an optional check
+    /// name, is named in `CHANGELOG.md`).
     fn branch_checks(
         &self,
         _branch: wit_site::Branch,
-        _name: Option<String>,
+        name: Option<String>,
     ) -> Answer<Option<(wit_site::CommitId, wit_site::Checks)>> {
+        let named = if name.is_some() {
+            Ok(())
+        } else {
+            Err(Refusal::Unsupported)
+        };
+        checked_on(self, "code_host", named)?;
         self.read_words("code_host", "branch-checks", no_words(), read_branch_checks)
     }
 
@@ -2736,6 +2746,26 @@ mod tests {
             ]
         );
         assert!(got.iter().all(|ticket| ticket.closed >= since));
+    }
+
+    /// The branch checks document requires a check name: with none, every
+    /// check of the branch cannot be asked, and the read answers the
+    /// ports' `Refused(Unsupported)`, recorded on the handle's tally,
+    /// before any request. With a name it asks once.
+    #[test]
+    fn branch_checks_of_no_check_name_is_refused_before_any_request() {
+        let none = || answered(200, &[], b"{}");
+        let handle = CodeHost::default();
+        let (got, asked) = through(vec![none()], || {
+            handle.branch_checks("main".to_string(), None)
+        });
+        refused(&got.expect_err("every check refused"));
+        assert!(asked.is_empty(), "branch checks of no name asked");
+        assert!(tallied_unsupported(&CodeHost::take_reports(&handle)));
+        let (_, asked) = through(vec![none()], || {
+            CodeHost::default().branch_checks("main".to_string(), Some("build".to_string()))
+        });
+        assert_eq!(asked.len(), 1, "branch checks of one name");
     }
 
     /// A board ask of the given filter, reading nothing else.
