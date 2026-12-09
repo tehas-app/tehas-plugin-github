@@ -1049,8 +1049,8 @@ trait Handle {
 
     /// A single keyed read of the one item numbered `number`, as
     /// [`Handle::read_keyed`], its reader giving the number the site
-    /// answered beside the value: an item of another number is no
-    /// answer of the read, `Unread(Malformed)`, recorded.
+    /// answered beside the value: an item of another number disagrees
+    /// with the one asked, `Unread(Inconsistent)`, recorded.
     fn read_numbered<V>(
         &self,
         port: &str,
@@ -1065,11 +1065,12 @@ trait Handle {
     }
 
     /// The item a keyed read answered held to the one it asked: an item
-    /// of another number or name is no answer of the read,
-    /// `Unread(Malformed)`, recorded.
+    /// of another number or name disagrees with the one asked,
+    /// `Unread(Inconsistent)`, recorded, as the factory's own port answers
+    /// it; `Unread(Malformed)` stays for an answer that does not parse.
     fn held_to<K: PartialEq + ?Sized>(&self, port: &str, asked: &K, answered: &K) -> Answer<()> {
         if answered != asked {
-            return Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
+            return Err(self.recorded(port, Outcome::Unread(Unread::Inconsistent)));
         }
         Ok(())
     }
@@ -3258,7 +3259,7 @@ mod tests {
     /// that breaks the mapping's number rule is `Refused(Invalid)`; each
     /// recorded once and no host asked. After the answer, the item the
     /// site answered must be the one asked: an issue or a pull request of
-    /// another number is no answer of the read, `Unread(Malformed)`,
+    /// another number disagrees with the asking, `Unread(Inconsistent)`,
     /// recorded. The asked number itself answers. The changed files'
     /// document selects no number of its change, so that read checks its
     /// key alone.
@@ -3270,8 +3271,8 @@ mod tests {
         let invalid = word(&crate::bindings::outcome_to_world(Outcome::Refused(
             Refusal::Invalid,
         )));
-        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
-            Unread::Malformed,
+        let inconsistent = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Inconsistent,
         )));
         let seven =
             String::from_utf8(include_bytes!("../tests/recorded/edits/site/issue-7.json").to_vec())
@@ -3368,7 +3369,7 @@ mod tests {
             if numbered {
                 let (got, asked) =
                     through(vec![answered(200, &[], &body)], || read(Key::Number("8")));
-                assert_eq!(got, malformed, "{name} answered for another number");
+                assert_eq!(got, inconsistent, "{name} answered for another number");
                 assert_eq!(asked.len(), 1, "{name}");
             }
         }
@@ -3391,7 +3392,7 @@ mod tests {
             .iter()
             .map(|row| (word(&row.outcome), row.calls))
             .collect();
-        assert_eq!(rows, [(unsupported, 1), (invalid, 1), (malformed, 1)]);
+        assert_eq!(rows, [(unsupported, 1), (invalid, 1), (inconsistent, 1)]);
     }
 
     /// A read keyed by a ref's name checks the name before any request,
@@ -3400,16 +3401,16 @@ mod tests {
     /// breaks the rule (a control byte, or one byte past its bound) is
     /// `Refused(Invalid)`, recorded once, and no host asked. A name whose
     /// ref meets the bound exactly is asked. After the answer, the ref the
-    /// site answered must be the one asked: a ref of another name is no
-    /// answer of the read, `Unread(Malformed)`, recorded, a name that
-    /// differs in case among them. The asked name itself answers.
+    /// site answered must be the one asked: a ref of another name
+    /// disagrees with the asking, `Unread(Inconsistent)`, recorded, a name
+    /// that differs in case among them. The asked name itself answers.
     #[test]
     fn a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_that_name() {
         let invalid = word(&crate::bindings::outcome_to_world(Outcome::Refused(
             Refusal::Invalid,
         )));
-        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
-            Unread::Malformed,
+        let inconsistent = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Inconsistent,
         )));
         let oid = "0123456789abcdef0123456789abcdef01234567";
         let tag = format!(
@@ -3477,13 +3478,13 @@ mod tests {
             let (got, asked) = through(vec![answered(200, &[], &body)], || {
                 read(format!("{answered_name}x"))
             });
-            assert_eq!(got, malformed, "{read_name} answered for another name");
+            assert_eq!(got, inconsistent, "{read_name} answered for another name");
             assert_eq!(asked.len(), 1, "{read_name}");
         }
         // A name is held as the site spells it: the recorded answer of
         // `Other-Name` is no answer for `other-name`.
         let other = include_bytes!("../tests/recorded/activity/branch/branch-other-name.json");
-        for (asked, want) in [("other-name", malformed.as_str()), ("Other-Name", "ok")] {
+        for (asked, want) in [("other-name", inconsistent.as_str()), ("Other-Name", "ok")] {
             let (got, _) = through(vec![answered(200, &[], other)], || {
                 failed(CodeHost::default().branch(asked.to_string()))
             });
@@ -3507,7 +3508,7 @@ mod tests {
             .iter()
             .map(|row| (word(&row.outcome), row.calls))
             .collect();
-        assert_eq!(rows, [(invalid, 1), (malformed, 1)]);
+        assert_eq!(rows, [(invalid, 1), (inconsistent, 1)]);
     }
 
     /// The aliased batch reads answer the ports' `NotFound` for every key

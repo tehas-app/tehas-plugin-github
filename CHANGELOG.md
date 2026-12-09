@@ -38,14 +38,14 @@
   request, as the batch reads check each key: a ticket named by its key
   text is `Refused(Unsupported)`, and a number that breaks the mapping's
   number rule is `Refused(Invalid)`; an answer of an issue or a pull
-  request of another number than the one asked is `Unread(Malformed)`,
+  request of another number than the one asked is `Unread(Inconsistent)`,
   but for the changed files, whose document selects no number of its
   change. The reads keyed by a ref's name (the tag resolve, the branch
   and the branch checks) check the name before any request, by the
   mapping's rule for the document's `ref` argument, the name under
   `refs/tags/` or `refs/heads/`: a name whose ref breaks it is
   `Refused(Invalid)`; an answer of a ref of another name than the one
-  asked, even one that differs in case alone, is `Unread(Malformed)`.
+  asked, even one that differs in case alone, is `Unread(Inconsistent)`.
   Each is recorded. The aliased batch reads (the several digests, with
   closers or not, the body edits of several numbers, alone or together,
   and the blockers of several numbers) read a repository null that a
@@ -85,7 +85,8 @@
   one page and refuse the window last; a page that says more follows,
   a Link that names a next page, or a list longer than the caller's
   bound reads `Unread(Cut)`, the releases among them, and no page size
-  of zero is asked. A count that disagrees with its nodes reads
+  of zero is asked. A count that disagrees with its nodes, and a keyed
+  read's answer of another number or name than the one asked, read
   `Unread(Inconsistent)`, and only an answer that does not parse reads
   `Unread(Malformed)`, more nodes than a document's `first` among
   them. The batch reads answer each asked key once, in the order

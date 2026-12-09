@@ -194,7 +194,8 @@ the module the registration names (`reads_rest.rs` for the rest
 answers, `reads_graphql.rs` for the graphql ones), or into the ports'
 unread word: `Unread(Cut)` where more pages follow or the list is
 longer than the caller's bound, `Unread(Inconsistent)` where a count
-disagrees with the nodes given, and `Unread(Malformed)` only for an
+disagrees with the nodes given or a keyed read's answer names another
+number or name than the one asked, and `Unread(Malformed)` only for an
 answer that does not parse as its document, more nodes than its
 `first` among them. A filtered read refuses, `Refused(Unsupported)`, a
 filter or an ask its document cannot express, and a read of a window
@@ -208,7 +209,7 @@ key before any request, as a batch read checks each key: a ticket named
 by its key text is `Refused(Unsupported)` and a number that breaks the
 mapping's number rule `Refused(Invalid)`, recorded; and an answer of an
 issue or a pull request of another number than the one asked is
-`Unread(Malformed)`, recorded. The changed files read checks its key
+`Unread(Inconsistent)`, recorded. The changed files read checks its key
 alone: its document selects no number of its change. The reads
 keyed by a ref's name (the tag resolve, the branch and the branch
 checks) check the name before any request, by the mapping's rule for
@@ -216,7 +217,7 @@ the document's `ref` argument, which the host fills with the name under
 `refs/tags/` or `refs/heads/`: a name whose ref breaks it is
 `Refused(Invalid)`, recorded; and an answer of a ref of another name
 than the one asked, even one that differs in case alone, is
-`Unread(Malformed)`, recorded. A link read
+`Unread(Inconsistent)`, recorded. A link read
 from the site keeps the world's web link rule, or its item is
 `Unread(Malformed)`. A batch read answers each asked key once, in the
 order asked, a number the site holds not as `NotFound` alone. A
