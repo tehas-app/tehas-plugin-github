@@ -1973,3 +1973,127 @@ fn reads_graphql_every_code_host_reader_refuses_an_answer_that_is_no_answer() {
         assert!(reads_graphql::activity(body).is_err(), "activity");
     }
 }
+
+/// Every reader refuses an answer that gives more nodes than its
+/// document's `first` asks: such an answer is none its document can give,
+/// so it does not parse as it, `Unread(Malformed)`, never a list longer
+/// than one page read as whole (composed from each document's own
+/// selection shape). A page of exactly `first` that its count holds whole
+/// still reads.
+#[test]
+fn reads_graphql_more_nodes_than_the_documents_first_is_malformed() {
+    use tehas_ports::Unread;
+    let malformed = |got: Result<usize, Unread>, what: &str| {
+        assert_eq!(got, Err(Unread::Malformed), "{what}");
+    };
+    // OpenWork asks issues(first: 25).
+    let work: Vec<String> = (1..=26).map(work_node).collect();
+    malformed(
+        reads_graphql::open_work(&work_body(&work, 26, false)).map(|v| v.len()),
+        "open work of 26",
+    );
+    let page: Vec<String> = (1..=25).map(work_node).collect();
+    assert_eq!(
+        reads_graphql::open_work(&work_body(&page, 25, false)).map(|v| v.len()),
+        Ok(25),
+        "a whole page of 25"
+    );
+    // IssueList asks issues(first: 100).
+    let issues: Vec<String> = (1..=101).map(work_node).collect();
+    let list = format!(
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issues":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}"#,
+        issues.join(",")
+    );
+    malformed(
+        reads_graphql::list(list.as_bytes()).map(|v| v.len()),
+        "list of 101",
+    );
+    // BoardPulls and PullsList ask pullRequests(first: 100).
+    let pulls: Vec<String> = (1..=101).map(pull_node).collect();
+    malformed(
+        reads_graphql::open_changes(&pulls_body(&pulls, 101, false)).map(|v| v.len()),
+        "open changes of 101",
+    );
+    malformed(
+        reads_graphql::changes(&pulls_body(&pulls, 101, false)).map(|v| v.len()),
+        "changes of 101",
+    );
+    // PullEvents and IssueEvents ask timelineItems(first: 100).
+    let reopened: Vec<String> = (0..101)
+        .map(|_| {
+            r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-01T00:00:00Z","actor":null}"#
+                .to_string()
+        })
+        .collect();
+    malformed(
+        reads_graphql::activity(&timeline_body(&reopened, false, None)).map(|t| t.items.len()),
+        "activity of 101",
+    );
+    let history = format!(
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":7,"milestone":null,"events":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{}]}}}}}}}}}}"#,
+        reopened.join(",")
+    );
+    malformed(
+        reads_graphql::history(history.as_bytes()).map(|t| t.items.len()),
+        "history of 101",
+    );
+    // IssueTypes, LabelsWithIds, Tags, BoardMoreFiles and IssueParts
+    // each ask their connection's first 100.
+    let types: Vec<String> = (0..101)
+        .map(|i| format!(r#"{{"name":"Type{i}"}}"#))
+        .collect();
+    let kinds = format!(
+        r#"{{"data":{{"repository":{{"issueTypes":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}"#,
+        types.join(",")
+    );
+    malformed(
+        reads_graphql::kinds(kinds.as_bytes()).map(|v| v.len()),
+        "kinds of 101",
+    );
+    let labels: Vec<String> = (0..101)
+        .map(|i| format!(r#"{{"id":"LA_{i}","name":"area{i}"}}"#))
+        .collect();
+    let marks = format!(
+        r#"{{"data":{{"repository":{{"labels":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}"#,
+        labels.join(",")
+    );
+    malformed(
+        reads_graphql::marks_held(marks.as_bytes()).map(|v| v.len()),
+        "marks of 101",
+    );
+    let refs: Vec<String> = (0..101)
+        .map(|i| {
+            format!(r#"{{"name":"v{i}","target":{{"__typename":"Commit","oid":"aaaaaaaa"}}}}"#)
+        })
+        .collect();
+    let tags = format!(
+        r#"{{"data":{{"repository":{{"refs":{{"totalCount":101,"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{}]}}}}}}}}"#,
+        refs.join(",")
+    );
+    malformed(
+        reads_graphql::tags(tags.as_bytes()).map(|v| v.len()),
+        "tags of 101",
+    );
+    let files: Vec<String> = (0..101)
+        .map(|i| format!(r#"{{"path":"f{i}","additions":1,"deletions":1}}"#))
+        .collect();
+    let changed = format!(
+        r#"{{"data":{{"repository":{{"pullRequest":{{"files":{{"totalCount":101,"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}}}"#,
+        files.join(",")
+    );
+    malformed(
+        reads_graphql::changed_files(changed.as_bytes()).map(|v| v.len()),
+        "files of 101",
+    );
+    let subs: Vec<String> = (1..=101)
+        .map(|i| format!(r#"{{"number":{i},"state":"OPEN","repository":{{"databaseId":7001,"nameWithOwner":"acme/widget"}}}}"#))
+        .collect();
+    let parts = format!(
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":7,"subIssues":{{"totalCount":101,"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}}}"#,
+        subs.join(",")
+    );
+    malformed(
+        reads_graphql::parts(parts.as_bytes()).map(|v| v.len()),
+        "parts of 101",
+    );
+}

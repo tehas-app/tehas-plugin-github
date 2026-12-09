@@ -2424,6 +2424,193 @@ mod tests {
         assert!(unread_as(&rows[0].outcome, Unread::Cut), "{rows:?}");
     }
 
+    /// The page of two comments of the recordings.
+    const TWO_COMMENTS: &[u8] = include_bytes!("../tests/recorded/edits/site/comments-7.json");
+
+    /// The list of three releases of the recordings.
+    const THREE_RELEASES: &[u8] =
+        include_bytes!("../tests/recorded/releases/fixture/releases-1.json");
+
+    /// The Link header of a page that has a next one.
+    const NEXT: (&str, &str) = (
+        "link",
+        "<https://api.github.com/repositories/1/issues/7/comments?page=2>; rel=\"next\"",
+    );
+
+    /// A history answer of `n` events, the page info saying `more`.
+    fn history_answer(n: usize, more: bool) -> Vec<u8> {
+        let events = vec![
+            r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-01T00:00:00Z","actor":null}"#;
+            n
+        ];
+        format!(
+            r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":7,"milestone":null,"events":{{"pageInfo":{{"hasNextPage":{more},"endCursor":"c"}},"nodes":[{}]}}}}}}}}}}"#,
+            events.join(",")
+        )
+        .into_bytes()
+    }
+
+    /// An activity answer of `n` events, the page info saying `more`.
+    fn activity_answer(n: usize, more: bool) -> Vec<u8> {
+        let events =
+            vec![r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-01T00:00:00Z"}"#; n];
+        format!(
+            r#"{{"data":{{"repository":{{"pullRequest":{{"number":5,"events":{{"pageInfo":{{"hasNextPage":{more},"endCursor":"c"}},"nodes":[{}]}}}}}}}}}}"#,
+            events.join(",")
+        )
+        .into_bytes()
+    }
+
+    /// The window last is refused where the forward documents cannot read
+    /// the newest: the history and the activity (the last documents stay
+    /// unregistered) and the notes (the comments list reads oldest first,
+    /// and no last page is read). Each answers `Refused(Unsupported)`
+    /// through its handle and asks no host.
+    #[test]
+    fn a_window_last_the_documents_cannot_read_is_refused() {
+        let key = || wit_site::TicketKey::Number("7".to_string());
+        let ok = || answered(200, &[], b"{}");
+        let (got, asked) = through(vec![ok()], || {
+            Tickets::default().history(key(), wit_site::Window::Last(3), None)
+        });
+        refused(&got.expect_err("history last"));
+        assert!(asked.is_empty());
+        let (got, asked) = through(vec![ok()], || {
+            CodeHost::default().activity("5".to_string(), wit_site::Window::Last(50))
+        });
+        refused(&got.expect_err("activity last"));
+        assert!(asked.is_empty());
+        let (got, asked) = through(vec![ok()], || {
+            Tickets::default().notes(key(), wit_site::Window::Last(1))
+        });
+        refused(&got.expect_err("notes last"));
+        assert!(asked.is_empty());
+    }
+
+    /// The window whole answers the one page whole, within its bound: the
+    /// history and the activity read the forward document's one page, and
+    /// a page that says more follows, or more events than the bound, is
+    /// `Unread(Cut)`; a page within the bound answers with no word of
+    /// more.
+    #[test]
+    fn a_window_whole_answers_within_its_bound_or_is_cut() {
+        let key = || wit_site::TicketKey::Number("7".to_string());
+        let whole = wit_site::Window::Whole;
+        let reply = |body: Vec<u8>| vec![answered(200, &[], &body)];
+        let (got, _) = through(reply(history_answer(2, false)), || {
+            Tickets::default().history(key(), whole(10), None)
+        });
+        let took = got.expect("the whole history");
+        assert_eq!(took.items.len(), 2);
+        assert!(!took.more);
+        for (body, bound) in [(history_answer(2, true), 10), (history_answer(2, false), 1)] {
+            let (got, _) = through(reply(body), || {
+                Tickets::default().history(key(), whole(bound), None)
+            });
+            assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        }
+        let (got, _) = through(reply(activity_answer(2, false)), || {
+            CodeHost::default().activity("5".to_string(), whole(10))
+        });
+        let took = got.expect("the whole activity");
+        assert_eq!(took.items.len(), 2);
+        assert!(!took.more);
+        for (body, bound) in [
+            (activity_answer(2, true), 10),
+            (activity_answer(2, false), 1),
+        ] {
+            let (got, _) = through(reply(body), || {
+                CodeHost::default().activity("5".to_string(), whole(bound))
+            });
+            assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        }
+    }
+
+    /// The notes and the releases read their one page whole: a Link that
+    /// names a next page, or more items than the bound, is `Unread(Cut)`,
+    /// never a page passed off as the whole list; a page within its bound
+    /// answers whole. No page size of zero is ever asked: a bound of zero
+    /// asks a page of one, so an item past it is seen and cut.
+    #[test]
+    fn the_rest_lists_answer_whole_or_cut_and_never_ask_a_page_of_zero() {
+        let key = || wit_site::TicketKey::Number("7".to_string());
+        let whole = wit_site::Window::Whole;
+        let (got, _) = through(vec![answered(200, &[], TWO_COMMENTS)], || {
+            Tickets::default().notes(key(), whole(5))
+        });
+        let took = got.expect("the whole notes");
+        assert_eq!(took.items.len(), 2);
+        assert!(!took.more);
+        let (got, _) = through(vec![answered(200, &[NEXT], TWO_COMMENTS)], || {
+            Tickets::default().notes(key(), whole(5))
+        });
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        let (got, asked) = through(vec![answered(200, &[], TWO_COMMENTS)], || {
+            Tickets::default().notes(key(), whole(0))
+        });
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
+        let (got, _) = through(vec![answered(200, &[], THREE_RELEASES)], || {
+            CodeHost::default().releases(5)
+        });
+        assert_eq!(got.expect("the whole releases").len(), 3);
+        let (got, _) = through(vec![answered(200, &[NEXT], THREE_RELEASES)], || {
+            CodeHost::default().releases(500)
+        });
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        let (got, _) = through(vec![answered(200, &[], THREE_RELEASES)], || {
+            CodeHost::default().releases(2)
+        });
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        let (got, asked) = through(vec![answered(200, &[], THREE_RELEASES)], || {
+            CodeHost::default().releases(0)
+        });
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
+    }
+
+    /// A method answers `Unread(Cut)` past its bound: a list the one
+    /// answer gives whole but longer than the caller takes is cut, never
+    /// handed over longer than the bound. And a search answer of more
+    /// hits than the `first` its document was filled with does not parse
+    /// as it: `Unread(Malformed)`.
+    #[test]
+    fn a_whole_list_past_its_bound_is_cut() {
+        let reply = |body: &str| vec![answered(200, &[], body.as_bytes())];
+        let two_types = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false},"nodes":[{"id":"LA_1","name":"area1"},{"id":"LA_2","name":"area2"}]}}}}"#;
+        let (got, _) = through(reply(two_types), || Tickets::default().marks(1));
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        let (got, _) = through(reply(two_types), || Tickets::default().marks(2));
+        assert_eq!(got.expect("whole").len(), 2);
+        let files = r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":2,"pageInfo":{"hasNextPage":false},"nodes":[{"path":"a","additions":1,"deletions":0},{"path":"b","additions":1,"deletions":0}]}}}}}"#;
+        let (got, _) = through(reply(files), || {
+            CodeHost::default().changed_files("5".to_string(), 1)
+        });
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        let tags = r#"{"data":{"repository":{"refs":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"name":"a","target":{"__typename":"Commit","oid":"aaaaaaa"}},{"name":"b","target":{"__typename":"Commit","oid":"bbbbbbb"}}]}}}}"#;
+        let (got, _) = through(reply(tags), || CodeHost::default().tags(1));
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        let node = |n: u32| {
+            format!(
+                r#"{{"number":{n},"title":"t","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/{n}","createdAt":"2026-02-02T09:00:00Z","updatedAt":"2026-02-03T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null}}"#
+            )
+        };
+        let list = format!(
+            r#"{{"data":{{"repository":{{"databaseId":1,"issues":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{},{}]}}}}}}}}"#,
+            node(1),
+            node(2)
+        );
+        let (got, _) = through(reply(&list), || Tickets::default().list(any_filter(), 1));
+        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        let hits = format!(
+            r#"{{"data":{{"search":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{},{}]}}}}}}"#,
+            node(1),
+            node(2)
+        );
+        let (got, _) = through(reply(&hits), || Tickets::default().recent(any_filter(), 1));
+        assert!(unread_as(&got.expect_err("malformed"), Unread::Malformed));
+    }
+
     /// The reads the corpus holds no whole document for answer the ports'
     /// `Refused(Unsupported)` through their handles and ask no host: the
     /// checks at a commit (the one checks document asks a ref by name and
@@ -2719,7 +2906,7 @@ mod tests {
     fn the_served_reads_carry_their_words() {
         let m = mapping().expect("the committed mapping");
         let key = wit_site::TicketKey::Number("12".to_string());
-        let window = wit_site::Window::Last(100);
+        let window = wit_site::Window::Whole(100);
         let mut host = fake(status(200));
         let _ = ask(&mut host, m, "tickets.notes", &notes_words(&key, &window));
         assert_eq!(host.asked.len(), 1);
