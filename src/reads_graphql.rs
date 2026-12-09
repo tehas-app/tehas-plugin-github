@@ -1541,6 +1541,91 @@ fn is_removal(what: &wit::Happened) -> bool {
     )
 }
 
+/// The item types of the history document's `$types`, each with the
+/// kind of happening it gives, in the order the factory's GitHub port
+/// lists them. The priority has no item type on GitHub, and the unknown
+/// is no type of its own: an item of a listed type the site leaves part
+/// of out (an account or an issue gone, a milestone not the issue's
+/// now) reads as unknown.
+const HISTORY_TYPES: [(wit_site::HappenedKind, &str); 14] = [
+    (wit_site::HappenedKind::Marked, "LABELED_EVENT"),
+    (wit_site::HappenedKind::Unmarked, "UNLABELED_EVENT"),
+    (wit_site::HappenedKind::Assigned, "ASSIGNED_EVENT"),
+    (wit_site::HappenedKind::Unassigned, "UNASSIGNED_EVENT"),
+    (wit_site::HappenedKind::Targeted, "MILESTONED_EVENT"),
+    (wit_site::HappenedKind::Targeted, "DEMILESTONED_EVENT"),
+    (wit_site::HappenedKind::Retitled, "RENAMED_TITLE_EVENT"),
+    (wit_site::HappenedKind::Closed, "CLOSED_EVENT"),
+    (wit_site::HappenedKind::Reopened, "REOPENED_EVENT"),
+    (wit_site::HappenedKind::Kind, "ISSUE_TYPE_ADDED_EVENT"),
+    (wit_site::HappenedKind::Kind, "ISSUE_TYPE_CHANGED_EVENT"),
+    (wit_site::HappenedKind::Kind, "ISSUE_TYPE_REMOVED_EVENT"),
+    (
+        wit_site::HappenedKind::BlockerAdded,
+        "BLOCKED_BY_ADDED_EVENT",
+    ),
+    (
+        wit_site::HappenedKind::BlockerRemoved,
+        "BLOCKED_BY_REMOVED_EVENT",
+    ),
+];
+
+/// The item types a history of the kinds in `only` asks, every type for
+/// None. None where the document cannot ask what `only` names: a kind
+/// no item type gives (the priority, the unknown), or no kind at all,
+/// which `$types` cannot say apart from every type.
+pub fn history_item_types(only: Option<&[wit_site::HappenedKind]>) -> Option<Vec<&'static str>> {
+    let Some(only) = only else {
+        return Some(HISTORY_TYPES.iter().map(|(_, item)| *item).collect());
+    };
+    if only.is_empty()
+        || !only
+            .iter()
+            .all(|kind| HISTORY_TYPES.iter().any(|(k, _)| k == kind))
+    {
+        return None;
+    }
+    Some(
+        HISTORY_TYPES
+            .iter()
+            .filter(|(kind, _)| only.contains(kind))
+            .map(|(_, item)| *item)
+            .collect(),
+    )
+}
+
+/// The `__typename` of the nodes of an item type: `CLOSED_EVENT` is
+/// `ClosedEvent`, each word capitalised and joined.
+pub fn typename_of(item: &str) -> String {
+    item.split('_')
+        .map(|word| {
+            let mut letters = word.chars();
+            match letters.next() {
+                Some(first) => first
+                    .to_uppercase()
+                    .chain(letters.flat_map(char::to_lowercase))
+                    .collect::<String>(),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
+/// A history page read with the `__typename` of each event's node beside
+/// it, so a read can keep the events of the item types it asked alone.
+pub struct TypedHistory {
+    /// Each event, with the item type's `__typename` it was read from.
+    pub events: Vec<(String, wit_site::TicketEvent)>,
+    /// The page says more follows.
+    pub more: bool,
+}
+
+/// The history read (`IssueEvents`) with each event's `__typename`, as
+/// [`history`] reads it.
+pub fn history_typed(body: &[u8]) -> Got<TypedHistory> {
+    history_of(body).ok_or(Unread::Malformed)
+}
+
 /// The history read (`IssueEvents`): the ticket's events, oldest first
 /// as the site lists them, the three of one second put additions first,
 /// an event whose label no mark can have dropped, and a node the site
@@ -1548,11 +1633,15 @@ fn is_removal(what: &wit::Happened) -> bool {
 /// to read on from (the recent tags' precedent); a last page is the
 /// whole of what the one answer saw.
 pub fn history(body: &[u8]) -> Got<wit_site::TookTicketEvent> {
-    history_of(body).ok_or(Unread::Malformed)
+    let typed = history_typed(body)?;
+    Ok(wit_site::TookTicketEvent {
+        items: typed.events.into_iter().map(|(_, event)| event).collect(),
+        more: typed.more,
+    })
 }
 
 /// The history answer read, None where it does not parse.
-fn history_of(body: &[u8]) -> Option<wit_site::TookTicketEvent> {
+fn history_of(body: &[u8]) -> Option<TypedHistory> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
@@ -1584,16 +1673,19 @@ fn history_of(body: &[u8]) -> Option<wit_site::TookTicketEvent> {
             return None;
         }
         match event_of(node, milestone, here) {
-            Some(Some(event)) => items.push(event),
+            Some(Some(event)) => items.push((text(node, "__typename")?.to_string(), event)),
             Some(None) => {}
             None => return None,
         }
     }
-    items.sort_by(|a, b| {
+    items.sort_by(|(_, a), (_, b)| {
         a.at.cmp(&b.at)
             .then_with(|| is_removal(&a.what).cmp(&is_removal(&b.what)))
     });
-    Some(wit_site::TookTicketEvent { items, more })
+    Some(TypedHistory {
+        events: items,
+        more,
+    })
 }
 
 /// The nodes answer of the CommentsHistory document: the data node's

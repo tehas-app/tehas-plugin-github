@@ -607,8 +607,11 @@ fn read_branch_checks(
 }
 
 /// The reader of the history read: the ticket's events, oldest first.
-fn read_history(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::TookTicketEvent> {
-    crate::reads_graphql::history(body)
+fn read_history(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<crate::reads_graphql::TypedHistory> {
+    crate::reads_graphql::history_typed(body)
 }
 
 /// The reader of the note edits read and the blueprint comment edits
@@ -1551,19 +1554,38 @@ impl wit_site::GuestTickets for Tickets {
     /// The window whole alone, read in the forward document's one page:
     /// a page that says more follows, or more events than the bound, is
     /// `Unread(Cut)`. The window last is refused: the last document
-    /// stays unregistered (tehas-factory#4540).
+    /// stays unregistered (tehas-factory#4540). `only` is kept: each kind
+    /// maps onto the item types of the document's `$types`, which the
+    /// host fills from the call in flight, and the read keeps the events
+    /// of those item types alone, whatever the page holds. A kind no item
+    /// type gives (the priority, the unknown) and an empty `only` are
+    /// refused before any request
+    /// ([`history_item_types`](crate::reads_graphql::history_item_types)).
     fn history(
         &self,
         _key: wit_site::TicketKey,
         window: wit_site::Window,
-        _only: Option<Vec<wit_site::HappenedKind>>,
+        only: Option<Vec<wit_site::HappenedKind>>,
     ) -> Answer<wit_site::TookTicketEvent> {
         let bound = self.whole_window("tickets", &window)?;
+        let Some(types) = crate::reads_graphql::history_item_types(only.as_deref()) else {
+            return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let typenames: Vec<String> = types
+            .iter()
+            .map(|item| crate::reads_graphql::typename_of(item))
+            .collect();
         let took = self.read_keyed("tickets", "history", ASKED_ISSUE, read_history)?;
         if took.more {
             return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
         }
-        let items = self.within("tickets", took.items, bound)?;
+        let kept = took
+            .events
+            .into_iter()
+            .filter(|(typename, _)| typenames.contains(typename))
+            .map(|(_, event)| event)
+            .collect();
+        let items = self.within("tickets", kept, bound)?;
         Ok(wit_site::TookTicketEvent { items, more: false })
     }
 
@@ -3462,6 +3484,103 @@ mod tests {
             events.join(",")
         )
         .into_bytes()
+    }
+
+    /// A history answer of a reopening, a closing and a marking, as a
+    /// host that filled every item type would get it.
+    fn history_of_three() -> Vec<u8> {
+        let events = [
+            r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-01T00:00:00Z","actor":null}"#,
+            r#"{"__typename":"ClosedEvent","createdAt":"2026-01-02T00:00:00Z","actor":null,"stateReason":"COMPLETED","closer":null}"#,
+            r#"{"__typename":"LabeledEvent","createdAt":"2026-01-03T00:00:00Z","actor":null,"id":"LE_1","label":{"id":"LA_1","name":"epic"}}"#,
+        ];
+        format!(
+            r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":7,"milestone":null,"events":{{"pageInfo":{{"hasNextPage":false,"endCursor":"c"}},"nodes":[{}]}}}}}}}}}}"#,
+            events.join(",")
+        )
+        .into_bytes()
+    }
+
+    /// `tickets.history` keeps its `only`: each kind of happening maps
+    /// onto the item types of the IssueEvents document's `$types`, which
+    /// the host fills from the call in flight, and the read keeps the
+    /// events of those item types alone. A kind no item type gives (the
+    /// priority, the unknown) and an empty `only` are the ports'
+    /// `Refused(Unsupported)`, recorded on the handle's tally, before any
+    /// request. None reads every kind, as before.
+    #[test]
+    fn a_history_keeps_its_only_and_refuses_a_kind_no_item_type_gives() {
+        use wit_site::HappenedKind as K;
+        // The item types each kind asks, every one a type the document
+        // selects.
+        assert_eq!(
+            crate::reads_graphql::history_item_types(Some(&[K::Closed, K::Targeted])),
+            Some(vec![
+                "MILESTONED_EVENT",
+                "DEMILESTONED_EVENT",
+                "CLOSED_EVENT"
+            ])
+        );
+        let every = crate::reads_graphql::history_item_types(None).expect("every type");
+        assert_eq!(every.len(), 14);
+        let text = &crate::corpus::document("IssueEvents")
+            .expect("the history document")
+            .text;
+        assert!(text.contains("$types: [IssueTimelineItemsItemType!]!"));
+        for item in &every {
+            let typename = crate::reads_graphql::typename_of(item);
+            assert!(
+                text.contains(&format!("... on {typename} ")),
+                "{item} is not selected"
+            );
+        }
+        // A kind no item type gives, and an empty only, are refused.
+        for only in [
+            vec![K::Priority],
+            vec![K::Unknown],
+            vec![K::Closed, K::Priority],
+            vec![],
+        ] {
+            assert_eq!(crate::reads_graphql::history_item_types(Some(&only)), None);
+            let handle = Tickets::default();
+            let (got, asked) = through(vec![answered(200, &[], &history_of_three())], || {
+                handle.history(
+                    wit_site::TicketKey::Number("7".to_string()),
+                    wit_site::Window::Whole(10),
+                    Some(only.clone()),
+                )
+            });
+            refused(&got.expect_err("an only no item type gives"));
+            assert!(asked.is_empty(), "history asked for {only:?}");
+            assert!(
+                tallied_unsupported(&Tickets::take_reports(&handle)),
+                "{only:?} is not on the tally"
+            );
+        }
+        // A subset asks once, the host filling the types, and answers the
+        // events of the kinds asked alone.
+        let kinds = |only: Option<Vec<K>>| {
+            let (got, asked) = through(vec![answered(200, &[], &history_of_three())], || {
+                Tickets::default().history(
+                    wit_site::TicketKey::Number("7".to_string()),
+                    wit_site::Window::Whole(10),
+                    only,
+                )
+            });
+            assert_eq!(asked.len(), 1);
+            let sent: serde_json::Value =
+                serde_json::from_slice(asked[0].body.as_deref().expect("a body")).expect("json");
+            assert_eq!(sent["operationName"], "IssueEvents");
+            got.expect("the history").items
+        };
+        let closed = kinds(Some(vec![K::Closed]));
+        assert_eq!(closed.len(), 1);
+        assert!(matches!(closed[0].what, world::Happened::Closed(_)));
+        let two = kinds(Some(vec![K::Reopened, K::Marked]));
+        assert_eq!(two.len(), 2);
+        assert!(matches!(two[0].what, world::Happened::Reopened));
+        assert!(matches!(two[1].what, world::Happened::Marked(_)));
+        assert_eq!(kinds(None).len(), 3);
     }
 
     /// An activity answer of `n` events, the page info saying `more`.

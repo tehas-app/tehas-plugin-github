@@ -13,7 +13,12 @@
   fill: a depth other than a cut of no note, a history window, a window
   of any kind, the closing changes and a control ticket; it reads each
   ticket cut, with no note, history or closing change, and the marks
-  not read narrow nothing it reads. The board's open changes
+  not read narrow nothing it reads. The history (`IssueEvents`) keeps
+  its `only`: each kind maps onto the item types of the document's
+  `$types`, which the host fills, and the read keeps the events of
+  those item types alone; an `only` that names the priority or the
+  unknown, which no item type gives, or no kind at all, is refused.
+  The board's open changes
   (`BoardPulls`) carry the states and the head alone, and refuse a
   filter past them and an ask of files, closing blueprints, siblings or
   activity, and they are ordered by number as a number. The branch
