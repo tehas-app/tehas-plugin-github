@@ -602,10 +602,14 @@ fn read_viewer(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::Acco
     crate::reads_graphql::viewer(body)
 }
 
-/// The reader of the branch read: the commit the branch names, or the
-/// honest answer that the site holds no such branch.
-fn read_branch(_headers: &[(String, String)], body: &[u8]) -> Got<Option<wit_site::CommitId>> {
-    crate::reads_graphql::branch(body)
+/// The reader of the branch read: the commit the branch names beside
+/// the name of the branch answered, or the honest answer that the site
+/// holds no such branch.
+fn read_branch(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<Option<(String, wit_site::CommitId)>> {
+    crate::reads_graphql::branch_named(body)
 }
 
 /// The reader of the tag resolve read: the peeled commit a tag names,
@@ -1881,9 +1885,19 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// A served persisted read: the body names `Branch` and gives no
     /// variable (the host fills the ref from the port call in flight),
     /// and the 2xx answer reads into the port's commit, None when the
-    /// site holds no such branch.
-    fn branch(&self, _name: wit_site::Branch) -> Answer<Option<wit_site::CommitId>> {
-        self.read_words("code_host", "branch", no_words(), read_branch)
+    /// site holds no such branch. The name is checked before any
+    /// request and the branch answered held to it ([`Handle::asked_ref`],
+    /// [`Handle::held_to`]).
+    fn branch(&self, name: wit_site::Branch) -> Answer<Option<wit_site::CommitId>> {
+        let prefix = crate::reads_graphql::HEADS;
+        self.asked_ref("code_host", "branch", prefix, &name)?;
+        let Some((answered, commit)) =
+            self.read_words("code_host", "branch", no_words(), read_branch)?
+        else {
+            return Ok(None);
+        };
+        self.held_to("code_host", name.as_str(), answered.as_str())?;
+        Ok(Some(commit))
     }
 
     fn compare(
@@ -3387,8 +3401,8 @@ mod tests {
     /// `Refused(Invalid)`, recorded once, and no host asked. A name whose
     /// ref meets the bound exactly is asked. After the answer, the ref the
     /// site answered must be the one asked: a ref of another name is no
-    /// answer of the read, `Unread(Malformed)`, recorded. The asked name
-    /// itself answers.
+    /// answer of the read, `Unread(Malformed)`, recorded, a name that
+    /// differs in case among them. The asked name itself answers.
     #[test]
     fn a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_that_name() {
         let invalid = word(&crate::bindings::outcome_to_world(Outcome::Refused(
@@ -3400,6 +3414,10 @@ mod tests {
         let oid = "0123456789abcdef0123456789abcdef01234567";
         let tag = format!(
             r#"{{"data":{{"repository":{{"ref":{{"name":"v1.0.0","target":{{"__typename":"Commit","oid":"{oid}"}}}}}}}}}}"#
+        )
+        .into_bytes();
+        let branch = format!(
+            r#"{{"data":{{"repository":{{"ref":{{"name":"main","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"{oid}"}}}}}}}}}}"#
         )
         .into_bytes();
         let branch_checks = format!(
@@ -3419,6 +3437,13 @@ mod tests {
                 "v1.0.0",
                 tag,
                 Box::new(|name| failed(CodeHost::default().resolve_tag(name))),
+            ),
+            (
+                "branch",
+                crate::reads_graphql::HEADS,
+                "main",
+                branch,
+                Box::new(|name| failed(CodeHost::default().branch(name))),
             ),
             (
                 "branch-checks",
@@ -3454,6 +3479,15 @@ mod tests {
             });
             assert_eq!(got, malformed, "{read_name} answered for another name");
             assert_eq!(asked.len(), 1, "{read_name}");
+        }
+        // A name is held as the site spells it: the recorded answer of
+        // `Other-Name` is no answer for `other-name`.
+        let other = include_bytes!("../tests/recorded/activity/branch/branch-other-name.json");
+        for (asked, want) in [("other-name", malformed.as_str()), ("Other-Name", "ok")] {
+            let (got, _) = through(vec![answered(200, &[], other)], || {
+                failed(CodeHost::default().branch(asked.to_string()))
+            });
+            assert_eq!(got, want, "branch {asked} answered as Other-Name");
         }
         // Each refusal and each answer of another name is recorded once.
         let handle = CodeHost::default();

@@ -601,21 +601,28 @@ fn viewer_of(body: &[u8]) -> Option<wit_site::Account> {
 /// site holds no such branch. Only a ref under `refs/heads/` whose
 /// target is a commit is a branch's head; a ref under another prefix, a
 /// target that is no commit, and an oid the port cannot carry answer
-/// None. The answer's own name cannot be held to the branch asked
-/// here: the reader is given no asking.
+/// None. The reader is given no asking, so it reads the answer's own
+/// name out ([`branch_named`]) and the read holds it to the branch
+/// asked.
 pub fn branch(body: &[u8]) -> Got<Option<wit_site::CommitId>> {
+    Ok(branch_named(body)?.map(|(_, commit)| commit))
+}
+
+/// The branch read (`Branch`), as [`branch`], beside the name of the
+/// branch the site answered.
+pub fn branch_named(body: &[u8]) -> Got<Option<(String, wit_site::CommitId)>> {
     branch_of(body).ok_or(Unread::Malformed)
 }
 
 /// The branch answer read, None where it does not parse.
-fn branch_of(body: &[u8]) -> Option<Option<wit_site::CommitId>> {
+fn branch_of(body: &[u8]) -> Option<Option<(String, wit_site::CommitId)>> {
     let answer = data(body)?;
     let at = ref_of(&answer)?;
     let at = match at {
         None => return Some(None),
         Some(at) => at,
     };
-    text(at, "name").filter(|n| !n.is_empty())?;
+    let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
     if text(at, "prefix")? != HEADS {
         return None;
     }
@@ -623,9 +630,8 @@ fn branch_of(body: &[u8]) -> Option<Option<wit_site::CommitId>> {
     if text(target, "__typename")? != "Commit" {
         return None;
     }
-    Some(Some(
-        text(target, "oid").filter(|o| commit_ok(o))?.to_string(),
-    ))
+    let commit = text(target, "oid").filter(|o| commit_ok(o))?.to_string();
+    Some(Some((name, commit)))
 }
 
 /// The one tag read (`OneTag`): the peeled commit a tag names. A target
