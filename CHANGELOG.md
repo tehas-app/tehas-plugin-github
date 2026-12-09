@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A handle's tally has one writing place: `Handle::answered_by` asks
+  the funnel over a transport it is given and records the outcome it
+  met, production's `answered` keeps the gates and answers through it
+  with the shell, and the interface test drives it with a fake host.
+  The recorder built only for tests and proofs is gone, so the test
+  holds the code that runs, and a call is counted nowhere else. What
+  is tallied and how the host reads it are unchanged.
 - An answer of a status now reads through a pure status table
   (`src/status.rs`) on the send path, and comes back as the ports'
   named outcomes: `SignedOut`, `Forbidden`, `NotFound`, `Spent` until

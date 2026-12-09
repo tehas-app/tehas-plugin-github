@@ -153,33 +153,68 @@ fn readable() -> &'static BTreeSet<String> {
     READABLE.get_or_init(BTreeSet::new)
 }
 
-/// One call of the funnel: the mapping's answer for `port.method`, and
-/// only where the operation is named and readable, the one request the
-/// mapping builds for it carried to the host through the shell. The
-/// caller's words are the caller work's to give (#3325); until then no
-/// operation reaches [`ask`].
-fn answer_ports(port: &str, method: &str) -> Outcome {
+/// What the gates answer for one `port.method`: whether the operation
+/// answers through the shell, and with which words. The one gatekeeper
+/// of the funnel (10.2): an operation the mapping does not name, one it
+/// names while nothing is served, or one not yet readable, is not
+/// served, and the ports' `Refused(Unsupported)` stands.
+enum Serving {
+    /// Nothing answers: the ports' `Refused(Unsupported)` stands.
+    Refused,
+    /// The operation answers through the shell: its mapping, its
+    /// mapping name, and the caller's words the request is built from.
+    Ask {
+        mapping: &'static routes::Mapping,
+        operation: String,
+        call: Call,
+    },
+}
+
+/// The gates' answer for `port.method`: the mapping's route must name
+/// it, something must be served, and it must be readable (the caller
+/// work, tehas-factory#3325, registers both together). The caller's
+/// words are the caller work's to give (#3325); until then no operation
+/// reaches [`ask`].
+fn serving(port: &str, method: &str) -> Serving {
     let operation = format!("{port}.{method}");
-    let refused = || Outcome::Refused(Refusal::Unsupported);
     let Some(mapping) = mapping() else {
-        return refused();
+        return Serving::Refused;
     };
     let served = SERVED.load(std::sync::atomic::Ordering::SeqCst);
     if mapping.route(&operation).is_none()
         || served == 0
         || !readable().contains(operation.as_str())
     {
-        return refused();
+        return Serving::Refused;
     }
-    let call = Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    };
-    let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
-    ask_ports(&mut shell, mapping, &operation, &call)
+    Serving::Ask {
+        mapping,
+        operation,
+        call: Call {
+            arguments: Vec::new(),
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        },
+    }
+}
+
+/// One call of the funnel: the mapping's answer for `port.method`, and
+/// only where the gates serve it, the one request the mapping builds
+/// for it carried to the host through the shell.
+fn answer_ports(port: &str, method: &str) -> Outcome {
+    match serving(port, method) {
+        Serving::Refused => Outcome::Refused(Refusal::Unsupported),
+        Serving::Ask {
+            mapping,
+            operation,
+            call,
+        } => {
+            let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+            ask_ports(&mut shell, mapping, &operation, &call)
+        }
+    }
 }
 
 /// One call of the funnel in the world's words: the opening's ask, where
@@ -191,8 +226,10 @@ fn answer(port: &str, method: &str) -> wit_site::Outcome {
 /// The request the mapping builds for `operation` from the caller's
 /// words, asked of `host` once. Words the request cannot be built from
 /// are the plugin's own bad input and answer `Refused(Invalid)`: nothing
-/// reaches the host. The funnel's ask of the proofs and the interface
-/// tests: the same path, with no handle to record on.
+/// reaches the host. The funnel's ask of the proofs and of the tests
+/// that read outcomes: the same path as [`ask_ports`], with no handle
+/// to record on; a call made on a handle records through the handle's
+/// own path, [`Handle::answered_by`].
 #[cfg(any(test, kani))]
 fn ask<T: Transport>(
     host: &mut T,
@@ -200,24 +237,7 @@ fn ask<T: Transport>(
     operation: &str,
     call: &Call,
 ) -> wit_site::Outcome {
-    ask_recorded(host, mapping, operation, call, None)
-}
-
-/// The same one ask, recording the outcome it answers on the handle's
-/// tally when the call is made on one.
-#[cfg(any(test, kani))]
-fn ask_recorded<T: Transport>(
-    host: &mut T,
-    mapping: &routes::Mapping,
-    operation: &str,
-    call: &Call,
-    reports: Option<&RefCell<Reports>>,
-) -> wit_site::Outcome {
-    let outcome = ask_ports(host, mapping, operation, call);
-    if let Some(reports) = reports {
-        reports.borrow_mut().record(port_of(operation), &outcome);
-    }
-    crate::bindings::outcome_to_world(outcome)
+    crate::bindings::outcome_to_world(ask_ports(host, mapping, operation, call))
 }
 
 /// The one ask of the funnel in the ports' words, the one the tally
@@ -236,7 +256,6 @@ fn ask_ports<T: Transport>(
 }
 
 /// The port word of an operation name (`port.method`).
-#[cfg(any(test, kani))]
 fn port_of(operation: &str) -> &str {
     operation.split('.').next().unwrap_or(operation)
 }
@@ -302,12 +321,48 @@ trait Handle {
     /// The handle's own tally.
     fn reports(&self) -> &RefCell<Reports>;
 
-    /// One method's answer through the funnel, recorded on the tally in
-    /// the ports' words and returned in the world's.
-    fn answered(&self, port: &str, method: &str) -> wit_site::Outcome {
-        let outcome = answer_ports(port, method);
+    /// The one place a call is written to the tally: the outcome it met
+    /// grows its row, or makes one, and comes back in the world's
+    /// words. Every outcome a handle records, met or refused, passes
+    /// through here and nowhere else.
+    fn recorded(&self, port: &str, outcome: Outcome) -> wit_site::Outcome {
         self.reports().borrow_mut().record(port, &outcome);
         crate::bindings::outcome_to_world(outcome)
+    }
+
+    /// One method's answer carried through the funnel over `host` and
+    /// recorded on the tally: the one path a served call is recorded
+    /// by, which production walks with the shell through
+    /// [`Handle::answered`] and the interface test drives with a fake
+    /// host. The outcome reads by the two tables, as [`ask_ports`]
+    /// says.
+    fn answered_by<T: Transport>(
+        &self,
+        host: &mut T,
+        mapping: &routes::Mapping,
+        operation: &str,
+        call: &Call,
+    ) -> wit_site::Outcome {
+        let outcome = ask_ports(host, mapping, operation, call);
+        self.recorded(port_of(operation), outcome)
+    }
+
+    /// One method's answer through the gates: what is not served
+    /// records its refusal, what is served asks the shell through the
+    /// one recording path; both write the tally through
+    /// [`Handle::recorded`] alone.
+    fn answered(&self, port: &str, method: &str) -> wit_site::Outcome {
+        match serving(port, method) {
+            Serving::Refused => self.recorded(port, Outcome::Refused(Refusal::Unsupported)),
+            Serving::Ask {
+                mapping,
+                operation,
+                call,
+            } => {
+                let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+                self.answered_by(&mut shell, mapping, &operation, &call)
+            }
+        }
     }
 }
 
@@ -1717,27 +1772,21 @@ mod tests {
     /// A failed call on a handle is counted once per outcome it met, and
     /// taken once: the first take reads one row per port and outcome,
     /// with the calls it met, and the second reads only what the calls
-    /// met since. The tally fills on the funnel's every answer.
+    /// met since. Every row comes through the one recorder production
+    /// uses: the status and error rows through [`Handle::answered_by`]
+    /// with a fake host, the refusal through a served method's answer.
     #[test]
     fn each_failed_call_is_counted_once_and_taken_once() {
         let m = mapping().expect("the committed mapping");
         let handle = Tickets::default();
-        let tally = handle.reports();
         for _ in 0..3 {
-            let _ = ask_recorded(
-                &mut fake(status(404)),
-                m,
-                "tickets.notes",
-                &notes_call(),
-                Some(tally),
-            );
+            let _ = handle.answered_by(&mut fake(status(404)), m, "tickets.notes", &notes_call());
         }
-        let _ = ask_recorded(
+        let _ = handle.answered_by(
             &mut fake(Err(Error::Cut)),
             m,
             "tickets.notes",
             &notes_call(),
-            Some(tally),
         );
         // A method the mapping does not serve yet answers through the
         // funnel too, and its refusal is a met outcome.
