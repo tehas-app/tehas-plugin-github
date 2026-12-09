@@ -1338,8 +1338,8 @@ mod tests {
     use super::*;
     use crate::transport::{failure, Answer, Error, Outbound, Rule};
     use wit_site::{
-        GuestBlueprintWrites, GuestBlueprints, GuestBoard, GuestCodeHost, GuestCodeHostWrites,
-        GuestIdentity, GuestTicketWrites, GuestTickets,
+        GuestBlueprintWrites, GuestCodeHost, GuestCodeHostWrites, GuestTicketWrites,
+        GuestTickets,
     };
 
     /// What every unwired method answers, in the world's words: the
@@ -1378,15 +1378,78 @@ mod tests {
         assert!(mapping().is_some(), "the component cannot read its mapping");
     }
 
-    /// Nothing is readable yet: the send path exists for the caller
-    /// work (tehas-factory#3325) and answers nothing before it lands.
+    /// The operations that answer through the shell are exactly the
+    /// served reads of the mapping, and the registration word counts
+    /// them: an operation joins `readable` and raises `SERVED` together,
+    /// never one without the other.
     #[test]
-    fn nothing_answers_through_the_shell_yet() {
-        assert!(readable().is_empty());
+    fn the_served_reads_are_registered_together_with_the_count() {
+        let want: BTreeSet<String> = ["code_host.releases", "tickets.notes"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(*readable(), want);
         assert_eq!(
             SERVED.load(std::sync::atomic::Ordering::SeqCst),
-            0,
-            "an operation answers while none is registered"
+            readable().len(),
+            "the count and the set disagree"
+        );
+    }
+
+    /// The gates open for each served read: the mapping names its route,
+    /// something is served, and it is readable, so the funnel asks the
+    /// shell for it rather than refusing.
+    #[test]
+    fn the_served_reads_open_the_gates() {
+        for (port, method) in [("tickets", "notes"), ("code_host", "releases")] {
+            assert!(
+                matches!(serving(port, method), Serving::Ask { .. }),
+                "{port}.{method} is a served read and must ask, not refuse"
+            );
+        }
+    }
+
+    /// An operation the component does not register answers as the trait
+    /// says, the ports' `Refused(Unsupported)`, whether or not the
+    /// mapping happens to hold its route: fail closed, never fail open.
+    #[test]
+    fn an_unregistered_operation_refuses() {
+        // Reads of a realm that opens but whose route the mapping
+        // does not hold, so no word can be given for them:
+        refused(&answer("identity", "me"));
+        refused(&answer("code_host", "facts"));
+        refused(&answer("tickets", "recent"));
+        // Routes the mapping holds that this round does not register:
+        // the sink reads ride an origin of their own, and the writes
+        // wait for their realm to open at all.
+        refused(&answer("code_host", "download"));
+        refused(&answer("code_host", "release_download"));
+        refused(&answer("labels", "create"));
+        refused(&answer("labels", "update"));
+    }
+
+    /// A served read whose answer the tables cannot decode fails closed
+    /// and is never answered as data: a 2xx body the core cannot read
+    /// comes back as the ports' unread word, a failure status as its
+    /// named outcome, and neither ever as a value made up here.
+    #[test]
+    fn a_served_read_that_cannot_be_decoded_fails_closed() {
+        let m = mapping().expect("the committed mapping");
+        let handle = Tickets::default();
+        let got = handle.answered_by(
+            &mut fake(answered(200, &[], b"no answer of the port")),
+            m,
+            "tickets.notes",
+            &notes_call(),
+        );
+        assert!(
+            matches!(got, wit_site::Outcome::Unread(_)),
+            "an undecodable 2xx must read as unread, never as data: {got:?}"
+        );
+        let got = handle.answered_by(&mut fake(status(404)), m, "tickets.notes", &notes_call());
+        assert!(
+            matches!(got, wit_site::Outcome::NotFound),
+            "a missing item reads as its named outcome: {got:?}"
         );
     }
 
@@ -1408,40 +1471,18 @@ mod tests {
         refused(&answer("code_host", "facts"));
     }
 
-    /// A method the mapping names but nothing has wired answers the
-    /// same way: naming a route is not serving it (10.2).
+    /// The three write realms wait for their work: none opens, each
+    /// refused as not served, never with a made-up handle (10.2). The
+    /// five read realms open: the law that holds them open is the
+    /// interface test `tests/reads_open.rs`, which drives them through
+    /// the world's own resource imports.
     #[test]
-    fn a_named_but_unreadable_method_refuses() {
-        refused(&answer("tickets", "notes"));
-        refused(&answer("code_host", "releases"));
-    }
-
-    /// No resource opens: the host's `open` comes back refused, never
-    /// with a made-up account (10.2).
-    #[test]
-    fn no_resource_opens_yet() {
-        for outcome in [
-            Identity::open(wit_site::Actor::Given(String::new()), String::new()).err(),
-            Tickets::open(wit_site::Actor::Given(String::new()), String::new()).err(),
-            CodeHost::open(wit_site::Actor::Given(String::new()), String::new()).err(),
-        ] {
-            let outcome = outcome.expect("an opening that is refused");
-            refused(&outcome);
-        }
-    }
-
-    /// The resources the world grew wait for the caller work
-    /// (tehas-app/tehas-factory#3325): none opens, each refused as not
-    /// served, never with a made-up handle (10.2).
-    #[test]
-    fn no_new_resource_opens_yet() {
+    fn no_write_realm_opens() {
         let by = || wit_site::Actor::Given(String::new());
         for outcome in [
             TicketWrites::open(by(), String::new()).err(),
-            Blueprints::open(by(), String::new()).err(),
             BlueprintWrites::open(by(), String::new()).err(),
             CodeHostWrites::open(by(), String::new()).err(),
-            Board::open(by(), String::new()).err(),
         ] {
             let outcome = outcome.expect("an opening that is refused");
             refused(&outcome);
