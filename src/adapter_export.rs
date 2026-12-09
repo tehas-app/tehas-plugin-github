@@ -239,18 +239,14 @@ const SERVED_READS: &[ServedRead] = &[
         method: "facts",
         operation: "Repository",
     },
-    // The ticket realm: the history, the edits, the links, the lists, the
+    // The ticket realm: the history, the links, the lists, the
     // vocabulary, the search and the closers, each on its persisted
-    // operation, the host filling every variable.
+    // operation, the host filling every variable. The edits of a note
+    // are not served, as the blueprints' comment edits are not (below).
     ServedRead {
         port: "tickets",
         method: "history",
         operation: "IssueEvents",
-    },
-    ServedRead {
-        port: "tickets",
-        method: "note-edits",
-        operation: "CommentsHistory",
     },
     ServedRead {
         port: "tickets",
@@ -307,9 +303,12 @@ const SERVED_READS: &[ServedRead] = &[
         method: "several",
         operation: "IssuesWithClosers",
     },
-    // The blueprint realm: its search beside the tickets' own, and its
-    // edits, the comments' and the bodies', on the same comment-history
-    // and aliased-body documents.
+    // The blueprint realm: its search beside the tickets' own, and the
+    // edits of its bodies on the aliased-body document. The edits of a
+    // comment are not served: the comment-history document asks by a
+    // global id that names no repository, and selects none of the
+    // comment's, so no answer could be held to the instance's project
+    // (the factory's document change is named in `CHANGELOG.md`).
     ServedRead {
         port: "blueprints",
         method: "search",
@@ -322,11 +321,6 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "blueprints",
-        method: "comment-edits",
-        operation: "CommentsHistory",
-    },
-    ServedRead {
-        port: "blueprints",
         method: "body-edits-of",
         operation: "BodiesHistory",
     },
@@ -334,11 +328,6 @@ const SERVED_READS: &[ServedRead] = &[
         port: "blueprints",
         method: "body-edits-together",
         operation: "BodiesHistory",
-    },
-    ServedRead {
-        port: "blueprints",
-        method: "comment-edits-of",
-        operation: "CommentsHistory",
     },
     // The board's files, which the code host answers through the board
     // document that names one change's files.
@@ -1813,11 +1802,12 @@ impl wit_site::GuestBlueprints for Blueprints {
 
     fn comment_edits_of(
         &self,
-        _ids: Vec<wit_site::CommentId>,
+        ids: Vec<wit_site::CommentId>,
         _bound: wit_site::Bound,
     ) -> Vec<(wit_site::CommentId, Answer<wit_site::WholeEdit>)> {
-        // The host fills every id; the answer keys itself by the ids the
-        // site gives, and a comment it cannot vouch whole is unread, alone.
+        // Not served while the document names no comment's repository:
+        // the refusal, recorded once, is each asked id's answer, one
+        // answer per id in the order asked.
         match self.read_words(
             "blueprints",
             "comment-edits-of",
@@ -1825,7 +1815,10 @@ impl wit_site::GuestBlueprints for Blueprints {
             read_comment_edits_of,
         ) {
             Ok(asked) => item_answers(asked),
-            Err(_) => Vec::new(),
+            Err(outcome) => ids
+                .into_iter()
+                .map(|id| (id, Err(outcome.clone())))
+                .collect(),
         }
     }
 

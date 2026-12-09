@@ -1222,10 +1222,24 @@ fn versions_of(conn: &Value) -> Option<Vec<wit_site::Edit>> {
     Some(edits)
 }
 
+/// Whether a comment node is the answered repository's own: the node
+/// names its repository, and that repository's id is `here`, the id of
+/// the answered repository. A global id names no repository, so a node
+/// that names none, or another, is no comment of this project.
+fn comment_is_here(node: &Value, here: &str) -> bool {
+    node.get("repository")
+        .and_then(|r| text(r, "id"))
+        .is_some_and(|id| !id.is_empty() && id == here)
+}
+
 /// The comment node of a CommentsHistory answer, and its versions: an
-/// IssueComment with its id, its history whole.
-fn comment_of(node: &Value) -> Option<(String, Vec<wit_site::Edit>)> {
+/// IssueComment of the answered repository (`here`) with its id, its
+/// history whole.
+fn comment_of(node: &Value, here: &str) -> Option<(String, Vec<wit_site::Edit>)> {
     if !node.is_object() || text(node, "__typename")? != "IssueComment" {
+        return None;
+    }
+    if !comment_is_here(node, here) {
         return None;
     }
     let id = text(node, "id").filter(|s| !s.is_empty())?.to_string();
@@ -1450,11 +1464,11 @@ pub fn history(body: &[u8]) -> Option<wit_site::TookTicketEvent> {
 /// `NOT_FOUND` per missing id). A body whose errors name anything other
 /// than a null node is no answer at all: only a missing node may carry
 /// an error, and an erroring non-null node is the whole read refused.
-fn nodes_answer(body: &[u8]) -> Option<Vec<Value>> {
+fn nodes_answer(body: &[u8]) -> Option<(String, Vec<Value>)> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let answer = value.get("data").filter(|d| !d.is_null())?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    text(repository, "id").filter(|i| !i.is_empty())?;
+    let here = text(repository, "id").filter(|i| !i.is_empty())?;
     let nodes = answer.get("nodes").and_then(Value::as_array)?;
     let errors = match value.get("errors") {
         None | Some(Value::Null) => Vec::new(),
@@ -1492,15 +1506,16 @@ fn nodes_answer(body: &[u8]) -> Option<Vec<Value>> {
     if !named_all {
         return None;
     }
-    Some(nodes.to_vec())
+    Some((here.to_string(), nodes.to_vec()))
 }
 
 /// The note edits read (`CommentsHistory`): the whole edit history of the
 /// one comment the site answered, oldest first. The nodes must be the one
 /// comment the read asked for; a history that may hold more, a deleted
-/// version and a node that is no comment are no answer.
+/// version, a node that is no comment and a comment of another
+/// repository are no answer.
 pub fn note_edits(body: &[u8]) -> Option<wit_site::WholeEdit> {
-    let nodes = nodes_answer(body)?;
+    let (here, nodes) = nodes_answer(body)?;
     let mut read: Option<wit_site::WholeEdit> = None;
     for node in nodes {
         match node {
@@ -1509,7 +1524,7 @@ pub fn note_edits(body: &[u8]) -> Option<wit_site::WholeEdit> {
                 if read.is_some() {
                     return None;
                 }
-                read = Some(comment_of(&comment)?.1);
+                read = Some(comment_of(&comment, &here)?.1);
             }
         }
     }
@@ -1520,9 +1535,10 @@ pub fn note_edits(body: &[u8]) -> Option<wit_site::WholeEdit> {
 /// comment the site gave, keyed by the id the site itself names. A node
 /// the site holds not cannot be named and fails the whole read; a node
 /// that is no comment, or one whose history may be cut, answers none for
-/// that comment alone.
+/// that comment alone; a comment of another repository fails the whole
+/// read, for the answer is then no answer of this project.
 pub fn comment_edits_of(body: &[u8]) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
-    let nodes = nodes_answer(body)?;
+    let (here, nodes) = nodes_answer(body)?;
     let mut out = Vec::new();
     for node in nodes {
         match node {
@@ -1531,7 +1547,12 @@ pub fn comment_edits_of(body: &[u8]) -> Option<Vec<(String, Option<wit_site::Who
             Value::Null => {}
             comment => {
                 let id = text(&comment, "id").filter(|s| !s.is_empty())?.to_string();
-                out.push((id, comment_of(&comment).map(|(_, edits)| edits)));
+                if text(&comment, "__typename") == Some("IssueComment")
+                    && !comment_is_here(&comment, &here)
+                {
+                    return None;
+                }
+                out.push((id, comment_of(&comment, &here).map(|(_, edits)| edits)));
             }
         }
     }
