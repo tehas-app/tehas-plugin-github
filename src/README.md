@@ -24,8 +24,9 @@ The native shape that came with the move, the built-in adapter's `gh`
 and `curl` effect code, the shim, the runners and the port readers
 over them, is gone: nothing here called it, and the factory's built-in
 adapter runs its own frozen copy until tehas-factory#3327 deletes it.
-The port readers return with the caller work (tehas-factory#3325),
-written over `transport::Transport`. The component built from here,
+The served reads of the caller work (tehas-factory#3325) answer over
+`transport::Transport`; the readers of their answers return the same
+way. The component built from here,
 `dist/wasm/adapter.wasm`, has the world's `outcome` and `http` imports,
 its `site` export, and no wasi, as `wasm-tools component wit` reads
 them back.

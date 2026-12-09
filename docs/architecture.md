@@ -72,8 +72,9 @@ world from the bindings, never from the shell (R8). The
 native shape that came with the move, the built-in adapter's `gh` and
 `curl` effect code and the port readers over them, was removed whole:
 nothing here called it, and the factory runs its own frozen copy until
-tehas-factory#3327 deletes it. The port readers return with the caller
-work (tehas-factory#3325), written over the typed seam.
+tehas-factory#3327 deletes it. The served reads of the caller work
+(tehas-factory#3325) answer over the typed seam; the readers of their
+answers return the same way.
 
 **Knowledge map.** One owner for each piece of knowledge here:
 
@@ -169,10 +170,11 @@ The reports. Each resource keeps a `Reports` tally: one row per port
 and outcome its calls met, in the order the outcomes were first met,
 with how many calls met it, the count saturating and never wrapping.
 Every method that answers an outcome records it on the handle, and
-`take_reports` drains the rows, so the host reads each call once. While
-every `open` refuses no handle exists, so the host cannot ask and the
-empty list is vacuous, not a lie; the tally makes the answer real the
-moment a handle opens.
+`take_reports` drains the rows, so the host reads each call once. The
+read realms open their handles, so the host can ask there and the
+tally answers from the first call; while a write realm's `open`
+refuses, no handle of it exists, so the host cannot ask and the empty
+list is vacuous, not a lie.
 
 The words. `Site::mark_name` answers from `src/table.rs`, the closed
 set's one owner: each act, state and choice names the label of the

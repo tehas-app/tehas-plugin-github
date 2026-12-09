@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- The five read realms open their handles: identity, tickets, the
+  code host, the blueprints and the board. The served reads the
+  caller work registers, `tickets.notes` and `code_host.releases`,
+  carry their caller's words to the funnel and answer over the one
+  `http.request`: the instance words the host fills, the route from
+  `routes.json`, and the caller's number and page size as words of
+  their own. The 2xx body reads as the ports' `Unread` until a typed
+  reader joins, and every operation outside the served reads, read or
+  write, stays `Refused(Unsupported)`: fail closed, never sent. The
+  three write realms, the tickets writes, the blueprint writes and
+  the code host writes, still refuse at the opening.
+- The plugin's own tests hold the new state by laws: each read realm
+  opens, each write realm still refuses, an operation outside the
+  served set refuses, and a served read whose answer does not decode
+  fails closed rather than guessing. The laws of the closed state are
+  gone with the state.
+- The build notes no longer say the mark's name and the marker's text
+  answer the empty word: `mark_name` reads the closed set from the
+  committed word table (`src/table.rs`), and only `marker_text`
+  answers the empty word.
 - The world's doc lines now read in the world's own words: `wit/` is
   recopied byte for byte from the factory's frozen adapter world. No
   type, function or shape changed: the world's imports, its types and

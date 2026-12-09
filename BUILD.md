@@ -151,23 +151,32 @@ rule, and reads the `dist/` that `bin/build` wrote when there is one.
 
 ## What the component answers today
 
-Three realms, in the order the manifest names them. Everything else
-arrives as the ports' `Refused(Unsupported)` (no resource opens, no
-term answers, no request leaves), because the caller work
-(tehas-factory#3325) has not yet registered an operation as readable:
-until it names an operation's instance words, query keys and decoder,
-the component answers nothing over `http.request`. The three web words
-(`cite`, `link`, `new_ticket_link`) are not calls and answer as unwired:
-an empty cite, no link, an empty new-ticket page.
+Three realms, in the order the manifest names them. The five read
+realms open their handles at the opening, identity, tickets, the code
+host, the blueprints and the board, and reads on a handle answer
+through the one funnel. The reads that answer are the two rest reads
+the committed mapping holds, `tickets.notes` and `code_host.releases`
+(registered with the caller work, tehas-factory#3325): each entry
+names its route in `routes.json`, its instance words the host fills,
+its listed query keys and the caller's arguments, the request is built
+by `routes::request` and carried by the one `http.request`, and the
+answer reads by the status table and the error table; the 2xx arm
+reads as the ports' `Unread` until a typed reader joins. Every
+operation outside them, read or write, arrives as the
+ports' `Refused(Unsupported)`, and words a request cannot be built
+from never reach the host: fail closed, never sent. The three web
+words (`cite`, `link`, `new_ticket_link`) are not calls and answer as
+unwired: an empty cite, no link, an empty new-ticket page.
 
-The world's newer resources, the tickets and code host writes, the
-blueprints and their writes and the board, wait for the same work: none
-opens, and every method that answers an outcome asks the one funnel and
-is `Refused(Unsupported)`, the code host's `download`, `archive` and
+The three write realms, the tickets writes, the blueprint writes and
+the code host writes, wait for their work: none opens, and every
+method that answers an outcome asks the one funnel and is
+`Refused(Unsupported)`, the code host's `download`, `archive` and
 `remote` among them. A step stops at its first part and a proposal at
 its branch, with that refusal, so a write never reads as done. The
-site's `meter` has no row, and `mark_name` and `marker_text` answer the
-empty word. The `blobs` import is not used.
+site's `meter` has no row; `mark_name` answers the closed set from the
+committed word table (`src/table.rs`), and only `marker_text` answers
+the empty word. The `blobs` import is not used.
 
 ## The proofs
 

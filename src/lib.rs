@@ -10,9 +10,9 @@
 //! `bindings`, never from the shell (R8). The recipe is `BUILD.md`; the rules of the world
 //! are spec 10.2 and 10.3.
 //!
-//! The port's own answers join the component with the caller work
-//! (tehas-factory#3325), which is what will start sending real
-//! `http.request`s through the shell.
+//! The served reads registered with the caller work (tehas-factory#3325)
+//! send their `http.request`s through the shell; the readers of their
+//! answers, and the rest of the port's answers, join the same way.
 //!
 //! No library crate depends on this one: a program's wiring does.
 
