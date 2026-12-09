@@ -1631,3 +1631,267 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
         assert!(reads_graphql::open_changes(body).is_none(), "open_changes");
     }
 }
+
+// The code host realm's readers: the changes page and the change's
+// timeline. The words of the values are the factory's, held in its
+// GitHub port; these readers read them the same way (R1).
+
+/// The changes read of the filtered page: the open changes of the one
+/// page, in the site's order, each a digest read whole, none with a
+/// body, which this read does not ask (the recorded page of five open
+/// changes).
+#[test]
+fn reads_graphql_the_changes_read_holds_the_filtered_list() {
+    let items = reads_graphql::changes(&recorded("code-host/widget/changes-OPEN.json"))
+        .expect("the page");
+    assert_eq!(items.len(), 5);
+    assert_eq!(
+        items.iter().map(|d| d.no.clone()).collect::<Vec<_>>(),
+        ["20", "23", "24", "25", "26"]
+    );
+    let first = &items[0];
+    assert_eq!(first.title, "Make it so (#7)");
+    assert!(matches!(first.state, outcome::ChangeState::Open));
+    assert_eq!(first.head, "tehas/issue-7");
+    assert_eq!(first.base, "main");
+    assert!(!first.draft);
+    assert!(!first.from_fork);
+    assert!(first.body.is_none(), "this read asks no body");
+    assert_eq!(
+        first.marks.iter().map(mark_word).collect::<Vec<_>>(),
+        ["state:Refreshing"]
+    );
+    assert!(
+        matches!(&first.closes[..], [outcome::RefBlueprintNo::Here(no)] if no == "7"),
+        "{:?}",
+        first.closes
+    );
+    let author = first.author.as_ref().expect("the author the page gives");
+    assert_eq!(author.login, "tehas-bot");
+    assert_eq!(author.id.as_deref(), Some("900"));
+    assert!(matches!(author.kind, outcome::AccountKind::Bot));
+    assert_eq!(first.editor.as_ref().expect("the editor").login, "tehas-bot");
+    assert!(matches!(
+        first.merge_state,
+        outcome::Mergeable::No(outcome::NotMergeable::Blocked)
+    ));
+    let size = first.size.as_ref().expect("the size the page gives");
+    assert_eq!((size.files, size.added, size.deleted), (3, 40, 2));
+    assert!(items[1].draft, "the draft carries its word");
+    assert!(
+        items
+            .iter()
+            .all(|digest| digest.files.is_none() && digest.body.is_none()),
+        "this read asks no files and no body"
+    );
+}
+
+/// The changes read of the merged page: the one merged change, its merged
+/// state holding the merge time, the merger and the merge commit, and its
+/// closers named here and there (the recorded page of one merged change).
+#[test]
+fn reads_graphql_the_changes_read_holds_the_merged_state() {
+    let items = reads_graphql::changes(&recorded("code-host/widget/changes-MERGED.json"))
+        .expect("the page");
+    assert_eq!(items.len(), 1);
+    let merged = &items[0];
+    assert_eq!(merged.no, "21");
+    let outcome::ChangeState::Merged(at) = &merged.state else {
+        panic!("the change is merged: {:?}", merged.state)
+    };
+    assert_eq!(at.at, 1_767_452_400);
+    assert_eq!(at.by.as_ref().expect("the merger").login, "alice");
+    assert_eq!(
+        at.commit.as_deref(),
+        Some("c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1")
+    );
+    assert!(
+        matches!(&merged.closes[..], [outcome::RefBlueprintNo::Here(one), outcome::RefBlueprintNo::Elsewhere(other)]
+            if one == "8" && other.project == "acme/docs" && other.item == "3"),
+        "{:?}",
+        merged.closes
+    );
+    let size = merged.size.as_ref().expect("the size the page gives");
+    assert_eq!((size.files, size.added, size.deleted), (5, 120, 30));
+}
+
+/// The changes refusals: a page info saying more follows, a count that is
+/// not its nodes, a null node, a change that does not read whole and a
+/// number given twice (composed from the PullsList document's selection
+/// shape, beside the board's pull node).
+#[test]
+fn reads_graphql_a_changes_answer_that_may_be_cut_answers_none() {
+    let node = pull_node(21);
+    assert!(reads_graphql::changes(&pulls_body(std::slice::from_ref(&node), 1, true)).is_none());
+    assert!(reads_graphql::changes(&pulls_body(std::slice::from_ref(&node), 2, false)).is_none());
+    assert!(reads_graphql::changes(
+        br#"{"data":{"repository":{"databaseId":7001,"pullRequests":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}"#
+    )
+    .is_none());
+    let no_base = node.replace(
+        r#""baseRefOid":"0015a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f9","#,
+        "",
+    );
+    assert!(reads_graphql::changes(&pulls_body(&[no_base], 1, false)).is_none());
+    assert!(
+        reads_graphql::changes(&pulls_body(&[node.clone(), node], 2, false)).is_none(),
+        "a number given twice does not add up"
+    );
+    assert!(
+        reads_graphql::changes(br#"{"data":{"repository":null}}"#).is_none(),
+        "no project answers nothing"
+    );
+}
+
+/// One PullEvents answer of the given timeline nodes.
+fn timeline_body(nodes: &[String], has_next: bool, end: Option<&str>) -> Vec<u8> {
+    let cursor = end.map_or_else(|| "null".to_string(), |c| format!("\"{c}\""));
+    format!(
+        r#"{{"data":{{"repository":{{"pullRequest":{{"number":21,"events":{{"pageInfo":{{"hasNextPage":{has_next},"endCursor":{cursor}}},"nodes":[{}]}}}}}}}}}}"#,
+        nodes.join(",")
+    )
+    .into_bytes()
+}
+
+/// One change event's kind, as one word: the mark's word beside a
+/// marking.
+fn happened_word(what: &outcome::ChangeHappened) -> String {
+    match what {
+        outcome::ChangeHappened::Pushed => "pushed".to_string(),
+        outcome::ChangeHappened::Commented => "commented".to_string(),
+        outcome::ChangeHappened::Reviewed => "reviewed".to_string(),
+        outcome::ChangeHappened::Marked(mark) => format!("marked:{}", mark_word(mark)),
+        outcome::ChangeHappened::Unmarked(mark) => format!("unmarked:{}", mark_word(mark)),
+        outcome::ChangeHappened::Merged => "merged".to_string(),
+        outcome::ChangeHappened::Closed => "closed".to_string(),
+        outcome::ChangeHappened::Reopened => "reopened".to_string(),
+        outcome::ChangeHappened::Unknown => "unknown".to_string(),
+    }
+}
+
+/// The activity read of the composed timeline: every kind the ports name
+/// in the site's order, the push timed by its own commit, a review not
+/// yet submitted not listed, a label no mark can have dropped, and the
+/// actor the site names beside each event it records one.
+#[test]
+fn reads_graphql_the_activity_read_keeps_the_kinds_it_names() {
+    let nodes = vec![
+        r#"{"__typename":"PullRequestCommit","commit":{"committedDate":"2026-01-04T09:00:00Z"}}"#
+            .to_string(),
+        r#"{"__typename":"IssueComment","createdAt":"2026-01-04T09:10:00Z","author":{"__typename":"User","login":"alice","databaseId":5001}}"#.to_string(),
+        r#"{"__typename":"PullRequestReview","state":"PENDING","submittedAt":null,"author":{"__typename":"User","login":"alice","databaseId":5001}}"#.to_string(),
+        r#"{"__typename":"PullRequestReview","state":"APPROVED","submittedAt":"2026-01-04T09:20:00Z","author":{"__typename":"User","login":"bob","databaseId":5002}}"#.to_string(),
+        r#"{"__typename":"LabeledEvent","createdAt":"2026-01-04T09:30:00Z","actor":{"__typename":"Bot","login":"tehas-bot","databaseId":900},"label":{"name":"tehas:refreshing"}}"#.to_string(),
+        r#"{"__typename":"LabeledEvent","createdAt":"2026-01-04T09:35:00Z","actor":{"__typename":"User","login":"alice","databaseId":5001},"label":{"name":"not a label?"}}"#.to_string(),
+        r#"{"__typename":"UnlabeledEvent","createdAt":"2026-01-04T09:40:00Z","actor":null,"label":{"name":"tehas:refreshing"}}"#.to_string(),
+        r#"{"__typename":"MergedEvent","createdAt":"2026-01-04T09:50:00Z","actor":{"__typename":"User","login":"alice","databaseId":5001}}"#.to_string(),
+        r#"{"__typename":"ClosedEvent","createdAt":"2026-01-04T10:00:00Z","actor":null}"#
+            .to_string(),
+        r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-04T10:10:00Z","actor":{"__typename":"User","login":"alice","databaseId":5001}}"#.to_string(),
+        r#"{"__typename":"HeadRefForcePushedEvent","createdAt":"2026-01-04T10:20:00Z","actor":{"__typename":"Bot","login":"tehas-bot","databaseId":900},"afterCommit":null}"#.to_string(),
+    ];
+    let got = reads_graphql::activity(&timeline_body(&nodes, false, None)).expect("the timeline");
+    assert_eq!(
+        got.items.iter().map(|e| happened_word(&e.what)).collect::<Vec<_>>(),
+        [
+            "pushed",
+            "commented",
+            "reviewed",
+            "marked:state:Refreshing",
+            "unmarked:state:Refreshing",
+            "merged",
+            "closed",
+            "reopened",
+            "pushed",
+        ]
+    );
+    assert!(!got.more, "the page says nothing follows");
+    // The push is timed by its commit, which may be long before.
+    let push = &got.items[0];
+    assert_eq!(push.at, 1_767_517_200);
+    assert_eq!(push.committed, Some(1_767_517_200));
+    assert!(push.by.is_none(), "the push names nobody");
+    let comment = &got.items[1];
+    assert_eq!(comment.by.as_ref().expect("the commenter").login, "alice");
+    assert!(comment.committed.is_none(), "a comment is no push");
+    let unmark = got
+        .items
+        .iter()
+        .find(|e| happened_word(&e.what).starts_with("unmarked"))
+        .expect("the unmarking");
+    assert!(unmark.by.is_none(), "an actor the site names not names nobody");
+    let force = got.items.last().expect("the last push");
+    assert!(force.committed.is_none(), "a force push with no commit names none");
+    assert_eq!(force.by.as_ref().expect("the force pusher").login, "tehas-bot");
+}
+
+/// The activity read's other arms: a kind the copy knows not standing as
+/// unknown when the node carries its time, and failing the read whole
+/// when it does not (the document names no time word for a kind it
+/// selects not); the list's order standing over the times; the more word
+/// and the cursor it must give; and a known kind the site cannot time
+/// being no answer at all.
+#[test]
+fn reads_graphql_the_activity_read_keeps_the_site_order_and_fails_closed() {
+    let timed =
+        r#"{"__typename":"ReviewDismissedEvent","createdAt":"2026-01-04T09:00:00Z"}"#.to_string();
+    let got = reads_graphql::activity(&timeline_body(std::slice::from_ref(&timed), false, None))
+        .expect("the unknown event");
+    assert_eq!(got.items.len(), 1);
+    assert_eq!(happened_word(&got.items[0].what), "unknown");
+    assert!(got.items[0].by.is_none());
+    let untimed = r#"{"__typename":"ReviewDismissedEvent"}"#.to_string();
+    assert!(
+        reads_graphql::activity(&timeline_body(std::slice::from_ref(&untimed), false, None))
+            .is_none(),
+        "an event the read cannot time is none left out, fail closed"
+    );
+    // The list's order, not the times, is the order (Decided 126).
+    let late =
+        r#"{"__typename":"PullRequestCommit","commit":{"committedDate":"2026-01-04T09:00:00Z"}}"#
+            .to_string();
+    let early =
+        r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-04T08:00:00Z","actor":null}"#
+            .to_string();
+    let got = reads_graphql::activity(&timeline_body(&[late, early], false, None)).expect("two");
+    assert_eq!(happened_word(&got.items[0].what), "pushed");
+    assert_eq!(happened_word(&got.items[1].what), "reopened");
+    // The page info's more word, with the cursor to read on from.
+    let got =
+        reads_graphql::activity(&timeline_body(&[early.clone()], true, Some("NA"))).expect("one");
+    assert!(got.more, "the site holds more than the page");
+    assert!(
+        reads_graphql::activity(&timeline_body(&[early], true, None)).is_none(),
+        "more without a cursor to read on from is no answer"
+    );
+    // A known kind the site cannot time fails the read whole.
+    assert!(
+        reads_graphql::activity(&timeline_body(
+            &[r#"{"__typename":"PullRequestCommit","commit":null}"#.to_string()],
+            false,
+            None
+        ))
+        .is_none()
+    );
+    assert!(
+        reads_graphql::activity(&timeline_body(
+            &[r#"{"__typename":"IssueComment","createdAt":null,"author":null}"#.to_string()],
+            false,
+            None
+        ))
+        .is_none()
+    );
+    assert!(
+        reads_graphql::activity(br#"{"data":{"repository":null}}"#).is_none(),
+        "no pull request answers nothing"
+    );
+}
+
+/// The new code host readers refuse every answer that is no answer at all.
+#[test]
+fn reads_graphql_every_code_host_reader_refuses_an_answer_that_is_no_answer() {
+    for body in UNREADABLE {
+        assert!(reads_graphql::changes(body).is_none(), "changes");
+        assert!(reads_graphql::activity(body).is_none(), "activity");
+    }
+}
