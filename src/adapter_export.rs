@@ -15,8 +15,9 @@
 //! call its words, and a typed reader reads the 2xx answer into the
 //! ports' value, so no served read answers `Unread` for a body that
 //! reads. The graphql reads ask through the persisted operations of the
-//! corpus: their bodies name the operation and its variables, never a
-//! document.
+//! corpus: their bodies name the operation, never a document, and give
+//! no variable: the host fills every variable of a persisted operation
+//! from the instance and the port call in flight.
 //!
 //! `cite`, `link` and `new_ticket_link` answer without asking the funnel:
 //! they build no request at all (they name a web address, not a call),
@@ -191,6 +192,41 @@ const SERVED_READS: &[ServedRead] = &[
         port: "identity",
         method: "me",
         operation: "Viewer",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "branch",
+        operation: "Branch",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "resolve-tag",
+        operation: "OneTag",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "tags",
+        operation: "Tags",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "recent-tags",
+        operation: "Tags",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "checks",
+        operation: "BranchChecks",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "branch-checks",
+        operation: "BranchChecks",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "facts",
+        operation: "Repository",
     },
 ];
 
@@ -388,6 +424,48 @@ type Reader<V> = fn(&[(String, String)], &[u8]) -> Option<V>;
 /// resting hand they are given for a graphql answer everywhere.
 fn read_viewer(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Account> {
     crate::reads_graphql::viewer(body)
+}
+
+/// The reader of the branch read: the commit the branch names, or the
+/// honest answer that the site holds no such branch.
+fn read_branch(_headers: &[(String, String)], body: &[u8]) -> Option<Option<wit_site::CommitId>> {
+    crate::reads_graphql::branch(body)
+}
+
+/// The reader of the tag resolve read: the peeled commit a tag names.
+fn read_one_tag(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::CommitId> {
+    crate::reads_graphql::one_tag(body)
+}
+
+/// The reader of the tags read: the project's tags, whole.
+fn read_tags(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeTag> {
+    crate::reads_graphql::tags(body)
+}
+
+/// The reader of the recent tags read: the first tags and the word on
+/// whether the site holds more.
+fn read_recent_tags(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookTag> {
+    crate::reads_graphql::recent_tags(body)
+}
+
+/// The reader of the checks read: the newest run of each App and name
+/// beside the status contexts, and what they add up to.
+fn read_checks(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Checks> {
+    crate::reads_graphql::checks(body)
+}
+
+/// The reader of the branch checks read: the branch's head beside its
+/// checks, or the honest answer that the site holds no such branch.
+fn read_branch_checks(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<Option<(wit_site::CommitId, wit_site::Checks)>> {
+    crate::reads_graphql::branch_checks(body)
+}
+
+/// The reader of the facts read: what the site says of the project.
+fn read_facts(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Facts> {
+    crate::reads_graphql::facts(body)
 }
 
 /// The one ask of the funnel that answers a value: the request the
@@ -920,12 +998,18 @@ impl wit_site::GuestCodeHost for CodeHost {
         None
     }
 
+    /// A served persisted read: the body names `Repository` and gives
+    /// no variable, and the 2xx answer reads into the ports' facts.
     fn facts(&self) -> Answer<wit_site::Facts> {
-        Err(self.answered("code_host", "facts"))
+        self.read_words("code_host", "facts", no_words(), read_facts)
     }
 
+    /// A served persisted read: the body names `Branch` and gives no
+    /// variable (the host fills the ref from the port call in flight),
+    /// and the 2xx answer reads into the port's commit, None when the
+    /// site holds no such branch.
     fn branch(&self, _name: wit_site::Branch) -> Answer<Option<wit_site::CommitId>> {
-        Err(self.answered("code_host", "branch"))
+        self.read_words("code_host", "branch", no_words(), read_branch)
     }
 
     fn compare(
@@ -1001,28 +1085,45 @@ impl wit_site::GuestCodeHost for CodeHost {
         Err(self.answered("code_host", "may-write"))
     }
 
+    /// A served persisted read: the body names `BranchChecks` and gives
+    /// no variable (the host fills the ref and the check name from the
+    /// port call in flight), and the 2xx answer reads into the ports'
+    /// checks: the newest run of each App and name beside the status
+    /// contexts, and what they add up to.
     fn checks(&self, _at: wit_site::CommitId, _name: Option<String>) -> Answer<wit_site::Checks> {
-        Err(self.answered("code_host", "checks"))
+        self.read_words("code_host", "checks", no_words(), read_checks)
     }
 
+    /// A served persisted read: the body names `BranchChecks` and gives
+    /// no variable, and the 2xx answer reads into the branch's head
+    /// beside its checks, None when the site holds no such branch.
     fn branch_checks(
         &self,
         _branch: wit_site::Branch,
         _name: Option<String>,
     ) -> Answer<Option<(wit_site::CommitId, wit_site::Checks)>> {
-        Err(self.answered("code_host", "branch-checks"))
+        self.read_words("code_host", "branch-checks", no_words(), read_branch_checks)
     }
 
+    /// A served persisted read: the body names `Tags` and gives no
+    /// variable, and the 2xx answer reads into the ports' whole of
+    /// tags: no page that may hold more is answered as whole.
     fn tags(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTag> {
-        Err(self.answered("code_host", "tags"))
+        self.read_words("code_host", "tags", no_words(), read_tags)
     }
 
+    /// A served persisted read: the body names `Tags` and gives no
+    /// variable, and the 2xx answer reads into the ports' took of tags,
+    /// with the page info's word on whether the site holds more.
     fn recent_tags(&self, _first: u32) -> Answer<wit_site::TookTag> {
-        Err(self.answered("code_host", "recent-tags"))
+        self.read_words("code_host", "recent-tags", no_words(), read_recent_tags)
     }
 
+    /// A served persisted read: the body names `OneTag` and gives no
+    /// variable (the host fills the ref from the port call in flight),
+    /// and the 2xx answer reads into the peeled commit the tag names.
     fn resolve_tag(&self, _name: wit_site::TagName) -> Answer<wit_site::CommitId> {
-        Err(self.answered("code_host", "resolve-tag"))
+        self.read_words("code_host", "resolve-tag", no_words(), read_one_tag)
     }
 
     /// A served read: the caller's word is the list's size under the
@@ -1737,7 +1838,7 @@ mod tests {
     fn an_unregistered_operation_refuses() {
         // Reads of a realm that opens but whose route the mapping
         // does not hold, so no word can be given for them:
-        refused(&answer("code_host", "facts"));
+        refused(&answer("code_host", "compare"));
         refused(&answer("tickets", "recent"));
         // Routes the mapping holds that this round does not register:
         // the sink reads ride an origin of their own, and the writes
@@ -1900,7 +2001,7 @@ mod tests {
     #[test]
     fn a_method_outside_the_mapping_refuses() {
         refused(&answer("identity", "standing"));
-        refused(&answer("code_host", "facts"));
+        refused(&answer("code_host", "compare"));
     }
 
     /// The three write realms wait for their work: none opens, each
