@@ -89,7 +89,8 @@
   read's answer of another number or name than the one asked, read
   `Unread(Inconsistent)`, and only an answer that does not parse reads
   `Unread(Malformed)`, more nodes than a document's `first` among
-  them. The batch reads answer each asked key once, in the order
+  them, and so does a batch answer that names a key not asked, names
+  one twice or leaves an asked one out. The batch reads answer each asked key once, in the order
   asked: a number the site holds not is `NotFound` alone, more than
   ten keys are refused, and none is dropped or made up. The mapping
   gives back the factory's argument words on every graphql route but

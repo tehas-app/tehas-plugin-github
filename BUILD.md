@@ -197,7 +197,8 @@ longer than the caller's bound, `Unread(Inconsistent)` where a count
 disagrees with the nodes given or a keyed read's answer names another
 number or name than the one asked, and `Unread(Malformed)` only for an
 answer that does not parse as its document, more nodes than its
-`first` among them. A filtered read refuses, `Refused(Unsupported)`, a
+`first` among them, and for a batch answer that names a key not asked,
+names one twice or leaves an asked one out. A filtered read refuses, `Refused(Unsupported)`, a
 filter or an ask its document cannot express, and a read of a window
 refuses the window last, before any request: the changes, the board's
 open work and open changes, and the branch checks of no check name
