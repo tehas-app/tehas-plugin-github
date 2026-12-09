@@ -15,9 +15,11 @@
   cut, with no note, history or closing change, and the marks not read
   narrow nothing it reads. The history (`IssueEvents`) keeps its `only`:
   each kind maps onto the item types of the document's `$types`, which
-  the host fills, and the read keeps the events of those item types
-  alone; an `only` that names the priority or the unknown, which no item
-  type gives, or no kind at all, is refused. The board's open changes
+  the host fills, and the read keeps the events of the kinds asked: an
+  event of an asked item type that reads as unknown is not answered; an
+  `only` that names the priority or the unknown, which no item type
+  gives, or no kind at all, is refused; with no `only` the read answers
+  every event, the unknown among them. The board's open changes
   (`BoardPulls`) carry the states and the head alone, and refuse a
   filter past them and an ask of files, closing blueprints, siblings or
   activity, and they are ordered by number as a number. The branch

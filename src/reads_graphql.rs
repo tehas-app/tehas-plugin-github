@@ -1543,10 +1543,13 @@ fn is_removal(what: &wit::Happened) -> bool {
 
 /// The item types of the history document's `$types`, each with the
 /// kind of happening it gives, in the order the factory's GitHub port
-/// lists them. The priority has no item type on GitHub, and the unknown
-/// is no type of its own: an item of a listed type the site leaves part
-/// of out (an account or an issue gone, a milestone not the issue's
-/// now) reads as unknown.
+/// lists them. The host fills `$types` from the call's `only` with the
+/// same table; this copy refuses what no item type gives and keeps the
+/// events of the kinds asked. The priority has no item type on GitHub,
+/// and the unknown is no type of its own: an item of a listed type the
+/// site leaves part of out (an account that is no user or bot, no
+/// blocker, a milestone not the issue's now) reads as unknown, which is
+/// no kind asked, so a read with `only` does not answer it.
 const HISTORY_TYPES: [(wit_site::HappenedKind, &str); 14] = [
     (wit_site::HappenedKind::Marked, "LABELED_EVENT"),
     (wit_site::HappenedKind::Unmarked, "UNLABELED_EVENT"),
@@ -1594,6 +1597,27 @@ pub fn history_item_types(only: Option<&[wit_site::HappenedKind]>) -> Option<Vec
     )
 }
 
+/// The kind of a happening as read: each happening is the kind of its
+/// own name, and the unknown is the unknown kind.
+pub fn kind_of_happening(what: &wit::Happened) -> wit_site::HappenedKind {
+    use wit_site::HappenedKind as K;
+    match what {
+        wit::Happened::Marked(_) => K::Marked,
+        wit::Happened::Unmarked(_) => K::Unmarked,
+        wit::Happened::Kind(_) => K::Kind,
+        wit::Happened::Priority(_) => K::Priority,
+        wit::Happened::BlockerAdded(_) => K::BlockerAdded,
+        wit::Happened::BlockerRemoved(_) => K::BlockerRemoved,
+        wit::Happened::Assigned(_) => K::Assigned,
+        wit::Happened::Unassigned(_) => K::Unassigned,
+        wit::Happened::Targeted(_) => K::Targeted,
+        wit::Happened::Retitled(_) => K::Retitled,
+        wit::Happened::Closed(_) => K::Closed,
+        wit::Happened::Reopened => K::Reopened,
+        wit::Happened::Unknown => K::Unknown,
+    }
+}
+
 /// The `__typename` of the nodes of an item type: `CLOSED_EVENT` is
 /// `ClosedEvent`, each word capitalised and joined.
 pub fn typename_of(item: &str) -> String {
@@ -1612,7 +1636,8 @@ pub fn typename_of(item: &str) -> String {
 }
 
 /// A history page read with the `__typename` of each event's node beside
-/// it, so a read can keep the events of the item types it asked alone.
+/// it, so a read with `only` can keep the events of the item types and
+/// the kinds it asked alone.
 pub struct TypedHistory {
     /// Each event, with the item type's `__typename` it was read from.
     pub events: Vec<(String, wit_site::TicketEvent)>,

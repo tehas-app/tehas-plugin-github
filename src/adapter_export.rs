@@ -1561,13 +1561,15 @@ impl wit_site::GuestTickets for Tickets {
     /// The window whole alone, read in the forward document's one page:
     /// a page that says more follows, or more events than the bound, is
     /// `Unread(Cut)`. The window last is refused: the last document
-    /// stays unregistered (tehas-factory#4540). `only` is kept: each kind
-    /// maps onto the item types of the document's `$types`, which the
-    /// host fills from the call in flight, and the read keeps the events
-    /// of those item types alone, whatever the page holds. A kind no item
-    /// type gives (the priority, the unknown) and an empty `only` are
-    /// refused before any request
+    /// stays unregistered (tehas-factory#4540). `only` is kept: the host
+    /// fills the document's `$types` from the call's `only` with the
+    /// factory port's kind table, and the read keeps the events of the
+    /// kinds asked alone: an event of an item type `only` names that
+    /// reads as no kind asked (the unknown among them) is not answered.
+    /// A kind no item type gives (the priority, the unknown) and an empty
+    /// `only` are refused before any request
     /// ([`history_item_types`](crate::reads_graphql::history_item_types)).
+    /// With no `only` every event is answered, of any type.
     fn history(
         &self,
         _key: wit_site::TicketKey,
@@ -1586,10 +1588,17 @@ impl wit_site::GuestTickets for Tickets {
         if took.more {
             return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
         }
+        let asked = |typename: &String, event: &wit_site::TicketEvent| match &only {
+            None => true,
+            Some(kinds) => {
+                typenames.contains(typename)
+                    && kinds.contains(&crate::reads_graphql::kind_of_happening(&event.what))
+            }
+        };
         let kept = took
             .events
             .into_iter()
-            .filter(|(typename, _)| typenames.contains(typename))
+            .filter(|(typename, event)| asked(typename, event))
             .map(|(_, event)| event)
             .collect();
         let items = self.within("tickets", kept, bound)?;
@@ -3566,8 +3575,8 @@ mod tests {
 
     /// `tickets.history` keeps its `only`: each kind of happening maps
     /// onto the item types of the IssueEvents document's `$types`, which
-    /// the host fills from the call in flight, and the read keeps the
-    /// events of those item types alone. A kind no item type gives (the
+    /// the host fills from the call's `only`, and the read keeps the
+    /// events of the kinds asked alone. A kind no item type gives (the
     /// priority, the unknown) and an empty `only` are the ports'
     /// `Refused(Unsupported)`, recorded on the handle's tally, before any
     /// request. None reads every kind, as before.
@@ -3644,6 +3653,78 @@ mod tests {
         assert!(matches!(two[0].what, world::Happened::Reopened));
         assert!(matches!(two[1].what, world::Happened::Marked(_)));
         assert_eq!(kinds(None).len(), 3);
+    }
+
+    /// A history answer of nodes of asked item types that read as no kind
+    /// of their own: a milestoning of a milestone not the issue's now (the
+    /// issue holds none), an assignment of an account that is no user or
+    /// bot, a blocker added with no blocker; beside them a demilestoning
+    /// and a node of a type no kind gives.
+    fn history_of_unknowns() -> Vec<u8> {
+        let events = [
+            r#"{"__typename":"MilestonedEvent","createdAt":"2026-01-01T00:00:00Z","actor":null,"milestoneTitle":"v1"}"#,
+            r#"{"__typename":"AssignedEvent","createdAt":"2026-01-02T00:00:00Z","actor":null,"assignee":{"__typename":"Mannequin","login":"ghost"}}"#,
+            r#"{"__typename":"BlockedByAddedEvent","createdAt":"2026-01-03T00:00:00Z","actor":null,"blockingIssue":null}"#,
+            r#"{"__typename":"CommentDeletedEvent","createdAt":"2026-01-04T00:00:00Z","actor":null}"#,
+            r#"{"__typename":"DemilestonedEvent","createdAt":"2026-01-05T00:00:00Z","actor":null,"milestoneTitle":"v1"}"#,
+        ];
+        format!(
+            r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":7,"milestone":null,"events":{{"pageInfo":{{"hasNextPage":false,"endCursor":"c"}},"nodes":[{}]}}}}}}}}}}"#,
+            events.join(",")
+        )
+        .into_bytes()
+    }
+
+    /// `tickets.history` with `only` keeps the events of the kinds asked:
+    /// an event of an asked item type that reads as unknown is of no kind
+    /// asked and is not answered. With no `only` every event is answered,
+    /// of any type, the unknown among them.
+    #[test]
+    fn a_history_answers_the_kinds_asked_and_every_event_for_none() {
+        use wit_site::HappenedKind as K;
+        let read = |only: Option<Vec<K>>| {
+            let (got, asked) = through(vec![answered(200, &[], &history_of_unknowns())], || {
+                Tickets::default().history(
+                    wit_site::TicketKey::Number("7".to_string()),
+                    wit_site::Window::Whole(10),
+                    only,
+                )
+            });
+            assert_eq!(asked.len(), 1);
+            got.expect("the history").items
+        };
+        for only in [
+            vec![K::Targeted],
+            vec![K::Assigned],
+            vec![K::BlockerAdded],
+            vec![K::Targeted, K::Assigned, K::BlockerAdded],
+        ] {
+            let items = read(Some(only.clone()));
+            assert!(
+                !items
+                    .iter()
+                    .any(|e| matches!(e.what, world::Happened::Unknown)),
+                "{only:?} answered an unknown"
+            );
+            for event in &items {
+                assert!(
+                    only.contains(&crate::reads_graphql::kind_of_happening(&event.what)),
+                    "{only:?} answered {:?}",
+                    event.what
+                );
+            }
+        }
+        let targeted = read(Some(vec![K::Targeted]));
+        assert_eq!(targeted.len(), 1);
+        assert!(matches!(targeted[0].what, world::Happened::Targeted(None)));
+        assert!(read(Some(vec![K::Assigned])).is_empty());
+        // No only: every event, the unknown type among them.
+        let every = read(None);
+        assert_eq!(every.len(), 5);
+        for event in &every[..4] {
+            assert!(matches!(event.what, world::Happened::Unknown));
+        }
+        assert!(matches!(every[4].what, world::Happened::Targeted(None)));
     }
 
     /// An activity answer of `n` events, the page info saying `more`.
