@@ -193,19 +193,19 @@ enum Serving {
 
 /// The gates' answer for `port.method`: the mapping's route must name
 /// it, something must be served, and it must be readable (the caller
-/// work, tehas-factory#3325, registers both together). Where the gates
-/// serve, the method gives the caller's words and the request is built
-/// from them by [`crate::routes::request`].
+/// work, tehas-factory#3325, registers both together). The gates read
+/// the registered set first, and reading it registers it, so the gates
+/// prime themselves on a cold component. Where the gates serve, the
+/// method gives the caller's words and the request is built from them
+/// by [`crate::routes::request`].
 fn serving(port: &str, method: &str) -> Serving {
     let operation = format!("{port}.{method}");
     let Some(mapping) = mapping() else {
         return Serving::Refused;
     };
+    let set = readable();
     let served = SERVED.load(std::sync::atomic::Ordering::SeqCst);
-    if mapping.route(&operation).is_none()
-        || served == 0
-        || !readable().contains(operation.as_str())
-    {
+    if mapping.route(&operation).is_none() || served == 0 || !set.contains(operation.as_str()) {
         return Serving::Refused;
     }
     Serving::Ask { mapping, operation }
