@@ -32,14 +32,16 @@ The served reads of the caller work (tehas-factory#3325) answer over
 `transport::Transport`; the readers of their answers return the same
 way. What answers today, in plain words: the two rest reads (a
 ticket's comment page and the release list), the viewer, the code
-host's branch, tags, checks, facts, change files, changes page and
-change timeline, the ticket realm's thirteen reads (history, note
-edits, blockers, parts, the recent list and the search, closed since,
-kinds, marks, list, count, the aliased closers and the batch
-digests), the blueprint realm's search and its body and comment
-edits, and the board's queue
-page, aliased blockers and open changes: thirty-five registrations in
-all, each answering whole or refusing, nothing made up. The component built from here,
+host's branch, tags, a branch's checks, change files, changes page
+and change timeline, the ticket realm's twelve reads (history,
+blockers, parts, the recent list and the search, closed since, kinds,
+marks, list, count, the aliased closers and the batch digests), the
+blueprint realm's search and its body edits, and the board's queue
+page, aliased blockers and open changes: twenty nine registrations in
+all, each answering whole or refusing, nothing made up. The edits of
+a note or a comment, the checks at a commit, the facts and the recent
+tags answer `Refused(Unsupported)` until the factory's documents can
+answer them whole. The component built from here,
 `dist/wasm/adapter.wasm`, has the world's `outcome` and `http` imports,
 its `site` export, and no wasi, as `wasm-tools component wit` reads
 them back.
@@ -54,17 +56,15 @@ word, as in the factory's bytes, which the host fills from the typed
 arguments of the port call in flight; the component gives no variable
 of its own, and refuses at load a mapping that breaks these words. No
 route, operation, path, origin or pool departs. The mapping joins the
-factory's bytes again with the caller work (tehas-factory#3325).
-No command writes or checks it yet, on either
-side.
-The component compiles it in, and `bin/build` copies it to
-`dist/routes.json`. `operations.json` beside it is likewise the
-factory's bytes, the copy of its query corpus that `tests/operations/
-PROVENANCE` pins by revision and sha256; the component compiles it in,
-and `bin/build` copies it to `dist/operations.json`, where the factory
-reads it from the released package alone. The build recipe and its
-toolchain pin are in `BUILD.md`. `dist/`
-is built by `bin/build`, never tracked: it holds what the host vets and
-runs, the component and `routes.json` and `operations.json` among it,
-and the release package carries it with the index
-`tehas-package.sha256`.
+factory's bytes again with the caller work (tehas-factory#3325). No
+command writes or checks it yet, on either side. The component
+compiles it in, and `bin/build` copies it to `dist/routes.json`.
+`operations.json` beside it is likewise the factory's bytes, the copy
+of its query corpus that `tests/operations/PROVENANCE` pins by
+revision and sha256; the component compiles it in, and `bin/build`
+copies it to `dist/operations.json`, where the factory reads it from
+the released package alone. The build recipe and its toolchain pin
+are in `BUILD.md`. `dist/` is built by `bin/build`, never tracked: it
+holds what the host vets and runs, the component and `routes.json`
+and `operations.json` among it, and the release package carries it
+with the index `tehas-package.sha256`.

@@ -158,47 +158,60 @@ rule, and reads the `dist/` that `bin/build` wrote when there is one.
 
 ## What the component answers today
 
-Three realms, in the order the manifest names them. The five read
-realms open their handles at the opening, identity, tickets, the code
-host, the blueprints and the board, and reads on a handle answer
-through the one funnel. The reads that answer are the two rest reads
-the committed mapping holds, `tickets.notes` and `code_host.releases`,
-and thirty-three graphql reads through the persisted operations
-(registered with the caller work, tehas-factory#3325, and the reader
-rounds since, realm by realm): the identity viewer `Viewer`; the ten
-code host reads `Branch`, `OneTag`, `Tags` (whole and by page),
-`BranchChecks` (of a commit and of a branch), `Repository`,
+The five read realms open their handles at the opening, identity,
+tickets, the code host, the blueprints and the board, and reads on a
+handle answer through the one funnel. The reads that answer are the
+two rest reads the committed mapping holds, `tickets.notes` and
+`code_host.releases`, and twenty seven graphql reads through the
+persisted operations (registered with the caller work,
+tehas-factory#3325, and the reader rounds since, realm by realm): the
+identity viewer `Viewer`; the seven code host reads `Branch`,
+`OneTag`, `Tags` (whole), `BranchChecks` (of a branch),
 `BoardMoreFiles` (a change's files), `PullsList` (the changes the
-filter takes) and `PullEvents` (a change's timeline); the thirteen
-ticket reads `IssueEvents`, `CommentsHistory`, `IssueBlockers`,
-`IssueParts`, `SearchIssues` (the recent list and the search),
-`ClosedSince`, `IssueTypes`, `LabelsWithIds`, `IssueList`,
-`SearchCount` and `IssuesWithClosers` (the aliased closers and the
-batch digests); the six blueprint reads, the
-search on `SearchIssues` and the edits on `BodiesHistory` and
-`CommentsHistory`; and the three board reads `OpenWork` (the queue
+filter takes) and `PullEvents` (a change's timeline); the twelve
+ticket reads `IssueEvents`, `IssueBlockers`, `IssueParts`,
+`SearchIssues` (the recent list and the search), `ClosedSince`,
+`IssueTypes`, `LabelsWithIds`, `IssueList`, `SearchCount` and
+`IssuesWithClosers` (the aliased closers and the batch digests); the
+four blueprint reads, the search on `SearchIssues` and the body edits
+on `BodiesHistory`; and the three board reads `OpenWork` (the queue
 page), `ItemsWithState` (the aliased blockers) and `BoardPulls` (the
-open changes).
+open changes). Six reads that registered before answer
+`Refused(Unsupported)` until the factory's documents can answer them
+whole: the edits of a note and of a comment, one and several
+(`CommentsHistory` asks by a global id and selects no repository of
+the comment), the checks at a commit (`BranchChecks` asks a ref by
+name and requires a check name), the facts (`Repository` selects the
+id and the name alone) and the recent tags (`Tags` lists refs by
+name, not by time).
+
 Each entry names its route in `routes.json`, its instance words the
 host fills, its listed query keys and the caller's arguments, the
 request is built by `routes::request` and carried by the one
 `http.request`, and the answer reads by the status table and the error
 table; the 2xx arm reads into the ports' value by the typed reader of
 the module the registration names (`reads_rest.rs` for the rest
-answers, `reads_graphql.rs` for the graphql ones), and answers the
-ports' `Unread(Malformed)` only for a body that does not decode. The
-graphql reads ask through the persisted operations: the body names the
-operation, never the document text (the factory's decision 196), and
-gives no variable: every variable of a persisted route is the host's
-word, filled from the instance and the port call in flight, and a
-mapping that lets a caller name one word on any graphql route refuses
-every graphql read before any request. An operation the corpus does
-not hold builds nothing, before any request. Every
-operation outside them, read or write, arrives as the
-ports' `Refused(Unsupported)`, and words a request cannot be built
-from never reach the host: fail closed, never sent. The three web
-words (`cite`, `link`, `new_ticket_link`) are not calls and answer as
-unwired: an empty cite, no link, an empty new-ticket page.
+answers, `reads_graphql.rs` for the graphql ones), or into the ports'
+unread word: `Unread(Cut)` where more pages follow or the list is
+longer than the caller's bound, `Unread(Inconsistent)` where a count
+disagrees with the nodes given, and `Unread(Malformed)` only for an
+answer that does not parse as its document, more nodes than its
+`first` among them. A filtered read refuses, `Refused(Unsupported)`,
+a filter its document cannot express, and a read of a window refuses
+the window last, before any request. A batch read answers each asked
+key once, in the order asked, a number the site holds not as
+`NotFound` alone. The graphql reads ask through the persisted
+operations: the body names the operation, never the document text
+(the factory's decision 196), and gives no variable: the host fills
+the owner and the name from the instance and every other variable
+from the port call in flight, and a mapping whose graphql routes do
+not keep those words does not load. An operation the corpus does not
+hold builds nothing, before any request. Every operation outside
+them, read or write, arrives as the ports' `Refused(Unsupported)`,
+and words a request cannot be built from never reach the host: fail
+closed, never sent. The three web words (`cite`, `link`,
+`new_ticket_link`) are not calls and answer as unwired: an empty
+cite, no link, an empty new-ticket page.
 
 The three write realms, the tickets writes, the blueprint writes and
 the code host writes, wait for their work: none opens, and every
@@ -226,12 +239,13 @@ corpus is empty; the corpus of the caller work holds the persisted
 documents now, so that proof left with the code it proved, and the
 reading and validation of the list carries no proof yet: the solver
 cannot finish a harness over the compiled-in file (the same account as
-the request builder, docs/architecture.md, section 8). The header reader carries no harness in the counted run: its
-own harness, kept in the tree, needs a heap-free form of the reader
-to fit, as the solver ran past the 24 GiB memory cap of a proof run
-over the heap-allocated header strings at unwind 30, once over the
-str reader and once over the byte reader (docs/architecture.md,
-section 8); it sits behind the cfg `kani_reader_heap_free`, which no
+the request builder, docs/architecture.md, section 8). The header
+reader carries no harness in the counted run: its own harness, kept
+in the tree, needs a heap-free form of the reader to fit, as the
+solver ran past the 24 GiB memory cap of a proof run over the
+heap-allocated header strings at unwind 30, once over the str reader
+and once over the byte reader (docs/architecture.md, section 8); it
+sits behind the cfg `kani_reader_heap_free`, which no
 proof run sets. The reader is proven instead by the exhaustive cargo
 test `the_reader_reads_every_list_of_the_harness_domain`, which lists
 all 1641 header lists of the harness's domain and asserts its three
