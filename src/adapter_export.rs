@@ -638,16 +638,19 @@ fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::Whole
 
 /// The reader of the recent read and the ticket search read: the first
 /// digests of the search and the word on whether the site holds more.
-fn read_recent(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::TookTicketDigest> {
-    crate::reads_graphql::recent(body)
+fn read_recent(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<(wit_site::TookTicketDigest, usize)> {
+    crate::reads_graphql::recent_given(body)
 }
 
 /// The reader of the blueprint search read: the first hits of the search.
 fn read_blueprint_hits(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<wit_site::TookBlueprintHit> {
-    crate::reads_graphql::blueprint_hits(body)
+) -> Got<(wit_site::TookBlueprintHit, usize)> {
+    crate::reads_graphql::blueprint_hits_given(body)
 }
 
 /// The reader of the closed-since read: the closed tickets, whole.
@@ -810,6 +813,35 @@ fn item_answers(
         .into_iter()
         .map(|(number, edits)| (number, entry_answer(edits)))
         .collect()
+}
+
+/// The batch comment edits keyed by the ids asked, never by an id the
+/// site names alone: each asked id takes the one answer the site gave
+/// for it, in the order asked. An id answered that was not asked, an id
+/// answered twice and an asked id left out each fail the read,
+/// `Unread(Malformed)`: the answer is then no answer of the ids asked.
+fn comment_edits_by_ids(
+    ids: &[wit_site::CommentId],
+    asked: Vec<(String, Got<wit_site::WholeEdit>)>,
+) -> Result<Vec<(wit_site::CommentId, Answer<wit_site::WholeEdit>)>, Outcome> {
+    let malformed = Outcome::Unread(Unread::Malformed);
+    let wanted: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut given: std::collections::BTreeMap<String, Answer<wit_site::WholeEdit>> =
+        std::collections::BTreeMap::new();
+    for (id, answer) in item_answers(asked) {
+        if !wanted.contains(id.as_str()) || given.contains_key(&id) {
+            return Err(malformed);
+        }
+        given.insert(id, answer);
+    }
+    let mut answers = Vec::with_capacity(ids.len());
+    for id in ids {
+        let Some(answer) = given.remove(id) else {
+            return Err(malformed);
+        };
+        answers.push((id.clone(), answer));
+    }
+    Ok(answers)
 }
 
 /// The one ask of the funnel that answers a value: the request the
@@ -1007,10 +1039,11 @@ trait Handle {
     }
 
     /// A page of hits held to the `first` the host filled its document
-    /// with: more hits than that is no answer the document gives, the
+    /// with: more raw nodes than that, counted before a null or a node of
+    /// another kind is dropped, is no answer the document gives, the
     /// ports' `Unread(Malformed)`, recorded.
-    fn at_most<V>(&self, port: &str, items: &[V], first: u32) -> Answer<()> {
-        if items.len() > first as usize {
+    fn at_most(&self, port: &str, given: usize, first: u32) -> Answer<()> {
+        if given > first as usize {
             return Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
         }
         Ok(())
@@ -1452,8 +1485,8 @@ impl wit_site::GuestTickets for Tickets {
 
     fn recent(&self, filter: wit_site::Filter, first: u32) -> Answer<wit_site::TookTicketDigest> {
         self.filtered(&filter, Carries::Search)?;
-        let took = self.read_words("tickets", "recent", no_words(), read_recent)?;
-        self.at_most("tickets", &took.items, first)?;
+        let (took, given) = self.read_words("tickets", "recent", no_words(), read_recent)?;
+        self.at_most("tickets", given, first)?;
         self.no_parent_told("tickets", took)
     }
 
@@ -1583,8 +1616,8 @@ impl wit_site::GuestTickets for Tickets {
         _open: Option<bool>,
         first: u32,
     ) -> Answer<wit_site::TookTicketDigest> {
-        let took = self.read_words("tickets", "search", no_words(), read_recent)?;
-        self.at_most("tickets", &took.items, first)?;
+        let (took, given) = self.read_words("tickets", "search", no_words(), read_recent)?;
+        self.at_most("tickets", given, first)?;
         self.no_parent_told("tickets", took)
     }
 
@@ -2173,7 +2206,13 @@ impl wit_site::GuestBlueprints for Blueprints {
             no_words(),
             read_comment_edits_of,
         ) {
-            Ok(asked) => item_answers(asked),
+            Ok(asked) => match comment_edits_by_ids(&ids, asked) {
+                Ok(answers) => answers,
+                Err(outcome) => {
+                    let outcome = self.recorded("blueprints", outcome);
+                    ids.into_iter().map(|id| (id, Err(outcome))).collect()
+                }
+            },
             Err(outcome) => ids.into_iter().map(|id| (id, Err(outcome))).collect(),
         }
     }
@@ -2185,8 +2224,9 @@ impl wit_site::GuestBlueprints for Blueprints {
         _open: Option<bool>,
         first: u32,
     ) -> Answer<wit_site::TookBlueprintHit> {
-        let took = self.read_words("blueprints", "search", no_words(), read_blueprint_hits)?;
-        self.at_most("blueprints", &took.items, first)?;
+        let (took, given) =
+            self.read_words("blueprints", "search", no_words(), read_blueprint_hits)?;
+        self.at_most("blueprints", given, first)?;
         Ok(took)
     }
 
@@ -2944,6 +2984,70 @@ mod tests {
         let rows = Tickets::take_reports(&handle);
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(word(&rows[0].outcome), not_found);
+    }
+
+    /// The search reads hold the raw nodes of the search to the `first`
+    /// the host filled the document with, before a null or a node that is
+    /// no issue is dropped: one issue beside ten nodes that are none is
+    /// eleven nodes, more than a `first` of one gives, and no answer the
+    /// document can give, `Unread(Malformed)`, recorded.
+    #[test]
+    fn a_search_of_more_raw_nodes_than_its_first_reads_malformed() {
+        let padded = String::from_utf8(search_answer("null"))
+            .expect("utf-8")
+            .replacen(
+                r#""nodes":[{"#,
+                r#""nodes":[null,null,null,null,null,{},{},{},{},{},{"#,
+                1,
+            );
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        let reply = || vec![answered(200, &[], padded.as_bytes())];
+        let handle = Tickets::default();
+        let (got, _) = through(reply(), || handle.recent(any_filter(), 1));
+        assert_eq!(word(&got.expect_err("recent")), malformed);
+        let rows = Tickets::take_reports(&handle);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let (got, _) = through(reply(), || {
+            Tickets::default().search("x".to_string(), world::Within::Everything, None, 1)
+        });
+        assert_eq!(word(&got.expect_err("tickets search")), malformed);
+        let (got, _) = through(reply(), || {
+            Blueprints::default().search("x".to_string(), world::Within::Everything, None, 1)
+        });
+        assert_eq!(word(&got.expect_err("blueprints search")), malformed);
+        // Eleven raw nodes are within a `first` of eleven.
+        let (got, _) = through(reply(), || Tickets::default().recent(any_filter(), 11));
+        assert_eq!(got.expect("eleven within eleven").items.len(), 1);
+    }
+
+    /// The batch comment edits answer each asked id once, in the order
+    /// asked, keyed by the ids asked and never by an id the site names
+    /// alone: an id answered that was not asked, an id answered twice and
+    /// an asked id left out each fail the read, `Unread(Malformed)` for
+    /// every asked id. The read stays unregistered; this is the rule its
+    /// answer arm keeps for the day it is.
+    #[test]
+    fn the_comment_edits_are_keyed_by_the_ids_asked() {
+        let ids = || vec!["IC_a".to_string(), "IC_b".to_string()];
+        let edits = |id: &str| (id.to_string(), Ok(Vec::new()));
+        let got = comment_edits_by_ids(&ids(), vec![edits("IC_b"), edits("IC_a")])
+            .expect("both asked ids answered");
+        let keys: Vec<&str> = got.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(keys, ["IC_a", "IC_b"]);
+        for answered in [
+            vec![edits("IC_x")],
+            vec![edits("IC_a"), edits("IC_b"), edits("IC_x")],
+            vec![edits("IC_a"), edits("IC_a"), edits("IC_b")],
+            vec![edits("IC_a")],
+        ] {
+            let got = comment_edits_by_ids(&ids(), answered);
+            assert!(
+                matches!(got, Err(Outcome::Unread(Unread::Malformed))),
+                "{got:?}"
+            );
+        }
     }
 
     /// A board ask of the given filter, reading nothing else.

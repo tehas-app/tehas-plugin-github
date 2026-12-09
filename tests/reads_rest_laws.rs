@@ -377,3 +377,37 @@ fn releases_without(field: &str) -> Option<wit::WholeRelease> {
     )
     .ok()
 }
+
+/// A link read from the site is held to the world's web link rule before
+/// it is handed on: a comment's and a release's `html_url` that is no
+/// `https` link, carries a user part, a space or a control character, or
+/// runs past 8,192 characters is no value, and the page does not read.
+#[test]
+fn reads_rest_a_link_that_is_no_web_link_reads_none() {
+    let long = format!("https://evil.test/{}", "a".repeat(8192));
+    for link in [
+        "javascript:alert(1)",
+        "http://evil.test/x",
+        "https://user:pw@evil.test/x",
+        "https://a b",
+        "https://a\u{7}b",
+        long.as_str(),
+    ] {
+        let mut comments: Vec<serde_json::Value> =
+            serde_json::from_slice(&recorded("edits/site/comments-7.json")).expect("JSON");
+        comments[0]["html_url"] = serde_json::Value::String(link.to_string());
+        let body = serde_json::to_vec(&comments).expect("the page writes");
+        assert!(
+            reads_rest::comments(&[], &body).is_err(),
+            "a comment's {link:?}"
+        );
+        let mut releases: Vec<serde_json::Value> =
+            serde_json::from_slice(&recorded("releases/fixture/releases-1.json")).expect("JSON");
+        releases[0]["html_url"] = serde_json::Value::String(link.to_string());
+        let body = serde_json::to_vec(&releases).expect("the list writes");
+        assert!(
+            reads_rest::releases(&[], &body).is_err(),
+            "a release's {link:?}"
+        );
+    }
+}

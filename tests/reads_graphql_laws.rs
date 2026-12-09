@@ -1165,7 +1165,7 @@ fn reads_graphql_the_closers_read_holds_the_digest_the_closer_and_the_changes() 
 /// unread for its number alone.
 #[test]
 fn reads_graphql_the_closers_read_fails_closed_on_a_node_it_cannot_name() {
-    let open = r#"{"number":951,"title":"Open","body":"","state":"OPEN","stateReason":null,"url":"u","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closes":{"nodes":[]},"closedByPullRequestsReferences":{"totalCount":0,"nodes":[]}}"#;
+    let open = r#"{"number":951,"title":"Open","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/1","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closes":{"nodes":[]},"closedByPullRequestsReferences":{"totalCount":0,"nodes":[]}}"#;
     let body = format!(r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{open}}}}}}}"#);
     let got = present(reads_graphql::several_with_closers(body.as_bytes()).expect("open"));
     assert_eq!(got.len(), 1);
@@ -1194,8 +1194,8 @@ fn reads_graphql_the_closers_read_fails_closed_on_a_node_it_cannot_name() {
 /// that does not read whole is unread for its number alone.
 #[test]
 fn reads_graphql_the_several_read_holds_the_digests_and_their_marks() {
-    let marked = r#"{"number":947,"title":"Marked","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"u","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":1,"nodes":[{"name":"tehas:shipped"}]},"parent":null,"closes":{"nodes":[]}}"#;
-    let open = r#"{"number":951,"title":"Open","body":"","state":"OPEN","stateReason":null,"url":"u2","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closes":{"nodes":[]}}"#;
+    let marked = r#"{"number":947,"title":"Marked","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"https://github.com/acme/widget/issues/1","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":1,"nodes":[{"name":"tehas:shipped"}]},"parent":null,"closes":{"nodes":[]}}"#;
+    let open = r#"{"number":951,"title":"Open","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/951","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closes":{"nodes":[]}}"#;
     let body = format!(
         r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{marked},"s2":{open}}}}}}}"#
     );
@@ -2120,5 +2120,107 @@ fn reads_graphql_a_negative_count_is_malformed() {
     assert_eq!(
         reads_graphql::count(br#"{"data":{"search":{"issueCount":0}}}"#),
         Ok("0".to_string())
+    );
+}
+
+/// The links a hostile answer could send in place of the site's own, each
+/// beside why it is no web link: the world's rule is `https`, no user or
+/// password part, no space or control character, at most 8,192
+/// characters.
+fn links_no_web_link() -> Vec<(&'static str, String)> {
+    vec![
+        ("a script", "javascript:alert(1)".to_string()),
+        ("plain http", "http://evil.test/x".to_string()),
+        ("a user part", "https://user:pw@evil.test/x".to_string()),
+        ("a space", "https://a b".to_string()),
+        ("a control character", "https://a\\u0007b".to_string()),
+        (
+            "past 8,192 characters",
+            format!("https://evil.test/{}", "a".repeat(8192)),
+        ),
+    ]
+}
+
+/// A search hit with its link as given (the SearchIssues selection).
+fn hit_with_link(link: &str) -> Vec<u8> {
+    format!(
+        r#"{{"data":{{"search":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{{"number":1,"title":"x","body":"","state":"OPEN","stateReason":null,"url":"{link}","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null}}]}}}}}}"#
+    )
+    .into_bytes()
+}
+
+/// A link read from the site is held to the world's web link rule before
+/// it is handed on: a ticket's link, a change's link, and the link of a
+/// change of another project that closed a ticket. One that fails it is
+/// no value of the item, `Malformed`; the site's own link reads.
+#[test]
+fn reads_graphql_a_link_that_is_no_web_link_reads_malformed() {
+    use tehas_ports::Unread;
+    let good = "https://github.com/acme/widget/issues/1";
+    assert!(reads_graphql::recent(&hit_with_link(good)).is_ok());
+    let closed = |link: &str| {
+        let node = format!(
+            r#"{{"number":61,"title":"r","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"https://github.com/acme/widget/issues/61","createdAt":"2026-11-27T08:07:49Z","updatedAt":"2026-11-27T08:12:00Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null,"closedAt":"2026-11-27T08:12:00Z","closes":{{"nodes":[{{"__typename":"ClosedEvent","createdAt":"2026-11-27T08:12:00Z","actor":null,"stateReason":"COMPLETED","closer":{{"__typename":"PullRequest","number":5,"merged":true,"url":"{link}","repository":{{"databaseId":99,"nameWithOwner":"octo/tools"}}}}}}]}},"subIssues":{{"totalCount":0}},"closedByPullRequestsReferences":{{"totalCount":0,"nodes":[]}}}}"#
+        );
+        closed_body(&[&node], false)
+    };
+    assert!(reads_graphql::closed_since(&closed("https://github.com/octo/tools/pull/5")).is_ok());
+    let pull = |link: &str| pull_node(21).replace("https://github.com/acme/widget/pull/21", link);
+    let good_pull = pull("https://github.com/acme/widget/pull/21");
+    assert!(reads_graphql::open_changes(&pulls_body(&[good_pull], 1, false)).is_ok());
+    for (why, link) in links_no_web_link() {
+        assert!(
+            matches!(
+                reads_graphql::recent(&hit_with_link(&link)),
+                Err(Unread::Malformed)
+            ),
+            "a ticket's link of {why}"
+        );
+        assert!(
+            matches!(
+                reads_graphql::closed_since(&closed(&link)),
+                Err(Unread::Malformed)
+            ),
+            "a closer's link of {why}"
+        );
+        let body = pulls_body(&[pull(&link)], 1, false);
+        assert!(
+            matches!(reads_graphql::open_changes(&body), Err(Unread::Malformed)),
+            "a change's link of {why}"
+        );
+    }
+}
+
+/// The search readers refuse more raw nodes than a page of the search
+/// gives, before a null or a node that is no issue is dropped.
+#[test]
+fn reads_graphql_a_search_page_past_its_raw_page_reads_malformed() {
+    use tehas_ports::Unread;
+    let one =
+        String::from_utf8(hit_with_link("https://github.com/acme/widget/issues/1")).expect("utf-8");
+    let padded = one.replacen(
+        r#""nodes":[{"#,
+        &format!(r#""nodes":[{}{{"#, "null,".repeat(100)),
+        1,
+    );
+    assert!(matches!(
+        reads_graphql::recent(padded.as_bytes()),
+        Err(Unread::Malformed)
+    ));
+    assert!(matches!(
+        reads_graphql::blueprint_hits(padded.as_bytes()),
+        Err(Unread::Malformed)
+    ));
+    let within = one.replacen(
+        r#""nodes":[{"#,
+        &format!(r#""nodes":[{}{{"#, "null,".repeat(99)),
+        1,
+    );
+    assert_eq!(
+        reads_graphql::recent(within.as_bytes())
+            .expect("a page of a hundred")
+            .items
+            .len(),
+        1
     );
 }

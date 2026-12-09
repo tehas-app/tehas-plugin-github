@@ -145,6 +145,13 @@ fn text<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
     node.get(key)?.as_str()
 }
 
+/// A link field of a node, held to the world's web link rule
+/// (`crate::reads_rest::web_link`): None, so no value of the item, where
+/// it is absent, null or no web link.
+fn link_of<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    text(node, key).filter(|link| crate::reads_rest::web_link(link))
+}
+
 /// The folded login, as the factory folds it: one account's three
 /// spellings (`gh`'s `app/<slug>`, REST's `<slug>[bot]` and GraphQL's
 /// `<slug>`) become one, ASCII case folded, and a mark alone names
@@ -930,7 +937,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
     let title = text(node, "title")?;
     let body = text(node, "body")?;
     let state = state_of(node)?;
-    let url = text(node, "url").filter(|u| !u.is_empty())?;
+    let url = link_of(node, "url")?;
     let created = from_iso(text(node, "createdAt")?)?;
     let updated = from_iso(text(node, "updatedAt")?)?;
     let author = match node.get("author") {
@@ -1045,7 +1052,7 @@ fn closer_of(
                         wit::Closer::ChangeElsewhere(wit::CloserChangeElsewhere {
                             project: name.to_string(),
                             item: number,
-                            link: text(closer, "url").filter(|u| !u.is_empty())?.to_string(),
+                            link: link_of(closer, "url")?.to_string(),
                         })
                     }
                 }
@@ -1159,7 +1166,7 @@ fn relation_of(word: &str) -> wit::Relation {
 fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
     let no = number_of(node)?;
     let title = text(node, "title")?.to_string();
-    let link = text(node, "url").filter(|u| !u.is_empty())?.to_string();
+    let link = link_of(node, "url")?.to_string();
     let state = match text(node, "state")? {
         "OPEN" => wit::ChangeState::Open,
         "MERGED" => wit::ChangeState::Merged(wit::ChangeStateMerged {
@@ -1778,14 +1785,21 @@ fn parts_answer(body: &[u8]) -> Read<wit_site::WholePart> {
     parts_of(issue.get("subIssues").filter(|s| !s.is_null())?, here)
 }
 
-/// The nodes of a search answer: items that are no issue (they carry no
-/// number, the site spreading only over Issues) are skipped, a null item
-/// is the site's absence and is skipped, and any other node must read.
-fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool)> {
+/// The nodes of a search answer, with how many raw nodes it gave: more
+/// raw nodes than a page of the search holds is no answer the document
+/// gives, counted before anything is dropped; then items that are no
+/// issue (they carry no number, the site spreading only over Issues) are
+/// skipped, a null item is the site's absence and is skipped, and any
+/// other node must read. The raw count is held to the call's own `first`
+/// by the handle.
+fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool, usize)> {
     let search = answer.get("search").filter(|s| !s.is_null())?;
     let page = search.get("pageInfo").filter(|p| !p.is_null())?;
     let more = page.get("hasNextPage").and_then(Value::as_bool)?;
     let nodes = search.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > ONE_PAGE {
+        return None;
+    }
     let mut kept = Vec::new();
     for node in nodes {
         if node.is_null() {
@@ -1798,7 +1812,7 @@ fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool)> {
             kept.push(node);
         }
     }
-    Some((kept, more))
+    Some((kept, more, nodes.len()))
 }
 
 /// The recent and the search reads (`SearchIssues`): the first digests of
@@ -1806,30 +1820,42 @@ fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool)> {
 /// info's word. A node of another kind is no item of this read and is
 /// skipped; a digest that cannot be read whole is no answer.
 pub fn recent(body: &[u8]) -> Got<wit_site::TookTicketDigest> {
+    recent_given(body).map(|(took, _)| took)
+}
+
+/// The recent and the search reads beside how many raw nodes the search
+/// gave, which the handle holds to the call's `first`.
+pub fn recent_given(body: &[u8]) -> Got<(wit_site::TookTicketDigest, usize)> {
     worded(recent_answer(body))
 }
 
 /// The search answer read.
-fn recent_answer(body: &[u8]) -> Read<wit_site::TookTicketDigest> {
+fn recent_answer(body: &[u8]) -> Read<(wit_site::TookTicketDigest, usize)> {
     let answer = data(body)?;
-    let (nodes, more) = search_nodes(&answer)?;
+    let (nodes, more, given) = search_nodes(&answer)?;
     let mut items = Vec::with_capacity(nodes.len());
     for node in nodes {
         items.push(take!(digest_of(node, None)));
     }
-    Some(Ok(wit_site::TookTicketDigest { items, more }))
+    Some(Ok((wit_site::TookTicketDigest { items, more }, given)))
 }
 
 /// The blueprint search read (`SearchIssues`): the first hits of the
 /// search, each its number, its title and its open word.
 pub fn blueprint_hits(body: &[u8]) -> Got<wit_site::TookBlueprintHit> {
+    blueprint_hits_given(body).map(|(took, _)| took)
+}
+
+/// The blueprint search read beside how many raw nodes the search gave,
+/// which the handle holds to the call's `first`.
+pub fn blueprint_hits_given(body: &[u8]) -> Got<(wit_site::TookBlueprintHit, usize)> {
     blueprint_hits_of(body).ok_or(Unread::Malformed)
 }
 
 /// The blueprint hits answer read, None where it does not parse.
-fn blueprint_hits_of(body: &[u8]) -> Option<wit_site::TookBlueprintHit> {
+fn blueprint_hits_of(body: &[u8]) -> Option<(wit_site::TookBlueprintHit, usize)> {
     let answer = data(body)?;
-    let (nodes, more) = search_nodes(&answer)?;
+    let (nodes, more, given) = search_nodes(&answer)?;
     let items = nodes
         .iter()
         .map(|node| {
@@ -1840,7 +1866,7 @@ fn blueprint_hits_of(body: &[u8]) -> Option<wit_site::TookBlueprintHit> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(wit_site::TookBlueprintHit { items, more })
+    Some((wit_site::TookBlueprintHit { items, more }, given))
 }
 
 /// The closed-since read (`ClosedSince`): the tickets closed since the

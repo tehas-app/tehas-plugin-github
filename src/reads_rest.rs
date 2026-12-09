@@ -82,6 +82,15 @@ fn text(v: Option<&Value>) -> Option<&str> {
     v.and_then(Value::as_str)
 }
 
+/// Whether a link the site gave keeps the world's web link rule, which
+/// the ports own (`tehas_ports::WebLink`): `https`, no user or password
+/// part, no space or control character, at most 8,192 characters. Every
+/// link a reader hands on is held to it, for a hostile answer could send
+/// any text in a link's place; one that fails is no value of its item.
+pub(crate) fn web_link(link: &str) -> bool {
+    tehas_ports::WebLink::new(link).is_ok()
+}
+
 /// One comment of the page, None when a field the port's value needs
 /// does not read. The id is the comment's node id, or its number as
 /// text when the answer carries none. The author is None where the site
@@ -113,7 +122,7 @@ fn comment(v: &Value) -> Option<wit_site::Comment> {
         markers: read.1,
         revision: updated.unwrap_or_default().to_owned(),
         raw: Some(raw.to_owned()),
-        link: text(v.get("html_url"))?.to_owned(),
+        link: text(v.get("html_url")).filter(|u| web_link(u))?.to_owned(),
     })
 }
 
@@ -178,7 +187,7 @@ fn release(v: &Value) -> Option<wit_site::Release> {
         published,
         notes: read_markers(text(v.get("body")).unwrap_or_default()).0,
         files,
-        link: text(v.get("html_url"))?.to_owned(),
+        link: text(v.get("html_url")).filter(|u| web_link(u))?.to_owned(),
     })
 }
 
