@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The two writes the Kani proof of the write cap names have one home:
+  `WRITE_SET` in `src/routes.rs`, behind `#[cfg(any(test, kani))]`,
+  which the proof's stand-in for `Mapping::is_write` and the test
+  `the_writes_are_the_routes_on_the_writes_pool` both read. The test
+  had written the two names again on its own, so a rename in the
+  stand-in left every test green while the proof held for a write set
+  the mapping does not have; now a rename turns the test red. The
+  component and its routes do not change: the list is built for tests
+  and proofs only, and the mapping stays the only owner of the writes.
 - A handle's tally has one writing place: `Handle::answered_by` asks
   the funnel over a transport it is given and records the outcome it
   met, production's `answered` keeps the gates and answers through it
