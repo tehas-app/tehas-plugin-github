@@ -1,10 +1,13 @@
 //! The typed readers of the served graphql reads (10.2): each decodes
 //! a 2xx answer that names its persisted operation into the ports'
 //! value. A well formed answer of the document (`{"data": ...}`) reads
-//! as the value; an answer that does not decode, one whose `data` is
-//! null, or one that carries `errors`, answers None, which the funnel
-//! reads as the ports' `Unread(Malformed)`, never as a value made up
-//! here. The words of the values (the folded logins, the peeled commits,
+//! as the value; any other answer reads as the ports' unread word for
+//! why it is no value, which the funnel answers as is, never as a value
+//! made up here: `Cut` where more pages follow than the one answer
+//! holds, `Inconsistent` where its count disagrees with the nodes it
+//! gives or it names one thing twice, and `Malformed` only for an
+//! answer that does not parse as its document (one that does not
+//! decode, whose `data` is null, or that carries `errors`). The words of the values (the folded logins, the peeled commits,
 //! the newest run of each App and name) are the factory's, held in its
 //! GitHub port; this module reads them the same way, for GitHub's
 //! fields are known here and nowhere else (R1).
@@ -16,15 +19,57 @@
 //! IssueTypes, LabelsWithIds, IssueList, IssuesWithClosers, BodiesHistory
 //! and BoardMoreFiles for the ticket realm, the blueprint edits and the
 //! board's files; and OpenWork, ItemsWithState and BoardPulls for the
-//! board. A list the one answer cannot vouch whole (a page of a
-//! hundred, or a count that differs from the nodes it gives) is no
-//! whole answer and answers None: the reader has no second question to
-//! ask, and the factory's long way belongs to the caller work
+//! board. A list the one answer cannot vouch whole (a page that says
+//! more follows, or a count that differs from the nodes it gives) is no
+//! whole answer and reads its word: the reader has no second question
+//! to ask, and the factory's long way belongs to the caller work
 //! (tehas-factory#3325).
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
+use tehas_ports::Unread;
+
+/// A reader's answer: the value, or the ports' unread word for why the
+/// answer is no value (`Cut`, `Inconsistent`, or `Malformed` for an
+/// answer that does not parse).
+pub type Got<T> = Result<T, Unread>;
+
+/// A reader's answer inside the module: None is an answer that does not
+/// parse as its document, and `Some(Err(word))` one that parses and is
+/// no value for the word's reason.
+type Read<T> = Option<Got<T>>;
+
+/// The answer of a read in the ports' words: what does not parse is
+/// `Malformed`.
+fn worded<T>(read: Read<T>) -> Got<T> {
+    read.unwrap_or(Err(Unread::Malformed))
+}
+
+/// The value of an inner read, or the read's own word handed on: a part
+/// of the answer that is no value makes the whole answer none for the
+/// same reason. None (no parse) stays None.
+macro_rules! take {
+    ($read:expr) => {
+        match $read? {
+            Ok(value) => value,
+            Err(word) => return Some(Err(word)),
+        }
+    };
+}
+
+/// A count beside the nodes one page gives: as many is the whole list; a
+/// full page under a larger count is a list cut past the page; any other
+/// difference is a count that disagrees.
+fn counted(total: u64, given: usize) -> Got<()> {
+    if total == given as u64 {
+        Ok(())
+    } else if given >= ONE_PAGE && total > given as u64 {
+        Err(Unread::Cut)
+    } else {
+        Err(Unread::Inconsistent)
+    }
+}
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
@@ -271,20 +316,17 @@ enum Fold {
     },
 }
 
-/// The nodes of a list the answer gave whole: fewer than a page, and as
-/// many as the count says, each node a whole object. A list that may
-/// hold more is no whole answer, and this reader has no second question
-/// to ask.
-fn whole_nodes(conn: &Value) -> Option<Vec<&Value>> {
+/// The nodes of a list the answer gave whole: as many as the count says,
+/// each node a whole object. A list that holds more is cut, a count that
+/// disagrees is inconsistent, and this reader has no second question to
+/// ask.
+fn whole_nodes(conn: &Value) -> Read<Vec<&Value>> {
     let total = conn.get("totalCount").and_then(Value::as_u64)?;
     let nodes = conn.get("nodes").and_then(Value::as_array)?;
-    if nodes.len() >= ONE_PAGE || total != nodes.len() as u64 {
-        return None;
-    }
     if nodes.iter().any(|n| !n.is_object()) {
         return None;
     }
-    Some(nodes.iter().collect())
+    Some(counted(total, nodes.len()).map(|()| nodes.iter().collect()))
 }
 
 /// A check run's status and conclusion, in the site's words, as the
@@ -400,10 +442,10 @@ fn newest_of_each(
 
 /// The BranchChecks answer read: the branch's head and its checks, or
 /// the honest answer that the site holds no such branch, or the refusal.
-fn read_branch_checks(body: &[u8]) -> Option<Option<(wit_site::CommitId, wit_site::Checks)>> {
+fn read_branch_checks(body: &[u8]) -> Read<Option<(wit_site::CommitId, wit_site::Checks)>> {
     let answer = data(body)?;
     let at = match ref_of(&answer) {
-        Some(None) => return Some(None),
+        Some(None) => return Some(Ok(None)),
         Some(Some(at)) => at,
         None => return None,
     };
@@ -416,7 +458,9 @@ fn read_branch_checks(body: &[u8]) -> Option<Option<(wit_site::CommitId, wit_sit
         return None;
     }
     let head = text(target, "oid").filter(|o| commit_ok(o))?.to_string();
-    let suites = whole_nodes(target.get("checkSuites").filter(|c| !c.is_null())?)?;
+    let suites = take!(whole_nodes(
+        target.get("checkSuites").filter(|c| !c.is_null())?
+    ));
     let mut workflows: BTreeMap<u64, (u64, String)> = BTreeMap::new();
     let mut runs: Vec<(Run, wit::Check)> = Vec::new();
     for suite in suites {
@@ -432,7 +476,9 @@ fn read_branch_checks(body: &[u8]) -> Option<Option<(wit_site::CommitId, wit_sit
                 .and_then(Value::as_u64)?;
             workflows.insert(suite_id, (workflow, event));
         }
-        for node in whole_nodes(suite.get("checkRuns").filter(|c| !c.is_null())?)? {
+        for node in take!(whole_nodes(
+            suite.get("checkRuns").filter(|c| !c.is_null())?
+        )) {
             let name = text(node, "name")?.to_string();
             let status_word = text(node, "status")?.to_ascii_lowercase();
             let conclusion = text(node, "conclusion").map(|c| c.to_ascii_lowercase());
@@ -460,7 +506,7 @@ fn read_branch_checks(body: &[u8]) -> Option<Option<(wit_site::CommitId, wit_sit
     if let Some(combined) = target.get("status").filter(|s| !s.is_null()) {
         let contexts = combined.get("contexts").and_then(Value::as_array)?;
         if contexts.len() >= ONE_PAGE {
-            return None;
+            return Some(Err(Unread::Cut));
         }
         for c in contexts {
             if !c.is_object() {
@@ -474,12 +520,12 @@ fn read_branch_checks(body: &[u8]) -> Option<Option<(wit_site::CommitId, wit_sit
         }
     }
     if runs.len() + statuses.len() > all_max() {
-        return None;
+        return Some(Err(Unread::Cut));
     }
     let mut runs = newest_of_each(runs, &workflows)?;
     runs.extend(statuses);
     let overall = overall(&runs);
-    Some(Some((head, wit_site::Checks { runs, overall })))
+    Some(Ok(Some((head, wit_site::Checks { runs, overall }))))
 }
 
 /// The viewer read (`Viewer`): the port's account of the credential's
@@ -488,7 +534,12 @@ fn read_branch_checks(body: &[u8]) -> Option<Option<(wit_site::CommitId, wit_sit
 /// document selects no word of what kind of account it is, so the kind
 /// is the site's silence: `Unknown`. A null viewer, a login GitHub
 /// gives empty, or a missing or null database id answers None.
-pub fn viewer(body: &[u8]) -> Option<wit_site::Account> {
+pub fn viewer(body: &[u8]) -> Got<wit_site::Account> {
+    viewer_of(body).ok_or(Unread::Malformed)
+}
+
+/// The viewer answer read, None where it does not parse.
+fn viewer_of(body: &[u8]) -> Option<wit_site::Account> {
     let answer = data(body)?;
     let viewer = answer.get("viewer")?;
     let login = text(viewer, "login").filter(|l| !l.is_empty())?;
@@ -510,7 +561,12 @@ pub fn viewer(body: &[u8]) -> Option<wit_site::Account> {
 /// target that is no commit, and an oid the port cannot carry answer
 /// None. The answer's own name cannot be held to the branch asked
 /// here: the reader is given no asking.
-pub fn branch(body: &[u8]) -> Option<Option<wit_site::CommitId>> {
+pub fn branch(body: &[u8]) -> Got<Option<wit_site::CommitId>> {
+    branch_of(body).ok_or(Unread::Malformed)
+}
+
+/// The branch answer read, None where it does not parse.
+fn branch_of(body: &[u8]) -> Option<Option<wit_site::CommitId>> {
     let answer = data(body)?;
     let at = ref_of(&answer)?;
     let at = match at {
@@ -534,7 +590,12 @@ pub fn branch(body: &[u8]) -> Option<Option<wit_site::CommitId>> {
 /// that is a tag peels to its target's commit, through at most three
 /// tags; a target that names no commit answers None, as does a ref the
 /// site holds not.
-pub fn one_tag(body: &[u8]) -> Option<wit_site::CommitId> {
+pub fn one_tag(body: &[u8]) -> Got<wit_site::CommitId> {
+    one_tag_of(body).ok_or(Unread::Malformed)
+}
+
+/// The one tag answer read, None where it does not parse.
+fn one_tag_of(body: &[u8]) -> Option<wit_site::CommitId> {
     let answer = data(body)?;
     let Some(Some(at)) = ref_of(&answer) else {
         return None;
@@ -545,38 +606,53 @@ pub fn one_tag(body: &[u8]) -> Option<wit_site::CommitId> {
 }
 
 /// The tags read (`Tags`): the project's tags, as GitHub lists refs,
-/// whole. The page must be the list: no page info saying more follows,
-/// and the count saying as many as the nodes give.
-pub fn tags(body: &[u8]) -> Option<wit_site::WholeTag> {
+/// whole. The page must be the list: a page info saying more follows is
+/// cut, and a count that does not say as many as the nodes give is
+/// inconsistent.
+pub fn tags(body: &[u8]) -> Got<wit_site::WholeTag> {
+    worded(tags_of(body))
+}
+
+/// The tags answer read.
+fn tags_of(body: &[u8]) -> Read<wit_site::WholeTag> {
     let answer = data(body)?;
     let (total, has_next, _end, nodes) = refs_of(&answer)?;
-    if has_next || total != nodes.len() as u64 {
-        return None;
+    let tags = nodes.iter().copied().map(tag_of).collect::<Option<_>>()?;
+    if has_next {
+        return Some(Err(Unread::Cut));
     }
-    nodes.iter().copied().map(tag_of).collect()
+    if total != nodes.len() as u64 {
+        return Some(Err(Unread::Inconsistent));
+    }
+    Some(Ok(tags))
 }
 
 /// The recent tags read (`Tags`): the first tags of the list, with
 /// whether the site holds more, which is the page info's word. A page
 /// that says more follows must give the cursor to read on from, and a
 /// last page must give the count its nodes.
-pub fn recent_tags(body: &[u8]) -> Option<wit_site::TookTag> {
+pub fn recent_tags(body: &[u8]) -> Got<wit_site::TookTag> {
+    worded(recent_tags_of(body))
+}
+
+/// The recent tags answer read.
+fn recent_tags_of(body: &[u8]) -> Read<wit_site::TookTag> {
     let answer = data(body)?;
     let (total, has_next, end, nodes) = refs_of(&answer)?;
-    if has_next {
-        end?;
-    } else if total != nodes.len() as u64 {
-        return None;
-    }
     let items = nodes
         .iter()
         .copied()
         .map(tag_of)
         .collect::<Option<Vec<_>>>()?;
-    Some(wit_site::TookTag {
+    if has_next {
+        end?;
+    } else if total != nodes.len() as u64 {
+        return Some(Err(Unread::Inconsistent));
+    }
+    Some(Ok(wit_site::TookTag {
         items,
         more: has_next,
-    })
+    }))
 }
 
 /// The checks read (`BranchChecks`): the newest run of each App and
@@ -584,14 +660,16 @@ pub fn recent_tags(body: &[u8]) -> Option<wit_site::TookTag> {
 /// the site holds no such ref. Runs of different Apps of one name are
 /// both held, and a status context is never collapsed with a run of its
 /// name. A list the answer cannot vouch whole answers None.
-pub fn checks(body: &[u8]) -> Option<wit_site::Checks> {
-    read_branch_checks(body)?.map(|(_, checks)| checks)
+pub fn checks(body: &[u8]) -> Got<wit_site::Checks> {
+    worded(read_branch_checks(body))?
+        .map(|(_, checks)| checks)
+        .ok_or(Unread::Malformed)
 }
 
 /// The branch's head and its checks (`BranchChecks`): the commit the
 /// branch names and its checks, None when the site holds no such branch.
-pub fn branch_checks(body: &[u8]) -> Option<Option<(wit_site::CommitId, wit_site::Checks)>> {
-    read_branch_checks(body)
+pub fn branch_checks(body: &[u8]) -> Got<Option<(wit_site::CommitId, wit_site::Checks)>> {
+    worded(read_branch_checks(body))
 }
 
 /// The facts read (`Repository`): what the site says of the project.
@@ -601,7 +679,12 @@ pub fn branch_checks(body: &[u8]) -> Option<Option<(wit_site::CommitId, wit_site
 /// `archived` false and no default branch. The caller work
 /// (tehas-factory#3325) names the gap; nothing here is made up of what
 /// the document does not select.
-pub fn facts(body: &[u8]) -> Option<wit_site::Facts> {
+pub fn facts(body: &[u8]) -> Got<wit_site::Facts> {
+    facts_of(body).ok_or(Unread::Malformed)
+}
+
+/// The facts answer read, None where it does not parse.
+fn facts_of(body: &[u8]) -> Option<wit_site::Facts> {
     let answer = data(body)?;
     let repository = answer.get("repository")?;
     let database = repository
@@ -771,12 +854,9 @@ fn target_of(milestone: &Value) -> Option<wit::TargetName> {
 /// The labels a connection gives, whole: its count its nodes, each node
 /// a name and, where the document selects one, an id. An empty id names
 /// nothing and reads as none.
-fn labels_of(conn: &Value) -> Option<Vec<(&str, Option<&str>)>> {
+fn labels_of(conn: &Value) -> Read<Vec<(&str, Option<&str>)>> {
     let total = conn.get("totalCount").and_then(Value::as_u64)?;
     let nodes = conn.get("nodes").and_then(Value::as_array)?;
-    if total != nodes.len() as u64 {
-        return None;
-    }
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
         if !node.is_object() {
@@ -789,7 +869,7 @@ fn labels_of(conn: &Value) -> Option<Vec<(&str, Option<&str>)>> {
         };
         out.push((name, id));
     }
-    Some(out)
+    Some(counted(total, out.len()).map(|()| out))
 }
 
 /// The revision of a title and a body: the two sums joined by a colon,
@@ -815,7 +895,7 @@ fn revision_of(title: &str, body: &str) -> String {
 /// carry the ids the document selects; a label given without an id keeps
 /// the mark in the list of marks and holds none, the board's own second
 /// look being the caller work's (tehas-factory#3325).
-fn digest_of(node: &Value, here: Option<u64>) -> Option<wit_site::TicketDigest> {
+fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
     let key = wit_site::TicketKey::Number(number_of(node)?);
     let title = text(node, "title")?;
     let body = text(node, "body")?;
@@ -838,7 +918,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Option<wit_site::TicketDigest> 
     let mut marks = Vec::new();
     let mut labels = Vec::new();
     let mut marks_held = Vec::new();
-    for (name, id) in labels_of(node.get("labels").filter(|l| !l.is_null())?)? {
+    for (name, id) in take!(labels_of(node.get("labels").filter(|l| !l.is_null())?)) {
         labels.push(name.to_string());
         if let Some(mark) = mark_of(name) {
             if let Some(id) = id {
@@ -855,7 +935,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Option<wit_site::TicketDigest> 
         Some(Value::Null) => None,
         Some(p) => Some(ref_ticket_of(p, here)?),
     };
-    Some(wit_site::TicketDigest {
+    Some(Ok(wit_site::TicketDigest {
         key,
         title: title.to_string(),
         state,
@@ -874,7 +954,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Option<wit_site::TicketDigest> 
         updated,
         revision: revision_of(title, body),
         link: url.to_string(),
-    })
+    }))
 }
 
 /// The ticket key a node names: here when the answered project holds it,
@@ -1043,7 +1123,7 @@ fn relation_of(word: &str) -> wit::Relation {
 /// and their relation, the fork and draft words, the merge state, its
 /// marks, the blueprints it says it closes, its size and the newest of
 /// its edits. `here` names the answered project, as in the digests.
-fn pull_of(node: &Value, here: Option<u64>) -> Option<wit_site::ChangeDigest> {
+fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
     let no = number_of(node)?;
     let title = text(node, "title")?.to_string();
     let link = text(node, "url").filter(|u| !u.is_empty())?.to_string();
@@ -1071,15 +1151,15 @@ fn pull_of(node: &Value, here: Option<u64>) -> Option<wit_site::ChangeDigest> {
         Some(a) => Some(account_of(a)?),
     };
     let author_relation = text(node, "authorAssociation").map(relation_of);
-    let marks = labels_of(node.get("labels").filter(|l| !l.is_null())?)?
+    let marks = take!(labels_of(node.get("labels").filter(|l| !l.is_null())?))
         .into_iter()
         .filter_map(|(name, _)| mark_of(name))
         .collect();
     let mut closes = Vec::new();
-    for reference in whole_nodes(
+    for reference in take!(whole_nodes(
         node.get("closingIssuesReferences")
             .filter(|c| !c.is_null())?,
-    )? {
+    )) {
         let number = number_of(reference)?;
         let (id, name) = repo_of(reference)?;
         closes.push(if here.is_some() && id == here {
@@ -1104,7 +1184,7 @@ fn pull_of(node: &Value, here: Option<u64>) -> Option<wit_site::ChangeDigest> {
         _ => None,
     };
     let (edited, editor) = edited_of(node)?;
-    Some(wit_site::ChangeDigest {
+    Some(Ok(wit_site::ChangeDigest {
         no,
         title,
         state,
@@ -1134,17 +1214,17 @@ fn pull_of(node: &Value, here: Option<u64>) -> Option<wit_site::ChangeDigest> {
         edited,
         editor,
         link,
-    })
+    }))
 }
 
 /// The changes that closed a ticket: the merged changes of the answered
 /// project the site lists, each read whole, held once by its number; a
 /// change of another project is named there by its board, not here. A
 /// connection the answer cannot vouch whole is no answer.
-fn merged_of(conn: &Value, here: Option<u64>) -> Option<Vec<wit_site::ChangeDigest>> {
+fn merged_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest>> {
     let mut kept = Vec::new();
     let mut seen: Vec<u64> = Vec::new();
-    for node in whole_nodes(conn)? {
+    for node in take!(whole_nodes(conn)) {
         if text(node, "state")? != "MERGED" {
             continue;
         }
@@ -1160,16 +1240,16 @@ fn merged_of(conn: &Value, here: Option<u64>) -> Option<Vec<wit_site::ChangeDige
             continue;
         }
         seen.push(number);
-        kept.push(pull_of(node, here)?);
+        kept.push(take!(pull_of(node, here)));
     }
-    Some(kept)
+    Some(Ok(kept))
 }
 
 /// A ticket that closed, read whole: its digest (which may not be open),
 /// its closing time, its closer, its count of parts and the merged
 /// changes that closed it.
-fn closed_ticket_of(node: &Value, here: Option<u64>) -> Option<wit_site::ClosedTicket> {
-    let digest = digest_of(node, here)?;
+fn closed_ticket_of(node: &Value, here: Option<u64>) -> Read<wit_site::ClosedTicket> {
+    let digest = take!(digest_of(node, here));
     if matches!(digest.state, wit::TicketState::Open) {
         return None;
     }
@@ -1179,27 +1259,27 @@ fn closed_ticket_of(node: &Value, here: Option<u64>) -> Option<wit_site::ClosedT
         node.get("subIssues").filter(|s| !s.is_null())?,
         "totalCount",
     )?;
-    let merged = merged_of(
+    let merged = take!(merged_of(
         node.get("closedByPullRequestsReferences")
             .filter(|r| !r.is_null())?,
         here,
-    )?;
-    Some(wit_site::ClosedTicket {
+    ));
+    Some(Ok(wit_site::ClosedTicket {
         digest,
         closed,
         closer,
         part_count,
         merged,
-    })
+    }))
 }
 
 /// The versions a userContentEdits connection gives, whole: the count
 /// its nodes, none deleted, each with its time, its diff and its editor
 /// (the site's ghost where it names nobody), and the text after each
 /// read with the one marker rule. Oldest first, as the history is read.
-fn versions_of(conn: &Value) -> Option<Vec<wit_site::Edit>> {
+fn versions_of(conn: &Value) -> Read<Vec<wit_site::Edit>> {
     let mut edits = Vec::new();
-    for node in whole_nodes(conn)? {
+    for node in take!(whole_nodes(conn)) {
         if node.get("deletedAt").is_some_and(|d| !d.is_null()) {
             return None;
         }
@@ -1219,7 +1299,7 @@ fn versions_of(conn: &Value) -> Option<Vec<wit_site::Edit>> {
         });
     }
     edits.reverse();
-    Some(edits)
+    Some(Ok(edits))
 }
 
 /// Whether a comment node is the answered repository's own: the node
@@ -1235,7 +1315,7 @@ fn comment_is_here(node: &Value, here: &str) -> bool {
 /// The comment node of a CommentsHistory answer, and its versions: an
 /// IssueComment of the answered repository (`here`) with its id, its
 /// history whole.
-fn comment_of(node: &Value, here: &str) -> Option<(String, Vec<wit_site::Edit>)> {
+fn comment_of(node: &Value, here: &str) -> Read<(String, Vec<wit_site::Edit>)> {
     if !node.is_object() || text(node, "__typename")? != "IssueComment" {
         return None;
     }
@@ -1243,28 +1323,28 @@ fn comment_of(node: &Value, here: &str) -> Option<(String, Vec<wit_site::Edit>)>
         return None;
     }
     let id = text(node, "id").filter(|s| !s.is_empty())?.to_string();
-    Some((
-        id,
-        versions_of(node.get("userContentEdits").filter(|c| !c.is_null())?)?,
-    ))
+    let edits = take!(versions_of(
+        node.get("userContentEdits").filter(|c| !c.is_null())?
+    ));
+    Some(Ok((id, edits)))
 }
 
 /// The issue node of a BodiesHistory answer, and its versions: the
 /// number it names, its creation stamp, and its history whole.
-fn issue_of(node: &Value) -> Option<(String, Vec<wit_site::Edit>)> {
+fn issue_of(node: &Value) -> Read<(String, Vec<wit_site::Edit>)> {
     let number = number_of(node)?;
     from_iso(text(node, "createdAt")?)?;
-    Some((
-        number,
-        versions_of(node.get("userContentEdits").filter(|c| !c.is_null())?)?,
-    ))
+    let edits = take!(versions_of(
+        node.get("userContentEdits").filter(|c| !c.is_null())?
+    ));
+    Some(Ok((number, edits)))
 }
 
 /// The ten aliased questions of a BodiesHistory answer, in the site's
 /// order: an alias the answer leaves out was not asked; an alias the
 /// site holds not cannot be named and is no answer for the whole read;
 /// a node that reads whole gives Some and one that does not, None.
-fn aliased_edits(answer: &Value) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
+fn aliased_edits(answer: &Value) -> Option<Vec<(String, Got<wit_site::WholeEdit>)>> {
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let mut out = Vec::new();
     for digit in 0..10 {
@@ -1273,7 +1353,7 @@ fn aliased_edits(answer: &Value) -> Option<Vec<(String, Option<wit_site::WholeEd
             Some(Value::Null) => return None,
             Some(node) if node.is_object() => {
                 let number = number_of(node)?;
-                out.push((number, issue_of(node).map(|(_, edits)| edits)));
+                out.push((number, worded(issue_of(node)).map(|(_, edits)| edits)));
             }
             Some(_) => return None,
         }
@@ -1282,17 +1362,19 @@ fn aliased_edits(answer: &Value) -> Option<Vec<(String, Option<wit_site::WholeEd
 }
 
 /// The last page of a list the document asks whole: the page info's word
-/// that nothing follows, and the nodes, each a whole object.
-fn last_page(conn: &Value) -> Option<Vec<&Value>> {
+/// that nothing follows, and the nodes, each a whole object. A page that
+/// says more follows is cut.
+fn last_page(conn: &Value) -> Read<Vec<&Value>> {
     let page = conn.get("pageInfo").filter(|p| !p.is_null())?;
-    if page.get("hasNextPage").and_then(Value::as_bool)? {
-        return None;
-    }
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
     let nodes = conn.get("nodes").and_then(Value::as_array)?;
     if nodes.iter().any(|n| !n.is_object()) {
         return None;
     }
-    Some(nodes.iter().collect())
+    if more {
+        return Some(Err(Unread::Cut));
+    }
+    Some(Ok(nodes.iter().collect()))
 }
 
 /// One event of a history, read as the ports' happening, or dropped:
@@ -1418,7 +1500,12 @@ fn is_removal(what: &wit::Happened) -> bool {
 /// holds not skipped. A page that says more follows must give the cursor
 /// to read on from (the recent tags' precedent); a last page is the
 /// whole of what the one answer saw.
-pub fn history(body: &[u8]) -> Option<wit_site::TookTicketEvent> {
+pub fn history(body: &[u8]) -> Got<wit_site::TookTicketEvent> {
+    history_of(body).ok_or(Unread::Malformed)
+}
+
+/// The history answer read, None where it does not parse.
+fn history_of(body: &[u8]) -> Option<wit_site::TookTicketEvent> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
@@ -1514,7 +1601,12 @@ fn nodes_answer(body: &[u8]) -> Option<(String, Vec<Value>)> {
 /// comment the read asked for; a history that may hold more, a deleted
 /// version, a node that is no comment and a comment of another
 /// repository are no answer.
-pub fn note_edits(body: &[u8]) -> Option<wit_site::WholeEdit> {
+pub fn note_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
+    worded(note_edits_of(body))
+}
+
+/// The note edits answer read.
+fn note_edits_of(body: &[u8]) -> Read<wit_site::WholeEdit> {
     let (here, nodes) = nodes_answer(body)?;
     let mut read: Option<wit_site::WholeEdit> = None;
     for node in nodes {
@@ -1524,11 +1616,11 @@ pub fn note_edits(body: &[u8]) -> Option<wit_site::WholeEdit> {
                 if read.is_some() {
                     return None;
                 }
-                read = Some(comment_of(&comment, &here)?.1);
+                read = Some(take!(comment_of(&comment, &here)).1);
             }
         }
     }
-    read
+    read.map(Ok)
 }
 
 /// The batch comment edits read (`CommentsHistory`): one answer per
@@ -1537,7 +1629,12 @@ pub fn note_edits(body: &[u8]) -> Option<wit_site::WholeEdit> {
 /// that is no comment, or one whose history may be cut, answers none for
 /// that comment alone; a comment of another repository fails the whole
 /// read, for the answer is then no answer of this project.
-pub fn comment_edits_of(body: &[u8]) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
+pub fn comment_edits_of(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
+    comment_edits_of_answer(body).ok_or(Unread::Malformed)
+}
+
+/// The batch comment edits answer read, None where it does not parse.
+fn comment_edits_of_answer(body: &[u8]) -> Option<Vec<(String, Got<wit_site::WholeEdit>)>> {
     let (here, nodes) = nodes_answer(body)?;
     let mut out = Vec::new();
     for node in nodes {
@@ -1552,7 +1649,10 @@ pub fn comment_edits_of(body: &[u8]) -> Option<Vec<(String, Option<wit_site::Who
                 {
                     return None;
                 }
-                out.push((id, comment_of(&comment, &here).map(|(_, edits)| edits)));
+                out.push((
+                    id,
+                    worded(comment_of(&comment, &here)).map(|(_, edits)| edits),
+                ));
             }
         }
     }
@@ -1566,43 +1666,56 @@ pub fn comment_edits_of(body: &[u8]) -> Option<Vec<(String, Option<wit_site::Who
 /// one blueprint the read asked for, oldest first. The answer must hold
 /// exactly one of the ten aliases: none is no answer, and two name no
 /// single asked blueprint.
-pub fn body_edits(body: &[u8]) -> Option<wit_site::WholeEdit> {
-    let mut asked = aliased_edits(&data(body)?)?;
+pub fn body_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
+    let mut asked = data(body)
+        .as_ref()
+        .and_then(aliased_edits)
+        .ok_or(Unread::Malformed)?;
     if asked.len() != 1 {
-        return None;
+        return Err(Unread::Malformed);
     }
-    asked.pop()?.1
+    asked.pop().ok_or(Unread::Malformed)?.1
 }
 
 /// The batch body edits read (`BodiesHistory`): one answer per number,
 /// each as the single read gives it; a number whose node does not read
 /// whole answers none, alone.
-pub fn body_edits_of(body: &[u8]) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
-    aliased_edits(&data(body)?)
+pub fn body_edits_of(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
+    data(body)
+        .as_ref()
+        .and_then(aliased_edits)
+        .ok_or(Unread::Malformed)
 }
 
 /// The batch body edits read that answers together (`BodiesHistory`):
 /// where the batch read fails a number alone, one node that does not
 /// read whole fails the whole read.
-pub fn body_edits_together(body: &[u8]) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
-    let asked = aliased_edits(&data(body)?)?;
-    asked
-        .iter()
-        .all(|(_, edits)| edits.is_some())
-        .then_some(asked)
+pub fn body_edits_together(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
+    let asked = body_edits_of(body)?;
+    if let Some((_, Err(word))) = asked.iter().find(|(_, edits)| edits.is_err()) {
+        return Err(*word);
+    }
+    Ok(asked)
 }
 
 /// The blockers read (`IssueBlockers`): what the ticket waits on, whole:
 /// the count its nodes, each a change or ticket named here or there,
 /// with its state, the site's word for a merged change held as merged.
-pub fn blockers(body: &[u8]) -> Option<wit_site::WholeBlocker> {
+pub fn blockers(body: &[u8]) -> Got<wit_site::WholeBlocker> {
+    worded(blockers_answer(body))
+}
+
+/// The blockers answer read.
+fn blockers_answer(body: &[u8]) -> Read<wit_site::WholeBlocker> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     number_of(issue)?;
     let mut out = Vec::new();
-    for node in whole_nodes(issue.get("blockedBy").filter(|b| !b.is_null())?)? {
+    for node in take!(whole_nodes(
+        issue.get("blockedBy").filter(|b| !b.is_null())?
+    )) {
         let on = ref_item_of(node, here)?;
         let state = match text(node, "state")? {
             "OPEN" => wit::BlockerState::Open,
@@ -1612,32 +1725,24 @@ pub fn blockers(body: &[u8]) -> Option<wit_site::WholeBlocker> {
         };
         out.push(wit_site::Blocker { on, state });
     }
-    Some(out)
+    Some(Ok(out))
 }
 
 /// The parts read (`IssueParts`): the ticket's parts, whole: the count
 /// its nodes, the page info saying nothing follows, each part named here
 /// or there with its open word.
-pub fn parts(body: &[u8]) -> Option<wit_site::WholePart> {
+pub fn parts(body: &[u8]) -> Got<wit_site::WholePart> {
+    worded(parts_answer(body))
+}
+
+/// The parts answer read.
+fn parts_answer(body: &[u8]) -> Read<wit_site::WholePart> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     number_of(issue)?;
-    let sub_issues = issue.get("subIssues").filter(|s| !s.is_null())?;
-    let nodes = last_page(sub_issues)?;
-    if sub_issues.get("totalCount").and_then(Value::as_u64)? != nodes.len() as u64 {
-        return None;
-    }
-    nodes
-        .iter()
-        .map(|node| {
-            Some(wit_site::Part {
-                key: ref_ticket_of(node, here)?,
-                open: open_of(text(node, "state")?)?,
-            })
-        })
-        .collect()
+    parts_of(issue.get("subIssues").filter(|s| !s.is_null())?, here)
 }
 
 /// The nodes of a search answer: items that are no issue (they carry no
@@ -1667,20 +1772,29 @@ fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool)> {
 /// the search, with whether the site holds more, which is the page
 /// info's word. A node of another kind is no item of this read and is
 /// skipped; a digest that cannot be read whole is no answer.
-pub fn recent(body: &[u8]) -> Option<wit_site::TookTicketDigest> {
+pub fn recent(body: &[u8]) -> Got<wit_site::TookTicketDigest> {
+    worded(recent_answer(body))
+}
+
+/// The search answer read.
+fn recent_answer(body: &[u8]) -> Read<wit_site::TookTicketDigest> {
     let answer = data(body)?;
     let (nodes, more) = search_nodes(&answer)?;
-    let items = nodes
-        .iter()
-        .copied()
-        .map(|node| digest_of(node, None))
-        .collect::<Option<Vec<_>>>()?;
-    Some(wit_site::TookTicketDigest { items, more })
+    let mut items = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        items.push(take!(digest_of(node, None)));
+    }
+    Some(Ok(wit_site::TookTicketDigest { items, more }))
 }
 
 /// The blueprint search read (`SearchIssues`): the first hits of the
 /// search, each its number, its title and its open word.
-pub fn blueprint_hits(body: &[u8]) -> Option<wit_site::TookBlueprintHit> {
+pub fn blueprint_hits(body: &[u8]) -> Got<wit_site::TookBlueprintHit> {
+    blueprint_hits_of(body).ok_or(Unread::Malformed)
+}
+
+/// The blueprint hits answer read, None where it does not parse.
+fn blueprint_hits_of(body: &[u8]) -> Option<wit_site::TookBlueprintHit> {
     let answer = data(body)?;
     let (nodes, more) = search_nodes(&answer)?;
     let items = nodes
@@ -1700,31 +1814,43 @@ pub fn blueprint_hits(body: &[u8]) -> Option<wit_site::TookBlueprintHit> {
 /// time the host filled, whole: the page info saying nothing follows,
 /// each one closed, its closing time, its closer, its count of parts and
 /// the merged changes that closed it.
-pub fn closed_since(body: &[u8]) -> Option<wit_site::WholeClosedTicket> {
+pub fn closed_since(body: &[u8]) -> Got<wit_site::WholeClosedTicket> {
+    worded(closed_since_answer(body))
+}
+
+/// The closed-since answer read.
+fn closed_since_answer(body: &[u8]) -> Read<wit_site::WholeClosedTicket> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
-    last_page(issues)?
-        .iter()
-        .copied()
-        .map(|node| closed_ticket_of(node, here))
-        .collect()
+    let mut out = Vec::new();
+    for node in take!(last_page(issues)) {
+        out.push(take!(closed_ticket_of(node, here)));
+    }
+    Some(Ok(out))
 }
 
 /// The kinds read (`IssueTypes`): the types of ticket the site holds,
 /// whole and in its order: a type the ports carry not is dropped, and a
 /// type named twice is no answer.
-pub fn kinds(body: &[u8]) -> Option<wit_site::WholeKind> {
+pub fn kinds(body: &[u8]) -> Got<wit_site::WholeKind> {
+    worded(kinds_answer(body))
+}
+
+/// The kinds answer read.
+fn kinds_answer(body: &[u8]) -> Read<wit_site::WholeKind> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let nodes = last_page(repository.get("issueTypes").filter(|t| !t.is_null())?)?;
+    let nodes = take!(last_page(
+        repository.get("issueTypes").filter(|t| !t.is_null())?
+    ));
     let mut names: Vec<String> = Vec::new();
     let mut out = Vec::new();
     for node in nodes {
         let name = text(node, "name")?.to_string();
         if names.contains(&name) {
-            return None;
+            return Some(Err(Unread::Inconsistent));
         }
         names.push(name.clone());
         let kind = kind_of(&name);
@@ -1732,17 +1858,24 @@ pub fn kinds(body: &[u8]) -> Option<wit_site::WholeKind> {
             out.push(kind);
         }
     }
-    Some(out)
+    Some(Ok(out))
 }
 
 /// The marks read (`LabelsWithIds`): the marks the site holds, each with
 /// the id it keeps through a rename, whole and in the site's order: a
 /// name no mark can have is skipped, a mark or an id given twice is no
 /// answer, and a label without an id cannot be held.
-pub fn marks_held(body: &[u8]) -> Option<wit_site::WholeMarkHeld> {
+pub fn marks_held(body: &[u8]) -> Got<wit_site::WholeMarkHeld> {
+    worded(marks_held_answer(body))
+}
+
+/// The marks answer read.
+fn marks_held_answer(body: &[u8]) -> Read<wit_site::WholeMarkHeld> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let nodes = last_page(repository.get("labels").filter(|l| !l.is_null())?)?;
+    let nodes = take!(last_page(
+        repository.get("labels").filter(|l| !l.is_null())?
+    ));
     let mut out: Vec<wit_site::MarkHeld> = Vec::new();
     for node in nodes {
         let id = text(node, "id").filter(|s| !s.is_empty())?;
@@ -1754,35 +1887,45 @@ pub fn marks_held(body: &[u8]) -> Option<wit_site::WholeMarkHeld> {
             .iter()
             .any(|held| held.id == id || crate::table::mark_name(&held.mark) == name)
         {
-            return None;
+            return Some(Err(Unread::Inconsistent));
         }
         out.push(wit_site::MarkHeld {
             mark,
             id: id.to_string(),
         });
     }
-    Some(out)
+    Some(Ok(out))
 }
 
 /// The list read (`IssueList`): the filter's tickets, whole: the page
 /// info saying nothing follows, and every digest read whole beside its
 /// marks, its labels and its parent.
-pub fn list(body: &[u8]) -> Option<wit_site::WholeTicketDigest> {
+pub fn list(body: &[u8]) -> Got<wit_site::WholeTicketDigest> {
+    worded(list_answer(body))
+}
+
+/// The list answer read.
+fn list_answer(body: &[u8]) -> Read<wit_site::WholeTicketDigest> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
-    last_page(issues)?
-        .iter()
-        .copied()
-        .map(|node| digest_of(node, here))
-        .collect()
+    let mut out = Vec::new();
+    for node in take!(last_page(issues)) {
+        out.push(take!(digest_of(node, here)));
+    }
+    Some(Ok(out))
 }
 
 /// The count read (`SearchCount`): how many the search finds, the
 /// site's own number as a plain decimal word; a count the answer does
 /// not give as a number is no answer.
-pub fn count(body: &[u8]) -> Option<String> {
+pub fn count(body: &[u8]) -> Got<String> {
+    count_of(body).ok_or(Unread::Malformed)
+}
+
+/// The count answer read, None where it does not parse.
+fn count_of(body: &[u8]) -> Option<String> {
     let answer = data(body)?;
     let search = answer.get("search").filter(|s| !s.is_null())?;
     Some(
@@ -1800,7 +1943,12 @@ pub fn count(body: &[u8]) -> Option<String> {
 /// number the null stood for) and fails the read whole, fail closed; and
 /// so does any node that does not read whole: a value with one number
 /// missing is no honest answer.
-pub fn several_with_closers(body: &[u8]) -> Option<Vec<(String, wit_site::WithCloser)>> {
+pub fn several_with_closers(body: &[u8]) -> Got<Vec<(String, wit_site::WithCloser)>> {
+    worded(several_with_closers_answer(body))
+}
+
+/// The several-with-closers answer read.
+fn several_with_closers_answer(body: &[u8]) -> Read<Vec<(String, wit_site::WithCloser)>> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
@@ -1811,12 +1959,12 @@ pub fn several_with_closers(body: &[u8]) -> Option<Vec<(String, wit_site::WithCl
             Some(Value::Null) => return None,
             Some(node) if node.is_object() => {
                 let number = number_of(node)?;
-                let digest = digest_of(node, here)?;
+                let digest = take!(digest_of(node, here));
                 let closer = closes_closer(node, here)?;
                 let merged = match node.get("closedByPullRequestsReferences") {
                     None => return None,
                     Some(Value::Null) => Vec::new(),
-                    Some(conn) => merged_of(conn, here)?,
+                    Some(conn) => take!(merged_of(conn, here)),
                 };
                 out.push((
                     number,
@@ -1830,7 +1978,7 @@ pub fn several_with_closers(body: &[u8]) -> Option<Vec<(String, wit_site::WithCl
             Some(_) => return None,
         }
     }
-    Some(out)
+    Some(Ok(out))
 }
 
 /// The several read (`IssuesWithClosers`): each alias the answer holds
@@ -1841,7 +1989,12 @@ pub fn several_with_closers(body: &[u8]) -> Option<Vec<(String, wit_site::WithCl
 /// so does a node that does not read whole. The read asks nothing of the
 /// closers or the merged changes, so a node that carries neither still
 /// answers: it is the digest that the batch of numbers was asked for.
-pub fn several(body: &[u8]) -> Option<Vec<(String, wit_site::TicketDigest)>> {
+pub fn several(body: &[u8]) -> Got<Vec<(String, wit_site::TicketDigest)>> {
+    worded(several_answer(body))
+}
+
+/// The several answer read.
+fn several_answer(body: &[u8]) -> Read<Vec<(String, wit_site::TicketDigest)>> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
@@ -1852,13 +2005,13 @@ pub fn several(body: &[u8]) -> Option<Vec<(String, wit_site::TicketDigest)>> {
             Some(Value::Null) => return None,
             Some(node) if node.is_object() => {
                 let number = number_of(node)?;
-                let digest = digest_of(node, here)?;
+                let digest = take!(digest_of(node, here));
                 out.push((number, digest));
             }
             Some(_) => return None,
         }
     }
-    Some(out)
+    Some(Ok(out))
 }
 
 // The board's readers: the queue page, the aliased blockers and the open
@@ -1869,14 +2022,10 @@ pub fn several(body: &[u8]) -> Option<Vec<(String, wit_site::TicketDigest)>> {
 /// nothing follows, the count its nodes, each part named here or there
 /// with its open word. A page the single answer cannot vouch whole is no
 /// answer for the item: the reader has no second question to ask.
-fn parts_of(sub_issues: &Value, here: Option<u64>) -> Option<Vec<wit_site::Part>> {
-    let nodes = last_page(sub_issues)?;
-    if nodes.len() >= ONE_PAGE
-        || sub_issues.get("totalCount").and_then(Value::as_u64)? != nodes.len() as u64
-    {
-        return None;
-    }
-    nodes
+fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> {
+    let total = sub_issues.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = take!(last_page(sub_issues));
+    let parts = nodes
         .iter()
         .map(|node| {
             Some(wit_site::Part {
@@ -1884,15 +2033,16 @@ fn parts_of(sub_issues: &Value, here: Option<u64>) -> Option<Vec<wit_site::Part>
                 open: open_of(text(node, "state")?)?,
             })
         })
-        .collect()
+        .collect::<Option<Vec<_>>>()?;
+    Some(counted(total, parts.len()).map(|()| parts))
 }
 
 /// What an open issue waits on, whole: the count its nodes, each named
 /// here or there with its open or closed word. Only an issue stands in
 /// `blockedBy`, so the merged word is none of these.
-fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Option<Vec<wit_site::Blocker>> {
+fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Read<Vec<wit_site::Blocker>> {
     let mut out = Vec::new();
-    for node in whole_nodes(blocked_by)? {
+    for node in take!(whole_nodes(blocked_by)) {
         let on = ref_item_of(node, here)?;
         let state = match text(node, "state")? {
             "OPEN" => wit::BlockerState::Open,
@@ -1901,18 +2051,18 @@ fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Option<Vec<wit_site::Bl
         };
         out.push(wit_site::Blocker { on, state });
     }
-    Some(out)
+    Some(Ok(out))
 }
 
 /// The changes that name an open issue, from their one page, each once in
 /// the site's order: a source that is no pull request names no change and
 /// is passed over, and a count the nodes do not reach is no answer for the
 /// item.
-fn mentions_of(mentions: &Value, here: Option<u64>) -> Option<Vec<wit::RefChangeNo>> {
+fn mentions_of(mentions: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo>> {
     let total = mentions.get("totalCount").and_then(Value::as_u64)?;
     let nodes = mentions.get("nodes").and_then(Value::as_array)?;
-    if total != nodes.len() as u64 || nodes.len() >= ONE_PAGE {
-        return None;
+    if let Err(word) = counted(total, nodes.len()) {
+        return Some(Err(word));
     }
     let mut out: Vec<wit::RefChangeNo> = Vec::new();
     let mut seen: Vec<(Option<String>, String)> = Vec::new();
@@ -1947,7 +2097,7 @@ fn mentions_of(mentions: &Value, here: Option<u64>) -> Option<Vec<wit::RefChange
             }
         });
     }
-    Some(out)
+    Some(Ok(out))
 }
 
 /// One open issue of the queue page as its work item, None when the item
@@ -1957,8 +2107,8 @@ fn mentions_of(mentions: &Value, here: Option<u64>) -> Option<Vec<wit::RefChange
 /// document does not ask, so they stand as lists not read: empty, with the
 /// word for more, the factory's own `not_read`. The board reads the label
 /// ids, so a label the marks read cannot hold fails the item (#4049).
-fn work_item_of(node: &Value, here: Option<u64>) -> Option<wit_site::WorkItem> {
-    let digest = digest_of(node, here)?;
+fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::WorkItem> {
+    let digest = take!(digest_of(node, here));
     if !matches!(digest.state, wit::TicketState::Open) {
         return None;
     }
@@ -1968,13 +2118,19 @@ fn work_item_of(node: &Value, here: Option<u64>) -> Option<wit_site::WorkItem> {
     }
     let body = text(node, "body")?.to_string();
     let (text, markers) = crate::reads_rest::read_markers(&body);
-    let parts = parts_of(node.get("subIssues").filter(|s| !s.is_null())?, here)?;
-    let blockers = blockers_of(node.get("blockedBy").filter(|b| !b.is_null())?, here)?;
+    let parts = take!(parts_of(
+        node.get("subIssues").filter(|s| !s.is_null())?,
+        here
+    ));
+    let blockers = take!(blockers_of(
+        node.get("blockedBy").filter(|b| !b.is_null())?,
+        here
+    ));
     let assignees = node.get("assignees").filter(|a| !a.is_null())?;
     let total = assignees.get("totalCount").and_then(Value::as_u64)?;
     let nodes = assignees.get("nodes").and_then(Value::as_array)?;
-    if total != nodes.len() as u64 || nodes.len() >= ONE_PAGE {
-        return None;
+    if let Err(word) = counted(total, nodes.len()) {
+        return Some(Err(word));
     }
     let mut assigned = Vec::with_capacity(nodes.len());
     for who in nodes {
@@ -1983,7 +2139,10 @@ fn work_item_of(node: &Value, here: Option<u64>) -> Option<wit_site::WorkItem> {
         }
         assigned.push(account_of(who)?);
     }
-    let mentioned_by = mentions_of(node.get("mentions").filter(|m| !m.is_null())?, here)?;
+    let mentioned_by = take!(mentions_of(
+        node.get("mentions").filter(|m| !m.is_null())?,
+        here
+    ));
     let (edited, editor) = edited_of(node)?;
     let comments = node.get("comments").filter(|c| !c.is_null())?;
     let count = comments.get("totalCount").and_then(Value::as_u64)?;
@@ -2025,7 +2184,7 @@ fn work_item_of(node: &Value, here: Option<u64>) -> Option<wit_site::WorkItem> {
             more: true,
         },
     };
-    Some(wit_site::WorkItem {
+    Some(Ok(wit_site::WorkItem {
         ticket,
         notes: wit_site::TookComment {
             items: Vec::new(),
@@ -2036,7 +2195,7 @@ fn work_item_of(node: &Value, here: Option<u64>) -> Option<wit_site::WorkItem> {
             items: Vec::new(),
             more: true,
         },
-    })
+    }))
 }
 
 /// The cut of a queue page's own text, the factory's `CUT_TEXT`.
@@ -2049,28 +2208,32 @@ const CUT_TEXT: usize = 200;
 /// does a number given twice; an issue that does not read whole fails its
 /// entry alone. The control is none: no host asks it, so a component
 /// answers none.
-pub fn open_work(body: &[u8]) -> Option<Vec<(String, Option<wit_site::WorkItem>)>> {
+pub fn open_work(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
+    worded(open_work_answer(body))
+}
+
+/// The open work answer read.
+fn open_work_answer(body: &[u8]) -> Read<Vec<(String, Got<wit_site::WorkItem>)>> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
-    let nodes = last_page(issues)?;
-    if nodes.len() >= ONE_PAGE
-        || issues.get("totalCount").and_then(Value::as_u64)? != nodes.len() as u64
-    {
-        return None;
-    }
+    let total = issues.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = take!(last_page(issues));
     let mut out = Vec::new();
     let mut seen: Vec<String> = Vec::new();
-    for node in nodes {
+    for node in &nodes {
         let number = number_of(node)?;
         if seen.contains(&number) {
-            return None;
+            return Some(Err(Unread::Inconsistent));
         }
         seen.push(number.clone());
-        out.push((number, work_item_of(node, here)));
+        out.push((number, worded(work_item_of(node, here))));
     }
-    Some(out)
+    if let Err(word) = counted(total, nodes.len()) {
+        return Some(Err(word));
+    }
+    Some(Ok(out))
 }
 
 /// One aliased node of the blockers question as a blocker, None when the
@@ -2104,7 +2267,12 @@ fn blocker_of(node: &Value, number: &str) -> Option<wit_site::Blocker> {
 /// null stood for) and fails the read whole, fail closed. A node of
 /// another type, or of a state its kind does not give, answers none for
 /// that number alone.
-pub fn as_blockers(body: &[u8]) -> Option<Vec<(String, Option<wit_site::Blocker>)>> {
+pub fn as_blockers(body: &[u8]) -> Got<Vec<(String, Got<wit_site::Blocker>)>> {
+    as_blockers_answer(body).ok_or(Unread::Malformed)
+}
+
+/// The as-blockers answer read, None where it does not parse.
+fn as_blockers_answer(body: &[u8]) -> Option<Vec<(String, Got<wit_site::Blocker>)>> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let mut out = Vec::new();
@@ -2114,7 +2282,8 @@ pub fn as_blockers(body: &[u8]) -> Option<Vec<(String, Option<wit_site::Blocker>
             Some(Value::Null) => return None,
             Some(node) if node.is_object() => {
                 let number = number_of(node)?;
-                out.push((number.clone(), blocker_of(node, &number)));
+                let blocker = blocker_of(node, &number).ok_or(Unread::Malformed);
+                out.push((number, blocker));
             }
             Some(_) => return None,
         }
@@ -2129,47 +2298,53 @@ pub fn as_blockers(body: &[u8]) -> Option<Vec<(String, Option<wit_site::Blocker>
 /// blueprints and activity are what this document does not ask: none is
 /// made up. A change that cannot be read whole is no answer, fail closed;
 /// a number given twice does not add up.
-pub fn open_changes(body: &[u8]) -> Option<wit_site::WholeChangeItem> {
+pub fn open_changes(body: &[u8]) -> Got<wit_site::WholeChangeItem> {
+    worded(open_changes_answer(body))
+}
+
+/// The open changes answer read.
+fn open_changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeItem> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
-    let nodes = whole_nodes(pulls)?;
     let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
     if page.get("hasNextPage").and_then(Value::as_bool)? {
-        return None;
+        return Some(Err(Unread::Cut));
     }
-    let mut items: Vec<wit_site::ChangeItem> = nodes
-        .iter()
-        .map(|node| {
-            Some(wit_site::ChangeItem {
-                change: pull_of(node, here)?,
-                files: None,
-                closing: Vec::new(),
-                siblings: Vec::new(),
-                activity: None,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
+    let nodes = take!(whole_nodes(pulls));
+    let mut items: Vec<wit_site::ChangeItem> = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        items.push(wit_site::ChangeItem {
+            change: take!(pull_of(node, here)),
+            files: None,
+            closing: Vec::new(),
+            siblings: Vec::new(),
+            activity: None,
+        });
+    }
     items.sort_by_key(|item| item.change.no.clone());
     if items.windows(2).any(|w| w[0].change.no == w[1].change.no) {
-        return None;
+        return Some(Err(Unread::Inconsistent));
     }
-    Some(items)
+    Some(Ok(items))
 }
 
 /// The changed-files read (`BoardMoreFiles`): the files a change changes,
 /// whole: the count its nodes and the page info saying nothing follows.
-pub fn changed_files(body: &[u8]) -> Option<wit_site::WholeChangedFile> {
+pub fn changed_files(body: &[u8]) -> Got<wit_site::WholeChangedFile> {
+    worded(changed_files_answer(body))
+}
+
+/// The changed-files answer read.
+fn changed_files_answer(body: &[u8]) -> Read<wit_site::WholeChangedFile> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let pull = repository.get("pullRequest").filter(|p| !p.is_null())?;
     let files = pull.get("files").filter(|f| !f.is_null())?;
-    let nodes = last_page(files)?;
-    if files.get("totalCount").and_then(Value::as_u64)? != nodes.len() as u64 {
-        return None;
-    }
-    nodes
+    let total = files.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = take!(last_page(files));
+    let out = nodes
         .iter()
         .map(|node| {
             Some(wit_site::ChangedFile {
@@ -2178,7 +2353,8 @@ pub fn changed_files(body: &[u8]) -> Option<wit_site::WholeChangedFile> {
                 deleted: u32_of(node, "deletions")?,
             })
         })
-        .collect()
+        .collect::<Option<Vec<_>>>()?;
+    Some(counted(total, out.len()).map(|()| out))
 }
 
 // The code host realm's readers: the changes page and the change's
@@ -2192,27 +2368,32 @@ pub fn changed_files(body: &[u8]) -> Option<wit_site::WholeChangedFile> {
 /// reviews, comments and a body are what this document does not ask:
 /// none is made up. A change that cannot be read whole is no answer,
 /// fail closed.
-pub fn changes(body: &[u8]) -> Option<wit_site::WholeChangeDigest> {
+pub fn changes(body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
+    worded(changes_answer(body))
+}
+
+/// The changes answer read.
+fn changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeDigest> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
     let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
     if page.get("hasNextPage").and_then(Value::as_bool)? {
-        return None;
+        return Some(Err(Unread::Cut));
     }
-    let nodes = whole_nodes(pulls)?;
+    let nodes = take!(whole_nodes(pulls));
     let mut out = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     for node in nodes {
-        let digest = pull_of(node, here)?;
+        let digest = take!(pull_of(node, here));
         if seen.contains(&digest.no) {
-            return None;
+            return Some(Err(Unread::Inconsistent));
         }
         seen.push(digest.no.clone());
         out.push(digest);
     }
-    Some(out)
+    Some(Ok(out))
 }
 
 /// One timeline node of the PullEvents document as a change event,
@@ -2282,7 +2463,12 @@ fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
 /// dropped, and the page info's word on whether the site holds more. A
 /// page that says more follows must give the cursor to read on from
 /// (the history's precedent); the times never reorder the list.
-pub fn activity(body: &[u8]) -> Option<wit_site::TookChangeEvent> {
+pub fn activity(body: &[u8]) -> Got<wit_site::TookChangeEvent> {
+    activity_of(body).ok_or(Unread::Malformed)
+}
+
+/// The activity answer read, None where it does not parse.
+fn activity_of(body: &[u8]) -> Option<wit_site::TookChangeEvent> {
     let answer = data(body)?;
     let pull = answer
         .get("repository")

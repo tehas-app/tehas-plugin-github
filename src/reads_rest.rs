@@ -1,7 +1,7 @@
 //! The typed readers of the served rest reads (10.2): each decodes a
-//! 2xx answer of GitHub's rest API into the ports' value, and answers
-//! None for a body that does not decode, which the funnel reads as the
-//! ports' `Unread(Malformed)`, never as a value made up here. The words
+//! 2xx answer of GitHub's rest API into the ports' value, or the ports'
+//! unread word for why it is no value: `Unread(Malformed)` for a body
+//! that does not decode, never a value made up here. The words
 //! of the values (the markers in a body, the folded logins, the times)
 //! are the factory's, held in its GitHub port; this module reads them
 //! the same way, for GitHub's fields are known here and nowhere else
@@ -10,19 +10,23 @@
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use serde_json::Value;
+use tehas_ports::Unread;
 
 /// The notes read: GitHub's list of a ticket's comments, as the port's
 /// took of comments. `more` reads true when the answer's Link header
 /// names a next page. A body that is not a list of comments, or a
-/// comment of a field that does not read, answers None.
-pub fn comments(headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookComment> {
-    let root = array(body)?;
-    let items = root.as_array()?;
+/// comment of a field that does not read, is `Unread(Malformed)`.
+pub fn comments(
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<wit_site::TookComment, Unread> {
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
     let mut taken = Vec::with_capacity(items.len());
     for item in items {
-        taken.push(comment(item)?);
+        taken.push(comment(item).ok_or(Unread::Malformed)?);
     }
-    Some(wit_site::TookComment {
+    Ok(wit_site::TookComment {
         items: taken,
         more: has_next(headers),
     })
@@ -30,16 +34,19 @@ pub fn comments(headers: &[(String, String)], body: &[u8]) -> Option<wit_site::T
 
 /// The releases read: GitHub's list of the project's releases, as the
 /// port's whole release. A body that is not a list of releases, or a
-/// release of a field that does not read, answers None.
-pub fn releases(headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeRelease> {
+/// release of a field that does not read, is `Unread(Malformed)`.
+pub fn releases(
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<wit_site::WholeRelease, Unread> {
     let _ = headers;
-    let root = array(body)?;
-    let items = root.as_array()?;
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
     let mut taken = Vec::with_capacity(items.len());
     for item in items {
-        taken.push(release(item)?);
+        taken.push(release(item).ok_or(Unread::Malformed)?);
     }
-    Some(taken)
+    Ok(taken)
 }
 
 /// The body as GitHub's list, None when it is not JSON or not an array.

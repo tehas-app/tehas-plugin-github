@@ -254,15 +254,15 @@ fn reads_rest_release_notes_lose_our_markers() {
 /// and an item missing a field the value needs.
 #[test]
 fn reads_rest_malformed_answers_read_none() {
-    assert!(reads_rest::comments(&[], b"not json at all").is_none());
-    assert!(reads_rest::comments(&[], b"[] but not a list").is_none());
+    assert!(reads_rest::comments(&[], b"not json at all").is_err());
+    assert!(reads_rest::comments(&[], b"[] but not a list").is_err());
     assert!(
-        reads_rest::comments(&[], br#"{"items": []}"#).is_none(),
+        reads_rest::comments(&[], br#"{"items": []}"#).is_err(),
         "an object where the reader takes an array"
     );
-    assert!(reads_rest::releases(&[], b"{ not json").is_none());
+    assert!(reads_rest::releases(&[], b"{ not json").is_err());
     assert!(
-        reads_rest::releases(&[], br#"{"releases": []}"#).is_none(),
+        reads_rest::releases(&[], br#"{"releases": []}"#).is_err(),
         "an object where the reader takes an array"
     );
     // A comment of a field that does not read fails the page.
@@ -277,7 +277,7 @@ fn reads_rest_malformed_answers_read_none() {
             &[],
             br#"[{"html_url": "u", "created_at": "2026-11-20T10:00:00Z"}]"#
         )
-        .is_none(),
+        .is_err(),
         "a comment with neither id is no comment"
     );
     assert!(
@@ -285,7 +285,7 @@ fn reads_rest_malformed_answers_read_none() {
             &[],
             br#"[{"id": 1, "html_url": "u", "created_at": "2026-13-01T00:00:00Z"}]"#
         )
-        .is_none(),
+        .is_err(),
         "a month the calendar does not hold is no time"
     );
     assert!(
@@ -293,7 +293,7 @@ fn reads_rest_malformed_answers_read_none() {
             &[],
             br#"[{"id": 1, "html_url": "u", "created_at": "2026-11-20T10:00:00"}]"#
         )
-        .is_none(),
+        .is_err(),
         "a time without its Z is no time"
     );
     // A release of a field that does not read fails the list.
@@ -307,16 +307,14 @@ fn reads_rest_malformed_answers_read_none() {
         reads_rest::releases(
             &[],
             br#"[{"id": 1, "tag_name": "v1", "draft": true, "prerelease": false, "published_at": "2026-11-26T14:09:53Z", "assets": [], "html_url": "u"}]"#
-        )
-        .is_none(),
+        ).is_err(),
         "a draft with a published time is no release"
     );
     assert!(
         reads_rest::releases(
             &[],
             br#"[{"id": 1, "tag_name": "v1", "draft": false, "prerelease": false, "published_at": null, "assets": [], "html_url": "u"}]"#
-        )
-        .is_none(),
+        ).is_err(),
         "a published release with no published time is no release"
     );
 }
@@ -352,6 +350,7 @@ fn comments_without(field: &str) -> Option<wit::TookComment> {
             .expect("the page writes")
             .as_bytes(),
     )
+    .ok()
 }
 
 /// The fixture's first release with the named field taken out.
@@ -369,4 +368,5 @@ fn releases_without(field: &str) -> Option<wit::WholeRelease> {
             .expect("the list writes")
             .as_bytes(),
     )
+    .ok()
 }

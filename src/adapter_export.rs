@@ -540,32 +540,37 @@ fn ask_ports<T: Transport>(
     }
 }
 
+/// A reader's answer: the ports' value, or the unread word for why the
+/// answer is no value.
+type Got<V> = Result<V, Unread>;
+
 /// The reader of one served read: the answer's headers and 2xx body in,
-/// the ports' value out. None is a body that does not read, which the
-/// funnel answers as the ports' `Unread(Malformed)`, never as a value
-/// made up at this seam (10.2).
-type Reader<V> = fn(&[(String, String)], &[u8]) -> Option<V>;
+/// the ports' value out, or the ports' unread word for why the answer is
+/// no value (`Cut`, `Inconsistent`, or `Malformed` for a body that does
+/// not parse), which the funnel answers as is, never as a value made up
+/// at this seam (10.2).
+type Reader<V> = fn(&[(String, String)], &[u8]) -> Got<V>;
 
 /// The reader of the viewer read: a graphql answer needs no header, so
 /// the body alone is read, the headers of the funnel's arm given the
 /// resting hand they are given for a graphql answer everywhere.
-fn read_viewer(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Account> {
+fn read_viewer(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::Account> {
     crate::reads_graphql::viewer(body)
 }
 
 /// The reader of the branch read: the commit the branch names, or the
 /// honest answer that the site holds no such branch.
-fn read_branch(_headers: &[(String, String)], body: &[u8]) -> Option<Option<wit_site::CommitId>> {
+fn read_branch(_headers: &[(String, String)], body: &[u8]) -> Got<Option<wit_site::CommitId>> {
     crate::reads_graphql::branch(body)
 }
 
 /// The reader of the tag resolve read: the peeled commit a tag names.
-fn read_one_tag(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::CommitId> {
+fn read_one_tag(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::CommitId> {
     crate::reads_graphql::one_tag(body)
 }
 
 /// The reader of the tags read: the project's tags, whole.
-fn read_tags(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeTag> {
+fn read_tags(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeTag> {
     crate::reads_graphql::tags(body)
 }
 
@@ -574,18 +579,18 @@ fn read_tags(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Who
 fn read_branch_checks(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<Option<(wit_site::CommitId, wit_site::Checks)>> {
+) -> Got<Option<(wit_site::CommitId, wit_site::Checks)>> {
     crate::reads_graphql::branch_checks(body)
 }
 
 /// The reader of the history read: the ticket's events, oldest first.
-fn read_history(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookTicketEvent> {
+fn read_history(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::TookTicketEvent> {
     crate::reads_graphql::history(body)
 }
 
 /// The reader of the note edits read and the blueprint comment edits
 /// read: the whole edit history of the one comment.
-fn read_note_edits(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeEdit> {
+fn read_note_edits(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeEdit> {
     crate::reads_graphql::note_edits(body)
 }
 
@@ -594,23 +599,23 @@ fn read_note_edits(_headers: &[(String, String)], body: &[u8]) -> Option<wit_sit
 fn read_comment_edits_of(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
+) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
     crate::reads_graphql::comment_edits_of(body)
 }
 
 /// The reader of the blockers read: what the ticket waits on, whole.
-fn read_blockers(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeBlocker> {
+fn read_blockers(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeBlocker> {
     crate::reads_graphql::blockers(body)
 }
 
 /// The reader of the parts read: the ticket's parts, whole.
-fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholePart> {
+fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholePart> {
     crate::reads_graphql::parts(body)
 }
 
 /// The reader of the recent read and the ticket search read: the first
 /// digests of the search and the word on whether the site holds more.
-fn read_recent(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookTicketDigest> {
+fn read_recent(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::TookTicketDigest> {
     crate::reads_graphql::recent(body)
 }
 
@@ -618,7 +623,7 @@ fn read_recent(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::T
 fn read_blueprint_hits(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<wit_site::TookBlueprintHit> {
+) -> Got<wit_site::TookBlueprintHit> {
     crate::reads_graphql::blueprint_hits(body)
 }
 
@@ -626,27 +631,27 @@ fn read_blueprint_hits(
 fn read_closed_since(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<wit_site::WholeClosedTicket> {
+) -> Got<wit_site::WholeClosedTicket> {
     crate::reads_graphql::closed_since(body)
 }
 
 /// The reader of the kinds read: the types of ticket the site holds.
-fn read_kinds(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeKind> {
+fn read_kinds(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeKind> {
     crate::reads_graphql::kinds(body)
 }
 
 /// The reader of the marks read: the marks the site holds, with ids.
-fn read_marks_held(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeMarkHeld> {
+fn read_marks_held(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeMarkHeld> {
     crate::reads_graphql::marks_held(body)
 }
 
 /// The reader of the list read: the filter's tickets, whole.
-fn read_list(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeTicketDigest> {
+fn read_list(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeTicketDigest> {
     crate::reads_graphql::list(body)
 }
 
 /// The reader of the count read: the site's number, as a plain word.
-fn read_count(_headers: &[(String, String)], body: &[u8]) -> Option<String> {
+fn read_count(_headers: &[(String, String)], body: &[u8]) -> Got<String> {
     crate::reads_graphql::count(body)
 }
 
@@ -655,7 +660,7 @@ fn read_count(_headers: &[(String, String)], body: &[u8]) -> Option<String> {
 fn read_several_with_closers(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<Vec<(String, wit_site::WithCloser)>> {
+) -> Got<Vec<(String, wit_site::WithCloser)>> {
     crate::reads_graphql::several_with_closers(body)
 }
 
@@ -663,13 +668,13 @@ fn read_several_with_closers(
 fn read_several(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<Vec<(String, wit_site::TicketDigest)>> {
+) -> Got<Vec<(String, wit_site::TicketDigest)>> {
     crate::reads_graphql::several(body)
 }
 
 /// The reader of the body edits read: the whole edit history of the one
 /// blueprint.
-fn read_body_edits(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeEdit> {
+fn read_body_edits(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeEdit> {
     crate::reads_graphql::body_edits(body)
 }
 
@@ -677,7 +682,7 @@ fn read_body_edits(_headers: &[(String, String)], body: &[u8]) -> Option<wit_sit
 fn read_body_edits_of(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
+) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
     crate::reads_graphql::body_edits_of(body)
 }
 
@@ -686,7 +691,7 @@ fn read_body_edits_of(
 fn read_body_edits_together(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<Vec<(String, Option<wit_site::WholeEdit>)>> {
+) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
     crate::reads_graphql::body_edits_together(body)
 }
 
@@ -695,7 +700,7 @@ fn read_body_edits_together(
 fn read_changed_files(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<wit_site::WholeChangedFile> {
+) -> Got<wit_site::WholeChangedFile> {
     crate::reads_graphql::changed_files(body)
 }
 
@@ -704,7 +709,7 @@ fn read_changed_files(
 fn read_open_work(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<Vec<(String, Option<wit_site::WorkItem>)>> {
+) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
     crate::reads_graphql::open_work(body)
 }
 
@@ -713,27 +718,24 @@ fn read_open_work(
 fn read_as_blockers(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Option<Vec<(String, Option<wit_site::Blocker>)>> {
+) -> Got<Vec<(String, Got<wit_site::Blocker>)>> {
     crate::reads_graphql::as_blockers(body)
 }
 
 /// The reader of the open changes read: the open changes, whole, in the
 /// order of their numbers.
-fn read_open_changes(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Option<wit_site::WholeChangeItem> {
+fn read_open_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeChangeItem> {
     crate::reads_graphql::open_changes(body)
 }
 
 /// The reader of the changes read: the changes the filter took, whole.
-fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::WholeChangeDigest> {
+fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
     crate::reads_graphql::changes(body)
 }
 
 /// The reader of the activity read: the change's events, in the site's
 /// order, with the word on whether the site holds more.
-fn read_activity(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookChangeEvent> {
+fn read_activity(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::TookChangeEvent> {
     crate::reads_graphql::activity(body)
 }
 
@@ -741,15 +743,8 @@ fn read_activity(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site:
 /// ports' unread word for the one entry it could not vouch (never
 /// recorded: the item's failure is the value's, not a call the handle
 /// met).
-fn entry_answer<V>(value: Option<V>) -> Answer<V> {
-    value.map_or_else(
-        || {
-            Err(crate::bindings::outcome_to_world(Outcome::Unread(
-                Unread::Malformed,
-            )))
-        },
-        Ok,
-    )
+fn entry_answer<V>(value: Got<V>) -> Answer<V> {
+    value.map_err(|word| crate::bindings::outcome_to_world(Outcome::Unread(word)))
 }
 
 /// The batch arm of the edits reads: each number's own answer, a number
@@ -757,23 +752,11 @@ fn entry_answer<V>(value: Option<V>) -> Answer<V> {
 /// alone (never recorded: the item's failure is the value's, not a call
 /// the handle met).
 fn item_answers(
-    asked: Vec<(String, Option<wit_site::WholeEdit>)>,
+    asked: Vec<(String, Got<wit_site::WholeEdit>)>,
 ) -> Vec<(String, Answer<wit_site::WholeEdit>)> {
     asked
         .into_iter()
-        .map(|(number, edits)| {
-            (
-                number,
-                edits.map_or_else(
-                    || {
-                        Err(crate::bindings::outcome_to_world(Outcome::Unread(
-                            Unread::Malformed,
-                        )))
-                    },
-                    Ok,
-                ),
-            )
-        })
+        .map(|(number, edits)| (number, entry_answer(edits)))
         .collect()
 }
 
@@ -799,9 +782,7 @@ fn ask_value<T: Transport, V>(
                 pool_of(mapping, operation),
             ) {
                 Some(outcome) => Err(outcome),
-                None => {
-                    read(&answer.headers, &answer.body).ok_or(Outcome::Unread(Unread::Malformed))
-                }
+                None => read(&answer.headers, &answer.body).map_err(Outcome::Unread),
             },
             Err(error) => Err(transport::failure(error).outcome),
         },
