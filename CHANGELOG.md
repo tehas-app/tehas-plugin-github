@@ -30,8 +30,9 @@
   single keyed read (the history, the blockers, the parts, the changed
   files, the activity, the body edits) answers `NotFound` where the
   site's NOT_FOUND error, scoped to its asked field, vouches for the
-  null there, and the tag resolve read where the site answers its ref
-  null; every other error stays `Unread(Malformed)`. The together read
+  null there, or where a NOT_FOUND scoped to the repository vouches for
+  a repository null, and the tag resolve read where the site answers
+  its ref null; every other error stays `Unread(Malformed)`. The together read
   of body edits fails only on what names no one number, and keeps each
   number's own `Unread` with it. A link read from the site keeps the
   world's web link rule or its item is `Unread(Malformed)`; the search

@@ -2147,10 +2147,14 @@ pub enum Asked {
 /// Whether a single read's answer is the site's word that it holds
 /// nothing at the asked path: the data whole down to the path, a null
 /// there, and every error a NOT_FOUND scoped to that same path, at least
-/// one of them where the rule asks a vouch. Another error, a NOT_FOUND
-/// scoped elsewhere, a null no error vouches for where one is asked, and
-/// a value at the path are not that word, and the answer is read on by
-/// its reader, where what does not parse is `Malformed`.
+/// one of them where the rule asks a vouch. A null above the asked path
+/// (`data.repository` null: no such project) is the same word where at
+/// least one NOT_FOUND scoped to that null's own path vouches for it and
+/// no other error stands beside it: nothing is held under it. Another
+/// error, a NOT_FOUND scoped elsewhere, a null no error vouches for where
+/// one is asked, and a value at the path are not that word, and the
+/// answer is read on by its reader, where what does not parse is
+/// `Malformed`.
 pub fn holds_none(body: &[u8], asked: Asked) -> bool {
     let (path, vouched) = match asked {
         Asked::Vouched(path) => (path, true),
@@ -2165,7 +2169,10 @@ pub fn holds_none(body: &[u8], asked: Asked) -> bool {
     let Some(mut at) = answer.get("data").filter(|d| d.is_object()) else {
         return false;
     };
-    for key in path {
+    // The null the walk meets: at the asked path, or above it, where the
+    // site holds nothing that the path could be under (no project at all).
+    let mut held = path.len();
+    for (depth, key) in path.iter().enumerate() {
         if !at.is_object() {
             return false;
         }
@@ -2173,6 +2180,10 @@ pub fn holds_none(body: &[u8], asked: Asked) -> bool {
             return false;
         };
         at = next;
+        if at.is_null() {
+            held = depth + 1;
+            break;
+        }
     }
     if !at.is_null() {
         return false;
@@ -2180,7 +2191,11 @@ pub fn holds_none(body: &[u8], asked: Asked) -> bool {
     let Some(paths) = not_found_paths(answer) else {
         return false;
     };
-    paths.iter().all(|named| named.as_slice() == path) && (!vouched || !paths.is_empty())
+    // A null above the asked path is the site's word only where its own
+    // NOT_FOUND names it; the ref's bare null holds at its own path alone.
+    let vouched = vouched || held < path.len();
+    let null_at = &path[..held];
+    paths.iter().all(|named| named.as_slice() == null_at) && (!vouched || !paths.is_empty())
 }
 
 /// The index of an alias word, `s0` to `s9`.

@@ -3028,6 +3028,59 @@ mod tests {
         assert_eq!(word(&rows[0].outcome), not_found);
     }
 
+    /// A single keyed read answers the ports' `NotFound` where the site
+    /// holds no project at all: `data.repository` null beside a NOT_FOUND
+    /// scoped to `["repository"]` holds nothing under any key asked below
+    /// it. A repository null with no error, with a FORBIDDEN, or with a
+    /// NOT_FOUND scoped to the asked field below it stays
+    /// `Unread(Malformed)`. The tag resolve read holds the same rule, and
+    /// the NotFound reaches the handle's tally.
+    #[test]
+    fn a_single_read_of_a_project_the_site_holds_not_is_not_found() {
+        let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        let gone = |errors: &str| {
+            format!(r#"{{"data":{{"repository":null}},"errors":{errors}}}"#).into_bytes()
+        };
+        let at_repository =
+            |kind: &str| format!(r#"[{{"type":"{kind}","path":["repository"],"message":"x"}}]"#);
+        let mut reads: Vec<(&str, &str, SingleRead)> = single_reads();
+        reads.push((
+            "resolve-tag",
+            "ref",
+            Box::new(|| CodeHost::default().resolve_tag("v9.9.9".to_string()).err()),
+        ));
+        for (name, field, read) in reads {
+            let cases = [
+                (gone(&at_repository("NOT_FOUND")), &not_found),
+                (gone(&at_repository("FORBIDDEN")), &malformed),
+                (gone("null"), &malformed),
+                (gone(&error_at("NOT_FOUND", field)), &malformed),
+            ];
+            for (body, want) in cases {
+                let (got, asked) = through(vec![answered(200, &[], &body)], &read);
+                assert_eq!(asked.len(), 1, "{name}");
+                let got = got.map(|outcome| word(&outcome));
+                assert_eq!(
+                    got.as_ref(),
+                    Some(want),
+                    "{name}: {}",
+                    String::from_utf8_lossy(&body)
+                );
+            }
+        }
+        let handle = Tickets::default();
+        let _ = through(
+            vec![answered(200, &[], &gone(&at_repository("NOT_FOUND")))],
+            || handle.parts(wit_site::TicketKey::Number("1".to_string())),
+        );
+        let rows = Tickets::take_reports(&handle);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(word(&rows[0].outcome), not_found);
+    }
+
     /// The search reads hold the raw nodes of the search to the `first`
     /// the host filled the document with, before a null or a node that is
     /// no issue is dropped: one issue beside ten nodes that are none is
