@@ -26,6 +26,8 @@
 pub mod adapter_export;
 pub mod bindings;
 pub mod corpus;
+pub mod reads_graphql;
+pub mod reads_rest;
 pub mod routes;
 pub mod status;
 pub mod table;
