@@ -6,5 +6,5 @@
 # (BUILD.md) before it ships. The rules' owner stays the factory: the
 # corpus moves whole or not at all.
 operations.source = tehas-factory console/github/query-corpus.json
-operations.rev = f32478b1f186d643f173aaed39d800e0041e410d
+operations.rev = e906c352959bc13ff874e6ae1db640205fe02699
 operations.sha256 = 0ecdefaa550c2ca78d05ac19d4fa2621fbf0247f233821c5d8acb05e3f1e9ede
