@@ -2147,6 +2147,77 @@ mod tests {
         (got, asked)
     }
 
+    /// A filter that narrows nothing.
+    fn any_filter() -> wit_site::Filter {
+        wit_site::Filter {
+            open: None,
+            carrying: Vec::new(),
+            carrying_any: Vec::new(),
+            kind: None,
+            target: None,
+        }
+    }
+
+    /// A SearchIssues answer of one hit, its `parent` as given (the
+    /// document's own selection shape: the hit selects no repository of
+    /// its own, the parent its number and its repository).
+    fn search_answer(parent: &str) -> Vec<u8> {
+        format!(
+            r#"{{"data":{{"search":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{{"number":21,"title":"Part two","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/21","createdAt":"2026-02-02T09:00:00Z","updatedAt":"2026-02-03T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":{parent}}}]}}}}}}"#
+        )
+        .into_bytes()
+    }
+
+    /// The reads the corpus holds no whole document for answer the ports'
+    /// `Refused(Unsupported)` through their handles and ask no host: the
+    /// checks at a commit (the one checks document asks a ref by name and
+    /// a check name it requires), the facts (the repository document
+    /// selects the id and the name alone) and the recent tags (the tags
+    /// document lists refs by name, not by time).
+    #[test]
+    fn the_reads_of_no_whole_document_refuse_before_any_request() {
+        let ok = || answered(200, &[], b"{}");
+        let (got, asked) = through(vec![ok()], || {
+            CodeHost::default().checks("3f2a9c1e3f2a9c1e3f2a9c1e3f2a9c1e3f2a9c1e".to_string(), None)
+        });
+        refused(&got.expect_err("refused"));
+        assert!(asked.is_empty(), "checks asked the host");
+        let (got, asked) = through(vec![ok()], || CodeHost::default().facts());
+        refused(&got.expect_err("refused"));
+        assert!(asked.is_empty(), "facts asked the host");
+        let (got, asked) = through(vec![ok()], || CodeHost::default().recent_tags(5));
+        refused(&got.expect_err("refused"));
+        assert!(asked.is_empty(), "recent-tags asked the host");
+    }
+
+    /// The search document selects no repository of a hit, so a hit's
+    /// parent cannot be told here or elsewhere: the recent and search
+    /// reads refuse, `Refused(Unsupported)`, any answer in which a hit
+    /// names a parent, rather than name a parent of this project as one
+    /// of another. A hit with no parent answers.
+    #[test]
+    fn a_search_hit_with_a_parent_is_refused() {
+        let parent =
+            r#"{"number":20,"repository":{"databaseId":7101,"nameWithOwner":"acme/widget"}}"#;
+        let with = || answered(200, &[], &search_answer(parent));
+        let (got, asked) = through(vec![with()], || Tickets::default().recent(any_filter(), 10));
+        refused(&got.expect_err("refused"));
+        assert_eq!(asked.len(), 1);
+        let (got, _) = through(vec![with()], || {
+            Tickets::default().search("importer".to_string(), wit_site::Within::Titles, None, 10)
+        });
+        refused(&got.expect_err("refused"));
+        let without = || answered(200, &[], &search_answer("null"));
+        let (got, _) = through(vec![without()], || {
+            Tickets::default().recent(any_filter(), 10)
+        });
+        assert_eq!(got.expect("the hit").items.len(), 1);
+        let (got, _) = through(vec![without()], || {
+            Tickets::default().search("importer".to_string(), wit_site::Within::Titles, None, 10)
+        });
+        assert_eq!(got.expect("the hit").items.len(), 1);
+    }
+
     /// The three reads of a comment's history ask the site by the
     /// comment's global id, which names no repository: the answer could
     /// be a comment of any repository the credential reads. Until the
@@ -2252,10 +2323,7 @@ mod tests {
             ("code_host", "branch", "Branch"),
             ("code_host", "resolve-tag", "OneTag"),
             ("code_host", "tags", "Tags"),
-            ("code_host", "recent-tags", "Tags"),
-            ("code_host", "checks", "BranchChecks"),
             ("code_host", "branch-checks", "BranchChecks"),
-            ("code_host", "facts", "Repository"),
             // The ticket realm: the history, the edits, the links, the
             // lists, the vocabulary, the search and the closers.
             ("tickets", "history", "IssueEvents"),
