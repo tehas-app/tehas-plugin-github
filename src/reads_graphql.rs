@@ -1718,25 +1718,13 @@ pub fn body_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
     asked.pop().ok_or(Unread::Malformed)?.1
 }
 
-/// The batch body edits read (`BodiesHistory`): one answer per number,
-/// each as the single read gives it; a number whose node does not read
-/// whole answers none, alone.
-pub fn body_edits_of(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
-    data(body)
-        .as_ref()
-        .and_then(aliased_edits)
-        .ok_or(Unread::Malformed)
-}
-
-/// The batch body edits read that answers together (`BodiesHistory`):
-/// where the batch read fails a number alone, one node that does not
-/// read whole fails the whole read.
-pub fn body_edits_together(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
-    let asked = body_edits_of(body)?;
-    if let Some((_, Err(word))) = asked.iter().find(|(_, edits)| edits.is_err()) {
-        return Err(*word);
-    }
-    Ok(asked)
+/// The batch body edits read (`BodiesHistory`): each alias's slot, the
+/// node's number and its history as the single read gives it; a node
+/// whose history does not read whole carries its word, alone.
+pub fn body_edits_of(body: &[u8]) -> Got<Vec<Slot<wit_site::WholeEdit>>> {
+    aliased(body, |node, _| {
+        issue_of(node).map(|read| read.map(|(_, edits)| edits))
+    })
 }
 
 /// The blockers read (`IssueBlockers`): what the ticket waits on, whole:
@@ -1977,82 +1965,114 @@ fn count_of(body: &[u8]) -> Option<String> {
     )
 }
 
-/// The several-with-closers read (`IssuesWithClosers`): each alias the
-/// answer holds, with its digest, its closer and its merged changes. An
-/// alias the answer leaves out was not asked; an alias the site holds not
-/// cannot be named (the component gives no words, so it cannot say which
-/// number the null stood for) and fails the read whole, fail closed; and
-/// so does any node that does not read whole: a value with one number
-/// missing is no honest answer.
-pub fn several_with_closers(body: &[u8]) -> Got<Vec<(String, wit_site::WithCloser)>> {
-    worded(several_with_closers_answer(body))
+/// What one alias of a batch answer holds.
+#[derive(Debug)]
+pub enum Slot<V> {
+    /// The answer holds no such alias: no key was asked of it.
+    Absent,
+    /// The site holds nothing at the alias: a null that the site's own
+    /// NOT_FOUND error, scoped to the alias's path, vouches for.
+    NotFound,
+    /// A node: the number the site names, and its value or the word for
+    /// why the node is no value, alone.
+    Node(String, Got<V>),
 }
 
-/// The several-with-closers answer read.
-fn several_with_closers_answer(body: &[u8]) -> Read<Vec<(String, wit_site::WithCloser)>> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
+/// The aliases a batch document holds, `s0` to `s9`.
+pub const ALIASES: usize = 10;
+
+/// The index of an alias word, `s0` to `s9`.
+fn alias_index(alias: &str) -> Option<usize> {
+    let digit = alias.strip_prefix('s')?;
+    let index: usize = digit.parse().ok()?;
+    (digit.len() == 1 && index < ALIASES).then_some(index)
+}
+
+/// The aliased answer of a batch document, one slot per alias in order,
+/// each node read by `read` with the answered project's id. An error is
+/// taken only where it is NOT_FOUND, scoped to an alias's own path, and
+/// that alias is null: the site's word that it holds nothing there. Any
+/// other error, and a null no such error vouches for, is an answer that
+/// does not parse as the document, `Malformed`, for the whole read.
+fn aliased<V>(body: &[u8], read: impl Fn(&Value, Option<u64>) -> Read<V>) -> Got<Vec<Slot<V>>> {
+    aliased_of(body, read).ok_or(Unread::Malformed)
+}
+
+/// The aliased answer read, None where it does not parse.
+fn aliased_of<V>(
+    body: &[u8],
+    read: impl Fn(&Value, Option<u64>) -> Read<V>,
+) -> Option<Vec<Slot<V>>> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let answer = value.as_object()?;
+    let data = answer.get("data").filter(|d| !d.is_null())?;
+    let repository = data.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
-    let mut out = Vec::new();
-    for digit in 0..10 {
-        match repository.get(format!("s{digit}")) {
-            None => {}
-            Some(Value::Null) => return None,
-            Some(node) if node.is_object() => {
-                let number = number_of(node)?;
-                let digest = take!(digest_of(node, here));
-                let closer = closes_closer(node, here)?;
-                let merged = match node.get("closedByPullRequestsReferences") {
-                    None => return None,
-                    Some(Value::Null) => Vec::new(),
-                    Some(conn) => take!(merged_of(conn, here)),
+    let mut not_found: BTreeSet<usize> = BTreeSet::new();
+    match answer.get("errors") {
+        None | Some(Value::Null) => {}
+        Some(errors) => {
+            for error in errors.as_array()? {
+                if text(error, "type")? != "NOT_FOUND" {
+                    return None;
+                }
+                let path = error.get("path").and_then(Value::as_array)?;
+                let [root, alias] = path.as_slice() else {
+                    return None;
                 };
-                out.push((
-                    number,
-                    wit_site::WithCloser {
-                        digest,
-                        closer,
-                        merged,
-                    },
-                ));
+                let alias = alias.as_str()?;
+                if root.as_str()? != "repository" || !repository.get(alias)?.is_null() {
+                    return None;
+                }
+                not_found.insert(alias_index(alias)?);
             }
-            Some(_) => return None,
         }
     }
-    Some(Ok(out))
-}
-
-/// The several read (`IssuesWithClosers`): each alias the answer holds
-/// with its digest whole, the marks of the site kept beside it. An alias
-/// the answer leaves out was not asked; an alias the site holds not
-/// cannot be named (the component gives no words, so it cannot say which
-/// number the null stood for) and fails the read whole, fail closed; and
-/// so does a node that does not read whole. The read asks nothing of the
-/// closers or the merged changes, so a node that carries neither still
-/// answers: it is the digest that the batch of numbers was asked for.
-pub fn several(body: &[u8]) -> Got<Vec<(String, wit_site::TicketDigest)>> {
-    worded(several_answer(body))
-}
-
-/// The several answer read.
-fn several_answer(body: &[u8]) -> Read<Vec<(String, wit_site::TicketDigest)>> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
-    let mut out = Vec::new();
-    for digit in 0..10 {
-        match repository.get(format!("s{digit}")) {
-            None => {}
-            Some(Value::Null) => return None,
+    let mut slots = Vec::with_capacity(ALIASES);
+    for index in 0..ALIASES {
+        slots.push(match repository.get(format!("s{index}")) {
+            None => Slot::Absent,
+            Some(Value::Null) if not_found.contains(&index) => Slot::NotFound,
             Some(node) if node.is_object() => {
-                let number = number_of(node)?;
-                let digest = take!(digest_of(node, here));
-                out.push((number, digest));
+                Slot::Node(number_of(node)?, worded(read(node, here)))
             }
             Some(_) => return None,
-        }
+        });
     }
-    Some(Ok(out))
+    Some(slots)
+}
+
+/// One node of the closers document read whole: its digest, its closer
+/// and the merged changes of this project that closed it.
+fn with_closer_of(node: &Value, here: Option<u64>) -> Read<wit_site::WithCloser> {
+    let digest = take!(digest_of(node, here));
+    let closer = closes_closer(node, here)?;
+    let merged = match node.get("closedByPullRequestsReferences") {
+        None => return None,
+        Some(Value::Null) => Vec::new(),
+        Some(conn) => take!(merged_of(conn, here)),
+    };
+    Some(Ok(wit_site::WithCloser {
+        digest,
+        closer,
+        merged,
+    }))
+}
+
+/// The several-with-closers read (`IssuesWithClosers`): each alias's
+/// slot, a node with its digest, its closer and its merged changes. The
+/// component pairs the slots with the keys it was asked; a node that does
+/// not read whole carries its word, alone.
+pub fn several_with_closers(body: &[u8]) -> Got<Vec<Slot<wit_site::WithCloser>>> {
+    aliased(body, with_closer_of)
+}
+
+/// The several read (`IssuesWithClosers`): each alias's slot, a node with
+/// its digest whole, the marks of the site kept beside it. The read asks
+/// nothing of the closers or the merged changes, so a node that carries
+/// neither still answers: it is the digest the batch was asked for.
+pub fn several(body: &[u8]) -> Got<Vec<Slot<wit_site::TicketDigest>>> {
+    aliased(body, digest_of)
 }
 
 // The board's readers: the queue page, the aliased blockers and the open
@@ -2299,35 +2319,14 @@ fn blocker_of(node: &Value, number: &str) -> Option<wit_site::Blocker> {
     })
 }
 
-/// The as-blockers read (`ItemsWithState`): each alias the answer holds,
-/// keyed by the number the site itself names, with its state. An alias the
-/// answer leaves out was not asked; an alias the site holds not cannot be
-/// named (the component gives no words, so it cannot say which number the
-/// null stood for) and fails the read whole, fail closed. A node of
-/// another type, or of a state its kind does not give, answers none for
-/// that number alone.
-pub fn as_blockers(body: &[u8]) -> Got<Vec<(String, Got<wit_site::Blocker>)>> {
-    as_blockers_answer(body).ok_or(Unread::Malformed)
-}
-
-/// The as-blockers answer read, None where it does not parse.
-fn as_blockers_answer(body: &[u8]) -> Option<Vec<(String, Got<wit_site::Blocker>)>> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let mut out = Vec::new();
-    for digit in 0..10 {
-        match repository.get(format!("s{digit}")) {
-            None => {}
-            Some(Value::Null) => return None,
-            Some(node) if node.is_object() => {
-                let number = number_of(node)?;
-                let blocker = blocker_of(node, &number).ok_or(Unread::Malformed);
-                out.push((number, blocker));
-            }
-            Some(_) => return None,
-        }
-    }
-    Some(out)
+/// The as-blockers read (`ItemsWithState`): each alias's slot, a node
+/// with its state as a blocker. A node of another type, or of a state its
+/// kind does not give, carries its word for that number alone.
+pub fn as_blockers(body: &[u8]) -> Got<Vec<Slot<wit_site::Blocker>>> {
+    aliased(body, |node, _| {
+        let number = number_of(node)?;
+        Some(blocker_of(node, &number).ok_or(Unread::Malformed))
+    })
 }
 
 /// The open changes read (`BoardPulls`): the open changes of the one page,

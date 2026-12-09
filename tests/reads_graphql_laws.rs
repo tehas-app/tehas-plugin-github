@@ -40,6 +40,20 @@ fn recorded(path: &str) -> Vec<u8> {
     )
 }
 
+/// The nodes of a batch answer in alias order, each with the number the
+/// site names and its value or word; an alias left out, and one the site
+/// holds not, take no part (the handle pairs the slots with the keys it
+/// asked, in the laws of `src/adapter_export.rs`).
+fn present<V>(slots: Vec<reads_graphql::Slot<V>>) -> Vec<(String, Result<V, tehas_ports::Unread>)> {
+    slots
+        .into_iter()
+        .filter_map(|slot| match slot {
+            reads_graphql::Slot::Node(number, value) => Some((number, value)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// A run's status, as one word: `queued`, `running`, or `done:` with
 /// the conclusion.
 fn word(status: &CheckStatus) -> String {
@@ -1118,9 +1132,10 @@ fn reads_graphql_a_count_without_a_number_answers_none() {
 #[test]
 fn reads_graphql_the_closers_read_holds_the_digest_the_closer_and_the_changes() {
     let body = reslot("closers/b52-several-947.json", "i947", "s0");
-    let got = reads_graphql::several_with_closers(&body).expect("the closers");
+    let got = present(reads_graphql::several_with_closers(&body).expect("the closers"));
     assert_eq!(got.len(), 1);
     let (number, with) = &got[0];
+    let with = with.as_ref().expect("the node reads whole");
     assert_eq!(number, "947");
     assert_digest(
         &with.digest,
@@ -1145,36 +1160,38 @@ fn reads_graphql_the_closers_read_holds_the_digest_the_closer_and_the_changes() 
 
 /// The several-with-closers read of an open ticket: no closer and no
 /// merged change (composed from the IssuesWithClosers document's shape);
-/// an alias left out is not asked; and the refusals: a present alias the
-/// site holds not, and a node that does not read whole.
+/// an alias left out is not asked; a present null that no NOT_FOUND error
+/// vouches for fails the read; and a node that does not read whole is
+/// unread for its number alone.
 #[test]
 fn reads_graphql_the_closers_read_fails_closed_on_a_node_it_cannot_name() {
     let open = r#"{"number":951,"title":"Open","body":"","state":"OPEN","stateReason":null,"url":"u","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closes":{"nodes":[]},"closedByPullRequestsReferences":{"totalCount":0,"nodes":[]}}"#;
     let body = format!(r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{open}}}}}}}"#);
-    let got = reads_graphql::several_with_closers(body.as_bytes()).expect("open");
+    let got = present(reads_graphql::several_with_closers(body.as_bytes()).expect("open"));
     assert_eq!(got.len(), 1);
-    assert!(got[0].1.closer.is_none());
-    assert!(got[0].1.merged.is_empty());
+    let with = got[0].1.as_ref().expect("whole");
+    assert!(with.closer.is_none());
+    assert!(with.merged.is_empty());
     let empty = r#"{"data":{"repository":{"databaseId":1411216280}}}"#;
     assert_eq!(
-        reads_graphql::several_with_closers(empty.as_bytes())
-            .expect("none asked")
-            .len(),
+        present(reads_graphql::several_with_closers(empty.as_bytes()).expect("none asked")).len(),
         0
     );
     let null = r#"{"data":{"repository":{"databaseId":1411216280,"s0":null}}}"#;
     assert!(reads_graphql::several_with_closers(null.as_bytes()).is_err());
     let bad = r#"{"data":{"repository":{"databaseId":1411216280,"s0":{"number":1}}}}"#;
-    assert!(reads_graphql::several_with_closers(bad.as_bytes()).is_err());
+    let got = present(reads_graphql::several_with_closers(bad.as_bytes()).expect("one node"));
+    assert_eq!(got.len(), 1);
+    assert!(got[0].1.is_err(), "the node is unread alone");
 }
 
 /// The several read of the two asked tickets: each number with its
 /// digest whole, the marks of the site kept beside the answer. The read
 /// asks nothing of closers or merged changes, so a node that carries
 /// neither still answers (composed from the IssuesWithClosers document's
-/// shape, without the closer fields); an alias left out was not asked;
-/// and the refusals: a present alias the site holds not, and a node that
-/// does not read whole.
+/// shape, without the closer fields); an alias left out was not asked; a
+/// present null no NOT_FOUND error vouches for fails the read; and a node
+/// that does not read whole is unread for its number alone.
 #[test]
 fn reads_graphql_the_several_read_holds_the_digests_and_their_marks() {
     let marked = r#"{"number":947,"title":"Marked","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"u","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":1,"nodes":[{"name":"tehas:shipped"}]},"parent":null,"closes":{"nodes":[]}}"#;
@@ -1182,30 +1199,30 @@ fn reads_graphql_the_several_read_holds_the_digests_and_their_marks() {
     let body = format!(
         r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{marked},"s2":{open}}}}}}}"#
     );
-    let got = reads_graphql::several(body.as_bytes()).expect("the digests");
+    let got = present(reads_graphql::several(body.as_bytes()).expect("the digests"));
     assert_eq!(got.len(), 2, "the two numbers asked");
     assert_eq!(got[0].0, "947");
-    assert_digest(&got[0].1, "947", "Marked", "closed:done");
-    let words: Vec<String> = got[0].1.marks.iter().map(mark_word).collect();
+    let first = got[0].1.as_ref().expect("whole");
+    assert_digest(first, "947", "Marked", "closed:done");
+    let words: Vec<String> = first.marks.iter().map(mark_word).collect();
     assert_eq!(words, ["state:Shipped".to_string()]);
-    assert_eq!(got[0].1.labels, ["tehas:shipped".to_string()]);
+    assert_eq!(first.labels, ["tehas:shipped".to_string()]);
     assert_eq!(got[1].0, "951");
-    assert_digest(&got[1].1, "951", "Open", "open");
+    assert_digest(got[1].1.as_ref().expect("whole"), "951", "Open", "open");
     assert!(
-        got[0].1.marks_held.is_empty(),
+        first.marks_held.is_empty(),
         "the document gives no ids, so none is held"
     );
     let empty = r#"{"data":{"repository":{"databaseId":1411216280}}}"#;
     assert_eq!(
-        reads_graphql::several(empty.as_bytes())
-            .expect("none asked")
-            .len(),
+        present(reads_graphql::several(empty.as_bytes()).expect("none asked")).len(),
         0
     );
     let null = r#"{"data":{"repository":{"databaseId":1411216280,"s0":null}}}"#;
     assert!(reads_graphql::several(null.as_bytes()).is_err());
     let bad = r#"{"data":{"repository":{"databaseId":1411216280,"s0":{"number":1}}}}"#;
-    assert!(reads_graphql::several(bad.as_bytes()).is_err());
+    let got = present(reads_graphql::several(bad.as_bytes()).expect("one node"));
+    assert!(got[0].1.is_err(), "the node is unread alone");
 }
 
 /// The body edits read of the never-edited issue: the three versions the
@@ -1266,7 +1283,7 @@ fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
     let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
     let bad = String::from_utf8(recorded("edits/count-off/issue-7.json")).unwrap();
     let body = format!(r#"{{"data":{{"repository":{{"s0":{good},"s3":{bad}}}}}}}"#);
-    let got = reads_graphql::body_edits_of(body.as_bytes()).expect("the batch");
+    let got = present(reads_graphql::body_edits_of(body.as_bytes()).expect("the batch"));
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].0, "7");
     assert_eq!(got[0].1.as_ref().expect("whole").len(), 3);
@@ -1278,23 +1295,6 @@ fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
         got[1].1.is_err(),
         "the one that does not read whole answers none"
     );
-}
-
-/// The batch body edits read of a whole answer must answer together: one
-/// node that does not read whole fails the read, where `body-edits-of`
-/// fails that number alone.
-#[test]
-fn reads_graphql_the_together_read_fails_where_one_node_does_not_read() {
-    let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
-    let bad = String::from_utf8(recorded("edits/count-off/issue-7.json")).unwrap();
-    let both = format!(r#"{{"data":{{"repository":{{"s0":{good},"s3":{bad}}}}}}}"#);
-    assert!(reads_graphql::body_edits_together(both.as_bytes()).is_err());
-    let all = format!(r#"{{"data":{{"repository":{{"s0":{good},"s3":{good}}}}}}}"#);
-    let got = reads_graphql::body_edits_together(all.as_bytes()).expect("together");
-    assert_eq!(got.len(), 2);
-    assert!(got
-        .iter()
-        .all(|(_, e)| e.as_ref().is_ok_and(|e| e.len() == 3)));
 }
 
 /// The batch comment edits read of the live comment: the one comment,
@@ -1510,7 +1510,7 @@ fn reads_graphql_an_open_work_answer_that_is_no_page_answers_none() {
 #[test]
 fn reads_graphql_the_as_blockers_read_names_each_number_it_owns() {
     let body = r#"{"data":{"repository":{"s0":{"__typename":"Issue","number":3,"state":"OPEN"},"s3":{"__typename":"PullRequest","number":7,"state":"MERGED"},"s5":{"__typename":"Discussion","number":8,"state":"OPEN"},"s7":{"__typename":"Issue","number":9,"state":"WEIRD"}}}}"#;
-    let got = reads_graphql::as_blockers(body.as_bytes()).expect("the batch");
+    let got = present(reads_graphql::as_blockers(body.as_bytes()).expect("the batch"));
     assert_eq!(got.len(), 4);
     assert_eq!(got[0].0, "3");
     let blocker = got[0].1.as_ref().expect("the issue reads");
@@ -1549,10 +1549,12 @@ fn reads_graphql_the_as_blockers_read_fails_closed_on_a_node_it_cannot_name() {
     let no_repository = r#"{"data":{"repository":null}}"#;
     assert!(reads_graphql::as_blockers(no_repository.as_bytes()).is_err());
     // An alias the answer leaves out was not asked: it takes no part.
-    let got = reads_graphql::as_blockers(
-        br#"{"data":{"repository":{"s4":{"__typename":"Issue","number":12,"state":"CLOSED"}}}}"#,
-    )
-    .expect("the one asked");
+    let got = present(
+        reads_graphql::as_blockers(
+            br#"{"data":{"repository":{"s4":{"__typename":"Issue","number":12,"state":"CLOSED"}}}}"#,
+        )
+        .expect("the one asked"),
+    );
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].0, "12");
     assert!(matches!(
@@ -1560,10 +1562,12 @@ fn reads_graphql_the_as_blockers_read_fails_closed_on_a_node_it_cannot_name() {
         outcome::BlockerState::Closed
     ));
     // A merged state is the change's word alone.
-    let got = reads_graphql::as_blockers(
-        br#"{"data":{"repository":{"s0":{"__typename":"Issue","number":5,"state":"MERGED"}}}}"#,
-    )
-    .expect("the one asked");
+    let got = present(
+        reads_graphql::as_blockers(
+            br#"{"data":{"repository":{"s0":{"__typename":"Issue","number":5,"state":"MERGED"}}}}"#,
+        )
+        .expect("the one asked"),
+    );
     assert!(got[0].1.is_err(), "an issue is never merged");
 }
 
@@ -1683,10 +1687,6 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
         assert!(reads_graphql::several(body).is_err(), "several");
         assert!(reads_graphql::body_edits(body).is_err(), "body_edits");
         assert!(reads_graphql::body_edits_of(body).is_err(), "body_edits_of");
-        assert!(
-            reads_graphql::body_edits_together(body).is_err(),
-            "body_edits_together"
-        );
         assert!(
             reads_graphql::comment_edits_of(body).is_err(),
             "comment_edits_of"

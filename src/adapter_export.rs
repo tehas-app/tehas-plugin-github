@@ -41,6 +41,7 @@ use tehas_ports::{Outcome, Pool, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as world;
+use crate::reads_graphql::{Slot, ALIASES};
 use crate::routes::{self, Call};
 use crate::status;
 use crate::transport::{self, Outbound, Transport};
@@ -661,20 +662,21 @@ fn read_count(_headers: &[(String, String)], body: &[u8]) -> Got<String> {
     crate::reads_graphql::count(body)
 }
 
-/// The reader of the several-with-closers read: each asked number with
-/// its digest, its closer and its merged changes.
+/// The reader of the several-with-closers read: each alias's slot, a
+/// node with its digest, its closer and its merged changes.
 fn read_several_with_closers(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<Vec<(String, wit_site::WithCloser)>> {
+) -> Got<Vec<Slot<wit_site::WithCloser>>> {
     crate::reads_graphql::several_with_closers(body)
 }
 
-/// The reader of the several read: each asked number with its digest.
+/// The reader of the several read: each alias's slot, a node with its
+/// digest.
 fn read_several(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<Vec<(String, wit_site::TicketDigest)>> {
+) -> Got<Vec<Slot<wit_site::TicketDigest>>> {
     crate::reads_graphql::several(body)
 }
 
@@ -688,17 +690,8 @@ fn read_body_edits(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::
 fn read_body_edits_of(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
+) -> Got<Vec<Slot<wit_site::WholeEdit>>> {
     crate::reads_graphql::body_edits_of(body)
-}
-
-/// The reader of the together read: the batch that answers whole or not
-/// at all.
-fn read_body_edits_together(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
-    crate::reads_graphql::body_edits_together(body)
 }
 
 /// The reader of the changed-files read: the files a change changes,
@@ -724,7 +717,7 @@ fn read_open_work(
 fn read_as_blockers(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<Vec<(String, Got<wit_site::Blocker>)>> {
+) -> Got<Vec<Slot<wit_site::Blocker>>> {
     crate::reads_graphql::as_blockers(body)
 }
 
@@ -745,12 +738,53 @@ fn read_activity(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::To
     crate::reads_graphql::activity(body)
 }
 
+/// The number of a ticket key, where it is one: a key given by its key
+/// text names no number an aliased document can ask.
+fn ticket_number(key: &wit_site::TicketKey) -> Option<&str> {
+    match key {
+        wit_site::TicketKey::Number(number) => Some(number),
+        wit_site::TicketKey::Key(_) => None,
+    }
+}
+
+/// A batch's answers, or the read's failure given to every asked key.
+fn each_key<K: Clone, V>(
+    keys: &[K],
+    answers: Result<Vec<(K, Answer<V>)>, wit_site::Outcome>,
+) -> Vec<(K, Answer<V>)> {
+    answers.unwrap_or_else(|outcome| {
+        keys.iter()
+            .map(|key| (key.clone(), Err(outcome.clone())))
+            .collect()
+    })
+}
+
 /// One entry of a batch read: the value the answer vouched for it, or the
 /// ports' unread word for the one entry it could not vouch (never
 /// recorded: the item's failure is the value's, not a call the handle
 /// met).
 fn entry_answer<V>(value: Got<V>) -> Answer<V> {
     value.map_err(|word| crate::bindings::outcome_to_world(Outcome::Unread(word)))
+}
+
+/// Each number's history held to the bound: a history longer than the
+/// bound is that number's `Unread(Cut)`, alone.
+fn edits_within(
+    answers: Vec<(String, Answer<wit_site::WholeEdit>)>,
+    bound: wit_site::Bound,
+) -> Vec<(String, Answer<wit_site::WholeEdit>)> {
+    answers
+        .into_iter()
+        .map(|(no, answer)| match answer {
+            Ok(edits) if edits.len() > bound as usize => (
+                no,
+                Err(crate::bindings::outcome_to_world(Outcome::Unread(
+                    Unread::Cut,
+                ))),
+            ),
+            answer => (no, answer),
+        })
+        .collect()
 }
 
 /// The batch arm of the edits reads: each number's own answer, a number
@@ -938,6 +972,72 @@ trait Handle {
             return Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
         }
         Ok(())
+    }
+
+    /// One batch read of an aliased document, paired with the keys asked:
+    /// alias i is the i-th asked key, and each asked key has exactly one
+    /// answer in the order asked. Before any request: no keys ask
+    /// nothing; more keys than the document's ten aliases are the
+    /// caller's bad input, `Refused(Invalid)`; a key that is no number
+    /// cannot be asked by number, `Refused(Unsupported)`, and a number
+    /// that is no number word is `Refused(Invalid)`. After the answer: a
+    /// node is its key's value or its own unread word, and a null the
+    /// site's NOT_FOUND vouches for is `NotFound` for its key alone; an
+    /// answer that leaves an asked key out, names a number not asked, or
+    /// holds an alias past the keys fails the read, `Unread(Malformed)`.
+    /// A failed read, refused or met, is recorded once and is the `Err`
+    /// the caller gives every key.
+    fn batch<K, V>(
+        &self,
+        port: &str,
+        method: &str,
+        keys: &[K],
+        number: impl Fn(&K) -> Option<&str>,
+        read: Reader<Vec<Slot<V>>>,
+    ) -> Result<Vec<(K, Answer<V>)>, wit_site::Outcome>
+    where
+        K: Clone,
+    {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let refused = |refusal| Err(self.recorded(port, Outcome::Refused(refusal)));
+        if keys.len() > ALIASES {
+            return refused(Refusal::Invalid);
+        }
+        let mut numbers = Vec::with_capacity(keys.len());
+        for key in keys {
+            let Some(word) = number(key) else {
+                return refused(Refusal::Unsupported);
+            };
+            match (routes::check_value("number", word), word.parse::<u64>()) {
+                (Ok(()), Ok(n)) => numbers.push(n),
+                _ => return refused(Refusal::Invalid),
+            }
+        }
+        let slots = self.read_words(port, method, no_words(), read)?;
+        let malformed = || Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
+        let mut answers = Vec::with_capacity(keys.len());
+        for (index, slot) in slots.into_iter().enumerate() {
+            match (keys.get(index), slot) {
+                (None, Slot::Absent) => {}
+                (Some(key), Slot::NotFound) => answers.push((
+                    key.clone(),
+                    Err(crate::bindings::outcome_to_world(Outcome::NotFound)),
+                )),
+                (Some(key), Slot::Node(named, value)) => {
+                    if named.parse::<u64>().ok() != Some(numbers[index]) {
+                        return malformed();
+                    }
+                    answers.push((key.clone(), entry_answer(value)));
+                }
+                _ => return malformed(),
+            }
+        }
+        if answers.len() != keys.len() {
+            return malformed();
+        }
+        Ok(answers)
     }
 
     /// One method's answer through the gates with the caller's words
@@ -1262,43 +1362,31 @@ impl wit_site::GuestTickets for Tickets {
         self.read_words("tickets", "count", no_words(), read_count)
     }
 
+    /// The host fills each number of the aliased question from the keys
+    /// asked, alias i the i-th key; each asked key has one answer, in the
+    /// order asked ([`Handle::batch`]).
     fn several(
         &self,
-        _keys: Vec<wit_site::TicketKey>,
+        keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::TicketDigest>)> {
-        // The host fills every number of the aliased question; the answer
-        // names each number it holds, and the list keeps the site's order.
-        // A failure of the read itself is recorded by the funnel alone and
-        // answers the empty list, as the batch reads do.
-        match self.read_words("tickets", "several", no_words(), read_several) {
-            Ok(items) => items
-                .into_iter()
-                .map(|(number, digest)| (wit_site::TicketKey::Number(number), Ok(digest)))
-                .collect(),
-            Err(_) => Vec::new(),
-        }
+        let answers = self.batch("tickets", "several", &keys, ticket_number, read_several);
+        each_key(&keys, answers)
     }
 
+    /// As [`several`](wit_site::GuestTickets::several), each digest with
+    /// its closer and its merged changes.
     fn several_with_closers(
         &self,
-        _keys: Vec<wit_site::TicketKey>,
+        keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::WithCloser>)> {
-        // The host fills every number of the aliased question; the answer
-        // names each number it holds, and the list keeps the site's order.
-        // A failure of the read itself is recorded by the funnel alone and
-        // answers the empty list, as the batch reads do.
-        match self.read_words(
+        let answers = self.batch(
             "tickets",
             "several-with-closers",
-            no_words(),
+            &keys,
+            ticket_number,
             read_several_with_closers,
-        ) {
-            Ok(items) => items
-                .into_iter()
-                .map(|(number, closer)| (wit_site::TicketKey::Number(number), Ok(closer)))
-                .collect(),
-            Err(_) => Vec::new(),
-        }
+        );
+        each_key(&keys, answers)
     }
 
     /// The window whole alone, read in the forward document's one page:
@@ -1897,36 +1985,52 @@ impl wit_site::GuestBlueprints for Blueprints {
         self.read_words("blueprints", "comment-edits", no_words(), read_note_edits)
     }
 
+    /// The host fills each alias from the numbers asked, alias i the i-th
+    /// number; each number has one answer in the order asked, a history
+    /// that does not read whole, or one longer than the bound, unread for
+    /// that number alone ([`Handle::batch`]).
     fn body_edits_of(
         &self,
-        _nos: Vec<wit_site::BlueprintNo>,
-        _bound: wit_site::Bound,
+        nos: Vec<wit_site::BlueprintNo>,
+        bound: wit_site::Bound,
     ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)> {
-        // The host fills every alias; the answer names each number it
-        // holds, and a number it cannot vouch whole is unread, alone.
-        match self.read_words(
+        let answers = self.batch(
             "blueprints",
             "body-edits-of",
-            no_words(),
+            &nos,
+            |no| Some(no.as_str()),
             read_body_edits_of,
-        ) {
-            Ok(asked) => item_answers(asked),
-            Err(_) => Vec::new(),
-        }
+        );
+        each_key(&nos, answers.map(|answers| edits_within(answers, bound)))
     }
 
+    /// As `body-edits-of`, but the read itself fails where it fails, and
+    /// a history that does not read whole, which the site names no one
+    /// number for, fails the read; a number the site holds not stays
+    /// `NotFound` for that number alone.
     fn body_edits_together(
         &self,
-        _nos: Vec<wit_site::BlueprintNo>,
-        _bound: wit_site::Bound,
+        nos: Vec<wit_site::BlueprintNo>,
+        bound: wit_site::Bound,
     ) -> Answer<Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>> {
-        self.read_words(
-            "blueprints",
-            "body-edits-together",
-            no_words(),
-            read_body_edits_together,
-        )
-        .map(item_answers)
+        let answers = edits_within(
+            self.batch(
+                "blueprints",
+                "body-edits-together",
+                &nos,
+                |no| Some(no.as_str()),
+                read_body_edits_of,
+            )?,
+            bound,
+        );
+        let unread = answers.iter().find_map(|(_, answer)| match answer {
+            Err(outcome @ wit_site::Outcome::Unread(_)) => Some(outcome.clone()),
+            _ => None,
+        });
+        if let Some(outcome) = unread {
+            return Err(outcome);
+        }
+        Ok(answers)
     }
 
     fn comment_edits_of(
@@ -2207,19 +2311,20 @@ impl wit_site::GuestBoard for Board {
     }
 
     /// A served persisted read: the body names `ItemsWithState` and gives
-    /// no variable, the host filling every number of the aliased question;
-    /// the answer keys itself by the numbers the site gives, and a number
-    /// it cannot vouch whole is unread, alone. A failure of the read itself
-    /// is recorded by the funnel alone and answers the empty list, as the
-    /// batch reads do.
-    fn as_blockers(&self, _numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Blocker>)> {
-        match self.read_words("board", "as-blockers", no_words(), read_as_blockers) {
-            Ok(asked) => asked
-                .into_iter()
-                .map(|(number, blocker)| (number, entry_answer(blocker)))
-                .collect(),
-            Err(_) => Vec::new(),
-        }
+    /// no variable, the host filling each number of the aliased question
+    /// from the numbers asked, alias i the i-th number. Each number has
+    /// one answer in the order asked: a number that names neither a
+    /// ticket nor a change is `NotFound` alone, and a node of another type
+    /// or state is unread alone ([`Handle::batch`]).
+    fn as_blockers(&self, numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Blocker>)> {
+        let answers = self.batch(
+            "board",
+            "as-blockers",
+            &numbers,
+            |number| Some(number.as_str()),
+            read_as_blockers,
+        );
+        each_key(&numbers, answers)
     }
 }
 
@@ -2879,6 +2984,44 @@ mod tests {
         let (got, asked) = through(reply(found()), || Tickets::default().several(Vec::new()));
         assert!(asked.is_empty());
         assert!(got.is_empty());
+    }
+
+    /// The together read answers each number as `body-edits-of` does, but
+    /// a history that does not read whole fails the read, which the site
+    /// names no one number for; a number the site holds not stays
+    /// `NotFound` alone.
+    #[test]
+    fn the_together_read_fails_where_one_history_does_not_read() {
+        let good = String::from_utf8(
+            include_bytes!("../tests/recorded/edits/never-edited/issue-7.json").to_vec(),
+        )
+        .expect("utf-8");
+        let bad = String::from_utf8(
+            include_bytes!("../tests/recorded/edits/count-off/issue-7.json").to_vec(),
+        )
+        .expect("utf-8");
+        let nos = || vec!["7".to_string(), "7".to_string()];
+        let reply = |body: Vec<u8>| vec![answered(200, &[], &body)];
+        let (got, _) = through(
+            reply(aliased_answer(&[("s0", good.clone()), ("s1", bad)], "null")),
+            || Blueprints::default().body_edits_together(nos(), 10),
+        );
+        assert!(matches!(
+            got.expect_err("together fails"),
+            wit_site::Outcome::Unread(_)
+        ));
+        let (got, _) = through(
+            reply(aliased_answer(
+                &[("s0", good.clone()), ("s1", good)],
+                "null",
+            )),
+            || Blueprints::default().body_edits_together(nos(), 10),
+        );
+        let got = got.expect("together");
+        assert_eq!(got.len(), 2);
+        assert!(got
+            .iter()
+            .all(|(_, e)| e.as_ref().is_ok_and(|e| e.len() == 3)));
     }
 
     /// The reads the corpus holds no whole document for answer the ports'
