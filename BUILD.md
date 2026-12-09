@@ -212,8 +212,14 @@ The graphql reads ask through the persisted operations: the body names
 the operation, never the document text (the factory's decision 196),
 and gives no variable: the host fills the owner and the name from the
 instance and every other variable from the port call in flight, and a
-mapping whose graphql routes do not keep those words does not load. An
-operation the corpus does not hold builds nothing, before any request.
+mapping whose graphql routes do not keep those words does not load. The
+history (`IssueEvents`) rests on one such host duty: the host fills the
+document's `$types` from the call's `only` with the factory port's kind
+table. The component maps the same table (`HISTORY_TYPES` in
+`reads_graphql.rs`) to refuse an `only` no item type gives and to keep
+the events of the kinds asked; it sends no `$types` of its own, so no
+law reads a sent `$types`. An operation the corpus does not hold builds
+nothing, before any request.
 Every operation outside them, read or write, arrives as the ports'
 `Refused(Unsupported)`, and words a request cannot be built from never
 reach the host: fail closed, never sent. The three web words (`cite`,

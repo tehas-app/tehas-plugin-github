@@ -235,6 +235,10 @@ const SERVED_READS: &[ServedRead] = &[
     // vocabulary, the search and the closers, each on its persisted
     // operation, the host filling every variable. The edits of a note
     // are not served, as the blueprints' comment edits are not (below).
+    // The history's `$types`: the host fills it from the call's `only`
+    // with the factory port's kind table; the component maps the same
+    // table to refuse what no item type gives and to keep the kinds
+    // asked, and sends no `$types` of its own.
     ServedRead {
         port: "tickets",
         method: "history",
