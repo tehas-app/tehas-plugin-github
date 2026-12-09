@@ -627,12 +627,13 @@ fn read_branch_checks(
     crate::reads_graphql::branch_checks(body)
 }
 
-/// The reader of the history read: the ticket's events, oldest first.
+/// The reader of the history read: the ticket's events, oldest first,
+/// beside the number of the issue answered.
 fn read_history(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<crate::reads_graphql::TypedHistory> {
-    crate::reads_graphql::history_typed(body)
+) -> Got<(u64, crate::reads_graphql::TypedHistory)> {
+    crate::reads_graphql::history_typed(body).map(|history| (history.number, history))
 }
 
 /// The reader of the note edits read and the blueprint comment edits
@@ -650,14 +651,16 @@ fn read_comment_edits_of(
     crate::reads_graphql::comment_edits_of(body)
 }
 
-/// The reader of the blockers read: what the ticket waits on, whole.
-fn read_blockers(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeBlocker> {
-    crate::reads_graphql::blockers(body)
+/// The reader of the blockers read: what the ticket waits on, whole,
+/// beside the number of the issue answered.
+fn read_blockers(_headers: &[(String, String)], body: &[u8]) -> Got<(u64, wit_site::WholeBlocker)> {
+    crate::reads_graphql::blockers_numbered(body)
 }
 
-/// The reader of the parts read: the ticket's parts, whole.
-fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholePart> {
-    crate::reads_graphql::parts(body)
+/// The reader of the parts read: the ticket's parts, whole, beside the
+/// number of the issue answered.
+fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Got<(u64, wit_site::WholePart)> {
+    crate::reads_graphql::parts_numbered(body)
 }
 
 /// The reader of the recent read and the ticket search read: the first
@@ -724,9 +727,9 @@ fn read_several(
 }
 
 /// The reader of the body edits read: the whole edit history of the one
-/// blueprint.
-fn read_body_edits(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeEdit> {
-    crate::reads_graphql::body_edits(body)
+/// blueprint, beside its number as answered.
+fn read_body_edits(_headers: &[(String, String)], body: &[u8]) -> Got<(u64, wit_site::WholeEdit)> {
+    crate::reads_graphql::body_edits_numbered(body)
 }
 
 /// The reader of the batch body edits read: each blueprint's own answer.
@@ -776,9 +779,13 @@ fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::Who
 }
 
 /// The reader of the activity read: the change's events, in the site's
-/// order, with the word on whether the site holds more.
-fn read_activity(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::TookChangeEvent> {
-    crate::reads_graphql::activity(body)
+/// order, with the word on whether the site holds more, beside the
+/// number of the pull request answered.
+fn read_activity(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<(u64, wit_site::TookChangeEvent)> {
+    crate::reads_graphql::activity_numbered(body)
 }
 
 /// The number of a ticket key, where it is one: a key given by its key
@@ -1018,6 +1025,41 @@ trait Handle {
         self.read_asked(port, method, no_words(), Some(asked), read)
     }
 
+    /// The number a keyed read asks by, checked before any request: a
+    /// key that is no number cannot be asked by number,
+    /// `Refused(Unsupported)`; a number that breaks the mapping's
+    /// `number` rule is `Refused(Invalid)`; each recorded, and no host
+    /// asked. A batch read checks each of its keys by it.
+    fn asked_number(&self, port: &str, number: Option<&str>) -> Answer<u64> {
+        let refused = |refusal| Err(self.recorded(port, Outcome::Refused(refusal)));
+        let Some(word) = number else {
+            return refused(Refusal::Unsupported);
+        };
+        match (routes::check_value("number", word), word.parse::<u64>()) {
+            (Ok(()), Ok(number)) => Ok(number),
+            _ => refused(Refusal::Invalid),
+        }
+    }
+
+    /// A single keyed read of the one item numbered `number`, as
+    /// [`Handle::read_keyed`], its reader giving the number the site
+    /// answered beside the value: an item of another number is no
+    /// answer of the read, `Unread(Malformed)`, recorded.
+    fn read_numbered<V>(
+        &self,
+        port: &str,
+        method: &str,
+        number: u64,
+        asked: Asked,
+        read: Reader<(u64, V)>,
+    ) -> Answer<V> {
+        let (answered, value) = self.read_keyed(port, method, asked, read)?;
+        if answered != number {
+            return Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
+        }
+        Ok(value)
+    }
+
     /// The one path of [`Handle::read_words`] and [`Handle::read_keyed`].
     fn read_asked<V>(
         &self,
@@ -1111,13 +1153,7 @@ trait Handle {
         }
         let mut numbers = Vec::with_capacity(keys.len());
         for key in keys {
-            let Some(word) = number(key) else {
-                return refused(Refusal::Unsupported);
-            };
-            match (routes::check_value("number", word), word.parse::<u64>()) {
-                (Ok(()), Ok(n)) => numbers.push(n),
-                _ => return refused(Refusal::Invalid),
-            }
+            numbers.push(self.asked_number(port, number(key))?);
         }
         let slots = self.read_asked(port, method, no_words(), Some(NO_PROJECT), read)?;
         let malformed = || Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
@@ -1588,13 +1624,16 @@ impl wit_site::GuestTickets for Tickets {
     /// A kind no item type gives (the priority, the unknown) and an empty
     /// `only` are refused before any request
     /// ([`history_item_types`](crate::reads_graphql::history_item_types)).
-    /// With no `only` every event is answered, of any type.
+    /// With no `only` every event is answered, of any type. The key is
+    /// checked before any request and the issue answered held to it
+    /// ([`Handle::asked_number`], [`Handle::read_numbered`]).
     fn history(
         &self,
-        _key: wit_site::TicketKey,
+        key: wit_site::TicketKey,
         window: wit_site::Window,
         only: Option<Vec<wit_site::HappenedKind>>,
     ) -> Answer<wit_site::TookTicketEvent> {
+        let number = self.asked_number("tickets", ticket_number(&key))?;
         let bound = self.whole_window("tickets", &window)?;
         let Some(types) = crate::reads_graphql::history_item_types(only.as_deref()) else {
             return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
@@ -1603,7 +1642,7 @@ impl wit_site::GuestTickets for Tickets {
             .iter()
             .map(|item| crate::reads_graphql::typename_of(item))
             .collect();
-        let took = self.read_keyed("tickets", "history", ASKED_ISSUE, read_history)?;
+        let took = self.read_numbered("tickets", "history", number, ASKED_ISSUE, read_history)?;
         if took.more {
             return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
         }
@@ -1658,12 +1697,18 @@ impl wit_site::GuestTickets for Tickets {
         self.read_words("tickets", "note-edits", no_words(), read_note_edits)
     }
 
-    fn blockers(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholeBlocker> {
-        self.read_keyed("tickets", "blockers", ASKED_ISSUE, read_blockers)
+    /// The ticket's blockers, whole: the key is checked before any
+    /// request and the issue answered held to it ([`Handle::asked_number`],
+    /// [`Handle::read_numbered`]).
+    fn blockers(&self, key: wit_site::TicketKey) -> Answer<wit_site::WholeBlocker> {
+        let number = self.asked_number("tickets", ticket_number(&key))?;
+        self.read_numbered("tickets", "blockers", number, ASKED_ISSUE, read_blockers)
     }
 
-    fn parts(&self, _key: wit_site::TicketKey) -> Answer<wit_site::WholePart> {
-        self.read_keyed("tickets", "parts", ASKED_ISSUE, read_parts)
+    /// The ticket's parts, whole, the key checked as the blockers' is.
+    fn parts(&self, key: wit_site::TicketKey) -> Answer<wit_site::WholePart> {
+        let number = self.asked_number("tickets", ticket_number(&key))?;
+        self.read_numbered("tickets", "parts", number, ASKED_ISSUE, read_parts)
     }
 
     /// The tickets closed at or after `since`. The document's `since` is
@@ -1847,11 +1892,16 @@ impl wit_site::GuestCodeHost for CodeHost {
         Err(self.answered("code_host", "change"))
     }
 
+    /// The files a change changes, whole: the number is checked before
+    /// any request ([`Handle::asked_number`]). The document
+    /// (`BoardMoreFiles`) selects no number of its change, so the answer
+    /// cannot be held to the number asked.
     fn changed_files(
         &self,
-        _no: wit_site::ChangeNo,
+        no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangedFile> {
+        self.asked_number("code_host", Some(&no))?;
         let files =
             self.read_keyed("code_host", "changed-files", ASKED_PULL, read_changed_files)?;
         self.within("code_host", files, bound)
@@ -1863,14 +1913,18 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// change events, in the site's order. The window whole alone, one
     /// page: a page that says more follows, or more events than the
     /// bound, is `Unread(Cut)`. The window last is refused: the last
-    /// document stays unregistered (tehas-factory#4540).
+    /// document stays unregistered (tehas-factory#4540). The number is
+    /// checked before any request and the pull request answered held to
+    /// it ([`Handle::asked_number`], [`Handle::read_numbered`]).
     fn activity(
         &self,
-        _no: wit_site::ChangeNo,
+        no: wit_site::ChangeNo,
         window: wit_site::Window,
     ) -> Answer<wit_site::TookChangeEvent> {
+        let number = self.asked_number("code_host", Some(&no))?;
         let bound = self.whole_window("code_host", &window)?;
-        let took = self.read_keyed("code_host", "activity", ASKED_PULL, read_activity)?;
+        let took =
+            self.read_numbered("code_host", "activity", number, ASKED_PULL, read_activity)?;
         if took.more {
             return Err(self.recorded("code_host", Outcome::Unread(Unread::Cut)));
         }
@@ -2215,12 +2269,22 @@ impl wit_site::GuestBlueprints for Blueprints {
         Vec::new()
     }
 
+    /// The edits of one body, oldest first: the number is checked before
+    /// any request and the blueprint answered held to it
+    /// ([`Handle::asked_number`], [`Handle::read_numbered`]).
     fn body_edits(
         &self,
-        _no: wit_site::BlueprintNo,
+        no: wit_site::BlueprintNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        let edits = self.read_keyed("blueprints", "body-edits", ASKED_ALONE, read_body_edits)?;
+        let number = self.asked_number("blueprints", Some(&no))?;
+        let edits = self.read_numbered(
+            "blueprints",
+            "body-edits",
+            number,
+            ASKED_ALONE,
+            read_body_edits,
+        )?;
         self.within("blueprints", edits, bound)
     }
 
@@ -3117,6 +3181,148 @@ mod tests {
         let rows = Tickets::take_reports(&handle);
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(word(&rows[0].outcome), not_found);
+    }
+
+    /// A single keyed read checks its key before any request, as a batch
+    /// read checks each of its keys: a ticket named by its key text names
+    /// no number the document can ask, `Refused(Unsupported)`; a number
+    /// that breaks the mapping's number rule is `Refused(Invalid)`; each
+    /// recorded once and no host asked. After the answer, the item the
+    /// site answered must be the one asked: an issue or a pull request of
+    /// another number is no answer of the read, `Unread(Malformed)`,
+    /// recorded. The asked number itself answers. The changed files'
+    /// document selects no number of its change, so that read checks its
+    /// key alone.
+    #[test]
+    fn a_keyed_read_asks_only_a_number_and_answers_only_that_number() {
+        let unsupported = word(&crate::bindings::outcome_to_world(Outcome::Refused(
+            Refusal::Unsupported,
+        )));
+        let invalid = word(&crate::bindings::outcome_to_world(Outcome::Refused(
+            Refusal::Invalid,
+        )));
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        let seven =
+            String::from_utf8(include_bytes!("../tests/recorded/edits/site/issue-7.json").to_vec())
+                .expect("utf-8");
+        let blockers = br#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"blockedBy":{"totalCount":0,"nodes":[]}}}}}"#.to_vec();
+        let parts = br#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"subIssues":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec();
+        let activity = br#"{"data":{"repository":{"pullRequest":{"number":7,"events":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}"#.to_vec();
+        let files = br#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec();
+        // Each read by the word it asks: a ticket key text, or a number
+        // word; its failure's word, or "ok".
+        type KeyedRead = Box<dyn Fn(Key) -> String>;
+        enum Key {
+            Text,
+            Number(&'static str),
+        }
+        fn ticket(key: Key) -> wit_site::TicketKey {
+            match key {
+                Key::Text => wit_site::TicketKey::Key("elsewhere/7".to_string()),
+                Key::Number(n) => wit_site::TicketKey::Number(n.to_string()),
+            }
+        }
+        fn number(key: Key) -> String {
+            match key {
+                Key::Text => "elsewhere/7".to_string(),
+                Key::Number(n) => n.to_string(),
+            }
+        }
+        fn failed<V>(got: Result<V, wit_site::Outcome>) -> String {
+            got.err().map_or("ok".to_string(), |o| word(&o))
+        }
+        let reads: Vec<(&str, Vec<u8>, bool, KeyedRead)> = vec![
+            (
+                "history",
+                history_answer(1, false),
+                true,
+                Box::new(|key| {
+                    failed(Tickets::default().history(
+                        ticket(key),
+                        wit_site::Window::Whole(10),
+                        None,
+                    ))
+                }),
+            ),
+            (
+                "blockers",
+                blockers,
+                true,
+                Box::new(|key| failed(Tickets::default().blockers(ticket(key)))),
+            ),
+            (
+                "parts",
+                parts,
+                true,
+                Box::new(|key| failed(Tickets::default().parts(ticket(key)))),
+            ),
+            (
+                "activity",
+                activity,
+                true,
+                Box::new(|key| {
+                    failed(CodeHost::default().activity(number(key), wit_site::Window::Whole(10)))
+                }),
+            ),
+            (
+                "body-edits",
+                aliased_answer(&[("s0", seven)], "[]"),
+                true,
+                Box::new(|key| failed(Blueprints::default().body_edits(number(key), 10))),
+            ),
+            (
+                "changed-files",
+                files,
+                false,
+                Box::new(|key| failed(CodeHost::default().changed_files(number(key), 10))),
+            ),
+        ];
+        for (name, body, numbered, read) in reads {
+            let tickets = matches!(name, "history" | "blockers" | "parts");
+            let text_word = if tickets { &unsupported } else { &invalid };
+            let before = [
+                (Key::Text, text_word),
+                (Key::Number("abc"), &invalid),
+                (Key::Number("-7"), &invalid),
+                (Key::Number(""), &invalid),
+            ];
+            for (key, want) in before {
+                let (got, asked) = through(vec![answered(200, &[], &body)], || read(key));
+                assert_eq!(&got, want, "{name}");
+                assert!(asked.is_empty(), "{name} asked the host");
+            }
+            let (got, asked) = through(vec![answered(200, &[], &body)], || read(Key::Number("7")));
+            assert_eq!(got, "ok", "{name} of the number asked");
+            assert_eq!(asked.len(), 1, "{name}");
+            if numbered {
+                let (got, asked) =
+                    through(vec![answered(200, &[], &body)], || read(Key::Number("8")));
+                assert_eq!(got, malformed, "{name} answered for another number");
+                assert_eq!(asked.len(), 1, "{name}");
+            }
+        }
+        // Each refusal and each answer of another number is recorded once.
+        let handle = Tickets::default();
+        let _ = through(Vec::new(), || {
+            handle.blockers(wit_site::TicketKey::Key("elsewhere/7".to_string()))
+        });
+        let _ = through(Vec::new(), || {
+            handle.parts(wit_site::TicketKey::Number("abc".to_string()))
+        });
+        let _ = through(vec![answered(200, &[], &history_answer(1, false))], || {
+            handle.history(
+                wit_site::TicketKey::Number("8".to_string()),
+                wit_site::Window::Whole(10),
+                None,
+            )
+        });
+        let rows: Vec<(String, u32)> = Tickets::take_reports(&handle)
+            .iter()
+            .map(|row| (word(&row.outcome), row.calls))
+            .collect();
+        assert_eq!(rows, [(unsupported, 1), (invalid, 1), (malformed, 1)]);
     }
 
     /// The aliased batch reads answer the ports' `NotFound` for every key

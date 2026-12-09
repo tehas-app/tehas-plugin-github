@@ -789,12 +789,14 @@ fn actor_of(node: &Value) -> Option<wit_site::Account> {
 /// The number a node names, as the port carries it: a decimal word of
 /// a positive number.
 fn number_of(node: &Value) -> Option<String> {
-    Some(
-        node.get("number")
-            .and_then(Value::as_u64)
-            .filter(|n| *n > 0)?
-            .to_string(),
-    )
+    Some(positive_number(node)?.to_string())
+}
+
+/// The number of a node as the site gives it: a whole number above zero.
+fn positive_number(node: &Value) -> Option<u64> {
+    node.get("number")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
 }
 
 /// A count of a node, held to the ports' width.
@@ -1637,8 +1639,11 @@ pub fn typename_of(item: &str) -> String {
 
 /// A history page read with the `__typename` of each event's node beside
 /// it, so a read with `only` can keep the events of the item types and
-/// the kinds it asked alone.
+/// the kinds it asked alone, and with the number of the issue the site
+/// answered, so the read can hold it to the number asked.
 pub struct TypedHistory {
+    /// The number of the issue the page is of.
+    pub number: u64,
     /// Each event, with the item type's `__typename` it was read from.
     pub events: Vec<(String, wit_site::TicketEvent)>,
     /// The page says more follows.
@@ -1671,7 +1676,7 @@ fn history_of(body: &[u8]) -> Option<TypedHistory> {
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
-    number_of(issue)?;
+    let number = positive_number(issue)?;
     let milestone = match issue.get("milestone") {
         None | Some(Value::Null) => None,
         Some(m) => Some((
@@ -1708,6 +1713,7 @@ fn history_of(body: &[u8]) -> Option<TypedHistory> {
             .then_with(|| is_removal(&a.what).cmp(&is_removal(&b.what)))
     });
     Some(TypedHistory {
+        number,
         events: items,
         more,
     })
@@ -1835,6 +1841,12 @@ fn comment_edits_of_answer(body: &[u8]) -> Option<Vec<(String, Got<wit_site::Who
 /// exactly one of the ten aliases: none is no answer, and two name no
 /// single asked blueprint.
 pub fn body_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
+    body_edits_numbered(body).map(|(_, edits)| edits)
+}
+
+/// The body edits read (`BodiesHistory`) as [`body_edits`] reads it,
+/// with the number of the one blueprint the site answered.
+pub fn body_edits_numbered(body: &[u8]) -> Got<(u64, wit_site::WholeEdit)> {
     let mut asked = data(body)
         .as_ref()
         .and_then(aliased_edits)
@@ -1842,7 +1854,9 @@ pub fn body_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
     if asked.len() != 1 {
         return Err(Unread::Malformed);
     }
-    asked.pop().ok_or(Unread::Malformed)?.1
+    let (number, edits) = asked.pop().ok_or(Unread::Malformed)?;
+    let number = number.parse::<u64>().map_err(|_| Unread::Malformed)?;
+    Ok((number, edits?))
 }
 
 /// The batch body edits read (`BodiesHistory`): each alias's slot, the
@@ -1858,16 +1872,22 @@ pub fn body_edits_of(body: &[u8]) -> Got<Vec<Slot<wit_site::WholeEdit>>> {
 /// the count its nodes, each a change or ticket named here or there,
 /// with its state, the site's word for a merged change held as merged.
 pub fn blockers(body: &[u8]) -> Got<wit_site::WholeBlocker> {
+    blockers_numbered(body).map(|(_, blockers)| blockers)
+}
+
+/// The blockers read (`IssueBlockers`) as [`blockers`] reads it, with
+/// the number of the issue the site answered.
+pub fn blockers_numbered(body: &[u8]) -> Got<(u64, wit_site::WholeBlocker)> {
     worded(blockers_answer(body))
 }
 
-/// The blockers answer read.
-fn blockers_answer(body: &[u8]) -> Read<wit_site::WholeBlocker> {
+/// The blockers answer read, with the issue's number.
+fn blockers_answer(body: &[u8]) -> Read<(u64, wit_site::WholeBlocker)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
-    number_of(issue)?;
+    let number = positive_number(issue)?;
     let mut out = Vec::new();
     for node in take!(whole_nodes(
         issue.get("blockedBy").filter(|b| !b.is_null())?,
@@ -1882,24 +1902,31 @@ fn blockers_answer(body: &[u8]) -> Read<wit_site::WholeBlocker> {
         };
         out.push(wit_site::Blocker { on, state });
     }
-    Some(Ok(out))
+    Some(Ok((number, out)))
 }
 
 /// The parts read (`IssueParts`): the ticket's parts, whole: the count
 /// its nodes, the page info saying nothing follows, each part named here
 /// or there with its open word.
 pub fn parts(body: &[u8]) -> Got<wit_site::WholePart> {
+    parts_numbered(body).map(|(_, parts)| parts)
+}
+
+/// The parts read (`IssueParts`) as [`parts`] reads it, with the number
+/// of the issue the site answered.
+pub fn parts_numbered(body: &[u8]) -> Got<(u64, wit_site::WholePart)> {
     worded(parts_answer(body))
 }
 
-/// The parts answer read.
-fn parts_answer(body: &[u8]) -> Read<wit_site::WholePart> {
+/// The parts answer read, with the issue's number.
+fn parts_answer(body: &[u8]) -> Read<(u64, wit_site::WholePart)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
-    number_of(issue)?;
-    parts_of(issue.get("subIssues").filter(|s| !s.is_null())?, here)
+    let number = positive_number(issue)?;
+    let parts = parts_of(issue.get("subIssues").filter(|s| !s.is_null())?, here)?;
+    Some(parts.map(|parts| (number, parts)))
 }
 
 /// The nodes of a search answer, with how many raw nodes it gave: more
@@ -2735,17 +2762,24 @@ fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
 /// page that says more follows must give the cursor to read on from
 /// (the history's precedent); the times never reorder the list.
 pub fn activity(body: &[u8]) -> Got<wit_site::TookChangeEvent> {
+    activity_numbered(body).map(|(_, took)| took)
+}
+
+/// The activity read (`PullEvents`) as [`activity`] reads it, with the
+/// number of the pull request the site answered.
+pub fn activity_numbered(body: &[u8]) -> Got<(u64, wit_site::TookChangeEvent)> {
     activity_of(body).ok_or(Unread::Malformed)
 }
 
-/// The activity answer read, None where it does not parse.
-fn activity_of(body: &[u8]) -> Option<wit_site::TookChangeEvent> {
+/// The activity answer read with the pull request's number, None where
+/// it does not parse.
+fn activity_of(body: &[u8]) -> Option<(u64, wit_site::TookChangeEvent)> {
     let answer = data(body)?;
     let pull = answer
         .get("repository")
         .and_then(|r| r.get("pullRequest"))
         .filter(|p| !p.is_null())?;
-    number_of(pull)?;
+    let number = positive_number(pull)?;
     let events = pull.get("events").filter(|e| !e.is_null())?;
     let page = events.get("pageInfo").filter(|p| !p.is_null())?;
     let more = page.get("hasNextPage").and_then(Value::as_bool)?;
@@ -2760,5 +2794,5 @@ fn activity_of(body: &[u8]) -> Option<wit_site::TookChangeEvent> {
             None => return None,
         }
     }
-    Some(wit_site::TookChangeEvent { items, more })
+    Some((number, wit_site::TookChangeEvent { items, more }))
 }

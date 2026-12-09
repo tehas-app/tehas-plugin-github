@@ -203,7 +203,13 @@ open work and open changes, and the branch checks of no check name
 among them. The closed-since read keeps the tickets closed at or after
 its time, the document's `since` taking a ticket updated since. A
 single keyed read answers `NotFound` where the site's NOT_FOUND error,
-scoped to its asked field, vouches for the null there. A link read
+scoped to its asked field, vouches for the null there. It checks its
+key before any request, as a batch read checks each key: a ticket named
+by its key text is `Refused(Unsupported)` and a number that breaks the
+mapping's number rule `Refused(Invalid)`, recorded; and an answer of an
+issue or a pull request of another number than the one asked is
+`Unread(Malformed)`, recorded. The changed files read checks its key
+alone: its document selects no number of its change. A link read
 from the site keeps the world's web link rule, or its item is
 `Unread(Malformed)`. A batch read answers each asked key once, in the
 order asked, a number the site holds not as `NotFound` alone. A

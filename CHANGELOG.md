@@ -34,23 +34,28 @@
   asked field, vouches for the null there, or where a NOT_FOUND scoped
   to the repository vouches for a repository null, and the tag resolve
   read where the site answers its ref null; every other error stays
-  `Unread(Malformed)`. The aliased batch reads (the several digests,
-  with closers or not, the body edits of several numbers, alone or
-  together, and the blockers of several numbers) read a repository
-  null that a NOT_FOUND scoped to the repository vouches for as a
-  `NotFound` of the read, recorded once, as they read a status 404 or
-  410: the reads that answer a list give it to every key asked, and the
-  together read of body edits fails `NotFound`. The together read fails
-  only on what names no one number, and keeps each number's own
-  `Unread` with it. A link read from the site keeps the world's web link rule or
-  its item is `Unread(Malformed)`; the search reads count their raw
-  nodes against the call's `first` before dropping any; and the batch
-  comment edits, still unregistered, are keyed by the ids asked. The new
-  ticket link, which the component cannot build (the host fills the
-  owner and the name and never tells them), answers
-  `https://adapter.invalid/`, a reserved link (RFC 6761) that keeps the
-  web link rule and opens nothing, in place of an empty text that kept
-  no rule.
+  `Unread(Malformed)`. Those keyed by a number check the key before any
+  request, as the batch reads check each key: a ticket named by its key
+  text is `Refused(Unsupported)`, and a number that breaks the mapping's
+  number rule is `Refused(Invalid)`; an answer of an issue or a pull
+  request of another number than the one asked is `Unread(Malformed)`,
+  but for the changed files, whose document selects no number of its
+  change. The aliased batch reads (the several digests, with closers or
+  not, the body edits of several numbers, alone or together, and the
+  blockers of several numbers) read a repository null that a NOT_FOUND
+  scoped to the repository vouches for as a `NotFound` of the read,
+  recorded once, as they read a status 404 or 410: the reads that answer
+  a list give it to every key asked, and the together read of body edits
+  fails `NotFound`. The together read fails only on what names no one
+  number, and keeps each number's own `Unread` with it. A link read from
+  the site keeps the world's web link rule or its item is
+  `Unread(Malformed)`; the search reads count their raw nodes against
+  the call's `first` before dropping any; and the batch comment edits,
+  still unregistered, are keyed by the ids asked. The new ticket link,
+  which the component cannot build (the host fills the owner and the
+  name and never tells them), answers `https://adapter.invalid/`, a
+  reserved link (RFC 6761) that keeps the web link rule and opens
+  nothing, in place of an empty text that kept no rule.
 - The served reads fail closed where their documents cannot answer
   whole. Six reads registered earlier in this cycle leave the served
   set and answer `Refused(Unsupported)`, each until a factory document
