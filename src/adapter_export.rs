@@ -3024,6 +3024,30 @@ mod tests {
             .all(|(_, e)| e.as_ref().is_ok_and(|e| e.len() == 3)));
     }
 
+    /// The ticket's number is the caller's word in the notes route's
+    /// template: it must keep the mapping's `number` rule (a decimal of at
+    /// most ten digits) or the read answers `Refused(Invalid)` through its
+    /// handle and asks no host, so no separator, query word or empty word
+    /// ever reaches the template.
+    #[test]
+    fn a_notes_number_that_is_no_number_is_refused_before_any_request() {
+        for number in [
+            "1/../../../../user",
+            "",
+            "12345678901",
+            "1?per_page=1",
+            "-1",
+            "%2e%2e",
+        ] {
+            let key = wit_site::TicketKey::Number(number.to_string());
+            let (got, asked) = through(vec![answered(200, &[], TWO_COMMENTS)], || {
+                Tickets::default().notes(key, wit_site::Window::Whole(10))
+            });
+            assert!(invalid(&got.expect_err("refused")), "{number:?}");
+            assert!(asked.is_empty(), "{number:?} asked the host");
+        }
+    }
+
     /// The reads the corpus holds no whole document for answer the ports'
     /// `Refused(Unsupported)` through their handles and ask no host: the
     /// checks at a commit (the one checks document asks a ref by name and

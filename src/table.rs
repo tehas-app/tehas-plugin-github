@@ -207,6 +207,13 @@ mod tests {
         ];
         assert_eq!(cases.len(), 20, "the closed set is twenty words");
         for (label, mark) in cases {
+            // The label reads as the very mark, variant and words, not
+            // only as some mark that names the same label.
+            assert_eq!(
+                word(label).map(|read| format!("{read:?}")),
+                Some(format!("{mark:?}")),
+                "{label}"
+            );
             assert_eq!(
                 word(label).map(|read| mark_name(&read)),
                 Some(label.to_string()),

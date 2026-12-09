@@ -626,7 +626,7 @@ fn assert_digest(digest: &site::TicketDigest, number: &str, title: &str, state: 
 /// closed one naming its merged change of this project, and the milestoned
 /// one of the other title read as the unknown happening.
 #[test]
-fn reads_graphql_the_history_read_keeps_the_window_and_orders_the_events() {
+fn reads_graphql_the_history_read_orders_the_events_of_one_page() {
     let took = reads_graphql::history(&recorded("issue-20/history.json")).expect("history");
     assert!(!took.more);
     assert_eq!(
@@ -2095,5 +2095,20 @@ fn reads_graphql_more_nodes_than_the_documents_first_is_malformed() {
     malformed(
         reads_graphql::parts(parts.as_bytes()).map(|v| v.len()),
         "parts of 101",
+    );
+}
+
+/// A count the site gives below zero is no count: the count read takes a
+/// whole number of zero or more, and a negative one does not parse as the
+/// document's answer, `Unread(Malformed)`.
+#[test]
+fn reads_graphql_a_negative_count_is_malformed() {
+    assert_eq!(
+        reads_graphql::count(br#"{"data":{"search":{"issueCount":-7}}}"#),
+        Err(tehas_ports::Unread::Malformed)
+    );
+    assert_eq!(
+        reads_graphql::count(br#"{"data":{"search":{"issueCount":0}}}"#),
+        Ok("0".to_string())
     );
 }
