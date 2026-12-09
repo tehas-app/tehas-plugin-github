@@ -1508,14 +1508,25 @@ impl wit_site::GuestTickets for Tickets {
         self.read_words("tickets", "parts", no_words(), read_parts)
     }
 
+    /// The tickets closed at or after `since`. The document's `since` is
+    /// the site's issue filter, which takes a ticket updated at or after
+    /// the time, a ticket closed long before and touched since among
+    /// them; so the read compares each ticket's own closing time with
+    /// `since` and keeps those closed at or after it, and only then holds
+    /// the list to the bound. A page that says more follows stays
+    /// `Unread(Cut)`: a later page may hold a ticket closed since.
     fn closed_since(
         &self,
         filter: wit_site::Filter,
-        _since: wit_site::At,
+        since: wit_site::At,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeClosedTicket> {
         self.filtered(&filter, Carries::ClosedSince)?;
-        let closed = self.read_words("tickets", "closed-since", no_words(), read_closed_since)?;
+        let read = self.read_words("tickets", "closed-since", no_words(), read_closed_since)?;
+        let closed = read
+            .into_iter()
+            .filter(|ticket| ticket.closed >= since)
+            .collect();
         self.within("tickets", closed, bound)
     }
 
@@ -2682,6 +2693,49 @@ mod tests {
                 )
             )
         }
+    }
+
+    /// One closed ticket node of the ClosedSince document's shape, closed
+    /// and last updated at the times given.
+    fn closed_node(number: u64, closed: &str, updated: &str) -> String {
+        format!(
+            r#"{{"number":{number},"title":"r","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"https://github.com/acme/widget/issues/{number}","createdAt":"2025-01-01T00:00:00Z","updatedAt":"{updated}","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null,"closedAt":"{closed}","closes":{{"nodes":[]}},"subIssues":{{"totalCount":0}},"closedByPullRequestsReferences":{{"totalCount":0,"nodes":[]}}}}"#
+        )
+    }
+
+    /// The closed-since document's `since` is the site's issue filter,
+    /// which takes a ticket updated at or after the time, not one closed
+    /// then. The read keeps the tickets whose closing time is at or after
+    /// `since` alone, a ticket closed before it and touched after it left
+    /// out, and only then holds the list to the bound: the ticket left out
+    /// is never counted toward a cut.
+    #[test]
+    fn closed_since_keeps_the_tickets_closed_since_not_those_touched_since() {
+        let since = 1_796_083_200; // 2026-12-01T00:00:00Z
+        let body = format!(
+            r#"{{"data":{{"repository":{{"databaseId":7001,"issues":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{},{},{}]}}}}}}}}"#,
+            closed_node(3, "2025-06-01T00:00:00Z", "2026-12-05T00:00:00Z"),
+            closed_node(4, "2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z"),
+            closed_node(5, "2026-12-03T00:00:00Z", "2026-12-03T00:00:00Z"),
+        );
+        let closed = filter_of(Some(false), Vec::new(), Vec::new(), None, None);
+        let (got, asked) = through(vec![answered(200, &[], body.as_bytes())], || {
+            Tickets::default().closed_since(closed.clone(), since, 2)
+        });
+        assert_eq!(asked.len(), 1);
+        let got = got.expect("the tickets closed since");
+        let numbers: Vec<String> = got
+            .iter()
+            .map(|ticket| format!("{:?}", ticket.digest.key))
+            .collect();
+        assert_eq!(
+            numbers,
+            [
+                format!("{:?}", wit_site::TicketKey::Number("4".to_string())),
+                format!("{:?}", wit_site::TicketKey::Number("5".to_string())),
+            ]
+        );
+        assert!(got.iter().all(|ticket| ticket.closed >= since));
     }
 
     /// A board ask of the given filter, reading nothing else.
