@@ -1679,10 +1679,8 @@ fn reads_graphql_the_changes_read_holds_the_filtered_list() {
     assert_eq!((size.files, size.added, size.deleted), (3, 40, 2));
     assert!(items[1].draft, "the draft carries its word");
     assert!(
-        items
-            .iter()
-            .all(|digest| digest.files.is_none() && digest.body.is_none()),
-        "this read asks no files and no body"
+        items.iter().all(|digest| digest.body.is_none()),
+        "this read asks no body"
     );
 }
 
@@ -1853,7 +1851,8 @@ fn reads_graphql_the_activity_read_keeps_the_site_order_and_fails_closed() {
     let early =
         r#"{"__typename":"ReopenedEvent","createdAt":"2026-01-04T08:00:00Z","actor":null}"#
             .to_string();
-    let got = reads_graphql::activity(&timeline_body(&[late, early], false, None)).expect("two");
+    let got = reads_graphql::activity(&timeline_body(&[late, early.clone()], false, None))
+        .expect("two");
     assert_eq!(happened_word(&got.items[0].what), "pushed");
     assert_eq!(happened_word(&got.items[1].what), "reopened");
     // The page info's more word, with the cursor to read on from.

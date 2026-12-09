@@ -349,6 +349,18 @@ const SERVED_READS: &[ServedRead] = &[
         method: "open-changes",
         operation: "BoardPulls",
     },
+    // The code host realm: the changes page and the change's timeline,
+    // each on its persisted operation, the host filling every variable.
+    ServedRead {
+        port: "code_host",
+        method: "changes",
+        operation: "PullsList",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "activity",
+        operation: "PullEvents",
+    },
 ];
 
 /// The operations that answer through the shell, made once from
@@ -727,6 +739,23 @@ fn read_open_changes(
     body: &[u8],
 ) -> Option<wit_site::WholeChangeItem> {
     crate::reads_graphql::open_changes(body)
+}
+
+/// The reader of the changes read: the changes the filter took, whole.
+fn read_changes(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<wit_site::WholeChangeDigest> {
+    crate::reads_graphql::changes(body)
+}
+
+/// The reader of the activity read: the change's events, in the site's
+/// order, with the word on whether the site holds more.
+fn read_activity(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<wit_site::TookChangeEvent> {
+    crate::reads_graphql::activity(body)
 }
 
 /// One entry of a batch read: the value the answer vouched for it, or the
@@ -1344,12 +1373,18 @@ impl wit_site::GuestCodeHost for CodeHost {
         Err(self.answered("code_host", "file"))
     }
 
+    /// A served persisted read: the body names `PullsList` and gives no
+    /// variable (the host fills the states, the head, the marks, the
+    /// order and the page from the port call in flight), and the 2xx
+    /// answer reads into the ports' whole of changes: a page that may
+    /// hold more is no whole answer, and a change that cannot be read
+    /// whole is no answer, fail closed.
     fn changes(
         &self,
         _filter: wit_site::ChangeFilter,
         _bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeDigest> {
-        Err(self.answered("code_host", "changes"))
+        self.read_words("code_host", "changes", no_words(), read_changes)
     }
 
     fn change(&self, _no: wit_site::ChangeNo, _bound: wit_site::Bound) -> Answer<wit_site::Change> {
@@ -1364,12 +1399,17 @@ impl wit_site::GuestCodeHost for CodeHost {
         self.read_words("code_host", "changed-files", no_words(), read_changed_files)
     }
 
+    /// A served persisted read: the body names `PullEvents` and gives no
+    /// variable (the host fills the number and the cursor from the port
+    /// call in flight), and the 2xx answer reads into the ports' took of
+    /// change events, in the site's order, the window's own direction
+    /// standing with the host's fill of the page.
     fn activity(
         &self,
         _no: wit_site::ChangeNo,
         _window: wit_site::Window,
     ) -> Answer<wit_site::TookChangeEvent> {
-        Err(self.answered("code_host", "activity"))
+        self.read_words("code_host", "activity", no_words(), read_activity)
     }
 
     fn reviews(
@@ -2145,6 +2185,10 @@ mod tests {
             ("board", "open-work", "OpenWork"),
             ("board", "as-blockers", "ItemsWithState"),
             ("board", "open-changes", "BoardPulls"),
+            // The code host realm: the changes page and the change's
+            // timeline.
+            ("code_host", "changes", "PullsList"),
+            ("code_host", "activity", "PullEvents"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
             .iter()

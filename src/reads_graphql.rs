@@ -2131,3 +2131,131 @@ pub fn changed_files(body: &[u8]) -> Option<wit_site::WholeChangedFile> {
         })
         .collect()
 }
+
+// The code host realm's readers: the changes page and the change's
+// timeline. The words of the values are the factory's, held in its
+// GitHub port; these readers read them the same way (R1).
+
+/// The changes read (`PullsList`): the changes the filter took, whole:
+/// the page info saying nothing follows, the count saying as many as the
+/// nodes give, each digest read whole beside its marks, the blueprints
+/// it closes and its newest edit, and no number named twice. Files,
+/// reviews, comments and a body are what this document does not ask:
+/// none is made up. A change that cannot be read whole is no answer,
+/// fail closed.
+pub fn changes(body: &[u8]) -> Option<wit_site::WholeChangeDigest> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
+    let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
+    if page.get("hasNextPage").and_then(Value::as_bool)? {
+        return None;
+    }
+    let nodes = whole_nodes(pulls)?;
+    let mut out = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for node in nodes {
+        let digest = pull_of(node, here)?;
+        if seen.contains(&digest.no) {
+            return None;
+        }
+        seen.push(digest.no.clone());
+        out.push(digest);
+    }
+    Some(out)
+}
+
+/// One timeline node of the PullEvents document as a change event,
+/// `Some(None)` when the ports leave it out themselves: a label no mark
+/// can have, dropped with the factory's own hand, and a review the site
+/// holds not yet submitted, which is not listed. Any node the read
+/// cannot time is None, fail closed: the ports leave no kind out
+/// (Decided 124), so an event the document cannot time is no answer at
+/// all, never a silent skip.
+fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
+    let kind = text(node, "__typename")?;
+    let by = match node.get("actor").or_else(|| node.get("author")) {
+        None | Some(Value::Null) => None,
+        Some(account) => Some(account_of(account)?),
+    };
+    let at_of = |key: &str| node.get(key).and_then(Value::as_str).and_then(from_iso);
+    let (what, at, committed) = match kind {
+        "PullRequestCommit" => {
+            let commit = node.get("commit").filter(|c| c.is_object())?;
+            let at = from_iso(text(commit, "committedDate")?)?;
+            (wit::ChangeHappened::Pushed, at, Some(at))
+        }
+        "HeadRefForcePushedEvent" => {
+            let at = at_of("createdAt")?;
+            let committed = match node.get("afterCommit") {
+                None | Some(Value::Null) => None,
+                Some(commit) => Some(from_iso(text(commit, "committedDate")?)?),
+            };
+            (wit::ChangeHappened::Pushed, at, committed)
+        }
+        "IssueComment" => (wit::ChangeHappened::Commented, at_of("createdAt")?, None),
+        "PullRequestReview" => {
+            if text(node, "state")? == "PENDING" {
+                return Some(None);
+            }
+            (wit::ChangeHappened::Reviewed, at_of("submittedAt")?, None)
+        }
+        kind @ ("LabeledEvent" | "UnlabeledEvent") => {
+            let label = node.get("label").filter(|l| l.is_object())?;
+            let Some(mark) = mark_of(text(label, "name")?) else {
+                return Some(None);
+            };
+            let what = if kind == "LabeledEvent" {
+                wit::ChangeHappened::Marked(mark)
+            } else {
+                wit::ChangeHappened::Unmarked(mark)
+            };
+            (what, at_of("createdAt")?, None)
+        }
+        "MergedEvent" => (wit::ChangeHappened::Merged, at_of("createdAt")?, None),
+        "ClosedEvent" => (wit::ChangeHappened::Closed, at_of("createdAt")?, None),
+        "ReopenedEvent" => (wit::ChangeHappened::Reopened, at_of("createdAt")?, None),
+        _ => (wit::ChangeHappened::Unknown, at_of("createdAt")?, None),
+    };
+    Some(Some(wit_site::ChangeEvent {
+        what,
+        by,
+        at,
+        committed,
+    }))
+}
+
+/// The activity read (`PullEvents`): the change's events in the site's
+/// order, which is the order (Decided 126): every kind the copy knows
+/// kept, an unknown kind kept as unknown when its node carries its time,
+/// a review not yet submitted not listed, a label no mark can have
+/// dropped, and the page info's word on whether the site holds more. A
+/// page that says more follows must give the cursor to read on from
+/// (the history's precedent); the times never reorder the list.
+pub fn activity(body: &[u8]) -> Option<wit_site::TookChangeEvent> {
+    let answer = data(body)?;
+    let pull = answer
+        .get("repository")
+        .and_then(|r| r.get("pullRequest"))
+        .filter(|p| !p.is_null())?;
+    number_of(pull)?;
+    let events = pull.get("events").filter(|e| !e.is_null())?;
+    let page = events.get("pageInfo").filter(|p| !p.is_null())?;
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
+    if more {
+        page.get("endCursor").and_then(Value::as_str)?;
+    }
+    let mut items = Vec::new();
+    for node in events.get("nodes").and_then(Value::as_array)? {
+        if !node.is_object() {
+            return None;
+        }
+        match change_event_of(node) {
+            Some(Some(event)) => items.push(event),
+            Some(None) => {}
+            None => return None,
+        }
+    }
+    Some(wit_site::TookChangeEvent { items, more })
+}
