@@ -2136,33 +2136,27 @@ impl wit_site::GuestBlueprints for Blueprints {
         each_key(&nos, answers.map(|answers| edits_within(answers, bound)))
     }
 
-    /// As `body-edits-of`, but the read itself fails where it fails, and
-    /// a history that does not read whole, which the site names no one
-    /// number for, fails the read; a number the site holds not stays
-    /// `NotFound` for that number alone.
+    /// As `body-edits-of`, but a failure the site names no one number
+    /// for fails the read: a failed request, an error that is no NOT_FOUND
+    /// of an alias, an alias the answer leaves out or holds past the
+    /// numbers ([`Handle::batch`], which records it once on the tally).
+    /// Every word the alias names one number for stays with that number:
+    /// a number the site holds not is `NotFound`, and a history that does
+    /// not read whole, or one longer than the bound, is that number's
+    /// `Unread` alone.
     fn body_edits_together(
         &self,
         nos: Vec<wit_site::BlueprintNo>,
         bound: wit_site::Bound,
     ) -> Answer<Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>> {
-        let answers = edits_within(
-            self.batch(
-                "blueprints",
-                "body-edits-together",
-                &nos,
-                |no| Some(no.as_str()),
-                read_body_edits_of,
-            )?,
-            bound,
-        );
-        let unread = answers.iter().find_map(|(_, answer)| match answer {
-            Err(outcome @ wit_site::Outcome::Unread(_)) => Some(*outcome),
-            _ => None,
-        });
-        if let Some(outcome) = unread {
-            return Err(outcome);
-        }
-        Ok(answers)
+        let answers = self.batch(
+            "blueprints",
+            "body-edits-together",
+            &nos,
+            |no| Some(no.as_str()),
+            read_body_edits_of,
+        )?;
+        Ok(edits_within(answers, bound))
     }
 
     fn comment_edits_of(
@@ -3609,36 +3603,95 @@ mod tests {
         assert!(got.is_empty());
     }
 
-    /// The together read answers each number as `body-edits-of` does, but
-    /// a history that does not read whole fails the read, which the site
-    /// names no one number for; a number the site holds not stays
-    /// `NotFound` alone.
+    /// The together read answers each number as `body-edits-of` does: a
+    /// history longer than the bound, and one that does not read whole,
+    /// are that number's own `Unread`, for the alias names the one number
+    /// they fail for, and the rest answer. Only what the site names no one
+    /// number for fails the read: a failed request, an error that is no
+    /// NOT_FOUND of an alias, an answer that leaves an asked number out.
+    /// That failure is recorded once on the handle's tally; a number's own
+    /// word is the value's and records no row.
     #[test]
-    fn the_together_read_fails_where_one_history_does_not_read() {
-        let good = String::from_utf8(
-            include_bytes!("../tests/recorded/edits/never-edited/issue-7.json").to_vec(),
-        )
-        .expect("utf-8");
-        let bad = String::from_utf8(
-            include_bytes!("../tests/recorded/edits/count-off/issue-7.json").to_vec(),
-        )
-        .expect("utf-8");
-        let nos = || vec!["7".to_string(), "7".to_string()];
+    fn the_together_read_fails_only_where_no_one_number_is_named() {
+        let file = |name: &str| {
+            String::from_utf8(
+                std::fs::read(format!(
+                    "{}/tests/recorded/edits/{name}",
+                    env!("CARGO_MANIFEST_DIR")
+                ))
+                .expect("the recording"),
+            )
+            .expect("utf-8")
+        };
+        let seven = file("site/issue-7.json");
+        let eight = file("site/issue-8.json");
+        let off = file("count-off/issue-7.json");
         let reply = |body: Vec<u8>| vec![answered(200, &[], &body)];
-        let (got, _) = through(
-            reply(aliased_answer(&[("s0", good.clone()), ("s1", bad)], "null")),
-            || Blueprints::default().body_edits_together(nos(), 10),
-        );
-        assert!(matches!(
-            got.expect_err("together fails"),
-            wit_site::Outcome::Unread(_)
-        ));
+        let cut = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Cut,
+        )));
+        // A history past the bound is that number's Cut alone.
+        let handle = Blueprints::default();
         let (got, _) = through(
             reply(aliased_answer(
-                &[("s0", good.clone()), ("s1", good)],
+                &[("s0", eight.clone()), ("s1", seven.clone())],
                 "null",
             )),
-            || Blueprints::default().body_edits_together(nos(), 10),
+            || handle.body_edits_together(vec!["8".to_string(), "7".to_string()], 1),
+        );
+        let got = got.expect("the read answers");
+        assert_eq!(
+            batch_words(&got),
+            ["\"8\" ok".to_string(), format!("\"7\" {cut}")]
+        );
+        assert!(Blueprints::take_reports(&handle).is_empty());
+        // A history that does not read whole is that number's alone.
+        let (got, _) = through(
+            reply(aliased_answer(
+                &[("s0", seven.clone()), ("s1", off)],
+                "null",
+            )),
+            || {
+                Blueprints::default()
+                    .body_edits_together(vec!["7".to_string(), "7".to_string()], 10)
+            },
+        );
+        let got = got.expect("the read answers");
+        assert_eq!(got.len(), 2);
+        assert!(got[0].1.is_ok());
+        assert!(matches!(got[1].1, Err(wit_site::Outcome::Unread(_))));
+        // What names no one number fails the read, recorded once.
+        let failing = [
+            answered(
+                200,
+                &[],
+                &aliased_answer(
+                    &[("s0", seven.clone()), ("s1", "null".to_string())],
+                    r#"[{"type":"FORBIDDEN","path":["repository","s1"]}]"#,
+                ),
+            ),
+            answered(200, &[], &aliased_answer(&[("s0", seven.clone())], "null")),
+            answered(503, &[], b""),
+        ];
+        for reply in failing {
+            let handle = Blueprints::default();
+            let (got, _) = through(vec![reply], || {
+                handle.body_edits_together(vec!["7".to_string(), "8".to_string()], 10)
+            });
+            let failed = got.expect_err("the read fails");
+            let rows = Blueprints::take_reports(&handle);
+            assert_eq!(rows.len(), 1, "{rows:?}");
+            assert_eq!(word(&rows[0].outcome), word(&failed));
+        }
+        let (got, _) = through(
+            reply(aliased_answer(
+                &[("s0", seven.clone()), ("s1", seven)],
+                "null",
+            )),
+            || {
+                Blueprints::default()
+                    .body_edits_together(vec!["7".to_string(), "7".to_string()], 10)
+            },
         );
         let got = got.expect("together");
         assert_eq!(got.len(), 2);
