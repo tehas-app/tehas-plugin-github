@@ -2346,6 +2346,103 @@ mod tests {
         assert_eq!(asked.len(), 1, "closed-since of every close");
     }
 
+    /// Whether an answer is the ports' unread word `want`.
+    fn unread_as(outcome: &wit_site::Outcome, want: Unread) -> bool {
+        word(outcome) == word(&crate::bindings::outcome_to_world(Outcome::Unread(want)))
+    }
+
+    /// A read's answer names why it is no value, through the funnel and
+    /// on the handle's tally: a page that says more follows, or a full
+    /// page under a larger count, is `Unread(Cut)`; a count that
+    /// disagrees with the nodes the answer gives, or an answer that names
+    /// one thing twice, is `Unread(Inconsistent)`; and only an answer that
+    /// does not parse as its document is `Unread(Malformed)`.
+    #[test]
+    fn an_unread_answer_names_its_word_through_the_funnel() {
+        let reply = |body: &str| vec![answered(200, &[], body.as_bytes())];
+        let filter = || any_filter();
+        let key = || wit_site::TicketKey::Number("7".to_string());
+        let cases: Vec<(&str, Unread, Box<dyn Fn() -> Option<wit_site::Outcome>>)> = vec![
+            (
+                r#"{"data":{"repository":{"databaseId":1,"issues":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}"#,
+                Unread::Cut,
+                Box::new(move || Tickets::default().list(filter(), 50).err()),
+            ),
+            (
+                r#"{"data":{"repository":{"databaseId":1,"issues":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}"#,
+                Unread::Cut,
+                Box::new(move || {
+                    Tickets::default()
+                        .closed_since(filter(), 1_770_000_000, 50)
+                        .err()
+                }),
+            ),
+            (
+                r#"{"data":{"repository":{"issueTypes":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}"#,
+                Unread::Cut,
+                Box::new(|| Tickets::default().kinds().err()),
+            ),
+            (
+                r#"{"data":{"repository":{"issueTypes":{"pageInfo":{"hasNextPage":false},"nodes":[{"name":"Bug"},{"name":"Bug"}]}}}}"#,
+                Unread::Inconsistent,
+                Box::new(|| Tickets::default().kinds().err()),
+            ),
+            (
+                r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}"#,
+                Unread::Cut,
+                Box::new(|| Tickets::default().marks(50).err()),
+            ),
+            (
+                r#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"subIssues":{"totalCount":3,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#,
+                Unread::Inconsistent,
+                Box::new(move || Tickets::default().parts(key()).err()),
+            ),
+            (
+                r#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"blockedBy":{"totalCount":2,"nodes":[]}}}}}"#,
+                Unread::Inconsistent,
+                Box::new(move || Tickets::default().blockers(key()).err()),
+            ),
+            (
+                r#"{"data":{"repository":{"refs":{"totalCount":150,"pageInfo":{"hasNextPage":true,"endCursor":"c"},"nodes":[]}}}}"#,
+                Unread::Cut,
+                Box::new(|| CodeHost::default().tags(500).err()),
+            ),
+            (
+                r#"{"data":{"repository":{"refs":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}"#,
+                Unread::Inconsistent,
+                Box::new(|| CodeHost::default().tags(500).err()),
+            ),
+            (
+                r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":2,"pageInfo":{"hasNextPage":true},"nodes":[]}}}}}"#,
+                Unread::Cut,
+                Box::new(|| CodeHost::default().changed_files("5".to_string(), 50).err()),
+            ),
+            (
+                r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":2,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#,
+                Unread::Inconsistent,
+                Box::new(|| CodeHost::default().changed_files("5".to_string(), 50).err()),
+            ),
+            (
+                "this is no json at all",
+                Unread::Malformed,
+                Box::new(move || Tickets::default().list(filter(), 50).err()),
+            ),
+        ];
+        for (body, want, read) in cases {
+            let (got, asked) = through(reply(body), &read);
+            assert_eq!(asked.len(), 1, "{body}");
+            let got = got.unwrap_or_else(|| panic!("a value for {body}"));
+            assert!(unread_as(&got, want), "{body}: {got:?}, want {want:?}");
+        }
+        // The word reaches the handle's tally as the read met it.
+        let handle = Tickets::default();
+        let body = r#"{"data":{"repository":{"issueTypes":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}"#;
+        let _ = through(reply(body), || handle.kinds());
+        let rows = Tickets::take_reports(&handle);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert!(unread_as(&rows[0].outcome, Unread::Cut), "{rows:?}");
+    }
+
     /// The reads the corpus holds no whole document for answer the ports'
     /// `Refused(Unsupported)` through their handles and ask no host: the
     /// checks at a commit (the one checks document asks a ref by name and
