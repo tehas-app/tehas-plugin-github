@@ -3717,19 +3717,12 @@ mod tests {
     /// word is the value's and records no row.
     #[test]
     fn the_together_read_fails_only_where_no_one_number_is_named() {
-        let file = |name: &str| {
-            String::from_utf8(
-                std::fs::read(format!(
-                    "{}/tests/recorded/edits/{name}",
-                    env!("CARGO_MANIFEST_DIR")
-                ))
-                .expect("the recording"),
-            )
-            .expect("utf-8")
-        };
-        let seven = file("site/issue-7.json");
-        let eight = file("site/issue-8.json");
-        let off = file("count-off/issue-7.json");
+        let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).expect("utf-8");
+        let seven = text(include_bytes!("../tests/recorded/edits/site/issue-7.json"));
+        let eight = text(include_bytes!("../tests/recorded/edits/site/issue-8.json"));
+        let off = text(include_bytes!(
+            "../tests/recorded/edits/count-off/issue-7.json"
+        ));
         let reply = |body: Vec<u8>| vec![answered(200, &[], &body)];
         let cut = word(&crate::bindings::outcome_to_world(Outcome::Unread(
             Unread::Cut,
