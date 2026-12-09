@@ -752,11 +752,7 @@ fn each_key<K: Clone, V>(
     keys: &[K],
     answers: Result<Vec<(K, Answer<V>)>, wit_site::Outcome>,
 ) -> Vec<(K, Answer<V>)> {
-    answers.unwrap_or_else(|outcome| {
-        keys.iter()
-            .map(|key| (key.clone(), Err(outcome.clone())))
-            .collect()
-    })
+    answers.unwrap_or_else(|outcome| keys.iter().map(|key| (key.clone(), Err(outcome))).collect())
 }
 
 /// One entry of a batch read: the value the answer vouched for it, or the
@@ -2024,7 +2020,7 @@ impl wit_site::GuestBlueprints for Blueprints {
             bound,
         );
         let unread = answers.iter().find_map(|(_, answer)| match answer {
-            Err(outcome @ wit_site::Outcome::Unread(_)) => Some(outcome.clone()),
+            Err(outcome @ wit_site::Outcome::Unread(_)) => Some(*outcome),
             _ => None,
         });
         if let Some(outcome) = unread {
@@ -2048,10 +2044,7 @@ impl wit_site::GuestBlueprints for Blueprints {
             read_comment_edits_of,
         ) {
             Ok(asked) => item_answers(asked),
-            Err(outcome) => ids
-                .into_iter()
-                .map(|id| (id, Err(outcome.clone())))
-                .collect(),
+            Err(outcome) => ids.into_iter().map(|id| (id, Err(outcome))).collect(),
         }
     }
 
@@ -2531,7 +2524,12 @@ mod tests {
         let reply = |body: &str| vec![answered(200, &[], body.as_bytes())];
         let filter = || any_filter();
         let key = || wit_site::TicketKey::Number("7".to_string());
-        let cases: Vec<(&str, Unread, Box<dyn Fn() -> Option<wit_site::Outcome>>)> = vec![
+        type Case = (
+            &'static str,
+            Unread,
+            Box<dyn Fn() -> Option<wit_site::Outcome>>,
+        );
+        let cases: Vec<Case> = vec![
             (
                 r#"{"data":{"repository":{"databaseId":1,"issues":{"pageInfo":{"hasNextPage":true},"nodes":[]}}}}"#,
                 Unread::Cut,
