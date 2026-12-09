@@ -161,17 +161,18 @@ realms open their handles at the opening, identity, tickets, the code
 host, the blueprints and the board, and reads on a handle answer
 through the one funnel. The reads that answer are the two rest reads
 the committed mapping holds, `tickets.notes` and `code_host.releases`,
-and thirty-two graphql reads through the persisted operations
+and thirty-three graphql reads through the persisted operations
 (registered with the caller work, tehas-factory#3325, and the reader
 rounds since, realm by realm): the identity viewer `Viewer`; the ten
 code host reads `Branch`, `OneTag`, `Tags` (whole and by page),
 `BranchChecks` (of a commit and of a branch), `Repository`,
 `BoardMoreFiles` (a change's files), `PullsList` (the changes the
-filter takes) and `PullEvents` (a change's timeline); the twelve
+filter takes) and `PullEvents` (a change's timeline); the thirteen
 ticket reads `IssueEvents`, `CommentsHistory`, `IssueBlockers`,
 `IssueParts`, `SearchIssues` (the recent list and the search),
 `ClosedSince`, `IssueTypes`, `LabelsWithIds`, `IssueList`,
-`SearchCount` and `IssuesWithClosers`; the six blueprint reads, the
+`SearchCount` and `IssuesWithClosers` (the aliased closers and the
+batch digests); the six blueprint reads, the
 search on `SearchIssues` and the edits on `BodiesHistory` and
 `CommentsHistory`; and the three board reads `OpenWork` (the queue
 page), `ItemsWithState` (the aliased blockers) and `BoardPulls` (the

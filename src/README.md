@@ -33,11 +33,12 @@ The served reads of the caller work (tehas-factory#3325) answer over
 way. What answers today, in plain words: the two rest reads (a
 ticket's comment page and the release list), the viewer, the code
 host's branch, tags, checks, facts, change files, changes page and
-change timeline, the ticket realm's twelve reads (history, note
+change timeline, the ticket realm's thirteen reads (history, note
 edits, blockers, parts, the recent list and the search, closed since,
-kinds, marks, list, count and the aliased closers), the blueprint
-realm's search and its body and comment edits, and the board's queue
-page, aliased blockers and open changes: thirty-four registrations in
+kinds, marks, list, count, the aliased closers and the batch
+digests), the blueprint realm's search and its body and comment
+edits, and the board's queue
+page, aliased blockers and open changes: thirty-five registrations in
 all, each answering whole or refusing, nothing made up. The component built from here,
 `dist/wasm/adapter.wasm`, has the world's `outcome` and `http` imports,
 its `site` export, and no wasi, as `wasm-tools component wit` reads

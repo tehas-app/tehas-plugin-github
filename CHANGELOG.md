@@ -3,12 +3,13 @@
 ## Unreleased
 
 - The read realms ship their typed readers, realm by realm. Twenty
-  four reads register beside the ten served since the caller work,
+  five reads register beside the ten served since the caller work,
   each on its typed reader, its laws written first (RED then GREEN),
   and one registration row in the served set: the ticket realm's
   history, note edits, blockers, parts, recent list, search, closed
-  since, kinds, marks with stable ids, list, count and the aliased
-  closers; the blueprint realm's own search and its body and comment
+  since, kinds, marks with stable ids, list, count, the aliased
+  closers and the batch digests, the last two on the one aliased
+  document; the blueprint realm's own search and its body and comment
   edits; the board's queue page, aliased blockers and open changes,
   with a change's files answered on the code host; and the code
   host's changes page and a change's timeline. Every variable of
