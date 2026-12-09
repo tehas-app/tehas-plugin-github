@@ -41,9 +41,9 @@
   dropping any; and the batch comment edits, still unregistered, are
   keyed by the ids asked. The new ticket link, which the component
   cannot build (the host fills the owner and the name and never tells
-  them), answers `https://adapter.invalid/`, a link that keeps the web
-  link rule and opens nothing, in place of an empty text that kept no
-  rule.
+  them), answers `https://adapter.invalid/`, a reserved link (RFC 6761)
+  that keeps the web link rule and opens nothing, in place of an empty
+  text that kept no rule.
 - The served reads fail closed where their documents cannot answer
   whole. Six reads registered earlier in this cycle leave the served
   set and answer `Refused(Unsupported)`, each until a factory document

@@ -22,9 +22,11 @@
 //!
 //! `cite`, `link` and `new_ticket_link` answer without asking the funnel:
 //! they build no request at all (they name a web address, not a call),
-//! and with no configuration to read them from they answer as unwired
-//! (an empty cite, no link, a new-ticket link that opens nothing), which
-//! every reader holds as "nothing to show", never as a refusal.
+//! and with no configuration to read them from they answer as unwired,
+//! never as a refusal: an empty cite and no link, which a reader holds as
+//! nothing to show, and for the new ticket link the reserved link
+//! `https://adapter.invalid/` (RFC 6761), which keeps the web link rule
+//! and opens nothing, and which a reader shows as no page.
 //!
 //! The send path is compiled and linked even while `readable` is empty:
 //! whether an operation asks it is a runtime lookup over the mapping, not
@@ -547,11 +549,12 @@ fn ask_ports<T: Transport>(
     }
 }
 
-/// The new ticket link the component answers: a web link that keeps the
-/// world's rule (`https`, a host, no user, space or control character)
-/// and opens nothing, the `.invalid` name of RFC 6761, as the host
-/// answers for a link it cannot give. The component holds no owner or
-/// name: the host fills those into each request and never tells them.
+/// The new ticket link the component answers: a reserved link (the
+/// `.invalid` name of RFC 6761) that keeps the world's web link rule
+/// (`https`, a host, no user, space or control character) and opens
+/// nothing. It is answered because the component knows no owner or name
+/// to build the site's page from: the host fills those into each request
+/// and never tells them.
 const NO_TICKET_LINK: &str = "https://adapter.invalid/";
 
 /// Where the issue documents (`IssueEvents`, `IssueBlockers`,
@@ -1738,9 +1741,9 @@ impl wit_site::GuestTickets for Tickets {
 
     /// Unwired, like [`cite`](wit_site::GuestTickets::cite): the
     /// component knows no owner or name to build the site's page from,
-    /// and the world's web link has no failure, so it answers the link
-    /// that opens nothing ([`NO_TICKET_LINK`]), which keeps the web link
-    /// rule.
+    /// and the world's web link has no failure, so it answers a reserved
+    /// link (RFC 6761) that keeps the web link rule and opens nothing
+    /// ([`NO_TICKET_LINK`]).
     fn new_ticket_link(&self, _title: String, _text: String) -> wit_site::WebLink {
         NO_TICKET_LINK.to_string()
     }
@@ -5081,12 +5084,11 @@ mod tests {
     }
 
     /// A handle made now has met no call, so its reports are the empty
-    /// list, and the three unwired web words answer as nothing to show,
-    /// never as a refusal. The new ticket link is a web link, which the
-    /// world's rule holds whole: the component knows no owner or name,
-    /// so it answers the link that opens nothing (`.invalid`, RFC 6761),
-    /// the host's own word for a link it cannot give, whatever the title
-    /// and text.
+    /// list, and the three unwired web words answer as unwired, never as
+    /// a refusal. The new ticket link is a web link, which the world's
+    /// rule holds whole: the component knows no owner or name, so it
+    /// answers a reserved link (`.invalid`, RFC 6761) that keeps the rule
+    /// and opens nothing, whatever the title and text.
     #[test]
     fn reports_and_web_words_answer_as_unwired() {
         assert!(Tickets::take_reports(&Tickets::default()).is_empty());
