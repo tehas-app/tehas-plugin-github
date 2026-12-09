@@ -1211,6 +1211,10 @@ enum Carries {
     /// The closed issues since a time (`ClosedSince`): no mark, no kind
     /// and no target; it lists closed tickets alone.
     ClosedSince,
+    /// The open work page (`OpenWork`): every open ticket, no mark, no
+    /// kind and no target. Its `open` narrows nothing: the board's open
+    /// work is open tickets alone, whatever `open` says.
+    OpenWork,
 }
 
 /// Whether `by` can express `filter`, decided before any request: the
@@ -1258,6 +1262,15 @@ fn filter_carried(filter: &wit_site::Filter, by: Carries) -> Result<(), Refusal>
                 return Err(Refusal::Unsupported);
             }
         }
+        Carries::OpenWork => {
+            if any
+                || !filter.carrying.is_empty()
+                || filter.kind.is_some()
+                || filter.target.is_some()
+            {
+                return Err(Refusal::Unsupported);
+            }
+        }
     }
     Ok(())
 }
@@ -1270,6 +1283,9 @@ enum ChangesCarry {
     /// (its labels take a change carrying any of several, where the
     /// filter's `carrying` means every one).
     PullsList,
+    /// The board's open changes (`BoardPulls`): the states and the head
+    /// alone; it asks no mark.
+    BoardPulls,
 }
 
 /// Whether `by` can express a change filter, decided before any request,
@@ -1288,6 +1304,7 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> R
     }
     let marks = match by {
         ChangesCarry::PullsList => 1,
+        ChangesCarry::BoardPulls => 0,
     };
     if filter.author.is_some()
         || !filter.closing.is_empty()
@@ -2299,11 +2316,18 @@ impl wit_site::GuestBoard for Board {
     /// variable, the host filling the page; the answer names each issue it
     /// holds, and an issue it cannot vouch whole is unread, alone. The
     /// control is none: no host asks it, so a component answers none.
+    /// The filter is kept: the document carries no mark, kind or target,
+    /// so a filter that names one is refused before any request.
     fn open_work(
         &self,
-        _ask: wit_site::BoardAsk,
+        ask: wit_site::BoardAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::OpenWork> {
+        checked_on(
+            self,
+            "board",
+            filter_carried(&ask.filter, Carries::OpenWork),
+        )?;
         let items = self.read_words("board", "open-work", no_words(), read_open_work)?;
         let items = self.within("board", items, bound)?;
         Ok(wit_site::OpenWork {
@@ -2344,13 +2368,23 @@ impl wit_site::GuestBoard for Board {
     /// A served persisted read: the body names `BoardPulls` and gives no
     /// variable, the host filling the states, the branch and the page; the
     /// 2xx answer reads into the changes, in the order of their numbers.
-    /// Files, siblings, closing blueprints and activity stand as this one
-    /// question did not ask them.
+    /// The ask is kept: the document reads no files, closing blueprints,
+    /// siblings or activity, and carries the states and the head alone, so
+    /// an ask of any of the four, or a filter past the states and the head,
+    /// is refused before any request ([`change_filter_carried`]).
     fn open_changes(
         &self,
-        _ask: wit_site::ChangeAsk,
+        ask: wit_site::ChangeAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeItem> {
+        let unread =
+            ask.files.is_some() || ask.closing || ask.siblings.is_some() || ask.activity.is_some();
+        let check = if unread {
+            Err(Refusal::Unsupported)
+        } else {
+            change_filter_carried(&ask.filter, ChangesCarry::BoardPulls)
+        };
+        checked_on(self, "board", check)?;
         let changes = self.read_words("board", "open-changes", no_words(), read_open_changes)?;
         self.within("board", changes, bound)
     }
@@ -2648,6 +2682,145 @@ mod tests {
                 )
             )
         }
+    }
+
+    /// A board ask of the given filter, reading nothing else.
+    fn board_ask(filter: wit_site::Filter) -> wit_site::BoardAsk {
+        wit_site::BoardAsk {
+            depth: world::Depth::Cut(world::DepthCut { notes: 0 }),
+            history: None,
+            history_by_kind: Vec::new(),
+            changes: None,
+            filter,
+            control: None,
+            marks_not_read: Vec::new(),
+        }
+    }
+
+    /// A change ask of the given filter, asking nothing beside it.
+    fn change_ask(filter: wit_site::ChangeFilter) -> wit_site::ChangeAsk {
+        wit_site::ChangeAsk {
+            filter,
+            files: None,
+            closing: false,
+            siblings: None,
+            activity: None,
+        }
+    }
+
+    /// `board.open_work` keeps its filter: the open work document asks
+    /// every open ticket and carries no mark, kind or target, so a filter
+    /// that names one answers the ports' `Refused(Unsupported)`, recorded
+    /// on the handle's tally, before any request; a mark of no word is
+    /// `Refused(Invalid)`. Its `open` narrows nothing here (open tickets
+    /// alone, whatever it says), so a filter of `open` alone asks once.
+    #[test]
+    fn an_open_work_filter_the_document_cannot_express_is_refused_before_any_request() {
+        let none = || answered(200, &[], b"{}");
+        let refusing = [
+            filter_of(None, vec![wit_site::Mark::Epic], Vec::new(), None, None),
+            filter_of(None, Vec::new(), vec![wit_site::Mark::Epic], None, None),
+            filter_of(
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(wit_site::Kind::Bug),
+                None,
+            ),
+            filter_of(None, Vec::new(), Vec::new(), None, Some("4".to_string())),
+        ];
+        for filter in refusing {
+            let handle = Board::default();
+            let (got, asked) = through(vec![none()], || {
+                handle.open_work(board_ask(filter.clone()), 50)
+            });
+            refused(&got.expect_err("open work refused"));
+            assert!(asked.is_empty(), "open work asked for {filter:?}");
+            assert!(
+                tallied_unsupported(&Board::take_reports(&handle)),
+                "{filter:?} is not on the tally"
+            );
+        }
+        let unknown = filter_of(None, vec![wit_site::Mark::Unknown], Vec::new(), None, None);
+        let (got, asked) = through(vec![none()], || {
+            Board::default().open_work(board_ask(unknown), 50)
+        });
+        assert!(invalid(&got.expect_err("a mark of no word")));
+        assert!(asked.is_empty());
+        for open in [None, Some(true), Some(false)] {
+            let filter = filter_of(open, Vec::new(), Vec::new(), None, None);
+            let (_, asked) = through(vec![none()], || {
+                Board::default().open_work(board_ask(filter), 50)
+            });
+            assert_eq!(asked.len(), 1, "open work of open {open:?}");
+        }
+    }
+
+    /// `board.open_changes` keeps its ask: the board's pulls document
+    /// carries the states and the head alone, and reads no files, closing
+    /// blueprints, siblings or activity. A filter past the states and the
+    /// head, a mark among it, and an ask of any of the four answer the
+    /// ports' `Refused(Unsupported)`, recorded on the handle's tally,
+    /// before any request. The states and the head ask once.
+    #[test]
+    fn an_open_changes_ask_the_document_cannot_answer_is_refused_before_any_request() {
+        let none = || answered(200, &[], b"{}");
+        let open = || change_filter(world::ChangeStates::Open);
+        let mut refusing: Vec<(&str, wit_site::ChangeAsk)> = change_filters_no_list_carries()
+            .into_iter()
+            .map(|(name, filter)| (name, change_ask(filter)))
+            .collect();
+        refusing.push((
+            "one mark",
+            change_ask(wit_site::ChangeFilter {
+                carrying: vec![wit_site::Mark::Epic],
+                ..open()
+            }),
+        ));
+        refusing.push((
+            "files",
+            wit_site::ChangeAsk {
+                files: Some(100),
+                ..change_ask(open())
+            },
+        ));
+        refusing.push((
+            "closing",
+            wit_site::ChangeAsk {
+                closing: true,
+                ..change_ask(open())
+            },
+        ));
+        refusing.push((
+            "siblings",
+            wit_site::ChangeAsk {
+                siblings: Some(10),
+                ..change_ask(open())
+            },
+        ));
+        refusing.push((
+            "activity",
+            wit_site::ChangeAsk {
+                activity: Some(wit_site::Window::Last(50)),
+                ..change_ask(open())
+            },
+        ));
+        for (name, ask) in refusing {
+            let handle = Board::default();
+            let (got, asked) = through(vec![none()], || handle.open_changes(ask.clone(), 50));
+            refused(&got.expect_err(name));
+            assert!(asked.is_empty(), "open changes asked for {name}");
+            assert!(
+                tallied_unsupported(&Board::take_reports(&handle)),
+                "{name} is not on the tally"
+            );
+        }
+        let ask = change_ask(wit_site::ChangeFilter {
+            head: Some("feature".to_string()),
+            ..open()
+        });
+        let (_, asked) = through(vec![none()], || Board::default().open_changes(ask, 50));
+        assert_eq!(asked.len(), 1, "open changes of the states and the head");
     }
 
     /// `code_host.changes` keeps its change filter: the pulls list carries

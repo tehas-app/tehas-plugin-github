@@ -2362,7 +2362,8 @@ fn open_changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeItem> {
             activity: None,
         });
     }
-    items.sort_by_key(|item| item.change.no.clone());
+    // `number_of` vouched each number a decimal, so each parses.
+    items.sort_by_key(|item| item.change.no.parse::<u64>().unwrap_or(u64::MAX));
     if items.windows(2).any(|w| w[0].change.no == w[1].change.no) {
         return Some(Err(Unread::Inconsistent));
     }

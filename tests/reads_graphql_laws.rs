@@ -1635,6 +1635,16 @@ fn reads_graphql_the_open_changes_read_holds_the_list_in_number_order() {
     assert_eq!(third.editor.as_ref().expect("the editor").login, "alice");
 }
 
+/// The open changes are in the order of their numbers as numbers, never
+/// as text: 9 before 10, and 10 before 100.
+#[test]
+fn reads_graphql_the_open_changes_are_ordered_by_number_as_a_number() {
+    let nodes = [pull_node(100), pull_node(10), pull_node(9)];
+    let items = reads_graphql::open_changes(&pulls_body(&nodes, 3, false)).expect("the page");
+    let order: Vec<&str> = items.iter().map(|item| item.change.no.as_str()).collect();
+    assert_eq!(order, ["9", "10", "100"]);
+}
+
 /// The open changes refusals: a page info saying more follows, a count
 /// that is not its nodes, a null node, a change that does not read whole
 /// and a number given twice (composed from the BoardPulls document's
