@@ -218,8 +218,10 @@ the document's `ref` argument, which the host fills with the name under
 `refs/tags/` or `refs/heads/`: a name whose ref breaks it is
 `Refused(Invalid)`, recorded; and an answer of a ref of another name
 than the one asked, even one that differs in case alone, is
-`Unread(Inconsistent)`, recorded. A link read
-from the site keeps the world's web link rule, or its item is
+`Unread(Inconsistent)`, recorded. The hold comes first: no word that
+another item's own nodes give (a page cut, a count that disagrees, a
+node that does not read) answers for the item asked. A link read from
+the site keeps the world's web link rule, or its item is
 `Unread(Malformed)`. A batch read answers each asked key once, in the
 order asked, a number the site holds not as `NotFound` alone. A
 repository null that a NOT_FOUND scoped to the repository vouches for,

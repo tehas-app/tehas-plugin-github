@@ -608,13 +608,16 @@ fn read_viewer(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::Acco
 fn read_branch(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<Option<(String, wit_site::CommitId)>> {
+) -> Got<crate::reads_graphql::HeldRef<wit_site::CommitId>> {
     crate::reads_graphql::branch_named(body)
 }
 
 /// The reader of the tag resolve read: the peeled commit a tag names,
 /// beside the name of the ref answered.
-fn read_one_tag(_headers: &[(String, String)], body: &[u8]) -> Got<(String, wit_site::CommitId)> {
+fn read_one_tag(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<(String, Got<wit_site::CommitId>)> {
     crate::reads_graphql::one_tag_named(body)
 }
 
@@ -629,7 +632,7 @@ fn read_tags(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeT
 fn read_branch_checks(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<Option<(String, wit_site::CommitId, wit_site::Checks)>> {
+) -> Got<crate::reads_graphql::HeldRef<crate::reads_graphql::HeadChecks>> {
     crate::reads_graphql::branch_checks_named(body)
 }
 
@@ -638,8 +641,8 @@ fn read_branch_checks(
 fn read_history(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<(u64, crate::reads_graphql::TypedHistory)> {
-    crate::reads_graphql::history_typed(body).map(|history| (history.number, history))
+) -> Got<(u64, Got<crate::reads_graphql::TypedHistory>)> {
+    crate::reads_graphql::history_numbered(body)
 }
 
 /// The reader of the note edits read and the blueprint comment edits
@@ -659,13 +662,16 @@ fn read_comment_edits_of(
 
 /// The reader of the blockers read: what the ticket waits on, whole,
 /// beside the number of the issue answered.
-fn read_blockers(_headers: &[(String, String)], body: &[u8]) -> Got<(u64, wit_site::WholeBlocker)> {
+fn read_blockers(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<(u64, Got<wit_site::WholeBlocker>)> {
     crate::reads_graphql::blockers_numbered(body)
 }
 
 /// The reader of the parts read: the ticket's parts, whole, beside the
 /// number of the issue answered.
-fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Got<(u64, wit_site::WholePart)> {
+fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Got<(u64, Got<wit_site::WholePart>)> {
     crate::reads_graphql::parts_numbered(body)
 }
 
@@ -734,7 +740,10 @@ fn read_several(
 
 /// The reader of the body edits read: the whole edit history of the one
 /// blueprint, beside its number as answered.
-fn read_body_edits(_headers: &[(String, String)], body: &[u8]) -> Got<(u64, wit_site::WholeEdit)> {
+fn read_body_edits(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<(u64, Got<wit_site::WholeEdit>)> {
     crate::reads_graphql::body_edits_numbered(body)
 }
 
@@ -790,7 +799,7 @@ fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::Who
 fn read_activity(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<(u64, wit_site::TookChangeEvent)> {
+) -> Got<(u64, Got<wit_site::TookChangeEvent>)> {
     crate::reads_graphql::activity_numbered(body)
 }
 
@@ -1049,19 +1058,34 @@ trait Handle {
 
     /// A single keyed read of the one item numbered `number`, as
     /// [`Handle::read_keyed`], its reader giving the number the site
-    /// answered beside the value: an item of another number disagrees
-    /// with the one asked, `Unread(Inconsistent)`, recorded.
+    /// answered beside the item's own value or word: the number is held
+    /// first ([`Handle::held`]).
     fn read_numbered<V>(
         &self,
         port: &str,
         method: &str,
         number: u64,
         asked: Asked,
-        read: Reader<(u64, V)>,
+        read: Reader<(u64, Got<V>)>,
     ) -> Answer<V> {
-        let (answered, value) = self.read_keyed(port, method, asked, read)?;
-        self.held_to(port, &number, &answered)?;
-        Ok(value)
+        let (answered, item) = self.read_keyed(port, method, asked, read)?;
+        self.held(port, &number, &answered, item)
+    }
+
+    /// The item a keyed read answered held to the one it asked before its
+    /// own word: an item of another number or name is
+    /// `Unread(Inconsistent)` ([`Handle::held_to`]), whatever its own
+    /// nodes say, so no word read from another item answers for the one
+    /// asked; the item asked gives its value, or its own word, recorded.
+    fn held<K: PartialEq + ?Sized, V>(
+        &self,
+        port: &str,
+        asked: &K,
+        answered: &K,
+        item: Got<V>,
+    ) -> Answer<V> {
+        self.held_to(port, asked, answered)?;
+        item.map_err(|word| self.recorded(port, Outcome::Unread(word)))
     }
 
     /// The item a keyed read answered held to the one it asked: an item
@@ -1897,7 +1921,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         else {
             return Ok(None);
         };
-        self.held_to("code_host", name.as_str(), answered.as_str())?;
+        let commit = self.held("code_host", name.as_str(), answered.as_str(), commit)?;
         Ok(Some(commit))
     }
 
@@ -2042,13 +2066,13 @@ impl wit_site::GuestCodeHost for CodeHost {
         let prefix = crate::reads_graphql::HEADS;
         self.asked_ref("code_host", "branch-checks", prefix, &branch)?;
         let words = no_words();
-        let Some((answered, head, checks)) =
+        let Some((answered, read)) =
             self.read_words("code_host", "branch-checks", words, read_branch_checks)?
         else {
             return Ok(None);
         };
-        self.held_to("code_host", branch.as_str(), answered.as_str())?;
-        Ok(Some((head, checks)))
+        let held = self.held("code_host", branch.as_str(), answered.as_str(), read)?;
+        Ok(Some(held))
     }
 
     /// A served persisted read: the body names `Tags` and gives no
@@ -2077,8 +2101,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         self.asked_ref("code_host", "resolve-tag", prefix, &name)?;
         let (answered, commit) =
             self.read_keyed("code_host", "resolve-tag", ASKED_REF, read_one_tag)?;
-        self.held_to("code_host", name.as_str(), answered.as_str())?;
-        Ok(commit)
+        self.held("code_host", name.as_str(), answered.as_str(), commit)
     }
 
     /// A served read: the caller's word is the list's size under the
@@ -3509,6 +3532,230 @@ mod tests {
             .map(|row| (word(&row.outcome), row.calls))
             .collect();
         assert_eq!(rows, [(invalid, 1), (inconsistent, 1)]);
+    }
+
+    /// The hold comes first: a keyed read answered for another item than
+    /// the one asked is `Unread(Inconsistent)`, recorded once, whatever
+    /// word that item's own nodes would give (a page that says more, a
+    /// count the nodes do not reach, a node that does not read). No word
+    /// read from another item's nodes answers for the item asked. The
+    /// same answer for the item asked gives its own word.
+    #[test]
+    fn a_keyed_read_holds_the_item_asked_before_the_word_of_its_nodes() {
+        let inconsistent = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Inconsistent,
+        )));
+        let cut = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Cut,
+        )));
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        let oid = "0123456789abcdef0123456789abcdef01234567";
+        fn rows(reports: Vec<wit_site::Report>) -> Vec<(String, u32)> {
+            reports
+                .iter()
+                .map(|row| (word(&row.outcome), row.calls))
+                .collect()
+        }
+        fn failed<V>(got: Result<V, wit_site::Outcome>) -> String {
+            got.err().map_or("ok".to_string(), |o| word(&o))
+        }
+        let parts = |n: &str| {
+            format!(
+                r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":{n},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":true}},"nodes":[]}}}}}}}}}}"#
+            )
+            .into_bytes()
+        };
+        let blocker = r#"{"number":23,"state":"OPEN","repository":{"databaseId":1,"nameWithOwner":"acme/widget"}}"#;
+        let hundred = vec![blocker; 100].join(",");
+        let blockers = |n: &str| {
+            format!(
+                r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":{n},"blockedBy":{{"totalCount":150,"nodes":[{hundred}]}}}}}}}}}}"#
+            )
+            .into_bytes()
+        };
+        let body_edits = |n: &str| {
+            aliased_answer(
+                &[(
+                    "s0",
+                    format!(
+                        r#"{{"number":{n},"createdAt":"2026-11-20T09:00:00Z","userContentEdits":{{"totalCount":5,"nodes":[]}}}}"#
+                    ),
+                )],
+                "[]",
+            )
+        };
+        let history = |n: &str| {
+            format!(
+                r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":{n},"events":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[1]}}}}}}}}}}"#
+            )
+            .into_bytes()
+        };
+        let activity = |n: &str| {
+            format!(
+                r#"{{"data":{{"repository":{{"pullRequest":{{"number":{n},"events":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[1]}}}}}}}}}}"#
+            )
+            .into_bytes()
+        };
+        let branch = |n: &str| {
+            format!(
+                r#"{{"data":{{"repository":{{"ref":{{"name":"{n}","prefix":"refs/heads/","target":{{"__typename":"Tree","oid":"{oid}"}}}}}}}}}}"#
+            )
+            .into_bytes()
+        };
+        let suites = vec!["{}"; 100].join(",");
+        let branch_checks = |n: &str| {
+            format!(
+                r#"{{"data":{{"repository":{{"ref":{{"name":"{n}","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"{oid}","checkSuites":{{"totalCount":150,"nodes":[{suites}]}},"status":{{"contexts":[]}}}}}}}}}}}}"#
+            )
+            .into_bytes()
+        };
+        let tag = |n: &str| {
+            format!(
+                r#"{{"data":{{"repository":{{"ref":{{"name":"{n}","target":{{"__typename":"Tree","oid":"{oid}"}}}}}}}}}}"#
+            )
+            .into_bytes()
+        };
+        // Each read: its name, the item asked, another item, the answer
+        // for an item, the word of that answer for the item asked, and
+        // the read of the item asked with its tally.
+        type HeldRead = Box<dyn Fn() -> (String, Vec<(String, u32)>)>;
+        type HeldRow<'a> = (
+            &'a str,
+            &'a str,
+            &'a str,
+            Vec<u8>,
+            Vec<u8>,
+            &'a String,
+            HeldRead,
+        );
+        let ticket = || wit_site::TicketKey::Number("7".to_string());
+        let reads: Vec<HeldRow> = vec![
+            (
+                "parts",
+                "7",
+                "8",
+                parts("8"),
+                parts("7"),
+                &cut,
+                Box::new(move || {
+                    let handle = Tickets::default();
+                    let got = failed(handle.parts(ticket()));
+                    (got, rows(Tickets::take_reports(&handle)))
+                }),
+            ),
+            (
+                "blockers",
+                "7",
+                "8",
+                blockers("8"),
+                blockers("7"),
+                &cut,
+                Box::new(move || {
+                    let handle = Tickets::default();
+                    let got = failed(handle.blockers(ticket()));
+                    (got, rows(Tickets::take_reports(&handle)))
+                }),
+            ),
+            (
+                "body-edits",
+                "7",
+                "8",
+                body_edits("8"),
+                body_edits("7"),
+                &cut,
+                Box::new(|| {
+                    let handle = Blueprints::default();
+                    let got = failed(handle.body_edits("7".to_string(), 10));
+                    (got, rows(Blueprints::take_reports(&handle)))
+                }),
+            ),
+            (
+                "history",
+                "7",
+                "8",
+                history("8"),
+                history("7"),
+                &malformed,
+                Box::new(move || {
+                    let handle = Tickets::default();
+                    let got = failed(handle.history(ticket(), wit_site::Window::Whole(10), None));
+                    (got, rows(Tickets::take_reports(&handle)))
+                }),
+            ),
+            (
+                "activity",
+                "7",
+                "8",
+                activity("8"),
+                activity("7"),
+                &malformed,
+                Box::new(|| {
+                    let handle = CodeHost::default();
+                    let got = failed(handle.activity("7".to_string(), wit_site::Window::Whole(10)));
+                    (got, rows(CodeHost::take_reports(&handle)))
+                }),
+            ),
+            (
+                "branch",
+                "main",
+                "other",
+                branch("other"),
+                branch("main"),
+                &malformed,
+                Box::new(|| {
+                    let handle = CodeHost::default();
+                    let got = failed(handle.branch("main".to_string()));
+                    (got, rows(CodeHost::take_reports(&handle)))
+                }),
+            ),
+            (
+                "branch-checks",
+                "main",
+                "other",
+                branch_checks("other"),
+                branch_checks("main"),
+                &cut,
+                Box::new(|| {
+                    let handle = CodeHost::default();
+                    let got =
+                        failed(handle.branch_checks("main".to_string(), Some("build".to_string())));
+                    (got, rows(CodeHost::take_reports(&handle)))
+                }),
+            ),
+            (
+                "resolve-tag",
+                "v1",
+                "v2",
+                tag("v2"),
+                tag("v1"),
+                &malformed,
+                Box::new(|| {
+                    let handle = CodeHost::default();
+                    let got = failed(handle.resolve_tag("v1".to_string()));
+                    (got, rows(CodeHost::take_reports(&handle)))
+                }),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, asked_item, other, other_body, own_body, own_word, read) in reads {
+            let ((got, tally), asked) = through(vec![answered(200, &[], &other_body)], &read);
+            if got != inconsistent || tally != [(inconsistent.clone(), 1)] || asked.len() != 1 {
+                wrong.push(format!(
+                    "{name} of {asked_item} answered for {other}: {got}, {tally:?}, {} asked",
+                    asked.len()
+                ));
+            }
+            let ((got, tally), asked) = through(vec![answered(200, &[], &own_body)], &read);
+            if &got != own_word || tally != [(own_word.clone(), 1)] || asked.len() != 1 {
+                wrong.push(format!(
+                    "{name} of {asked_item} answered for itself: {got}, {tally:?}, {} asked",
+                    asked.len()
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// The aliased batch reads answer the ports' `NotFound` for every key

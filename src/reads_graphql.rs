@@ -43,6 +43,21 @@ pub type Got<T> = Result<T, Unread>;
 /// no value for the word's reason.
 type Read<T> = Option<Got<T>>;
 
+/// A keyed read's answer: the key of the item the site answered (its
+/// number or its name) beside that item's own value or word. The outer
+/// word is an answer that names no item; the inner word is the item's
+/// own, read from its nodes, which the read hands on only once it has
+/// held the item answered to the item asked.
+pub type Held<K, V> = Got<(K, Got<V>)>;
+
+/// A read keyed by a ref's name: the name of the ref the site answered
+/// beside its own value or word, as [`Held`], or None where the site
+/// holds no such ref.
+pub type HeldRef<V> = Option<(String, Got<V>)>;
+
+/// A branch's head and its checks.
+pub type HeadChecks = (wit_site::CommitId, wit_site::Checks);
+
 /// The answer of a read in the ports' words: what does not parse is
 /// `Malformed`.
 fn worded<T>(read: Read<T>) -> Got<T> {
@@ -480,16 +495,21 @@ fn newest_of_each(
     Some(kept.into_iter().map(|(_, c)| c).collect())
 }
 
-/// The BranchChecks answer read: the branch's head and its checks, or
-/// the honest answer that the site holds no such branch, or the refusal.
-fn read_branch_checks(body: &[u8]) -> Read<Option<(String, wit_site::CommitId, wit_site::Checks)>> {
+/// The BranchChecks answer read: the name of the branch answered beside
+/// its head and its checks, or the honest answer that the site holds no
+/// such branch; None where no ref's name reads.
+fn read_branch_checks(body: &[u8]) -> Option<HeldRef<HeadChecks>> {
     let answer = data(body)?;
-    let at = match ref_of(&answer) {
-        Some(None) => return Some(Ok(None)),
-        Some(Some(at)) => at,
-        None => return None,
+    let at = match ref_of(&answer)? {
+        None => return Some(None),
+        Some(at) => at,
     };
     let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
+    Some(Some((name, worded(head_checks_of(at)))))
+}
+
+/// The head and the checks of the one ref a BranchChecks answer names.
+fn head_checks_of(at: &Value) -> Read<HeadChecks> {
     if text(at, "prefix")? != HEADS {
         return None;
     }
@@ -567,7 +587,7 @@ fn read_branch_checks(body: &[u8]) -> Read<Option<(String, wit_site::CommitId, w
     let mut runs = newest_of_each(runs, &workflows)?;
     runs.extend(statuses);
     let overall = overall(&runs);
-    Some(Ok(Some((name, head, wit_site::Checks { runs, overall }))))
+    Some(Ok((head, wit_site::Checks { runs, overall })))
 }
 
 /// The viewer read (`Viewer`): the port's account of the credential's
@@ -605,24 +625,30 @@ fn viewer_of(body: &[u8]) -> Option<wit_site::Account> {
 /// name out ([`branch_named`]) and the read holds it to the branch
 /// asked.
 pub fn branch(body: &[u8]) -> Got<Option<wit_site::CommitId>> {
-    Ok(branch_named(body)?.map(|(_, commit)| commit))
+    branch_named(body)?.map(|(_, commit)| commit).transpose()
 }
 
-/// The branch read (`Branch`), as [`branch`], beside the name of the
-/// branch the site answered.
-pub fn branch_named(body: &[u8]) -> Got<Option<(String, wit_site::CommitId)>> {
+/// The branch read (`Branch`), as [`branch`], the name of the branch
+/// the site answered beside its commit or its own word, so the read
+/// holds the name first.
+pub fn branch_named(body: &[u8]) -> Got<HeldRef<wit_site::CommitId>> {
     branch_of(body).ok_or(Unread::Malformed)
 }
 
-/// The branch answer read, None where it does not parse.
-fn branch_of(body: &[u8]) -> Option<Option<(String, wit_site::CommitId)>> {
+/// The branch answer read, None where no ref's name reads.
+fn branch_of(body: &[u8]) -> Option<HeldRef<wit_site::CommitId>> {
     let answer = data(body)?;
-    let at = ref_of(&answer)?;
-    let at = match at {
+    let at = match ref_of(&answer)? {
         None => return Some(None),
         Some(at) => at,
     };
     let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
+    Some(Some((name, head_of(at).ok_or(Unread::Malformed))))
+}
+
+/// The commit the one ref of a Branch answer names: only a ref under
+/// `refs/heads/` whose target is a commit.
+fn head_of(at: &Value) -> Option<wit_site::CommitId> {
     if text(at, "prefix")? != HEADS {
         return None;
     }
@@ -630,8 +656,7 @@ fn branch_of(body: &[u8]) -> Option<Option<(String, wit_site::CommitId)>> {
     if text(target, "__typename")? != "Commit" {
         return None;
     }
-    let commit = text(target, "oid").filter(|o| commit_ok(o))?.to_string();
-    Some(Some((name, commit)))
+    Some(text(target, "oid").filter(|o| commit_ok(o))?.to_string())
 }
 
 /// The one tag read (`OneTag`): the peeled commit a tag names. A target
@@ -639,24 +664,29 @@ fn branch_of(body: &[u8]) -> Option<Option<(String, wit_site::CommitId)>> {
 /// tags; a target that names no commit answers None, as does a ref the
 /// site holds not.
 pub fn one_tag(body: &[u8]) -> Got<wit_site::CommitId> {
-    one_tag_named(body).map(|(_, commit)| commit)
+    one_tag_named(body)?.1
 }
 
-/// The one tag read (`OneTag`), as [`one_tag`], beside the name of the
-/// ref the site answered, so the read can hold it to the tag asked.
-pub fn one_tag_named(body: &[u8]) -> Got<(String, wit_site::CommitId)> {
+/// The one tag read (`OneTag`), as [`one_tag`], the name of the ref the
+/// site answered beside its peeled commit or its own word, so the read
+/// holds the name to the tag asked first.
+pub fn one_tag_named(body: &[u8]) -> Held<String, wit_site::CommitId> {
     one_tag_of(body).ok_or(Unread::Malformed)
 }
 
-/// The one tag answer read, None where it does not parse.
-fn one_tag_of(body: &[u8]) -> Option<(String, wit_site::CommitId)> {
+/// The one tag answer read, None where no ref's name reads.
+fn one_tag_of(body: &[u8]) -> Option<(String, Got<wit_site::CommitId>)> {
     let answer = data(body)?;
     let Some(Some(at)) = ref_of(&answer) else {
         return None;
     };
     let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
-    let target = at.get("target").filter(|t| !t.is_null())?;
-    Some((name, peel(target, 0)?))
+    let commit = at
+        .get("target")
+        .filter(|t| !t.is_null())
+        .and_then(|target| peel(target, 0))
+        .ok_or(Unread::Malformed);
+    Some((name, commit))
 }
 
 /// The tags read (`Tags`): the project's tags, as GitHub lists refs,
@@ -715,24 +745,22 @@ fn recent_tags_of(body: &[u8]) -> Read<wit_site::TookTag> {
 /// both held, and a status context is never collapsed with a run of its
 /// name. A list the answer cannot vouch whole answers None.
 pub fn checks(body: &[u8]) -> Got<wit_site::Checks> {
-    worded(read_branch_checks(body))?
-        .map(|(_, _, checks)| checks)
-        .ok_or(Unread::Malformed)
+    let (_, read) = branch_checks_named(body)?.ok_or(Unread::Malformed)?;
+    read.map(|(_, checks)| checks)
 }
 
 /// The branch's head and its checks (`BranchChecks`): the commit the
 /// branch names and its checks, None when the site holds no such branch.
 pub fn branch_checks(body: &[u8]) -> Got<Option<(wit_site::CommitId, wit_site::Checks)>> {
-    Ok(branch_checks_named(body)?.map(|(_, head, checks)| (head, checks)))
+    branch_checks_named(body)?.map(|(_, read)| read).transpose()
 }
 
 /// The branch's head and its checks (`BranchChecks`), as
-/// [`branch_checks`], beside the name of the branch the site answered,
-/// so the read can hold it to the branch asked.
-pub fn branch_checks_named(
-    body: &[u8],
-) -> Got<Option<(String, wit_site::CommitId, wit_site::Checks)>> {
-    worded(read_branch_checks(body))
+/// [`branch_checks`], the name of the branch the site answered beside
+/// its head and checks or its own word, so the read can hold the name
+/// to the branch asked first.
+pub fn branch_checks_named(body: &[u8]) -> Got<HeldRef<HeadChecks>> {
+    read_branch_checks(body).ok_or(Unread::Malformed)
 }
 
 /// The facts read (`Repository`): what the site says of the project.
@@ -1679,6 +1707,13 @@ pub struct TypedHistory {
 /// The history read (`IssueEvents`) with each event's `__typename`, as
 /// [`history`] reads it.
 pub fn history_typed(body: &[u8]) -> Got<TypedHistory> {
+    history_numbered(body)?.1
+}
+
+/// The history read (`IssueEvents`) as [`history_typed`] reads it, the
+/// number of the issue the site answered beside its page or its own
+/// word.
+pub fn history_numbered(body: &[u8]) -> Held<u64, TypedHistory> {
     history_of(body).ok_or(Unread::Malformed)
 }
 
@@ -1696,13 +1731,20 @@ pub fn history(body: &[u8]) -> Got<wit_site::TookTicketEvent> {
     })
 }
 
-/// The history answer read, None where it does not parse.
-fn history_of(body: &[u8]) -> Option<TypedHistory> {
+/// The history answer read, the issue's number first; None where no
+/// issue's number reads.
+fn history_of(body: &[u8]) -> Option<(u64, Got<TypedHistory>)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     let number = positive_number(issue)?;
+    let page = events_of(issue, number, here).ok_or(Unread::Malformed);
+    Some((number, page))
+}
+
+/// The events of the one issue of a history answer, numbered `number`.
+fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHistory> {
     let milestone = match issue.get("milestone") {
         None | Some(Value::Null) => None,
         Some(m) => Some((
@@ -1867,12 +1909,13 @@ fn comment_edits_of_answer(body: &[u8]) -> Option<Vec<(String, Got<wit_site::Who
 /// exactly one of the ten aliases: none is no answer, and two name no
 /// single asked blueprint.
 pub fn body_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
-    body_edits_numbered(body).map(|(_, edits)| edits)
+    body_edits_numbered(body)?.1
 }
 
 /// The body edits read (`BodiesHistory`) as [`body_edits`] reads it,
-/// with the number of the one blueprint the site answered.
-pub fn body_edits_numbered(body: &[u8]) -> Got<(u64, wit_site::WholeEdit)> {
+/// the number of the one blueprint the site answered beside its history
+/// or its own word.
+pub fn body_edits_numbered(body: &[u8]) -> Held<u64, wit_site::WholeEdit> {
     let mut asked = data(body)
         .as_ref()
         .and_then(aliased_edits)
@@ -1882,7 +1925,7 @@ pub fn body_edits_numbered(body: &[u8]) -> Got<(u64, wit_site::WholeEdit)> {
     }
     let (number, edits) = asked.pop().ok_or(Unread::Malformed)?;
     let number = number.parse::<u64>().map_err(|_| Unread::Malformed)?;
-    Ok((number, edits?))
+    Ok((number, edits))
 }
 
 /// The batch body edits read (`BodiesHistory`): each alias's slot, the
@@ -1898,22 +1941,28 @@ pub fn body_edits_of(body: &[u8]) -> Got<Vec<Slot<wit_site::WholeEdit>>> {
 /// the count its nodes, each a change or ticket named here or there,
 /// with its state, the site's word for a merged change held as merged.
 pub fn blockers(body: &[u8]) -> Got<wit_site::WholeBlocker> {
-    blockers_numbered(body).map(|(_, blockers)| blockers)
+    blockers_numbered(body)?.1
 }
 
-/// The blockers read (`IssueBlockers`) as [`blockers`] reads it, with
-/// the number of the issue the site answered.
-pub fn blockers_numbered(body: &[u8]) -> Got<(u64, wit_site::WholeBlocker)> {
-    worded(blockers_answer(body))
+/// The blockers read (`IssueBlockers`) as [`blockers`] reads it, the
+/// number of the issue the site answered beside its blockers or its own
+/// word.
+pub fn blockers_numbered(body: &[u8]) -> Held<u64, wit_site::WholeBlocker> {
+    blockers_answer(body).ok_or(Unread::Malformed)
 }
 
-/// The blockers answer read, with the issue's number.
-fn blockers_answer(body: &[u8]) -> Read<(u64, wit_site::WholeBlocker)> {
+/// The blockers answer read, the issue's number first.
+fn blockers_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholeBlocker>)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     let number = positive_number(issue)?;
+    Some((number, worded(blocked_by_of(issue, here))))
+}
+
+/// What the one issue of a blockers answer waits on, whole.
+fn blocked_by_of(issue: &Value, here: Option<u64>) -> Read<wit_site::WholeBlocker> {
     let mut out = Vec::new();
     for node in take!(whole_nodes(
         issue.get("blockedBy").filter(|b| !b.is_null())?,
@@ -1928,31 +1977,34 @@ fn blockers_answer(body: &[u8]) -> Read<(u64, wit_site::WholeBlocker)> {
         };
         out.push(wit_site::Blocker { on, state });
     }
-    Some(Ok((number, out)))
+    Some(Ok(out))
 }
 
 /// The parts read (`IssueParts`): the ticket's parts, whole: the count
 /// its nodes, the page info saying nothing follows, each part named here
 /// or there with its open word.
 pub fn parts(body: &[u8]) -> Got<wit_site::WholePart> {
-    parts_numbered(body).map(|(_, parts)| parts)
+    parts_numbered(body)?.1
 }
 
-/// The parts read (`IssueParts`) as [`parts`] reads it, with the number
-/// of the issue the site answered.
-pub fn parts_numbered(body: &[u8]) -> Got<(u64, wit_site::WholePart)> {
-    worded(parts_answer(body))
+/// The parts read (`IssueParts`) as [`parts`] reads it, the number of
+/// the issue the site answered beside its parts or its own word.
+pub fn parts_numbered(body: &[u8]) -> Held<u64, wit_site::WholePart> {
+    parts_answer(body).ok_or(Unread::Malformed)
 }
 
-/// The parts answer read, with the issue's number.
-fn parts_answer(body: &[u8]) -> Read<(u64, wit_site::WholePart)> {
+/// The parts answer read, the issue's number first.
+fn parts_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholePart>)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     let number = positive_number(issue)?;
-    let parts = parts_of(issue.get("subIssues").filter(|s| !s.is_null())?, here)?;
-    Some(parts.map(|parts| (number, parts)))
+    let parts = issue
+        .get("subIssues")
+        .filter(|s| !s.is_null())
+        .and_then(|sub_issues| parts_of(sub_issues, here));
+    Some((number, worded(parts)))
 }
 
 /// The nodes of a search answer, with how many raw nodes it gave: more
@@ -2788,24 +2840,30 @@ fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
 /// page that says more follows must give the cursor to read on from
 /// (the history's precedent); the times never reorder the list.
 pub fn activity(body: &[u8]) -> Got<wit_site::TookChangeEvent> {
-    activity_numbered(body).map(|(_, took)| took)
+    activity_numbered(body)?.1
 }
 
-/// The activity read (`PullEvents`) as [`activity`] reads it, with the
-/// number of the pull request the site answered.
-pub fn activity_numbered(body: &[u8]) -> Got<(u64, wit_site::TookChangeEvent)> {
+/// The activity read (`PullEvents`) as [`activity`] reads it, the
+/// number of the pull request the site answered beside its page or its
+/// own word.
+pub fn activity_numbered(body: &[u8]) -> Held<u64, wit_site::TookChangeEvent> {
     activity_of(body).ok_or(Unread::Malformed)
 }
 
-/// The activity answer read with the pull request's number, None where
-/// it does not parse.
-fn activity_of(body: &[u8]) -> Option<(u64, wit_site::TookChangeEvent)> {
+/// The activity answer read, the pull request's number first; None
+/// where no pull request's number reads.
+fn activity_of(body: &[u8]) -> Option<(u64, Got<wit_site::TookChangeEvent>)> {
     let answer = data(body)?;
     let pull = answer
         .get("repository")
         .and_then(|r| r.get("pullRequest"))
         .filter(|p| !p.is_null())?;
     let number = positive_number(pull)?;
+    Some((number, change_events_of(pull).ok_or(Unread::Malformed)))
+}
+
+/// The events of the one pull request of an activity answer.
+fn change_events_of(pull: &Value) -> Option<wit_site::TookChangeEvent> {
     let events = pull.get("events").filter(|e| !e.is_null())?;
     let page = events.get("pageInfo").filter(|p| !p.is_null())?;
     let more = page.get("hasNextPage").and_then(Value::as_bool)?;
@@ -2820,5 +2878,5 @@ fn activity_of(body: &[u8]) -> Option<(u64, wit_site::TookChangeEvent)> {
             None => return None,
         }
     }
-    Some((number, wit_site::TookChangeEvent { items, more }))
+    Some(wit_site::TookChangeEvent { items, more })
 }
