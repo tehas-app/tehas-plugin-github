@@ -2,8 +2,8 @@
 
 The component builds here, reproducibly, and nowhere else (plugin
 specification 10.10). `wit/` holds the `tehas:adapter@2.0.0` world as
-the factory's `main` has it since tehas-app/tehas-factory#4403, the
-revision `crates/PROVENANCE` names: four byte copies of the factory's
+the factory's `main` has it since the factory's adapter world freeze:
+four byte copies of the factory's
 `api/adapter/`, `adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`.
 The factory's `shapes-2.0.0.txt` beside them is its own drift list and
 is not copied. The world imports `outcome`, `http`, `log` and `blobs`,
@@ -51,9 +51,10 @@ copies them in: `src/routes.json` to `dist/routes.json`, and
    published, so they are vendored under `crates/`: `tehas-ports`
    whole and byte for byte from tehas-factory `console/ports` (its
    `src/` and `Cargo.toml`), and `tehas-core` as the one helper this
-   crate calls (the sum). Both are copied at the same revision as the
-   world, the factory's `main` since tehas-app/tehas-factory#4403. The
-   exact factory revision each was copied at is data, not prose: it
+   crate calls (the sum). Both come from the factory's `main`: the
+   crates at the revision `crates/PROVENANCE` names, the world at its
+   adapter world freeze. The
+   exact factory revision each crate was copied at is data, not prose: it
    lives in
    `crates/PROVENANCE`, beside the crates, the file that names each
    vendored crate's source and rev, read by the manifest test.

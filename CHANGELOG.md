@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The world's doc lines now read in the world's own words: `wit/` is
+  recopied byte for byte from the factory's frozen adapter world. No
+  type, function or shape changed: the world's imports, its types and
+  its exports are the ones the component already implements.
 - A handle's tally has one writing place: `Handle::answered_by` asks
   the funnel over a transport it is given and records the outcome it
   met, production's `answered` keeps the gates and answers through it
