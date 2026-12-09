@@ -16,8 +16,9 @@
 //! ports' value, so no served read answers `Unread` for a body that
 //! reads. The graphql reads ask through the persisted operations of the
 //! corpus: their bodies name the operation, never a document, and give
-//! no variable: the host fills every variable of a persisted operation
-//! from the instance and the port call in flight.
+//! no variable: the host fills every variable of a persisted operation,
+//! the owner and the name from the instance and the rest from the port
+//! call in flight.
 //!
 //! `cite`, `link` and `new_ticket_link` answer without asking the funnel:
 //! they build no request at all (they name a web address, not a call),
@@ -146,15 +147,18 @@ impl Transport for Shell {
 /// of the bytes rather than a fact of the optimiser's mood.
 static SHELL: OnceLock<Ask> = OnceLock::new();
 
-/// The mapping, parsed once from the committed bytes. A mapping that
-/// would not parse answers every operation as not named, which is the
-/// ports' `Refused(Unsupported)`: fail closed, never fail open. The
-/// bytes themselves are pinned by the manifest test, so the empty case
-/// cannot arrive from a build that passed it.
+/// The mapping, loaded once from the committed bytes and held to its
+/// load laws there ([`routes::load`]: owner and name are the instance's
+/// on every graphql route, every other variable the port call's). A
+/// mapping that would not parse, or that breaks those words, answers
+/// every operation as not named, which is the ports'
+/// `Refused(Unsupported)`: fail closed, never fail open. The bytes
+/// themselves are pinned by the manifest test, so the empty case cannot
+/// arrive from a build that passed it.
 fn mapping() -> Option<&'static routes::Mapping> {
     static MAPPING: OnceLock<Option<routes::Mapping>> = OnceLock::new();
     MAPPING
-        .get_or_init(|| routes::parse(include_str!("routes.json")).ok())
+        .get_or_init(|| routes::load(include_str!("routes.json")).ok())
         .as_ref()
 }
 

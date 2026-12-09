@@ -46,12 +46,16 @@ them back.
 
 `routes.json` here is this repository's own route table: the factory's
 bytes, never a hand copy (`tests/test_manifest.py` pins its sha256),
-with one departure the final boss ruled on 2026-12-09: on every
-persisted graphql route the repository name is an instance word beside
-the owner, so the host fills both, as its persisted operation gate
-requires every variable of a persisted route to be the host's; the
-mapping joins the factory's bytes again with the caller work
-(tehas-factory#3325). No command writes or checks it yet, on either
+with one departure, the ruling of 2026-12-09 on tehas-factory#3326: on
+every persisted graphql route the variable `name`, the repository's
+name, is an instance word beside `owner`, so the host fills both from
+the instance. Every other variable of a graphql route stays an argument
+word, as in the factory's bytes, which the host fills from the typed
+arguments of the port call in flight; the component gives no variable
+of its own, and refuses at load a mapping that breaks these words. No
+route, operation, path, origin or pool departs. The mapping joins the
+factory's bytes again with the caller work (tehas-factory#3325).
+No command writes or checks it yet, on either
 side.
 The component compiles it in, and `bin/build` copies it to
 `dist/routes.json`. `operations.json` beside it is likewise the

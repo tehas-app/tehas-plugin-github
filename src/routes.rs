@@ -6,16 +6,19 @@
 //! builds none in code. An operation the file does not list is
 //! `Refused(Unsupported)`.
 //!
-//! The file is never hand-written: it carries the factory's bytes
-//! unchanged, and the manifest test pins their sha256 and ties its
-//! origins to the manifest's. Each entry names
+//! The file is never hand-written: it carries the factory's bytes with
+//! the one ruled departure (the repository `name` of every graphql
+//! route is an instance word beside `owner`), and the manifest test
+//! pins their sha256 and ties its origins to the manifest's. Each entry
+//! names
 //! the words the spec uses: operation, kind, method, path template,
 //! origin and pools, the typed value of every key, and the `when` of a
 //! conditional write's second step. The host fills `{owner}` and
-//! `{repo}` from the instance, and every variable of a persisted
-//! graphql route beside them, from the instance and the port call in
-//! flight; the adapter never names any of them, and the composites
-//! (`head`, the search string) are the host's to build.
+//! `{repo}` from the instance; on a persisted graphql route it fills
+//! `owner` and `name` from the instance and every other variable, an
+//! argument word, from the typed arguments of the port call in flight.
+//! The adapter names none of a graphql route's variables, and the
+//! composites (`head`, the search string) are the host's to build.
 
 use serde::Deserialize;
 
@@ -50,8 +53,10 @@ pub struct When {
 }
 
 /// One variable of a document, or one key of a rest call: its name, its
-/// typed value, and who fills it (`instance` for the words the host
-/// fills from the instance, `argument` for the caller's).
+/// typed value, and where its value comes from (`instance` for the words
+/// the host fills from the instance, `argument` for the port call's: the
+/// caller's own on a rest route, and on a persisted graphql route the
+/// typed arguments of the call in flight, which the host fills).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Variable {
     pub name: String,
@@ -127,7 +132,15 @@ pub fn parse(text: &str) -> Result<Mapping, String> {
 /// to its load laws. A mapping that does not keep them does not load,
 /// and every operation then answers as not named, fail closed.
 pub fn load(text: &str) -> Result<Mapping, String> {
-    parse(text)
+    let mapping = parse(text)?;
+    if !mapping.graphql_words_are_the_hosts() {
+        return Err(
+            "a graphql route does not keep its source words: owner and name are the \
+             instance's, every other variable the port call's"
+                .to_string(),
+        );
+    }
+    Ok(mapping)
 }
 
 // ----------------------------------------------------------- typed values
@@ -282,18 +295,26 @@ impl Mapping {
             .is_some_and(|r| r.pools.iter().any(|p| p == "writes"))
     }
 
-    /// Whether every graphql route gives the host every variable: each
-    /// variable of each graphql route is an `instance` word, as the
-    /// factory's persisted operation gate requires. false is the refusal
-    /// of the whole persisted set, fail closed, as the corpus check
-    /// reads its own list: a mapping that lets a caller name one word on
-    /// one graphql route answers every graphql read as unbuildable,
-    /// before any request.
+    /// Whether every graphql route keeps the ruled source words: its
+    /// `owner` and `name` are `instance` words the host fills from the
+    /// instance, and every other variable is an `argument` word the host
+    /// fills from the port call in flight; nothing else is an instance
+    /// word. false refuses the whole mapping at [`load`], fail closed: a
+    /// route that hands the caller the repository, or that names a
+    /// call's word as the instance's, is no mapping the host can fill.
     pub fn graphql_words_are_the_hosts(&self) -> bool {
         self.routes
             .iter()
             .filter(|r| r.kind == Kind::Graphql)
-            .all(|r| r.variables.iter().all(|v| v.source == "instance"))
+            .all(|r| {
+                r.variables.iter().all(|v| {
+                    let want = match v.name.as_str() {
+                        "owner" | "name" => "instance",
+                        _ => "argument",
+                    };
+                    v.source == want
+                })
+            })
     }
 }
 
@@ -452,16 +473,11 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
     // host holds the text and sends it, and fills every variable of the
     // persisted operation from the instance and the port call in flight.
     // A graphql operation with no persisted entry of the same name, byte
-    // and sha256, builds nothing here, before any request; and so does
-    // every graphql read when the mapping lets a caller name a word on
-    // any graphql route, fail closed, as the corpus check does.
+    // and sha256, builds nothing here, before any request. The mapping's
+    // source words are held once, at [`load`]: a mapping that breaks
+    // them never loads, so no request of it is built at all.
     let body = match route.kind {
         Kind::Graphql => {
-            if !m.graphql_words_are_the_hosts() {
-                return Err(format!(
-                    "{operation} is a graphql read: a persisted route names a caller's word"
-                ));
-            }
             if call.body.is_some() {
                 return Err(format!(
                     "{operation} is a graphql call: it carries no payload of its own"

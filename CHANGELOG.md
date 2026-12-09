@@ -24,18 +24,20 @@
   the conversation) stay refused as they were: a read registers only
   when it answers whole.
 - The persisted reads answer. The repository name of every persisted
-  graphql route is an instance word beside the owner: the host fills
-  both, as its persisted operation gate requires every variable of a
-  persisted route to be the host's, filled from the instance and the
-  port call in flight. The component gives no word on a persisted
-  route: a graphql body names its operation and gives no variable, a
-  mapping that lets a caller name one word on any graphql route
-  refuses every graphql read before any request, fail closed as the
-  corpus check does, and no route lets the caller choose the
-  repository's owner or name (the laws go first, RED then GREEN;
-  `tests/test_manifest.py` pins the mapping bytes and their one
-  departure from the factory's copy, which joins the factory's bytes
-  again with the caller work, tehas-factory#3325). Seven persisted
+  graphql route is an instance word beside the owner, so the host
+  fills both from the instance; every other variable of a graphql
+  route stays an argument word, as the factory's bytes have it, which
+  the host fills from the typed arguments of the port call in flight.
+  That is the mapping's one departure from the factory's bytes, the
+  ruling of 2026-12-09 on tehas-factory#3326: no route, operation,
+  path, origin or pool departs. The component gives no word on a
+  persisted route: a graphql body names its operation and gives no
+  variable, a mapping whose graphql routes do not keep those source
+  words does not load, so every operation then refuses before any
+  request, and no route lets the caller choose the repository's owner
+  or name (the laws go first, RED then GREEN; `tests/test_manifest.py`
+  pins the mapping bytes and their one departure, which joins the
+  factory's bytes again with the caller work, tehas-factory#3325). Seven persisted
   code host reads register beside the two rest reads and the viewer,
   each through its typed reader from the last round: the head of a
   branch, the commit a tag peels to, the tag list whole and by page,
