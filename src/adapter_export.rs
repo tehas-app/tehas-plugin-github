@@ -225,23 +225,8 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "code_host",
-        method: "recent-tags",
-        operation: "Tags",
-    },
-    ServedRead {
-        port: "code_host",
-        method: "checks",
-        operation: "BranchChecks",
-    },
-    ServedRead {
-        port: "code_host",
         method: "branch-checks",
         operation: "BranchChecks",
-    },
-    ServedRead {
-        port: "code_host",
-        method: "facts",
-        operation: "Repository",
     },
     // The ticket realm: the history, the links, the lists, the
     // vocabulary, the search and the closers, each on its persisted
@@ -584,18 +569,6 @@ fn read_tags(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Who
     crate::reads_graphql::tags(body)
 }
 
-/// The reader of the recent tags read: the first tags and the word on
-/// whether the site holds more.
-fn read_recent_tags(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::TookTag> {
-    crate::reads_graphql::recent_tags(body)
-}
-
-/// The reader of the checks read: the newest run of each App and name
-/// beside the status contexts, and what they add up to.
-fn read_checks(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Checks> {
-    crate::reads_graphql::checks(body)
-}
-
 /// The reader of the branch checks read: the branch's head beside its
 /// checks, or the honest answer that the site holds no such branch.
 fn read_branch_checks(
@@ -603,11 +576,6 @@ fn read_branch_checks(
     body: &[u8],
 ) -> Option<Option<(wit_site::CommitId, wit_site::Checks)>> {
     crate::reads_graphql::branch_checks(body)
-}
-
-/// The reader of the facts read: what the site says of the project.
-fn read_facts(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Facts> {
-    crate::reads_graphql::facts(body)
 }
 
 /// The reader of the history read: the ticket's events, oldest first.
@@ -1113,6 +1081,25 @@ impl wit_site::GuestIdentity for Identity {
     }
 }
 
+impl Tickets {
+    /// A search's hits, only where no hit names a parent: the search
+    /// document selects no repository of a hit, so whether a parent is
+    /// of this project or another cannot be told, and the read refuses,
+    /// `Refused(Unsupported)`, recorded, rather than name a parent of
+    /// this project as one of another. The rule: any hit with a parent
+    /// refuses the whole answer; a page of hits with none answers.
+    fn no_parent_told(
+        &self,
+        port: &str,
+        took: wit_site::TookTicketDigest,
+    ) -> Answer<wit_site::TookTicketDigest> {
+        if took.items.iter().any(|digest| digest.parent.is_some()) {
+            return Err(self.recorded(port, Outcome::Refused(Refusal::Unsupported)));
+        }
+        Ok(took)
+    }
+}
+
 impl wit_site::GuestTickets for Tickets {
     /// The tickets realm's handle opens, bound to the host's instance
     /// and actor; the opening makes the handle and asks nothing of the
@@ -1166,7 +1153,8 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     fn recent(&self, _filter: wit_site::Filter, _first: u32) -> Answer<wit_site::TookTicketDigest> {
-        self.read_words("tickets", "recent", no_words(), read_recent)
+        let took = self.read_words("tickets", "recent", no_words(), read_recent)?;
+        self.no_parent_told("tickets", took)
     }
 
     fn recently_closed(&self, _first: u32) -> Answer<wit_site::TookClosedTicket> {
@@ -1274,7 +1262,8 @@ impl wit_site::GuestTickets for Tickets {
         _open: Option<bool>,
         _first: u32,
     ) -> Answer<wit_site::TookTicketDigest> {
-        self.read_words("tickets", "search", no_words(), read_recent)
+        let took = self.read_words("tickets", "search", no_words(), read_recent)?;
+        self.no_parent_told("tickets", took)
     }
 
     fn filed_by(
@@ -1362,10 +1351,11 @@ impl wit_site::GuestCodeHost for CodeHost {
         None
     }
 
-    /// A served persisted read: the body names `Repository` and gives
-    /// no variable, and the 2xx answer reads into the ports' facts.
+    /// Not served: the repository document selects the id and the name
+    /// alone, and the facts are six words, so no answer would be whole
+    /// (the factory's document change is named in `CHANGELOG.md`).
     fn facts(&self) -> Answer<wit_site::Facts> {
-        self.read_words("code_host", "facts", no_words(), read_facts)
+        Err(self.answered("code_host", "facts"))
     }
 
     /// A served persisted read: the body names `Branch` and gives no
@@ -1460,13 +1450,11 @@ impl wit_site::GuestCodeHost for CodeHost {
         Err(self.answered("code_host", "may-write"))
     }
 
-    /// A served persisted read: the body names `BranchChecks` and gives
-    /// no variable (the host fills the ref and the check name from the
-    /// port call in flight), and the 2xx answer reads into the ports'
-    /// checks: the newest run of each App and name beside the status
-    /// contexts, and what they add up to.
+    /// Not served: the one checks document asks a ref by its name and
+    /// requires a check name, so neither a commit nor every check can be
+    /// asked (the factory's document change is named in `CHANGELOG.md`).
     fn checks(&self, _at: wit_site::CommitId, _name: Option<String>) -> Answer<wit_site::Checks> {
-        self.read_words("code_host", "checks", no_words(), read_checks)
+        Err(self.answered("code_host", "checks"))
     }
 
     /// A served persisted read: the body names `BranchChecks` and gives
@@ -1487,11 +1475,12 @@ impl wit_site::GuestCodeHost for CodeHost {
         self.read_words("code_host", "tags", no_words(), read_tags)
     }
 
-    /// A served persisted read: the body names `Tags` and gives no
-    /// variable, and the 2xx answer reads into the ports' took of tags,
-    /// with the page info's word on whether the site holds more.
+    /// Not served: the tags document lists refs in the site's order of
+    /// names and selects no time of a lightweight tag, so the newest
+    /// first cannot be read (the factory's document change is named in
+    /// `CHANGELOG.md`).
     fn recent_tags(&self, _first: u32) -> Answer<wit_site::TookTag> {
-        self.read_words("code_host", "recent-tags", no_words(), read_recent_tags)
+        Err(self.answered("code_host", "recent-tags"))
     }
 
     /// A served persisted read: the body names `OneTag` and gives no
