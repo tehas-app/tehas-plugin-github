@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- The read realms ship their typed readers, realm by realm. Twenty
+  four reads register beside the ten served since the caller work,
+  each on its typed reader, its laws written first (RED then GREEN),
+  and one registration row in the served set: the ticket realm's
+  history, note edits, blockers, parts, recent list, search, closed
+  since, kinds, marks with stable ids, list, count and the aliased
+  closers; the blueprint realm's own search and its body and comment
+  edits; the board's queue page, aliased blockers and open changes,
+  with a change's files answered on the code host; and the code
+  host's changes page and a change's timeline. Every variable of
+  every one of them is the host's: the body names the operation and
+  gives no variable of the component's own, and a read whose answer
+  does not decode reads the ports' `Unread(Malformed)`, nothing made
+  up. The reads the committed mapping holds no route for (the single
+  ticket, the single blueprint, the compare and the file, the release
+  lookups, the write probes and the changed and delta reads) and the
+  reads the corpus holds no document for (the targets, the members,
+  the filed and marked finds, the reviews, the review comments and
+  the conversation) stay refused as they were: a read registers only
+  when it answers whole.
 - The persisted reads answer. The repository name of every persisted
   graphql route is an instance word beside the owner: the host fills
   both, as its persisted operation gate requires every variable of a

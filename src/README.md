@@ -30,7 +30,15 @@ over them, is gone: nothing here called it, and the factory's built-in
 adapter runs its own frozen copy until tehas-factory#3327 deletes it.
 The served reads of the caller work (tehas-factory#3325) answer over
 `transport::Transport`; the readers of their answers return the same
-way. The component built from here,
+way. What answers today, in plain words: the two rest reads (a
+ticket's comment page and the release list), the viewer, the code
+host's branch, tags, checks, facts, change files, changes page and
+change timeline, the ticket realm's twelve reads (history, note
+edits, blockers, parts, the recent list and the search, closed since,
+kinds, marks, list, count and the aliased closers), the blueprint
+realm's search and its body and comment edits, and the board's queue
+page, aliased blockers and open changes: thirty-four registrations in
+all, each answering whole or refusing, nothing made up. The component built from here,
 `dist/wasm/adapter.wasm`, has the world's `outcome` and `http` imports,
 its `site` export, and no wasi, as `wasm-tools component wit` reads
 them back.
