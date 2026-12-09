@@ -1,0 +1,152 @@
+"""The persisted operations, `src/operations.json` and its copy
+`dist/operations.json`: the factory's corpus as a pinned byte copy with a
+recorded source, read against the factory's own schema shape, and tied
+name for name to the graphql routes of the mapping.
+
+The source rows live in `tests/operations/PROVENANCE`, machine-read here
+the way `tests/test_manifest.py` reads `crates/PROVENANCE`: the factory
+path, the exact revision, and the sha256 of the file as the factory held
+it. A document missing or differing by one byte fails here and in the
+build, and the component refuses the read before any request
+(`src/corpus.rs`).
+
+The component embeds the same bytes: the check reads that `src/corpus.rs`
+includes `src/operations.json`, so the list the release ships and the
+list the component answers from are one file.
+
+Run from the repository root, with the pinned tools of
+tests/requirements.txt installed:
+
+    python3 -I -m unittest discover -s tests
+"""
+
+import hashlib
+import json
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "src" / "operations.json"
+DIST = ROOT / "dist" / "operations.json"
+ROUTES = ROOT / "src" / "routes.json"
+PROVENANCE = ROOT / "tests" / "operations" / "PROVENANCE"
+CORPUS_MODULE = ROOT / "src" / "corpus.rs"
+
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+ROW = re.compile(r"\A([a-z0-9.]+) = (.+)\Z")
+
+
+def source_rows() -> dict[str, str]:
+    """The rows of `tests/operations/PROVENANCE`, key to value."""
+    rows: dict[str, str] = {}
+    for line in PROVENANCE.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = ROW.match(line)
+        assert match is not None, f"{line!r}: not a row"
+        rows[match.group(1)] = match.group(2)
+    return rows
+
+
+class Provenance(unittest.TestCase):
+    """The copy is the factory's file, byte for byte."""
+
+    def test_the_rows_name_the_factory_file_a_revision_and_a_sha(self) -> None:
+        rows = source_rows()
+        self.assertEqual(
+            set(rows),
+            {"operations.source", "operations.rev", "operations.sha256"},
+            f"the rows are {sorted(rows)}",
+        )
+        self.assertEqual(
+            rows["operations.source"],
+            "tehas-factory console/github/query-corpus.json",
+        )
+        self.assertRegex(rows["operations.rev"], r"\A[0-9a-f]{40}\Z")
+        self.assertRegex(rows["operations.sha256"], SHA256)
+
+    def test_the_copy_is_the_recorded_bytes(self) -> None:
+        # Fail closed: a file differing by one byte from the recorded
+        # sha256 of the factory's corpus is refused here and in the build.
+        rows = source_rows()
+        got = hashlib.sha256(SOURCE.read_bytes()).hexdigest()
+        self.assertEqual(
+            got,
+            rows["operations.sha256"],
+            "src/operations.json is not the recorded copy of the factory's corpus",
+        )
+
+
+class Shape(unittest.TestCase):
+    """The copy reads as the factory's schema describes it: corpus 1 and
+    operations, each a name, a type, a sha256 and a text, with nothing
+    else held and nothing missing."""
+
+    def setUp(self) -> None:
+        self.list = json.loads(SOURCE.read_text(encoding="utf-8"))
+
+    def test_the_list_holds_corpus_one_and_operations(self) -> None:
+        self.assertEqual(set(self.list), {"corpus", "operations"})
+        self.assertEqual(self.list["corpus"], 1)
+        self.assertTrue(self.list["operations"], "operations hold none")
+
+    def test_each_operation_is_a_query_with_a_sha_that_recomputes(self) -> None:
+        for op in self.list["operations"]:
+            self.assertEqual(
+                set(op), {"name", "type", "sha256", "text"}, f"{op.get('name')!r}: the fields"
+            )
+            self.assertRegex(op["name"], NAME, "the name")
+            self.assertEqual(op["type"], "query", f"{op['name']}: the type")
+            self.assertRegex(op["sha256"], SHA256, f"{op['name']}: the sha256")
+            self.assertTrue(op["text"], f"{op['name']}: an empty text")
+            recomputed = hashlib.sha256(op["text"].encode("utf-8")).hexdigest()
+            self.assertEqual(recomputed, op["sha256"], f"{op['name']}: the sha does not recompute")
+
+    def test_no_name_stands_twice(self) -> None:
+        names = [op["name"] for op in self.list["operations"]]
+        self.assertEqual(len(names), len(set(names)), "a name stands twice")
+
+
+class Routes(unittest.TestCase):
+    """The corpus and the mapping are one set: each graphql route has its
+    document, each document answers one route, and no rest or sink route
+    holds a name in the corpus."""
+
+    def setUp(self) -> None:
+        self.operations = [op["name"] for op in json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]]
+        mapping = json.loads(ROUTES.read_text(encoding="utf-8"))
+        self.graphql = [r["operation"] for r in mapping["routes"] if r["kind"] == "graphql"]
+        self.others = [r["operation"] for r in mapping["routes"] if r["kind"] != "graphql"]
+
+    def test_the_graphql_routes_and_the_documents_are_one_set(self) -> None:
+        self.assertEqual(sorted(self.graphql), sorted(self.operations))
+
+    def test_no_other_route_holds_a_document(self) -> None:
+        for operation in self.others:
+            self.assertNotIn(operation, self.operations, f"{operation} is no graphql route")
+
+
+class Component(unittest.TestCase):
+    """The component answers from the shipped copy: `src/corpus.rs`
+    includes `src/operations.json`, and the list fails closed, so a
+    document missing or differing is refused before any request."""
+
+    def test_the_component_reads_the_shipped_copy(self) -> None:
+        text = CORPUS_MODULE.read_text(encoding="utf-8")
+        self.assertIn('include_str!("operations.json")', text)
+
+
+class Built(unittest.TestCase):
+    """The dist/ bin/build wrote: its operations.json is the tracked
+    copy, byte for byte. Skipped when bin/build has written no dist/."""
+
+    def test_dist_operations_is_the_tracked_copy(self) -> None:
+        if not DIST.exists():
+            self.skipTest("bin/build has written no dist/")
+        self.assertEqual(DIST.read_bytes(), SOURCE.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

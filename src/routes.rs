@@ -420,9 +420,13 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
     for (key, _) in &call.query {
         m.check_query_key(operation, key)?;
     }
-    // The body: only a write carries its own; a graphql call sends the
-    // corpus's document and the caller's declared variables, never a
-    // payload of its own, and never a document it invented (10.10).
+    // The body: only a write carries its own; a graphql call names its
+    // persisted operation and gives the caller's declared variables,
+    // never the document text, never a payload of its own, and never an
+    // operation the corpus does not hold (10.10, the factory's decision
+    // 196): the host holds the text and sends it. A graphql operation
+    // with no persisted entry of the same name, byte and sha256, builds
+    // nothing here, before any request.
     let body = match route.kind {
         Kind::Graphql => {
             if call.body.is_some() {
@@ -435,17 +439,45 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
                     return Err(format!("{key} is no variable of {operation}"));
                 }
             }
-            let doc = crate::corpus::operations()?
-                .into_iter()
-                .find(|op| op.name == operation)
-                .ok_or_else(|| format!("{operation} names no document of the corpus"))?
-                .text;
-            let vars: Vec<String> = call
-                .variables
-                .iter()
-                .map(|(k, v)| format!("\"{k}\":\"{v}\""))
-                .collect();
-            Some(format!("{{\"query\":{doc:?},\"variables\":{{{}}}}}", vars.join(",")).into_bytes())
+            let doc = crate::corpus::document(operation).ok_or_else(|| {
+                format!("{operation} names no persisted operation of the corpus")
+            })?;
+            let mut vars = serde_json::Map::new();
+            for (name, value) in &call.variables {
+                let var = route
+                    .variables
+                    .iter()
+                    .find(|v| &v.name == name)
+                    .ok_or_else(|| format!("{name} is no variable of {operation}"))?;
+                let json = if var.ty == "number" {
+                    if value.is_empty()
+                        || value.len() > 10
+                        || !value.bytes().all(|b| b.is_ascii_digit())
+                    {
+                        return Err(format!(
+                            "{name} is not a number of the mapping: a number is a decimal of at most ten digits"
+                        ));
+                    }
+                    value
+                        .parse::<u64>()
+                        .map(serde_json::Value::from)
+                        .map_err(|_| format!("{name} is no number for {operation}"))?
+                } else if doc.text.contains(&format!("${name}: Boolean")) {
+                    match value.as_str() {
+                        "true" => serde_json::Value::Bool(true),
+                        "false" => serde_json::Value::Bool(false),
+                        _ => return Err(format!("{name} is no boolean for {operation}")),
+                    }
+                } else {
+                    serde_json::Value::String(value.clone())
+                };
+                vars.insert(name.clone(), json);
+            }
+            Some(
+                serde_json::json!({ "operationName": doc.name, "variables": vars })
+                    .to_string()
+                    .into_bytes(),
+            )
         }
         // A read sends no body; a write carries its payload when it has
         // one. What a write's payload means is the caller's and the
