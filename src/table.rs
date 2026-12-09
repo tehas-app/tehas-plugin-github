@@ -6,14 +6,15 @@
 //! factory's `console/github/src/table.rs` words, carried at the
 //! revision `crates/PROVENANCE` names; the reasons are in
 //! `docs/architecture.md`, section 8.
+//!
+//! The twenty words of the closed set, each mark with the label GitHub
+//! spells it by: the six acts, the eleven states, the two choices and
+//! the epic. [`mark_name`] and [`word`] are the two directions of the one
+//! table, never a second copy of the words.
 
 use crate::bindings::exports::tehas::adapter::site::Mark;
 use crate::bindings::tehas::adapter::outcome::{Act, Choice, State};
 
-/// The twenty words of the closed set, each mark with the label GitHub
-/// spells it by: the six acts, the eleven states, the two choices and
-/// the epic. The one table the two directions read, never a second
-/// copy of the words.
 /// `Site::mark_name`: a mark as GitHub spells it, its label, for
 /// terminal, log and MCP text. The closed set's acts, states, choices
 /// and the epic each name their label; a project names itself when its

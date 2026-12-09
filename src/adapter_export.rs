@@ -435,16 +435,16 @@ fn no_words() -> Call {
 /// The caller's words of the notes read: the number of the ticket, the
 /// one template variable the route asks of the caller, and the page
 /// size of the window and the first page, under the route's listed
-/// keys. A ticket named by a key and not a number gives no word for
-/// `number`: the request cannot be built, the funnel answers the
-/// ports' `Refused(Invalid)` and the host is never asked, fail closed
-/// (10.2).
+/// keys. A ticket named by a key and not a number, or by a number that
+/// does not keep the mapping's `number` rule, gives no word for
+/// `number`: the request cannot be built, the funnel answers the ports'
+/// `Refused(Invalid)` and the host is never asked, fail closed (10.2).
 fn notes_words(key: &wit_site::TicketKey, window: &wit_site::Window) -> Call {
     let arguments = match key {
-        wit_site::TicketKey::Number(number) => {
+        wit_site::TicketKey::Number(number) if routes::check_value("number", number).is_ok() => {
             vec![("number".to_string(), number.clone())]
         }
-        wit_site::TicketKey::Key(_) => Vec::new(),
+        wit_site::TicketKey::Number(_) | wit_site::TicketKey::Key(_) => Vec::new(),
     };
     Call {
         arguments,

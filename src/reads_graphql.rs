@@ -1948,7 +1948,7 @@ fn list_answer(body: &[u8]) -> Read<wit_site::WholeTicketDigest> {
 
 /// The count read (`SearchCount`): how many the search finds, the
 /// site's own number as a plain decimal word; a count the answer does
-/// not give as a number is no answer.
+/// not give as a whole number of zero or more is no answer.
 pub fn count(body: &[u8]) -> Got<String> {
     count_of(body).ok_or(Unread::Malformed)
 }
@@ -1960,7 +1960,7 @@ fn count_of(body: &[u8]) -> Option<String> {
     Some(
         search
             .get("issueCount")
-            .and_then(Value::as_i64)?
+            .and_then(Value::as_u64)?
             .to_string(),
     )
 }
