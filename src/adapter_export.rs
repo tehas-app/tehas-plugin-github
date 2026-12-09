@@ -1262,12 +1262,57 @@ fn filter_carried(filter: &wit_site::Filter, by: Carries) -> Result<(), Refusal>
     Ok(())
 }
 
+/// The document a read of changes asks, by what of a change filter it
+/// carries.
+#[derive(Clone, Copy)]
+enum ChangesCarry {
+    /// The pulls list (`PullsList`): the states, the head and one mark
+    /// (its labels take a change carrying any of several, where the
+    /// filter's `carrying` means every one).
+    PullsList,
+}
+
+/// Whether `by` can express a change filter, decided before any request,
+/// as [`filter_carried`] decides a ticket filter: the ports'
+/// `Refused(Unsupported)` for an author, closing blueprints, a merge or
+/// an update time, numbers, bodies (neither document selects a body) and
+/// more marks than the document carries; `Refused(Invalid)` for a mark of
+/// no word, the caller's own bad input.
+fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> Result<(), Refusal> {
+    if filter
+        .carrying
+        .iter()
+        .any(|mark| crate::table::mark_name(mark).is_empty())
+    {
+        return Err(Refusal::Invalid);
+    }
+    let marks = match by {
+        ChangesCarry::PullsList => 1,
+    };
+    if filter.author.is_some()
+        || !filter.closing.is_empty()
+        || filter.merged_since.is_some()
+        || filter.updated_since.is_some()
+        || !filter.numbers.is_empty()
+        || filter.bodies
+        || filter.carrying.len() > marks
+    {
+        return Err(Refusal::Unsupported);
+    }
+    Ok(())
+}
+
+/// A check decided before any request, on a handle: what it refuses is
+/// recorded on the handle's tally and answered, and nothing is asked.
+fn checked_on<H: Handle>(handle: &H, port: &str, check: Result<(), Refusal>) -> Answer<()> {
+    check.map_err(|refusal| handle.recorded(port, Outcome::Refused(refusal)))
+}
+
 impl Tickets {
     /// The filter's check on the handle: what [`filter_carried`] refuses
     /// is recorded and answered before any request.
     fn filtered(&self, filter: &wit_site::Filter, by: Carries) -> Answer<()> {
-        filter_carried(filter, by)
-            .map_err(|refusal| self.recorded("tickets", Outcome::Refused(refusal)))
+        checked_on(self, "tickets", filter_carried(filter, by))
     }
 
     /// A search's hits, only where no hit names a parent: the search
@@ -1588,16 +1633,23 @@ impl wit_site::GuestCodeHost for CodeHost {
     }
 
     /// A served persisted read: the body names `PullsList` and gives no
-    /// variable (the host fills the states, the head, the marks, the
+    /// variable (the host fills the states, the head, the mark, the
     /// order and the page from the port call in flight), and the 2xx
     /// answer reads into the ports' whole of changes: a page that may
     /// hold more is no whole answer, and a change that cannot be read
-    /// whole is no answer, fail closed.
+    /// whole is no answer, fail closed. The filter is kept: what the
+    /// pulls list cannot carry is refused before any request
+    /// ([`change_filter_carried`]).
     fn changes(
         &self,
-        _filter: wit_site::ChangeFilter,
+        filter: wit_site::ChangeFilter,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeDigest> {
+        checked_on(
+            self,
+            "code_host",
+            change_filter_carried(&filter, ChangesCarry::PullsList),
+        )?;
         let changes = self.read_words("code_host", "changes", no_words(), read_changes)?;
         self.within("code_host", changes, bound)
     }
@@ -2506,6 +2558,137 @@ mod tests {
             Tickets::default().closed_since(closed, at, 50)
         });
         assert_eq!(asked.len(), 1, "closed-since of every close");
+    }
+
+    /// A change filter that narrows nothing past the states it takes.
+    fn change_filter(states: world::ChangeStates) -> wit_site::ChangeFilter {
+        wit_site::ChangeFilter {
+            states,
+            author: None,
+            head: None,
+            carrying: Vec::new(),
+            closing: Vec::new(),
+            merged_since: None,
+            updated_since: None,
+            numbers: Vec::new(),
+            bodies: false,
+        }
+    }
+
+    /// The change filters the pulls list cannot express, each beside its
+    /// name: an author, closing blueprints, a merge time, an update time,
+    /// numbers, more than one mark (its labels take a change carrying any
+    /// of several, where `carrying` means every one) and bodies (the
+    /// document selects none).
+    fn change_filters_no_list_carries() -> Vec<(&'static str, wit_site::ChangeFilter)> {
+        use crate::bindings::tehas::adapter::outcome::State;
+        let base = || change_filter(world::ChangeStates::Open);
+        vec![
+            (
+                "author",
+                wit_site::ChangeFilter {
+                    author: Some(world::Author::Me),
+                    ..base()
+                },
+            ),
+            (
+                "closing",
+                wit_site::ChangeFilter {
+                    closing: vec!["3".to_string()],
+                    ..base()
+                },
+            ),
+            (
+                "merged since",
+                wit_site::ChangeFilter {
+                    merged_since: Some(1_770_000_000),
+                    ..base()
+                },
+            ),
+            (
+                "updated since",
+                wit_site::ChangeFilter {
+                    updated_since: Some(1_770_000_000),
+                    ..base()
+                },
+            ),
+            (
+                "numbers",
+                wit_site::ChangeFilter {
+                    numbers: vec!["9".to_string()],
+                    ..base()
+                },
+            ),
+            (
+                "two marks",
+                wit_site::ChangeFilter {
+                    carrying: vec![wit_site::Mark::Epic, wit_site::Mark::State(State::Running)],
+                    ..base()
+                },
+            ),
+            (
+                "bodies",
+                wit_site::ChangeFilter {
+                    bodies: true,
+                    ..base()
+                },
+            ),
+        ]
+    }
+
+    /// Whether the handle's tally holds the one row of the ports'
+    /// `Refused(Unsupported)`, met once.
+    fn tallied_unsupported(rows: &[wit_site::Report]) -> bool {
+        rows.len() == 1 && rows[0].calls == 1 && {
+            let outcome = &rows[0].outcome;
+            matches!(
+                outcome,
+                wit_site::Outcome::Refused(
+                    crate::bindings::tehas::adapter::outcome::Refusal::Unsupported
+                )
+            )
+        }
+    }
+
+    /// `code_host.changes` keeps its change filter: the pulls list carries
+    /// the states, the head and one mark, and nothing else. Every field it
+    /// cannot carry answers the ports' `Refused(Unsupported)`, recorded on
+    /// the handle's tally, before any request; a mark of no word is the
+    /// caller's bad input, `Refused(Invalid)`. What it carries asks once.
+    #[test]
+    fn a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request() {
+        let none = || answered(200, &[], b"{}");
+        for (name, filter) in change_filters_no_list_carries() {
+            let handle = CodeHost::default();
+            let (got, asked) = through(vec![none()], || handle.changes(filter.clone(), 50));
+            refused(&got.expect_err(name));
+            assert!(asked.is_empty(), "changes asked for {name}");
+            assert!(
+                tallied_unsupported(&CodeHost::take_reports(&handle)),
+                "{name} is not on the tally"
+            );
+        }
+        let unknown = wit_site::ChangeFilter {
+            carrying: vec![wit_site::Mark::Unknown],
+            ..change_filter(world::ChangeStates::Open)
+        };
+        let (got, asked) = through(vec![none()], || CodeHost::default().changes(unknown, 50));
+        assert!(invalid(&got.expect_err("a mark of no word")));
+        assert!(asked.is_empty());
+        let carried = [
+            change_filter(world::ChangeStates::All),
+            wit_site::ChangeFilter {
+                head: Some("feature".to_string()),
+                carrying: vec![wit_site::Mark::Epic],
+                ..change_filter(world::ChangeStates::Merged)
+            },
+        ];
+        for filter in carried {
+            let (_, asked) = through(vec![none()], || {
+                CodeHost::default().changes(filter.clone(), 50)
+            });
+            assert_eq!(asked.len(), 1, "changes of {filter:?}");
+        }
     }
 
     /// Whether an answer is the ports' unread word `want`.
