@@ -33,12 +33,14 @@ static TABLE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 unsafe extern "C" fn resource_new(val: *mut u8) -> i32 {
     let mut table = TABLE.lock().unwrap_or_else(|p| p.into_inner());
     table.push(val as usize);
-    (table.len() - 1) as i32
+    // The canonical ABI reserves 0 and the top handle; the table names
+    // its places from one up.
+    table.len() as i32
 }
 
 unsafe extern "C" fn resource_rep(handle: i32) -> *mut u8 {
     let table = TABLE.lock().unwrap_or_else(|p| p.into_inner());
-    table[handle as usize] as *mut u8
+    table[handle as usize - 1] as *mut u8
 }
 
 unsafe extern "C" fn resource_drop(_handle: i32) {}

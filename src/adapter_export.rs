@@ -44,53 +44,60 @@ type Answer<T> = Result<T, wit_site::Outcome>;
 /// and answered by one of the three resources below.
 pub struct Site;
 
-/// The identity realm's resource: accounts and standing, unwired.
+/// The identity realm's resource: accounts and standing. The handle
+/// opens; each read answers through the funnel, refused while the
+/// mapping holds no route for it.
 #[derive(Default)]
 pub struct Identity {
     reports: RefCell<Reports>,
 }
 
-/// The tickets realm's resource: tickets, notes, marks, deltas, unwired.
+/// The tickets realm's resource: tickets, notes, marks, deltas. The
+/// handle opens; each read answers through the funnel, refused while
+/// the mapping holds no route for it.
 #[derive(Default)]
 pub struct Tickets {
     reports: RefCell<Reports>,
 }
 
-/// The code host realm's resource: changes, checks, releases, unwired.
+/// The code host realm's resource: changes, checks, releases. The
+/// handle opens; each read answers through the funnel, refused while
+/// the mapping holds no route for it.
 #[derive(Default)]
 pub struct CodeHost {
     reports: RefCell<Reports>,
 }
 
-/// The tickets realm's writes, unwired. This resource and the four below
-/// are new in the world, and they wait for the caller work
-/// (tehas-app/tehas-factory#3325): none opens, and every method that
-/// answers an outcome asks [`Handle::answered`], so it is the ports'
-/// `Refused(Unsupported)`.
+/// The tickets realm's writes, closed. This resource and the two below
+/// (the blueprint writes and the code host writes) wait for their
+/// work: none opens, and every method that answers an outcome asks
+/// [`Handle::answered`], so it is the ports' `Refused(Unsupported)`.
 #[derive(Default)]
 pub struct TicketWrites {
     reports: RefCell<Reports>,
 }
 
-/// The blueprints realm's reads, unwired (see [`TicketWrites`]).
+/// The blueprints realm's reads. The handle opens; each read answers
+/// through the funnel, refused while the mapping holds no route for it.
 #[derive(Default)]
 pub struct Blueprints {
     reports: RefCell<Reports>,
 }
 
-/// The blueprints realm's writes, unwired (see [`TicketWrites`]).
+/// The blueprints realm's writes, closed (see [`TicketWrites`]).
 #[derive(Default)]
 pub struct BlueprintWrites {
     reports: RefCell<Reports>,
 }
 
-/// The code host realm's writes, unwired (see [`TicketWrites`]).
+/// The code host realm's writes, closed (see [`TicketWrites`]).
 #[derive(Default)]
 pub struct CodeHostWrites {
     reports: RefCell<Reports>,
 }
 
-/// The joined reads, unwired (see [`TicketWrites`]).
+/// The joined reads. The handle opens; each read answers through the
+/// funnel, refused while the mapping holds no route for it.
 #[derive(Default)]
 pub struct Board {
     reports: RefCell<Reports>,
@@ -328,9 +335,9 @@ fn port_word(port: &str) -> world::PortName {
 
 /// A resource the host can hold a handle to: it keeps the reports of
 /// the calls made on it, so `take_reports` can answer what stopped
-/// them, counted once each. While every `open` refuses no handle
-/// exists, and the answer is the empty list by construction; the tally
-/// makes it real the moment a handle opens.
+/// them, counted once each. A handle made now has met no call, so its
+/// reports are the empty list, and the tally becomes real with the
+/// first outcome a call on it meets.
 trait Handle {
     /// The handle's own tally.
     fn reports(&self) -> &RefCell<Reports>;
@@ -473,10 +480,12 @@ impl wit_site::Guest for Site {
 }
 
 impl wit_site::GuestIdentity for Identity {
-    /// Opening asks the funnel: identity is not served yet, so the
-    /// host's `open` comes back refused, not with a made-up account.
+    /// The identity realm's handle opens: the opening makes the handle
+    /// and asks nothing of the site, no request and no made-up account
+    /// (10.2). The reads on it answer through the funnel, and the gates
+    /// keep the ports' `Refused(Unsupported)` over what is not served.
     fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Identity> {
-        Err(answer("identity", "open"))
+        Ok(wit_site::Identity::new(Identity::default()))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
@@ -513,8 +522,13 @@ impl wit_site::GuestIdentity for Identity {
 }
 
 impl wit_site::GuestTickets for Tickets {
+    /// The tickets realm's handle opens, bound to the host's instance
+    /// and actor; the opening makes the handle and asks nothing of the
+    /// site (10.2). The reads on it answer through the funnel, and the
+    /// gates keep the ports' `Refused(Unsupported)` over what is not
+    /// served.
     fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Tickets> {
-        Err(answer("tickets", "open"))
+        Ok(wit_site::Tickets::new(Tickets::default()))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
@@ -701,8 +715,13 @@ impl wit_site::GuestTickets for Tickets {
 }
 
 impl wit_site::GuestCodeHost for CodeHost {
+    /// The code host realm's handle opens, bound to the host's instance
+    /// and actor; the opening makes the handle and asks nothing of the
+    /// site (10.2). The reads on it answer through the funnel, and the
+    /// gates keep the ports' `Refused(Unsupported)` over what is not
+    /// served.
     fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::CodeHost> {
-        Err(answer("code_host", "open"))
+        Ok(wit_site::CodeHost::new(CodeHost::default()))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
@@ -1015,8 +1034,13 @@ impl wit_site::GuestTicketWrites for TicketWrites {
 }
 
 impl wit_site::GuestBlueprints for Blueprints {
+    /// The blueprints realm's handle opens, bound to the host's
+    /// instance and actor; the opening makes the handle and asks
+    /// nothing of the site (10.2). The reads on it answer through the
+    /// funnel, and the gates keep the ports' `Refused(Unsupported)`
+    /// over what is not served.
     fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Blueprints> {
-        Err(answer("blueprints", "open"))
+        Ok(wit_site::Blueprints::new(Blueprints::default()))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
@@ -1289,8 +1313,12 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
 }
 
 impl wit_site::GuestBoard for Board {
+    /// The board's handle opens, bound to the host's instance and
+    /// actor; the opening makes the handle and asks nothing of the site
+    /// (10.2). The reads on it answer through the funnel, and the gates
+    /// keep the ports' `Refused(Unsupported)` over what is not served.
     fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Board> {
-        Err(answer("board", "open"))
+        Ok(wit_site::Board::new(Board::default()))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
