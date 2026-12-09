@@ -1,0 +1,2882 @@
+//! The typed readers of the served graphql reads (10.2): each decodes
+//! a 2xx answer that names its persisted operation into the ports'
+//! value. A well formed answer of the document (`{"data": ...}`) reads
+//! as the value; any other answer reads as the ports' unread word for
+//! why it is no value, which the funnel answers as is, never as a value
+//! made up here: `Cut` where more pages follow than the one answer
+//! holds, `Inconsistent` where its count disagrees with the nodes it
+//! gives or it names one thing twice, and `Malformed` only for an
+//! answer that does not parse as its document (one that does not
+//! decode, whose `data` is null, or that carries `errors`). A single
+//! keyed read whose answer is the site's word that it holds nothing
+//! under the key ([`holds_none`]) is the ports' `NotFound`, decided
+//! before its reader reads. The words of the values (the folded logins, the peeled commits,
+//! the newest run of each App and name) are the factory's, held in its
+//! GitHub port; this module reads them the same way, for GitHub's
+//! fields are known here and nowhere else (R1).
+//!
+//! Each reader decodes exactly the shape its document selects from the
+//! corpus (`corpus`): Viewer, Branch, OneTag, Tags, BranchChecks and
+//! Repository for the code host; IssueEvents, CommentsHistory,
+//! IssueBlockers, IssueParts, SearchIssues, SearchCount, ClosedSince,
+//! IssueTypes, LabelsWithIds, IssueList, IssuesWithClosers, BodiesHistory
+//! and BoardMoreFiles for the ticket realm, the blueprint edits and the
+//! board's files; and OpenWork, ItemsWithState and BoardPulls for the
+//! board. A list the one answer cannot vouch whole (a page that says
+//! more follows, or a count that differs from the nodes it gives) is no
+//! whole answer and reads its word: the reader has no second question
+//! to ask, and the factory's long way belongs to the caller work
+//! (tehas-factory#3325).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::Value;
+use tehas_ports::Unread;
+
+/// A reader's answer: the value, or the ports' unread word for why the
+/// answer is no value (`Cut`, `Inconsistent`, or `Malformed` for an
+/// answer that does not parse).
+pub type Got<T> = Result<T, Unread>;
+
+/// A reader's answer inside the module: None is an answer that does not
+/// parse as its document, and `Some(Err(word))` one that parses and is
+/// no value for the word's reason.
+type Read<T> = Option<Got<T>>;
+
+/// A keyed read's answer: the key of the item the site answered (its
+/// number or its name) beside that item's own value or word. The outer
+/// word is an answer that names no item; the inner word is the item's
+/// own, read from its nodes, which the read hands on only once it has
+/// held the item answered to the item asked.
+pub type Held<K, V> = Got<(K, Got<V>)>;
+
+/// A read keyed by a ref's name: the name of the ref the site answered
+/// beside its own value or word, as [`Held`], or None where the site
+/// holds no such ref.
+pub type HeldRef<V> = Option<(String, Got<V>)>;
+
+/// A branch's head and its checks.
+pub type HeadChecks = (wit_site::CommitId, wit_site::Checks);
+
+/// The answer of a read in the ports' words: what does not parse is
+/// `Malformed`.
+fn worded<T>(read: Read<T>) -> Got<T> {
+    read.unwrap_or(Err(Unread::Malformed))
+}
+
+/// The value of an inner read, or the read's own word handed on: a part
+/// of the answer that is no value makes the whole answer none for the
+/// same reason. None (no parse) stays None.
+macro_rules! take {
+    ($read:expr) => {
+        match $read? {
+            Ok(value) => value,
+            Err(word) => return Some(Err(word)),
+        }
+    };
+}
+
+/// A count beside the nodes one page of `first` gives: as many is the
+/// whole list; a full page under a larger count is a list cut past the
+/// page; any other difference is a count that disagrees. Where the page
+/// size is the host's to fill from the call (`None`), a larger count is
+/// the list cut past what the call took.
+fn counted(total: u64, given: usize, first: Option<usize>) -> Got<()> {
+    let full = first.is_none_or(|first| given >= first);
+    if total == given as u64 {
+        Ok(())
+    } else if full && total > given as u64 {
+        Err(Unread::Cut)
+    } else {
+        Err(Unread::Inconsistent)
+    }
+}
+
+/// The nodes of one page of a connection its document asks `first` of:
+/// more nodes than that is no answer the document can give, so it does
+/// not parse as it, and every node must be a whole object.
+fn nodes_of(conn: &Value, first: usize) -> Option<&Vec<Value>> {
+    let nodes = conn.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > first || nodes.iter().any(|n| !n.is_object()) {
+        return None;
+    }
+    Some(nodes)
+}
+
+use crate::bindings::exports::tehas::adapter::site as wit_site;
+use crate::bindings::tehas::adapter::outcome as wit;
+
+/// Items a page: the `first` of most connections the documents ask. A
+/// list this long may hold more than it gives, and an answer that gives
+/// more than its connection's `first` is none its document can give.
+const ONE_PAGE: usize = 100;
+
+/// The `first` of the open work page (`OpenWork`'s issues).
+const WORK_PAGE: usize = 25;
+
+/// The `first` of the closed issues page (`ClosedSince`'s issues).
+const CLOSED_PAGE: usize = 50;
+
+/// The `first` of a change's closing references, in every document.
+const CLOSING_PAGE: usize = 50;
+
+/// The `first` of a ticket's closing changes, in every document.
+const CLOSED_BY_PAGE: usize = 20;
+
+/// The `first` of an open issue's assignees (`OpenWork`).
+const ASSIGNEES_PAGE: usize = 10;
+
+/// The most runs and status contexts the ports take as whole.
+fn all_max() -> usize {
+    tehas_ports::ALL_MAX.get() as usize
+}
+
+/// How deep a tag of a tag is peeled, the factory's bound.
+const PEEL_MAX: usize = 3;
+
+/// The slug of GitHub Actions' App, the one App whose check suites are
+/// workflow runs. The App is known by its slug, never by its id.
+const ACTIONS: &str = "github-actions";
+
+/// The prefix of a branch ref: only a ref under it is a branch. The
+/// host asks a branch's ref by its name under it.
+pub(crate) const HEADS: &str = "refs/heads/";
+
+/// The prefix of a tag ref: the host asks a tag's ref by its name under
+/// it.
+pub(crate) const TAGS: &str = "refs/tags/";
+
+/// The data of a whole answer: JSON that is an object, no `errors` that
+/// says anything, and a `data` that is not null. None is the refusal.
+fn data(body: &[u8]) -> Option<Value> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let answer = v.as_object()?;
+    if answer
+        .get("errors")
+        .is_some_and(|e| e.as_array().is_none_or(|a| !a.is_empty()))
+    {
+        return None;
+    }
+    answer.get("data").filter(|d| !d.is_null()).cloned()
+}
+
+/// A text field of a node, None when it is absent or null.
+fn text<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    node.get(key)?.as_str()
+}
+
+/// A link field of a node, held to the world's web link rule
+/// (`crate::reads_rest::web_link`): None, so no value of the item, where
+/// it is absent, null or no web link.
+fn link_of<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
+    text(node, key).filter(|link| crate::reads_rest::web_link(link))
+}
+
+/// The folded login, as the factory folds it: one account's three
+/// spellings (`gh`'s `app/<slug>`, REST's `<slug>[bot]` and GraphQL's
+/// `<slug>`) become one, ASCII case folded, and a mark alone names
+/// nobody and stays whole.
+fn folded(login: &str) -> String {
+    let bare = match login {
+        "" | "[bot]" | "app/" => login,
+        login => {
+            let login = login.strip_prefix("app/").unwrap_or(login);
+            login.strip_suffix("[bot]").unwrap_or(login)
+        }
+    };
+    bare.to_ascii_lowercase()
+}
+
+/// The port's own rule for a commit id: hex, 7 to 64 characters.
+fn commit_ok(s: &str) -> bool {
+    (7..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Unix seconds of 2026-10-15T18:38:44Z, the one strict reading of the
+/// form GitHub writes: every byte of the shape checked, every field
+/// digits and no sign, and each value in range. None for any other.
+fn from_iso(s: &str) -> Option<i64> {
+    let [y, m, d, hh, mm, ss] = iso_fields(s)?;
+    if !(1..=12).contains(&m) || !(1..=days_in_month(y, m)).contains(&d) {
+        return None;
+    }
+    if hh > 23 || mm > 59 || ss > 59 {
+        return None;
+    }
+    Some(days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss)
+}
+
+/// Year, month, day, hour, minute and second of the 20-byte form, the
+/// factory's own reading; ranges are the caller's.
+fn iso_fields(s: &str) -> Option<[i64; 6]> {
+    let b = s.as_bytes();
+    if b.len() != 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || b[10] != b'T'
+        || b[13] != b':'
+        || b[16] != b':'
+        || b[19] != b'Z'
+    {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| {
+        let v = s.get(r)?;
+        v.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| v.parse().ok())?
+    };
+    Some([
+        n(0..4)?,
+        n(5..7)?,
+        n(8..10)?,
+        n(11..13)?,
+        n(14..16)?,
+        n(17..19)?,
+    ])
+}
+
+/// Days since 1970-01-01 of a civil date, Hinnant's algorithm as the
+/// factory's `time` module gives it.
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// How many days the month `m` of year `y` has.
+fn days_in_month(y: i64, m: i64) -> i64 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        _ => {
+            if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) {
+                29
+            } else {
+                28
+            }
+        }
+    }
+}
+
+/// The repository node of a one-question answer, and the ref it holds:
+/// `Some(Some(node))` is a ref the site holds, `Some(None)` is the honest
+/// answer that the site holds no such ref (a null `ref`), and None is
+/// the refusal: an answer whose required nodes are missing or null.
+fn ref_of(answer: &Value) -> Option<Option<&Value>> {
+    let repository = answer.get("repository").and_then(Value::as_object)?;
+    match repository.get("ref") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(at) if at.is_object() => Some(Some(at)),
+        Some(_) => None,
+    }
+}
+
+/// The commit a ref's target names, through at most `PEEL_MAX` tags: a
+/// target that is a tag peels to its target's commit, a commit target
+/// names its own commit, and any other kind names no commit.
+fn peel(target: &Value, depth: usize) -> Option<wit_site::CommitId> {
+    match text(target, "__typename")? {
+        "Commit" => Some(text(target, "oid").filter(|o| commit_ok(o))?.to_string()),
+        "Tag" if depth < PEEL_MAX => {
+            peel(target.get("target").filter(|t| !t.is_null())?, depth + 1)
+        }
+        _ => None,
+    }
+}
+
+/// One tag of a refs answer: its name, its peeled commit, the tag's own
+/// date when it is an annotated tag and the site gives one (never its
+/// commit's), and whether it is annotated.
+fn tag_of(node: &Value) -> Option<wit_site::Tag> {
+    let name = text(node, "name").filter(|n| !n.is_empty())?;
+    let target = node.get("target").filter(|t| !t.is_null())?;
+    let commit = peel(target, 0)?;
+    let annotated = text(target, "__typename")? == "Tag";
+    let at = match (
+        annotated,
+        target
+            .get("tagger")
+            .and_then(|t| t.get("date"))
+            .filter(|d| !d.is_null()),
+    ) {
+        (true, Some(date)) => Some(from_iso(date.as_str()?)?),
+        _ => None,
+    };
+    Some(wit_site::Tag {
+        name: name.to_string(),
+        commit,
+        at,
+        annotated,
+    })
+}
+
+/// The refs connection of a Tags answer: the count the site says it
+/// holds, whether the page info says more follows and with what cursor,
+/// and the page's nodes, each a whole object.
+fn refs_of(answer: &Value) -> Option<(u64, bool, Option<&str>, Vec<&Value>)> {
+    let refs = answer
+        .get("repository")
+        .and_then(|r| r.get("refs"))
+        .filter(|r| !r.is_null())?;
+    let total = refs.get("totalCount").and_then(Value::as_u64)?;
+    let page = refs.get("pageInfo").filter(|p| !p.is_null())?;
+    let has_next = page.get("hasNextPage").and_then(Value::as_bool)?;
+    let end = page.get("endCursor").and_then(Value::as_str);
+    let nodes = nodes_of(refs, ONE_PAGE)?;
+    Some((total, has_next, end, nodes.iter().collect()))
+}
+
+/// When a check run started, as the site says it: no `startedAt`, or
+/// null, is a run not yet started, and a start that is no time of the
+/// form GitHub writes cannot be placed.
+enum Started {
+    /// At this time, in Unix seconds.
+    At(i64),
+    /// Not yet.
+    Not,
+    /// A `startedAt` that is not a time of the form GitHub writes.
+    Bad,
+}
+
+/// What names a check run: its id, the App that made it, whether that
+/// App is GitHub Actions, its check suite and when it started.
+struct Run {
+    id: u64,
+    app: u64,
+    actions: bool,
+    suite: u64,
+    started: Started,
+}
+
+/// What a check run is folded by: a run of GitHub Actions whose suite
+/// the answer gives a workflow run for is held by its App, workflow,
+/// event and name, so a newer run of the same workflow and event
+/// supersedes; any other by its App, suite and name (Decided 129, as
+/// amended 2026-11-25).
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Fold {
+    Workflow {
+        app: u64,
+        workflow: u64,
+        event: String,
+        name: String,
+    },
+    Suite {
+        app: u64,
+        suite: u64,
+        name: String,
+    },
+}
+
+/// The nodes of a list the answer gave whole, one page of `first`: as
+/// many as the count says, each node a whole object. A list that holds
+/// more is cut, a count that disagrees is inconsistent, more nodes than
+/// `first` does not parse, and this reader has no second question to
+/// ask.
+fn whole_nodes(conn: &Value, first: usize) -> Read<Vec<&Value>> {
+    let total = conn.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = nodes_of(conn, first)?;
+    Some(counted(total, nodes.len(), Some(first)).map(|()| nodes.iter().collect()))
+}
+
+/// A check run's status and conclusion, in the site's words, as the
+/// port's: `success` and `neutral` pass, `skipped` is a skip,
+/// `failure`, `timed_out` and `startup_failure` fail, `cancelled` is
+/// cancelled, and any other word, or a finished run that names none, is
+/// no known end and never a pass. A status that is not `in_progress` or
+/// `completed` is queued.
+fn run_status(status: &str, conclusion: Option<&str>) -> wit::CheckStatus {
+    use wit::{CheckStatus, Conclusion};
+    match status {
+        "completed" => CheckStatus::Done(match conclusion {
+            Some("success" | "neutral") => Conclusion::Passed,
+            Some("skipped") => Conclusion::Skipped,
+            Some("failure" | "timed_out" | "startup_failure") => Conclusion::Failed,
+            Some("cancelled") => Conclusion::Cancelled,
+            _ => Conclusion::Unknown,
+        }),
+        "in_progress" => CheckStatus::Running,
+        _ => CheckStatus::Queued,
+    }
+}
+
+/// A status context's state, in the site's words, as a run's:
+/// `success` passes, `failure` and `error` fail, `pending` is running,
+/// and any other word is a finished run of no known end, never a pass.
+fn status_state(state: &str) -> wit::CheckStatus {
+    use wit::{CheckStatus, Conclusion};
+    match state {
+        "success" => CheckStatus::Done(Conclusion::Passed),
+        "failure" | "error" => CheckStatus::Done(Conclusion::Failed),
+        "pending" => CheckStatus::Running,
+        _ => CheckStatus::Done(Conclusion::Unknown),
+    }
+}
+
+/// What the runs add up to, the ports' `Overall::of`: none is `None`, a
+/// failed one is `Fail`, every one passed or skipped is `Pass`, every
+/// one done otherwise is `Unknown`, and a run still open is `Pending`.
+fn overall(runs: &[wit::Check]) -> wit::Overall {
+    use wit::{CheckStatus, Conclusion, Overall};
+    if runs.is_empty() {
+        return Overall::None;
+    }
+    let done = |c: &wit::Check| match c.status {
+        CheckStatus::Done(k) => Some(k),
+        CheckStatus::Queued | CheckStatus::Running => None,
+    };
+    if runs.iter().any(|c| done(c) == Some(Conclusion::Failed)) {
+        Overall::Fail
+    } else if runs
+        .iter()
+        .all(|c| matches!(done(c), Some(Conclusion::Passed | Conclusion::Skipped)))
+    {
+        Overall::Pass
+    } else if runs.iter().all(|c| done(c).is_some()) {
+        Overall::Unknown
+    } else {
+        Overall::Pending
+    }
+}
+
+/// The newest run of each fold, in the order the site listed the first
+/// of each: a run of GitHub Actions whose suite the answer gives a
+/// workflow run for is the newest by its start, then its id, a run not
+/// yet started newest of all; any other is the newest by its id. A run
+/// whose start is no time cannot be placed, and no value is made of it.
+fn newest_of_each(
+    runs: Vec<(Run, wit::Check)>,
+    workflows: &BTreeMap<u64, (u64, String)>,
+) -> Option<Vec<wit::Check>> {
+    let mut at: BTreeMap<Fold, usize> = BTreeMap::new();
+    let mut kept: Vec<((i64, u64), wit::Check)> = Vec::new();
+    for (run, check) in runs {
+        let name = check.name.clone();
+        let (fold, newness) = match workflows.get(&run.suite).filter(|_| run.actions) {
+            Some((workflow, event)) => {
+                let started = match run.started {
+                    Started::At(t) => t,
+                    Started::Not => i64::MAX,
+                    Started::Bad => return None,
+                };
+                (
+                    Fold::Workflow {
+                        app: run.app,
+                        workflow: *workflow,
+                        event: event.clone(),
+                        name,
+                    },
+                    (started, run.id),
+                )
+            }
+            None => (
+                Fold::Suite {
+                    app: run.app,
+                    suite: run.suite,
+                    name,
+                },
+                (0, run.id),
+            ),
+        };
+        match at.get(&fold) {
+            Some(&i) if kept[i].0 < newness => kept[i] = (newness, check),
+            Some(_) => {}
+            None => {
+                at.insert(fold, kept.len());
+                kept.push((newness, check));
+            }
+        }
+    }
+    Some(kept.into_iter().map(|(_, c)| c).collect())
+}
+
+/// The BranchChecks answer read: the name of the branch answered beside
+/// its head and its checks, or the honest answer that the site holds no
+/// such branch; None where no ref's name reads.
+fn read_branch_checks(body: &[u8]) -> Option<HeldRef<HeadChecks>> {
+    let answer = data(body)?;
+    let at = match ref_of(&answer)? {
+        None => return Some(None),
+        Some(at) => at,
+    };
+    let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
+    Some(Some((name, worded(head_checks_of(at)))))
+}
+
+/// The head and the checks of the one ref a BranchChecks answer names.
+fn head_checks_of(at: &Value) -> Read<HeadChecks> {
+    if text(at, "prefix")? != HEADS {
+        return None;
+    }
+    let target = at.get("target").filter(|t| !t.is_null())?;
+    if text(target, "__typename")? != "Commit" {
+        return None;
+    }
+    let head = text(target, "oid").filter(|o| commit_ok(o))?.to_string();
+    let suites = take!(whole_nodes(
+        target.get("checkSuites").filter(|c| !c.is_null())?,
+        ONE_PAGE
+    ));
+    let mut workflows: BTreeMap<u64, (u64, String)> = BTreeMap::new();
+    let mut runs: Vec<(Run, wit::Check)> = Vec::new();
+    for suite in suites {
+        let suite_id = suite.get("databaseId").and_then(Value::as_u64)?;
+        let app = suite.get("app").filter(|a| !a.is_null())?;
+        let app_id = app.get("databaseId").and_then(Value::as_u64)?;
+        let actions = app.get("slug").and_then(Value::as_str) == Some(ACTIONS);
+        if let Some(ran) = suite.get("workflowRun").filter(|r| !r.is_null()) {
+            let event = text(ran, "event").filter(|e| !e.is_empty())?.to_string();
+            let workflow = ran
+                .get("workflow")
+                .and_then(|w| w.get("databaseId"))
+                .and_then(Value::as_u64)?;
+            workflows.insert(suite_id, (workflow, event));
+        }
+        for node in take!(whole_nodes(
+            suite.get("checkRuns").filter(|c| !c.is_null())?,
+            ONE_PAGE
+        )) {
+            let name = text(node, "name")?.to_string();
+            let status_word = text(node, "status")?.to_ascii_lowercase();
+            let conclusion = text(node, "conclusion").map(|c| c.to_ascii_lowercase());
+            let status = run_status(&status_word, conclusion.as_deref());
+            let started = match node.get("startedAt") {
+                None | Some(Value::Null) => Started::Not,
+                Some(t) => t
+                    .as_str()
+                    .and_then(from_iso)
+                    .map_or(Started::Bad, Started::At),
+            };
+            runs.push((
+                Run {
+                    id: node.get("databaseId").and_then(Value::as_u64)?,
+                    app: app_id,
+                    actions,
+                    suite: suite_id,
+                    started,
+                },
+                wit::Check { name, status },
+            ));
+        }
+    }
+    let mut statuses: Vec<wit::Check> = Vec::new();
+    if let Some(combined) = target.get("status").filter(|s| !s.is_null()) {
+        let contexts = combined.get("contexts").and_then(Value::as_array)?;
+        if contexts.len() >= ONE_PAGE {
+            return Some(Err(Unread::Cut));
+        }
+        for c in contexts {
+            if !c.is_object() {
+                return None;
+            }
+            let state = text(c, "state")?.to_ascii_lowercase();
+            statuses.push(wit::Check {
+                name: text(c, "context")?.to_string(),
+                status: status_state(&state),
+            });
+        }
+    }
+    if runs.len() + statuses.len() > all_max() {
+        return Some(Err(Unread::Cut));
+    }
+    let mut runs = newest_of_each(runs, &workflows)?;
+    runs.extend(statuses);
+    let overall = overall(&runs);
+    Some(Ok((head, wit_site::Checks { runs, overall })))
+}
+
+/// The viewer read (`Viewer`): the port's account of the credential's
+/// own login. The account is the code host's, its login folded as the
+/// factory folds it, and its id the database id the answer gives. The
+/// document selects no word of what kind of account it is, so the kind
+/// is the site's silence: `Unknown`. A null viewer, a login GitHub
+/// gives empty, or a missing or null database id answers None.
+pub fn viewer(body: &[u8]) -> Got<wit_site::Account> {
+    viewer_of(body).ok_or(Unread::Malformed)
+}
+
+/// The viewer answer read, None where it does not parse.
+fn viewer_of(body: &[u8]) -> Option<wit_site::Account> {
+    let answer = data(body)?;
+    let viewer = answer.get("viewer")?;
+    let login = text(viewer, "login").filter(|l| !l.is_empty())?;
+    let database = viewer
+        .get("databaseId")
+        .and_then(Value::as_u64)
+        .filter(|id| *id > 0)?;
+    Some(wit_site::Account {
+        realm: wit_site::Realm::CodeHost,
+        login: folded(login),
+        id: Some(database.to_string()),
+        kind: wit::AccountKind::Unknown,
+    })
+}
+
+/// The branch read (`Branch`): the commit a branch names, None when the
+/// site holds no such branch. Only a ref under `refs/heads/` whose
+/// target is a commit is a branch's head; a ref under another prefix, a
+/// target that is no commit, and an oid the port cannot carry answer
+/// None. The reader is given no asking, so it reads the answer's own
+/// name out ([`branch_named`]) and the read holds it to the branch
+/// asked.
+pub fn branch(body: &[u8]) -> Got<Option<wit_site::CommitId>> {
+    branch_named(body)?.map(|(_, commit)| commit).transpose()
+}
+
+/// The branch read (`Branch`), as [`branch`], the name of the branch
+/// the site answered beside its commit or its own word, so the read
+/// holds the name first.
+pub fn branch_named(body: &[u8]) -> Got<HeldRef<wit_site::CommitId>> {
+    branch_of(body).ok_or(Unread::Malformed)
+}
+
+/// The branch answer read, None where no ref's name reads.
+fn branch_of(body: &[u8]) -> Option<HeldRef<wit_site::CommitId>> {
+    let answer = data(body)?;
+    let at = match ref_of(&answer)? {
+        None => return Some(None),
+        Some(at) => at,
+    };
+    let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
+    Some(Some((name, head_of(at).ok_or(Unread::Malformed))))
+}
+
+/// The commit the one ref of a Branch answer names: only a ref under
+/// `refs/heads/` whose target is a commit.
+fn head_of(at: &Value) -> Option<wit_site::CommitId> {
+    if text(at, "prefix")? != HEADS {
+        return None;
+    }
+    let target = at.get("target").filter(|t| !t.is_null())?;
+    if text(target, "__typename")? != "Commit" {
+        return None;
+    }
+    Some(text(target, "oid").filter(|o| commit_ok(o))?.to_string())
+}
+
+/// The one tag read (`OneTag`): the peeled commit a tag names. A target
+/// that is a tag peels to its target's commit, through at most three
+/// tags; a target that names no commit answers None, as does a ref the
+/// site holds not.
+pub fn one_tag(body: &[u8]) -> Got<wit_site::CommitId> {
+    one_tag_named(body)?.1
+}
+
+/// The one tag read (`OneTag`), as [`one_tag`], the name of the ref the
+/// site answered beside its peeled commit or its own word, so the read
+/// holds the name to the tag asked first.
+pub fn one_tag_named(body: &[u8]) -> Held<String, wit_site::CommitId> {
+    one_tag_of(body).ok_or(Unread::Malformed)
+}
+
+/// The one tag answer read, None where no ref's name reads.
+fn one_tag_of(body: &[u8]) -> Option<(String, Got<wit_site::CommitId>)> {
+    let answer = data(body)?;
+    let Some(Some(at)) = ref_of(&answer) else {
+        return None;
+    };
+    let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
+    let commit = at
+        .get("target")
+        .filter(|t| !t.is_null())
+        .and_then(|target| peel(target, 0))
+        .ok_or(Unread::Malformed);
+    Some((name, commit))
+}
+
+/// The tags read (`Tags`): the project's tags, as GitHub lists refs,
+/// whole. The page must be the list: a page info saying more follows is
+/// cut, and a count that does not say as many as the nodes give is
+/// inconsistent.
+pub fn tags(body: &[u8]) -> Got<wit_site::WholeTag> {
+    worded(tags_of(body))
+}
+
+/// The tags answer read.
+fn tags_of(body: &[u8]) -> Read<wit_site::WholeTag> {
+    let answer = data(body)?;
+    let (total, has_next, _end, nodes) = refs_of(&answer)?;
+    let tags = nodes.iter().copied().map(tag_of).collect::<Option<_>>()?;
+    if has_next {
+        return Some(Err(Unread::Cut));
+    }
+    if total != nodes.len() as u64 {
+        return Some(Err(Unread::Inconsistent));
+    }
+    Some(Ok(tags))
+}
+
+/// The recent tags read (`Tags`): the first tags of the list, with
+/// whether the site holds more, which is the page info's word. A page
+/// that says more follows must give the cursor to read on from, and a
+/// last page must give the count its nodes.
+pub fn recent_tags(body: &[u8]) -> Got<wit_site::TookTag> {
+    worded(recent_tags_of(body))
+}
+
+/// The recent tags answer read.
+fn recent_tags_of(body: &[u8]) -> Read<wit_site::TookTag> {
+    let answer = data(body)?;
+    let (total, has_next, end, nodes) = refs_of(&answer)?;
+    let items = nodes
+        .iter()
+        .copied()
+        .map(tag_of)
+        .collect::<Option<Vec<_>>>()?;
+    if has_next {
+        end?;
+    } else if total != nodes.len() as u64 {
+        return Some(Err(Unread::Inconsistent));
+    }
+    Some(Ok(wit_site::TookTag {
+        items,
+        more: has_next,
+    }))
+}
+
+/// The checks read (`BranchChecks`): the newest run of each App and
+/// name beside the status contexts, and what they add up to. None when
+/// the site holds no such ref. Runs of different Apps of one name are
+/// both held, and a status context is never collapsed with a run of its
+/// name. A list the answer cannot vouch whole answers None.
+pub fn checks(body: &[u8]) -> Got<wit_site::Checks> {
+    let (_, read) = branch_checks_named(body)?.ok_or(Unread::Malformed)?;
+    read.map(|(_, checks)| checks)
+}
+
+/// The branch's head and its checks (`BranchChecks`): the commit the
+/// branch names and its checks, None when the site holds no such branch.
+pub fn branch_checks(body: &[u8]) -> Got<Option<(wit_site::CommitId, wit_site::Checks)>> {
+    branch_checks_named(body)?.map(|(_, read)| read).transpose()
+}
+
+/// The branch's head and its checks (`BranchChecks`), as
+/// [`branch_checks`], the name of the branch the site answered beside
+/// its head and checks or its own word, so the read can hold the name
+/// to the branch asked first.
+pub fn branch_checks_named(body: &[u8]) -> Got<HeldRef<HeadChecks>> {
+    read_branch_checks(body).ok_or(Unread::Malformed)
+}
+
+/// The facts read (`Repository`): what the site says of the project.
+/// The document selects the id and the name alone, so those two are
+/// read (the name folded as the world asks) and the rest of the record
+/// stands as the site did not say it: `public`, `tracker-on` and
+/// `archived` false and no default branch. The caller work
+/// (tehas-factory#3325) names the gap; nothing here is made up of what
+/// the document does not select.
+pub fn facts(body: &[u8]) -> Got<wit_site::Facts> {
+    facts_of(body).ok_or(Unread::Malformed)
+}
+
+/// The facts answer read, None where it does not parse.
+fn facts_of(body: &[u8]) -> Option<wit_site::Facts> {
+    let answer = data(body)?;
+    let repository = answer.get("repository")?;
+    let database = repository
+        .get("databaseId")
+        .and_then(Value::as_u64)
+        .filter(|id| *id > 0)?;
+    let name = text(repository, "nameWithOwner").filter(|n| !n.is_empty())?;
+    Some(wit_site::Facts {
+        id: Some(database.to_string()),
+        name: name.to_ascii_lowercase(),
+        public: false,
+        tracker_on: false,
+        archived: false,
+        default_branch: String::new(),
+    })
+}
+
+// The ticket realm's readers, the blueprint edits and the board's files.
+// The words of the values (the folded logins, the marks of the closed
+// set, the kinds, the revisions, the merge states) are the factory's,
+// held in its GitHub port; these readers read them the same way (R1).
+
+/// The account a node names, as the factory names one: the code host's,
+/// its login folded, its kind from the type the site gives (a Person, a
+/// Bot, and anything else the site's silence), and its id the database
+/// id when the answer gives one. A node that names nobody (no login, or
+/// an empty one) names no account: None.
+fn account_of(node: &Value) -> Option<wit_site::Account> {
+    let login = text(node, "login").filter(|l| !l.is_empty())?;
+    let kind = match text(node, "__typename") {
+        Some("User") => wit::AccountKind::Person,
+        Some("Bot") => wit::AccountKind::Bot,
+        _ => wit::AccountKind::Unknown,
+    };
+    Some(wit_site::Account {
+        realm: wit_site::Realm::CodeHost,
+        login: folded(login),
+        id: node
+            .get("databaseId")
+            .and_then(Value::as_u64)
+            .map(|d| d.to_string()),
+        kind,
+    })
+}
+
+/// The account a deleted editor leaves behind: the site's ghost, of no
+/// id and no known kind.
+fn ghost() -> wit_site::Account {
+    wit_site::Account {
+        realm: wit_site::Realm::CodeHost,
+        login: "ghost".to_string(),
+        id: None,
+        kind: wit::AccountKind::Unknown,
+    }
+}
+
+/// Who made an event: the actor's account, None where the site names
+/// nobody (a null actor, a deleted account, a node that names nobody).
+fn actor_of(node: &Value) -> Option<wit_site::Account> {
+    node.get("actor")
+        .filter(|a| a.is_object())
+        .and_then(account_of)
+}
+
+/// The number a node names, as the port carries it: a decimal word of
+/// a positive number.
+fn number_of(node: &Value) -> Option<String> {
+    Some(positive_number(node)?.to_string())
+}
+
+/// The number of a node as the site gives it: a whole number above zero.
+fn positive_number(node: &Value) -> Option<u64> {
+    node.get("number")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
+}
+
+/// A count of a node, held to the ports' width.
+fn u32_of(node: &Value, key: &str) -> Option<u32> {
+    u32::try_from(node.get(key)?.as_u64()?).ok()
+}
+
+/// The repository a node points at: its id, when the answer gives one,
+/// and its name as the site spells it.
+fn repo_of(node: &Value) -> Option<(Option<u64>, &str)> {
+    let repository = node.get("repository").filter(|r| !r.is_null())?;
+    let id = match repository.get("databaseId") {
+        None | Some(Value::Null) => None,
+        Some(id) => Some(id.as_u64()?),
+    };
+    Some((
+        id,
+        text(repository, "nameWithOwner").filter(|n| !n.is_empty())?,
+    ))
+}
+
+/// Open, or closed and why: the site's uppercase words, the two of not
+/// done read as the ports' not-planned and every other closing word as
+/// done. A state word the port does not know is no state.
+fn state_of(node: &Value) -> Option<wit::TicketState> {
+    match text(node, "state")? {
+        "OPEN" => Some(wit::TicketState::Open),
+        "CLOSED" => Some(wit::TicketState::Closed(reason_of(text(
+            node,
+            "stateReason",
+        )))),
+        _ => None,
+    }
+}
+
+/// Why the ticket closed: NOT_PLANNED and DUPLICATE are the site's
+/// words of not done, every other word its word of done.
+fn reason_of(word: Option<&str>) -> wit::CloseReason {
+    match word {
+        Some("NOT_PLANNED" | "DUPLICATE") => wit::CloseReason::NotPlanned,
+        _ => wit::CloseReason::Done,
+    }
+}
+
+/// Whether the item is open, the site's word read whole; any other word
+/// is no state and the node reads as none.
+fn open_of(state: &str) -> Option<bool> {
+    match state {
+        "OPEN" => Some(true),
+        "CLOSED" => Some(false),
+        _ => None,
+    }
+}
+
+/// The mark a label spells: a word of the closed set, or the project's
+/// own name when it keeps the rule; a name that is no word and keeps no
+/// rule names no mark.
+fn mark_of(label: &str) -> Option<wit_site::Mark> {
+    crate::table::word(label).or_else(|| {
+        crate::table::is_mark_name(label).then(|| wit_site::Mark::Project(label.to_string()))
+    })
+}
+
+/// The site's type of ticket: the four it spells, another type by the
+/// site's name when that keeps the rule, and the site's silence when it
+/// carries no mark.
+fn kind_of(name: &str) -> wit_site::Kind {
+    match name {
+        "Feature" => wit_site::Kind::Feature,
+        "Bug" => wit_site::Kind::Bug,
+        "Task" => wit_site::Kind::Task,
+        "Epic" => wit_site::Kind::Epic,
+        name if crate::table::is_mark_name(name) => wit_site::Kind::Other(name.to_string()),
+        _ => wit_site::Kind::Unknown,
+    }
+}
+
+/// The milestone a node names, in the ports' target words: its number
+/// is the id, its title the site's, and the document says nothing of
+/// open or due, so the read does not say them either.
+fn target_of(milestone: &Value) -> Option<wit::TargetName> {
+    Some(wit::TargetName {
+        id: milestone
+            .get("number")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)?
+            .to_string(),
+        title: text(milestone, "title")?.to_string(),
+        open: None,
+        due: None,
+    })
+}
+
+/// The labels a connection gives, whole: its count its nodes, each node
+/// a name and, where the document selects one, an id. An empty id names
+/// nothing and reads as none.
+fn labels_of(conn: &Value) -> Read<Vec<(&str, Option<&str>)>> {
+    let total = conn.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = nodes_of(conn, ONE_PAGE)?;
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        if !node.is_object() {
+            return None;
+        }
+        let name = text(node, "name")?;
+        let id = match node.get("id") {
+            None | Some(Value::Null) => None,
+            Some(id) => Some(id.as_str().filter(|s| !s.is_empty())?),
+        };
+        out.push((name, id));
+    }
+    Some(counted(total, out.len(), Some(ONE_PAGE)).map(|()| out))
+}
+
+/// The revision of a title and a body: the two sums joined by a colon,
+/// the title's with carriage returns and newlines dropped and the
+/// body's with carriage returns dropped (the factory's `text_revision`).
+fn revision_of(title: &str, body: &str) -> String {
+    let title = title.replace(['\r', '\n'], "");
+    let body = body.replace('\r', "");
+    format!(
+        "{}:{}",
+        tehas_core::sum::sha256_hex(title.as_bytes()),
+        tehas_core::sum::sha256_hex(body.as_bytes())
+    )
+}
+
+/// The ticket a node is, read whole: the number, the title and the body,
+/// the state, the link, the two times, the author, the type, the
+/// milestone, the labels beside the marks they spell, and the parent.
+/// `here` is the answered project's id: the parent of that id is named
+/// here, any other as the site names it there; None is an answer of no
+/// one project (a search), where every parent is named where it is. The
+/// parent key must be given: its absence is no answer. The marks held
+/// carry the ids the document selects; a label given without an id keeps
+/// the mark in the list of marks and holds none, the board's own second
+/// look being the caller work's (tehas-factory#3325).
+fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
+    let key = wit_site::TicketKey::Number(number_of(node)?);
+    let title = text(node, "title")?;
+    let body = text(node, "body")?;
+    let state = state_of(node)?;
+    let url = link_of(node, "url")?;
+    let created = from_iso(text(node, "createdAt")?)?;
+    let updated = from_iso(text(node, "updatedAt")?)?;
+    let author = match node.get("author") {
+        None | Some(Value::Null) => None,
+        Some(a) => Some(account_of(a)?),
+    };
+    let kind = match node.get("issueType") {
+        None | Some(Value::Null) => None,
+        Some(t) => Some(kind_of(text(t, "name")?)),
+    };
+    let target = match node.get("milestone") {
+        None | Some(Value::Null) => None,
+        Some(m) => Some(target_of(m)?),
+    };
+    let mut marks = Vec::new();
+    let mut labels = Vec::new();
+    let mut marks_held = Vec::new();
+    for (name, id) in take!(labels_of(node.get("labels").filter(|l| !l.is_null())?)) {
+        labels.push(name.to_string());
+        if let Some(mark) = mark_of(name) {
+            if let Some(id) = id {
+                marks_held.push(wit_site::MarkHeld {
+                    mark: mark.clone(),
+                    id: id.to_string(),
+                });
+            }
+            marks.push(mark);
+        }
+    }
+    let parent = match node.get("parent") {
+        None => return None,
+        Some(Value::Null) => None,
+        Some(p) => Some(ref_ticket_of(p, here)?),
+    };
+    Some(Ok(wit_site::TicketDigest {
+        key,
+        title: title.to_string(),
+        state,
+        kind,
+        priority: wit_site::Priority::Normal,
+        marks,
+        labels,
+        marks_held,
+        target,
+        author,
+        parent,
+        stable_id: None,
+        url: Some(url.to_string()),
+        parent_stable_id: None,
+        created,
+        updated,
+        revision: revision_of(title, body),
+        link: url.to_string(),
+    }))
+}
+
+/// The ticket key a node names: here when the answered project holds it,
+/// elsewhere as the site names it there.
+fn ref_ticket_of(node: &Value, here: Option<u64>) -> Option<wit::RefTicketKey> {
+    let number = number_of(node)?;
+    let (id, name) = repo_of(node)?;
+    Some(if here.is_some() && id == here {
+        wit::RefTicketKey::Here(wit_site::TicketKey::Number(number))
+    } else {
+        wit::RefTicketKey::Elsewhere(wit::RefTicketKeyElsewhere {
+            project: name.to_string(),
+            item: number,
+        })
+    })
+}
+
+/// The item a node names: a ticket of this project, or one named where
+/// the site names it.
+fn ref_item_of(node: &Value, here: Option<u64>) -> Option<wit::RefItem> {
+    let key = match ref_ticket_of(node, here)? {
+        wit::RefTicketKey::Here(key) => wit::RefItem::Here(wit_site::Item::Ticket(key)),
+        wit::RefTicketKey::Elsewhere(whereabouts) => {
+            wit::RefItem::Elsewhere(wit::RefItemElsewhere {
+                project: whereabouts.project,
+                item: whereabouts.item,
+            })
+        }
+    };
+    Some(key)
+}
+
+/// What closed a ticket, from the site's closing event: a closer the
+/// event does not name is the hand of its actor; a PullRequest of this
+/// project names its change, one elsewhere names itself there with its
+/// link; a Commit names its commit, held to the port's rule. A closer
+/// the key does not give, or one of a kind the port does not know, is no
+/// answer.
+fn closer_of(
+    event: &Value,
+    actor: Option<wit_site::Account>,
+    here: Option<u64>,
+) -> Option<Option<wit::Closer>> {
+    match event.get("closer") {
+        None => None,
+        Some(Value::Null) => Some(actor.map(wit::Closer::Account)),
+        Some(closer) if closer.is_object() => {
+            let closed = match text(closer, "__typename")? {
+                "PullRequest" => {
+                    let number = number_of(closer)?;
+                    let (id, name) = repo_of(closer)?;
+                    if here.is_some() && id == here {
+                        wit::Closer::Change(wit::CloserChange {
+                            no: number,
+                            merged: closer.get("merged").and_then(Value::as_bool)?,
+                        })
+                    } else {
+                        wit::Closer::ChangeElsewhere(wit::CloserChangeElsewhere {
+                            project: name.to_string(),
+                            item: number,
+                            link: link_of(closer, "url")?.to_string(),
+                        })
+                    }
+                }
+                "Commit" => {
+                    wit::Closer::Commit(text(closer, "oid").filter(|o| commit_ok(o))?.to_string())
+                }
+                _ => return None,
+            };
+            Some(Some(closed))
+        }
+        Some(_) => None,
+    }
+}
+
+/// What closed a ticket, from the one closing event the document keeps:
+/// an open ticket was closed by no one and answers None for its closer
+/// without refusing; a closed ticket must have the closes connection,
+/// and its last node, a ClosedEvent, names the closer.
+fn closes_closer(node: &Value, here: Option<u64>) -> Option<Option<wit::Closer>> {
+    if open_of(text(node, "state")?)? {
+        return Some(None);
+    }
+    let closes = node.get("closes").filter(|c| !c.is_null())?;
+    let nodes = closes.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > 1 {
+        return None;
+    }
+    match nodes.last() {
+        None => Some(None),
+        Some(event) if event.is_object() => {
+            if text(event, "__typename")? != "ClosedEvent" {
+                return None;
+            }
+            closer_of(event, actor_of(event), here)
+        }
+        Some(_) => None,
+    }
+}
+
+/// The newest run of the two readings of an edit: the answer's own last
+/// edit beside its editor, and the last title rename beside its actor,
+/// the newer of the two; neither, when the site says the text was never
+/// edited.
+fn edited_of(node: &Value) -> Option<(Option<i64>, Option<wit_site::Account>)> {
+    let edited = match node.get("lastEditedAt") {
+        None | Some(Value::Null) => None,
+        Some(at) => Some(from_iso(at.as_str()?)?),
+    };
+    let editor = match node.get("editor") {
+        None | Some(Value::Null) => None,
+        Some(editor) => Some(account_of(editor)?),
+    };
+    let mut newest = (edited, editor);
+    if let Some(renames) = node.get("renames").filter(|r| !r.is_null()) {
+        let nodes = renames.get("nodes").and_then(Value::as_array)?;
+        if let Some(last) = nodes.last() {
+            if !last.is_object() {
+                return None;
+            }
+            let at = from_iso(text(last, "createdAt")?)?;
+            let by = match last.get("actor") {
+                None | Some(Value::Null) => None,
+                Some(actor) => Some(account_of(actor)?),
+            };
+            if newest.0.is_none_or(|seen| at > seen) {
+                newest = (Some(at), by);
+            }
+        }
+    }
+    Some(newest)
+}
+
+/// Whether a change can merge now, the site's two words read as the
+/// ports' one: a conflict before every other reason, the site's not
+/// worked it out as the unknown, and the rest of the standing table
+/// beside it.
+fn merge_state_of(mergeable: Option<&str>, status: Option<&str>) -> wit::Mergeable {
+    use wit::{Mergeable, NotMergeable};
+    match mergeable {
+        Some("CONFLICTING") => Mergeable::No(NotMergeable::Conflict),
+        Some("MERGEABLE") => match status {
+            Some("CLEAN" | "HAS_HOOKS" | "UNSTABLE") => Mergeable::Yes,
+            Some("BEHIND") => Mergeable::No(NotMergeable::Behind),
+            Some("BLOCKED") => Mergeable::No(NotMergeable::Blocked),
+            Some("DRAFT") => Mergeable::No(NotMergeable::Draft),
+            Some("UNKNOWN") | None => Mergeable::Unknown,
+            _ => Mergeable::No(NotMergeable::Unknown),
+        },
+        _ => Mergeable::Unknown,
+    }
+}
+
+/// The relation the site records with an item, its word read whole; any
+/// other word counts as none of these.
+fn relation_of(word: &str) -> wit::Relation {
+    match word {
+        "OWNER" => wit::Relation::Owner,
+        "MEMBER" => wit::Relation::Member,
+        "COLLABORATOR" => wit::Relation::Collaborator,
+        "NONE" => wit::Relation::Outside,
+        _ => wit::Relation::Unknown,
+    }
+}
+
+/// A change, read whole from the fields the pull documents select: its
+/// number, title and link, its state with its merge or close time, its
+/// head and base with their commits held to the port's rule, its author
+/// and their relation, the fork and draft words, the merge state, its
+/// marks, the blueprints it says it closes, its size and the newest of
+/// its edits. `here` names the answered project, as in the digests.
+fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
+    let no = number_of(node)?;
+    let title = text(node, "title")?.to_string();
+    let link = link_of(node, "url")?.to_string();
+    let state = match text(node, "state")? {
+        "OPEN" => wit::ChangeState::Open,
+        "MERGED" => wit::ChangeState::Merged(wit::ChangeStateMerged {
+            at: from_iso(text(node, "mergedAt")?)?,
+            by: match node.get("mergedBy") {
+                None | Some(Value::Null) => None,
+                Some(by) => Some(account_of(by)?),
+            },
+            commit: match node.get("mergeCommit") {
+                None => return None,
+                Some(Value::Null) => None,
+                Some(commit) => Some(text(commit, "oid").filter(|o| commit_ok(o))?.to_string()),
+            },
+        }),
+        "CLOSED" => wit::ChangeState::Closed(wit::ChangeStateClosed {
+            at: from_iso(text(node, "closedAt")?)?,
+        }),
+        _ => return None,
+    };
+    let author = match node.get("author") {
+        None | Some(Value::Null) => None,
+        Some(a) => Some(account_of(a)?),
+    };
+    let author_relation = text(node, "authorAssociation").map(relation_of);
+    let marks = take!(labels_of(node.get("labels").filter(|l| !l.is_null())?))
+        .into_iter()
+        .filter_map(|(name, _)| mark_of(name))
+        .collect();
+    let mut closes = Vec::new();
+    for reference in take!(whole_nodes(
+        node.get("closingIssuesReferences")
+            .filter(|c| !c.is_null())?,
+        CLOSING_PAGE,
+    )) {
+        let number = number_of(reference)?;
+        let (id, name) = repo_of(reference)?;
+        closes.push(if here.is_some() && id == here {
+            wit::RefBlueprintNo::Here(number)
+        } else {
+            wit::RefBlueprintNo::Elsewhere(wit::RefBlueprintNoElsewhere {
+                project: name.to_string(),
+                item: number,
+            })
+        });
+    }
+    let size = match (
+        u32_of(node, "changedFiles"),
+        u32_of(node, "additions"),
+        u32_of(node, "deletions"),
+    ) {
+        (Some(files), Some(added), Some(deleted)) => Some(wit::Size {
+            files,
+            added,
+            deleted,
+        }),
+        _ => None,
+    };
+    let (edited, editor) = edited_of(node)?;
+    Some(Ok(wit_site::ChangeDigest {
+        no,
+        title,
+        state,
+        head: text(node, "headRefName")?.to_string(),
+        head_commit: text(node, "headRefOid")
+            .filter(|o| commit_ok(o))?
+            .to_string(),
+        base: text(node, "baseRefName")?.to_string(),
+        base_commit: text(node, "baseRefOid")
+            .filter(|o| commit_ok(o))?
+            .to_string(),
+        author,
+        author_relation,
+        from_fork: node.get("isCrossRepository").and_then(Value::as_bool)?,
+        draft: node.get("isDraft").and_then(Value::as_bool)?,
+        merge_state: merge_state_of(
+            node.get("mergeable").and_then(Value::as_str),
+            node.get("mergeStateStatus").and_then(Value::as_str),
+        ),
+        marks,
+        closes,
+        says_closes: Vec::new(),
+        size,
+        body: None,
+        created: from_iso(text(node, "createdAt")?)?,
+        updated: from_iso(text(node, "updatedAt")?)?,
+        edited,
+        editor,
+        link,
+    }))
+}
+
+/// The changes that closed a ticket: the merged changes of the answered
+/// project the site lists, each read whole, held once by its number; a
+/// change of another project is named there by its board, not here. A
+/// connection the answer cannot vouch whole is no answer.
+fn merged_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest>> {
+    let mut kept = Vec::new();
+    let mut seen: BTreeSet<u64> = BTreeSet::new();
+    for node in take!(whole_nodes(conn, CLOSED_BY_PAGE)) {
+        if text(node, "state")? != "MERGED" {
+            continue;
+        }
+        let base = node.get("baseRepository").filter(|b| b.is_object())?;
+        if base.get("databaseId").and_then(Value::as_u64) != here {
+            continue;
+        }
+        let number = node
+            .get("number")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)?;
+        if !seen.insert(number) {
+            continue;
+        }
+        kept.push(take!(pull_of(node, here)));
+    }
+    Some(Ok(kept))
+}
+
+/// A ticket that closed, read whole: its digest (which may not be open),
+/// its closing time, its closer, its count of parts and the merged
+/// changes that closed it.
+fn closed_ticket_of(node: &Value, here: Option<u64>) -> Read<wit_site::ClosedTicket> {
+    let digest = take!(digest_of(node, here));
+    if matches!(digest.state, wit::TicketState::Open) {
+        return None;
+    }
+    let closed = from_iso(text(node, "closedAt")?)?;
+    let closer = closes_closer(node, here)?;
+    let part_count = u32_of(
+        node.get("subIssues").filter(|s| !s.is_null())?,
+        "totalCount",
+    )?;
+    let merged = take!(merged_of(
+        node.get("closedByPullRequestsReferences")
+            .filter(|r| !r.is_null())?,
+        here,
+    ));
+    Some(Ok(wit_site::ClosedTicket {
+        digest,
+        closed,
+        closer,
+        part_count,
+        merged,
+    }))
+}
+
+/// The versions a userContentEdits connection gives, whole: the count
+/// its nodes, none deleted, each with its time, its diff and its editor
+/// (the site's ghost where it names nobody), and the text after each
+/// read with the one marker rule. Oldest first, as the history is read.
+fn versions_of(conn: &Value) -> Read<Vec<wit_site::Edit>> {
+    let total = conn.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = conn.get("nodes").and_then(Value::as_array)?;
+    if nodes.iter().any(|n| !n.is_object()) {
+        return None;
+    }
+    // The page size is the host's, filled from the call's bound: a
+    // larger count is the history cut past what the call took.
+    if let Err(word) = counted(total, nodes.len(), None) {
+        return Some(Err(word));
+    }
+    let mut edits = Vec::new();
+    for node in nodes {
+        if node.get("deletedAt").is_some_and(|d| !d.is_null()) {
+            return None;
+        }
+        let diff = text(node, "diff")?;
+        let at = from_iso(text(node, "editedAt")?)?;
+        let by = match node.get("editor") {
+            None | Some(Value::Null) => Some(ghost()),
+            Some(editor) if editor.is_object() => Some(account_of(editor)?),
+            Some(_) => return None,
+        };
+        let (after, markers) = crate::reads_rest::read_markers(diff);
+        edits.push(wit_site::Edit {
+            by,
+            at,
+            after,
+            markers,
+        });
+    }
+    edits.reverse();
+    Some(Ok(edits))
+}
+
+/// Whether a comment node is the answered repository's own: the node
+/// names its repository, and that repository's id is `here`, the id of
+/// the answered repository. A global id names no repository, so a node
+/// that names none, or another, is no comment of this project.
+fn comment_is_here(node: &Value, here: &str) -> bool {
+    node.get("repository")
+        .and_then(|r| text(r, "id"))
+        .is_some_and(|id| !id.is_empty() && id == here)
+}
+
+/// The comment node of a CommentsHistory answer, and its versions: an
+/// IssueComment of the answered repository (`here`) with its id, its
+/// history whole.
+fn comment_of(node: &Value, here: &str) -> Read<(String, Vec<wit_site::Edit>)> {
+    if !node.is_object() || text(node, "__typename")? != "IssueComment" {
+        return None;
+    }
+    if !comment_is_here(node, here) {
+        return None;
+    }
+    let id = text(node, "id").filter(|s| !s.is_empty())?.to_string();
+    let edits = take!(versions_of(
+        node.get("userContentEdits").filter(|c| !c.is_null())?
+    ));
+    Some(Ok((id, edits)))
+}
+
+/// The issue node of a BodiesHistory answer, and its versions: the
+/// number it names, its creation stamp, and its history whole.
+fn issue_of(node: &Value) -> Read<(String, Vec<wit_site::Edit>)> {
+    let number = number_of(node)?;
+    from_iso(text(node, "createdAt")?)?;
+    let edits = take!(versions_of(
+        node.get("userContentEdits").filter(|c| !c.is_null())?
+    ));
+    Some(Ok((number, edits)))
+}
+
+/// The ten aliased questions of a BodiesHistory answer, in the site's
+/// order: an alias the answer leaves out was not asked; an alias the
+/// site holds not cannot be named and is no answer for the whole read;
+/// a node that reads whole gives Some and one that does not, None.
+fn aliased_edits(answer: &Value) -> Option<Vec<(String, Got<wit_site::WholeEdit>)>> {
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let mut out = Vec::new();
+    for digit in 0..10 {
+        match repository.get(format!("s{digit}")) {
+            None => {}
+            Some(Value::Null) => return None,
+            Some(node) if node.is_object() => {
+                let number = number_of(node)?;
+                out.push((number, worded(issue_of(node)).map(|(_, edits)| edits)));
+            }
+            Some(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+/// The last page of a list the document asks whole, `first` at a time:
+/// the page info's word that nothing follows, and the nodes, each a whole
+/// object, no more than `first`. A page that says more follows is cut.
+fn last_page(conn: &Value, first: usize) -> Read<Vec<&Value>> {
+    let page = conn.get("pageInfo").filter(|p| !p.is_null())?;
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
+    let nodes = nodes_of(conn, first)?;
+    if more {
+        return Some(Err(Unread::Cut));
+    }
+    Some(Ok(nodes.iter().collect()))
+}
+
+/// One event of a history, read as the ports' happening, or dropped:
+/// an event whose label no mark can have is dropped, never refused (a
+/// name outside the rule is no label of ours); every other unreadable
+/// word is the refusal. The twelve kinds the document selects, each with
+/// its actor, its time and, where the document selects one, its ids.
+fn event_of(
+    node: &Value,
+    milestone: Option<(u64, &str)>,
+    here: Option<u64>,
+) -> Option<Option<wit_site::TicketEvent>> {
+    let by = actor_of(node);
+    let at = match node.get("createdAt") {
+        None | Some(Value::Null) => None,
+        Some(at) => Some(from_iso(at.as_str()?)?),
+    };
+    let event_id = text(node, "id")
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let mut mark_id = None;
+    let what = match text(node, "__typename")? {
+        kind @ ("LabeledEvent" | "UnlabeledEvent") => {
+            let label = node.get("label").filter(|l| l.is_object())?;
+            let name = text(label, "name")?;
+            mark_id = match label.get("id") {
+                None | Some(Value::Null) => None,
+                Some(id) => Some(id.as_str().filter(|s| !s.is_empty())?.to_string()),
+            };
+            let Some(mark) = mark_of(name) else {
+                // An event whose label no mark can have is dropped,
+                // never refused: a name outside the rule is no label of
+                // ours, and the factory drops it with the same hand.
+                return Some(None);
+            };
+            if kind == "LabeledEvent" {
+                wit::Happened::Marked(mark)
+            } else {
+                wit::Happened::Unmarked(mark)
+            }
+        }
+        kind @ ("AssignedEvent" | "UnassignedEvent") => {
+            let assigned = match node.get("assignee").filter(|a| a.is_object()) {
+                Some(a) if matches!(text(a, "__typename"), Some("User") | Some("Bot")) => {
+                    account_of(a)
+                }
+                _ => None,
+            };
+            match (assigned, kind) {
+                (Some(account), "AssignedEvent") => wit::Happened::Assigned(account),
+                (Some(account), _) => wit::Happened::Unassigned(account),
+                _ => wit::Happened::Unknown,
+            }
+        }
+        "MilestonedEvent" => {
+            let title = text(node, "milestoneTitle")?;
+            match milestone.filter(|(_, held)| *held == title) {
+                Some((number, _)) => wit::Happened::Targeted(Some(number.to_string())),
+                None => wit::Happened::Unknown,
+            }
+        }
+        "DemilestonedEvent" => {
+            text(node, "milestoneTitle")?;
+            wit::Happened::Targeted(None)
+        }
+        "RenamedTitleEvent" => wit::Happened::Retitled(wit::HappenedRetitled {
+            from: text(node, "previousTitle")?.to_string(),
+            to: text(node, "currentTitle")?.to_string(),
+        }),
+        "ClosedEvent" => {
+            let reason = reason_of(text(node, "stateReason"));
+            let closer = closer_of(node, actor_of(node), here)?;
+            wit::Happened::Closed(wit::HappenedClosed { reason, closer })
+        }
+        "ReopenedEvent" => wit::Happened::Reopened,
+        kind @ ("IssueTypeAddedEvent" | "IssueTypeChangedEvent") => {
+            let _ = kind;
+            let kind = match node.get("issueType") {
+                None | Some(Value::Null) => wit_site::Kind::Unknown,
+                Some(t) => kind_of(text(t, "name")?),
+            };
+            wit::Happened::Kind(Some(kind))
+        }
+        "IssueTypeRemovedEvent" => wit::Happened::Kind(None),
+        kind @ ("BlockedByAddedEvent" | "BlockedByRemovedEvent") => {
+            let blocking = match node.get("blockingIssue").filter(|b| !b.is_null()) {
+                None => None,
+                Some(b) if b.is_object() => Some(ref_item_of(b, here)?),
+                Some(_) => return None,
+            };
+            match (blocking, kind) {
+                (Some(on), "BlockedByAddedEvent") => wit::Happened::BlockerAdded(on),
+                (Some(on), _) => wit::Happened::BlockerRemoved(on),
+                _ => wit::Happened::Unknown,
+            }
+        }
+        _ => wit::Happened::Unknown,
+    };
+    Some(Some(wit_site::TicketEvent {
+        what,
+        by,
+        at,
+        mark_id,
+        event_id,
+    }))
+}
+
+/// A removal after its addition: an unmarking, an unassignment and a
+/// blocker removed stand after the events that did the same thing, in
+/// one second, the removal second (the order the site's own list gives).
+fn is_removal(what: &wit::Happened) -> bool {
+    matches!(
+        what,
+        wit::Happened::Unmarked(_)
+            | wit::Happened::Unassigned(_)
+            | wit::Happened::BlockerRemoved(_)
+    )
+}
+
+/// The item types of the history document's `$types`, each with the
+/// kind of happening it gives, in the order the factory's GitHub port
+/// lists them. The host fills `$types` from the call's `only` with the
+/// same table; this copy refuses what no item type gives and keeps the
+/// events of the kinds asked. The priority has no item type on GitHub,
+/// and the unknown is no type of its own: an item of a listed type the
+/// site leaves part of out (an account that is no user or bot, no
+/// blocker, a milestone not the issue's now) reads as unknown, which is
+/// no kind asked, so a read with `only` does not answer it.
+const HISTORY_TYPES: [(wit_site::HappenedKind, &str); 14] = [
+    (wit_site::HappenedKind::Marked, "LABELED_EVENT"),
+    (wit_site::HappenedKind::Unmarked, "UNLABELED_EVENT"),
+    (wit_site::HappenedKind::Assigned, "ASSIGNED_EVENT"),
+    (wit_site::HappenedKind::Unassigned, "UNASSIGNED_EVENT"),
+    (wit_site::HappenedKind::Targeted, "MILESTONED_EVENT"),
+    (wit_site::HappenedKind::Targeted, "DEMILESTONED_EVENT"),
+    (wit_site::HappenedKind::Retitled, "RENAMED_TITLE_EVENT"),
+    (wit_site::HappenedKind::Closed, "CLOSED_EVENT"),
+    (wit_site::HappenedKind::Reopened, "REOPENED_EVENT"),
+    (wit_site::HappenedKind::Kind, "ISSUE_TYPE_ADDED_EVENT"),
+    (wit_site::HappenedKind::Kind, "ISSUE_TYPE_CHANGED_EVENT"),
+    (wit_site::HappenedKind::Kind, "ISSUE_TYPE_REMOVED_EVENT"),
+    (
+        wit_site::HappenedKind::BlockerAdded,
+        "BLOCKED_BY_ADDED_EVENT",
+    ),
+    (
+        wit_site::HappenedKind::BlockerRemoved,
+        "BLOCKED_BY_REMOVED_EVENT",
+    ),
+];
+
+/// The item types a history of the kinds in `only` asks, every type for
+/// None. None where the document cannot ask what `only` names: a kind
+/// no item type gives (the priority, the unknown), or no kind at all,
+/// which `$types` cannot say apart from every type.
+pub fn history_item_types(only: Option<&[wit_site::HappenedKind]>) -> Option<Vec<&'static str>> {
+    let Some(only) = only else {
+        return Some(HISTORY_TYPES.iter().map(|(_, item)| *item).collect());
+    };
+    if only.is_empty()
+        || !only
+            .iter()
+            .all(|kind| HISTORY_TYPES.iter().any(|(k, _)| k == kind))
+    {
+        return None;
+    }
+    Some(
+        HISTORY_TYPES
+            .iter()
+            .filter(|(kind, _)| only.contains(kind))
+            .map(|(_, item)| *item)
+            .collect(),
+    )
+}
+
+/// The kind of a happening as read: each happening is the kind of its
+/// own name, and the unknown is the unknown kind.
+pub fn kind_of_happening(what: &wit::Happened) -> wit_site::HappenedKind {
+    use wit_site::HappenedKind as K;
+    match what {
+        wit::Happened::Marked(_) => K::Marked,
+        wit::Happened::Unmarked(_) => K::Unmarked,
+        wit::Happened::Kind(_) => K::Kind,
+        wit::Happened::Priority(_) => K::Priority,
+        wit::Happened::BlockerAdded(_) => K::BlockerAdded,
+        wit::Happened::BlockerRemoved(_) => K::BlockerRemoved,
+        wit::Happened::Assigned(_) => K::Assigned,
+        wit::Happened::Unassigned(_) => K::Unassigned,
+        wit::Happened::Targeted(_) => K::Targeted,
+        wit::Happened::Retitled(_) => K::Retitled,
+        wit::Happened::Closed(_) => K::Closed,
+        wit::Happened::Reopened => K::Reopened,
+        wit::Happened::Unknown => K::Unknown,
+    }
+}
+
+/// The `__typename` of the nodes of an item type: `CLOSED_EVENT` is
+/// `ClosedEvent`, each word capitalised and joined.
+pub fn typename_of(item: &str) -> String {
+    item.split('_')
+        .map(|word| {
+            let mut letters = word.chars();
+            match letters.next() {
+                Some(first) => first
+                    .to_uppercase()
+                    .chain(letters.flat_map(char::to_lowercase))
+                    .collect::<String>(),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
+/// A history page read with the `__typename` of each event's node beside
+/// it, so a read with `only` can keep the events of the item types and
+/// the kinds it asked alone, and with the number of the issue the site
+/// answered, so the read can hold it to the number asked.
+pub struct TypedHistory {
+    /// The number of the issue the page is of.
+    pub number: u64,
+    /// Each event, with the item type's `__typename` it was read from.
+    pub events: Vec<(String, wit_site::TicketEvent)>,
+    /// The page says more follows.
+    pub more: bool,
+}
+
+/// The history read (`IssueEvents`) with each event's `__typename`, as
+/// [`history`] reads it.
+pub fn history_typed(body: &[u8]) -> Got<TypedHistory> {
+    history_numbered(body)?.1
+}
+
+/// The history read (`IssueEvents`) as [`history_typed`] reads it, the
+/// number of the issue the site answered beside its page or its own
+/// word.
+pub fn history_numbered(body: &[u8]) -> Held<u64, TypedHistory> {
+    history_of(body).ok_or(Unread::Malformed)
+}
+
+/// The history read (`IssueEvents`): the ticket's events, oldest first
+/// as the site lists them, the three of one second put additions first,
+/// an event whose label no mark can have dropped, and a node the site
+/// holds not skipped. A page that says more follows must give the cursor
+/// to read on from (the recent tags' precedent); a last page is the
+/// whole of what the one answer saw.
+pub fn history(body: &[u8]) -> Got<wit_site::TookTicketEvent> {
+    let typed = history_typed(body)?;
+    Ok(wit_site::TookTicketEvent {
+        items: typed.events.into_iter().map(|(_, event)| event).collect(),
+        more: typed.more,
+    })
+}
+
+/// The history answer read, the issue's number first; None where no
+/// issue's number reads.
+fn history_of(body: &[u8]) -> Option<(u64, Got<TypedHistory>)> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issue = repository.get("issue").filter(|i| i.is_object())?;
+    let number = positive_number(issue)?;
+    let page = events_of(issue, number, here).ok_or(Unread::Malformed);
+    Some((number, page))
+}
+
+/// The events of the one issue of a history answer, numbered `number`.
+fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHistory> {
+    let milestone = match issue.get("milestone") {
+        None | Some(Value::Null) => None,
+        Some(m) => Some((
+            m.get("number").and_then(Value::as_u64).filter(|n| *n > 0)?,
+            text(m, "title")?,
+        )),
+    };
+    let events = issue.get("events").filter(|e| !e.is_null())?;
+    let page = events.get("pageInfo").filter(|p| !p.is_null())?;
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
+    if more {
+        page.get("endCursor").and_then(Value::as_str)?;
+    }
+    let nodes = events.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > ONE_PAGE {
+        return None;
+    }
+    let mut items = Vec::new();
+    for node in nodes {
+        if node.is_null() {
+            continue;
+        }
+        if !node.is_object() {
+            return None;
+        }
+        match event_of(node, milestone, here) {
+            Some(Some(event)) => items.push((text(node, "__typename")?.to_string(), event)),
+            Some(None) => {}
+            None => return None,
+        }
+    }
+    items.sort_by(|(_, a), (_, b)| {
+        a.at.cmp(&b.at)
+            .then_with(|| is_removal(&a.what).cmp(&is_removal(&b.what)))
+    });
+    Some(TypedHistory {
+        number,
+        events: items,
+        more,
+    })
+}
+
+/// The nodes answer of the CommentsHistory document: the data node's
+/// nodes array, with every null vouched by its own errors entry naming
+/// that index (the shape of a deliberate `nodes: [.., null]` with a
+/// `NOT_FOUND` per missing id). A body whose errors name anything other
+/// than a null node is no answer at all: only a missing node may carry
+/// an error, and an erroring non-null node is the whole read refused.
+fn nodes_answer(body: &[u8]) -> Option<(String, Vec<Value>)> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let answer = value.get("data").filter(|d| !d.is_null())?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = text(repository, "id").filter(|i| !i.is_empty())?;
+    let nodes = answer.get("nodes").and_then(Value::as_array)?;
+    let errors = match value.get("errors") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(errors) => errors.as_array()?.to_vec(),
+    };
+    for (index, node) in nodes.iter().enumerate() {
+        if node.is_null() {
+            let named = errors.iter().any(|error| {
+                error
+                    .get("path")
+                    .and_then(Value::as_array)
+                    .is_some_and(|path| {
+                        path.len() == 2
+                            && path[0].as_str() == Some("nodes")
+                            && path[1].as_u64() == Some(index as u64)
+                    })
+            });
+            if !named {
+                return None;
+            }
+        }
+    }
+    let named_all = errors.iter().all(|error| {
+        error
+            .get("path")
+            .and_then(Value::as_array)
+            .is_some_and(|path| {
+                path.len() == 2
+                    && path[0].as_str() == Some("nodes")
+                    && path[1]
+                        .as_u64()
+                        .is_some_and(|i| (i as usize) < nodes.len() && nodes[i as usize].is_null())
+            })
+    });
+    if !named_all {
+        return None;
+    }
+    Some((here.to_string(), nodes.to_vec()))
+}
+
+/// The note edits read (`CommentsHistory`): the whole edit history of the
+/// one comment the site answered, oldest first. The nodes must be the one
+/// comment the read asked for; a history that may hold more, a deleted
+/// version, a node that is no comment and a comment of another
+/// repository are no answer.
+pub fn note_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
+    worded(note_edits_of(body))
+}
+
+/// The note edits answer read.
+fn note_edits_of(body: &[u8]) -> Read<wit_site::WholeEdit> {
+    let (here, nodes) = nodes_answer(body)?;
+    let mut read: Option<wit_site::WholeEdit> = None;
+    for node in nodes {
+        match node {
+            Value::Null => {}
+            comment => {
+                if read.is_some() {
+                    return None;
+                }
+                read = Some(take!(comment_of(&comment, &here)).1);
+            }
+        }
+    }
+    read.map(Ok)
+}
+
+/// The batch comment edits read (`CommentsHistory`): one answer per
+/// comment the site gave, keyed by the id the site itself names. A node
+/// the site holds not cannot be named and fails the whole read; a node
+/// that is no comment, or one whose history may be cut, answers none for
+/// that comment alone; a comment of another repository fails the whole
+/// read, for the answer is then no answer of this project.
+pub fn comment_edits_of(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
+    comment_edits_of_answer(body).ok_or(Unread::Malformed)
+}
+
+/// The batch comment edits answer read, None where it does not parse.
+fn comment_edits_of_answer(body: &[u8]) -> Option<Vec<(String, Got<wit_site::WholeEdit>)>> {
+    let (here, nodes) = nodes_answer(body)?;
+    let mut out = Vec::new();
+    for node in nodes {
+        match node {
+            // A null the errors name is a comment the site holds not: it
+            // has no id to key and takes no part in the batch.
+            Value::Null => {}
+            comment => {
+                let id = text(&comment, "id").filter(|s| !s.is_empty())?.to_string();
+                if text(&comment, "__typename") == Some("IssueComment")
+                    && !comment_is_here(&comment, &here)
+                {
+                    return None;
+                }
+                out.push((
+                    id,
+                    worded(comment_of(&comment, &here)).map(|(_, edits)| edits),
+                ));
+            }
+        }
+    }
+    if out.is_empty() {
+        return None;
+    }
+    Some(out)
+}
+
+/// The body edits read (`BodiesHistory`): the whole edit history of the
+/// one blueprint the read asked for, oldest first. The answer must hold
+/// exactly one of the ten aliases: none is no answer, and two name no
+/// single asked blueprint.
+pub fn body_edits(body: &[u8]) -> Got<wit_site::WholeEdit> {
+    body_edits_numbered(body)?.1
+}
+
+/// The body edits read (`BodiesHistory`) as [`body_edits`] reads it,
+/// the number of the one blueprint the site answered beside its history
+/// or its own word.
+pub fn body_edits_numbered(body: &[u8]) -> Held<u64, wit_site::WholeEdit> {
+    let mut asked = data(body)
+        .as_ref()
+        .and_then(aliased_edits)
+        .ok_or(Unread::Malformed)?;
+    if asked.len() != 1 {
+        return Err(Unread::Malformed);
+    }
+    let (number, edits) = asked.pop().ok_or(Unread::Malformed)?;
+    let number = number.parse::<u64>().map_err(|_| Unread::Malformed)?;
+    Ok((number, edits))
+}
+
+/// The batch body edits read (`BodiesHistory`): each alias's slot, the
+/// node's number and its history as the single read gives it; a node
+/// whose history does not read whole carries its word, alone.
+pub fn body_edits_of(body: &[u8]) -> Got<Vec<Slot<wit_site::WholeEdit>>> {
+    aliased(body, |node, _| {
+        issue_of(node).map(|read| read.map(|(_, edits)| edits))
+    })
+}
+
+/// The blockers read (`IssueBlockers`): what the ticket waits on, whole:
+/// the count its nodes, each a change or ticket named here or there,
+/// with its state, the site's word for a merged change held as merged.
+pub fn blockers(body: &[u8]) -> Got<wit_site::WholeBlocker> {
+    blockers_numbered(body)?.1
+}
+
+/// The blockers read (`IssueBlockers`) as [`blockers`] reads it, the
+/// number of the issue the site answered beside its blockers or its own
+/// word.
+pub fn blockers_numbered(body: &[u8]) -> Held<u64, wit_site::WholeBlocker> {
+    blockers_answer(body).ok_or(Unread::Malformed)
+}
+
+/// The blockers answer read, the issue's number first.
+fn blockers_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholeBlocker>)> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issue = repository.get("issue").filter(|i| i.is_object())?;
+    let number = positive_number(issue)?;
+    Some((number, worded(blocked_by_of(issue, here))))
+}
+
+/// What the one issue of a blockers answer waits on, whole.
+fn blocked_by_of(issue: &Value, here: Option<u64>) -> Read<wit_site::WholeBlocker> {
+    let mut out = Vec::new();
+    for node in take!(whole_nodes(
+        issue.get("blockedBy").filter(|b| !b.is_null())?,
+        ONE_PAGE
+    )) {
+        let on = ref_item_of(node, here)?;
+        let state = match text(node, "state")? {
+            "OPEN" => wit::BlockerState::Open,
+            "CLOSED" => wit::BlockerState::Closed,
+            "MERGED" => wit::BlockerState::Merged,
+            _ => return None,
+        };
+        out.push(wit_site::Blocker { on, state });
+    }
+    Some(Ok(out))
+}
+
+/// The parts read (`IssueParts`): the ticket's parts, whole: the count
+/// its nodes, the page info saying nothing follows, each part named here
+/// or there with its open word.
+pub fn parts(body: &[u8]) -> Got<wit_site::WholePart> {
+    parts_numbered(body)?.1
+}
+
+/// The parts read (`IssueParts`) as [`parts`] reads it, the number of
+/// the issue the site answered beside its parts or its own word.
+pub fn parts_numbered(body: &[u8]) -> Held<u64, wit_site::WholePart> {
+    parts_answer(body).ok_or(Unread::Malformed)
+}
+
+/// The parts answer read, the issue's number first.
+fn parts_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholePart>)> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issue = repository.get("issue").filter(|i| i.is_object())?;
+    let number = positive_number(issue)?;
+    let parts = issue
+        .get("subIssues")
+        .filter(|s| !s.is_null())
+        .and_then(|sub_issues| parts_of(sub_issues, here));
+    Some((number, worded(parts)))
+}
+
+/// The nodes of a search answer, with how many raw nodes it gave: more
+/// raw nodes than a page of the search holds is no answer the document
+/// gives, counted before anything is dropped; then items that are no
+/// issue (they carry no number, the site spreading only over Issues) are
+/// skipped, a null item is the site's absence and is skipped, and any
+/// other node must read. The raw count is held to the call's own `first`
+/// by the handle.
+fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool, usize)> {
+    let search = answer.get("search").filter(|s| !s.is_null())?;
+    let page = search.get("pageInfo").filter(|p| !p.is_null())?;
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
+    let nodes = search.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > ONE_PAGE {
+        return None;
+    }
+    let mut kept = Vec::new();
+    for node in nodes {
+        if node.is_null() {
+            continue;
+        }
+        if !node.is_object() {
+            return None;
+        }
+        if node.get("number").is_some() {
+            kept.push(node);
+        }
+    }
+    Some((kept, more, nodes.len()))
+}
+
+/// The recent and the search reads (`SearchIssues`): the first digests of
+/// the search, with whether the site holds more, which is the page
+/// info's word. A node of another kind is no item of this read and is
+/// skipped; a digest that cannot be read whole is no answer.
+pub fn recent(body: &[u8]) -> Got<wit_site::TookTicketDigest> {
+    recent_given(body).map(|(took, _)| took)
+}
+
+/// The recent and the search reads beside how many raw nodes the search
+/// gave, which the handle holds to the call's `first`.
+pub fn recent_given(body: &[u8]) -> Got<(wit_site::TookTicketDigest, usize)> {
+    worded(recent_answer(body))
+}
+
+/// The search answer read.
+fn recent_answer(body: &[u8]) -> Read<(wit_site::TookTicketDigest, usize)> {
+    let answer = data(body)?;
+    let (nodes, more, given) = search_nodes(&answer)?;
+    let mut items = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        items.push(take!(digest_of(node, None)));
+    }
+    Some(Ok((wit_site::TookTicketDigest { items, more }, given)))
+}
+
+/// The blueprint search read (`SearchIssues`): the first hits of the
+/// search, each its number, its title and its open word.
+pub fn blueprint_hits(body: &[u8]) -> Got<wit_site::TookBlueprintHit> {
+    blueprint_hits_given(body).map(|(took, _)| took)
+}
+
+/// The blueprint search read beside how many raw nodes the search gave,
+/// which the handle holds to the call's `first`.
+pub fn blueprint_hits_given(body: &[u8]) -> Got<(wit_site::TookBlueprintHit, usize)> {
+    blueprint_hits_of(body).ok_or(Unread::Malformed)
+}
+
+/// The blueprint hits answer read, None where it does not parse.
+fn blueprint_hits_of(body: &[u8]) -> Option<(wit_site::TookBlueprintHit, usize)> {
+    let answer = data(body)?;
+    let (nodes, more, given) = search_nodes(&answer)?;
+    let items = nodes
+        .iter()
+        .map(|node| {
+            Some(wit_site::BlueprintHit {
+                no: number_of(node)?,
+                title: text(node, "title")?.to_string(),
+                open: open_of(text(node, "state")?)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((wit_site::TookBlueprintHit { items, more }, given))
+}
+
+/// The closed-since read (`ClosedSince`): the tickets closed since the
+/// time the host filled, whole: the page info saying nothing follows,
+/// each one closed, its closing time, its closer, its count of parts and
+/// the merged changes that closed it.
+pub fn closed_since(body: &[u8]) -> Got<wit_site::WholeClosedTicket> {
+    worded(closed_since_answer(body))
+}
+
+/// The closed-since answer read.
+fn closed_since_answer(body: &[u8]) -> Read<wit_site::WholeClosedTicket> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issues = repository.get("issues").filter(|i| !i.is_null())?;
+    let mut out = Vec::new();
+    for node in take!(last_page(issues, CLOSED_PAGE)) {
+        out.push(take!(closed_ticket_of(node, here)));
+    }
+    Some(Ok(out))
+}
+
+/// The kinds read (`IssueTypes`): the types of ticket the site holds,
+/// whole and in its order: a type the ports carry not is dropped, and a
+/// type named twice is no answer.
+pub fn kinds(body: &[u8]) -> Got<wit_site::WholeKind> {
+    worded(kinds_answer(body))
+}
+
+/// The kinds answer read.
+fn kinds_answer(body: &[u8]) -> Read<wit_site::WholeKind> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let nodes = take!(last_page(
+        repository.get("issueTypes").filter(|t| !t.is_null())?,
+        ONE_PAGE
+    ));
+    let mut names: BTreeSet<&str> = BTreeSet::new();
+    let mut out = Vec::new();
+    for node in nodes {
+        let name = text(node, "name")?;
+        if !names.insert(name) {
+            return Some(Err(Unread::Inconsistent));
+        }
+        let kind = kind_of(name);
+        if !matches!(kind, wit_site::Kind::Unknown) {
+            out.push(kind);
+        }
+    }
+    Some(Ok(out))
+}
+
+/// The marks read (`LabelsWithIds`): the marks the site holds, each with
+/// the id it keeps through a rename, whole and in the site's order: a
+/// name no mark can have is skipped, a mark or an id given twice is no
+/// answer, and a label without an id cannot be held.
+pub fn marks_held(body: &[u8]) -> Got<wit_site::WholeMarkHeld> {
+    worded(marks_held_answer(body))
+}
+
+/// The marks answer read.
+fn marks_held_answer(body: &[u8]) -> Read<wit_site::WholeMarkHeld> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let nodes = take!(last_page(
+        repository.get("labels").filter(|l| !l.is_null())?,
+        ONE_PAGE
+    ));
+    let mut out: Vec<wit_site::MarkHeld> = Vec::new();
+    let mut ids: BTreeSet<&str> = BTreeSet::new();
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    for node in nodes {
+        let id = text(node, "id").filter(|s| !s.is_empty())?;
+        let Some(mark) = mark_of(text(node, "name")?) else {
+            continue;
+        };
+        if !ids.insert(id) || !names.insert(crate::table::mark_name(&mark)) {
+            return Some(Err(Unread::Inconsistent));
+        }
+        out.push(wit_site::MarkHeld {
+            mark,
+            id: id.to_string(),
+        });
+    }
+    Some(Ok(out))
+}
+
+/// The list read (`IssueList`): the filter's tickets, whole: the page
+/// info saying nothing follows, and every digest read whole beside its
+/// marks, its labels and its parent.
+pub fn list(body: &[u8]) -> Got<wit_site::WholeTicketDigest> {
+    worded(list_answer(body))
+}
+
+/// The list answer read.
+fn list_answer(body: &[u8]) -> Read<wit_site::WholeTicketDigest> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issues = repository.get("issues").filter(|i| !i.is_null())?;
+    let mut out = Vec::new();
+    for node in take!(last_page(issues, ONE_PAGE)) {
+        out.push(take!(digest_of(node, here)));
+    }
+    Some(Ok(out))
+}
+
+/// The count read (`SearchCount`): how many the search finds, the
+/// site's own number as a plain decimal word; a count the answer does
+/// not give as a whole number of zero or more is no answer.
+pub fn count(body: &[u8]) -> Got<String> {
+    count_of(body).ok_or(Unread::Malformed)
+}
+
+/// The count answer read, None where it does not parse.
+fn count_of(body: &[u8]) -> Option<String> {
+    let answer = data(body)?;
+    let search = answer.get("search").filter(|s| !s.is_null())?;
+    Some(
+        search
+            .get("issueCount")
+            .and_then(Value::as_u64)?
+            .to_string(),
+    )
+}
+
+/// What one alias of a batch answer holds.
+#[derive(Debug)]
+pub enum Slot<V> {
+    /// The answer holds no such alias: no key was asked of it.
+    Absent,
+    /// The site holds nothing at the alias: a null that the site's own
+    /// NOT_FOUND error, scoped to the alias's path, vouches for.
+    NotFound,
+    /// A node: the number the site names, and its value or the word for
+    /// why the node is no value, alone.
+    Node(String, Got<V>),
+}
+
+/// The aliases a batch document holds, `s0` to `s9`.
+pub const ALIASES: usize = 10;
+
+/// The paths the errors of an answer name, where every error is the
+/// site's NOT_FOUND with a path of words: the one error an answer may
+/// carry and still be read, for it names where the site holds nothing.
+/// None where any error is of another type or names no such path; no
+/// errors (none given, or null) is the empty list. The aliased reads
+/// and the single reads hold an answer's errors by this one rule.
+fn not_found_paths(answer: &serde_json::Map<String, Value>) -> Option<Vec<Vec<&str>>> {
+    match answer.get("errors") {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(errors) => errors
+            .as_array()?
+            .iter()
+            .map(|error| {
+                if text(error, "type")? != "NOT_FOUND" {
+                    return None;
+                }
+                error
+                    .get("path")
+                    .and_then(Value::as_array)?
+                    .iter()
+                    .map(Value::as_str)
+                    .collect()
+            })
+            .collect(),
+    }
+}
+
+/// Where a single keyed read asks its one item, and how the site says it
+/// holds none there.
+#[derive(Clone, Copy, Debug)]
+pub enum Asked {
+    /// A null at this path that a NOT_FOUND error scoped to the same path
+    /// vouches for: the rule the aliased reads hold for one alias, for
+    /// the one keyed field of a single read (an issue, a change, an
+    /// alias asked alone).
+    Vouched(&'static [&'static str]),
+    /// A null at this path, the site's own answer for a ref it holds not,
+    /// which it gives with no error; a NOT_FOUND scoped to the path is the
+    /// same word.
+    Null(&'static [&'static str]),
+}
+
+/// Whether a single read's answer is the site's word that it holds
+/// nothing at the asked path: the data whole down to the path, a null
+/// there, and every error a NOT_FOUND scoped to that same path, at least
+/// one of them where the rule asks a vouch. A null above the asked path
+/// (`data.repository` null: no such project) is the same word where at
+/// least one NOT_FOUND scoped to that null's own path vouches for it and
+/// no other error stands beside it: nothing is held under it. Another
+/// error, a NOT_FOUND scoped elsewhere, a null no error vouches for where
+/// one is asked, and a value at the path are not that word, and the
+/// answer is read on by its reader, where what does not parse is
+/// `Malformed`.
+pub fn holds_none(body: &[u8], asked: Asked) -> bool {
+    let (path, vouched) = match asked {
+        Asked::Vouched(path) => (path, true),
+        Asked::Null(path) => (path, false),
+    };
+    let Ok(value) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    let Some(answer) = value.as_object() else {
+        return false;
+    };
+    let Some(mut at) = answer.get("data").filter(|d| d.is_object()) else {
+        return false;
+    };
+    // The null the walk meets: at the asked path, or above it, where the
+    // site holds nothing that the path could be under (no project at all).
+    let mut held = path.len();
+    for (depth, key) in path.iter().enumerate() {
+        if !at.is_object() {
+            return false;
+        }
+        let Some(next) = at.get(*key) else {
+            return false;
+        };
+        at = next;
+        if at.is_null() {
+            held = depth + 1;
+            break;
+        }
+    }
+    if !at.is_null() {
+        return false;
+    }
+    let Some(paths) = not_found_paths(answer) else {
+        return false;
+    };
+    // A null above the asked path is the site's word only where its own
+    // NOT_FOUND names it; the ref's bare null holds at its own path alone.
+    let vouched = vouched || held < path.len();
+    let null_at = &path[..held];
+    paths.iter().all(|named| named.as_slice() == null_at) && (!vouched || !paths.is_empty())
+}
+
+/// The index of an alias word, `s0` to `s9`.
+fn alias_index(alias: &str) -> Option<usize> {
+    let digit = alias.strip_prefix('s')?;
+    let index: usize = digit.parse().ok()?;
+    (digit.len() == 1 && index < ALIASES).then_some(index)
+}
+
+/// The aliased answer of a batch document, one slot per alias in order,
+/// each node read by `read` with the answered project's id. An error is
+/// taken only where it is NOT_FOUND, scoped to an alias's own path, and
+/// that alias is null: the site's word that it holds nothing there.
+/// Every other error, and a null no such error vouches for, is an
+/// answer that does not parse as the document, `Malformed`, for the
+/// whole read.
+fn aliased<V>(body: &[u8], read: impl Fn(&Value, Option<u64>) -> Read<V>) -> Got<Vec<Slot<V>>> {
+    aliased_of(body, read).ok_or(Unread::Malformed)
+}
+
+/// The aliased answer read, None where it does not parse.
+fn aliased_of<V>(
+    body: &[u8],
+    read: impl Fn(&Value, Option<u64>) -> Read<V>,
+) -> Option<Vec<Slot<V>>> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let answer = value.as_object()?;
+    let data = answer.get("data").filter(|d| !d.is_null())?;
+    let repository = data.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let mut not_found: BTreeSet<usize> = BTreeSet::new();
+    for path in not_found_paths(answer)? {
+        let [root, alias] = path.as_slice() else {
+            return None;
+        };
+        if *root != "repository" || !repository.get(*alias)?.is_null() {
+            return None;
+        }
+        not_found.insert(alias_index(alias)?);
+    }
+    let mut slots = Vec::with_capacity(ALIASES);
+    for index in 0..ALIASES {
+        slots.push(match repository.get(format!("s{index}")) {
+            None => Slot::Absent,
+            Some(Value::Null) if not_found.contains(&index) => Slot::NotFound,
+            Some(node) if node.is_object() => {
+                Slot::Node(number_of(node)?, worded(read(node, here)))
+            }
+            Some(_) => return None,
+        });
+    }
+    Some(slots)
+}
+
+/// One node of the closers document read whole: its digest, its closer
+/// and the merged changes of this project that closed it.
+fn with_closer_of(node: &Value, here: Option<u64>) -> Read<wit_site::WithCloser> {
+    let digest = take!(digest_of(node, here));
+    let closer = closes_closer(node, here)?;
+    let merged = match node.get("closedByPullRequestsReferences") {
+        None => return None,
+        Some(Value::Null) => Vec::new(),
+        Some(conn) => take!(merged_of(conn, here)),
+    };
+    Some(Ok(wit_site::WithCloser {
+        digest,
+        closer,
+        merged,
+    }))
+}
+
+/// The several-with-closers read (`IssuesWithClosers`): each alias's
+/// slot, a node with its digest, its closer and its merged changes. The
+/// component pairs the slots with the keys it was asked; a node that does
+/// not read whole carries its word, alone.
+pub fn several_with_closers(body: &[u8]) -> Got<Vec<Slot<wit_site::WithCloser>>> {
+    aliased(body, with_closer_of)
+}
+
+/// The several read (`IssuesWithClosers`): each alias's slot, a node with
+/// its digest whole, the marks of the site kept beside it. The read asks
+/// nothing of the closers or the merged changes, so a node that carries
+/// neither still answers: it is the digest the batch was asked for.
+pub fn several(body: &[u8]) -> Got<Vec<Slot<wit_site::TicketDigest>>> {
+    aliased(body, digest_of)
+}
+
+// The board's readers: the queue page, the aliased blockers and the open
+// changes. The words of the values are the factory's, held in its GitHub
+// port; these readers read them the same way (R1).
+
+/// The parts of a work item, whole in the one answer: the page info saying
+/// nothing follows, the count its nodes, each part named here or there
+/// with its open word. A page the single answer cannot vouch whole is no
+/// answer for the item: the reader has no second question to ask.
+fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> {
+    let total = sub_issues.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = take!(last_page(sub_issues, ONE_PAGE));
+    let parts = nodes
+        .iter()
+        .map(|node| {
+            Some(wit_site::Part {
+                key: ref_ticket_of(node, here)?,
+                open: open_of(text(node, "state")?)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(counted(total, parts.len(), Some(ONE_PAGE)).map(|()| parts))
+}
+
+/// What an open issue waits on, whole: the count its nodes, each named
+/// here or there with its open or closed word. Only an issue stands in
+/// `blockedBy`, so the merged word is none of these.
+fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Read<Vec<wit_site::Blocker>> {
+    let mut out = Vec::new();
+    for node in take!(whole_nodes(blocked_by, ONE_PAGE)) {
+        let on = ref_item_of(node, here)?;
+        let state = match text(node, "state")? {
+            "OPEN" => wit::BlockerState::Open,
+            "CLOSED" => wit::BlockerState::Closed,
+            _ => return None,
+        };
+        out.push(wit_site::Blocker { on, state });
+    }
+    Some(Ok(out))
+}
+
+/// The changes that name an open issue, from their one page, each once in
+/// the site's order: a source that is no pull request names no change and
+/// is passed over, and a count the nodes do not reach is no answer for the
+/// item.
+fn mentions_of(mentions: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo>> {
+    let total = mentions.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = mentions.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > ONE_PAGE {
+        return None;
+    }
+    if let Err(word) = counted(total, nodes.len(), Some(ONE_PAGE)) {
+        return Some(Err(word));
+    }
+    let mut out: Vec<wit::RefChangeNo> = Vec::new();
+    let mut seen: BTreeSet<(Option<String>, String)> = BTreeSet::new();
+    for node in nodes {
+        if node.is_null() {
+            continue;
+        }
+        if !node.is_object() {
+            return None;
+        }
+        let Some(source) = node.get("source").filter(|s| s.is_object()) else {
+            continue;
+        };
+        if text(source, "__typename")? != "PullRequest" {
+            continue;
+        }
+        let number = number_of(source)?;
+        let (id, name) = repo_of(source)?;
+        let key = if here.is_some() && id == here {
+            (None, number.clone())
+        } else {
+            (Some(name.to_string()), number.clone())
+        };
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        out.push(match key {
+            (None, item) => wit::RefChangeNo::Here(item),
+            (Some(project), item) => {
+                wit::RefChangeNo::Elsewhere(wit::RefChangeNoElsewhere { project, item })
+            }
+        });
+    }
+    Some(Ok(out))
+}
+
+/// One open issue of the queue page as its work item, None when the item
+/// cannot be vouched whole; it then fails alone, not the page. The issue
+/// is its own blueprint; its text is kept cut as the queue asks and whole
+/// beside it, its notes, history and closing changes are what the plain
+/// document does not ask, so they stand as lists not read: empty, with the
+/// word for more, the factory's own `not_read`. The board reads the label
+/// ids, so a label the marks read cannot hold fails the item (#4049).
+fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::WorkItem> {
+    let digest = take!(digest_of(node, here));
+    if !matches!(digest.state, wit::TicketState::Open) {
+        return None;
+    }
+    let labels = node.get("labels").filter(|l| l.is_object())?;
+    for label in labels.get("nodes").and_then(Value::as_array)? {
+        text(label, "id").filter(|s| !s.is_empty())?;
+    }
+    let body = text(node, "body")?.to_string();
+    let (text, markers) = crate::reads_rest::read_markers(&body);
+    let parts = take!(parts_of(
+        node.get("subIssues").filter(|s| !s.is_null())?,
+        here
+    ));
+    let blockers = take!(blockers_of(
+        node.get("blockedBy").filter(|b| !b.is_null())?,
+        here
+    ));
+    let assignees = node.get("assignees").filter(|a| !a.is_null())?;
+    let total = assignees.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = nodes_of(assignees, ASSIGNEES_PAGE)?;
+    if let Err(word) = counted(total, nodes.len(), Some(ASSIGNEES_PAGE)) {
+        return Some(Err(word));
+    }
+    let mut assigned = Vec::with_capacity(nodes.len());
+    for who in nodes {
+        assigned.push(account_of(who)?);
+    }
+    let mentioned_by = take!(mentions_of(
+        node.get("mentions").filter(|m| !m.is_null())?,
+        here
+    ));
+    let (edited, editor) = edited_of(node)?;
+    let comments = node.get("comments").filter(|c| !c.is_null())?;
+    let count = comments.get("totalCount").and_then(Value::as_u64)?;
+    let blueprint = wit_site::Blueprint {
+        no: match &digest.key {
+            wit_site::TicketKey::Number(number) => number.clone(),
+            wit_site::TicketKey::Key(key) => key.clone(),
+        },
+        title: digest.title.clone(),
+        body: text.clone(),
+        raw: Some(body.clone()),
+        open: true,
+        author: digest.author.clone(),
+        author_relation: None,
+        editor: editor.clone(),
+        created: digest.created,
+        edited,
+        revision: digest.revision.clone(),
+        markers: markers.clone(),
+        comments: wit_site::TookComment {
+            items: Vec::new(),
+            more: count > 0,
+        },
+        link: digest.link.clone(),
+    };
+    let ticket = wit_site::Ticket {
+        digest,
+        text: text.chars().take(CUT_TEXT).collect(),
+        raw: Some(body),
+        closed: None,
+        closer: None,
+        parts,
+        blockers,
+        assignees: assigned,
+        markers,
+        mentioned_by,
+        history: wit_site::TookTicketEvent {
+            items: Vec::new(),
+            more: true,
+        },
+    };
+    Some(Ok(wit_site::WorkItem {
+        ticket,
+        notes: wit_site::TookComment {
+            items: Vec::new(),
+            more: true,
+        },
+        blueprints: vec![blueprint],
+        changes: wit::TookChangeDigest {
+            items: Vec::new(),
+            more: true,
+        },
+    }))
+}
+
+/// The cut of a queue page's own text, the factory's `CUT_TEXT`.
+const CUT_TEXT: usize = 200;
+
+/// The open work read (`OpenWork`): the open issues of the one page, each
+/// its own answer, in the site's order. The page must be the list: no
+/// page info saying more follows, and the count saying as many as the
+/// nodes give. A null node has no number to fail and fails the read, as
+/// does a number given twice; an issue that does not read whole fails its
+/// entry alone. The control is none: no host asks it, so a component
+/// answers none.
+pub fn open_work(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
+    worded(open_work_answer(body))
+}
+
+/// The open work answer read.
+fn open_work_answer(body: &[u8]) -> Read<Vec<(String, Got<wit_site::WorkItem>)>> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issues = repository.get("issues").filter(|i| !i.is_null())?;
+    let total = issues.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = take!(last_page(issues, WORK_PAGE));
+    let mut out = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for node in &nodes {
+        let number = number_of(node)?;
+        if !seen.insert(number.clone()) {
+            return Some(Err(Unread::Inconsistent));
+        }
+        out.push((number, worded(work_item_of(node, here))));
+    }
+    if let Err(word) = counted(total, nodes.len(), Some(WORK_PAGE)) {
+        return Some(Err(word));
+    }
+    Some(Ok(out))
+}
+
+/// One aliased node of the blockers question as a blocker, None when the
+/// item is no item of this read: a type the ports carry not, and a state
+/// the kind does not give, each fails its entry alone.
+fn blocker_of(node: &Value, number: &str) -> Option<wit_site::Blocker> {
+    let (on, change) = match text(node, "__typename")? {
+        "Issue" => (
+            wit_site::Item::Ticket(wit_site::TicketKey::Number(number.to_string())),
+            false,
+        ),
+        "PullRequest" => (wit_site::Item::Change(number.to_string()), true),
+        _ => return None,
+    };
+    let state = match text(node, "state")? {
+        "OPEN" => wit::BlockerState::Open,
+        "CLOSED" => wit::BlockerState::Closed,
+        "MERGED" if change => wit::BlockerState::Merged,
+        _ => return None,
+    };
+    Some(wit_site::Blocker {
+        on: wit::RefItem::Here(on),
+        state,
+    })
+}
+
+/// The as-blockers read (`ItemsWithState`): each alias's slot, a node
+/// with its state as a blocker. A node of another type, or of a state its
+/// kind does not give, carries its word for that number alone.
+pub fn as_blockers(body: &[u8]) -> Got<Vec<Slot<wit_site::Blocker>>> {
+    aliased(body, |node, _| {
+        let number = number_of(node)?;
+        Some(blocker_of(node, &number).ok_or(Unread::Malformed))
+    })
+}
+
+/// The open changes read (`BoardPulls`): the open changes of the one page,
+/// in the order of their numbers: the count its nodes, the page info
+/// saying nothing follows, and every digest read whole beside its marks,
+/// the blueprints it closes and its newest edit. Files, siblings, closing
+/// blueprints and activity are what this document does not ask: none is
+/// made up. A change that cannot be read whole is no answer, fail closed;
+/// a number given twice does not add up.
+pub fn open_changes(body: &[u8]) -> Got<wit_site::WholeChangeItem> {
+    worded(open_changes_answer(body))
+}
+
+/// The open changes answer read.
+fn open_changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeItem> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
+    let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
+    if page.get("hasNextPage").and_then(Value::as_bool)? {
+        return Some(Err(Unread::Cut));
+    }
+    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
+    let mut items: Vec<wit_site::ChangeItem> = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        items.push(wit_site::ChangeItem {
+            change: take!(pull_of(node, here)),
+            files: None,
+            closing: Vec::new(),
+            siblings: Vec::new(),
+            activity: None,
+        });
+    }
+    // `number_of` vouched each number a decimal, so each parses.
+    items.sort_by_key(|item| item.change.no.parse::<u64>().unwrap_or(u64::MAX));
+    if items.windows(2).any(|w| w[0].change.no == w[1].change.no) {
+        return Some(Err(Unread::Inconsistent));
+    }
+    Some(Ok(items))
+}
+
+/// The changed-files read (`BoardMoreFiles`): the files a change changes,
+/// whole: the count its nodes and the page info saying nothing follows.
+pub fn changed_files(body: &[u8]) -> Got<wit_site::WholeChangedFile> {
+    worded(changed_files_answer(body))
+}
+
+/// The changed-files answer read.
+fn changed_files_answer(body: &[u8]) -> Read<wit_site::WholeChangedFile> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let pull = repository.get("pullRequest").filter(|p| !p.is_null())?;
+    let files = pull.get("files").filter(|f| !f.is_null())?;
+    let total = files.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = take!(last_page(files, ONE_PAGE));
+    let out = nodes
+        .iter()
+        .map(|node| {
+            Some(wit_site::ChangedFile {
+                path: text(node, "path").filter(|p| !p.is_empty())?.to_string(),
+                added: u32_of(node, "additions")?,
+                deleted: u32_of(node, "deletions")?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(counted(total, out.len(), Some(ONE_PAGE)).map(|()| out))
+}
+
+// The code host realm's readers: the changes page and the change's
+// timeline. The words of the values are the factory's, held in its
+// GitHub port; these readers read them the same way (R1).
+
+/// The changes read (`PullsList`): the changes the filter took, whole:
+/// the page info saying nothing follows, the count saying as many as the
+/// nodes give, each digest read whole beside its marks, the blueprints
+/// it closes and its newest edit, and no number named twice. Files,
+/// reviews, comments and a body are what this document does not ask:
+/// none is made up. A change that cannot be read whole is no answer,
+/// fail closed.
+pub fn changes(body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
+    worded(changes_answer(body))
+}
+
+/// The changes answer read.
+fn changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeDigest> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
+    let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
+    if page.get("hasNextPage").and_then(Value::as_bool)? {
+        return Some(Err(Unread::Cut));
+    }
+    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
+    let mut out = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for node in nodes {
+        let digest = take!(pull_of(node, here));
+        if !seen.insert(digest.no.clone()) {
+            return Some(Err(Unread::Inconsistent));
+        }
+        out.push(digest);
+    }
+    Some(Ok(out))
+}
+
+/// One timeline node of the PullEvents document as a change event,
+/// `Some(None)` when the ports leave it out themselves: a label no mark
+/// can have, dropped with the factory's own hand, and a review the site
+/// holds not yet submitted, which is not listed. A node the read cannot
+/// time is None, fail closed: the ports leave no kind out (Decided 124),
+/// so an event the document cannot time is no answer at all, never a
+/// silent skip.
+fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
+    let kind = text(node, "__typename")?;
+    let by = match node.get("actor").or_else(|| node.get("author")) {
+        None | Some(Value::Null) => None,
+        Some(account) => Some(account_of(account)?),
+    };
+    let at_of = |key: &str| node.get(key).and_then(Value::as_str).and_then(from_iso);
+    let (what, at, committed) = match kind {
+        "PullRequestCommit" => {
+            let commit = node.get("commit").filter(|c| c.is_object())?;
+            let at = from_iso(text(commit, "committedDate")?)?;
+            (wit::ChangeHappened::Pushed, at, Some(at))
+        }
+        "HeadRefForcePushedEvent" => {
+            let at = at_of("createdAt")?;
+            let committed = match node.get("afterCommit") {
+                None | Some(Value::Null) => None,
+                Some(commit) => Some(from_iso(text(commit, "committedDate")?)?),
+            };
+            (wit::ChangeHappened::Pushed, at, committed)
+        }
+        "IssueComment" => (wit::ChangeHappened::Commented, at_of("createdAt")?, None),
+        "PullRequestReview" => {
+            if text(node, "state")? == "PENDING" {
+                return Some(None);
+            }
+            (wit::ChangeHappened::Reviewed, at_of("submittedAt")?, None)
+        }
+        kind @ ("LabeledEvent" | "UnlabeledEvent") => {
+            let label = node.get("label").filter(|l| l.is_object())?;
+            let Some(mark) = mark_of(text(label, "name")?) else {
+                return Some(None);
+            };
+            let what = if kind == "LabeledEvent" {
+                wit::ChangeHappened::Marked(mark)
+            } else {
+                wit::ChangeHappened::Unmarked(mark)
+            };
+            (what, at_of("createdAt")?, None)
+        }
+        "MergedEvent" => (wit::ChangeHappened::Merged, at_of("createdAt")?, None),
+        "ClosedEvent" => (wit::ChangeHappened::Closed, at_of("createdAt")?, None),
+        "ReopenedEvent" => (wit::ChangeHappened::Reopened, at_of("createdAt")?, None),
+        _ => (wit::ChangeHappened::Unknown, at_of("createdAt")?, None),
+    };
+    Some(Some(wit_site::ChangeEvent {
+        what,
+        by,
+        at,
+        committed,
+    }))
+}
+
+/// The activity read (`PullEvents`): the change's events in the site's
+/// order, which is the order (Decided 126): every kind the copy knows
+/// kept, an unknown kind kept as unknown when its node carries its time,
+/// a review not yet submitted not listed, a label no mark can have
+/// dropped, and the page info's word on whether the site holds more. A
+/// page that says more follows must give the cursor to read on from
+/// (the history's precedent); the times never reorder the list.
+pub fn activity(body: &[u8]) -> Got<wit_site::TookChangeEvent> {
+    activity_numbered(body)?.1
+}
+
+/// The activity read (`PullEvents`) as [`activity`] reads it, the
+/// number of the pull request the site answered beside its page or its
+/// own word.
+pub fn activity_numbered(body: &[u8]) -> Held<u64, wit_site::TookChangeEvent> {
+    activity_of(body).ok_or(Unread::Malformed)
+}
+
+/// The activity answer read, the pull request's number first; None
+/// where no pull request's number reads.
+fn activity_of(body: &[u8]) -> Option<(u64, Got<wit_site::TookChangeEvent>)> {
+    let answer = data(body)?;
+    let pull = answer
+        .get("repository")
+        .and_then(|r| r.get("pullRequest"))
+        .filter(|p| !p.is_null())?;
+    let number = positive_number(pull)?;
+    Some((number, change_events_of(pull).ok_or(Unread::Malformed)))
+}
+
+/// The events of the one pull request of an activity answer.
+fn change_events_of(pull: &Value) -> Option<wit_site::TookChangeEvent> {
+    let events = pull.get("events").filter(|e| !e.is_null())?;
+    let page = events.get("pageInfo").filter(|p| !p.is_null())?;
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
+    if more {
+        page.get("endCursor").and_then(Value::as_str)?;
+    }
+    let mut items = Vec::new();
+    for node in nodes_of(events, ONE_PAGE)? {
+        match change_event_of(node) {
+            Some(Some(event)) => items.push(event),
+            Some(None) => {}
+            None => return None,
+        }
+    }
+    Some(wit_site::TookChangeEvent { items, more })
+}

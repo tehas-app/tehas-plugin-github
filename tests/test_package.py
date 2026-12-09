@@ -47,6 +47,7 @@ INDEX_LINE = re.compile(r"\A([0-9a-f]{64})  (\S(?:.*\S)?)\Z")
 DATA = {
     "dist/PROVENANCE": ROOT / "crates" / "PROVENANCE",
     "dist/routes.json": ROOT / "src" / "routes.json",
+    "dist/operations.json": ROOT / "src" / "operations.json",
 }
 COMPONENT = "dist/wasm/adapter.wasm"
 # A component's preamble: the magic, version 0x0d and layer 1.
@@ -222,10 +223,12 @@ class Packed(unittest.TestCase):
         }
         self.assertEqual(packed, tree)
 
-    def test_dist_holds_the_mapping_the_provenance_and_the_component(self) -> None:
-        # routes.json stays at dist/routes.json in the package, as the
-        # factory's check reads it; no dist/HASHES, since the index holds
-        # every file.
+    def test_dist_holds_the_mapping_the_operations_the_provenance_and_the_component(
+        self,
+    ) -> None:
+        # routes.json and operations.json stay at their dist/ places in
+        # the package, as the factory's check reads them; no dist/HASHES,
+        # since the index holds every file.
         packed = {p: b for p, b in contents(self.archive).items() if p.startswith("dist/")}
         self.assertEqual(set(packed), {*DATA, COMPONENT})
         for place, source in DATA.items():

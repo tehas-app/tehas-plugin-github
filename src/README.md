@@ -4,7 +4,11 @@ The adapter's source, the code people read. It moved here from
 tehas-factory's `console/github` in one step (tehas-factory#3326), and
 the crate has one shape, the component: the pure decision core,
 `routes.rs` (the port mapping and the one request builder that fills
-the host seam) and `corpus.rs` (the persisted operations);
+the host seam), `corpus.rs` (the persisted operations, read from the
+same bytes `bin/build` ships as `dist/operations.json`) and the two
+reader modules (`reads_rest.rs` and `reads_graphql.rs`, each typed
+reader decoding one served read's 2xx answer into the ports' value and
+answering nothing for a body that does not read);
 `status.rs` (the one status table: what an answer of each status reads
 as in the ports' named outcomes, and the pool word of a route);
 `table.rs` (the word table: the closed set's twenty words, their GitHub
@@ -24,17 +28,43 @@ The native shape that came with the move, the built-in adapter's `gh`
 and `curl` effect code, the shim, the runners and the port readers
 over them, is gone: nothing here called it, and the factory's built-in
 adapter runs its own frozen copy until tehas-factory#3327 deletes it.
-The port readers return with the caller work (tehas-factory#3325),
-written over `transport::Transport`. The component built from here,
-`dist/wasm/adapter.wasm`, has the world's `outcome` and `http` imports,
-its `site` export, and no wasi, as `wasm-tools component wit` reads
-them back.
+The served reads of the caller work (tehas-factory#3325) answer over
+`transport::Transport`; the readers of their answers return the same
+way. What answers today, in plain words: the two rest reads (a
+ticket's comment page and the release list), the viewer, the code
+host's branch, tags, a branch's checks of one check name, change
+files, changes page and change timeline, the ticket realm's twelve
+reads (history, blockers, parts, the recent list and the search,
+closed since, kinds, marks, list, count, the aliased closers and the
+batch digests), the blueprint realm's search and its body edits, and
+the board's queue page, aliased blockers and open changes: twenty nine
+registrations in all, each answering whole or refusing, nothing made
+up. The edits of a note or a comment, the checks at a commit, the
+facts and the recent tags answer `Refused(Unsupported)` until the
+factory's documents can answer them whole. The component built from
+here, `dist/wasm/adapter.wasm`, has the world's `outcome` and `http`
+imports, its `site` export, and no wasi, as `wasm-tools component wit`
+reads them back.
 
 `routes.json` here is this repository's own route table: the factory's
-bytes, carried unchanged, never a hand copy (`tests/test_manifest.py`
-pins its sha256). No command writes or checks it yet, on either side.
-The component compiles it in, and `bin/build` copies it to
-`dist/routes.json`. The build recipe and its toolchain pin are in `BUILD.md`. `dist/`
-is built by `bin/build`, never tracked: it holds what the host vets and
-runs, the component and `routes.json` among it, and the release package
-carries it with the index `tehas-package.sha256`.
+bytes, never a hand copy (`tests/test_manifest.py` pins its sha256),
+with one departure, the ruling of 2026-12-09 on tehas-factory#3326: on
+every persisted graphql route the variable `name`, the repository's
+name, is an instance word beside `owner`, so the host fills both from
+the instance. Every other variable of a graphql route stays an argument
+word, as in the factory's bytes, which the host fills from the typed
+arguments of the port call in flight; the component gives no variable
+of its own, and refuses at load a mapping that breaks these words. No
+route, operation, path, origin or pool departs. The mapping joins the
+factory's bytes again with the caller work (tehas-factory#3325). No
+command writes or checks it yet, on either side. The component
+compiles it in, and `bin/build` copies it to `dist/routes.json`.
+`operations.json` beside it is likewise the factory's bytes, the copy
+of its query corpus that `tests/operations/PROVENANCE` pins by
+revision and sha256; the component compiles it in, and `bin/build`
+copies it to `dist/operations.json`, where the factory reads it from
+the released package alone. The build recipe and its toolchain pin
+are in `BUILD.md`. `dist/` is built by `bin/build`, never tracked: it
+holds what the host vets and runs, the component and `routes.json`
+and `operations.json` among it, and the release package carries it
+with the index `tehas-package.sha256`.

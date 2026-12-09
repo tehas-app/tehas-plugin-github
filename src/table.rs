@@ -2,10 +2,15 @@
 //! GitHub spells it with its label, and the rule a project's own mark
 //! name keeps. The plugin is the one owner of these words (decision
 //! 178); the host reads them at the site open and inverts them, and
-//! nothing here decodes a label back to a mark. The rows are the
+//! the two directions are the one table below. The rows are the
 //! factory's `console/github/src/table.rs` words, carried at the
 //! revision `crates/PROVENANCE` names; the reasons are in
 //! `docs/architecture.md`, section 8.
+//!
+//! The twenty words of the closed set, each mark with the label GitHub
+//! spells it by: the six acts, the eleven states, the two choices and
+//! the epic. [`mark_name`] and [`word`] are the two directions of the one
+//! table, never a second copy of the words.
 
 use crate::bindings::exports::tehas::adapter::site::Mark;
 use crate::bindings::tehas::adapter::outcome::{Act, Choice, State};
@@ -56,6 +61,40 @@ pub fn mark_name(mark: &Mark) -> String {
         Mark::Unknown => "",
     };
     label.to_string()
+}
+
+/// The mark a label spells: one of the twenty words of the closed set,
+/// or nothing. The inverse of [`mark_name`] and its own arm for every
+/// word; the unit law below holds the two together, so a word added to
+/// one direction and not the other fails the gate. A label that is no
+/// word names no mark here: a project's own mark is read from the name
+/// by the caller, beside [`is_mark_name`], and a label that keeps
+/// neither names nothing.
+pub fn word(label: &str) -> Option<Mark> {
+    let mark = match label {
+        "tehas:ready" => Mark::Act(Act::Approve),
+        "tehas:plan" => Mark::Act(Act::Plan),
+        "tehas:refine" => Mark::Act(Act::Refine),
+        "tehas:finish" => Mark::Act(Act::Finish),
+        "tehas:blocked" => Mark::Act(Act::Block),
+        "tehas:pause" => Mark::Act(Act::Pause),
+        "tehas:running" => Mark::State(State::Running),
+        "tehas:planning" => Mark::State(State::Planning),
+        "tehas:refreshing" => Mark::State(State::Refreshing),
+        "tehas:awaiting-merge" => Mark::State(State::AwaitingMerge),
+        "tehas:shipped" => Mark::State(State::Shipped),
+        "tehas:question" => Mark::State(State::Question),
+        "needs-human-attention" => Mark::State(State::NeedsPerson),
+        "tehas:replaced" => Mark::State(State::Replaced),
+        "tehas:refined" => Mark::State(State::Refined),
+        "tehas:millwright-escalated" => Mark::State(State::Escalated),
+        "tehas:improvement" => Mark::State(State::Proposal),
+        "tehas:lean" => Mark::Choice(Choice::Lean),
+        "tehas:classic" => Mark::Choice(Choice::Classic),
+        "epic" => Mark::Epic,
+        _ => return None,
+    };
+    Some(mark)
 }
 
 /// Whether `name` is a mark name a project may give its own mark: ASCII
@@ -137,6 +176,59 @@ mod tests {
         ] {
             assert_eq!(mark_name(&Mark::Project(name.to_string())), "", "{name:?}");
         }
+    }
+
+    /// The inverse of the word table: a label of the closed set reads
+    /// back the very mark it was spelled from, and no other label
+    /// names one. Twenty words invert, and a name close to a word but
+    /// not one names nothing.
+    #[test]
+    fn the_word_table_inverts_itself() {
+        let cases = [
+            ("tehas:ready", Mark::Act(Act::Approve)),
+            ("tehas:plan", Mark::Act(Act::Plan)),
+            ("tehas:refine", Mark::Act(Act::Refine)),
+            ("tehas:finish", Mark::Act(Act::Finish)),
+            ("tehas:blocked", Mark::Act(Act::Block)),
+            ("tehas:pause", Mark::Act(Act::Pause)),
+            ("tehas:running", Mark::State(State::Running)),
+            ("tehas:planning", Mark::State(State::Planning)),
+            ("tehas:refreshing", Mark::State(State::Refreshing)),
+            ("tehas:awaiting-merge", Mark::State(State::AwaitingMerge)),
+            ("tehas:shipped", Mark::State(State::Shipped)),
+            ("tehas:question", Mark::State(State::Question)),
+            ("needs-human-attention", Mark::State(State::NeedsPerson)),
+            ("tehas:replaced", Mark::State(State::Replaced)),
+            ("tehas:refined", Mark::State(State::Refined)),
+            ("tehas:millwright-escalated", Mark::State(State::Escalated)),
+            ("tehas:improvement", Mark::State(State::Proposal)),
+            ("tehas:lean", Mark::Choice(Choice::Lean)),
+            ("tehas:classic", Mark::Choice(Choice::Classic)),
+            ("epic", Mark::Epic),
+        ];
+        assert_eq!(cases.len(), 20, "the closed set is twenty words");
+        for (label, mark) in cases {
+            // The label reads as the very mark, variant and words, not
+            // only as some mark that names the same label.
+            assert_eq!(
+                word(label).map(|read| format!("{read:?}")),
+                Some(format!("{mark:?}")),
+                "{label}"
+            );
+            assert_eq!(
+                word(label).map(|read| mark_name(&read)),
+                Some(label.to_string()),
+                "{label}"
+            );
+            assert_eq!(mark_name(&mark), label, "{label}");
+        }
+        assert!(word("bug").is_none());
+        assert!(word("tehas:blocking").is_none());
+        assert!(word("").is_none());
+        assert!(
+            word("TEHAS:READY").is_none(),
+            "the word is the site's, byte for byte"
+        );
     }
 
     /// The name rule, held apart from the mark arm: it is the rule of

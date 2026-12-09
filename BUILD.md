@@ -16,10 +16,15 @@ says what that build is.
 
 `dist/` is built, never tracked (plugin standard std4 section 3), and
 `.gitignore` names it. One command writes it and the release package:
-`bin/build <tag> <out-dir>`, below. The two files of `dist/` that are
+`bin/build <tag> <out-dir>`, below. The three files of `dist/` that are
 data and not built have a tracked home outside it, and `bin/build`
-copies them in: `src/routes.json` to `dist/routes.json`, and
-`crates/PROVENANCE` to `dist/PROVENANCE`.
+copies them in: `src/routes.json` to `dist/routes.json`,
+`src/operations.json` to `dist/operations.json`, and
+`crates/PROVENANCE` to `dist/PROVENANCE`. The operations file is the
+factory's persisted documents, a byte copy of its query corpus held to
+one byte by `tests/operations/PROVENANCE` and the Python laws under
+`tests/`: the component compiles the same bytes in, and the factory
+reads the released copy by its vetted hash alone.
 
 ## The recipe
 
@@ -138,7 +143,7 @@ locations into the bytes as fixed words (cargo's home as `/cargo`, the
 toolchain's sources as `/rustc`, the checkout as `/build`), so a build
 on any host gives the same bytes, and the bytes differ from a plain
 step 3 build on purpose. It writes `dist/` afresh: the
-component, then the two data files copied from their tracked homes.
+component, then the three data files copied from their tracked homes.
 Then it packs. It refuses a tree whose manifest, skill files or data
 differ from the commit.
 
@@ -153,23 +158,108 @@ rule, and reads the `dist/` that `bin/build` wrote when there is one.
 
 ## What the component answers today
 
-Three realms, in the order the manifest names them. Everything else
-arrives as the ports' `Refused(Unsupported)` (no resource opens, no
-term answers, no request leaves), because the caller work
-(tehas-factory#3325) has not yet registered an operation as readable:
-until it names an operation's instance words, query keys and decoder,
-the component answers nothing over `http.request`. The three web words
-(`cite`, `link`, `new_ticket_link`) are not calls and answer as unwired:
-an empty cite, no link, an empty new-ticket page.
+The five read realms open their handles at the opening, identity,
+tickets, the code host, the blueprints and the board, and reads on a
+handle answer through the one funnel. The reads that answer are the
+two rest reads the committed mapping holds, `tickets.notes` and
+`code_host.releases`, and twenty seven graphql reads through the
+persisted operations (registered with the caller work,
+tehas-factory#3325, and the reader rounds since, realm by realm): the
+identity viewer `Viewer`; the seven code host reads `Branch`,
+`OneTag`, `Tags` (whole), `BranchChecks` (of a branch),
+`BoardMoreFiles` (a change's files), `PullsList` (the changes the
+filter takes) and `PullEvents` (a change's timeline); the twelve
+ticket reads `IssueEvents`, `IssueBlockers`, `IssueParts`,
+`SearchIssues` (the recent list and the search), `ClosedSince`,
+`IssueTypes`, `LabelsWithIds`, `IssueList`, `SearchCount` and
+`IssuesWithClosers` (the aliased closers and the batch digests); the
+four blueprint reads, the search on `SearchIssues` and the body edits
+on `BodiesHistory`; and the three board reads `OpenWork` (the queue
+page), `ItemsWithState` (the aliased blockers) and `BoardPulls` (the
+open changes). Six reads that registered before answer
+`Refused(Unsupported)` until the factory's documents can answer them
+whole: the edits of a note and of a comment, one and several
+(`CommentsHistory` asks by a global id and selects no repository of
+the comment), the checks at a commit (`BranchChecks` asks a ref by
+name and requires a check name), the facts (`Repository` selects the
+id and the name alone) and the recent tags (`Tags` lists refs by
+name, not by time).
 
-The world's newer resources, the tickets and code host writes, the
-blueprints and their writes and the board, wait for the same work: none
-opens, and every method that answers an outcome asks the one funnel and
-is `Refused(Unsupported)`, the code host's `download`, `archive` and
+Each entry names its route in `routes.json`, its instance words the host
+fills, its listed query keys and the caller's arguments, the request is
+built by `routes::request` and carried by the one `http.request`, and
+the answer reads by the status table and the error table; the 2xx arm
+reads into the ports' value by the typed reader of the module the
+registration names (`reads_rest.rs` for the rest answers,
+`reads_graphql.rs` for the graphql ones), or into the ports' unread
+word: `Unread(Cut)` where more pages follow or the list is longer than
+the caller's bound, `Unread(Inconsistent)` where a count disagrees with
+the nodes given or a keyed read's answer names another number or name
+than the one asked, and `Unread(Malformed)` only for an answer that does
+not parse as its document, more nodes than its `first` among them, and
+for a batch answer that names a key not asked, names one twice, leaves
+an asked one out or answers a key at another alias than the one it was
+asked at. A filtered read refuses, `Refused(Unsupported)`, a filter or
+an ask its document cannot express, and a read of a window refuses the
+window last, before any request: the changes, the board's open work and
+open changes, and the branch checks of no check name among them. The
+closed-since read keeps the tickets closed at or after its time, the
+document's `since` taking a ticket updated since. A single keyed read
+answers `NotFound` where the site's NOT_FOUND error, scoped to its asked
+field, vouches for the null there. Those keyed by a number (the history,
+the blockers, the parts, the changed files, the activity, the body
+edits) check the key before any request, as a batch read checks each
+key: a ticket named by its key text is `Refused(Unsupported)` and a
+number that breaks the mapping's number rule `Refused(Invalid)`,
+recorded; the notes answer a ticket named by its key text
+`Refused(Invalid)`, recorded. An answer of an issue or a pull request of
+another number than the one asked is `Unread(Inconsistent)`, recorded.
+The changed files read checks its key alone: its document selects no
+number of its change. The reads keyed by a ref's name (the tag resolve,
+the branch and the branch checks) check the name before any request, by
+the mapping's rule for the document's `ref` argument, which the host
+fills with the name under `refs/tags/` or `refs/heads/`: a name whose
+ref breaks it is `Refused(Invalid)`, recorded; and an answer of a ref of
+another name than the one asked, even one that differs in case alone, is
+`Unread(Inconsistent)`, recorded. The hold comes first: no word that
+another item's own nodes give (a page cut, a count that disagrees, a
+node that does not read) answers for the item asked. A link read from
+the site keeps the world's web link rule, or its item is
+`Unread(Malformed)`. A batch read answers each asked key once, in the
+order asked, a number the site holds not as `NotFound` alone. A
+repository null that a NOT_FOUND scoped to the repository vouches for,
+and a status 404 or 410, fail the read `NotFound`, recorded once: the
+reads that answer a list give it to every key asked, and the together
+read of body edits fails, as it fails on all that names no one number.
+The graphql reads ask through the persisted operations: the body names
+the operation, never the document text (the factory's decision 196), and
+gives no variable: the host fills the owner and the name from the
+instance and every other variable from the port call in flight, and a
+mapping whose graphql routes do not keep those words does not load. The
+history (`IssueEvents`) rests on one such host duty: the host fills the
+document's `$types` from the call's `only` with the factory port's kind
+table. The component maps the same table (`HISTORY_TYPES` in
+`reads_graphql.rs`) to refuse an `only` no item type gives and to keep
+the events of the kinds asked; it sends no `$types` of its own, so no
+law reads a sent `$types`. An operation the corpus does not hold builds
+nothing, before any request. Every operation outside them, read or
+write, arrives as the ports' `Refused(Unsupported)`, and words a request
+cannot be built from never reach the host: fail closed, never sent. The
+three web words (`cite`, `link`, `new_ticket_link`) are not calls and
+answer as unwired: an empty cite, no link, and for the new ticket link a
+reserved link (`https://adapter.invalid/`, RFC 6761) that keeps the web
+link rule and opens nothing, answered because the component knows no
+owner or name to build the site's page from.
+
+The three write realms, the tickets writes, the blueprint writes and
+the code host writes, wait for their work: none opens, and every
+method that answers an outcome asks the one funnel and is
+`Refused(Unsupported)`, the code host's `download`, `archive` and
 `remote` among them. A step stops at its first part and a proposal at
 its branch, with that refusal, so a write never reads as done. The
-site's `meter` has no row, and `mark_name` and `marker_text` answer the
-empty word. The `blobs` import is not used.
+site's `meter` has no row; `mark_name` answers the closed set from the
+committed word table (`src/table.rs`), and only `marker_text` answers
+the empty word. The `blobs` import is not used.
 
 ## The proofs
 
@@ -181,14 +271,19 @@ answers every status and refuses nothing raw, that each of its rows
 holds, and that a spent never guesses its time; the three harnesses
 stand the header reading in by a freely chosen value of the range the
 reader's exhaustive test bounds it to, so each proof stays small and
-the two together cover every header list), `adapter_export` (the
-funnel's one send and its refusal) and `corpus` (that the corpus is
-empty). The header reader carries no harness in the counted run: its
-own harness, kept in the tree, needs a heap-free form of the reader
-to fit, as the solver ran past the 24 GiB memory cap of a proof run
-over the heap-allocated header strings at unwind 30, once over the
-str reader and once over the byte reader (docs/architecture.md,
-section 8); it sits behind the cfg `kani_reader_heap_free`, which no
+the two together cover every header list) and `adapter_export` (the
+funnel's one send and its refusal). `corpus` carried a proof that the
+corpus is empty; the corpus of the caller work holds the persisted
+documents now, so that proof left with the code it proved, and the
+reading and validation of the list carries no proof yet: the solver
+cannot finish a harness over the compiled-in file (the same account as
+the request builder, docs/architecture.md, section 8). The header
+reader carries no harness in the counted run: its own harness, kept
+in the tree, needs a heap-free form of the reader to fit, as the
+solver ran past the 24 GiB memory cap of a proof run over the
+heap-allocated header strings at unwind 30, once over the str reader
+and once over the byte reader (docs/architecture.md, section 8); it
+sits behind the cfg `kani_reader_heap_free`, which no
 proof run sets. The reader is proven instead by the exhaustive cargo
 test `the_reader_reads_every_list_of_the_harness_domain`, which lists
 all 1641 header lists of the harness's domain and asserts its three

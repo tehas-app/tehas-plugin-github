@@ -12,7 +12,8 @@
 # vendored crates under crates/). It writes dist/ afresh, which is never
 # tracked: the component at dist/wasm/adapter.wasm, and the data that is
 # not built copied from its tracked home, src/routes.json to
-# dist/routes.json and crates/PROVENANCE to dist/PROVENANCE. Then it
+# dist/routes.json, src/operations.json to dist/operations.json, and
+# crates/PROVENANCE to dist/PROVENANCE. Then it
 # packs the manifest and dist/ with tools/pack.py, which writes the
 # index tehas-package.sha256 and prints the package digest.
 # CARGO_TARGET_DIR is honoured; the default is target/.
@@ -34,7 +35,7 @@ cd "$(dirname "$0")/.."
 # The package's manifest and skill files are the commit's byte for byte
 # (section 3a), and so is the data copied into dist/: a tree that
 # differs from its commit is not packed.
-if ! git diff --quiet HEAD -- tehas-plugin.json skills src/routes.json crates/PROVENANCE; then
+if ! git diff --quiet HEAD -- tehas-plugin.json skills src/routes.json src/operations.json crates/PROVENANCE; then
   echo "build: the manifest, skills/ or the data differs from the commit" >&2
   exit 1
 fi
@@ -53,6 +54,7 @@ rm -rf dist
 mkdir -p dist/wasm
 install -m 0644 "$target/wasm32-wasip2/release/github_adapter.wasm" dist/wasm/adapter.wasm
 install -m 0644 src/routes.json dist/routes.json
+install -m 0644 src/operations.json dist/operations.json
 install -m 0644 crates/PROVENANCE dist/PROVENANCE
 
 python3 -I tools/pack.py . "$tag" "$out"

@@ -1,0 +1,10 @@
+# Pinned bytes: what src/operations.json was copied from, and at which
+# exact revision of the factory. Machine-read by tests/test_operations.py
+# and named by BUILD.md; bin/build copies the tracked file to
+# dist/operations.json, where the package index holds it and the factory
+# reads it by its vetted hash. A recopy rewrites these rows and rebuilds
+# (BUILD.md) before it ships. The rules' owner stays the factory: the
+# corpus moves whole or not at all.
+operations.source = tehas-factory console/github/query-corpus.json
+operations.rev = e906c352959bc13ff874e6ae1db640205fe02699
+operations.sha256 = 0ecdefaa550c2ca78d05ac19d4fa2621fbf0247f233821c5d8acb05e3f1e9ede

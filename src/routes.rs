@@ -6,14 +6,19 @@
 //! builds none in code. An operation the file does not list is
 //! `Refused(Unsupported)`.
 //!
-//! The file is never hand-written: it carries the factory's bytes
-//! unchanged, and the manifest test pins their sha256 and ties its
-//! origins to the manifest's. Each entry names
-//! the words the spec uses: operation, kind, method, path template,
-//! origin and pools, the typed value of every key, and the `when` of a
-//! conditional write's second step. The host fills `{owner}` and
-//! `{repo}` from the instance; the adapter never names them, and the
-//! composites (`head`, the search string) are the host's to build.
+//! The file is never hand-written: it carries the factory's bytes with
+//! the one ruled departure (the repository `name` of every graphql
+//! route is an instance word beside `owner`), and the manifest test
+//! pins their sha256 and ties its origins to the manifest's. Each entry
+//! names the words the spec uses: operation, kind, method, path
+//! template, origin and pools, the typed value of every key, and the
+//! `when` of a conditional write's second step. The host fills
+//! `{owner}` and `{repo}` from the instance; on a persisted graphql
+//! route it fills `owner` and `name` from the instance and every other
+//! variable, an argument word, from the typed arguments of the port
+//! call in flight. The adapter names none of a graphql route's
+//! variables, and the composites (`head`, the search string) are the
+//! host's to build.
 
 use serde::Deserialize;
 
@@ -48,8 +53,10 @@ pub struct When {
 }
 
 /// One variable of a document, or one key of a rest call: its name, its
-/// typed value, and who fills it (`instance` for the words the host
-/// fills from the instance, `argument` for the caller's).
+/// typed value, and where its value comes from (`instance` for the words
+/// the host fills from the instance, `argument` for the port call's: the
+/// caller's own on a rest route, and on a persisted graphql route the
+/// typed arguments of the call in flight, which the host fills).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Variable {
     pub name: String,
@@ -119,6 +126,21 @@ impl Mapping {
 /// file that does not read as a mapping names why.
 pub fn parse(text: &str) -> Result<Mapping, String> {
     serde_json::from_str(text).map_err(|e| format!("the mapping does not read: {e}"))
+}
+
+/// The mapping the component loads: the text read as a mapping and held
+/// to its load laws. A mapping that does not keep them does not load,
+/// and every operation then answers as not named, fail closed.
+pub fn load(text: &str) -> Result<Mapping, String> {
+    let mapping = parse(text)?;
+    if !mapping.graphql_words_are_the_hosts() {
+        return Err(
+            "a graphql route does not keep its source words: owner and name are the \
+             instance's, every other variable the port call's"
+                .to_string(),
+        );
+    }
+    Ok(mapping)
 }
 
 // ----------------------------------------------------------- typed values
@@ -272,6 +294,28 @@ impl Mapping {
         self.route(operation)
             .is_some_and(|r| r.pools.iter().any(|p| p == "writes"))
     }
+
+    /// Whether every graphql route keeps the ruled source words: its
+    /// `owner` and `name` are `instance` words the host fills from the
+    /// instance, and every other variable is an `argument` word the host
+    /// fills from the port call in flight; nothing else is an instance
+    /// word. false refuses the whole mapping at [`load`], fail closed: a
+    /// route that hands the caller the repository, or that names a
+    /// call's word as the instance's, is no mapping the host can fill.
+    pub fn graphql_words_are_the_hosts(&self) -> bool {
+        self.routes
+            .iter()
+            .filter(|r| r.kind == Kind::Graphql)
+            .all(|r| {
+                r.variables.iter().all(|v| {
+                    let want = match v.name.as_str() {
+                        "owner" | "name" => "instance",
+                        _ => "argument",
+                    };
+                    v.source == want
+                })
+            })
+    }
 }
 
 /// Whether `writes` goes over a cap of `most`, where `is_write` names the
@@ -319,10 +363,12 @@ use crate::transport::Outbound;
 
 /// The words of one call of the shell's builder: the caller's value of
 /// each template variable that is not the host's, the query keys it asked
-/// for with their values, the declared variables of a graphql call, a
-/// write's payload, and the answer a conditional write follows. The host
-/// fills its own words (`owner` and `repo`), the credential and the ids
-/// of the call: none of them is the caller's to give.
+/// for with their values, the variables of a graphql call (which it must
+/// leave empty: the host fills every variable of a persisted operation),
+/// a write's payload, and the answer a conditional write follows. The host
+/// fills its own words (`owner` and `repo`, and every variable of a
+/// persisted route), the credential and the ids of the call: none of them
+/// is the caller's to give.
 pub struct Call {
     pub arguments: Vec<(String, String)>,
     pub query: Vec<(String, String)>,
@@ -420,9 +466,16 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
     for (key, _) in &call.query {
         m.check_query_key(operation, key)?;
     }
-    // The body: only a write carries its own; a graphql call sends the
-    // corpus's document and the caller's declared variables, never a
-    // payload of its own, and never a document it invented (10.10).
+    // The body: only a write carries its own; a graphql call names its
+    // persisted operation and gives no variable, never the document
+    // text, never a payload of its own, and never an operation the
+    // corpus does not hold (10.10, the factory's decision 196): the
+    // host holds the text and sends it, and fills every variable of the
+    // persisted operation from the instance and the port call in flight.
+    // A graphql operation with no persisted entry of the same name, byte
+    // and sha256, builds nothing here, before any request. The mapping's
+    // source words are held once, at [`load`]: a mapping that breaks
+    // them never loads, so no request of it is built at all.
     let body = match route.kind {
         Kind::Graphql => {
             if call.body.is_some() {
@@ -430,22 +483,18 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
                     "{operation} is a graphql call: it carries no payload of its own"
                 ));
             }
-            for (key, _) in &call.variables {
-                if !route.variables.iter().any(|v| &v.name == key) {
-                    return Err(format!("{key} is no variable of {operation}"));
-                }
+            if let Some((name, _)) = call.variables.first() {
+                return Err(format!(
+                    "{name} is no word of the adapter: the host fills every variable of {operation}"
+                ));
             }
-            let doc = crate::corpus::operations()?
-                .into_iter()
-                .find(|op| op.name == operation)
-                .ok_or_else(|| format!("{operation} names no document of the corpus"))?
-                .text;
-            let vars: Vec<String> = call
-                .variables
-                .iter()
-                .map(|(k, v)| format!("\"{k}\":\"{v}\""))
-                .collect();
-            Some(format!("{{\"query\":{doc:?},\"variables\":{{{}}}}}", vars.join(",")).into_bytes())
+            let doc = crate::corpus::document(operation)
+                .ok_or_else(|| format!("{operation} names no persisted operation of the corpus"))?;
+            Some(
+                serde_json::json!({ "operationName": doc.name, "variables": {} })
+                    .to_string()
+                    .into_bytes(),
+            )
         }
         // A read sends no body; a write carries its payload when it has
         // one. What a write's payload means is the caller's and the

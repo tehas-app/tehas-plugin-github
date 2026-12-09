@@ -78,18 +78,27 @@ CREDENTIALED = ["api"]
 
 # The port mapping the host's gate reads (spec 10.1): the factory's own
 # bytes, which no command writes or checks yet on either side, and
-# this repository carries them unchanged in src/, where the component
-# compiles them in; bin/build copies them to dist/routes.json in the
-# package. The sha256 is the factory's mapping pinned whole: a
-# changed, added or removed route fails here, not first at the host's
-# vetting.
+# this repository carries them in src/, where the component compiles
+# them in; bin/build copies them to dist/routes.json in the package.
+# The one departure from the factory's bytes is the ruling of 2026-12-09
+# on tehas-factory#3326: on every persisted graphql route the variable
+# `name`, the repository's name, is an instance word beside `owner`, so
+# the host fills both from the instance. Every other variable of a
+# graphql route stays an argument word, as the factory's bytes have it,
+# which the host fills from the typed arguments of the port call in
+# flight; the component still gives no variable of its own. Nothing
+# else departs: no route, operation, path, origin or pool. The mapping
+# joins the factory's bytes again with the caller work
+# (tehas-factory#3325). The sha256 pins the mapping whole: a changed,
+# added or removed route, or a source word moved either way, fails
+# here, not first at the host's vetting.
 ROUTES = ROOT / "src" / "routes.json"
 # What each vendored crate under crates/ was copied from, as data beside
 # the crates it describes; bin/build copies it to dist/PROVENANCE.
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "17b5ada8119686307bd73e77b018b1fa2335688706e17838a9add82dcc3597fb"
+ROUTES_SHA256 = "e2603a16a4b25277477ac98961f66634eddd704d8f6f65d76dfcaf63c130635b"
 # The typed value words of part 10.1's table, closed, and the host's
 # composites that no route may ask for.
 TYPED_WORDS = frozenset({"number", "bigid", "sha", "ref", "tag", "label", "login", "datetime"})
@@ -226,6 +235,95 @@ class Data(unittest.TestCase):
         assert isinstance(routes, list)
         self.assertTrue(routes, "the mapping holds no routes")
 
+    def test_owner_and_name_are_the_only_instance_words_of_a_persisted_route(self) -> None:
+        # The one ruled departure from the factory's bytes: on every
+        # persisted graphql route `owner` and `name` are instance words
+        # and every other variable is an argument word, filled by the
+        # host from the port call in flight. The component refuses the
+        # whole mapping at load when this does not hold (the runtime
+        # law is in tests/operations_laws.rs); this law pins the
+        # committed bytes so the refusal never arrives from a build.
+        value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+        self.assertIsInstance(value, dict)
+        assert isinstance(value, dict)
+        routes = value.get("routes")
+        self.assertIsInstance(routes, list)
+        assert isinstance(routes, list)
+        persisted = 0
+        for route in routes:
+            self.assertIsInstance(route, dict)
+            assert isinstance(route, dict)
+            if route.get("kind") != "graphql":
+                continue
+            persisted += 1
+            variables = route.get("variables", [])
+            self.assertIsInstance(variables, list)
+            assert isinstance(variables, list)
+            for variable in variables:
+                self.assertIsInstance(variable, dict)
+                assert isinstance(variable, dict)
+                name = variable.get("name")
+                want = "instance" if name in ("owner", "name") else "argument"
+                self.assertEqual(
+                    variable.get("source"),
+                    want,
+                    f"{route.get('operation')}: the variable {name} is not an {want} word",
+                )
+        self.assertGreater(persisted, 50, f"the mapping holds {persisted} graphql routes")
+
+    def test_no_route_lets_the_caller_choose_the_repository(self) -> None:
+        # The repository is the host's (part 10.1): the owner and repo
+        # words of every route, and the repository name of a graphql
+        # route, are instance words the host fills. The name of a rest
+        # or sink route names a label or an object, never a repository,
+        # and stays the caller's.
+        value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
+        self.assertIsInstance(value, dict)
+        assert isinstance(value, dict)
+        routes = value.get("routes")
+        self.assertIsInstance(routes, list)
+        assert isinstance(routes, list)
+        for route in routes:
+            self.assertIsInstance(route, dict)
+            assert isinstance(route, dict)
+            operation = route.get("operation")
+            variables = route.get("variables", [])
+            self.assertIsInstance(variables, list)
+            assert isinstance(variables, list)
+            for variable in variables:
+                self.assertIsInstance(variable, dict)
+                assert isinstance(variable, dict)
+                name = variable.get("name")
+                host_word = name in ("owner", "repo") or (
+                    route.get("kind") == "graphql" and name == "name"
+                )
+                if host_word:
+                    self.assertEqual(
+                        variable.get("source"),
+                        "instance",
+                        f"{operation}: the caller may choose the repository word {name}",
+                    )
+            path = route.get("path")
+            if isinstance(path, str):
+                for part in path.split("/"):
+                    if part in ("{owner}", "{repo}"):
+                        word = part[1:-1]
+                        named = [
+                            v
+                            for v in variables
+                            if isinstance(v, dict) and v.get("name") == word
+                        ]
+                        self.assertEqual(
+                            len(named),
+                            1,
+                            f"{operation}: the template word {word} names no variable",
+                        )
+                        self.assertEqual(
+                            named[0].get("source"),
+                            "instance",
+                            f"{operation}: the caller may fill the repository word {word}",
+                        )
+
     def test_the_mapping_reaches_the_manifests_origins_at_their_hosts(self) -> None:
         # The manifest owns the origins: it is what the host's schema and
         # the vetted entry read. The mapping is the factory's bytes,
@@ -307,8 +405,9 @@ class Data(unittest.TestCase):
     def test_the_provenance_file_names_the_vendored_crates(self) -> None:
         # The vendored copies say, in data beside the crates and not in
         # prose, where each crate under crates/ was copied from and at
-        # which exact revision (the PM's ruling of 2026-12-06: no commit
-        # hash in BUILD.md; BUILD.md names this file).
+        # which exact revision. BUILD.md, The recipe, says so: the
+        # revision is data, not prose, so BUILD.md names no commit hash
+        # and names this file instead.
         self.assertTrue(PROVENANCE.is_file(), "crates/PROVENANCE: missing")
         fields: dict[str, str] = {}
         for line in PROVENANCE.read_text(encoding="utf-8").splitlines():
@@ -361,9 +460,9 @@ class Component(unittest.TestCase):
     """The crate that builds the component, and the page that says how."""
 
     def test_build_md_holds_no_hex_run(self) -> None:
-        # Prose stays hash-free (the ruling the vendoring rev moved under
-        # this law): digests and revisions live in the data files, and
-        # BUILD.md only names them.
+        # Prose stays hash-free: the vendored revision is data in
+        # crates/PROVENANCE (BUILD.md, The recipe), digests and revisions
+        # live in the data files, and BUILD.md only names them.
         text = (ROOT / "BUILD.md").read_text(encoding="utf-8")
         hit = re.search(r"\b[0-9a-f]{7,40}\b", text)
         self.assertIsNone(hit, f"BUILD.md carries a hex run: {hit.group(0) if hit else ''}")

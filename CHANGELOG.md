@@ -2,6 +2,191 @@
 
 ## Unreleased
 
+- No served read ignores a filter, an ask or a window it cannot honour:
+  each refuses it, `Refused(Unsupported)` recorded on the handle's
+  tally, before any request. The changes read (`PullsList`) carries the
+  states, the head and one mark, and refuses an author, closing
+  blueprints, a merge time, an update time, numbers, bodies and more
+  than one mark (the list's labels take a change carrying any of
+  several). The board's open work (`OpenWork`) refuses a filter that
+  names a mark, a kind or a target, and an ask the document cannot fill:
+  a depth other than a cut of no note, a history window, a window kept
+  per kind of happening, the closing changes and a control ticket; it
+  reads each ticket cut, with no note, history or closing change, and
+  the marks not read narrow nothing it reads. The history
+  (`IssueEvents`) keeps its `only`: each kind maps onto the item types
+  of the document's `$types`, which the host fills, and the read keeps
+  the events of the kinds asked: an event of an asked item type that
+  reads as unknown is not answered; an `only` that names the priority or
+  the unknown, which no item type gives, or no kind at all, is refused;
+  with no `only` the read answers every event, the unknown among them.
+  The board's open changes (`BoardPulls`) carry the states and the head
+  alone, and refuse a filter past them and an ask of files, closing
+  blueprints, siblings or activity, and they are ordered by number as a
+  number. The branch checks (`BranchChecks` requires a check name)
+  refuse every check of a branch, a call with no name; the factory
+  change is an optional check name. Each of these reads widens when a
+  factory document carries what it refuses. The closed-since read keeps
+  the tickets closed at or after its time: the document's `since` takes
+  a ticket updated since. A single keyed read (the history, the
+  blockers, the parts, the changed files, the activity, the body edits)
+  answers `NotFound` where the site's NOT_FOUND error, scoped to its
+  asked field, vouches for the null there, or where a NOT_FOUND scoped
+  to the repository vouches for a repository null, and the tag resolve
+  read where the site answers its ref null; every other error stays
+  `Unread(Malformed)`. Those keyed by a number check the key before any
+  request, as the batch reads check each key: a ticket named by its key
+  text is `Refused(Unsupported)`, and a number that breaks the mapping's
+  number rule is `Refused(Invalid)`; an answer of an issue or a pull
+  request of another number than the one asked is `Unread(Inconsistent)`,
+  but for the changed files, whose document selects no number of its
+  change. The reads keyed by a ref's name (the tag resolve, the branch
+  and the branch checks) check the name before any request, by the
+  mapping's rule for the document's `ref` argument, the name under
+  `refs/tags/` or `refs/heads/`: a name whose ref breaks it is
+  `Refused(Invalid)`; an answer of a ref of another name than the one
+  asked, even one that differs in case alone, is `Unread(Inconsistent)`.
+  Each is recorded. The hold comes first: no word that another item's
+  own nodes give (a page cut, a count that disagrees, a node that does
+  not read) answers for the item asked. The aliased batch reads (the
+  several digests, with closers or not, the body edits of several
+  numbers, alone or together, and the blockers of several numbers) read
+  a repository null that a NOT_FOUND scoped to the repository vouches
+  for as a `NotFound` of the read, recorded once, as they read a status
+  404 or 410: the reads that answer a list give it to every key asked,
+  and the together read of body edits fails `NotFound`. The together
+  read fails only on what names no one number, and keeps each number's
+  own `Unread` with it. A link read from the site keeps the world's web
+  link rule or its item is `Unread(Malformed)`; the search reads count
+  their raw nodes against the call's `first` before dropping any; and
+  the batch comment edits, still unregistered, are keyed by the ids
+  asked. The new ticket link, which the component cannot build (the host
+  fills the owner and the name and never tells them), answers
+  `https://adapter.invalid/`, a reserved link (RFC 6761) that keeps the
+  web link rule and opens nothing, in place of an empty text that kept
+  no rule.
+- The served reads fail closed where their documents cannot answer
+  whole. Six reads registered earlier in this cycle leave the served set
+  and answer `Refused(Unsupported)`, each until a factory document
+  change: the edits of a note, the edits of a comment and of several
+  comments (`CommentsHistory` asks by a global id that names no
+  repository; the change: select the comment's `repository { id }`, and
+  the reader, ready now, holds each node to the instance's project); the
+  checks at a commit (`BranchChecks` asks a ref by name and requires a
+  check name; the change: a document keyed by the commit,
+  `object(oid:)`, with an optional check name); the facts (`Repository`
+  selects the id and the name alone; the change: select `isPrivate`,
+  `hasIssuesEnabled`, `isArchived` and `defaultBranchRef { name }`); and
+  the recent tags (`Tags` lists refs by name; the change: a document
+  that orders tags by time and selects each tag's time). The recent and
+  search reads refuse an answer in which a hit names a parent, for
+  `SearchIssues` selects no repository of a hit (the change: select each
+  hit's `repository { databaseId }`). The count, list, recent and
+  closed-since reads keep their filter and refuse, before any request, a
+  filter their document cannot express. The history, the activity and
+  the notes answer the window whole in one page and refuse the window
+  last; a page that says more follows, a Link that names a next page, or
+  a list longer than the caller's bound reads `Unread(Cut)`, the
+  releases among them, and no page size of zero is asked. A count that
+  disagrees with its nodes, and a keyed read's answer of another number
+  or name than the one asked, read `Unread(Inconsistent)`, and only an
+  answer that does not parse reads `Unread(Malformed)`, more nodes than
+  a document's `first` among them, and so does a batch answer that names
+  a key not asked, names one twice, leaves an asked one out or answers a
+  key at another alias than the one it was asked at. The batch reads
+  answer each asked key once, in the order asked: a number the site
+  holds not is `NotFound` alone, more than ten keys are refused, and
+  none is dropped or made up. The mapping gives back the factory's
+  argument words on every graphql route but the owner and the name, and
+  the component holds those words when it loads the mapping.
+  `src/operations.json`, the persisted operations, ships in the release
+  package as `dist/operations.json`.
+- The read realms ship their typed readers, realm by realm. Twenty five
+  reads register beside the ten served since the caller work, each on
+  its typed reader, its laws written first (RED then GREEN), and one
+  registration row in the served set: the ticket realm's history,
+  blockers, parts, recent list, search, closed since, kinds, marks with
+  stable ids, list, count, the aliased closers and the batch digests,
+  the last two on the one aliased document; the blueprint realm's own
+  search and its body edits; the board's queue page, aliased blockers
+  and open changes, with a change's files answered on the code host; and
+  the code host's changes page and a change's timeline. Every variable
+  of every one of them is the host's: the body names the operation and
+  gives no variable of the component's own, and a read whose answer does
+  not decode reads the ports' `Unread(Malformed)`, nothing made up. The
+  reads the committed mapping holds no route for (the single ticket, the
+  single blueprint, the compare and the file, the release lookups, the
+  write probes and the changed and delta reads) and the reads the corpus
+  holds no document for (the targets, the members, the filed and marked
+  finds, the reviews, the review comments and the conversation) stay
+  refused as they were: a read registers only when it answers whole. The
+  note edits and the comment edits registered here too and are withdrawn
+  since, as the entry on the reads that fail closed says.
+- The persisted reads answer. The repository name of every persisted
+  graphql route is an instance word beside the owner, so the host fills
+  both from the instance; every other variable of a graphql route stays
+  an argument word, as the factory's bytes have it, which the host fills
+  from the typed arguments of the port call in flight. That is the
+  mapping's one departure from the factory's bytes, the ruling of
+  2026-12-09 on tehas-factory#3326: no route, operation, path, origin or
+  pool departs. The component gives no word on a persisted route: a
+  graphql body names its operation and gives no variable, a mapping
+  whose graphql routes do not keep those source words does not load, so
+  every operation then refuses before any request, and no route lets the
+  caller choose the repository's owner or name (the laws go first, RED
+  then GREEN; `tests/test_manifest.py` pins the mapping bytes and their
+  one departure, which joins the factory's bytes again with the caller
+  work, tehas-factory#3325). Persisted code host reads register beside
+  the two rest reads and the viewer, each through its typed reader from
+  the last round: the head of a branch, the commit a tag peels to, the
+  tag list whole and the checks of a branch. The tag list by page, the
+  checks of a commit and the repository's facts registered here too and
+  are withdrawn since, as the entry on the reads that fail closed says.
+  A host that holds no persisted route yet answers these requests with
+  its own refusal; the reads build, send once, and fail closed like
+  every other answer. The per repository reads of the other realms still
+  wait for their typed readers: a read registers only when it answers
+  whole.
+- The served reads answer values, not unread words. The persisted
+  operations join the release: `src/operations.json` is a byte copy of
+  the factory's query corpus, pinned by `tests/operations/PROVENANCE`
+  and checked by the Python laws under `tests/` (a document that
+  differs by one byte fails the build and the tests, and at run time a
+  list that fails its validation serves no document: every graphql read
+  then refuses before any request). A graphql body names its operation
+  and its typed variables, never the document text, and an operation the
+  corpus does not hold builds nothing. Typed readers decode the answers
+  now, in `src/reads_rest.rs` and `src/reads_graphql.rs`: the comment
+  page and the release list of the two served rest reads, and the
+  graphql tranche the corpus covers (the viewer's account, the head of
+  a branch, the commit a tag names, the tag list whole and by page, the
+  checks of a commit and of a branch, the repository's facts). A
+  malformed answer reads as nothing, which the funnel names as the
+  ports' `Unread(Malformed)`; a list this one answer cannot vouch whole
+  is no whole answer. The served set grows by the graphql viewer read:
+  its document names no variable, so the component can answer it
+  itself, while the per-repository graphql reads wait for the caller
+  work to give their routes the repository word the host holds.
+- The five read realms open their handles: identity, tickets, the
+  code host, the blueprints and the board. The served reads the
+  caller work registers, `tickets.notes` and `code_host.releases`,
+  carry their caller's words to the funnel and answer over the one
+  `http.request`: the instance words the host fills, the route from
+  `routes.json`, and the caller's number and page size as words of
+  their own. The 2xx body reads as the ports' `Unread` until a typed
+  reader joins, and every operation outside the served reads, read or
+  write, stays `Refused(Unsupported)`: fail closed, never sent. The
+  three write realms, the tickets writes, the blueprint writes and
+  the code host writes, still refuse at the opening.
+- The plugin's own tests hold the new state by laws: each read realm
+  opens, each write realm still refuses, an operation outside the
+  served set refuses, and a served read whose answer does not decode
+  fails closed rather than guessing. The laws of the closed state are
+  gone with the state.
+- The build notes no longer say the mark's name and the marker's text
+  answer the empty word: `mark_name` reads the closed set from the
+  committed word table (`src/table.rs`), and only `marker_text`
+  answers the empty word.
 - The build notes name the factory change that froze the adapter world,
   tehas-factory#4527, as the source of `wit/`. Notes only.
 - The world's doc lines now read in the world's own words: `wit/` is
