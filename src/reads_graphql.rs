@@ -1812,6 +1812,34 @@ pub fn several_with_closers(body: &[u8]) -> Option<Vec<(String, wit_site::WithCl
     Some(out)
 }
 
+/// The several read (`IssuesWithClosers`): each alias the answer holds
+/// with its digest whole, the marks of the site kept beside it. An alias
+/// the answer leaves out was not asked; an alias the site holds not
+/// cannot be named (the component gives no words, so it cannot say which
+/// number the null stood for) and fails the read whole, fail closed; and
+/// so does a node that does not read whole. The read asks nothing of the
+/// closers or the merged changes, so a node that carries neither still
+/// answers: it is the digest that the batch of numbers was asked for.
+pub fn several(body: &[u8]) -> Option<Vec<(String, wit_site::TicketDigest)>> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let mut out = Vec::new();
+    for digit in 0..10 {
+        match repository.get(format!("s{digit}")) {
+            None => {}
+            Some(Value::Null) => return None,
+            Some(node) if node.is_object() => {
+                let number = number_of(node)?;
+                let digest = digest_of(node, here)?;
+                out.push((number, digest));
+            }
+            Some(_) => return None,
+        }
+    }
+    Some(out)
+}
+
 // The board's readers: the queue page, the aliased blockers and the open
 // changes. The words of the values are the factory's, held in its GitHub
 // port; these readers read them the same way (R1).

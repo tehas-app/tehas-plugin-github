@@ -291,6 +291,11 @@ const SERVED_READS: &[ServedRead] = &[
         method: "several-with-closers",
         operation: "IssuesWithClosers",
     },
+    ServedRead {
+        port: "tickets",
+        method: "several",
+        operation: "IssuesWithClosers",
+    },
     // The blueprint realm: its search beside the tickets' own, and its
     // edits, the comments' and the bodies', on the same comment-history
     // and aliased-body documents.
@@ -680,6 +685,14 @@ fn read_several_with_closers(
     body: &[u8],
 ) -> Option<Vec<(String, wit_site::WithCloser)>> {
     crate::reads_graphql::several_with_closers(body)
+}
+
+/// The reader of the several read: each asked number with its digest.
+fn read_several(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Option<Vec<(String, wit_site::TicketDigest)>> {
+    crate::reads_graphql::several(body)
 }
 
 /// The reader of the body edits read: the whole edit history of the one
@@ -1164,8 +1177,17 @@ impl wit_site::GuestTickets for Tickets {
         &self,
         _keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::TicketDigest>)> {
-        let _ = self.answered("tickets", "several");
-        Vec::new()
+        // The host fills every number of the aliased question; the answer
+        // names each number it holds, and the list keeps the site's order.
+        // A failure of the read itself is recorded by the funnel alone and
+        // answers the empty list, as the batch reads do.
+        match self.read_words("tickets", "several", no_words(), read_several) {
+            Ok(items) => items
+                .into_iter()
+                .map(|(number, digest)| (wit_site::TicketKey::Number(number), Ok(digest)))
+                .collect(),
+            Err(_) => Vec::new(),
+        }
     }
 
     fn several_with_closers(
@@ -2165,6 +2187,7 @@ mod tests {
             ("tickets", "list", "IssueList"),
             ("tickets", "count", "SearchCount"),
             ("tickets", "several-with-closers", "IssuesWithClosers"),
+            ("tickets", "several", "IssuesWithClosers"),
             // The blueprint realm: its edits, beside the tickets' notes.
             ("blueprints", "search", "SearchIssues"),
             ("blueprints", "body-edits", "BodiesHistory"),
