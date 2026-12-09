@@ -460,9 +460,9 @@ class Component(unittest.TestCase):
     """The crate that builds the component, and the page that says how."""
 
     def test_build_md_holds_no_hex_run(self) -> None:
-        # Prose stays hash-free (the ruling the vendoring rev moved under
-        # this law): digests and revisions live in the data files, and
-        # BUILD.md only names them.
+        # Prose stays hash-free: the vendored revision is data in
+        # crates/PROVENANCE (BUILD.md, The recipe), digests and revisions
+        # live in the data files, and BUILD.md only names them.
         text = (ROOT / "BUILD.md").read_text(encoding="utf-8")
         hit = re.search(r"\b[0-9a-f]{7,40}\b", text)
         self.assertIsNone(hit, f"BUILD.md carries a hex run: {hit.group(0) if hit else ''}")
