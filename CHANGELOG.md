@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- The served reads answer values, not unread words. The persisted
+  operations join the release: `src/operations.json` is a byte copy of
+  the factory's query corpus, pinned by `tests/operations/PROVENANCE`
+  and checked by the Python laws under `tests/` (a document that
+  differs by one byte fails the build and the tests, and at run time a
+  list that fails its validation serves no document: every graphql read
+  then refuses before any request). A graphql body names its operation
+  and its typed variables, never the document text, and an operation the
+  corpus does not hold builds nothing. Typed readers decode the answers
+  now, in `src/reads_rest.rs` and `src/reads_graphql.rs`: the comment
+  page and the release list of the two served rest reads, and the
+  graphql tranche the corpus covers (the viewer's account, the head of
+  a branch, the commit a tag names, the tag list whole and by page, the
+  checks of a commit and of a branch, the repository's facts). A
+  malformed answer reads as nothing, which the funnel names as the
+  ports' `Unread(Malformed)`; a list this one answer cannot vouch whole
+  is no whole answer. The served set grows by the graphql viewer read:
+  its document names no variable, so the component can answer it
+  itself, while the per-repository graphql reads wait for the caller
+  work to give their routes the repository word the host holds.
 - The five read realms open their handles: identity, tickets, the
   code host, the blueprints and the board. The served reads the
   caller work registers, `tickets.notes` and `code_host.releases`,

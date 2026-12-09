@@ -15,10 +15,15 @@ says what that build is.
 
 `dist/` is built, never tracked (plugin standard std4 section 3), and
 `.gitignore` names it. One command writes it and the release package:
-`bin/build <tag> <out-dir>`, below. The two files of `dist/` that are
+`bin/build <tag> <out-dir>`, below. The three files of `dist/` that are
 data and not built have a tracked home outside it, and `bin/build`
-copies them in: `src/routes.json` to `dist/routes.json`, and
-`crates/PROVENANCE` to `dist/PROVENANCE`.
+copies them in: `src/routes.json` to `dist/routes.json`,
+`src/operations.json` to `dist/operations.json`, and
+`crates/PROVENANCE` to `dist/PROVENANCE`. The operations file is the
+factory's persisted documents, a byte copy of its query corpus held to
+one byte by `tests/operations/PROVENANCE` and the Python laws under
+`tests/`: the component compiles the same bytes in, and the factory
+reads the released copy by its vetted hash alone.
 
 ## The recipe
 
@@ -136,7 +141,7 @@ locations into the bytes as fixed words (cargo's home as `/cargo`, the
 toolchain's sources as `/rustc`, the checkout as `/build`), so a build
 on any host gives the same bytes, and the bytes differ from a plain
 step 3 build on purpose. It writes `dist/` afresh: the
-component, then the two data files copied from their tracked homes.
+component, then the three data files copied from their tracked homes.
 Then it packs. It refuses a tree whose manifest, skill files or data
 differ from the commit.
 
@@ -155,13 +160,20 @@ Three realms, in the order the manifest names them. The five read
 realms open their handles at the opening, identity, tickets, the code
 host, the blueprints and the board, and reads on a handle answer
 through the one funnel. The reads that answer are the two rest reads
-the committed mapping holds, `tickets.notes` and `code_host.releases`
-(registered with the caller work, tehas-factory#3325): each entry
-names its route in `routes.json`, its instance words the host fills,
-its listed query keys and the caller's arguments, the request is built
-by `routes::request` and carried by the one `http.request`, and the
-answer reads by the status table and the error table; the 2xx arm
-reads as the ports' `Unread` until a typed reader joins. Every
+the committed mapping holds, `tickets.notes` and `code_host.releases`,
+and the graphql viewer read `Viewer` (registered with the caller work,
+tehas-factory#3325): each entry names its route in `routes.json`, its
+instance words the host fills, its listed query keys and the caller's
+arguments, the request is built by `routes::request` and carried by the
+one `http.request`, and the answer reads by the status table and the
+error table; the 2xx arm reads into the ports' value by the typed
+reader of the module the registration names (`reads_rest.rs` for the
+rest answers, `reads_graphql.rs` for the graphql ones), and answers the
+ports' `Unread(Malformed)` only for a body that does not decode. The
+graphql reads ask through the persisted operations: the body names the
+operation and its typed variables, never the document text (the
+factory's decision 196), and an operation the corpus does not hold
+builds nothing, before any request. Every
 operation outside them, read or write, arrives as the
 ports' `Refused(Unsupported)`, and words a request cannot be built
 from never reach the host: fail closed, never sent. The three web
@@ -188,9 +200,13 @@ answers every status and refuses nothing raw, that each of its rows
 holds, and that a spent never guesses its time; the three harnesses
 stand the header reading in by a freely chosen value of the range the
 reader's exhaustive test bounds it to, so each proof stays small and
-the two together cover every header list), `adapter_export` (the
-funnel's one send and its refusal) and `corpus` (that the corpus is
-empty). The header reader carries no harness in the counted run: its
+the two together cover every header list) and `adapter_export` (the
+funnel's one send and its refusal). `corpus` carried a proof that the
+corpus is empty; the corpus of the caller work holds the persisted
+documents now, so that proof left with the code it proved, and the
+reading and validation of the list carries no proof yet: the solver
+cannot finish a harness over the compiled-in file (the same account as
+the request builder, docs/architecture.md, section 8). The header reader carries no harness in the counted run: its
 own harness, kept in the tree, needs a heap-free form of the reader
 to fit, as the solver ran past the 24 GiB memory cap of a proof run
 over the heap-allocated header strings at unwind 30, once over the
