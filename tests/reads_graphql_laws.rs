@@ -453,8 +453,10 @@ fn bodies_answer(alias: &str, node: &str) -> Vec<u8> {
 fn reslot(path: &str, from: &str, to: &str) -> Vec<u8> {
     let text: serde_json::Value =
         serde_json::from_slice(&recorded(path)).expect("a recording is json");
-    let mut repository =
-        text["data"]["repository"].as_object().expect("a repository node").clone();
+    let mut repository = text["data"]["repository"]
+        .as_object()
+        .expect("a repository node")
+        .clone();
     let node = repository.remove(from).expect("the alias is there");
     repository.insert(to.to_string(), node);
     serde_json::to_vec(&serde_json::json!({ "data": { "repository": repository } })).unwrap()
@@ -463,12 +465,52 @@ fn reslot(path: &str, from: &str, to: &str) -> Vec<u8> {
 /// A mark, as one word of the law.
 fn mark_word(mark: &site::Mark) -> String {
     match mark {
-        site::Mark::Act(a) => format!("act:{a:?}"),
-        site::Mark::State(s) => format!("state:{s:?}"),
-        site::Mark::Choice(c) => format!("choice:{c:?}"),
+        site::Mark::Act(a) => format!("act:{}", act_word(a)),
+        site::Mark::State(s) => format!("state:{}", mark_state_word(s)),
+        site::Mark::Choice(c) => format!("choice:{}", choice_word(c)),
         site::Mark::Epic => "epic".to_string(),
         site::Mark::Project(n) => format!("project:{n}"),
         site::Mark::Unknown => "unknown".to_string(),
+    }
+}
+
+/// The port's word for an act, spelled as the port's table holds it.
+fn act_word(act: &outcome::Act) -> &'static str {
+    match act {
+        outcome::Act::Approve => "Approve",
+        outcome::Act::Plan => "Plan",
+        outcome::Act::Refine => "Refine",
+        outcome::Act::Finish => "Finish",
+        outcome::Act::Block => "Block",
+        outcome::Act::Pause => "Pause",
+        outcome::Act::Unknown => "Unknown",
+    }
+}
+
+/// The port's word for a state mark.
+fn mark_state_word(state: &outcome::State) -> &'static str {
+    match state {
+        outcome::State::Running => "Running",
+        outcome::State::Planning => "Planning",
+        outcome::State::Refreshing => "Refreshing",
+        outcome::State::AwaitingMerge => "AwaitingMerge",
+        outcome::State::Shipped => "Shipped",
+        outcome::State::Question => "Question",
+        outcome::State::NeedsPerson => "NeedsPerson",
+        outcome::State::Replaced => "Replaced",
+        outcome::State::Refined => "Refined",
+        outcome::State::Escalated => "Escalated",
+        outcome::State::Proposal => "Proposal",
+        outcome::State::Unknown => "Unknown",
+    }
+}
+
+/// The port's word for a choice mark.
+fn choice_word(choice: &outcome::Choice) -> &'static str {
+    match choice {
+        outcome::Choice::Lean => "Lean",
+        outcome::Choice::Classic => "Classic",
+        outcome::Choice::Unknown => "Unknown",
     }
 }
 
@@ -485,56 +527,59 @@ fn kind_word(kind: &site::Kind) -> String {
 }
 
 /// What happened, as one word of the law, its content where it has one.
-fn what_word(what: &site::Happened) -> String {
+fn what_word(what: &outcome::Happened) -> String {
     match what {
-        site::Happened::Marked(m) => format!("marked:{}", mark_word(m)),
-        site::Happened::Unmarked(m) => format!("unmarked:{}", mark_word(m)),
-        site::Happened::Kind(k) => {
-            format!("kind:{}", k.as_ref().map_or_else(|| "none".to_string(), kind_word))
+        outcome::Happened::Marked(m) => format!("marked:{}", mark_word(m)),
+        outcome::Happened::Unmarked(m) => format!("unmarked:{}", mark_word(m)),
+        outcome::Happened::Kind(k) => {
+            format!(
+                "kind:{}",
+                k.as_ref().map_or_else(|| "none".to_string(), kind_word)
+            )
         }
-        site::Happened::Priority(_) => "priority".to_string(),
-        site::Happened::BlockerAdded(_) => "blocker-added".to_string(),
-        site::Happened::BlockerRemoved(_) => "blocker-removed".to_string(),
-        site::Happened::Assigned(_) => "assigned".to_string(),
-        site::Happened::Unassigned(_) => "unassigned".to_string(),
-        site::Happened::Targeted(t) => {
+        outcome::Happened::Priority(_) => "priority".to_string(),
+        outcome::Happened::BlockerAdded(_) => "blocker-added".to_string(),
+        outcome::Happened::BlockerRemoved(_) => "blocker-removed".to_string(),
+        outcome::Happened::Assigned(_) => "assigned".to_string(),
+        outcome::Happened::Unassigned(_) => "unassigned".to_string(),
+        outcome::Happened::Targeted(t) => {
             format!("targeted:{}", t.as_deref().unwrap_or("none"))
         }
-        site::Happened::Retitled(r) => format!("retitled:{}>{}", r.from, r.to),
-        site::Happened::Closed(c) => {
+        outcome::Happened::Retitled(r) => format!("retitled:{}>{}", r.from, r.to),
+        outcome::Happened::Closed(c) => {
             let reason = match c.reason {
-                site::CloseReason::Done => "done",
-                site::CloseReason::NotPlanned => "not-planned",
-                site::CloseReason::Duplicate(_) => "duplicate",
+                outcome::CloseReason::Done => "done",
+                outcome::CloseReason::NotPlanned => "not-planned",
+                outcome::CloseReason::Duplicate(_) => "duplicate",
             };
             format!("closed:{reason}:{}", closer_word(c.closer.as_ref()))
         }
-        site::Happened::Reopened => "reopened".to_string(),
-        site::Happened::Unknown => "unknown".to_string(),
+        outcome::Happened::Reopened => "reopened".to_string(),
+        outcome::Happened::Unknown => "unknown".to_string(),
     }
 }
 
 /// A closer, as one word of the law.
-fn closer_word(closer: Option<&site::Closer>) -> String {
+fn closer_word(closer: Option<&outcome::Closer>) -> String {
     match closer {
         None => "none".to_string(),
-        Some(site::Closer::Change(c)) => format!("change:{}:{}", c.no, c.merged),
-        Some(site::Closer::Commit(o)) => format!("commit:{o}"),
-        Some(site::Closer::Account(a)) => format!("account:{}", a.login),
-        Some(site::Closer::ChangeElsewhere(c)) => {
+        Some(outcome::Closer::Change(c)) => format!("change:{}:{}", c.no, c.merged),
+        Some(outcome::Closer::Commit(o)) => format!("commit:{o}"),
+        Some(outcome::Closer::Account(a)) => format!("account:{}", a.login),
+        Some(outcome::Closer::ChangeElsewhere(c)) => {
             format!("change-elsewhere:{}:{}:{}", c.project, c.item, c.link)
         }
-        Some(site::Closer::Unknown) => "unknown".to_string(),
+        Some(outcome::Closer::Unknown) => "unknown".to_string(),
     }
 }
 
 /// A ticket state, as one word.
-fn state_word(state: &site::TicketState) -> &'static str {
+fn state_word(state: &outcome::TicketState) -> &'static str {
     match state {
-        site::TicketState::Open => "open",
-        site::TicketState::Closed(site::CloseReason::Done) => "closed:done",
-        site::TicketState::Closed(site::CloseReason::NotPlanned) => "closed:not-planned",
-        site::TicketState::Closed(site::CloseReason::Duplicate(_)) => "closed:duplicate",
+        outcome::TicketState::Open => "open",
+        outcome::TicketState::Closed(outcome::CloseReason::Done) => "closed:done",
+        outcome::TicketState::Closed(outcome::CloseReason::NotPlanned) => "closed:not-planned",
+        outcome::TicketState::Closed(outcome::CloseReason::Duplicate(_)) => "closed:duplicate",
     }
 }
 
@@ -557,7 +602,15 @@ fn assert_digest(digest: &site::TicketDigest, number: &str, title: &str, state: 
 fn reads_graphql_the_history_read_keeps_the_window_and_orders_the_events() {
     let took = reads_graphql::history(&recorded("issue-20/history.json")).expect("history");
     assert!(!took.more);
-    assert_eq!(took.items.len(), 12, "{:?}", took.items.iter().map(|e| what_word(&e.what)).collect::<Vec<_>>());
+    assert_eq!(
+        took.items.len(),
+        12,
+        "{:?}",
+        took.items
+            .iter()
+            .map(|e| what_word(&e.what))
+            .collect::<Vec<_>>()
+    );
     let what: Vec<String> = took.items.iter().map(|e| what_word(&e.what)).collect();
     assert_eq!(
         what,
@@ -594,8 +647,11 @@ fn reads_graphql_the_history_read_keeps_the_window_and_orders_the_events() {
             Some(1_770_116_400),
         ]
     );
-    let by: Vec<Option<&str>> =
-        took.items.iter().map(|e| e.by.as_ref().map(|a| a.login.as_str())).collect();
+    let by: Vec<Option<&str>> = took
+        .items
+        .iter()
+        .map(|e| e.by.as_ref().map(|a| a.login.as_str()))
+        .collect();
     assert_eq!(
         by,
         [
@@ -615,23 +671,31 @@ fn reads_graphql_the_history_read_keeps_the_window_and_orders_the_events() {
     );
     // The closed event names the merged change of this project.
     let closed = &took.items[10];
-    let site::Happened::Closed(c) = &closed.what else { panic!("not closed") };
-    let Some(site::Closer::Change(change)) = &c.closer else { panic!("not a change") };
+    let outcome::Happened::Closed(c) = &closed.what else {
+        panic!("not closed")
+    };
+    let Some(outcome::Closer::Change(change)) = &c.closer else {
+        panic!("not a change")
+    };
     assert_eq!(change.no, "31");
     assert!(change.merged);
     // The assigned event names the account the site assigned.
-    let site::Happened::Assigned(who) = &took.items[5].what else { panic!("not assigned") };
+    let outcome::Happened::Assigned(who) = &took.items[5].what else {
+        panic!("not assigned")
+    };
     assert_eq!(who.login, "bob");
     assert!(matches!(who.kind, outcome::AccountKind::Person));
     // The blocker of this project is named here.
-    let site::Happened::BlockerAdded(on) = &took.items[7].what else { panic!("not added") };
-    let site::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = on else {
+    let outcome::Happened::BlockerAdded(on) = &took.items[7].what else {
+        panic!("not added")
+    };
+    let outcome::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = on else {
         panic!("{on:?}")
     };
     assert_eq!(n, "23");
     // The mark events of the closed set carry their state; a label that is
     // no word of it is kept as the project's own.
-    let site::Happened::Marked(site::Mark::Project(name)) = &took.items[0].what else {
+    let outcome::Happened::Marked(site::Mark::Project(name)) = &took.items[0].what else {
         panic!("not a project mark")
     };
     assert_eq!(name, "bug");
@@ -688,12 +752,17 @@ fn reads_graphql_a_note_edits_answer_that_may_be_cut_answers_none() {
         "edits/null-version/issue-7.json",
         "edits/too-many/issue-7.json",
     ] {
-        assert!(reads_graphql::note_edits(&comment_answer(file)).is_none(), "{file}");
+        assert!(
+            reads_graphql::note_edits(&comment_answer(file)).is_none(),
+            "{file}"
+        );
     }
     let none = r#"{"data":{"repository":{"id":"R_x"},"nodes":[]}}"#;
     assert!(reads_graphql::note_edits(none.as_bytes()).is_none());
     let node = String::from_utf8(recorded("edits/live/nodes.answer.json")).unwrap();
-    let node = &node[node.find(r#"{"__typename":"IssueComment""#).expect("the node")..node.len() - 3];
+    let node = &node[node
+        .find(r#"{"__typename":"IssueComment""#)
+        .expect("the node")..node.len() - 3];
     let two = format!(r#"{{"data":{{"repository":{{"id":"R_x"}},"nodes":[{node},{node}]}}}}"#);
     assert!(reads_graphql::note_edits(two.as_bytes()).is_none());
 }
@@ -704,12 +773,12 @@ fn reads_graphql_a_note_edits_answer_that_may_be_cut_answers_none() {
 fn reads_graphql_the_blockers_read_holds_the_changes_of_this_project() {
     let blockers = reads_graphql::blockers(&recorded("issue-20/blockers.json")).expect("blockers");
     assert_eq!(blockers.len(), 1);
-    let site::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = &blockers[0].on
+    let outcome::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = &blockers[0].on
     else {
         panic!("{:?}", blockers[0].on)
     };
     assert_eq!(n, "23");
-    assert!(matches!(blockers[0].state, site::BlockerState::Open));
+    assert!(matches!(blockers[0].state, outcome::BlockerState::Open));
 }
 
 /// The blockers refusals: a count not its nodes and a state word the port
@@ -728,13 +797,15 @@ fn reads_graphql_a_blockers_answer_that_may_be_cut_answers_none() {
 fn reads_graphql_the_parts_read_holds_the_parts_in_order() {
     let parts = reads_graphql::parts(&recorded("issue-20/parts.json")).expect("parts");
     assert_eq!(parts.len(), 3);
-    let site::RefTicketKey::Here(site::TicketKey::Number(first)) = &parts[0].key else {
+    let outcome::RefTicketKey::Here(site::TicketKey::Number(first)) = &parts[0].key else {
         panic!("{:?}", parts[0].key)
     };
     assert_eq!(first, "21");
     assert!(parts[0].open);
     assert!(!parts[1].open);
-    let site::RefTicketKey::Elsewhere(last) = &parts[2].key else { panic!("{:?}", parts[2].key) };
+    let outcome::RefTicketKey::Elsewhere(last) = &parts[2].key else {
+        panic!("{:?}", parts[2].key)
+    };
     assert_eq!(last.project, "octo/tools");
     assert_eq!(last.item, "5");
 }
@@ -758,9 +829,16 @@ fn reads_graphql_the_search_read_gives_the_digests_and_the_word_for_more() {
     assert!(took.more);
     assert_eq!(took.items.len(), 2);
     assert_digest(&took.items[0], "20", "Ship the importer", "open");
-    assert_eq!(took.items[0].author.as_ref().expect("the author").login, "alice");
     assert_eq!(
-        took.items[0].marks.iter().map(mark_word).collect::<Vec<_>>(),
+        took.items[0].author.as_ref().expect("the author").login,
+        "alice"
+    );
+    assert_eq!(
+        took.items[0]
+            .marks
+            .iter()
+            .map(mark_word)
+            .collect::<Vec<_>>(),
         ["act:Approve"]
     );
     assert_eq!(took.items[0].marks_held.len(), 1);
@@ -771,7 +849,8 @@ fn reads_graphql_the_search_read_gives_the_digests_and_the_word_for_more() {
         "the target names the milestone"
     );
     assert_digest(&took.items[1], "21", "Part two", "closed:not-planned");
-    let site::RefTicketKey::Elsewhere(parent) = took.items[1].parent.as_ref().expect("the parent")
+    let outcome::RefTicketKey::Elsewhere(parent) =
+        took.items[1].parent.as_ref().expect("the parent")
     else {
         panic!("the parent of another project is named there")
     };
@@ -811,7 +890,8 @@ fn reads_graphql_the_blueprint_hits_read_names_the_blueprints() {
 /// digest, its closing time, the hand that closed it and no merged change.
 #[test]
 fn reads_graphql_the_closed_since_read_holds_the_closed_window() {
-    let file = "closed/since-2026-11-27-Y3Vyc29yOnYyOpK0MjAyNi0xMS0yN1QwODowNzo0N1rPAAAAAYvs0Gg=.json";
+    let file =
+        "closed/since-2026-11-27-Y3Vyc29yOnYyOpK0MjAyNi0xMS0yN1QwODowNzo0N1rPAAAAAYvs0Gg=.json";
     let closed = reads_graphql::closed_since(&recorded(file)).expect("the whole window");
     assert_eq!(closed.len(), 1);
     assert_digest(&closed[0].digest, "61", "report 051", "closed:done");
@@ -820,7 +900,11 @@ fn reads_graphql_the_closed_since_read_holds_the_closed_window() {
     assert_eq!(closer_word(closed[0].closer.as_ref()), "account:janit");
     assert_eq!(closed[0].part_count, 0);
     assert!(closed[0].merged.is_empty());
-    assert_eq!(closed[0].digest.revision.len(), 129, "two sums joined by a colon");
+    assert_eq!(
+        closed[0].digest.revision.len(),
+        129,
+        "two sums joined by a colon"
+    );
 }
 
 /// The closed-since refusals: a page saying more follows, a ticket that
@@ -833,11 +917,17 @@ fn reads_graphql_a_closed_since_answer_that_may_be_cut_answers_none() {
     assert!(reads_graphql::closed_since(&closed_body(&[&open], false)).is_none());
     let no_at = node.replace("\"closedAt\":\"2026-11-27T08:12:00Z\",", "");
     assert!(reads_graphql::closed_since(&closed_body(&[&no_at], false)).is_none());
-    let cut = node.replace("\"closedByPullRequestsReferences\":{\"totalCount\":0,\"nodes\":[]}", "\"closedByPullRequestsReferences\":{\"totalCount\":1,\"nodes\":[]}");
+    let cut = node.replace(
+        "\"closedByPullRequestsReferences\":{\"totalCount\":0,\"nodes\":[]}",
+        "\"closedByPullRequestsReferences\":{\"totalCount\":1,\"nodes\":[]}",
+    );
     assert!(reads_graphql::closed_since(&closed_body(&[&cut], false)).is_none());
     let more = closed_body(&[node], true);
     assert!(reads_graphql::closed_since(&more).is_none());
-    let refs_null = node.replace("\"closedByPullRequestsReferences\":{\"totalCount\":0,\"nodes\":[]}", "\"closedByPullRequestsReferences\":null");
+    let refs_null = node.replace(
+        "\"closedByPullRequestsReferences\":{\"totalCount\":0,\"nodes\":[]}",
+        "\"closedByPullRequestsReferences\":null",
+    );
     assert!(reads_graphql::closed_since(&closed_body(&[&refs_null], false)).is_none());
 }
 
@@ -874,12 +964,15 @@ fn reads_graphql_a_kinds_answer_that_may_be_cut_answers_none() {
 /// words and the project's own names held apart.
 #[test]
 fn reads_graphql_the_marks_read_holds_the_labels_with_their_ids() {
-    let marks = reads_graphql::marks_held(&recorded("vocabulary/live/labels-first.json"))
-        .expect("marks");
+    let marks =
+        reads_graphql::marks_held(&recorded("vocabulary/live/labels-first.json")).expect("marks");
     assert_eq!(marks.len(), 37);
     assert_eq!(mark_word(&marks[0].mark), "project:accessibility");
     assert_eq!(marks[0].id, "LA_kwDOVB1zmM8AAAAC72ed4g");
-    let epic = marks.iter().find(|m| matches!(m.mark, site::Mark::Epic)).expect("the epic");
+    let epic = marks
+        .iter()
+        .find(|m| matches!(m.mark, site::Mark::Epic))
+        .expect("the epic");
     assert!(!epic.id.is_empty());
     let ready = marks
         .iter()
@@ -922,21 +1015,33 @@ fn reads_graphql_the_list_read_holds_the_whole_list() {
     let words: Vec<String> = list[0].marks.iter().map(mark_word).collect();
     assert!(words.contains(&"project:bug".to_string()));
     assert_eq!(list[0].labels.len(), 3, "every label of the site is kept");
-    assert!(list[0].marks_held.is_empty(), "the list gives no ids, so none is held");
+    assert!(
+        list[0].marks_held.is_empty(),
+        "the list gives no ids, so none is held"
+    );
     assert_eq!(list[0].target.as_ref().expect("the milestone").id, "3");
-    assert!(list.iter().all(|d| d.parent.is_none()), "none of the five is a part");
+    assert!(
+        list.iter().all(|d| d.parent.is_none()),
+        "none of the five is a part"
+    );
     // The whole window of thirty: a part of this project is named here.
     let list = reads_graphql::list(&recorded("list/list.json")).expect("the whole window");
     assert_eq!(list.len(), 30);
     let part = &list[2];
     assert_digest(part, "3", part.title.as_str(), "closed:done");
-    let site::RefTicketKey::Here(site::TicketKey::Number(parent)) =
+    let outcome::RefTicketKey::Here(site::TicketKey::Number(parent)) =
         part.parent.as_ref().expect("a part of this project")
     else {
         panic!("the part of this project is named here")
     };
     assert_eq!(parent, "2");
-    assert!(list.iter().any(|d| d.marks.iter().any(|m| mark_word(m).starts_with("project:history-075"))), "a hundred labels read whole beside the answer");
+    assert!(
+        list.iter().any(|d| d
+            .marks
+            .iter()
+            .any(|m| mark_word(m).starts_with("project:history-075"))),
+        "a hundred labels read whole beside the answer"
+    );
 }
 
 /// The list refusal: a page info saying more follows (composed from the
@@ -983,12 +1088,25 @@ fn reads_graphql_the_closers_read_holds_the_digest_the_closer_and_the_changes() 
     assert_eq!(got.len(), 1);
     let (number, with) = &got[0];
     assert_eq!(number, "947");
-    assert_digest(&with.digest, "947", with.digest.title.as_str(), "closed:done");
-    assert_eq!(closer_word(with.closer.as_ref()), "commit:b9bd2e108c28c40bd77090bdeb9668b828e6b8aa");
+    assert_digest(
+        &with.digest,
+        "947",
+        with.digest.title.as_str(),
+        "closed:done",
+    );
+    assert_eq!(
+        closer_word(with.closer.as_ref()),
+        "commit:b9bd2e108c28c40bd77090bdeb9668b828e6b8aa"
+    );
     assert_eq!(with.merged.len(), 1, "the merged change of this project");
     assert_eq!(with.merged[0].no, "950");
-    let site::ChangeState::Merged(merged) = &with.merged[0].state else { panic!("merged") };
-    assert_eq!(merged.commit.as_deref(), Some("e17fce8a248496ba22182c25d028a81607b0c1dd"));
+    let outcome::ChangeState::Merged(merged) = &with.merged[0].state else {
+        panic!("merged")
+    };
+    assert_eq!(
+        merged.commit.as_deref(),
+        Some("e17fce8a248496ba22182c25d028a81607b0c1dd")
+    );
 }
 
 /// The several-with-closers read of an open ticket: no closer and no
@@ -1004,7 +1122,12 @@ fn reads_graphql_the_closers_read_fails_closed_on_a_node_it_cannot_name() {
     assert!(got[0].1.closer.is_none());
     assert!(got[0].1.merged.is_empty());
     let empty = r#"{"data":{"repository":{"databaseId":1411216280}}}"#;
-    assert_eq!(reads_graphql::several_with_closers(empty.as_bytes()).expect("none asked").len(), 0);
+    assert_eq!(
+        reads_graphql::several_with_closers(empty.as_bytes())
+            .expect("none asked")
+            .len(),
+        0
+    );
     let null = r#"{"data":{"repository":{"databaseId":1411216280,"s0":null}}}"#;
     assert!(reads_graphql::several_with_closers(null.as_bytes()).is_none());
     let bad = r#"{"data":{"repository":{"databaseId":1411216280,"s0":{"number":1}}}}"#;
@@ -1021,10 +1144,16 @@ fn reads_graphql_the_body_edits_read_gives_the_versions_oldest_first() {
     assert_eq!(edits.len(), 3);
     assert_eq!(edits[0].after, "Do it.");
     assert_eq!(edits[0].at, 1_795_165_200);
-    assert_eq!(edits[2].after, "Do it today.\r\n\r\nThe page shows the defaults.");
+    assert_eq!(
+        edits[2].after,
+        "Do it today.\r\n\r\nThe page shows the defaults."
+    );
     assert_eq!(edits[2].by.as_ref().expect("the editor").login, "octo-dev");
     assert_eq!(edits[1].by.as_ref().expect("the bot").login, "tehas-bot");
-    assert!(matches!(edits[1].by.as_ref().expect("the bot").kind, outcome::AccountKind::Bot));
+    assert!(matches!(
+        edits[1].by.as_ref().expect("the bot").kind,
+        outcome::AccountKind::Bot
+    ));
 }
 
 /// The body edits refusals: a deleted version, a count not its nodes, two
@@ -1040,7 +1169,10 @@ fn reads_graphql_a_body_edits_answer_that_may_be_cut_answers_none() {
         "edits/no-login/issue-7.json",
     ] {
         let node = String::from_utf8(recorded(file)).unwrap();
-        assert!(reads_graphql::body_edits(&bodies_answer("s0", &node)).is_none(), "{file}");
+        assert!(
+            reads_graphql::body_edits(&bodies_answer("s0", &node)).is_none(),
+            "{file}"
+        );
     }
     let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
     assert!(reads_graphql::body_edits(&bodies_answer("s0", &good)).is_some());
@@ -1064,8 +1196,14 @@ fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].0, "7");
     assert_eq!(got[0].1.as_ref().expect("whole").len(), 3);
-    assert_eq!(got[1].0, "7", "both nodes are of one number as the site answered it");
-    assert!(got[1].1.is_none(), "the one that does not read whole answers none");
+    assert_eq!(
+        got[1].0, "7",
+        "both nodes are of one number as the site answered it"
+    );
+    assert!(
+        got[1].1.is_none(),
+        "the one that does not read whole answers none"
+    );
 }
 
 /// The batch body edits read of a whole answer must answer together: one
@@ -1080,7 +1218,9 @@ fn reads_graphql_the_together_read_fails_where_one_node_does_not_read() {
     let all = format!(r#"{{"data":{{"repository":{{"s0":{good},"s3":{good}}}}}}}"#);
     let got = reads_graphql::body_edits_together(all.as_bytes()).expect("together");
     assert_eq!(got.len(), 2);
-    assert!(got.iter().all(|(_, e)| e.as_ref().is_some_and(|e| e.len() == 3)));
+    assert!(got
+        .iter()
+        .all(|(_, e)| e.as_ref().is_some_and(|e| e.len() == 3)));
 }
 
 /// The batch comment edits read of the live comment: the one comment,
@@ -1140,7 +1280,10 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
         assert!(reads_graphql::blockers(body).is_none(), "blockers");
         assert!(reads_graphql::parts(body).is_none(), "parts");
         assert!(reads_graphql::recent(body).is_none(), "recent");
-        assert!(reads_graphql::blueprint_hits(body).is_none(), "blueprint_hits");
+        assert!(
+            reads_graphql::blueprint_hits(body).is_none(),
+            "blueprint_hits"
+        );
         assert!(reads_graphql::closed_since(body).is_none(), "closed_since");
         assert!(reads_graphql::kinds(body).is_none(), "kinds");
         assert!(reads_graphql::marks_held(body).is_none(), "marks_held");
@@ -1151,12 +1294,21 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
             "several_with_closers"
         );
         assert!(reads_graphql::body_edits(body).is_none(), "body_edits");
-        assert!(reads_graphql::body_edits_of(body).is_none(), "body_edits_of");
+        assert!(
+            reads_graphql::body_edits_of(body).is_none(),
+            "body_edits_of"
+        );
         assert!(
             reads_graphql::body_edits_together(body).is_none(),
             "body_edits_together"
         );
-        assert!(reads_graphql::comment_edits_of(body).is_none(), "comment_edits_of");
-        assert!(reads_graphql::changed_files(body).is_none(), "changed_files");
+        assert!(
+            reads_graphql::comment_edits_of(body).is_none(),
+            "comment_edits_of"
+        );
+        assert!(
+            reads_graphql::changed_files(body).is_none(),
+            "changed_files"
+        );
     }
 }
