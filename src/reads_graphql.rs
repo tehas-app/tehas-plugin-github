@@ -2169,10 +2169,10 @@ pub fn changes(body: &[u8]) -> Option<wit_site::WholeChangeDigest> {
 /// One timeline node of the PullEvents document as a change event,
 /// `Some(None)` when the ports leave it out themselves: a label no mark
 /// can have, dropped with the factory's own hand, and a review the site
-/// holds not yet submitted, which is not listed. Any node the read
-/// cannot time is None, fail closed: the ports leave no kind out
-/// (Decided 124), so an event the document cannot time is no answer at
-/// all, never a silent skip.
+/// holds not yet submitted, which is not listed. A node the read cannot
+/// time is None, fail closed: the ports leave no kind out (Decided 124),
+/// so an event the document cannot time is no answer at all, never a
+/// silent skip.
 fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
     let kind = text(node, "__typename")?;
     let by = match node.get("actor").or_else(|| node.get("author")) {
