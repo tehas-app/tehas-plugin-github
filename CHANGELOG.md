@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The world's doc lines now read in the world's own words: `wit/` is
+  recopied byte for byte from the factory's frozen adapter world. No
+  type, function or shape changed: the world's imports, its types and
+  its exports are the ones the component already implements.
 - The two writes the Kani proof of the write cap names have one home:
   `WRITE_SET` in `src/routes.rs`, behind `#[cfg(any(test, kani))]`,
   which the proof's stand-in for `Mapping::is_write` and the test
