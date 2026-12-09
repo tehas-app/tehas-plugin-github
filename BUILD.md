@@ -206,8 +206,10 @@ single keyed read answers `NotFound` where the site's NOT_FOUND error,
 scoped to its asked field, vouches for the null there. A link read
 from the site keeps the world's web link rule, or its item is
 `Unread(Malformed)`. A batch read answers each asked key once, in the
-order asked, a number the site holds not as `NotFound` alone; the
-together read of body edits fails only on what names no one number.
+order asked, a number the site holds not as `NotFound` alone, and
+every key `NotFound` where a NOT_FOUND scoped to the repository
+vouches for a repository null; the together read of body edits fails
+only on what names no one number.
 The graphql reads ask through the persisted operations: the body names
 the operation, never the document text (the factory's decision 196),
 and gives no variable: the host fills the owner and the name from the

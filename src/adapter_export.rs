@@ -561,6 +561,11 @@ fn ask_ports<T: Transport>(
 /// and never tells them.
 const NO_TICKET_LINK: &str = "https://adapter.invalid/";
 
+/// Where an aliased batch document asks its keys: under the one project,
+/// whose null a NOT_FOUND scoped to it vouches for as no project at all,
+/// so that every key asked is `NotFound`.
+const NO_PROJECT: Asked = Asked::Vouched(&["repository"]);
+
 /// Where the issue documents (`IssueEvents`, `IssueBlockers`,
 /// `IssueParts`) ask their one ticket.
 const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
@@ -1074,11 +1079,13 @@ trait Handle {
     /// cannot be asked by number, `Refused(Unsupported)`, and a number
     /// that is no number word is `Refused(Invalid)`. After the answer: a
     /// node is its key's value or its own unread word, and a null the
-    /// site's NOT_FOUND vouches for is `NotFound` for its key alone; an
-    /// answer that leaves an asked key out, names a number not asked, or
-    /// holds an alias past the keys fails the read, `Unread(Malformed)`.
-    /// A failed read, refused or met, is recorded once and is the `Err`
-    /// the caller gives every key.
+    /// site's NOT_FOUND vouches for is `NotFound` for its key alone; a
+    /// project null that a NOT_FOUND scoped to it vouches for
+    /// ([`NO_PROJECT`]) holds no key at all, and is `NotFound` for every
+    /// key asked, recorded once; an answer that leaves an asked key out,
+    /// names a number not asked, or holds an alias past the keys fails
+    /// the read, `Unread(Malformed)`. A failed read, refused or met, is
+    /// recorded once and is the `Err` the caller gives every key.
     fn batch<K, V>(
         &self,
         port: &str,
@@ -1107,7 +1114,16 @@ trait Handle {
                 _ => return refused(Refusal::Invalid),
             }
         }
-        let slots = self.read_words(port, method, no_words(), read)?;
+        let slots = match self.read_asked(port, method, no_words(), Some(NO_PROJECT), read) {
+            Ok(slots) => slots,
+            Err(wit_site::Outcome::NotFound) => {
+                return Ok(keys
+                    .iter()
+                    .map(|key| (key.clone(), Err(wit_site::Outcome::NotFound)))
+                    .collect());
+            }
+            Err(outcome) => return Err(outcome),
+        };
         let malformed = || Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
         let mut answers = Vec::with_capacity(keys.len());
         for (index, slot) in slots.into_iter().enumerate() {
@@ -3101,6 +3117,107 @@ mod tests {
         let _ = through(
             vec![answered(200, &[], &gone(&at_repository("NOT_FOUND")))],
             || handle.parts(wit_site::TicketKey::Number("1".to_string())),
+        );
+        let rows = Tickets::take_reports(&handle);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(word(&rows[0].outcome), not_found);
+    }
+
+    /// The aliased batch reads answer the ports' `NotFound` for every key
+    /// asked where the site holds no project at all: `data.repository`
+    /// null beside a NOT_FOUND scoped to `["repository"]`, as the single
+    /// keyed reads do. The together read of body edits answers each
+    /// number `NotFound`, not a failed read. A repository null with no
+    /// error, with a FORBIDDEN, or with a NOT_FOUND scoped to an alias
+    /// below it stays `Unread(Malformed)`, and the NotFound reaches the
+    /// handle's tally.
+    #[test]
+    fn a_batch_read_of_a_project_the_site_holds_not_is_not_found_for_every_key() {
+        let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        let gone = |errors: &str| {
+            format!(r#"{{"data":{{"repository":null}},"errors":{errors}}}"#).into_bytes()
+        };
+        let at = |kind: &str, path: &str| {
+            format!(r#"[{{"type":"{kind}","path":{path},"message":"x"}}]"#)
+        };
+        fn numbers() -> Vec<String> {
+            vec!["1".to_string(), "2".to_string()]
+        }
+        fn tickets() -> Vec<wit_site::TicketKey> {
+            numbers()
+                .into_iter()
+                .map(wit_site::TicketKey::Number)
+                .collect()
+        }
+        // Each read's answer, a word per key asked: the outcome's word, or
+        // "ok"; a failed together read is its word for the whole.
+        fn words<K, V>(answers: Vec<(K, Result<V, wit_site::Outcome>)>) -> Vec<String> {
+            answers
+                .into_iter()
+                .map(|(_, got)| got.err().map_or("ok".to_string(), |o| word(&o)))
+                .collect()
+        }
+        type BatchRead = Box<dyn Fn() -> Result<Vec<String>, String>>;
+        let reads: Vec<(&str, BatchRead)> = vec![
+            (
+                "several",
+                Box::new(move || Ok(words(Tickets::default().several(tickets())))),
+            ),
+            (
+                "several-with-closers",
+                Box::new(move || Ok(words(Tickets::default().several_with_closers(tickets())))),
+            ),
+            (
+                "body-edits-of",
+                Box::new(move || Ok(words(Blueprints::default().body_edits_of(numbers(), 10)))),
+            ),
+            (
+                "body-edits-together",
+                Box::new(move || {
+                    Blueprints::default()
+                        .body_edits_together(numbers(), 10)
+                        .map(words)
+                        .map_err(|o| word(&o))
+                }),
+            ),
+            (
+                "as-blockers",
+                Box::new(move || Ok(words(Board::default().as_blockers(numbers())))),
+            ),
+        ];
+        for (name, read) in reads {
+            let together = name == "body-edits-together";
+            let unread = if together {
+                Err(malformed.clone())
+            } else {
+                Ok(vec![malformed.clone(), malformed.clone()])
+            };
+            let cases = [
+                (
+                    gone(&at("NOT_FOUND", r#"["repository"]"#)),
+                    Ok(vec![not_found.clone(), not_found.clone()]),
+                ),
+                (gone(&at("FORBIDDEN", r#"["repository"]"#)), unread.clone()),
+                (gone("null"), unread.clone()),
+                (gone(&at("NOT_FOUND", r#"["repository","s0"]"#)), unread),
+            ];
+            for (body, want) in cases {
+                let (got, asked) = through(vec![answered(200, &[], &body)], &read);
+                assert_eq!(asked.len(), 1, "{name}");
+                assert_eq!(got, want, "{name}: {}", String::from_utf8_lossy(&body));
+            }
+        }
+        let handle = Tickets::default();
+        let _ = through(
+            vec![answered(
+                200,
+                &[],
+                &gone(&at("NOT_FOUND", r#"["repository"]"#)),
+            )],
+            || handle.several(tickets()),
         );
         let rows = Tickets::take_reports(&handle);
         assert_eq!(rows.len(), 1, "{rows:?}");
