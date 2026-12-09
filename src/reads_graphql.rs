@@ -25,7 +25,7 @@
 //! to ask, and the factory's long way belongs to the caller work
 //! (tehas-factory#3325).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 use tehas_ports::Unread;
@@ -58,25 +58,55 @@ macro_rules! take {
     };
 }
 
-/// A count beside the nodes one page gives: as many is the whole list; a
-/// full page under a larger count is a list cut past the page; any other
-/// difference is a count that disagrees.
-fn counted(total: u64, given: usize) -> Got<()> {
+/// A count beside the nodes one page of `first` gives: as many is the
+/// whole list; a full page under a larger count is a list cut past the
+/// page; any other difference is a count that disagrees. Where the page
+/// size is the host's to fill from the call (`None`), a larger count is
+/// the list cut past what the call took.
+fn counted(total: u64, given: usize, first: Option<usize>) -> Got<()> {
+    let full = first.is_none_or(|first| given >= first);
     if total == given as u64 {
         Ok(())
-    } else if given >= ONE_PAGE && total > given as u64 {
+    } else if full && total > given as u64 {
         Err(Unread::Cut)
     } else {
         Err(Unread::Inconsistent)
     }
 }
 
+/// The nodes of one page of a connection its document asks `first` of:
+/// more nodes than that is no answer the document can give, so it does
+/// not parse as it, and every node must be a whole object.
+fn nodes_of(conn: &Value, first: usize) -> Option<&Vec<Value>> {
+    let nodes = conn.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > first || nodes.iter().any(|n| !n.is_object()) {
+        return None;
+    }
+    Some(nodes)
+}
+
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
 
-/// Items a page: a list this long may hold more than it gives, so the
-/// answer is no whole one.
+/// Items a page: the `first` of most connections the documents ask. A
+/// list this long may hold more than it gives, and an answer that gives
+/// more than its connection's `first` is none its document can give.
 const ONE_PAGE: usize = 100;
+
+/// The `first` of the open work page (`OpenWork`'s issues).
+const WORK_PAGE: usize = 25;
+
+/// The `first` of the closed issues page (`ClosedSince`'s issues).
+const CLOSED_PAGE: usize = 50;
+
+/// The `first` of a change's closing references, in every document.
+const CLOSING_PAGE: usize = 50;
+
+/// The `first` of a ticket's closing changes, in every document.
+const CLOSED_BY_PAGE: usize = 20;
+
+/// The `first` of an open issue's assignees (`OpenWork`).
+const ASSIGNEES_PAGE: usize = 10;
 
 /// The most runs and status contexts the ports take as whole.
 fn all_max() -> usize {
@@ -267,10 +297,7 @@ fn refs_of(answer: &Value) -> Option<(u64, bool, Option<&str>, Vec<&Value>)> {
     let page = refs.get("pageInfo").filter(|p| !p.is_null())?;
     let has_next = page.get("hasNextPage").and_then(Value::as_bool)?;
     let end = page.get("endCursor").and_then(Value::as_str);
-    let nodes = refs.get("nodes").and_then(Value::as_array)?;
-    if nodes.iter().any(|n| !n.is_object()) {
-        return None;
-    }
+    let nodes = nodes_of(refs, ONE_PAGE)?;
     Some((total, has_next, end, nodes.iter().collect()))
 }
 
@@ -316,17 +343,15 @@ enum Fold {
     },
 }
 
-/// The nodes of a list the answer gave whole: as many as the count says,
-/// each node a whole object. A list that holds more is cut, a count that
-/// disagrees is inconsistent, and this reader has no second question to
+/// The nodes of a list the answer gave whole, one page of `first`: as
+/// many as the count says, each node a whole object. A list that holds
+/// more is cut, a count that disagrees is inconsistent, more nodes than
+/// `first` does not parse, and this reader has no second question to
 /// ask.
-fn whole_nodes(conn: &Value) -> Read<Vec<&Value>> {
+fn whole_nodes(conn: &Value, first: usize) -> Read<Vec<&Value>> {
     let total = conn.get("totalCount").and_then(Value::as_u64)?;
-    let nodes = conn.get("nodes").and_then(Value::as_array)?;
-    if nodes.iter().any(|n| !n.is_object()) {
-        return None;
-    }
-    Some(counted(total, nodes.len()).map(|()| nodes.iter().collect()))
+    let nodes = nodes_of(conn, first)?;
+    Some(counted(total, nodes.len(), Some(first)).map(|()| nodes.iter().collect()))
 }
 
 /// A check run's status and conclusion, in the site's words, as the
@@ -459,7 +484,8 @@ fn read_branch_checks(body: &[u8]) -> Read<Option<(wit_site::CommitId, wit_site:
     }
     let head = text(target, "oid").filter(|o| commit_ok(o))?.to_string();
     let suites = take!(whole_nodes(
-        target.get("checkSuites").filter(|c| !c.is_null())?
+        target.get("checkSuites").filter(|c| !c.is_null())?,
+        ONE_PAGE
     ));
     let mut workflows: BTreeMap<u64, (u64, String)> = BTreeMap::new();
     let mut runs: Vec<(Run, wit::Check)> = Vec::new();
@@ -477,7 +503,8 @@ fn read_branch_checks(body: &[u8]) -> Read<Option<(wit_site::CommitId, wit_site:
             workflows.insert(suite_id, (workflow, event));
         }
         for node in take!(whole_nodes(
-            suite.get("checkRuns").filter(|c| !c.is_null())?
+            suite.get("checkRuns").filter(|c| !c.is_null())?,
+            ONE_PAGE
         )) {
             let name = text(node, "name")?.to_string();
             let status_word = text(node, "status")?.to_ascii_lowercase();
@@ -856,7 +883,7 @@ fn target_of(milestone: &Value) -> Option<wit::TargetName> {
 /// nothing and reads as none.
 fn labels_of(conn: &Value) -> Read<Vec<(&str, Option<&str>)>> {
     let total = conn.get("totalCount").and_then(Value::as_u64)?;
-    let nodes = conn.get("nodes").and_then(Value::as_array)?;
+    let nodes = nodes_of(conn, ONE_PAGE)?;
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
         if !node.is_object() {
@@ -869,7 +896,7 @@ fn labels_of(conn: &Value) -> Read<Vec<(&str, Option<&str>)>> {
         };
         out.push((name, id));
     }
-    Some(counted(total, out.len()).map(|()| out))
+    Some(counted(total, out.len(), Some(ONE_PAGE)).map(|()| out))
 }
 
 /// The revision of a title and a body: the two sums joined by a colon,
@@ -1040,6 +1067,9 @@ fn closes_closer(node: &Value, here: Option<u64>) -> Option<Option<wit::Closer>>
     }
     let closes = node.get("closes").filter(|c| !c.is_null())?;
     let nodes = closes.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > 1 {
+        return None;
+    }
     match nodes.last() {
         None => Some(None),
         Some(event) if event.is_object() => {
@@ -1159,6 +1189,7 @@ fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
     for reference in take!(whole_nodes(
         node.get("closingIssuesReferences")
             .filter(|c| !c.is_null())?,
+        CLOSING_PAGE,
     )) {
         let number = number_of(reference)?;
         let (id, name) = repo_of(reference)?;
@@ -1223,8 +1254,8 @@ fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
 /// connection the answer cannot vouch whole is no answer.
 fn merged_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest>> {
     let mut kept = Vec::new();
-    let mut seen: Vec<u64> = Vec::new();
-    for node in take!(whole_nodes(conn)) {
+    let mut seen: BTreeSet<u64> = BTreeSet::new();
+    for node in take!(whole_nodes(conn, CLOSED_BY_PAGE)) {
         if text(node, "state")? != "MERGED" {
             continue;
         }
@@ -1236,10 +1267,9 @@ fn merged_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest
             .get("number")
             .and_then(Value::as_u64)
             .filter(|n| *n > 0)?;
-        if seen.contains(&number) {
+        if !seen.insert(number) {
             continue;
         }
-        seen.push(number);
         kept.push(take!(pull_of(node, here)));
     }
     Some(Ok(kept))
@@ -1278,8 +1308,18 @@ fn closed_ticket_of(node: &Value, here: Option<u64>) -> Read<wit_site::ClosedTic
 /// (the site's ghost where it names nobody), and the text after each
 /// read with the one marker rule. Oldest first, as the history is read.
 fn versions_of(conn: &Value) -> Read<Vec<wit_site::Edit>> {
+    let total = conn.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = conn.get("nodes").and_then(Value::as_array)?;
+    if nodes.iter().any(|n| !n.is_object()) {
+        return None;
+    }
+    // The page size is the host's, filled from the call's bound: a
+    // larger count is the history cut past what the call took.
+    if let Err(word) = counted(total, nodes.len(), None) {
+        return Some(Err(word));
+    }
     let mut edits = Vec::new();
-    for node in take!(whole_nodes(conn)) {
+    for node in nodes {
         if node.get("deletedAt").is_some_and(|d| !d.is_null()) {
             return None;
         }
@@ -1361,16 +1401,13 @@ fn aliased_edits(answer: &Value) -> Option<Vec<(String, Got<wit_site::WholeEdit>
     Some(out)
 }
 
-/// The last page of a list the document asks whole: the page info's word
-/// that nothing follows, and the nodes, each a whole object. A page that
-/// says more follows is cut.
-fn last_page(conn: &Value) -> Read<Vec<&Value>> {
+/// The last page of a list the document asks whole, `first` at a time:
+/// the page info's word that nothing follows, and the nodes, each a whole
+/// object, no more than `first`. A page that says more follows is cut.
+fn last_page(conn: &Value, first: usize) -> Read<Vec<&Value>> {
     let page = conn.get("pageInfo").filter(|p| !p.is_null())?;
     let more = page.get("hasNextPage").and_then(Value::as_bool)?;
-    let nodes = conn.get("nodes").and_then(Value::as_array)?;
-    if nodes.iter().any(|n| !n.is_object()) {
-        return None;
-    }
+    let nodes = nodes_of(conn, first)?;
     if more {
         return Some(Err(Unread::Cut));
     }
@@ -1524,8 +1561,12 @@ fn history_of(body: &[u8]) -> Option<wit_site::TookTicketEvent> {
     if more {
         page.get("endCursor").and_then(Value::as_str)?;
     }
+    let nodes = events.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > ONE_PAGE {
+        return None;
+    }
     let mut items = Vec::new();
-    for node in events.get("nodes").and_then(Value::as_array)? {
+    for node in nodes {
         if node.is_null() {
             continue;
         }
@@ -1714,7 +1755,8 @@ fn blockers_answer(body: &[u8]) -> Read<wit_site::WholeBlocker> {
     number_of(issue)?;
     let mut out = Vec::new();
     for node in take!(whole_nodes(
-        issue.get("blockedBy").filter(|b| !b.is_null())?
+        issue.get("blockedBy").filter(|b| !b.is_null())?,
+        ONE_PAGE
     )) {
         let on = ref_item_of(node, here)?;
         let state = match text(node, "state")? {
@@ -1825,7 +1867,7 @@ fn closed_since_answer(body: &[u8]) -> Read<wit_site::WholeClosedTicket> {
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let mut out = Vec::new();
-    for node in take!(last_page(issues)) {
+    for node in take!(last_page(issues, CLOSED_PAGE)) {
         out.push(take!(closed_ticket_of(node, here)));
     }
     Some(Ok(out))
@@ -1843,17 +1885,17 @@ fn kinds_answer(body: &[u8]) -> Read<wit_site::WholeKind> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let nodes = take!(last_page(
-        repository.get("issueTypes").filter(|t| !t.is_null())?
+        repository.get("issueTypes").filter(|t| !t.is_null())?,
+        ONE_PAGE
     ));
-    let mut names: Vec<String> = Vec::new();
+    let mut names: BTreeSet<&str> = BTreeSet::new();
     let mut out = Vec::new();
     for node in nodes {
-        let name = text(node, "name")?.to_string();
-        if names.contains(&name) {
+        let name = text(node, "name")?;
+        if !names.insert(name) {
             return Some(Err(Unread::Inconsistent));
         }
-        names.push(name.clone());
-        let kind = kind_of(&name);
+        let kind = kind_of(name);
         if !matches!(kind, wit_site::Kind::Unknown) {
             out.push(kind);
         }
@@ -1874,19 +1916,18 @@ fn marks_held_answer(body: &[u8]) -> Read<wit_site::WholeMarkHeld> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let nodes = take!(last_page(
-        repository.get("labels").filter(|l| !l.is_null())?
+        repository.get("labels").filter(|l| !l.is_null())?,
+        ONE_PAGE
     ));
     let mut out: Vec<wit_site::MarkHeld> = Vec::new();
+    let mut ids: BTreeSet<&str> = BTreeSet::new();
+    let mut names: BTreeSet<String> = BTreeSet::new();
     for node in nodes {
         let id = text(node, "id").filter(|s| !s.is_empty())?;
         let Some(mark) = mark_of(text(node, "name")?) else {
             continue;
         };
-        let name = crate::table::mark_name(&mark);
-        if out
-            .iter()
-            .any(|held| held.id == id || crate::table::mark_name(&held.mark) == name)
-        {
+        if !ids.insert(id) || !names.insert(crate::table::mark_name(&mark)) {
             return Some(Err(Unread::Inconsistent));
         }
         out.push(wit_site::MarkHeld {
@@ -1911,7 +1952,7 @@ fn list_answer(body: &[u8]) -> Read<wit_site::WholeTicketDigest> {
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let mut out = Vec::new();
-    for node in take!(last_page(issues)) {
+    for node in take!(last_page(issues, ONE_PAGE)) {
         out.push(take!(digest_of(node, here)));
     }
     Some(Ok(out))
@@ -2024,7 +2065,7 @@ fn several_answer(body: &[u8]) -> Read<Vec<(String, wit_site::TicketDigest)>> {
 /// answer for the item: the reader has no second question to ask.
 fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> {
     let total = sub_issues.get("totalCount").and_then(Value::as_u64)?;
-    let nodes = take!(last_page(sub_issues));
+    let nodes = take!(last_page(sub_issues, ONE_PAGE));
     let parts = nodes
         .iter()
         .map(|node| {
@@ -2034,7 +2075,7 @@ fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> 
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(counted(total, parts.len()).map(|()| parts))
+    Some(counted(total, parts.len(), Some(ONE_PAGE)).map(|()| parts))
 }
 
 /// What an open issue waits on, whole: the count its nodes, each named
@@ -2042,7 +2083,7 @@ fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> 
 /// `blockedBy`, so the merged word is none of these.
 fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Read<Vec<wit_site::Blocker>> {
     let mut out = Vec::new();
-    for node in take!(whole_nodes(blocked_by)) {
+    for node in take!(whole_nodes(blocked_by, ONE_PAGE)) {
         let on = ref_item_of(node, here)?;
         let state = match text(node, "state")? {
             "OPEN" => wit::BlockerState::Open,
@@ -2061,11 +2102,14 @@ fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Read<Vec<wit_site::Bloc
 fn mentions_of(mentions: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo>> {
     let total = mentions.get("totalCount").and_then(Value::as_u64)?;
     let nodes = mentions.get("nodes").and_then(Value::as_array)?;
-    if let Err(word) = counted(total, nodes.len()) {
+    if nodes.len() > ONE_PAGE {
+        return None;
+    }
+    if let Err(word) = counted(total, nodes.len(), Some(ONE_PAGE)) {
         return Some(Err(word));
     }
     let mut out: Vec<wit::RefChangeNo> = Vec::new();
-    let mut seen: Vec<(Option<String>, String)> = Vec::new();
+    let mut seen: BTreeSet<(Option<String>, String)> = BTreeSet::new();
     for node in nodes {
         if node.is_null() {
             continue;
@@ -2086,10 +2130,9 @@ fn mentions_of(mentions: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo
         } else {
             (Some(name.to_string()), number.clone())
         };
-        if seen.contains(&key) {
+        if !seen.insert(key.clone()) {
             continue;
         }
-        seen.push(key.clone());
         out.push(match key {
             (None, item) => wit::RefChangeNo::Here(item),
             (Some(project), item) => {
@@ -2128,15 +2171,12 @@ fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::WorkItem> {
     ));
     let assignees = node.get("assignees").filter(|a| !a.is_null())?;
     let total = assignees.get("totalCount").and_then(Value::as_u64)?;
-    let nodes = assignees.get("nodes").and_then(Value::as_array)?;
-    if let Err(word) = counted(total, nodes.len()) {
+    let nodes = nodes_of(assignees, ASSIGNEES_PAGE)?;
+    if let Err(word) = counted(total, nodes.len(), Some(ASSIGNEES_PAGE)) {
         return Some(Err(word));
     }
     let mut assigned = Vec::with_capacity(nodes.len());
     for who in nodes {
-        if !who.is_object() {
-            return None;
-        }
         assigned.push(account_of(who)?);
     }
     let mentioned_by = take!(mentions_of(
@@ -2219,18 +2259,17 @@ fn open_work_answer(body: &[u8]) -> Read<Vec<(String, Got<wit_site::WorkItem>)>>
     let here = repository.get("databaseId").and_then(Value::as_u64);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let total = issues.get("totalCount").and_then(Value::as_u64)?;
-    let nodes = take!(last_page(issues));
+    let nodes = take!(last_page(issues, WORK_PAGE));
     let mut out = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
     for node in &nodes {
         let number = number_of(node)?;
-        if seen.contains(&number) {
+        if !seen.insert(number.clone()) {
             return Some(Err(Unread::Inconsistent));
         }
-        seen.push(number.clone());
         out.push((number, worded(work_item_of(node, here))));
     }
-    if let Err(word) = counted(total, nodes.len()) {
+    if let Err(word) = counted(total, nodes.len(), Some(WORK_PAGE)) {
         return Some(Err(word));
     }
     Some(Ok(out))
@@ -2312,7 +2351,7 @@ fn open_changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeItem> {
     if page.get("hasNextPage").and_then(Value::as_bool)? {
         return Some(Err(Unread::Cut));
     }
-    let nodes = take!(whole_nodes(pulls));
+    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
     let mut items: Vec<wit_site::ChangeItem> = Vec::with_capacity(nodes.len());
     for node in nodes {
         items.push(wit_site::ChangeItem {
@@ -2343,7 +2382,7 @@ fn changed_files_answer(body: &[u8]) -> Read<wit_site::WholeChangedFile> {
     let pull = repository.get("pullRequest").filter(|p| !p.is_null())?;
     let files = pull.get("files").filter(|f| !f.is_null())?;
     let total = files.get("totalCount").and_then(Value::as_u64)?;
-    let nodes = take!(last_page(files));
+    let nodes = take!(last_page(files, ONE_PAGE));
     let out = nodes
         .iter()
         .map(|node| {
@@ -2354,7 +2393,7 @@ fn changed_files_answer(body: &[u8]) -> Read<wit_site::WholeChangedFile> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(counted(total, out.len()).map(|()| out))
+    Some(counted(total, out.len(), Some(ONE_PAGE)).map(|()| out))
 }
 
 // The code host realm's readers: the changes page and the change's
@@ -2382,15 +2421,14 @@ fn changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeDigest> {
     if page.get("hasNextPage").and_then(Value::as_bool)? {
         return Some(Err(Unread::Cut));
     }
-    let nodes = take!(whole_nodes(pulls));
+    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
     let mut out = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
     for node in nodes {
         let digest = take!(pull_of(node, here));
-        if seen.contains(&digest.no) {
+        if !seen.insert(digest.no.clone()) {
             return Some(Err(Unread::Inconsistent));
         }
-        seen.push(digest.no.clone());
         out.push(digest);
     }
     Some(Ok(out))
@@ -2482,10 +2520,7 @@ fn activity_of(body: &[u8]) -> Option<wit_site::TookChangeEvent> {
         page.get("endCursor").and_then(Value::as_str)?;
     }
     let mut items = Vec::new();
-    for node in events.get("nodes").and_then(Value::as_array)? {
-        if !node.is_object() {
-            return None;
-        }
+    for node in nodes_of(events, ONE_PAGE)? {
         match change_event_of(node) {
             Some(Some(event)) => items.push(event),
             Some(None) => {}

@@ -34,17 +34,21 @@ pub fn comments(
 
 /// The releases read: GitHub's list of the project's releases, as the
 /// port's whole release. A body that is not a list of releases, or a
-/// release of a field that does not read, is `Unread(Malformed)`.
+/// release of a field that does not read, is `Unread(Malformed)`; a page
+/// whose Link header names a next page is `Unread(Cut)`, for one page of
+/// a longer list is never the whole list.
 pub fn releases(
     headers: &[(String, String)],
     body: &[u8],
 ) -> Result<wit_site::WholeRelease, Unread> {
-    let _ = headers;
     let root = array(body).ok_or(Unread::Malformed)?;
     let items = root.as_array().ok_or(Unread::Malformed)?;
     let mut taken = Vec::with_capacity(items.len());
     for item in items {
         taken.push(release(item).ok_or(Unread::Malformed)?);
+    }
+    if has_next(headers) {
+        return Err(Unread::Cut);
     }
     Ok(taken)
 }

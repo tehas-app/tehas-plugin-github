@@ -194,8 +194,10 @@ fn reads_rest_releases_many_recording_decodes() {
 
 /// The anonymous recording of the many page decodes from its raw HTTP
 /// answer, headers and all, and its Link header names the next page of
-/// the same read. The three releases of the fixture's anonymous page
-/// decode as well, the published, the prerelease and the one with files.
+/// the same read: one page of a longer list is never the whole list, so
+/// it reads `Unread(Cut)`, and the same body with no next page decodes
+/// whole. The three releases of the fixture's anonymous page decode as
+/// well, the published, the prerelease and the one with files.
 #[test]
 fn reads_rest_releases_anonymous_recording_decodes() {
     let (headers, body) =
@@ -206,7 +208,12 @@ fn reads_rest_releases_anonymous_recording_decodes() {
         ),
         "the recording carries a next page"
     );
-    let all = reads_rest::releases(&headers, &body).expect("the releases answer decodes");
+    assert_eq!(
+        reads_rest::releases(&headers, &body).map(|all| all.len()),
+        Err(tehas_ports::Unread::Cut),
+        "a page with a next one is no whole list"
+    );
+    let all = reads_rest::releases(&[], &body).expect("the releases answer decodes");
     assert_eq!(all.len(), 100);
     assert_eq!(all[0].id, "459506112");
     assert_eq!(all[0].tag, "v0.101.0");

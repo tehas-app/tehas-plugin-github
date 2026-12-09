@@ -481,10 +481,16 @@ fn window_page_size(window: &wit_site::Window) -> u32 {
 const PAGE_SIZE_MAX: u32 = 100;
 
 /// The two query keys both served reads list, the size of the page
-/// under its cap and the first page of the list.
+/// under its cap and the first page of the list. A size of zero asks a
+/// page of one, never zero, which GitHub reads as its default page: the
+/// caller of a bound of zero takes none, and one item on the page is
+/// enough to see that the list holds more than that.
 fn first_page(size: u32) -> Vec<(String, String)> {
     vec![
-        ("per_page".to_string(), size.min(PAGE_SIZE_MAX).to_string()),
+        (
+            "per_page".to_string(),
+            size.clamp(1, PAGE_SIZE_MAX).to_string(),
+        ),
         ("page".to_string(), "1".to_string()),
     ]
 }
@@ -901,6 +907,39 @@ trait Handle {
         }
     }
 
+    /// The bound of a window the forward documents can honour: the
+    /// window whole, read in one page. The window last asks the newest,
+    /// which a document read oldest first cannot give: the ports'
+    /// `Refused(Unsupported)`, recorded, before any request.
+    fn whole_window(&self, port: &str, window: &wit_site::Window) -> Answer<u32> {
+        match window {
+            wit_site::Window::Whole(bound) => Ok(*bound),
+            wit_site::Window::Last(_) => {
+                Err(self.recorded(port, Outcome::Refused(Refusal::Unsupported)))
+            }
+        }
+    }
+
+    /// A whole list held to the caller's bound: more items than the
+    /// bound is the ports' `Unread(Cut)`, recorded, never a list handed
+    /// over longer than the caller takes.
+    fn within<V>(&self, port: &str, items: Vec<V>, bound: u32) -> Answer<Vec<V>> {
+        if items.len() > bound as usize {
+            return Err(self.recorded(port, Outcome::Unread(Unread::Cut)));
+        }
+        Ok(items)
+    }
+
+    /// A page of hits held to the `first` the host filled its document
+    /// with: more hits than that is no answer the document gives, the
+    /// ports' `Unread(Malformed)`, recorded.
+    fn at_most<V>(&self, port: &str, items: &[V], first: u32) -> Answer<()> {
+        if items.len() > first as usize {
+            return Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
+        }
+        Ok(())
+    }
+
     /// One method's answer through the gates with the caller's words
     /// it gives: what is not served records its refusal, what is
     /// served asks the shell through the one recording path with the
@@ -1200,15 +1239,17 @@ impl wit_site::GuestTickets for Tickets {
     fn list(
         &self,
         filter: wit_site::Filter,
-        _bound: wit_site::Bound,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTicketDigest> {
         self.filtered(&filter, Carries::IssueList)?;
-        self.read_words("tickets", "list", no_words(), read_list)
+        let list = self.read_words("tickets", "list", no_words(), read_list)?;
+        self.within("tickets", list, bound)
     }
 
-    fn recent(&self, filter: wit_site::Filter, _first: u32) -> Answer<wit_site::TookTicketDigest> {
+    fn recent(&self, filter: wit_site::Filter, first: u32) -> Answer<wit_site::TookTicketDigest> {
         self.filtered(&filter, Carries::Search)?;
         let took = self.read_words("tickets", "recent", no_words(), read_recent)?;
+        self.at_most("tickets", &took.items, first)?;
         self.no_parent_told("tickets", took)
     }
 
@@ -1260,30 +1301,49 @@ impl wit_site::GuestTickets for Tickets {
         }
     }
 
+    /// The window whole alone, read in the forward document's one page:
+    /// a page that says more follows, or more events than the bound, is
+    /// `Unread(Cut)`. The window last is refused: the last document
+    /// stays unregistered (tehas-factory#4540).
     fn history(
         &self,
         _key: wit_site::TicketKey,
-        _window: wit_site::Window,
+        window: wit_site::Window,
         _only: Option<Vec<wit_site::HappenedKind>>,
     ) -> Answer<wit_site::TookTicketEvent> {
-        self.read_words("tickets", "history", no_words(), read_history)
+        let bound = self.whole_window("tickets", &window)?;
+        let took = self.read_words("tickets", "history", no_words(), read_history)?;
+        if took.more {
+            return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
+        }
+        let items = self.within("tickets", took.items, bound)?;
+        Ok(wit_site::TookTicketEvent { items, more: false })
     }
 
     /// A served read: the caller's words go to the funnel, the number
     /// of the ticket and the window's page size; the 2xx answer reads
     /// into the ports' took of comments, and every other arm reads by
-    /// the two tables.
+    /// the two tables. The window whole alone, one page: a Link that
+    /// names a next page, or more notes than the bound, is
+    /// `Unread(Cut)`. The window last is refused until the last page
+    /// can be read: the comments list reads oldest first.
     fn notes(
         &self,
         key: wit_site::TicketKey,
         window: wit_site::Window,
     ) -> Answer<wit_site::TookComment> {
-        self.read_words(
+        let bound = self.whole_window("tickets", &window)?;
+        let took = self.read_words(
             "tickets",
             "notes",
             notes_words(&key, &window),
             crate::reads_rest::comments,
-        )
+        )?;
+        if took.more {
+            return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
+        }
+        let items = self.within("tickets", took.items, bound)?;
+        Ok(wit_site::TookComment { items, more: false })
     }
 
     fn note_edits(
@@ -1306,10 +1366,11 @@ impl wit_site::GuestTickets for Tickets {
         &self,
         filter: wit_site::Filter,
         _since: wit_site::At,
-        _bound: wit_site::Bound,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeClosedTicket> {
         self.filtered(&filter, Carries::ClosedSince)?;
-        self.read_words("tickets", "closed-since", no_words(), read_closed_since)
+        let closed = self.read_words("tickets", "closed-since", no_words(), read_closed_since)?;
+        self.within("tickets", closed, bound)
     }
 
     fn search(
@@ -1317,9 +1378,10 @@ impl wit_site::GuestTickets for Tickets {
         _words: String,
         _within: wit_site::Within,
         _open: Option<bool>,
-        _first: u32,
+        first: u32,
     ) -> Answer<wit_site::TookTicketDigest> {
         let took = self.read_words("tickets", "search", no_words(), read_recent)?;
+        self.at_most("tickets", &took.items, first)?;
         self.no_parent_told("tickets", took)
     }
 
@@ -1346,8 +1408,9 @@ impl wit_site::GuestTickets for Tickets {
         self.read_words("tickets", "kinds", no_words(), read_kinds)
     }
 
-    fn marks(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeMarkHeld> {
-        self.read_words("tickets", "marks", no_words(), read_marks_held)
+    fn marks(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeMarkHeld> {
+        let marks = self.read_words("tickets", "marks", no_words(), read_marks_held)?;
+        self.within("tickets", marks, bound)
     }
 
     fn targets(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTarget> {
@@ -1449,9 +1512,10 @@ impl wit_site::GuestCodeHost for CodeHost {
     fn changes(
         &self,
         _filter: wit_site::ChangeFilter,
-        _bound: wit_site::Bound,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeDigest> {
-        self.read_words("code_host", "changes", no_words(), read_changes)
+        let changes = self.read_words("code_host", "changes", no_words(), read_changes)?;
+        self.within("code_host", changes, bound)
     }
 
     fn change(&self, _no: wit_site::ChangeNo, _bound: wit_site::Bound) -> Answer<wit_site::Change> {
@@ -1461,22 +1525,32 @@ impl wit_site::GuestCodeHost for CodeHost {
     fn changed_files(
         &self,
         _no: wit_site::ChangeNo,
-        _bound: wit_site::Bound,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangedFile> {
-        self.read_words("code_host", "changed-files", no_words(), read_changed_files)
+        let files =
+            self.read_words("code_host", "changed-files", no_words(), read_changed_files)?;
+        self.within("code_host", files, bound)
     }
 
     /// A served persisted read: the body names `PullEvents` and gives no
     /// variable (the host fills the number and the cursor from the port
     /// call in flight), and the 2xx answer reads into the ports' took of
-    /// change events, in the site's order, the window's own direction
-    /// standing with the host's fill of the page.
+    /// change events, in the site's order. The window whole alone, one
+    /// page: a page that says more follows, or more events than the
+    /// bound, is `Unread(Cut)`. The window last is refused: the last
+    /// document stays unregistered (tehas-factory#4540).
     fn activity(
         &self,
         _no: wit_site::ChangeNo,
-        _window: wit_site::Window,
+        window: wit_site::Window,
     ) -> Answer<wit_site::TookChangeEvent> {
-        self.read_words("code_host", "activity", no_words(), read_activity)
+        let bound = self.whole_window("code_host", &window)?;
+        let took = self.read_words("code_host", "activity", no_words(), read_activity)?;
+        if took.more {
+            return Err(self.recorded("code_host", Outcome::Unread(Unread::Cut)));
+        }
+        let items = self.within("code_host", took.items, bound)?;
+        Ok(wit_site::TookChangeEvent { items, more: false })
     }
 
     fn reviews(
@@ -1528,8 +1602,9 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// A served persisted read: the body names `Tags` and gives no
     /// variable, and the 2xx answer reads into the ports' whole of
     /// tags: no page that may hold more is answered as whole.
-    fn tags(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTag> {
-        self.read_words("code_host", "tags", no_words(), read_tags)
+    fn tags(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeTag> {
+        let tags = self.read_words("code_host", "tags", no_words(), read_tags)?;
+        self.within("code_host", tags, bound)
     }
 
     /// Not served: the tags document lists refs in the site's order of
@@ -1549,14 +1624,17 @@ impl wit_site::GuestCodeHost for CodeHost {
 
     /// A served read: the caller's word is the list's size under the
     /// route's listed key; the 2xx answer reads into the ports' whole
-    /// of releases, and every other arm reads by the two tables.
+    /// of releases, and every other arm reads by the two tables. One
+    /// page: a Link that names a next page, or more releases than the
+    /// bound, is `Unread(Cut)`.
     fn releases(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeRelease> {
-        self.read_words(
+        let releases = self.read_words(
             "code_host",
             "releases",
             releases_words(bound),
             crate::reads_rest::releases,
-        )
+        )?;
+        self.within("code_host", releases, bound)
     }
 
     fn recent_releases(&self, _first: u32) -> Answer<wit_site::TookRelease> {
@@ -1805,9 +1883,10 @@ impl wit_site::GuestBlueprints for Blueprints {
     fn body_edits(
         &self,
         _no: wit_site::BlueprintNo,
-        _bound: wit_site::Bound,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        self.read_words("blueprints", "body-edits", no_words(), read_body_edits)
+        let edits = self.read_words("blueprints", "body-edits", no_words(), read_body_edits)?;
+        self.within("blueprints", edits, bound)
     }
 
     fn comment_edits(
@@ -1877,9 +1956,11 @@ impl wit_site::GuestBlueprints for Blueprints {
         _words: String,
         _within: wit_site::Within,
         _open: Option<bool>,
-        _first: u32,
+        first: u32,
     ) -> Answer<wit_site::TookBlueprintHit> {
-        self.read_words("blueprints", "search", no_words(), read_blueprint_hits)
+        let took = self.read_words("blueprints", "search", no_words(), read_blueprint_hits)?;
+        self.at_most("blueprints", &took.items, first)?;
+        Ok(took)
     }
 
     fn attachments(&self, _no: wit_site::BlueprintNo) -> Answer<wit_site::WholeAttachment> {
@@ -2072,9 +2153,10 @@ impl wit_site::GuestBoard for Board {
     fn open_work(
         &self,
         _ask: wit_site::BoardAsk,
-        _bound: wit_site::Bound,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::OpenWork> {
         let items = self.read_words("board", "open-work", no_words(), read_open_work)?;
+        let items = self.within("board", items, bound)?;
         Ok(wit_site::OpenWork {
             items: items
                 .into_iter()
@@ -2118,9 +2200,10 @@ impl wit_site::GuestBoard for Board {
     fn open_changes(
         &self,
         _ask: wit_site::ChangeAsk,
-        _bound: wit_site::Bound,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeItem> {
-        self.read_words("board", "open-changes", no_words(), read_open_changes)
+        let changes = self.read_words("board", "open-changes", no_words(), read_open_changes)?;
+        self.within("board", changes, bound)
     }
 
     /// A served persisted read: the body names `ItemsWithState` and gives
