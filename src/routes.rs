@@ -48,8 +48,8 @@ pub struct When {
 }
 
 /// One variable of a document, or one key of a rest call: its name, its
-/// typed value, and who fills it — `instance` for the words the host
-/// fills from the instance, `argument` for the caller's.
+/// typed value, and who fills it (`instance` for the words the host
+/// fills from the instance, `argument` for the caller's).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Variable {
     pub name: String,
@@ -255,8 +255,8 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
 // ---------------------------------------------------------------- writes
 
 /// One write of a call, as the cap counts it: the operation and whether
-/// it is conditional — the follow-up of another write's refusal, which
-/// the cap counts like any other write (10.3).
+/// it is conditional (the follow-up of another write's refusal, which
+/// the cap counts like any other write, 10.3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Write {
     pub operation: String,
