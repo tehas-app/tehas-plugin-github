@@ -1193,8 +1193,9 @@ trait Handle {
     /// project null that a NOT_FOUND scoped to it vouches for
     /// ([`NO_PROJECT`]) holds no key at all and fails the read
     /// `NotFound`, as a status 404 or 410 does; an answer that leaves an
-    /// asked key out, names a number not asked, or holds an alias past
-    /// the keys fails the read, `Unread(Malformed)`. A failed read,
+    /// asked key out, names a number not asked, answers a key at another
+    /// alias than the one it was asked at, or holds an alias past the
+    /// keys fails the read, `Unread(Malformed)`. A failed read,
     /// refused or met, is recorded once and is the `Err` the caller
     /// answers: each key's for the reads that answer a list
     /// ([`each_key`]), the read's own for the together read, where a
@@ -3758,17 +3759,18 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// The aliased batch reads answer the ports' `NotFound` for every key
-    /// asked where the site holds no project at all: `data.repository`
-    /// null beside a NOT_FOUND scoped to `["repository"]`, as the single
-    /// keyed reads do, and a status 404 or 410, as a failed read always
-    /// gave each key. The together read of body edits fails the read
-    /// with `NotFound` at both: neither names one number. A repository
+    /// The aliased batch reads fail the read `NotFound` where the site
+    /// holds no project at all: `data.repository` null beside a
+    /// NOT_FOUND scoped to `["repository"]`, as the single keyed reads
+    /// do, and a status 404 or 410. The reads that answer a list give it
+    /// to every key asked, as a failed read always gave each key; the
+    /// together read of body edits fails the whole read `NotFound` at
+    /// both, for neither names one number. A repository
     /// null with no error, with a FORBIDDEN, or with a NOT_FOUND scoped
     /// to an alias below it stays `Unread(Malformed)`, and the NotFound
     /// reaches the handle's tally.
     #[test]
-    fn a_batch_read_of_a_project_the_site_holds_not_is_not_found_for_every_key() {
+    fn a_batch_read_of_a_project_the_site_holds_not_fails_not_found() {
         let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
         let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
             Unread::Malformed,

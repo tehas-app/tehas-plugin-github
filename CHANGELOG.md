@@ -66,40 +66,41 @@
   web link rule and opens nothing, in place of an empty text that kept
   no rule.
 - The served reads fail closed where their documents cannot answer
-  whole. Six reads registered earlier in this cycle leave the served
-  set and answer `Refused(Unsupported)`, each until a factory document
+  whole. Six reads registered earlier in this cycle leave the served set
+  and answer `Refused(Unsupported)`, each until a factory document
   change: the edits of a note, the edits of a comment and of several
   comments (`CommentsHistory` asks by a global id that names no
-  repository; the change: select the comment's `repository { id }`,
-  and the reader, ready now, holds each node to the instance's
-  project); the checks at a commit (`BranchChecks` asks a ref by name
-  and requires a check name; the change: a document keyed by the
-  commit, `object(oid:)`, with an optional check name); the facts
-  (`Repository` selects the id and the name alone; the change: select
-  `isPrivate`, `hasIssuesEnabled`, `isArchived` and
-  `defaultBranchRef { name }`); and the recent tags (`Tags` lists refs
-  by name; the change: a document that orders tags by time and selects
-  each tag's time). The recent and search reads refuse an answer in
-  which a hit names a parent, for `SearchIssues` selects no repository
-  of a hit (the change: select each hit's `repository { databaseId }`).
-  The count, list, recent and closed-since reads keep their filter and
-  refuse, before any request, a filter their document cannot express.
-  The history, the activity and the notes answer the window whole in
-  one page and refuse the window last; a page that says more follows,
-  a Link that names a next page, or a list longer than the caller's
-  bound reads `Unread(Cut)`, the releases among them, and no page size
-  of zero is asked. A count that disagrees with its nodes, and a keyed
-  read's answer of another number or name than the one asked, read
-  `Unread(Inconsistent)`, and only an answer that does not parse reads
-  `Unread(Malformed)`, more nodes than a document's `first` among
-  them, and so does a batch answer that names a key not asked, names
-  one twice or leaves an asked one out. The batch reads answer each asked key once, in the order
-  asked: a number the site holds not is `NotFound` alone, more than
-  ten keys are refused, and none is dropped or made up. The mapping
-  gives back the factory's argument words on every graphql route but
-  the owner and the name, and the component holds those words when it
-  loads the mapping. `src/operations.json`, the persisted operations,
-  ships in the release package as `dist/operations.json`.
+  repository; the change: select the comment's `repository { id }`, and
+  the reader, ready now, holds each node to the instance's project); the
+  checks at a commit (`BranchChecks` asks a ref by name and requires a
+  check name; the change: a document keyed by the commit,
+  `object(oid:)`, with an optional check name); the facts (`Repository`
+  selects the id and the name alone; the change: select `isPrivate`,
+  `hasIssuesEnabled`, `isArchived` and `defaultBranchRef { name }`); and
+  the recent tags (`Tags` lists refs by name; the change: a document
+  that orders tags by time and selects each tag's time). The recent and
+  search reads refuse an answer in which a hit names a parent, for
+  `SearchIssues` selects no repository of a hit (the change: select each
+  hit's `repository { databaseId }`). The count, list, recent and
+  closed-since reads keep their filter and refuse, before any request, a
+  filter their document cannot express. The history, the activity and
+  the notes answer the window whole in one page and refuse the window
+  last; a page that says more follows, a Link that names a next page, or
+  a list longer than the caller's bound reads `Unread(Cut)`, the
+  releases among them, and no page size of zero is asked. A count that
+  disagrees with its nodes, and a keyed read's answer of another number
+  or name than the one asked, read `Unread(Inconsistent)`, and only an
+  answer that does not parse reads `Unread(Malformed)`, more nodes than
+  a document's `first` among them, and so does a batch answer that names
+  a key not asked, names one twice, leaves an asked one out or answers a
+  key at another alias than the one it was asked at. The batch reads
+  answer each asked key once, in the order asked: a number the site
+  holds not is `NotFound` alone, more than ten keys are refused, and
+  none is dropped or made up. The mapping gives back the factory's
+  argument words on every graphql route but the owner and the name, and
+  the component holds those words when it loads the mapping.
+  `src/operations.json`, the persisted operations, ships in the release
+  package as `dist/operations.json`.
 - The read realms ship their typed readers, realm by realm. Twenty five
   reads register beside the ten served since the caller work, each on
   its typed reader, its laws written first (RED then GREEN), and one

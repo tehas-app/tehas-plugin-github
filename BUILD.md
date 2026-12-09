@@ -185,39 +185,42 @@ name and requires a check name), the facts (`Repository` selects the
 id and the name alone) and the recent tags (`Tags` lists refs by
 name, not by time).
 
-Each entry names its route in `routes.json`, its instance words the
-host fills, its listed query keys and the caller's arguments, the
-request is built by `routes::request` and carried by the one
-`http.request`, and the answer reads by the status table and the error
-table; the 2xx arm reads into the ports' value by the typed reader of
-the module the registration names (`reads_rest.rs` for the rest
-answers, `reads_graphql.rs` for the graphql ones), or into the ports'
-unread word: `Unread(Cut)` where more pages follow or the list is
-longer than the caller's bound, `Unread(Inconsistent)` where a count
-disagrees with the nodes given or a keyed read's answer names another
-number or name than the one asked, and `Unread(Malformed)` only for an
-answer that does not parse as its document, more nodes than its
-`first` among them, and for a batch answer that names a key not asked,
-names one twice or leaves an asked one out. A filtered read refuses, `Refused(Unsupported)`, a
-filter or an ask its document cannot express, and a read of a window
-refuses the window last, before any request: the changes, the board's
-open work and open changes, and the branch checks of no check name
-among them. The closed-since read keeps the tickets closed at or after
-its time, the document's `since` taking a ticket updated since. A
-single keyed read answers `NotFound` where the site's NOT_FOUND error,
-scoped to its asked field, vouches for the null there. It checks its
-key before any request, as a batch read checks each key: a ticket named
-by its key text is `Refused(Unsupported)` and a number that breaks the
-mapping's number rule `Refused(Invalid)`, recorded; and an answer of an
-issue or a pull request of another number than the one asked is
-`Unread(Inconsistent)`, recorded. The changed files read checks its key
-alone: its document selects no number of its change. The reads
-keyed by a ref's name (the tag resolve, the branch and the branch
-checks) check the name before any request, by the mapping's rule for
-the document's `ref` argument, which the host fills with the name under
-`refs/tags/` or `refs/heads/`: a name whose ref breaks it is
-`Refused(Invalid)`, recorded; and an answer of a ref of another name
-than the one asked, even one that differs in case alone, is
+Each entry names its route in `routes.json`, its instance words the host
+fills, its listed query keys and the caller's arguments, the request is
+built by `routes::request` and carried by the one `http.request`, and
+the answer reads by the status table and the error table; the 2xx arm
+reads into the ports' value by the typed reader of the module the
+registration names (`reads_rest.rs` for the rest answers,
+`reads_graphql.rs` for the graphql ones), or into the ports' unread
+word: `Unread(Cut)` where more pages follow or the list is longer than
+the caller's bound, `Unread(Inconsistent)` where a count disagrees with
+the nodes given or a keyed read's answer names another number or name
+than the one asked, and `Unread(Malformed)` only for an answer that does
+not parse as its document, more nodes than its `first` among them, and
+for a batch answer that names a key not asked, names one twice, leaves
+an asked one out or answers a key at another alias than the one it was
+asked at. A filtered read refuses, `Refused(Unsupported)`, a filter or
+an ask its document cannot express, and a read of a window refuses the
+window last, before any request: the changes, the board's open work and
+open changes, and the branch checks of no check name among them. The
+closed-since read keeps the tickets closed at or after its time, the
+document's `since` taking a ticket updated since. A single keyed read
+answers `NotFound` where the site's NOT_FOUND error, scoped to its asked
+field, vouches for the null there. Those keyed by a number (the history,
+the blockers, the parts, the changed files, the activity, the body
+edits) check the key before any request, as a batch read checks each
+key: a ticket named by its key text is `Refused(Unsupported)` and a
+number that breaks the mapping's number rule `Refused(Invalid)`,
+recorded; the notes answer a ticket named by its key text
+`Refused(Invalid)`, recorded. An answer of an issue or a pull request of
+another number than the one asked is `Unread(Inconsistent)`, recorded.
+The changed files read checks its key alone: its document selects no
+number of its change. The reads keyed by a ref's name (the tag resolve,
+the branch and the branch checks) check the name before any request, by
+the mapping's rule for the document's `ref` argument, which the host
+fills with the name under `refs/tags/` or `refs/heads/`: a name whose
+ref breaks it is `Refused(Invalid)`, recorded; and an answer of a ref of
+another name than the one asked, even one that differs in case alone, is
 `Unread(Inconsistent)`, recorded. The hold comes first: no word that
 another item's own nodes give (a page cut, a count that disagrees, a
 node that does not read) answers for the item asked. A link read from
@@ -229,8 +232,8 @@ and a status 404 or 410, fail the read `NotFound`, recorded once: the
 reads that answer a list give it to every key asked, and the together
 read of body edits fails, as it fails on all that names no one number.
 The graphql reads ask through the persisted operations: the body names
-the operation, never the document text (the factory's decision 196),
-and gives no variable: the host fills the owner and the name from the
+the operation, never the document text (the factory's decision 196), and
+gives no variable: the host fills the owner and the name from the
 instance and every other variable from the port call in flight, and a
 mapping whose graphql routes do not keep those words does not load. The
 history (`IssueEvents`) rests on one such host duty: the host fills the
@@ -239,15 +242,14 @@ table. The component maps the same table (`HISTORY_TYPES` in
 `reads_graphql.rs`) to refuse an `only` no item type gives and to keep
 the events of the kinds asked; it sends no `$types` of its own, so no
 law reads a sent `$types`. An operation the corpus does not hold builds
-nothing, before any request.
-Every operation outside them, read or write, arrives as the ports'
-`Refused(Unsupported)`, and words a request cannot be built from never
-reach the host: fail closed, never sent. The three web words (`cite`,
-`link`, `new_ticket_link`) are not calls and answer as unwired: an
-empty cite, no link, and for the new ticket link a reserved link
-(`https://adapter.invalid/`, RFC 6761) that keeps the web link rule
-and opens nothing, answered because the component knows no owner or
-name to build the site's page from.
+nothing, before any request. Every operation outside them, read or
+write, arrives as the ports' `Refused(Unsupported)`, and words a request
+cannot be built from never reach the host: fail closed, never sent. The
+three web words (`cite`, `link`, `new_ticket_link`) are not calls and
+answer as unwired: an empty cite, no link, and for the new ticket link a
+reserved link (`https://adapter.invalid/`, RFC 6761) that keeps the web
+link rule and opens nothing, answered because the component knows no
+owner or name to build the site's page from.
 
 The three write realms, the tickets writes, the blueprint writes and
 the code host writes, wait for their work: none opens, and every
