@@ -1134,6 +1134,46 @@ fn reads_graphql_the_closers_read_fails_closed_on_a_node_it_cannot_name() {
     assert!(reads_graphql::several_with_closers(bad.as_bytes()).is_none());
 }
 
+/// The several read of the two asked tickets: each number with its
+/// digest whole, the marks of the site kept beside the answer. The read
+/// asks nothing of closers or merged changes, so a node that carries
+/// neither still answers (composed from the IssuesWithClosers document's
+/// shape, without the closer fields); an alias left out was not asked;
+/// and the refusals: a present alias the site holds not, and a node that
+/// does not read whole.
+#[test]
+fn reads_graphql_the_several_read_holds_the_digests_and_their_marks() {
+    let marked = r#"{"number":947,"title":"Marked","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"u","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":1,"nodes":[{"name":"tehas:shipped"}]},"parent":null,"closes":{"nodes":[]}}"#;
+    let open = r#"{"number":951,"title":"Open","body":"","state":"OPEN","stateReason":null,"url":"u2","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closes":{"nodes":[]}}"#;
+    let body = format!(
+        r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{marked},"s2":{open}}}}}}}"#
+    );
+    let got = reads_graphql::several(body.as_bytes()).expect("the digests");
+    assert_eq!(got.len(), 2, "the two numbers asked");
+    assert_eq!(got[0].0, "947");
+    assert_digest(&got[0].1, "947", "Marked", "closed:done");
+    let words: Vec<String> = got[0].1.marks.iter().map(mark_word).collect();
+    assert_eq!(words, ["state:Shipped".to_string()]);
+    assert_eq!(got[0].1.labels, ["tehas:shipped".to_string()]);
+    assert_eq!(got[1].0, "951");
+    assert_digest(&got[1].1, "951", "Open", "open");
+    assert!(
+        got[0].1.marks_held.is_empty(),
+        "the document gives no ids, so none is held"
+    );
+    let empty = r#"{"data":{"repository":{"databaseId":1411216280}}}"#;
+    assert_eq!(
+        reads_graphql::several(empty.as_bytes())
+            .expect("none asked")
+            .len(),
+        0
+    );
+    let null = r#"{"data":{"repository":{"databaseId":1411216280,"s0":null}}}"#;
+    assert!(reads_graphql::several(null.as_bytes()).is_none());
+    let bad = r#"{"data":{"repository":{"databaseId":1411216280,"s0":{"number":1}}}}"#;
+    assert!(reads_graphql::several(bad.as_bytes()).is_none());
+}
+
 /// The body edits read of the never-edited issue: the three versions the
 /// site gives whole, oldest first, under the one alias asked (the node of
 /// a recording carried under the alias the committed document gives).
@@ -1609,6 +1649,7 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
             reads_graphql::several_with_closers(body).is_none(),
             "several_with_closers"
         );
+        assert!(reads_graphql::several(body).is_none(), "several");
         assert!(reads_graphql::body_edits(body).is_none(), "body_edits");
         assert!(
             reads_graphql::body_edits_of(body).is_none(),
@@ -1870,9 +1911,12 @@ fn reads_graphql_the_activity_read_keeps_the_site_order_and_fails_closed() {
     assert_eq!(happened_word(&got.items[0].what), "pushed");
     assert_eq!(happened_word(&got.items[1].what), "reopened");
     // The page info's more word, with the cursor to read on from.
-    let got =
-        reads_graphql::activity(&timeline_body(std::slice::from_ref(&early), true, Some("NA")))
-            .expect("one");
+    let got = reads_graphql::activity(&timeline_body(
+        std::slice::from_ref(&early),
+        true,
+        Some("NA"),
+    ))
+    .expect("one");
     assert!(got.more, "the site holds more than the page");
     assert!(
         reads_graphql::activity(&timeline_body(&[early], true, None)).is_none(),
