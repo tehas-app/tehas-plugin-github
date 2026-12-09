@@ -1,10 +1,12 @@
 //! The adapter's persisted operations: every GraphQL document it may
 //! name, each fixed text with its sha256, as the factory's corpus holds
 //! them. Nothing the adapter sends is built from a call's input: a
-//! number, a label, a node id or a page size goes in a variable, never
-//! in the text, and a graphql request names its operation and gives its
-//! variables, never the document (the factory's decision 196): the host
-//! holds the text and sends it.
+//! number, a label, a node id or a page size stands in a variable in the
+//! factory's document, never in the text, and a graphql request names its
+//! operation and gives no variable, never the document (the factory's
+//! decision 196): the host holds the text, fills every variable of the
+//! persisted operation from the instance and the port call in flight,
+//! and sends it.
 //!
 //! [`persisted`] is the list the release carries at `dist/operations.json`
 //! in the shape of the factory's `api/adapter-operations.schema.json`,

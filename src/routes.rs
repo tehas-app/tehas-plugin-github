@@ -12,8 +12,10 @@
 //! the words the spec uses: operation, kind, method, path template,
 //! origin and pools, the typed value of every key, and the `when` of a
 //! conditional write's second step. The host fills `{owner}` and
-//! `{repo}` from the instance; the adapter never names them, and the
-//! composites (`head`, the search string) are the host's to build.
+//! `{repo}` from the instance, and every variable of a persisted
+//! graphql route beside them, from the instance and the port call in
+//! flight; the adapter never names any of them, and the composites
+//! (`head`, the search string) are the host's to build.
 
 use serde::Deserialize;
 
@@ -272,6 +274,20 @@ impl Mapping {
         self.route(operation)
             .is_some_and(|r| r.pools.iter().any(|p| p == "writes"))
     }
+
+    /// Whether every graphql route gives the host every variable: each
+    /// variable of each graphql route is an `instance` word, as the
+    /// factory's persisted operation gate requires. false is the refusal
+    /// of the whole persisted set, fail closed, as the corpus check
+    /// reads its own list: a mapping that lets a caller name one word on
+    /// one graphql route answers every graphql read as unbuildable,
+    /// before any request.
+    pub fn graphql_words_are_the_hosts(&self) -> bool {
+        self.routes
+            .iter()
+            .filter(|r| r.kind == Kind::Graphql)
+            .all(|r| r.variables.iter().all(|v| v.source == "instance"))
+    }
 }
 
 /// Whether `writes` goes over a cap of `most`, where `is_write` names the
@@ -319,10 +335,12 @@ use crate::transport::Outbound;
 
 /// The words of one call of the shell's builder: the caller's value of
 /// each template variable that is not the host's, the query keys it asked
-/// for with their values, the declared variables of a graphql call, a
-/// write's payload, and the answer a conditional write follows. The host
-/// fills its own words (`owner` and `repo`), the credential and the ids
-/// of the call: none of them is the caller's to give.
+/// for with their values, the variables of a graphql call (which it must
+/// leave empty: the host fills every variable of a persisted operation),
+/// a write's payload, and the answer a conditional write follows. The host
+/// fills its own words (`owner` and `repo`, and every variable of a
+/// persisted route), the credential and the ids of the call: none of them
+/// is the caller's to give.
 pub struct Call {
     pub arguments: Vec<(String, String)>,
     pub query: Vec<(String, String)>,
@@ -421,59 +439,36 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
         m.check_query_key(operation, key)?;
     }
     // The body: only a write carries its own; a graphql call names its
-    // persisted operation and gives the caller's declared variables,
-    // never the document text, never a payload of its own, and never an
-    // operation the corpus does not hold (10.10, the factory's decision
-    // 196): the host holds the text and sends it. A graphql operation
-    // with no persisted entry of the same name, byte and sha256, builds
-    // nothing here, before any request.
+    // persisted operation and gives no variable, never the document
+    // text, never a payload of its own, and never an operation the
+    // corpus does not hold (10.10, the factory's decision 196): the
+    // host holds the text and sends it, and fills every variable of the
+    // persisted operation from the instance and the port call in flight.
+    // A graphql operation with no persisted entry of the same name, byte
+    // and sha256, builds nothing here, before any request; and so does
+    // every graphql read when the mapping lets a caller name a word on
+    // any graphql route, fail closed, as the corpus check does.
     let body = match route.kind {
         Kind::Graphql => {
+            if !m.graphql_words_are_the_hosts() {
+                return Err(format!(
+                    "{operation} is a graphql read: a persisted route names a caller's word"
+                ));
+            }
             if call.body.is_some() {
                 return Err(format!(
                     "{operation} is a graphql call: it carries no payload of its own"
                 ));
             }
-            for (key, _) in &call.variables {
-                if !route.variables.iter().any(|v| &v.name == key) {
-                    return Err(format!("{key} is no variable of {operation}"));
-                }
+            if let Some((name, _)) = call.variables.first() {
+                return Err(format!(
+                    "{name} is no word of the adapter: the host fills every variable of {operation}"
+                ));
             }
             let doc = crate::corpus::document(operation)
                 .ok_or_else(|| format!("{operation} names no persisted operation of the corpus"))?;
-            let mut vars = serde_json::Map::new();
-            for (name, value) in &call.variables {
-                let var = route
-                    .variables
-                    .iter()
-                    .find(|v| &v.name == name)
-                    .ok_or_else(|| format!("{name} is no variable of {operation}"))?;
-                let json = if var.ty == "number" {
-                    if value.is_empty()
-                        || value.len() > 10
-                        || !value.bytes().all(|b| b.is_ascii_digit())
-                    {
-                        return Err(format!(
-                            "{name} is not a number of the mapping: a number is a decimal of at most ten digits"
-                        ));
-                    }
-                    value
-                        .parse::<u64>()
-                        .map(serde_json::Value::from)
-                        .map_err(|_| format!("{name} is no number for {operation}"))?
-                } else if doc.text.contains(&format!("${name}: Boolean")) {
-                    match value.as_str() {
-                        "true" => serde_json::Value::Bool(true),
-                        "false" => serde_json::Value::Bool(false),
-                        _ => return Err(format!("{name} is no boolean for {operation}")),
-                    }
-                } else {
-                    serde_json::Value::String(value.clone())
-                };
-                vars.insert(name.clone(), json);
-            }
             Some(
-                serde_json::json!({ "operationName": doc.name, "variables": vars })
+                serde_json::json!({ "operationName": doc.name, "variables": {} })
                     .to_string()
                     .into_bytes(),
             )

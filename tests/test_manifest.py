@@ -78,18 +78,24 @@ CREDENTIALED = ["api"]
 
 # The port mapping the host's gate reads (spec 10.1): the factory's own
 # bytes, which no command writes or checks yet on either side, and
-# this repository carries them unchanged in src/, where the component
-# compiles them in; bin/build copies them to dist/routes.json in the
-# package. The sha256 is the factory's mapping pinned whole: a
-# changed, added or removed route fails here, not first at the host's
-# vetting.
+# this repository carries them in src/, where the component compiles
+# them in; bin/build copies them to dist/routes.json in the package.
+# The one departure from the factory's bytes is the final boss ruling of
+# 2026-12-09 (msg 6231): on every persisted graphql route the
+# repository name is an instance word beside the owner, so the host
+# fills both, as the factory's persisted operation gate requires every
+# variable of a persisted route to be an instance word; the mapping
+# joins the factory's bytes again with the caller work (tehas
+# factory#3325). The sha256 pins the mapping whole: a changed, added or
+# removed route, or a route that takes back a caller's word, fails here,
+# not first at the host's vetting.
 ROUTES = ROOT / "src" / "routes.json"
 # What each vendored crate under crates/ was copied from, as data beside
 # the crates it describes; bin/build copies it to dist/PROVENANCE.
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "17b5ada8119686307bd73e77b018b1fa2335688706e17838a9add82dcc3597fb"
+ROUTES_SHA256 = "f54a16c9dbcf9ec61948a61d43c09cee1afab01bbab9afc950fa905246099128"
 # The typed value words of part 10.1's table, closed, and the host's
 # composites that no route may ask for.
 TYPED_WORDS = frozenset({"number", "bigid", "sha", "ref", "tag", "label", "login", "datetime"})
