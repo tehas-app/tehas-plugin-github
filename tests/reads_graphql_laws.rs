@@ -1871,7 +1871,8 @@ fn reads_graphql_the_activity_read_keeps_the_site_order_and_fails_closed() {
     assert_eq!(happened_word(&got.items[1].what), "reopened");
     // The page info's more word, with the cursor to read on from.
     let got =
-        reads_graphql::activity(&timeline_body(&[early.clone()], true, Some("NA"))).expect("one");
+        reads_graphql::activity(&timeline_body(std::slice::from_ref(&early), true, Some("NA")))
+            .expect("one");
     assert!(got.more, "the site holds more than the page");
     assert!(
         reads_graphql::activity(&timeline_body(&[early], true, None)).is_none(),
