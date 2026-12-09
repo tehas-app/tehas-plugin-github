@@ -563,7 +563,9 @@ const NO_TICKET_LINK: &str = "https://adapter.invalid/";
 
 /// Where an aliased batch document asks its keys: under the one project,
 /// whose null a NOT_FOUND scoped to it vouches for as no project at all,
-/// so that every key asked is `NotFound`.
+/// the read's `NotFound`, as a status 404 or 410 is: each key's for the
+/// batch reads that answer a list, the whole read's for the together
+/// read.
 const NO_PROJECT: Asked = Asked::Vouched(&["repository"]);
 
 /// Where the issue documents (`IssueEvents`, `IssueBlockers`,
@@ -1081,11 +1083,14 @@ trait Handle {
     /// node is its key's value or its own unread word, and a null the
     /// site's NOT_FOUND vouches for is `NotFound` for its key alone; a
     /// project null that a NOT_FOUND scoped to it vouches for
-    /// ([`NO_PROJECT`]) holds no key at all, and is `NotFound` for every
-    /// key asked, recorded once; an answer that leaves an asked key out,
-    /// names a number not asked, or holds an alias past the keys fails
-    /// the read, `Unread(Malformed)`. A failed read, refused or met, is
-    /// recorded once and is the `Err` the caller gives every key.
+    /// ([`NO_PROJECT`]) holds no key at all and fails the read
+    /// `NotFound`, as a status 404 or 410 does; an answer that leaves an
+    /// asked key out, names a number not asked, or holds an alias past
+    /// the keys fails the read, `Unread(Malformed)`. A failed read,
+    /// refused or met, is recorded once and is the `Err` the caller
+    /// answers: each key's for the reads that answer a list
+    /// ([`each_key`]), the read's own for the together read, where a
+    /// failure the site names no one number for fails the read.
     fn batch<K, V>(
         &self,
         port: &str,
@@ -1114,16 +1119,7 @@ trait Handle {
                 _ => return refused(Refusal::Invalid),
             }
         }
-        let slots = match self.read_asked(port, method, no_words(), Some(NO_PROJECT), read) {
-            Ok(slots) => slots,
-            Err(wit_site::Outcome::NotFound) => {
-                return Ok(keys
-                    .iter()
-                    .map(|key| (key.clone(), Err(wit_site::Outcome::NotFound)))
-                    .collect());
-            }
-            Err(outcome) => return Err(outcome),
-        };
+        let slots = self.read_asked(port, method, no_words(), Some(NO_PROJECT), read)?;
         let malformed = || Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
         let mut answers = Vec::with_capacity(keys.len());
         for (index, slot) in slots.into_iter().enumerate() {
@@ -3126,11 +3122,12 @@ mod tests {
     /// The aliased batch reads answer the ports' `NotFound` for every key
     /// asked where the site holds no project at all: `data.repository`
     /// null beside a NOT_FOUND scoped to `["repository"]`, as the single
-    /// keyed reads do. The together read of body edits answers each
-    /// number `NotFound`, not a failed read. A repository null with no
-    /// error, with a FORBIDDEN, or with a NOT_FOUND scoped to an alias
-    /// below it stays `Unread(Malformed)`, and the NotFound reaches the
-    /// handle's tally.
+    /// keyed reads do, and a status 404 or 410, as a failed read always
+    /// gave each key. The together read of body edits fails the read
+    /// with `NotFound` at both: neither names one number. A repository
+    /// null with no error, with a FORBIDDEN, or with a NOT_FOUND scoped
+    /// to an alias below it stays `Unread(Malformed)`, and the NotFound
+    /// reaches the handle's tally.
     #[test]
     fn a_batch_read_of_a_project_the_site_holds_not_is_not_found_for_every_key() {
         let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
@@ -3195,19 +3192,35 @@ mod tests {
             } else {
                 Ok(vec![malformed.clone(), malformed.clone()])
             };
+            let none = if together {
+                Err(not_found.clone())
+            } else {
+                Ok(vec![not_found.clone(), not_found.clone()])
+            };
+            let ok = |body: Vec<u8>| (200, body);
             let cases = [
                 (
-                    gone(&at("NOT_FOUND", r#"["repository"]"#)),
-                    Ok(vec![not_found.clone(), not_found.clone()]),
+                    ok(gone(&at("NOT_FOUND", r#"["repository"]"#))),
+                    none.clone(),
                 ),
-                (gone(&at("FORBIDDEN", r#"["repository"]"#)), unread.clone()),
-                (gone("null"), unread.clone()),
-                (gone(&at("NOT_FOUND", r#"["repository","s0"]"#)), unread),
+                ((404, Vec::new()), none.clone()),
+                ((410, Vec::new()), none),
+                (
+                    ok(gone(&at("FORBIDDEN", r#"["repository"]"#))),
+                    unread.clone(),
+                ),
+                (ok(gone("null")), unread.clone()),
+                (ok(gone(&at("NOT_FOUND", r#"["repository","s0"]"#))), unread),
             ];
-            for (body, want) in cases {
-                let (got, asked) = through(vec![answered(200, &[], &body)], &read);
+            for ((status, body), want) in cases {
+                let (got, asked) = through(vec![answered(status, &[], &body)], &read);
                 assert_eq!(asked.len(), 1, "{name}");
-                assert_eq!(got, want, "{name}: {}", String::from_utf8_lossy(&body));
+                assert_eq!(
+                    got,
+                    want,
+                    "{name}: {status} {}",
+                    String::from_utf8_lossy(&body)
+                );
             }
         }
         let handle = Tickets::default();
@@ -4204,8 +4217,10 @@ mod tests {
     /// history longer than the bound, and one that does not read whole,
     /// are that number's own `Unread`, for the alias names the one number
     /// they fail for, and the rest answer. Only what the site names no one
-    /// number for fails the read: a failed request, an error that is no
-    /// NOT_FOUND of an alias, an answer that leaves an asked number out.
+    /// number for fails the read: a failed request (a status 404 or 410
+    /// among them, `NotFound`), a project the site holds not (`NotFound`),
+    /// an error that is no NOT_FOUND of an alias, an answer that leaves an
+    /// asked number out.
     /// That failure is recorded once on the handle's tally; a number's own
     /// word is the value's and records no row.
     #[test]
@@ -4262,6 +4277,13 @@ mod tests {
             ),
             answered(200, &[], &aliased_answer(&[("s0", seven.clone())], "null")),
             answered(503, &[], b""),
+            answered(404, &[], b""),
+            answered(410, &[], b""),
+            answered(
+                200,
+                &[],
+                br#"{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"]}]}"#,
+            ),
         ];
         for reply in failing {
             let handle = Blueprints::default();

@@ -36,11 +36,13 @@
   read where the site answers its ref null; every other error stays
   `Unread(Malformed)`. The aliased batch reads (the several digests,
   with closers or not, the body edits of several numbers, alone or
-  together, and the blockers of several numbers) answer a repository
-  null that a NOT_FOUND scoped to the repository vouches for as
-  `NotFound` for every key asked. The together read of body edits fails
-  only on what names no one number, and keeps each number's own `Unread`
-  with it. A link read from the site keeps the world's web link rule or
+  together, and the blockers of several numbers) read a repository
+  null that a NOT_FOUND scoped to the repository vouches for as a
+  `NotFound` of the read, recorded once, as they read a status 404 or
+  410: the reads that answer a list give it to every key asked, and the
+  together read of body edits fails `NotFound`. The together read fails
+  only on what names no one number, and keeps each number's own
+  `Unread` with it. A link read from the site keeps the world's web link rule or
   its item is `Unread(Malformed)`; the search reads count their raw
   nodes against the call's `first` before dropping any; and the batch
   comment edits, still unregistered, are keyed by the ids asked. The new
