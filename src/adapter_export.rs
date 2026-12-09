@@ -3,14 +3,13 @@
 //! Every method of the three resources answers through one funnel,
 //! [`answer`], and the funnel decides from the mapping alone: an
 //! operation the mapping does not name, or one it names but that is not
-//! yet readable, is not served, and the ports' `Refused(Unsupported)`
+//! readable, is not served, and the ports' `Refused(Unsupported)`
 //! stands (10.2: ports not served answer as the trait says). Nothing here
 //! answers from a guess: no number, name or link is made up at this seam.
-//! The `readable` set is empty until the caller work (tehas-factory#3325)
-//! registers the operations whose arguments the host fills and whose
-//! answers this crate decodes; when it lands, the operations join
-//! [`readable`] beside the port that owns them and the send path below
-//! starts carrying requests to the shell.
+//! The `readable` set holds the served reads of the caller work
+//! (tehas-factory#3325): [`SERVED_READS`] names them beside the port that
+//! owns them, the raising of [`SERVED`] comes in the same breath, and the
+//! send path below carries their requests to the shell.
 //!
 //! `cite`, `link` and `new_ticket_link` answer without asking the funnel:
 //! they build no request at all (they name a web address, not a call),
@@ -136,21 +135,36 @@ fn mapping() -> Option<&'static routes::Mapping> {
 /// How many operations answer through the shell, the registration word
 /// of the caller work (tehas-factory#3325): an operation joins
 /// [`readable`] and raises this count together, never one without the
-/// other. The load below is sequential-consistent, so no build may
-/// reason about its value: the send path must stay linked whatever the
-/// empty set reads as now, or the world's `http.request` import would
-/// be folded out of the component and the host would have nothing to
-/// vet (10.3, R13).
+/// other, and both come from [`SERVED_READS`] in the same breath. The
+/// load below is sequential-consistent, so no build may reason about
+/// its value: the send path must stay linked whatever the set reads as
+/// now, or the world's `http.request` import would be folded out of the
+/// component and the host would have nothing to vet (10.3, R13).
 static SERVED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The operations that answer through the shell, by their mapping name
-/// (`port.method`). Empty until the caller work (tehas-factory#3325):
-/// each entry needs the host's instance words and query keys on its way
-/// in and a decoder for its answer on its way out, and both arrive
-/// there, together with the raising of [`SERVED`].
+/// The read operations the component serves through the shell, by their
+/// mapping name (`port.method`): the rest reads of the committed
+/// mapping whose words the adapter can give itself, the instance words
+/// the host fills, the route's listed query keys and the caller's
+/// template arguments. Each entry names its route in `routes.json`,
+/// builds its request there through [`crate::routes::request`], and has
+/// its answer read by the two tables, the status table and the error
+/// table; its 2xx arm reads as the ports' unread answer until its
+/// reader joins (10.2's `Unread`). Nothing else is served: every
+/// operation outside this set, read or write, keeps the ports'
+/// `Refused(Unsupported)`, which is fail closed and never fail open.
+const SERVED_READS: [&str; 2] = ["code_host.releases", "tickets.notes"];
+
+/// The operations that answer through the shell, made once from
+/// [`SERVED_READS`] together with the raising of [`SERVED`], never one
+/// without the other.
 fn readable() -> &'static BTreeSet<String> {
     static READABLE: OnceLock<BTreeSet<String>> = OnceLock::new();
-    READABLE.get_or_init(BTreeSet::new)
+    READABLE.get_or_init(|| {
+        let set: BTreeSet<String> = SERVED_READS.into_iter().map(String::from).collect();
+        SERVED.store(set.len(), std::sync::atomic::Ordering::SeqCst);
+        set
+    })
 }
 
 /// What the gates answer for one `port.method`: whether the operation
