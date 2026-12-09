@@ -439,9 +439,8 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
                     return Err(format!("{key} is no variable of {operation}"));
                 }
             }
-            let doc = crate::corpus::document(operation).ok_or_else(|| {
-                format!("{operation} names no persisted operation of the corpus")
-            })?;
+            let doc = crate::corpus::document(operation)
+                .ok_or_else(|| format!("{operation} names no persisted operation of the corpus"))?;
             let mut vars = serde_json::Map::new();
             for (name, value) in &call.variables {
                 let var = route

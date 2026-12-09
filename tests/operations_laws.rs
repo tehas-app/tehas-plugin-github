@@ -31,7 +31,7 @@ fn word_for(ty: &str) -> String {
 
 /// The call that gives every caller's variable of `route` a word of its
 /// type: the words the funnel's method gives, here the whole set.
-fn full_call(m: &Mapping, route: &Route) -> Call {
+fn full_call(route: &Route) -> Call {
     let variables = route
         .variables
         .iter()
@@ -55,7 +55,7 @@ fn a_graphql_request_names_its_operation_and_never_a_document() {
     let m = committed();
     let mut served = 0;
     for route in m.routes.iter().filter(|r| r.kind == Kind::Graphql) {
-        let request = routes::request(&m, &route.operation, &full_call(&m, route))
+        let request = routes::request(&m, &route.operation, &full_call(route))
             .unwrap_or_else(|why| panic!("{}: {why}", route.operation));
         assert_eq!(request.method, "POST", "{}", route.operation);
         assert_eq!(request.path, "/graphql", "{}", route.operation);
@@ -70,13 +70,21 @@ fn a_graphql_request_names_its_operation_and_never_a_document() {
             "{}: the body must name the operation",
             route.operation
         );
-        assert!(given["variables"].is_object(), "{}: the variables", route.operation);
+        assert!(
+            given["variables"].is_object(),
+            "{}: the variables",
+            route.operation
+        );
         assert!(
             given["query"].is_null(),
             "{}: the body must never carry a document: {text}",
             route.operation
         );
-        assert!(!text.contains("query "), "{}: a document stands in the body", route.operation);
+        assert!(
+            !text.contains("query "),
+            "{}: a document stands in the body",
+            route.operation
+        );
         served += 1;
     }
     assert!(served > 50, "the mapping holds {served} graphql routes");
@@ -89,7 +97,7 @@ fn a_graphql_request_names_its_operation_and_never_a_document() {
 fn the_variables_cross_typed_as_the_document_declares_them() {
     let m = committed();
     let items = m.route("Items").expect("the Items route");
-    let mut call = full_call(&m, items);
+    let mut call = full_call(items);
     for (name, value) in &mut call.variables {
         if name == "n0" {
             *value = "12".to_string();
@@ -104,10 +112,26 @@ fn the_variables_cross_typed_as_the_document_declares_them() {
     let request = routes::request(&m, "Items", &call).expect("a request");
     let body = String::from_utf8(request.body.expect("a body")).expect("utf8");
     let given: Value = serde_json::from_str(&body).expect("the body reads");
-    assert_eq!(given["variables"]["n0"], Value::from(12), "a number crosses as a number");
-    assert_eq!(given["variables"]["n9"], Value::from(7), "a number crosses as a number");
-    assert_eq!(given["variables"]["use0"], Value::Bool(true), "a Boolean crosses as a Boolean");
-    assert_eq!(given["variables"]["use1"], Value::Bool(false), "a Boolean crosses as a Boolean");
+    assert_eq!(
+        given["variables"]["n0"],
+        Value::from(12),
+        "a number crosses as a number"
+    );
+    assert_eq!(
+        given["variables"]["n9"],
+        Value::from(7),
+        "a number crosses as a number"
+    );
+    assert_eq!(
+        given["variables"]["use0"],
+        Value::Bool(true),
+        "a Boolean crosses as a Boolean"
+    );
+    assert_eq!(
+        given["variables"]["use1"],
+        Value::Bool(false),
+        "a Boolean crosses as a Boolean"
+    );
     assert_eq!(
         given["variables"]["name"],
         Value::String("a-word".to_string()),
@@ -121,13 +145,16 @@ fn the_variables_cross_typed_as_the_document_declares_them() {
 fn a_number_that_is_no_decimal_builds_nothing() {
     let m = committed();
     let items = m.route("Items").expect("the Items route");
-    let mut call = full_call(&m, items);
+    let mut call = full_call(items);
     for (name, value) in &mut call.variables {
         if name == "n0" {
             *value = "12x".to_string();
         }
     }
-    assert!(routes::request(&m, "Items", &call).is_err(), "a word of letters built a request");
+    assert!(
+        routes::request(&m, "Items", &call).is_err(),
+        "a word of letters built a request"
+    );
 }
 
 /// An operation the corpus does not hold builds nothing: a graphql route
@@ -168,5 +195,8 @@ fn an_operation_with_no_document_builds_nothing() {
         body: None,
         trigger: None,
     };
-    assert!(routes::request(&m, "Ghost", &call).is_err(), "a ghost operation built a request");
+    assert!(
+        routes::request(&m, "Ghost", &call).is_err(),
+        "a ghost operation built a request"
+    );
 }

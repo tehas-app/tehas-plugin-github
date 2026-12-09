@@ -187,6 +187,7 @@ pub fn operation(text: &str) -> Result<String, String> {
 /// cannot be made. The held tests of this builder and of [`operation`]
 /// stay as the law of the shape a corpus entry must have; the component
 /// itself reads only [`persisted`].
+#[cfg(test)]
 fn collect(texts: Vec<String>) -> Result<Vec<Operation>, String> {
     let mut by_name: BTreeMap<String, String> = BTreeMap::new();
     for text in texts {
@@ -286,7 +287,10 @@ mod tests {
                 op.name
             );
             assert_eq!(operation(&op.text).ok().as_deref(), Some(op.name.as_str()));
-            assert_eq!(document(&op.name).map(|d| d.text.as_str()), Some(op.text.as_str()));
+            assert_eq!(
+                document(&op.name).map(|d| d.text.as_str()),
+                Some(op.text.as_str())
+            );
         }
         let mut names: Vec<&str> = list.iter().map(|op| op.name.as_str()).collect();
         names.dedup();

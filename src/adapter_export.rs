@@ -7,9 +7,16 @@
 //! stands (10.2: ports not served answer as the trait says). Nothing here
 //! answers from a guess: no number, name or link is made up at this seam.
 //! The `readable` set holds the served reads of the caller work
-//! (tehas-factory#3325): [`SERVED_READS`] names them beside the port that
-//! owns them, the raising of [`SERVED`] comes in the same breath, and the
-//! send path below carries their requests to the shell.
+//! (tehas-factory#3325): [`SERVED_READS`] names each beside the port and
+//! method it answers and the operation of the mapping it calls, the
+//! raising of [`SERVED`] comes in the same breath, and the send path
+//! below carries their requests to the shell. A served read joins the
+//! list only when the component answers it whole: its method gives the
+//! call its words, and a typed reader reads the 2xx answer into the
+//! ports' value, so no served read answers `Unread` for a body that
+//! reads. The graphql reads ask through the persisted operations of the
+//! corpus: their bodies name the operation and its variables, never a
+//! document.
 //!
 //! `cite`, `link` and `new_ticket_link` answer without asking the funnel:
 //! they build no request at all (they name a web address, not a call),
@@ -149,18 +156,43 @@ fn mapping() -> Option<&'static routes::Mapping> {
 /// component and the host would have nothing to vet (10.3, R13).
 static SERVED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The read operations the component serves through the shell, by their
-/// mapping name (`port.method`): the rest reads of the committed
-/// mapping whose words the adapter can give itself, the instance words
-/// the host fills, the route's listed query keys and the caller's
-/// template arguments. Each entry names its route in `routes.json`,
-/// builds its request there through [`crate::routes::request`], and has
-/// its answer read by the two tables, the status table and the error
-/// table; its 2xx arm reads as the ports' unread answer until its
-/// reader joins (10.2's `Unread`). Nothing else is served: every
-/// operation outside this set, read or write, keeps the ports'
-/// `Refused(Unsupported)`, which is fail closed and never fail open.
-const SERVED_READS: [&str; 2] = ["code_host.releases", "tickets.notes"];
+/// One served read: the port and method it answers, and the operation
+/// of the mapping it calls. A read joins this list only when the
+/// component can answer it whole: its method gives the call its words,
+/// the mapping names its route, its document stands in the persisted
+/// corpus when it is a graphql read, and a typed reader reads its 2xx
+/// answer into the ports' value (the two tables read every other arm).
+/// Nothing else is served: every operation outside this list, read or
+/// write, keeps the ports' `Refused(Unsupported)`, which is fail closed
+/// and never fail open.
+struct ServedRead {
+    port: &'static str,
+    method: &'static str,
+    operation: &'static str,
+}
+
+/// The served reads. The rest reads of the committed mapping whose words
+/// the adapter can give itself: the instance words the host fills, the
+/// route's listed query keys and the caller's template arguments. The
+/// graphql reads answer through the persisted operations: the request
+/// names its document and gives its typed variables, never the text.
+const SERVED_READS: &[ServedRead] = &[
+    ServedRead {
+        port: "tickets",
+        method: "notes",
+        operation: "tickets.notes",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "releases",
+        operation: "code_host.releases",
+    },
+    ServedRead {
+        port: "identity",
+        method: "me",
+        operation: "Viewer",
+    },
+];
 
 /// The operations that answer through the shell, made once from
 /// [`SERVED_READS`] together with the raising of [`SERVED`], never one
@@ -168,7 +200,10 @@ const SERVED_READS: [&str; 2] = ["code_host.releases", "tickets.notes"];
 fn readable() -> &'static BTreeSet<String> {
     static READABLE: OnceLock<BTreeSet<String>> = OnceLock::new();
     READABLE.get_or_init(|| {
-        let set: BTreeSet<String> = SERVED_READS.into_iter().map(String::from).collect();
+        let set: BTreeSet<String> = SERVED_READS
+            .iter()
+            .map(|read| read.operation.to_string())
+            .collect();
         SERVED.store(set.len(), std::sync::atomic::Ordering::SeqCst);
         set
     })
@@ -199,16 +234,25 @@ enum Serving {
 /// method gives the caller's words and the request is built from them
 /// by [`crate::routes::request`].
 fn serving(port: &str, method: &str) -> Serving {
-    let operation = format!("{port}.{method}");
+    let Some(read) = SERVED_READS
+        .iter()
+        .find(|read| read.port == port && read.method == method)
+    else {
+        return Serving::Refused;
+    };
+    let operation = read.operation;
     let Some(mapping) = mapping() else {
         return Serving::Refused;
     };
     let set = readable();
     let served = SERVED.load(std::sync::atomic::Ordering::SeqCst);
-    if mapping.route(&operation).is_none() || served == 0 || !set.contains(operation.as_str()) {
+    if mapping.route(operation).is_none() || served == 0 || !set.contains(operation) {
         return Serving::Refused;
     }
-    Serving::Ask { mapping, operation }
+    Serving::Ask {
+        mapping,
+        operation: operation.to_string(),
+    }
 }
 
 /// A call of no words of its own: for a gate that serves an operation
@@ -333,6 +377,51 @@ fn ask_ports<T: Transport>(
     }
 }
 
+/// The reader of one served read: the answer's headers and 2xx body in,
+/// the ports' value out. None is a body that does not read, which the
+/// funnel answers as the ports' `Unread(Malformed)`, never as a value
+/// made up at this seam (10.2).
+type Reader<V> = fn(&[(String, String)], &[u8]) -> Option<V>;
+
+/// The reader of the viewer read: a graphql answer needs no header, so
+/// the body alone is read, the headers of the funnel's arm given the
+/// resting hand they are given for a graphql answer everywhere.
+fn read_viewer(_headers: &[(String, String)], body: &[u8]) -> Option<wit_site::Account> {
+    crate::reads_graphql::viewer(body)
+}
+
+/// The one ask of the funnel that answers a value: the request the
+/// mapping builds for `operation`, asked of `host` once; the failure
+/// arms read by the two tables as [`ask_ports`] reads them, and the 2xx
+/// arm reads by `read`, its unread word for a body that does not
+/// decode. Words the request cannot be built from answer
+/// `Refused(Invalid)` and reach no host, as in [`ask_ports`].
+fn ask_value<T: Transport, V>(
+    host: &mut T,
+    mapping: &routes::Mapping,
+    operation: &str,
+    call: &Call,
+    read: Reader<V>,
+) -> Result<V, Outcome> {
+    match routes::request(mapping, operation, call) {
+        Ok(request) => match host.request(&request) {
+            Ok(answer) => match status::decode(
+                answer.status,
+                &answer.headers,
+                &answer.body,
+                pool_of(mapping, operation),
+            ) {
+                Some(outcome) => Err(outcome),
+                None => {
+                    read(&answer.headers, &answer.body).ok_or(Outcome::Unread(Unread::Malformed))
+                }
+            },
+            Err(error) => Err(transport::failure(error).outcome),
+        },
+        Err(_) => Err(Outcome::Refused(Refusal::Invalid)),
+    }
+}
+
 /// The port word of an operation name (`port.method`).
 fn port_of(operation: &str) -> &str {
     operation.split('.').next().unwrap_or(operation)
@@ -423,6 +512,25 @@ trait Handle {
     ) -> wit_site::Outcome {
         let outcome = ask_ports(host, mapping, operation, call);
         self.recorded(port_of(operation), outcome)
+    }
+
+    /// One method's answer through the gates with the caller's words
+    /// it gives and its reader: what is not served records its
+    /// refusal; what is served asks the shell and reads the 2xx arm by
+    /// `read`, the value coming back whole or the answer failing closed
+    /// to its named outcome. Failures write the tally through
+    /// [`Handle::recorded`] alone; a value records no row.
+    fn read_words<V>(&self, port: &str, method: &str, call: Call, read: Reader<V>) -> Answer<V> {
+        match serving(port, method) {
+            Serving::Refused => Err(self.recorded(port, Outcome::Refused(Refusal::Unsupported))),
+            Serving::Ask { mapping, operation } => {
+                let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+                match ask_value(&mut shell, mapping, &operation, &call, read) {
+                    Ok(value) => Ok(value),
+                    Err(outcome) => Err(self.recorded(port, outcome)),
+                }
+            }
+        }
     }
 
     /// One method's answer through the gates with the caller's words
@@ -554,8 +662,11 @@ impl wit_site::GuestIdentity for Identity {
         self.reports.borrow_mut().drain()
     }
 
+    /// A served graphql read: the body names the persisted operation
+    /// `Viewer` and gives no variable, and the 2xx answer reads into
+    /// the ports' account; every other arm reads by the two tables.
     fn me(&self) -> Answer<wit_site::Account> {
-        Err(self.answered("identity", "me"))
+        self.read_words("identity", "me", no_words(), read_viewer)
     }
 
     fn standing(&self, _who: wit_site::AccountId) -> Answer<wit_site::Standing> {
@@ -673,14 +784,20 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     /// A served read: the caller's words go to the funnel, the number
-    /// of the ticket and the window's page size, and the answer reads
-    /// by the two tables.
+    /// of the ticket and the window's page size; the 2xx answer reads
+    /// into the ports' took of comments, and every other arm reads by
+    /// the two tables.
     fn notes(
         &self,
         key: wit_site::TicketKey,
         window: wit_site::Window,
     ) -> Answer<wit_site::TookComment> {
-        Err(self.answered_words("tickets", "notes", notes_words(&key, &window)))
+        self.read_words(
+            "tickets",
+            "notes",
+            notes_words(&key, &window),
+            crate::reads_rest::comments,
+        )
     }
 
     fn note_edits(
@@ -909,9 +1026,15 @@ impl wit_site::GuestCodeHost for CodeHost {
     }
 
     /// A served read: the caller's word is the list's size under the
-    /// route's listed key, and the answer reads by the two tables.
+    /// route's listed key; the 2xx answer reads into the ports' whole
+    /// of releases, and every other arm reads by the two tables.
     fn releases(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeRelease> {
-        Err(self.answered_words("code_host", "releases", releases_words(bound)))
+        self.read_words(
+            "code_host",
+            "releases",
+            releases_words(bound),
+            crate::reads_rest::releases,
+        )
     }
 
     fn recent_releases(&self, _first: u32) -> Answer<wit_site::TookRelease> {
@@ -1492,9 +1615,9 @@ mod tests {
     /// never one without the other.
     #[test]
     fn the_served_reads_are_registered_together_with_the_count() {
-        let want: BTreeSet<String> = ["code_host.releases", "tickets.notes"]
-            .into_iter()
-            .map(String::from)
+        let want: BTreeSet<String> = SERVED_READS
+            .iter()
+            .map(|read| read.operation.to_string())
             .collect();
         assert_eq!(*readable(), want);
         assert_eq!(
@@ -1506,15 +1629,75 @@ mod tests {
 
     /// The gates open for each served read: the mapping names its route,
     /// something is served, and it is readable, so the funnel asks the
-    /// shell for it rather than refusing.
+    /// shell for it rather than refusing. A served read that is not
+    /// named `port.method` is a graphql read: its document must stand in
+    /// the persisted corpus, or it is not served at all.
     #[test]
     fn the_served_reads_open_the_gates() {
-        for (port, method) in [("tickets", "notes"), ("code_host", "releases")] {
+        let m = mapping().expect("the committed mapping");
+        for read in SERVED_READS {
             assert!(
-                matches!(serving(port, method), Serving::Ask { .. }),
-                "{port}.{method} is a served read and must ask, not refuse"
+                matches!(serving(read.port, read.method), Serving::Ask { .. }),
+                "{}.{} is a served read and must ask, not refuse",
+                read.port,
+                read.method
             );
+            assert!(
+                m.route(read.operation).is_some(),
+                "no route for {}",
+                read.operation
+            );
+            if !read.operation.contains('.') {
+                assert!(
+                    crate::corpus::document(read.operation).is_some(),
+                    "{} is served without a persisted document",
+                    read.operation
+                );
+            }
         }
+    }
+
+    /// A graphql operation the corpus does not hold reaches no host: the
+    /// funnel reads its unbuildable call as its invalid input, fail
+    /// closed, before any request (the route-level law is
+    /// `tests/operations_laws.rs`).
+    #[test]
+    fn an_operation_with_no_document_refuses_before_any_request() {
+        let m = routes::Mapping {
+            mapping: routes::MAPPING,
+            origins: vec![routes::Origin {
+                id: "api".to_string(),
+                host: String::new(),
+                credential: "factory".to_string(),
+            }],
+            routes: vec![routes::Route {
+                operation: "Ghost".to_string(),
+                kind: routes::Kind::Graphql,
+                method: Some("POST".to_string()),
+                path: Some("/graphql".to_string()),
+                origin: "api".to_string(),
+                keys: Vec::new(),
+                pools: vec!["calls".to_string()],
+                credential: "factory".to_string(),
+                accept: None,
+                expect_size: None,
+                limit: None,
+                when: None,
+                variables: Vec::new(),
+            }],
+        };
+        let mut host = fake(status(200));
+        let got = ask(&mut host, &m, "Ghost", &no_words());
+        assert!(host.asked.is_empty(), "a ghost operation asked the host");
+        assert!(
+            matches!(
+                got,
+                wit_site::Outcome::Refused(
+                    crate::bindings::tehas::adapter::outcome::Refusal::Invalid
+                )
+            ),
+            "{got:?}"
+        );
     }
 
     /// An operation the component does not register answers as the trait
@@ -1524,7 +1707,6 @@ mod tests {
     fn an_unregistered_operation_refuses() {
         // Reads of a realm that opens but whose route the mapping
         // does not hold, so no word can be given for them:
-        refused(&answer("identity", "me"));
         refused(&answer("code_host", "facts"));
         refused(&answer("tickets", "recent"));
         // Routes the mapping holds that this round does not register:
@@ -1687,7 +1869,7 @@ mod tests {
     /// says: the ports' `Refused(Unsupported)`.
     #[test]
     fn a_method_outside_the_mapping_refuses() {
-        refused(&answer("identity", "me"));
+        refused(&answer("identity", "standing"));
         refused(&answer("code_host", "facts"));
     }
 
