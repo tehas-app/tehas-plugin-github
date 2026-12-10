@@ -1,0 +1,69 @@
+# The replayed exchanges
+
+`exchanges.json` lists every request the recordings under
+`tests/recorded` answer, each beside the recording that answers it. The
+plugin's own suite replays them through the recorded transport
+(`tests/recorded_transport/mod.rs`); a request no exchange holds is
+never answered, and the suite fails. Beside it:
+
+- The factory host's replay law (tehas-app/tehas-factory#4569) checks
+  the body of each graphql exchange against what its gate sends for the
+  port call the plugin's replay names. It holds the requests alone,
+  never what an answer holds.
+- The factory's port laws (tehas-app/tehas-factory#3326) are to answer
+  the component's `http` import from this list once their replay sits
+  behind the gate, keying each graphql exchange by its body as the key
+  below says, and answering a request no exchange holds as the site not
+  reached. They do not read it yet.
+
+## The key
+
+A request is matched on exactly this key, and on nothing else.
+
+A rest exchange: the origin id, the method, the path as the host fills
+it (`{owner}` and `{repo}` from the instance, every other variable from
+the call's words) and the query pairs joined in order, as `sent` names
+them.
+
+A graphql exchange is keyed by its body: the body the host sends after
+it fills the persisted operation's variables, compared as JSON:
+
+    {"operationName": <name>, "variables": {<every variable of the route>}}
+
+- The adapter hands the `http` import exactly
+  `{"operation": <name>, "variables": {}}`; the key is never that body,
+  always the host's filled one.
+- `variables` holds every variable the operation's route in
+  `src/routes.json` names, no more: `owner` and `name` from the
+  instance, and every other from the typed arguments of the port call in
+  flight, which the exchange names as `filled`.
+- A variable the port call does not fill is `null`, a cursor of a first
+  page among them.
+- Each value is filled from the type its route names, as the host
+  fills it: a JSON number for `number`, a JSON boolean for `bool`, an
+  array for `list(..)`, a string for every other word. The filled value
+  must then be of the JSON kind the document declares (a number for an
+  `Int`, a boolean for a `Boolean`, an array for a list, a string for
+  every other); a route whose type disagrees with its document fails
+  the replay.
+- The document's text (`query`) is the host's, sent beside the key and
+  no part of it; `query_sha256` names the sha256 the text must have.
+
+A graphql exchange also carries the rest exchange's fields (`outbound`,
+`sent`, `form`), and they are the same for every graphql exchange: the
+origin id `api`, `POST`, `/graphql` and no query. A reader that keys
+on the rest fields alone gets one key for all of them, and would
+answer every graphql request with one recording; it must not read a
+graphql exchange so. No two exchanges share a key unless both are
+graphql and their bodies differ.
+
+## Not served
+
+`NOT_SERVED.md` names every port method, filter, ask, sample and request
+the component does not serve at this release, each with its reason and
+its issue, the cursor pages among them: a page past the first is never
+an exchange, since the host fills no cursor. A graphql request one of
+the plugin's own laws asks that no recording of the document's shape
+answers is a row of its own section, named by its instance and the body
+the host sends; the recorded transport answers it as the site not
+reached, and fails the law on any other request no exchange holds.

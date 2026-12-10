@@ -350,12 +350,37 @@ const SERVED_READS: &[ServedRead] = &[
         method: "open-changes",
         operation: "BoardPulls",
     },
+    // The board's open changes with each change's first page of files,
+    // the document the factory's board reads them on.
+    ServedRead {
+        port: "board",
+        method: "open-changes-files",
+        operation: "BoardPullsFiles",
+    },
     // The code host realm: the changes page and the change's timeline,
     // each on its persisted operation, the host filling every variable.
+    // The changes read on the document of its filter: the list, the list
+    // beside the account asking (an author of the handle's own), or the
+    // changes by number (alone, or beside the account asking).
     ServedRead {
         port: "code_host",
         method: "changes",
         operation: "PullsList",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-viewer",
+        operation: "PullsListViewer",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-numbers",
+        operation: "PullsByNumber",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-numbers-viewer",
+        operation: "PullsByNumberViewer",
     },
     ServedRead {
         port: "code_host",
@@ -791,6 +816,35 @@ fn read_open_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site
 /// The reader of the changes read: the changes the filter took, whole.
 fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
     crate::reads_graphql::changes(body)
+}
+
+/// The reader of a changes read the component filters itself: the page,
+/// whether more follow, and the account asking where the document asks
+/// it.
+fn read_pulls_page(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<crate::reads_graphql::PullsPage> {
+    crate::reads_graphql::pulls_page(body)
+}
+
+/// The reader of the changes by number: the account asking where the
+/// document asks it, beside each alias's slot.
+fn read_pulls_by_number(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
+    crate::reads_graphql::pulls_by_number(body)
+}
+
+/// The reader of the board's open changes the component fills an ask of
+/// itself: the page, whether more follow, and each change's first page
+/// of files where the document asks them.
+fn read_board_page(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<crate::reads_graphql::BoardPage> {
+    crate::reads_graphql::board_page(body)
 }
 
 /// The reader of the activity read: the change's events, in the site's
@@ -1500,11 +1554,13 @@ enum ChangesCarry {
 }
 
 /// Whether `by` can express a change filter, decided before any request,
-/// as [`filter_carried`] decides a ticket filter: the ports'
-/// `Refused(Unsupported)` for an author, closing blueprints, a merge or
-/// an update time, numbers, bodies (neither document selects a body) and
-/// more marks than the document carries; `Refused(Invalid)` for a mark of
-/// no word, the caller's own bad input.
+/// as [`filter_carried`] decides a ticket filter: `Refused(Invalid)` for
+/// a mark of no word, the caller's own bad input; the ports'
+/// `Refused(Unsupported)` for bodies (no document selects a body) and
+/// more marks than the document carries. The changes read carries an
+/// author, closing blueprints, a merge or an update time and numbers,
+/// the component filtering on the fields its documents select
+/// ([`change_taken`]); the board's open changes carry none of them.
 fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> Result<(), Refusal> {
     if filter
         .carrying
@@ -1513,21 +1569,152 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> R
     {
         return Err(Refusal::Invalid);
     }
-    let marks = match by {
-        ChangesCarry::PullsList => 1,
-        ChangesCarry::BoardPulls => 0,
+    let (marks, filtered_here) = match by {
+        ChangesCarry::PullsList => (1, true),
+        ChangesCarry::BoardPulls => (0, false),
     };
-    if filter.author.is_some()
-        || !filter.closing.is_empty()
-        || filter.merged_since.is_some()
-        || filter.updated_since.is_some()
-        || !filter.numbers.is_empty()
-        || filter.bodies
+    if filter.bodies
         || filter.carrying.len() > marks
+        || (!filtered_here && (filtered_by_the_component(filter) || !filter.numbers.is_empty()))
     {
         return Err(Refusal::Unsupported);
     }
     Ok(())
+}
+
+/// Whether the component filters a change filter's list itself: an
+/// author, closing blueprints, a merge time or an update time, which no
+/// pulls document carries as a variable. Such a list is answered only
+/// from a whole page: a page that says more follows is refused
+/// ([`CodeHost::changes`]).
+fn filtered_by_the_component(filter: &wit_site::ChangeFilter) -> bool {
+    filter.author.is_some()
+        || !filter.closing.is_empty()
+        || filter.merged_since.is_some()
+        || filter.updated_since.is_some()
+}
+
+/// Whether a change filter takes `change`, as the factory's GitHub port
+/// takes a pull request (its `takes`): its state among the states, its
+/// author the one named (the account asking, by `viewer`, for the
+/// handle's own), its head the branch named, every mark of `carrying`
+/// held, a blueprint of `closing` of this project among those it closes,
+/// merged at or after `merged_since`, updated at or after
+/// `updated_since`, and its number among `numbers` where they are named,
+/// compared by value ([`number_named`]).
+fn change_taken(
+    filter: &wit_site::ChangeFilter,
+    viewer: Option<&str>,
+    change: &wit_site::ChangeDigest,
+) -> bool {
+    use world::{Author, ChangeState, ChangeStates, RefBlueprintNo};
+    let state = matches!(
+        (filter.states, &change.state),
+        (ChangeStates::All, _)
+            | (ChangeStates::Open, ChangeState::Open)
+            | (ChangeStates::Merged, ChangeState::Merged(_))
+            | (ChangeStates::Closed, ChangeState::Closed(_))
+    );
+    let by = change.author.as_ref().and_then(|a| a.id.as_deref());
+    let author = match &filter.author {
+        None => true,
+        Some(Author::Me) => viewer.is_some() && by == viewer,
+        Some(Author::Account(id)) => by == Some(id.as_str()),
+    };
+    let marks: Vec<String> = change.marks.iter().map(crate::table::mark_name).collect();
+    let carrying = filter
+        .carrying
+        .iter()
+        .all(|mark| marks.contains(&crate::table::mark_name(mark)));
+    let closing = filter.closing.is_empty()
+        || change.closes.iter().any(
+            |closes| matches!(closes, RefBlueprintNo::Here(no) if filter.closing.contains(no)),
+        );
+    let merged = filter
+        .merged_since
+        .is_none_or(|since| matches!(&change.state, ChangeState::Merged(m) if m.at >= since));
+    state
+        && author
+        && carrying
+        && closing
+        && merged
+        && filter.head.as_ref().is_none_or(|head| change.head == *head)
+        && filter
+            .updated_since
+            .is_none_or(|since| change.updated >= since)
+        && (filter.numbers.is_empty() || number_named(&filter.numbers, &change.no))
+}
+
+/// Whether `no` is among the numbers a filter names, by value: each
+/// word is asked as the number it parses to ([`Handle::asked_number`]),
+/// so a word with a leading zero names the change of its value. A word
+/// or a number that does not parse names nothing.
+fn number_named(numbers: &[String], no: &str) -> bool {
+    no.parse::<u64>()
+        .is_ok_and(|no| numbers.iter().any(|n| n.parse::<u64>() == Ok(no)))
+}
+
+/// Whether every change of a list the site filtered is one the filter
+/// asked ([`change_taken`]): the site was asked those states, that head
+/// and that mark, so a change of another is no change of the list, and
+/// the read that hands the list back is `Unread(Inconsistent)`.
+fn all_asked(filter: &wit_site::ChangeFilter, changes: &[wit_site::ChangeDigest]) -> bool {
+    changes
+        .iter()
+        .all(|change| change_taken(filter, None, change))
+}
+
+/// The open changes of `all` that close a blueprint of this project
+/// `change` closes, `change` itself counted where it is open, as the
+/// factory's board reads siblings: more than `each` fails the read
+/// `Unread(Cut)`; the siblings are the others, in the list's order.
+fn siblings_of(
+    change: &wit_site::ChangeDigest,
+    all: &[wit_site::ChangeDigest],
+    each: wit_site::Bound,
+) -> Result<Vec<wit_site::ChangeDigest>, Unread> {
+    use world::{ChangeState, RefBlueprintNo};
+    let here = |c: &wit_site::ChangeDigest| -> Vec<String> {
+        c.closes
+            .iter()
+            .filter_map(|r| match r {
+                RefBlueprintNo::Here(no) => Some(no.clone()),
+                RefBlueprintNo::Elsewhere(_) => None,
+            })
+            .collect()
+    };
+    let closes = here(change);
+    if closes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let same: Vec<&wit_site::ChangeDigest> = all
+        .iter()
+        .filter(|c| matches!(c.state, ChangeState::Open))
+        .filter(|c| here(c).iter().any(|no| closes.contains(no)))
+        .collect();
+    if same.len() > each as usize {
+        return Err(Unread::Cut);
+    }
+    Ok(same
+        .into_iter()
+        .filter(|c| c.no != change.no)
+        .cloned()
+        .collect())
+}
+
+/// Whether a change filter is every open change and nothing else: the
+/// one filter the board reads siblings beside, since they are read from
+/// the list itself.
+fn every_open(filter: &wit_site::ChangeFilter) -> bool {
+    matches!(filter.states, world::ChangeStates::Open)
+        && filter.author.is_none()
+        && filter.head.is_none()
+        && filter.carrying.is_empty()
+        && filter.closing.is_empty()
+        && filter.merged_since.is_none()
+        && filter.updated_since.is_none()
+        && filter.numbers.is_empty()
+        && !filter.bodies
 }
 
 /// Whether the open work document can fill `ask`, decided before any
@@ -1877,6 +2064,75 @@ impl wit_site::GuestTickets for Tickets {
     }
 }
 
+impl CodeHost {
+    /// The account asking, where the read is of the handle's own author:
+    /// the id the document's viewer gives, an answer with none
+    /// `Unread(Malformed)`, recorded; None where no viewer is asked.
+    fn viewer_asked(&self, me: bool, viewer: Option<u64>) -> Answer<Option<String>> {
+        match (me, viewer) {
+            (false, _) => Ok(None),
+            (true, Some(id)) => Ok(Some(id.to_string())),
+            (true, None) => Err(self.recorded("code_host", Outcome::Unread(Unread::Malformed))),
+        }
+    }
+
+    /// The changes a filter of numbers takes: one question of up to ten
+    /// numbers, alias i the i-th number named, each checked before any
+    /// request; more numbers than the document's aliases is the ports'
+    /// `Refused(Unsupported)`, recorded. A number the site holds not
+    /// (a null its NOT_FOUND vouches for) is no change taken; a node of
+    /// another number fails the read `Unread(Inconsistent)`; a node that
+    /// cannot be read whole fails it with its own word; the rest of the
+    /// filter is held here ([`change_taken`]). The changes come in the
+    /// order of their numbers, each once.
+    fn changes_by_number(
+        &self,
+        filter: &wit_site::ChangeFilter,
+        bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeChangeDigest> {
+        if filter.numbers.len() > ALIASES {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        }
+        let mut numbers = Vec::with_capacity(filter.numbers.len());
+        for no in &filter.numbers {
+            numbers.push(self.asked_number("code_host", Some(no))?);
+        }
+        let me = matches!(filter.author, Some(world::Author::Me));
+        let method = if me {
+            "changes-numbers-viewer"
+        } else {
+            "changes-numbers"
+        };
+        let (viewer, slots) = self.read_asked(
+            "code_host",
+            method,
+            no_words(),
+            Some(NO_PROJECT),
+            read_pulls_by_number,
+        )?;
+        let viewer = self.viewer_asked(me, viewer)?;
+        let mut taken: Vec<wit_site::ChangeDigest> = Vec::new();
+        for (index, slot) in slots.into_iter().enumerate() {
+            match (numbers.get(index), slot) {
+                (None, Slot::Absent) | (Some(_), Slot::NotFound) => {}
+                (Some(asked), Slot::Node(named, change)) => {
+                    self.held_to("code_host", &asked.to_string(), &named)?;
+                    let change =
+                        change.map_err(|word| self.recorded("code_host", Outcome::Unread(word)))?;
+                    if change_taken(filter, viewer.as_deref(), &change)
+                        && !taken.iter().any(|t| t.no == change.no)
+                    {
+                        taken.push(change);
+                    }
+                }
+                _ => return Err(self.recorded("code_host", Outcome::Unread(Unread::Malformed))),
+            }
+        }
+        taken.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
+        self.within("code_host", taken, bound)
+    }
+}
+
 impl wit_site::GuestCodeHost for CodeHost {
     /// The code host realm's handle opens, bound to the host's instance
     /// and actor; the opening makes the handle and asks nothing of the
@@ -1950,7 +2206,23 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// hold more is no whole answer, and a change that cannot be read
     /// whole is no answer, fail closed. The filter is kept: what the
     /// pulls list cannot carry is refused before any request
-    /// ([`change_filter_carried`]).
+    /// ([`change_filter_carried`]), and a list the site filtered that
+    /// names a change of another state, head or mark than asked is
+    /// `Unread(Inconsistent)` ([`all_asked`]).
+    ///
+    /// An author, closing blueprints, a merge time and an update time are
+    /// filtered here, on the fields the list selects, as the factory's
+    /// port filters them; an author of the handle's own reads the list
+    /// beside the account asking (`PullsListViewer`). Such a list is
+    /// answered from a whole page alone: a page that says more follows
+    /// is refused, `Refused(Unsupported)`, recorded, never a part of the
+    /// list filtered (the next page's cursor is no word the host fills);
+    /// the changes it takes come in the order of their numbers. Numbers
+    /// read the changes by number (`PullsByNumber`, or
+    /// `PullsByNumberViewer` beside the account asking), up to the
+    /// document's ten aliases, each number answered the one asked or
+    /// the read `Unread(Inconsistent)`; a number the site holds not is
+    /// no change taken.
     fn changes(
         &self,
         filter: wit_site::ChangeFilter,
@@ -1961,8 +2233,30 @@ impl wit_site::GuestCodeHost for CodeHost {
             "code_host",
             change_filter_carried(&filter, ChangesCarry::PullsList),
         )?;
-        let changes = self.read_words("code_host", "changes", no_words(), read_changes)?;
-        self.within("code_host", changes, bound)
+        if !filter.numbers.is_empty() {
+            return self.changes_by_number(&filter, bound);
+        }
+        if !filtered_by_the_component(&filter) {
+            let changes = self.read_words("code_host", "changes", no_words(), read_changes)?;
+            if !all_asked(&filter, &changes) {
+                return Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)));
+            }
+            return self.within("code_host", changes, bound);
+        }
+        let me = matches!(filter.author, Some(world::Author::Me));
+        let method = if me { "changes-viewer" } else { "changes" };
+        let page = self.read_words("code_host", method, no_words(), read_pulls_page)?;
+        if page.more {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        }
+        let viewer = self.viewer_asked(me, page.viewer)?;
+        let mut taken: Vec<wit_site::ChangeDigest> = page
+            .changes
+            .into_iter()
+            .filter(|change| change_taken(&filter, viewer.as_deref(), change))
+            .collect();
+        taken.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
+        self.within("code_host", taken, bound)
     }
 
     fn change(&self, _no: wit_site::ChangeNo, _bound: wit_site::Bound) -> Answer<wit_site::Change> {
@@ -2707,25 +3001,95 @@ impl wit_site::GuestBoard for Board {
     /// A served persisted read: the body names `BoardPulls` and gives no
     /// variable, the host filling the states, the branch and the page; the
     /// 2xx answer reads into the changes, in the order of their numbers.
-    /// The ask is kept: the document reads no files, closing blueprints,
-    /// siblings or activity, and carries the states and the head alone, so
-    /// an ask of any of the four, or a filter past the states and the head,
-    /// is refused before any request ([`change_filter_carried`]).
+    /// The ask is kept: the documents carry the states and the head alone
+    /// and read no closing blueprints or activity, so an ask of either, or
+    /// a filter past the states and the head, is refused before any
+    /// request ([`change_filter_carried`]). Files are read on the files
+    /// document (`BoardPullsFiles`), each change's first page: more than
+    /// the ask's bound fails the read `Unread(Cut)`, and a change whose
+    /// files run to a second page is refused, `Refused(Unsupported)`,
+    /// since that page's cursor is no word the host fills. Siblings are
+    /// read from the list itself, as the factory's board reads them, so
+    /// they are answered beside every open change alone (any other filter
+    /// is refused before any request), and only from a whole list: a page
+    /// that says more follows is refused, never a part of the list read
+    /// as the whole. A list that names a change of another state or head
+    /// than asked is `Unread(Inconsistent)` on every path ([`all_asked`]).
     fn open_changes(
         &self,
         ask: wit_site::ChangeAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeItem> {
-        let unread =
-            ask.files.is_some() || ask.closing || ask.siblings.is_some() || ask.activity.is_some();
+        let unread = ask.closing
+            || ask.activity.is_some()
+            || (ask.siblings.is_some() && !every_open(&ask.filter));
         let check = if unread {
             Err(Refusal::Unsupported)
         } else {
             change_filter_carried(&ask.filter, ChangesCarry::BoardPulls)
         };
         checked_on(self, "board", check)?;
-        let changes = self.read_words("board", "open-changes", no_words(), read_open_changes)?;
-        self.within("board", changes, bound)
+        if ask.files.is_none() && ask.siblings.is_none() {
+            let changes =
+                self.read_words("board", "open-changes", no_words(), read_open_changes)?;
+            let digests: Vec<wit_site::ChangeDigest> =
+                changes.iter().map(|item| item.change.clone()).collect();
+            if !all_asked(&ask.filter, &digests) {
+                return Err(self.recorded("board", Outcome::Unread(Unread::Inconsistent)));
+            }
+            return self.within("board", changes, bound);
+        }
+        let method = if ask.files.is_some() {
+            "open-changes-files"
+        } else {
+            "open-changes"
+        };
+        let page = self.read_words("board", method, no_words(), read_board_page)?;
+        let failed = |outcome| Err(self.recorded("board", outcome));
+        if page.more {
+            return failed(if ask.siblings.is_some() {
+                Outcome::Refused(Refusal::Unsupported)
+            } else {
+                Outcome::Unread(Unread::Cut)
+            });
+        }
+        let all: Vec<wit_site::ChangeDigest> = page
+            .items
+            .iter()
+            .map(|(change, _)| change.clone())
+            .collect();
+        if !all_asked(&ask.filter, &all) {
+            return failed(Outcome::Unread(Unread::Inconsistent));
+        }
+        let mut items = Vec::with_capacity(page.items.len());
+        for (change, first) in page.items {
+            let files = match (ask.files, first) {
+                (Some(each), Some(first)) if first.total > u64::from(each) => {
+                    return failed(Outcome::Unread(Unread::Cut))
+                }
+                (Some(_), Some(first)) if first.more => {
+                    return failed(Outcome::Refused(Refusal::Unsupported))
+                }
+                (Some(_), Some(first)) => Some(first.files),
+                (Some(_), None) => return failed(Outcome::Unread(Unread::Malformed)),
+                (None, _) => None,
+            };
+            let siblings = match ask.siblings {
+                Some(each) => match siblings_of(&change, &all, each) {
+                    Ok(siblings) => siblings,
+                    Err(word) => return failed(Outcome::Unread(word)),
+                },
+                None => Vec::new(),
+            };
+            items.push(wit_site::ChangeItem {
+                change,
+                files,
+                closing: Vec::new(),
+                siblings,
+                activity: None,
+            });
+        }
+        self.within("board", items, bound)
     }
 
     /// A served persisted read: the body names `ItemsWithState` and gives
@@ -2748,8 +3112,16 @@ impl wit_site::GuestBoard for Board {
 
 crate::bindings::export!(Site with_types_in crate::bindings);
 
+/// The recorded transport of `tests/`, which the unit laws below replay
+/// the graphql exchanges through: the host of one instance, filling a
+/// persisted operation's variables from the port call in flight.
+#[cfg(test)]
+#[path = "../tests/recorded_transport/mod.rs"]
+mod recorded_transport;
+
 #[cfg(test)]
 mod tests {
+    use super::recorded_transport::{answer_of, exchanges, Form, Recorded};
     use super::*;
     use crate::transport::{failure, Answer, Error, Outbound, Rule};
     use wit_site::{
@@ -2764,17 +3136,29 @@ mod tests {
 
     thread_local! {
         static FAKED: RefCell<Option<Faked>> = const { RefCell::new(None) };
+        static REPLAY: RefCell<Option<Recorded>> = const { RefCell::new(None) };
     }
 
-    /// What the shell answers in a unit law: the thread's fake host, or,
-    /// where the law set none, the host's refusal of a route it does not
-    /// hold, so no law ever reaches the world's import.
+    /// What the shell answers in a unit law: the thread's recorded host
+    /// where the law replays the recorded exchanges, else the thread's
+    /// fake host, or, where the law set neither, the host's refusal of a
+    /// route it does not hold, so no law ever reaches the world's import.
     pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
+        let replayed = REPLAY.with(|replay| {
+            replay
+                .borrow_mut()
+                .as_mut()
+                .map(|host| host.request(request))
+        });
+        if let Some(answer) = replayed {
+            return answer;
+        }
         FAKED.with(|faked| {
             let mut faked = faked.borrow_mut();
             let Some((asked, replies)) = faked.as_mut() else {
                 return Err(Error::Refused(Rule::Route));
             };
+            composed_graphql_allowed(request);
             asked.push(request.clone());
             match replies.len() {
                 0 => Err(Error::Refused(Rule::Route)),
@@ -2782,6 +3166,76 @@ mod tests {
                 _ => replies.remove(0),
             }
         })
+    }
+
+    /// The unit laws that answer a graphql request with an answer
+    /// composed in code rather than a recording: each holds a case no
+    /// recording of the document's shape holds (a status, a site that
+    /// holds nothing, a malformed, cut or inconsistent answer, a node of
+    /// another number or name, the one ask a refused filter's twin makes).
+    /// The list is closed: a graphql request any other unit law asks is
+    /// answered by its exchange through the recorded host ([`replayed`]),
+    /// or as the site not reached where a row of
+    /// `tests/replay/NOT_SERVED.md` names it, or fails the law.
+    ///
+    /// The laws past the first twenty two each name their reason above
+    /// them. They hold what an answer says, and the factory host's replay
+    /// holds the request bodies alone: it checks the body each graphql
+    /// exchange sends against what its gate sends, and never what an
+    /// answer holds. So the answer side cases need answers composed here
+    /// until recordings of them land. The list shrinks as they land under
+    /// tehas-app/tehas-factory#4606.
+    const COMPOSING_LAWS: &[&str] = &[
+        "a_batch_answers_each_asked_key_once_in_the_order_asked",
+        "a_batch_read_of_a_project_the_site_holds_not_fails_not_found",
+        "a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request",
+        "a_filter_the_document_cannot_express_is_refused_before_any_request",
+        "a_history_answers_the_kinds_asked_and_every_event_for_none",
+        "a_history_keeps_its_only_and_refuses_a_kind_no_item_type_gives",
+        "a_keyed_read_asks_only_a_number_and_answers_only_that_number",
+        "a_keyed_read_holds_the_item_asked_before_the_word_of_its_nodes",
+        "an_open_changes_ask_the_document_cannot_answer_is_refused_before_any_request",
+        "an_open_work_ask_the_document_cannot_fill_is_refused_before_any_request",
+        "an_open_work_filter_the_document_cannot_express_is_refused_before_any_request",
+        "an_unread_answer_names_its_word_through_the_funnel",
+        "a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_that_name",
+        "a_search_hit_with_a_parent_is_refused",
+        "a_search_of_more_raw_nodes_than_its_first_reads_malformed",
+        "a_single_read_of_a_key_the_site_holds_not_is_not_found",
+        "a_single_read_of_a_project_the_site_holds_not_is_not_found",
+        "a_whole_list_past_its_bound_is_cut",
+        "a_window_whole_answers_within_its_bound_or_is_cut",
+        "branch_checks_of_no_check_name_is_refused_before_any_request",
+        "closed_since_keeps_the_tickets_closed_since_not_those_touched_since",
+        "the_together_read_fails_only_where_no_one_number_is_named",
+        // A node of another number or name: the changes by number.
+        "the_changes_by_number_hold_each_slot_to_the_number_asked",
+        // A node of another state or head: the lists the site filters.
+        "a_change_of_another_state_or_head_than_asked_is_inconsistent",
+        // Malformed: an answer without the project id its document selects.
+        "a_changes_answer_without_its_project_id_is_malformed",
+        // A page that says more follow, no recording under this key.
+        "a_time_filtered_changes_read_refuses_a_page_that_says_more_follow",
+    ];
+
+    /// A graphql request answered by the thread's fake host fails the law
+    /// unless the law is one of [`COMPOSING_LAWS`]: no other law answers a
+    /// graphql read with an answer composed in code. A rest request is
+    /// not held here.
+    fn composed_graphql_allowed(request: &Outbound) {
+        if request.path != "/graphql" {
+            return;
+        }
+        let thread = std::thread::current();
+        let law = thread
+            .name()
+            .and_then(|name| name.rsplit("::").next())
+            .unwrap_or_default();
+        assert!(
+            COMPOSING_LAWS.contains(&law),
+            "{law}: a graphql request with no exchange and no row of \
+             tests/replay/NOT_SERVED.md, answered by a composed answer"
+        );
     }
 
     /// Runs `law` with the handles' shell answering from `replies`, and
@@ -2948,11 +3402,13 @@ mod tests {
         }
     }
 
-    /// The change filters the pulls list cannot express, each beside its
-    /// name: an author, closing blueprints, a merge time, an update time,
-    /// numbers, more than one mark (its labels take a change carrying any
-    /// of several, where `carrying` means every one) and bodies (the
-    /// document selects none).
+    /// The change filters past the states, the head and one mark, each
+    /// beside its name: an author, closing blueprints, a merge time, an
+    /// update time, numbers, more than one mark (the labels take a change
+    /// carrying any of several, where `carrying` means every one) and
+    /// bodies (no document selects one). The board's open changes carry
+    /// none of them; the changes read carries the first five, filtering
+    /// them itself, and refuses the last two.
     fn change_filters_no_list_carries() -> Vec<(&'static str, wit_site::ChangeFilter)> {
         use crate::bindings::tehas::adapter::outcome::State;
         let base = || change_filter(world::ChangeStates::Open);
@@ -4100,12 +4556,13 @@ mod tests {
         }
     }
 
-    /// `board.open_changes` keeps its ask: the board's pulls document
-    /// carries the states and the head alone, and reads no files, closing
-    /// blueprints, siblings or activity. A filter past the states and the
-    /// head, a mark among it, and an ask of any of the four answer the
-    /// ports' `Refused(Unsupported)`, recorded on the handle's tally,
-    /// before any request. The states and the head ask once.
+    /// `board.open_changes` keeps its ask: the board's pulls documents
+    /// carry the states and the head alone, and read no closing
+    /// blueprints or activity. A filter past the states and the head, a
+    /// mark among it, and an ask of either answer the ports'
+    /// `Refused(Unsupported)`, recorded on the handle's tally, before any
+    /// request. The states and the head ask once, and so do files and
+    /// siblings beside every open change.
     #[test]
     fn an_open_changes_ask_the_document_cannot_answer_is_refused_before_any_request() {
         let none = || answered(200, &[], b"{}");
@@ -4122,23 +4579,9 @@ mod tests {
             }),
         ));
         refusing.push((
-            "files",
-            wit_site::ChangeAsk {
-                files: Some(100),
-                ..change_ask(open())
-            },
-        ));
-        refusing.push((
             "closing",
             wit_site::ChangeAsk {
                 closing: true,
-                ..change_ask(open())
-            },
-        ));
-        refusing.push((
-            "siblings",
-            wit_site::ChangeAsk {
-                siblings: Some(10),
                 ..change_ask(open())
             },
         ));
@@ -4165,17 +4608,45 @@ mod tests {
         });
         let (_, asked) = through(vec![none()], || Board::default().open_changes(ask, 50));
         assert_eq!(asked.len(), 1, "open changes of the states and the head");
+        for (name, ask) in [
+            (
+                "files",
+                wit_site::ChangeAsk {
+                    files: Some(100),
+                    ..change_ask(open())
+                },
+            ),
+            (
+                "siblings",
+                wit_site::ChangeAsk {
+                    siblings: Some(10),
+                    ..change_ask(open())
+                },
+            ),
+        ] {
+            let (_, asked) = through(vec![none()], || Board::default().open_changes(ask, 50));
+            assert_eq!(asked.len(), 1, "open changes with {name}");
+        }
     }
 
     /// `code_host.changes` keeps its change filter: the pulls list carries
-    /// the states, the head and one mark, and nothing else. Every field it
-    /// cannot carry answers the ports' `Refused(Unsupported)`, recorded on
-    /// the handle's tally, before any request; a mark of no word is the
-    /// caller's bad input, `Refused(Invalid)`. What it carries asks once.
+    /// the states, the head and one mark, and the component filters an
+    /// author, closing blueprints, a merge and an update time and numbers
+    /// itself. More than one mark and bodies answer the ports'
+    /// `Refused(Unsupported)`, recorded on the handle's tally, before any
+    /// request; a mark of no word is the caller's bad input,
+    /// `Refused(Invalid)`. What it carries asks once.
     #[test]
     fn a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request() {
         let none = || answered(200, &[], b"{}");
-        for (name, filter) in change_filters_no_list_carries() {
+        let (refusing, carried_here): (Vec<_>, Vec<_>) = change_filters_no_list_carries()
+            .into_iter()
+            .partition(|(name, _)| matches!(*name, "two marks" | "bodies"));
+        for (name, filter) in carried_here {
+            let (_, asked) = through(vec![none()], || CodeHost::default().changes(filter, 50));
+            assert_eq!(asked.len(), 1, "changes of {name}");
+        }
+        for (name, filter) in refusing {
             let handle = CodeHost::default();
             let (got, asked) = through(vec![none()], || handle.changes(filter.clone(), 50));
             refused(&got.expect_err(name));
@@ -4421,7 +4892,14 @@ mod tests {
             assert_eq!(asked.len(), 1);
             let sent: serde_json::Value =
                 serde_json::from_slice(asked[0].body.as_deref().expect("a body")).expect("json");
-            assert_eq!(sent["operationName"], "IssueEvents");
+            // The bytes handed to the http import are exactly the object
+            // the host's gate takes: `operation` and empty `variables`,
+            // nothing beside them.
+            assert_eq!(
+                sent,
+                serde_json::json!({ "operation": "IssueEvents", "variables": {} }),
+                "the history asks with exactly the object the host's gate takes"
+            );
             got.expect("the history").items
         };
         let closed = kinds(Some(vec![K::Closed]));
@@ -5159,9 +5637,13 @@ mod tests {
             ("board", "open-work", "OpenWork"),
             ("board", "as-blockers", "ItemsWithState"),
             ("board", "open-changes", "BoardPulls"),
-            // The code host realm: the changes page and the change's
-            // timeline.
+            ("board", "open-changes-files", "BoardPullsFiles"),
+            // The code host realm: the changes page on the document of
+            // its filter, and the change's timeline.
             ("code_host", "changes", "PullsList"),
+            ("code_host", "changes-viewer", "PullsListViewer"),
+            ("code_host", "changes-numbers", "PullsByNumber"),
+            ("code_host", "changes-numbers-viewer", "PullsByNumberViewer"),
             ("code_host", "activity", "PullEvents"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
@@ -5964,6 +6446,1446 @@ mod tests {
         ] {
             let named = <Site as wit_site::Guest>::mark_name(mark.clone());
             assert_eq!(named, "", "{mark:?}");
+        }
+    }
+
+    // The replay of the recorded exchanges (`tests/replay/exchanges.json`)
+    // through the handles: each law below asks one served graphql read
+    // through its handle, the shell answered by the recorded host of the
+    // exchange's instance, the port call in flight named as the host
+    // fills the persisted operation's variables from it. A request the
+    // host fills to a body no exchange holds fails the law.
+
+    /// The graphql requests a replayed law asked, each its instance and
+    /// the body the host sent.
+    type Keys = Vec<(String, String, serde_json::Value)>;
+
+    /// Runs `law` with the handles' shell answering as the recorded host
+    /// of `owner`/`repo`, the port call in flight filling `filled`, and
+    /// gives back what the law returned beside every graphql request the
+    /// host answered.
+    fn replayed<R>(
+        owner: &str,
+        repo: &str,
+        filled: serde_json::Value,
+        law: impl FnOnce() -> R,
+    ) -> (R, Keys) {
+        let (got, host) = replay_host(owner, repo, filled, law);
+        assert_eq!(
+            host.graphql_not_served(),
+            &[],
+            "a request of a NOT_SERVED row"
+        );
+        (got, host.graphql_asked().to_vec())
+    }
+
+    /// As [`replayed`], for a law whose graphql requests no recording of
+    /// the document's shape answers: each is named by a row of
+    /// `tests/replay/NOT_SERVED.md` and answered as the site not reached.
+    /// Gives back what the law returned beside each such request; no
+    /// exchange answers any.
+    fn replayed_not_served<R>(
+        owner: &str,
+        repo: &str,
+        filled: serde_json::Value,
+        law: impl FnOnce() -> R,
+    ) -> (R, Keys) {
+        let (got, host) = replay_host(owner, repo, filled, law);
+        assert_eq!(host.graphql_asked(), &[], "a request an exchange holds");
+        (got, host.graphql_not_served().to_vec())
+    }
+
+    /// Runs `law` with the handles' shell answering as the recorded host
+    /// of `owner`/`repo`, the port call in flight filling `filled`, and
+    /// gives back what the law returned beside the host.
+    fn replay_host<R>(
+        owner: &str,
+        repo: &str,
+        filled: serde_json::Value,
+        law: impl FnOnce() -> R,
+    ) -> (R, Recorded) {
+        let mut host = Recorded::new(owner, repo, &exchanges());
+        host.in_flight(filled);
+        REPLAY.with(|replay| *replay.borrow_mut() = Some(host));
+        let got = law();
+        let host = REPLAY
+            .with(|replay| replay.borrow_mut().take())
+            .expect("the replay's host");
+        (got, host)
+    }
+
+    /// The bytes of a recording of the body form.
+    fn recording(name: &str) -> Vec<u8> {
+        answer_of(name, Form::Body).body
+    }
+
+    /// The item types the host fills a history's `$types` with for an
+    /// `only` of none: every type, in the factory port's order.
+    fn every_item_type() -> serde_json::Value {
+        serde_json::json!(crate::reads_graphql::history_item_types(None).expect("every type"))
+    }
+
+    /// The states the host fills a pulls document's `$states` with.
+    fn pull_states(states: world::ChangeStates) -> serde_json::Value {
+        serde_json::json!(match states {
+            world::ChangeStates::Open => vec!["OPEN"],
+            world::ChangeStates::Merged => vec!["MERGED"],
+            world::ChangeStates::Closed => vec!["CLOSED"],
+            world::ChangeStates::All => vec!["OPEN", "MERGED", "CLOSED"],
+        })
+    }
+
+    /// The tags read at the releases fixture (`Tags`, no cursor): the
+    /// whole of the recorded tags.
+    fn replay_tags() -> Keys {
+        let (got, keys) = replayed(
+            "tehas-app",
+            "tehas-rec-releases",
+            serde_json::json!({}),
+            || CodeHost::default().tags(50),
+        );
+        let want = crate::reads_graphql::tags(&recording("releases/fixture/tags.json"))
+            .expect("the recorded tags read");
+        assert_eq!(format!("{:?}", got.expect("the tags")), format!("{want:?}"));
+        keys
+    }
+
+    #[test]
+    fn the_tags_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_tags().len(), 1);
+    }
+
+    /// The branch read of `main` (`Branch`, the ref the host fills from
+    /// the name under `refs/heads/`): the recorded head.
+    fn replay_branch() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "widget",
+            serde_json::json!({ "ref": "refs/heads/main" }),
+            || CodeHost::default().branch("main".to_string()),
+        );
+        assert_eq!(
+            got.expect("the branch").as_deref(),
+            Some("761ea6d6915b74b5479e29e25019d4d9f09e58c7")
+        );
+        keys
+    }
+
+    #[test]
+    fn the_branch_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_branch().len(), 1);
+    }
+
+    /// The whole history of ticket 7 (`IssueEvents`, the number and every
+    /// item type, no cursor): the recorded events, oldest first.
+    fn replay_history() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "widget",
+            serde_json::json!({ "number": 7, "types": every_item_type() }),
+            || {
+                Tickets::default().history(
+                    wit_site::TicketKey::Number("7".to_string()),
+                    wit_site::Window::Whole(100),
+                    None,
+                )
+            },
+        );
+        let want = crate::reads_graphql::history(&recording("issue-7/history.json"))
+            .expect("the recorded history reads");
+        let got = got.expect("the history");
+        assert!(!got.items.is_empty() && !got.more);
+        assert_eq!(format!("{:?}", got.items), format!("{:?}", want.items));
+        keys
+    }
+
+    #[test]
+    fn the_history_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_history().len(), 1);
+    }
+
+    /// The list of every ticket (`IssueList`, no state, label, milestone
+    /// or cursor): the recorded list, whole.
+    fn replay_list() -> Keys {
+        let (got, keys) = replayed("acme", "widget", serde_json::json!({}), || {
+            Tickets::default().list(any_filter(), 50)
+        });
+        let want = crate::reads_graphql::list(&recording("five/list.json"))
+            .expect("the recorded list reads");
+        assert_eq!(format!("{:?}", got.expect("the list")), format!("{want:?}"));
+        keys
+    }
+
+    #[test]
+    fn the_list_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_list().len(), 1);
+    }
+
+    /// The kinds (`IssueTypes`, no cursor): the recorded types.
+    fn replay_kinds() -> Keys {
+        let (got, keys) = replayed("acme", "widget", serde_json::json!({}), || {
+            Tickets::default().kinds()
+        });
+        let want = crate::reads_graphql::kinds(&recording("vocabulary/live/types-first.json"))
+            .expect("the recorded kinds read");
+        assert_eq!(
+            format!("{:?}", got.expect("the kinds")),
+            format!("{want:?}")
+        );
+        keys
+    }
+
+    #[test]
+    fn the_kinds_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_kinds().len(), 1);
+    }
+
+    /// The changes of `states` (`PullsList`, oldest created first, no
+    /// head, mark or cursor) at the recorded project: `recorded`, whole.
+    fn replay_changes(states: world::ChangeStates, recorded: &str) -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "widget",
+            serde_json::json!({
+                "states": pull_states(states),
+                "order": "CREATED_AT",
+                "direction": "ASC",
+            }),
+            || CodeHost::default().changes(change_filter(states), 100),
+        );
+        let want =
+            crate::reads_graphql::changes(&recording(recorded)).expect("the recorded changes read");
+        assert_eq!(
+            format!("{:?}", got.expect("the changes")),
+            format!("{want:?}")
+        );
+        keys
+    }
+
+    #[test]
+    fn the_changes_reads_replay_their_recorded_exchanges() {
+        let all = replay_changes(
+            world::ChangeStates::All,
+            "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+        );
+        let open = replay_changes(
+            world::ChangeStates::Open,
+            "code-host/widget/changes-OPEN.json",
+        );
+        assert_eq!((all.len(), open.len()), (1, 1));
+    }
+
+    /// Every replayed law, run once.
+    fn replay_every_law() -> Keys {
+        let mut keys = Vec::new();
+        keys.extend(replay_tags());
+        keys.extend(replay_branch());
+        keys.extend(replay_history());
+        keys.extend(replay_list());
+        keys.extend(replay_kinds());
+        keys.extend(replay_changes(
+            world::ChangeStates::All,
+            "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+        ));
+        keys.extend(replay_changes(
+            world::ChangeStates::Open,
+            "code-host/widget/changes-OPEN.json",
+        ));
+        keys.extend(replay_changes_by_me());
+        keys.extend(replay_changes_by_account());
+        keys.extend(replay_changes_closing());
+        keys.extend(replay_changes_merged_since());
+        keys.extend(replay_changes_updated_since());
+        keys.extend(replay_filtered_more_pages());
+        keys.extend(replay_board_files());
+        keys.extend(replay_board_siblings());
+        keys.extend(replay_board_more_pages());
+        keys
+    }
+
+    /// Every graphql exchange of `tests/replay/exchanges.json` is asked
+    /// by at least one replayed law, and no replayed law asks a graphql
+    /// request no exchange holds (the recorded host fails the law on a
+    /// miss): the recordings and the laws are one list.
+    #[test]
+    fn every_graphql_exchange_is_asked_by_a_replayed_law() {
+        let asked = replay_every_law();
+        let listed: Vec<(String, String, serde_json::Value)> = exchanges()
+            .into_iter()
+            .filter_map(|x| {
+                let body = x.graphql?.body;
+                Some((x.owner, x.repo, body))
+            })
+            .collect();
+        let unasked: Vec<&(String, String, serde_json::Value)> =
+            listed.iter().filter(|x| !asked.contains(x)).collect();
+        assert!(unasked.is_empty(), "exchanges no law asks: {unasked:?}");
+        assert!(asked.iter().all(|x| listed.contains(x)));
+    }
+
+    /// Every row of the plugin's own law requests in
+    /// `tests/replay/NOT_SERVED.md` is asked by a law, and every request
+    /// those laws ask is a row: the rows and the laws are one list. A
+    /// graphql request of any other unit law is held where it is asked:
+    /// the recorded host fails it on a request no exchange and no row
+    /// holds, and the fake host fails a composed answer outside
+    /// [`COMPOSING_LAWS`].
+    #[test]
+    fn every_law_request_no_recording_answers_is_a_row_and_asked() {
+        let mut asked = replay_changes_by_number();
+        asked.extend(replay_time_filtered());
+        let rows = super::recorded_transport::not_served_requests();
+        assert!(!rows.is_empty(), "no row of the laws' requests");
+        let unasked: Vec<_> = rows.iter().filter(|x| !asked.contains(x)).collect();
+        assert!(unasked.is_empty(), "rows no law asks: {unasked:?}");
+        let unrowed: Vec<_> = asked.iter().filter(|x| !rows.contains(x)).collect();
+        assert!(unrowed.is_empty(), "asked with no row: {unrowed:?}");
+    }
+
+    // The reads the component filters itself, and the board's files and
+    // siblings, each through its handle with its recorded exchange.
+
+    /// The numbers of a whole list of changes, in order.
+    fn numbers_of(changes: &[wit_site::ChangeDigest]) -> Vec<&str> {
+        changes.iter().map(|change| change.no.as_str()).collect()
+    }
+
+    /// The pulls list's words the host fills for `states`, in the order
+    /// the filter asks: created oldest first, or updated newest first
+    /// where a merge or an update time is named.
+    fn pulls_words(states: world::ChangeStates, updated: bool) -> serde_json::Value {
+        let (order, direction) = if updated {
+            ("UPDATED_AT", "DESC")
+        } else {
+            ("CREATED_AT", "ASC")
+        };
+        serde_json::json!({
+            "states": pull_states(states),
+            "order": order,
+            "direction": direction,
+        })
+    }
+
+    /// 2026-01-03T00:00:00Z.
+    const JAN_3: i64 = 1_767_398_400;
+    /// 2026-01-05T00:00:00Z.
+    const JAN_5: i64 = 1_767_571_200;
+
+    /// A filtered changes read at `owner`/`repo` with the host filling
+    /// `words`: what the handle answered beside the requests asked.
+    fn replay_filtered(
+        owner: &str,
+        repo: &str,
+        words: serde_json::Value,
+        filter: wit_site::ChangeFilter,
+    ) -> (Result<wit_site::WholeChangeDigest, wit_site::Outcome>, Keys) {
+        replayed(owner, repo, words, || {
+            CodeHost::default().changes(filter, 100)
+        })
+    }
+
+    /// The handle's own changes (`PullsListViewer`): those whose author
+    /// is the account asking, every state, from the recorded list beside
+    /// its viewer.
+    fn replay_changes_by_me() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            author: Some(world::Author::Me),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(
+            numbers_of(&got.expect("the changes")),
+            ["19", "20", "21", "23"]
+        );
+        keys
+    }
+
+    /// The changes of another account (`PullsList`, filtered here on the
+    /// author's id the list selects).
+    fn replay_changes_by_account() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            author: Some(world::Author::Account("102".to_string())),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(numbers_of(&got.expect("the changes")), ["22"]);
+        keys
+    }
+
+    /// The changes that close blueprint 7 of this project (`PullsList`,
+    /// filtered here on the closing references the list selects).
+    fn replay_changes_closing() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            closing: vec!["7".to_string()],
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(numbers_of(&got.expect("the changes")), ["19", "20"]);
+        keys
+    }
+
+    /// The changes merged since 3 January (`PullsList`, updated newest
+    /// first, filtered here on the merge time the list selects).
+    fn replay_changes_merged_since() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            merged_since: Some(JAN_3),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, true);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(numbers_of(&got.expect("the changes")), ["21"]);
+        keys
+    }
+
+    /// The open changes updated since 5 January (`PullsList`, updated
+    /// newest first, filtered here on the update time the list selects),
+    /// in the order of their numbers.
+    fn replay_changes_updated_since() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            updated_since: Some(JAN_5),
+            ..change_filter(world::ChangeStates::Open)
+        };
+        let words = pulls_words(world::ChangeStates::Open, true);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(
+            numbers_of(&got.expect("the changes")),
+            ["23", "24", "25", "26"]
+        );
+        keys
+    }
+
+    #[test]
+    fn the_changes_the_component_filters_replay_their_recorded_exchanges() {
+        assert_eq!(replay_changes_by_me().len(), 1);
+        assert_eq!(replay_changes_by_account().len(), 1);
+        assert_eq!(replay_changes_closing().len(), 1);
+        assert_eq!(replay_changes_merged_since().len(), 1);
+        assert_eq!(replay_changes_updated_since().len(), 1);
+    }
+
+    /// Whether an answer is the ports' `Refused(Unsupported)`.
+    fn unsupported<V>(answer: &Result<V, wit_site::Outcome>) -> bool {
+        matches!(
+            answer,
+            Err(wit_site::Outcome::Refused(
+                crate::bindings::tehas::adapter::outcome::Refusal::Unsupported
+            ))
+        )
+    }
+
+    /// A read the component filters itself fails closed on a page that
+    /// says more follows: it asks once and refuses, never a part of the
+    /// list filtered. Recorded: the handle's own changes of a project of
+    /// a hundred and one (`PullsListViewer`), and another account's and
+    /// a blueprint's closers on a list of two pages (`PullsList`).
+    fn replay_filtered_more_pages() -> Keys {
+        let mut keys = Vec::new();
+        let me = wit_site::ChangeFilter {
+            author: Some(world::Author::Me),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, asked) = replay_filtered("acme", "many", words, me);
+        assert!(unsupported(&got), "{got:?}");
+        assert_eq!(asked.len(), 1);
+        keys.extend(asked);
+        let account = wit_site::ChangeFilter {
+            author: Some(world::Author::Account("101".to_string())),
+            ..change_filter(world::ChangeStates::Open)
+        };
+        let closing = wit_site::ChangeFilter {
+            closing: vec!["7".to_string()],
+            ..change_filter(world::ChangeStates::Open)
+        };
+        for filter in [account, closing] {
+            let words = pulls_words(world::ChangeStates::Open, false);
+            let (got, asked) = replay_filtered("acme", "twice", words, filter);
+            assert!(unsupported(&got), "{got:?}");
+            assert_eq!(asked.len(), 1);
+            keys.extend(asked);
+        }
+        keys
+    }
+
+    #[test]
+    fn a_filtered_changes_read_refuses_a_page_that_says_more_follow() {
+        assert_eq!(replay_filtered_more_pages().len(), 3);
+    }
+
+    /// A merge or an update time asks the list updated newest first
+    /// (`PullsList`, `UPDATED_AT` `DESC`): at acme/twice, the project of
+    /// a list of two pages, no recording of that order exists (its one
+    /// recording is of the list created oldest first), so each request is
+    /// a row of `tests/replay/NOT_SERVED.md` and answers as the site not
+    /// reached, never a part of the list. The refusal of a page that says
+    /// more follows is the one check an author and closing blueprints
+    /// replay above (`replay_filtered_more_pages`).
+    fn replay_time_filtered() -> Keys {
+        let mut keys = Vec::new();
+        for (states, filter) in [
+            (
+                world::ChangeStates::All,
+                wit_site::ChangeFilter {
+                    merged_since: Some(JAN_3),
+                    ..change_filter(world::ChangeStates::All)
+                },
+            ),
+            (
+                world::ChangeStates::Open,
+                wit_site::ChangeFilter {
+                    updated_since: Some(JAN_5),
+                    ..change_filter(world::ChangeStates::Open)
+                },
+            ),
+        ] {
+            let words = pulls_words(states, true);
+            let (got, asked) = replayed_not_served("acme", "twice", words, || {
+                CodeHost::default().changes(filter, 100)
+            });
+            assert!(not_reached(&got), "{got:?}");
+            assert_eq!(asked.len(), 1);
+            keys.extend(asked);
+        }
+        keys
+    }
+
+    #[test]
+    fn a_time_filtered_changes_read_asks_the_list_updated_newest_first() {
+        assert_eq!(replay_time_filtered().len(), 2);
+    }
+
+    /// Whether an answer is the ports' `Unavailable` of a request never
+    /// sent: the site not reached.
+    fn not_reached<V: std::fmt::Debug>(answer: &Result<V, wit_site::Outcome>) -> bool {
+        matches!(
+            answer,
+            Err(wit_site::Outcome::Unavailable(unavailable))
+                if unavailable.sent == crate::bindings::tehas::adapter::outcome::Sent::No
+        )
+    }
+
+    /// The words the host fills the aliased changes by number with for
+    /// `numbers`, as the factory's port fills them: slot k the k-th
+    /// number and `true`, every slot past them `0` and `false`.
+    fn by_number_words(numbers: &[&str]) -> serde_json::Value {
+        let mut words = serde_json::Map::new();
+        for k in 0..ALIASES {
+            let (n, used) = match numbers.get(k) {
+                Some(n) => (*n, "true"),
+                None => ("0", "false"),
+            };
+            words.insert(format!("n{k}"), n.into());
+            words.insert(format!("use{k}"), used.into());
+        }
+        serde_json::Value::Object(words)
+    }
+
+    /// The changes by number (`PullsByNumber`, and `PullsByNumberViewer`
+    /// beside an author of the handle's own), numbers 21 and 22 at
+    /// acme/widget: the numbers recordings name their aliases by number,
+    /// not as the document does, so no exchange points at them; each
+    /// request is a row of `tests/replay/NOT_SERVED.md` and answers as the
+    /// site not reached. More numbers than ten aliases are refused before
+    /// any request.
+    fn replay_changes_by_number() -> Keys {
+        let numbers = |author| wit_site::ChangeFilter {
+            numbers: vec!["21".to_string(), "22".to_string()],
+            author,
+            ..change_filter(world::ChangeStates::All)
+        };
+        let mut keys = Vec::new();
+        for author in [None, Some(world::Author::Me)] {
+            let filter = numbers(author);
+            let words = by_number_words(&["21", "22"]);
+            let (got, asked) = replayed_not_served("acme", "widget", words, || {
+                CodeHost::default().changes(filter, 100)
+            });
+            assert!(not_reached(&got), "{got:?}");
+            assert_eq!(asked.len(), 1);
+            keys.extend(asked);
+        }
+        let eleven = wit_site::ChangeFilter {
+            numbers: (1..=11).map(|n| n.to_string()).collect(),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let (got, asked) = replayed("acme", "widget", serde_json::json!({}), || {
+            CodeHost::default().changes(eleven, 100)
+        });
+        assert!(unsupported(&got), "{got:?}");
+        assert!(asked.is_empty());
+        keys
+    }
+
+    #[test]
+    fn the_changes_by_number_ask_their_numbers_of_the_aliased_document() {
+        assert_eq!(replay_changes_by_number().len(), 2);
+    }
+
+    /// A graphql read a law answers with an answer composed in code fails
+    /// the law, unless the law is one of [`COMPOSING_LAWS`].
+    #[test]
+    #[should_panic(expected = "a graphql request with no exchange and no row of")]
+    fn a_graphql_answer_composed_in_any_other_law_fails_it() {
+        let tags = recording("releases/fixture/tags.json");
+        let _ = through(vec![answered(200, &[], &tags)], || {
+            CodeHost::default().tags(50)
+        });
+    }
+
+    /// The board's ask of `files` and `siblings` over every open change.
+    fn changes_ask(files: Option<u32>, siblings: Option<u32>) -> wit_site::ChangeAsk {
+        wit_site::ChangeAsk {
+            filter: change_filter(world::ChangeStates::Open),
+            files,
+            closing: false,
+            siblings,
+            activity: None,
+        }
+    }
+
+    /// The board's open changes with their files (`BoardPullsFiles`):
+    /// each change's first page of files, whole.
+    fn replay_board_files() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "three-open",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(Some(10), None), 50),
+        );
+        let items = got.expect("the open changes");
+        let files: Vec<(&str, usize)> = items
+            .iter()
+            .map(|item| {
+                let files = item.files.as_ref().expect("the files asked");
+                (item.change.no.as_str(), files.len())
+            })
+            .collect();
+        assert_eq!(files, [("21", 2), ("22", 1), ("24", 0)]);
+        assert!(items.iter().all(|item| item.siblings.is_empty()));
+        keys
+    }
+
+    /// The board's open changes with their siblings (`BoardPulls`): the
+    /// other open changes that close a blueprint of this project each
+    /// closes, read from the list itself.
+    fn replay_board_siblings() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "three-open",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(None, Some(5)), 50),
+        );
+        let items = got.expect("the open changes");
+        let siblings: Vec<(&str, Vec<&str>)> = items
+            .iter()
+            .map(|item| (item.change.no.as_str(), numbers_of(&item.siblings)))
+            .collect();
+        assert_eq!(
+            siblings,
+            [("21", vec!["22"]), ("22", vec!["21"]), ("24", vec![])]
+        );
+        assert!(items.iter().all(|item| item.files.is_none()));
+        keys
+    }
+
+    #[test]
+    fn the_boards_files_and_siblings_replay_their_recorded_exchanges() {
+        assert_eq!(replay_board_files().len(), 1);
+        assert_eq!(replay_board_siblings().len(), 1);
+    }
+
+    /// The siblings' bound counts every open change that closes a
+    /// blueprint the change closes, the change itself among them, as the
+    /// factory's board reads siblings: at acme/three-open changes 21 and
+    /// 22 close one blueprint, so a bound of one is `Unread(Cut)` and a
+    /// bound of two answers each the other. Asked through the recorded
+    /// exchange.
+    #[test]
+    fn the_siblings_bound_counts_the_change_itself() {
+        let siblings = |each| {
+            replayed(
+                "acme",
+                "three-open",
+                serde_json::json!({ "states": ["OPEN"] }),
+                || Board::default().open_changes(changes_ask(None, Some(each)), 50),
+            )
+        };
+        let (got, asked) = siblings(1);
+        assert_eq!(asked.len(), 1);
+        let got = got.expect_err("more siblings than the bound");
+        assert!(unread_as(&got, Unread::Cut), "{got:?}");
+        let (got, asked) = siblings(2);
+        assert_eq!(asked.len(), 1);
+        let items = got.expect("two within a bound of two");
+        let paired: Vec<(&str, Vec<&str>)> = items
+            .iter()
+            .map(|item| (item.change.no.as_str(), numbers_of(&item.siblings)))
+            .collect();
+        assert_eq!(
+            paired,
+            [("21", vec!["22"]), ("22", vec!["21"]), ("24", vec![])]
+        );
+    }
+
+    /// The siblings fail closed on a page that says more follows: they
+    /// are read from the list, and a part of it is no list (recorded: a
+    /// project of a hundred and one open changes). A change whose files
+    /// run to a second page is refused, its page's cursor no word the
+    /// host fills; one whose files pass the ask's bound is cut.
+    fn replay_board_more_pages() -> Keys {
+        let mut keys = Vec::new();
+        let (got, asked) = replayed(
+            "acme",
+            "two-pages",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(None, Some(5)), 200),
+        );
+        assert!(unsupported(&got), "{got:?}");
+        assert_eq!(asked.len(), 1);
+        keys.extend(asked);
+        let (got, asked) = replayed(
+            "acme",
+            "files-paged",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(Some(200), None), 50),
+        );
+        assert!(unsupported(&got), "{got:?}");
+        keys.extend(asked);
+        let (got, asked) = replayed(
+            "acme",
+            "files-paged",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(Some(50), None), 50),
+        );
+        assert!(
+            matches!(
+                got,
+                Err(wit_site::Outcome::Unread(
+                    crate::bindings::tehas::adapter::outcome::Unread::Cut
+                ))
+            ),
+            "{got:?}"
+        );
+        keys.extend(asked);
+        keys
+    }
+
+    #[test]
+    fn the_boards_siblings_and_files_refuse_a_page_they_cannot_read_on() {
+        assert_eq!(replay_board_more_pages().len(), 3);
+    }
+
+    /// Whether `ask` answers the ports' `Refused(Unsupported)` before any
+    /// request.
+    fn refused_unasked<V>(ask: impl FnOnce() -> Result<V, wit_site::Outcome>) -> bool {
+        let (got, asked) = through(Vec::new(), ask);
+        unsupported(&got) && asked.is_empty()
+    }
+
+    /// Every filter and ask a served read refuses, `Refused(Unsupported)`,
+    /// is a row of `tests/replay/NOT_SERVED.md` with its issue,
+    /// tehas-app/tehas-plugin-github#57, and every such row names one of
+    /// them. Each refused before any request is asked here; each refused
+    /// on what a page answers is held by the law named beside it.
+    #[test]
+    fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
+        use crate::bindings::tehas::adapter::outcome::State;
+        let epic = || wit_site::Mark::Epic;
+        let running = || wit_site::Mark::State(State::Running);
+        let all = || change_filter(world::ChangeStates::All);
+        let open = || change_filter(world::ChangeStates::Open);
+        let any_of = || filter_of(None, Vec::new(), vec![epic(), running()], None, None);
+        let kind = || {
+            filter_of(
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(wit_site::Kind::Bug),
+                None,
+            )
+        };
+        let target = || filter_of(None, Vec::new(), Vec::new(), None, Some("3".to_string()));
+        let one = || filter_of(None, vec![epic()], Vec::new(), None, None);
+        let two = || filter_of(None, vec![epic(), running()], Vec::new(), None, None);
+        let key = || wit_site::TicketKey::Key("ABC-1".to_string());
+        let before: Vec<(&str, bool)> = vec![
+            (
+                "code_host.changes with bodies",
+                refused_unasked(|| {
+                    CodeHost::default().changes(
+                        wit_site::ChangeFilter {
+                            bodies: true,
+                            ..all()
+                        },
+                        100,
+                    )
+                }),
+            ),
+            (
+                "code_host.changes carrying more than one mark",
+                refused_unasked(|| {
+                    CodeHost::default().changes(
+                        wit_site::ChangeFilter {
+                            carrying: vec![epic(), running()],
+                            ..all()
+                        },
+                        100,
+                    )
+                }),
+            ),
+            (
+                "code_host.changes with more than ten numbers",
+                refused_unasked(|| {
+                    CodeHost::default().changes(
+                        wit_site::ChangeFilter {
+                            numbers: (1..=11).map(|n| n.to_string()).collect(),
+                            ..all()
+                        },
+                        100,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with closing blueprints",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            closing: true,
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with activity",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            activity: Some(wit_site::Window::Whole(50)),
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with a filter past the states and the head",
+                [
+                    wit_site::ChangeFilter {
+                        bodies: true,
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        carrying: vec![epic()],
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        author: Some(world::Author::Me),
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        closing: vec!["7".to_string()],
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        merged_since: Some(JAN_3),
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        updated_since: Some(JAN_5),
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        numbers: vec!["21".to_string()],
+                        ..open()
+                    },
+                ]
+                .into_iter()
+                .all(|filter| {
+                    refused_unasked(|| {
+                        Board::default().open_changes(
+                            wit_site::ChangeAsk {
+                                filter,
+                                ..changes_ask(None, None)
+                            },
+                            50,
+                        )
+                    })
+                }),
+            ),
+            (
+                "board.open-changes with siblings of any list but every open change",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            filter: all(),
+                            ..changes_ask(None, Some(5))
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-work with a mark, a kind or a target",
+                [one(), any_of(), kind(), target()]
+                    .into_iter()
+                    .all(|filter| refused_unasked(|| Board::default().open_work(board_ask(filter), 50))),
+            ),
+            (
+                "board.open-work with notes, a history, a history by kind, the closing changes or a control ticket",
+                [
+                    wit_site::BoardAsk {
+                        depth: world::Depth::All,
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        history: Some(wit_site::Window::Whole(100)),
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        history_by_kind: vec![(
+                            wit_site::HappenedKind::Marked,
+                            wit_site::Window::Whole(50),
+                        )],
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(10))),
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        control: Some(wit_site::TicketKey::Number("1".to_string())),
+                        ..board_ask(any_filter())
+                    },
+                ]
+                .into_iter()
+                .all(|ask| refused_unasked(|| Board::default().open_work(ask, 50))),
+            ),
+            (
+                "tickets.list with any of several marks, a kind or more than one mark",
+                [any_of(), kind(), two()]
+                    .into_iter()
+                    .all(|filter| refused_unasked(|| Tickets::default().list(filter, 50))),
+            ),
+            (
+                "tickets.recent with any of several marks, a kind or a target",
+                [any_of(), kind(), target()]
+                    .into_iter()
+                    .all(|filter| refused_unasked(|| Tickets::default().recent(filter, 10))),
+            ),
+            (
+                "tickets.count with any of several marks, a kind or a target",
+                [any_of(), kind(), target()]
+                    .into_iter()
+                    .all(|filter| refused_unasked(|| Tickets::default().count(filter))),
+            ),
+            (
+                "tickets.closed-since with a mark, a kind or a target",
+                [one(), any_of(), kind(), target()].into_iter().all(|filter| {
+                    refused_unasked(|| Tickets::default().closed_since(filter, 0, 50))
+                }),
+            ),
+            (
+                "tickets.history with an `only` of a kind no item type gives, or of no kind",
+                [
+                    vec![wit_site::HappenedKind::Priority],
+                    vec![wit_site::HappenedKind::Unknown],
+                    Vec::new(),
+                ]
+                .into_iter()
+                .all(|only| {
+                    refused_unasked(|| {
+                        Tickets::default().history(
+                            wit_site::TicketKey::Number("7".to_string()),
+                            wit_site::Window::Whole(100),
+                            Some(only),
+                        )
+                    })
+                }),
+            ),
+            (
+                "tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number",
+                refused_unasked(|| {
+                    Tickets::default().history(key(), wit_site::Window::Whole(100), None)
+                }) && refused_unasked(|| Tickets::default().blockers(key()))
+                    && refused_unasked(|| Tickets::default().parts(key()))
+                    && Tickets::default()
+                        .several(vec![key()])
+                        .iter()
+                        .all(|(_, answer)| unsupported(answer))
+                    && Tickets::default()
+                        .several_with_closers(vec![key()])
+                        .iter()
+                        .all(|(_, answer)| unsupported(answer)),
+            ),
+        ];
+        // Refused on what a page answers; each held by the law named.
+        let on_a_page = [
+            // a_filtered_changes_read_refuses_a_page_that_says_more_follow
+            "code_host.changes with an author, closing blueprints, a merge time or an update time, on a page that says more follows",
+            // the_boards_siblings_and_files_refuse_a_page_they_cannot_read_on
+            "board.open-changes with siblings, on a page that says more follows",
+            "board.open-changes with files that run to a second page",
+            // a_search_hit_with_a_parent_is_refused
+            "tickets.recent and tickets.search with a hit that names a parent",
+        ];
+        let rows = super::recorded_transport::refused_ask_rows();
+        for (subject, refused) in &before {
+            assert!(refused, "{subject}: not refused before any request");
+        }
+        let subjects: Vec<&str> = before.iter().map(|(s, _)| *s).chain(on_a_page).collect();
+        for subject in &subjects {
+            let row = rows.iter().find(|(s, _)| s == subject);
+            assert_eq!(
+                row.map(|(_, issue)| issue.as_str()),
+                Some("tehas-app/tehas-plugin-github#57"),
+                "{subject}: no row of NOT_SERVED.md"
+            );
+        }
+        let unheld: Vec<_> = rows
+            .iter()
+            .filter(|(s, _)| !subjects.contains(&s.as_str()))
+            .collect();
+        assert!(unheld.is_empty(), "rows no refusal holds: {unheld:?}");
+    }
+
+    /// Siblings are answered beside every open change alone: any other
+    /// filter is refused before any request.
+    #[test]
+    fn siblings_of_a_narrowed_list_are_refused_before_any_request() {
+        let ask = wit_site::ChangeAsk {
+            filter: change_filter(world::ChangeStates::All),
+            ..changes_ask(None, Some(5))
+        };
+        let (got, asked) = through(vec![answered(200, &[], b"{}")], || {
+            Board::default().open_changes(ask, 50)
+        });
+        assert!(unsupported(&got), "{got:?}");
+        assert!(asked.is_empty());
+    }
+
+    /// The recorded change numbered `no` of acme/widget's every change.
+    fn widget_change(no: &str) -> wit_site::ChangeDigest {
+        crate::reads_graphql::changes(&recording(
+            "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+        ))
+        .expect("the recorded changes read")
+        .into_iter()
+        .find(|change| change.no == no)
+        .expect("the recorded change")
+    }
+
+    /// Numbers are taken by value, as they are asked: a number word with
+    /// a leading zero passes the mapping's number rule and is asked as
+    /// its value, so "021" takes the change 21 the site answers, never
+    /// an empty list for a change that was asked and answered.
+    #[test]
+    fn a_number_word_takes_the_change_of_its_value() {
+        let numbers = |words: &[&str]| wit_site::ChangeFilter {
+            numbers: words.iter().map(|w| w.to_string()).collect(),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let change = widget_change("21");
+        assert!(matches!(
+            CodeHost::default().asked_number("code_host", Some("021")),
+            Ok(21)
+        ));
+        assert!(change_taken(&numbers(&["021"]), None, &change));
+        assert!(change_taken(&numbers(&["21"]), None, &change));
+        assert!(!change_taken(&numbers(&["22", "0210"]), None, &change));
+    }
+
+    /// The operation a request names: the bytes the adapter hands the
+    /// `http` import, `{"operation": <name>, "variables": {}}`.
+    fn operation_of(request: &Outbound) -> String {
+        let body: serde_json::Value =
+            serde_json::from_slice(request.body.as_deref().expect("a graphql body"))
+                .expect("the adapter's body is JSON");
+        assert_eq!(body["variables"], serde_json::json!({}));
+        body["operation"]
+            .as_str()
+            .expect("an operation")
+            .to_string()
+    }
+
+    /// The node of a numbers recording of acme/widget under its alias
+    /// (the recordings name each alias by its number, `n21`).
+    fn numbers_node(recorded: &str, alias: &str) -> serde_json::Value {
+        let answer: serde_json::Value =
+            serde_json::from_slice(&recording(recorded)).expect("the recording is JSON");
+        answer["data"]["repository"][alias].clone()
+    }
+
+    /// The recorded node of change `no` of acme/widget, 21 or 22.
+    fn number_node(no: u64) -> serde_json::Value {
+        numbers_node("code-host/widget/numbers-21-22.json", &format!("n{no}"))
+    }
+
+    /// An answer of the changes by number in the document's own alias
+    /// shape: `viewer` where given, the repository's id and each slot
+    /// `sK` given, every other alias left out as the site leaves out an
+    /// alias not asked, and `errors` where given.
+    fn by_number_answer(
+        viewer: Option<serde_json::Value>,
+        slots: &[(usize, serde_json::Value)],
+        errors: Option<serde_json::Value>,
+    ) -> Vec<u8> {
+        let mut repository = serde_json::Map::new();
+        repository.insert("databaseId".to_string(), 7001.into());
+        for (k, node) in slots {
+            repository.insert(format!("s{k}"), node.clone());
+        }
+        let mut data = serde_json::Map::new();
+        if let Some(viewer) = viewer {
+            data.insert("viewer".to_string(), viewer);
+        }
+        data.insert("repository".to_string(), repository.into());
+        let mut answer = serde_json::json!({ "data": data });
+        if let Some(errors) = errors {
+            answer["errors"] = errors;
+        }
+        serde_json::to_vec(&answer).expect("the answer is JSON")
+    }
+
+    /// The changes of `numbers` (of the handle's own author where `me`)
+    /// answered by `body`: what the handle answered beside the one
+    /// operation it asked.
+    fn by_number_read(
+        numbers: &[&str],
+        me: bool,
+        body: &[u8],
+    ) -> (
+        Result<wit_site::WholeChangeDigest, wit_site::Outcome>,
+        String,
+    ) {
+        let filter = wit_site::ChangeFilter {
+            numbers: numbers.iter().map(|n| n.to_string()).collect(),
+            author: me.then_some(world::Author::Me),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let (got, asked) = through(vec![answered(200, &[], body)], || {
+            CodeHost::default().changes(filter, 100)
+        });
+        assert_eq!(asked.len(), 1, "{numbers:?}");
+        (got, operation_of(&asked[0]))
+    }
+
+    /// The changes by number read their answer whole, each slot held to
+    /// the number asked in it (`PullsByNumber`, `PullsByNumberViewer`).
+    /// The request is the host's fill, as the factory's host fills it:
+    /// alias k the k-th number beside `usek` true, every alias past them
+    /// `0` beside false; the answer, in the document's alias shape, leaves
+    /// out each alias not asked. The factory's host checks the request it
+    /// sends and never the numbers an answer holds, so this law is the
+    /// one check of them: a slot naming another number than the one asked
+    /// is `Unread(Inconsistent)`, a slot of a number not asked is
+    /// `Unread(Malformed)`, and an author of the handle's own with no
+    /// account id answered is `Unread(Malformed)`. A number the site
+    /// holds not, a null its NOT_FOUND error scoped to that alias vouches
+    /// for, is no change taken; any other error fails the read.
+    #[test]
+    fn the_changes_by_number_hold_each_slot_to_the_number_asked() {
+        let filled = super::recorded_transport::host_body(
+            "acme",
+            "widget",
+            "PullsByNumber",
+            &by_number_words(&["21", "22"]),
+        );
+        let mut want = serde_json::json!({ "owner": "acme", "name": "widget" });
+        for k in 0..ALIASES {
+            let (n, used) = [(21, true), (22, true)]
+                .get(k)
+                .copied()
+                .unwrap_or((0, false));
+            want[format!("n{k}")] = n.into();
+            want[format!("use{k}")] = used.into();
+        }
+        assert_eq!(filled["variables"], want);
+        let both = by_number_answer(None, &[(0, number_node(21)), (1, number_node(22))], None);
+        let (got, operation) = by_number_read(&["21", "22"], false, &both);
+        assert_eq!(operation, "PullsByNumber");
+        assert_eq!(numbers_of(&got.expect("the changes")), ["21", "22"]);
+        let one = by_number_answer(None, &[(0, number_node(21))], None);
+        let (got, _) = by_number_read(&["021"], false, &one);
+        assert_eq!(numbers_of(&got.expect("the change")), ["21"]);
+        let other = by_number_answer(None, &[(0, number_node(22))], None);
+        let (got, _) = by_number_read(&["21"], false, &other);
+        let got = got.expect_err("a node of another number");
+        assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
+        let (got, _) = by_number_read(&["21"], false, &both);
+        let got = got.expect_err("a slot of a number not asked");
+        assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+        let viewer = |id: serde_json::Value| Some(serde_json::json!({ "databaseId": id }));
+        let mine = by_number_answer(
+            viewer(900.into()),
+            &[(0, number_node(21)), (1, number_node(22))],
+            None,
+        );
+        let (got, operation) = by_number_read(&["21", "22"], true, &mine);
+        assert_eq!(operation, "PullsByNumberViewer");
+        assert_eq!(numbers_of(&got.expect("the handle's own")), ["21"]);
+        for unnamed in [
+            by_number_answer(None, &[(0, number_node(21))], None),
+            by_number_answer(
+                viewer(serde_json::Value::Null),
+                &[(0, number_node(21))],
+                None,
+            ),
+        ] {
+            let (got, _) = by_number_read(&["21"], true, &unnamed);
+            let got = got.expect_err("no account asking");
+            assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+        }
+        let recorded: serde_json::Value =
+            serde_json::from_slice(&recording("code-host/widget/numbers-21-99.answer.json"))
+                .expect("the recording is JSON");
+        let mut vouched = recorded["errors"].clone();
+        vouched[0]["path"] = serde_json::json!(["repository", "s1"]);
+        assert_eq!(vouched[0]["type"], "NOT_FOUND");
+        let gone = [(0, number_node(21)), (1, serde_json::Value::Null)];
+        let missing = by_number_answer(None, &gone, Some(vouched.clone()));
+        let (got, _) = by_number_read(&["21", "99"], false, &missing);
+        assert_eq!(numbers_of(&got.expect("no change for 99")), ["21"]);
+        let missing = by_number_answer(viewer(900.into()), &gone, Some(vouched.clone()));
+        let (got, _) = by_number_read(&["21", "99"], true, &missing);
+        assert_eq!(numbers_of(&got.expect("no change for 99")), ["21"]);
+        let mut other = vouched.clone();
+        other[0]["type"] = "FORBIDDEN".into();
+        let present = [(0, number_node(21)), (1, number_node(22))];
+        for unvouched in [
+            by_number_answer(None, &gone, Some(other)),
+            by_number_answer(None, &present, Some(vouched)),
+        ] {
+            let (got, _) = by_number_read(&["21", "22"], false, &unvouched);
+            let got = got.expect_err("an error no null of its path vouches for");
+            assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+        }
+    }
+
+    /// A recording's answer as JSON, to compose an answer from.
+    fn recorded_json(name: &str) -> serde_json::Value {
+        serde_json::from_slice(&recording(name)).expect("the recording is JSON")
+    }
+
+    /// The board's open changes of three-open with change 21 closed: a
+    /// node of another state than the open changes asked.
+    fn three_open_one_closed() -> Vec<u8> {
+        let mut answer = recorded_json("board/three-open/pulls-first.json");
+        let node = &mut answer["data"]["repository"]["pullRequests"]["nodes"][0];
+        assert_eq!(node["number"], 21);
+        node["state"] = "CLOSED".into();
+        node["closedAt"] = "2026-01-10T09:00:00Z".into();
+        serde_json::to_vec(&answer).expect("the answer is JSON")
+    }
+
+    /// The reads that hand back a list of changes as the site gave it
+    /// hold each change to what was asked: GitHub was asked those states
+    /// and that head, so an answer naming a change of another state or
+    /// another head is `Unread(Inconsistent)`, never a change answered as
+    /// one asked. Each path: the changes read the site filters
+    /// (`PullsList`), the board's open changes (`BoardPulls`), with their
+    /// files (`BoardPullsFiles`) and with their siblings (`BoardPulls`
+    /// read whole). Siblings are read beside every open change alone, so
+    /// no head is asked there; its case is a change of another state.
+    #[test]
+    fn a_change_of_another_state_or_head_than_asked_is_inconsistent() {
+        let elsewhere = || Some("no-such-branch".to_string());
+        let open = || change_filter(world::ChangeStates::Open);
+        let closed = || change_filter(world::ChangeStates::Closed);
+        let inconsistent =
+            |got: Result<Vec<String>, wit_site::Outcome>, asked: usize, what: &str| {
+                assert_eq!(asked, 1, "{what}");
+                let got = got.expect_err(what);
+                assert!(unread_as(&got, Unread::Inconsistent), "{what}: {got:?}");
+            };
+        let widget = recording("code-host/widget/changes-OPEN.json");
+        for (what, filter) in [
+            ("changes of another state", closed()),
+            (
+                "changes of another head",
+                wit_site::ChangeFilter {
+                    head: elsewhere(),
+                    ..open()
+                },
+            ),
+        ] {
+            let (got, asked) = through(vec![answered(200, &[], &widget)], || {
+                CodeHost::default().changes(filter, 100)
+            });
+            let got = got.map(|c| numbers_of(&c).iter().map(|n| n.to_string()).collect());
+            inconsistent(got, asked.len(), what);
+        }
+        let three = recording("board/three-open/pulls-first.json");
+        for (files, path) in [
+            (None, "open changes"),
+            (Some(10), "open changes with files"),
+        ] {
+            for (what, filter) in [
+                ("of another state", closed()),
+                (
+                    "of another head",
+                    wit_site::ChangeFilter {
+                        head: elsewhere(),
+                        ..open()
+                    },
+                ),
+            ] {
+                let ask = wit_site::ChangeAsk {
+                    filter,
+                    ..changes_ask(files, None)
+                };
+                let (got, asked) = through(vec![answered(200, &[], &three)], || {
+                    Board::default().open_changes(ask, 50)
+                });
+                let got = got.map(|items| items.into_iter().map(|i| i.change.no).collect());
+                inconsistent(got, asked.len(), &format!("{path} {what}"));
+            }
+        }
+        let closed_one = three_open_one_closed();
+        let (got, asked) = through(vec![answered(200, &[], &closed_one)], || {
+            Board::default().open_changes(changes_ask(None, Some(5)), 50)
+        });
+        let got = got.map(|items| items.into_iter().map(|i| i.change.no).collect());
+        inconsistent(
+            got,
+            asked.len(),
+            "open changes with siblings of another state",
+        );
+    }
+
+    /// A recorded answer with the repository's id taken out, or null.
+    fn without_project_id(name: &str, null: bool) -> Vec<u8> {
+        let mut answer = recorded_json(name);
+        drop_project_id(&mut answer, null);
+        serde_json::to_vec(&answer).expect("the answer is JSON")
+    }
+
+    /// Takes the repository's id out of an answer, or sets it null.
+    fn drop_project_id(answer: &mut serde_json::Value, null: bool) {
+        let repository = answer["data"]["repository"]
+            .as_object_mut()
+            .expect("a repository");
+        assert!(repository.contains_key("databaseId"));
+        if null {
+            repository.insert("databaseId".to_string(), serde_json::Value::Null);
+        } else {
+            repository.remove("databaseId");
+        }
+    }
+
+    /// Every document of the changes and the board's open changes selects
+    /// the repository's id, and a change reads which project each
+    /// blueprint it closes is of by it: an answer without it, or with it
+    /// null, cannot say which closing references are of this project, so
+    /// it does not parse as its document, `Unread(Malformed)`, never a
+    /// list that reads every closing reference as elsewhere. Each path:
+    /// the closing blueprints filtered here (`PullsList`), the board's
+    /// siblings (`BoardPulls`), the changes by number (`PullsByNumber`),
+    /// and the lists the site filters (`PullsList`, `BoardPulls`,
+    /// `BoardPullsFiles`).
+    #[test]
+    fn a_changes_answer_without_its_project_id_is_malformed() {
+        let widget = "code-host/widget/changes-OPEN_CLOSED_MERGED.json";
+        let three = "board/three-open/pulls-first.json";
+        let all = || change_filter(world::ChangeStates::All);
+        for null in [false, true] {
+            let mut got: Vec<(&str, Result<usize, wit_site::Outcome>, usize)> = Vec::new();
+            let closing = wit_site::ChangeFilter {
+                closing: vec!["7".to_string()],
+                ..all()
+            };
+            let (read, asked) = through(
+                vec![answered(200, &[], &without_project_id(widget, null))],
+                || CodeHost::default().changes(closing, 100),
+            );
+            got.push(("closing", read.map(|c| c.len()), asked.len()));
+            let (read, asked) = through(
+                vec![answered(200, &[], &without_project_id(widget, null))],
+                || CodeHost::default().changes(all(), 100),
+            );
+            got.push(("changes", read.map(|c| c.len()), asked.len()));
+            for (files, siblings, what) in [
+                (None, Some(5), "siblings"),
+                (Some(10), None, "files"),
+                (None, None, "open changes"),
+            ] {
+                let (read, asked) = through(
+                    vec![answered(200, &[], &without_project_id(three, null))],
+                    || Board::default().open_changes(changes_ask(files, siblings), 50),
+                );
+                got.push((what, read.map(|c| c.len()), asked.len()));
+            }
+            let mut answer: serde_json::Value =
+                serde_json::from_slice(&by_number_answer(None, &[(0, number_node(21))], None))
+                    .expect("the answer is JSON");
+            drop_project_id(&mut answer, null);
+            let body = serde_json::to_vec(&answer).expect("the answer is JSON");
+            let (read, _) = by_number_read(&["21"], false, &body);
+            got.push(("numbers", read.map(|c| c.len()), 1));
+            for (what, read, asked) in got {
+                assert_eq!(asked, 1, "{what}");
+                let read = read.expect_err(what);
+                assert!(
+                    unread_as(&read, Unread::Malformed),
+                    "{what}, null {null}: {read:?}"
+                );
+            }
+        }
+    }
+
+    /// A merge or an update time asks the list updated newest first and
+    /// is filtered here, so it is answered from a whole page alone: a
+    /// page that says more follows is `Refused(Unsupported)`, asked once,
+    /// never a part of the list filtered. No recording of acme/twice in
+    /// that order exists (tehas-app/tehas-factory#4606), and the refusal
+    /// rests on the page's word alone, not on the order of its nodes, so
+    /// the law answers the host's body for the read, `PullsList` with
+    /// `UPDATED_AT` `DESC` and the states asked, with the recorded first
+    /// page of acme/twice.
+    #[test]
+    fn a_time_filtered_changes_read_refuses_a_page_that_says_more_follow() {
+        let first = recording("code-host/twice/changes-OPEN.json");
+        let page: serde_json::Value = serde_json::from_slice(&first).expect("the page is JSON");
+        assert_eq!(
+            page["data"]["repository"]["pullRequests"]["pageInfo"]["hasNextPage"],
+            true
+        );
+        for (states, filter) in [
+            (
+                world::ChangeStates::All,
+                wit_site::ChangeFilter {
+                    merged_since: Some(JAN_3),
+                    ..change_filter(world::ChangeStates::All)
+                },
+            ),
+            (
+                world::ChangeStates::Open,
+                wit_site::ChangeFilter {
+                    updated_since: Some(JAN_5),
+                    ..change_filter(world::ChangeStates::Open)
+                },
+            ),
+        ] {
+            let body = super::recorded_transport::host_body(
+                "acme",
+                "twice",
+                "PullsList",
+                &pulls_words(states, true),
+            );
+            let variables = &body["variables"];
+            assert_eq!(variables["order"], "UPDATED_AT");
+            assert_eq!(variables["direction"], "DESC");
+            assert_eq!(variables["states"], pull_states(states));
+            let (got, asked) = through(vec![answered(200, &[], &first)], || {
+                CodeHost::default().changes(filter, 100)
+            });
+            assert!(unsupported(&got), "{got:?}");
+            assert_eq!(asked.len(), 1);
+            assert_eq!(operation_of(&asked[0]), "PullsList");
         }
     }
 }

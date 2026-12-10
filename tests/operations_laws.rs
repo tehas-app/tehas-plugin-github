@@ -11,6 +11,9 @@
 //! law of `tests/test_operations.py`; the runtime refusal of the funnel
 //! is held in the unit tests of `src/adapter_export.rs`.
 
+use std::collections::BTreeMap;
+
+use github_adapter::corpus;
 use github_adapter::routes::{self, Call, Kind, Mapping, Origin, Route, Variable};
 use serde_json::Value;
 
@@ -31,12 +34,13 @@ fn no_words() -> Call {
     }
 }
 
-/// Every graphql route of the mapping builds a request whose body names
-/// the operation and gives an empty set of variables, and never carries
-/// a document: no text of the corpus stands in the body. The host fills
-/// every variable of the persisted operation it sends.
+/// Every graphql route of the mapping builds a request whose body is
+/// exactly the object the host's gate takes: one JSON object of the two
+/// fields `operation`, naming the persisted operation, and `variables`,
+/// empty because the host fills every variable of it. Nothing else
+/// stands in the object, and no text of the corpus does.
 #[test]
-fn a_graphql_request_names_its_operation_and_never_a_document() {
+fn a_graphql_request_is_exactly_the_object_the_host_gate_takes() {
     let m = committed();
     let mut served = 0;
     for route in m.routes.iter().filter(|r| r.kind == Kind::Graphql) {
@@ -49,21 +53,13 @@ fn a_graphql_request_names_its_operation_and_never_a_document() {
         let text = String::from_utf8(body.clone()).expect("a utf8 body");
         let given: Value = serde_json::from_slice(&body)
             .unwrap_or_else(|e| panic!("{}: the body does not read: {e}", route.operation));
+        // The gate reads `operation` and `variables` and refuses any
+        // other object: a name under another key, a variable given, a
+        // field beside the two, a document.
         assert_eq!(
-            given["operationName"],
-            Value::String(route.operation.clone()),
-            "{}: the body must name the operation",
-            route.operation
-        );
-        assert_eq!(
-            given["variables"],
-            Value::Object(serde_json::Map::new()),
-            "{}: the host fills every variable of a persisted operation",
-            route.operation
-        );
-        assert!(
-            given["query"].is_null(),
-            "{}: the body must never carry a document: {text}",
+            given,
+            serde_json::json!({ "operation": route.operation, "variables": {} }),
+            "{}: the body is not exactly the object the host's gate takes: {text}",
             route.operation
         );
         assert!(
@@ -244,5 +240,199 @@ fn an_operation_with_no_document_builds_nothing() {
     assert!(
         routes::request(&m, "Ghost", &no_words()).is_err(),
         "a ghost operation built a request"
+    );
+}
+
+/// The four `ids` variables kept by ruling: the document declares
+/// `[ID!]!` and the table answers with the committed word `bigid` and
+/// no other, `list(bigid)` included, held until the host has an id type
+/// of its own (tehas-app/tehas-factory#4604).
+/// They are this law's one exception; no other variable may answer an
+/// `ID` of a document, and any other `ID` fails the law whatever word
+/// stands beside it.
+const ID_EXCEPTIONS: [(&str, &str); 4] = [
+    ("ChangeComments", "ids"),
+    ("ChangeEditsComments", "ids"),
+    ("CommentEdits", "ids"),
+    ("CommentsHistory", "ids"),
+];
+
+/// Whether the word is `text(N)` with N a positive integer, the table's
+/// own text.
+fn text_word(word: &str) -> bool {
+    word.strip_prefix("text(")
+        .and_then(|digits| digits.strip_suffix(')'))
+        .is_some_and(|digits| {
+            let mut bytes = digits.bytes();
+            bytes.next().is_some_and(|b| (b'1'..=b'9').contains(&b))
+                && bytes.all(|b| b.is_ascii_digit())
+        })
+}
+
+/// Whether the word is one of the narrower typed words the table keeps
+/// of its own beside `text(N)`, each a shape of its own the host fills.
+fn narrower(word: &str) -> bool {
+    matches!(word, "sha" | "ref" | "tag" | "label" | "login" | "datetime")
+}
+
+/// Whether `table_ty` is the typed word the document type
+/// `document_ty` declares: the two agree on nullability at every level,
+/// a nullable type carrying the `?` the table's word ends with; each
+/// `Int!` is `number`, each `Boolean!` is `bool`, each `DateTime!` is
+/// `datetime`; a `String!` is `text(N)` or a narrower word, an enum is
+/// `text(N)`, an `ID` is no word of the law at all; and a list `[T]` is
+/// `list(word)` of its element's word.
+fn agrees(document_ty: &str, table_ty: &str) -> bool {
+    let (element, declared_nonnull) = match document_ty.strip_suffix('!') {
+        Some(rest) => (rest, true),
+        None => (document_ty, false),
+    };
+    let (word, table_nullable) = match table_ty.strip_suffix('?') {
+        Some(rest) => (rest, true),
+        None => (table_ty, false),
+    };
+    if declared_nonnull == table_nullable {
+        return false;
+    }
+    if let Some(inner) = element.strip_prefix('[').and_then(|e| e.strip_suffix(']')) {
+        return word
+            .strip_prefix("list(")
+            .and_then(|w| w.strip_suffix(')'))
+            .is_some_and(|inner_word| agrees(inner, inner_word));
+    }
+    match element {
+        "Int" => word == "number",
+        "Boolean" => word == "bool",
+        "DateTime" => word == "datetime",
+        "ID" => false,
+        "String" => text_word(word) || narrower(word),
+        _ => text_word(word),
+    }
+}
+
+/// Whether the document type names an `ID` at any depth.
+fn names_id(document_ty: &str) -> bool {
+    let element = document_ty.strip_suffix('!').unwrap_or(document_ty);
+    match element.strip_prefix('[').and_then(|e| e.strip_suffix(']')) {
+        Some(inner) => names_id(inner),
+        None => element == "ID",
+    }
+}
+
+/// The variables the document declares, each name with its type as the
+/// text has it: the words between the parentheses of its parameter
+/// list, each `$name: Type`. A document with no parameter list declares
+/// none; parentheses that never close, or a word that is no
+/// declaration, name why the document gives no list.
+fn declared(text: &str) -> Result<Vec<(String, String)>, String> {
+    let Some(open) = text.find('(') else {
+        return Ok(Vec::new());
+    };
+    if text.find('{').is_some_and(|brace| brace < open) {
+        return Ok(Vec::new());
+    }
+    let mut depth: i32 = 0;
+    let mut close = None;
+    for (index, byte) in text.as_bytes().iter().enumerate().skip(open) {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(index);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let close = close.ok_or("the parameter list never closes")?;
+    let mut declared = Vec::new();
+    for part in text[open + 1..close].split(',') {
+        let part = part.trim();
+        let Some(rest) = part.strip_prefix('$') else {
+            return Err(format!("{part} is no variable declaration"));
+        };
+        let Some((name, ty)) = rest.split_once(':') else {
+            return Err(format!("{part} names no type"));
+        };
+        declared.push((name.trim().to_string(), ty.trim().to_string()));
+    }
+    Ok(declared)
+}
+
+/// The law of the route table's variable words: every variable of a
+/// graphql route carries the typed word its document declares, so the
+/// host fills each variable with the shape the document reads
+/// (a `Boolean!` as a bool, never as the string true), and names no
+/// variable the document does not declare. The one exception stands by
+/// ruling on [`ID_EXCEPTIONS`]: the four `ids` variables, each an
+/// `[ID!]!` of its document, held to the committed scalar word `bigid`
+/// until the host has an id type (tehas-app/tehas-factory#4604); any
+/// other `ID` of a document fails here.
+#[test]
+fn the_variable_words_of_the_routes_agree_with_their_documents() {
+    let m = committed();
+    let mut failures: Vec<String> = Vec::new();
+    for route in m.routes.iter().filter(|r| r.kind == Kind::Graphql) {
+        let Some(document) = corpus::document(&route.operation) else {
+            failures.push(format!(
+                "{}\tall\tthe corpus holds no document for the route",
+                route.operation
+            ));
+            continue;
+        };
+        let declared_vars = match declared(&document.text) {
+            Ok(vars) => vars,
+            Err(why) => {
+                failures.push(format!("{}\tall\t{why}", route.operation));
+                continue;
+            }
+        };
+        let mut table: BTreeMap<&str, &str> = route
+            .variables
+            .iter()
+            .map(|v| (v.name.as_str(), v.ty.as_str()))
+            .collect();
+        for (name, document_ty) in &declared_vars {
+            let held = table.remove(name.as_str());
+            if ID_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+                if document_ty != "[ID!]!" || held != Some("bigid") {
+                    failures.push(format!(
+                        "{}\t{}\t{}\t{document_ty} is no [ID!]! of the ruling",
+                        route.operation,
+                        name,
+                        held.unwrap_or("<none>"),
+                    ));
+                }
+                continue;
+            }
+            let Some(table_ty) = held else {
+                failures.push(format!(
+                    "{}\t{}\t<none>\tthe route names no such variable",
+                    route.operation, name
+                ));
+                continue;
+            };
+            if names_id(document_ty) || !agrees(document_ty, table_ty) {
+                failures.push(format!(
+                    "{}\t{}\t{table_ty}\t{document_ty}",
+                    route.operation, name
+                ));
+            }
+        }
+        for name in table.keys() {
+            failures.push(format!(
+                "{}\t{}\tthe document declares no such variable",
+                route.operation, name
+            ));
+        }
+    }
+    failures.sort();
+    assert!(
+        failures.is_empty(),
+        "{} route variables disagree with their documents:\n{}",
+        failures.len(),
+        failures.join("\n")
     );
 }
