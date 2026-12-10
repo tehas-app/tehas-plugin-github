@@ -1,7 +1,7 @@
 # Not served at v1.0.0-rc.5
 
 What the component does not serve at this release, one row each: the
-port method, sample or request, why, and the factory issue. The
+port method, filter, ask, sample or request, why, and the issue. The
 factory's harness of the port laws prints the reason of a row on the
 not run line of what it names. A row reads `| subject | reason | issue |`;
 an issue not yet filed is named by its placeholder (`ISSUE-...`), which
@@ -76,6 +76,35 @@ its number replaces before the release is pushed.
 | blueprints.attachments-in | answered unwired, no attachment | ISSUE-UNWIRED |
 | site.marker-text | answered unwired, `""` for every marker: the component writes no marker | ISSUE-UNWIRED |
 | site.meter | answered unwired, no row | ISSUE-UNWIRED |
+
+## Filters and asks of served reads the component refuses
+
+A served read answers `Refused(Unsupported)`, recorded on the handle's
+tally, for each filter or ask below rather than answer what it did not
+ask: before any request, or on a page that says what the document
+cannot read whole. Each widens when a document carries what it refuses.
+
+| subject | reason | issue |
+| --- | --- | --- |
+| code_host.changes with bodies | no pulls document selects a change's body | tehas-app/tehas-plugin-github#57 |
+| code_host.changes carrying more than one mark | `PullsList` takes the labels of a change carrying any of several, where the filter means every one, so it carries one mark alone | tehas-app/tehas-plugin-github#57 |
+| code_host.changes with more than ten numbers | `PullsByNumber` and `PullsByNumberViewer` ask ten aliases, `s0` to `s9`, in one question | tehas-app/tehas-plugin-github#57 |
+| code_host.changes with an author, closing blueprints, a merge time or an update time, on a page that says more follows | the component filters such a list itself, from a whole page alone; the next page's cursor is no word the host fills, so a part of the list is never answered as the whole | tehas-app/tehas-plugin-github#57 |
+| board.open-changes with closing blueprints | `BoardPulls` and `BoardPullsFiles` select no closing blueprints | tehas-app/tehas-plugin-github#57 |
+| board.open-changes with activity | `BoardPulls` and `BoardPullsFiles` select no activity | tehas-app/tehas-plugin-github#57 |
+| board.open-changes with a filter past the states and the head | `BoardPulls` and `BoardPullsFiles` carry the states and the head alone: no body, mark, author, closing blueprints, merge or update time, or numbers | tehas-app/tehas-plugin-github#57 |
+| board.open-changes with siblings of any list but every open change | siblings are read from the list itself, as the factory's board reads them, so a narrowed list holds not every sibling | tehas-app/tehas-plugin-github#57 |
+| board.open-changes with siblings, on a page that says more follows | siblings are read from the whole list alone; the next page's cursor is no word the host fills | tehas-app/tehas-plugin-github#57 |
+| board.open-changes with files that run to a second page | `BoardMoreFiles` asks the next page by its cursor, which is no word the host fills | tehas-app/tehas-plugin-github#57 |
+| board.open-work with a mark, a kind or a target | `OpenWork` carries no mark, kind or target | tehas-app/tehas-plugin-github#57 |
+| board.open-work with notes, a history, a history by kind, the closing changes or a control ticket | `OpenWork` reads each open ticket cut, with no note, no history, no closing change and no control ticket beside them | tehas-app/tehas-plugin-github#57 |
+| tickets.list with any of several marks, a kind or more than one mark | `IssueList` takes the labels of a ticket carrying any of several, so it carries one mark of every one alone, and no kind | tehas-app/tehas-plugin-github#57 |
+| tickets.recent with any of several marks, a kind or a target | the search query of `SearchIssues` carries open or closed and every mark, and no kind, target or any of several marks | tehas-app/tehas-plugin-github#57 |
+| tickets.count with any of several marks, a kind or a target | the search query of `SearchCount` carries open or closed and every mark, and no kind, target or any of several marks | tehas-app/tehas-plugin-github#57 |
+| tickets.closed-since with a mark, a kind or a target | `ClosedSince` carries no mark, kind or target | tehas-app/tehas-plugin-github#57 |
+| tickets.history with an `only` of a kind no item type gives, or of no kind | `IssueEvents` asks item types, and no item type gives the priority or the unknown; an empty `$types` cannot be told apart from every type | tehas-app/tehas-plugin-github#57 |
+| tickets.recent and tickets.search with a hit that names a parent | `SearchIssues` selects no repository of a hit, so a parent of this project cannot be told from one of another | tehas-app/tehas-plugin-github#57 |
+| tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number | the documents ask an issue by its number alone | tehas-app/tehas-plugin-github#57 |
 
 ## Samples
 

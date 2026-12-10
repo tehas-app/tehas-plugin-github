@@ -270,6 +270,13 @@
   as the site not reached. Every unit law is held where it asks: a
   graphql request with no exchange and no row fails it, and only a
   closed list of laws of answers no recording holds may compose one.
+- tests/replay/NOT_SERVED.md names every filter and ask of a served read
+  the component still refuses, each with its reason and
+  tehas-app/tehas-plugin-github#57: bodies, more than one mark and more
+  than ten numbers of the changes read, the board open changes with
+  closing blueprints, activity or a filter past the states and the head,
+  and the others the component answers Refused(Unsupported). A law asks
+  each refusal and holds it to its row.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

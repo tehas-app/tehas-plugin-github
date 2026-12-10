@@ -7095,6 +7095,309 @@ mod tests {
         assert_eq!(replay_board_more_pages().len(), 3);
     }
 
+    /// The section of `tests/replay/NOT_SERVED.md` that names the
+    /// filters and asks of served reads the component refuses.
+    const REFUSED_ASKS: &str = "## Filters and asks of served reads the component refuses";
+
+    /// The rows of [`REFUSED_ASKS`]: each a subject and its issue.
+    fn refused_ask_rows() -> Vec<(String, String)> {
+        let at =
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/replay/NOT_SERVED.md");
+        let text = std::fs::read_to_string(&at).expect("NOT_SERVED.md");
+        let Some((_, section)) = text.split_once(REFUSED_ASKS) else {
+            return Vec::new();
+        };
+        let section = section.split("\n## ").next().unwrap_or_default();
+        section
+            .lines()
+            .filter(|l| {
+                l.starts_with("| ") && !l.starts_with("| subject ") && !l.starts_with("| ---")
+            })
+            .map(|l| {
+                let cells: Vec<&str> = l.trim_matches('|').split(" | ").map(str::trim).collect();
+                match cells.as_slice() {
+                    [subject, _, issue] => (subject.to_string(), issue.to_string()),
+                    _ => panic!("{l:?} is not a row"),
+                }
+            })
+            .collect()
+    }
+
+    /// Whether `ask` answers the ports' `Refused(Unsupported)` before any
+    /// request.
+    fn refused_unasked<V>(ask: impl FnOnce() -> Result<V, wit_site::Outcome>) -> bool {
+        let (got, asked) = through(Vec::new(), ask);
+        unsupported(&got) && asked.is_empty()
+    }
+
+    /// Every filter and ask a served read refuses, `Refused(Unsupported)`,
+    /// is a row of `tests/replay/NOT_SERVED.md` with its issue,
+    /// tehas-app/tehas-plugin-github#57, and every such row names one of
+    /// them. Each refused before any request is asked here; each refused
+    /// on what a page answers is held by the law named beside it.
+    #[test]
+    fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
+        use crate::bindings::tehas::adapter::outcome::State;
+        let epic = || wit_site::Mark::Epic;
+        let running = || wit_site::Mark::State(State::Running);
+        let all = || change_filter(world::ChangeStates::All);
+        let open = || change_filter(world::ChangeStates::Open);
+        let any_of = || filter_of(None, Vec::new(), vec![epic(), running()], None, None);
+        let kind = || {
+            filter_of(
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(wit_site::Kind::Bug),
+                None,
+            )
+        };
+        let target = || filter_of(None, Vec::new(), Vec::new(), None, Some("3".to_string()));
+        let one = || filter_of(None, vec![epic()], Vec::new(), None, None);
+        let two = || filter_of(None, vec![epic(), running()], Vec::new(), None, None);
+        let key = || wit_site::TicketKey::Key("ABC-1".to_string());
+        let before: Vec<(&str, bool)> = vec![
+            (
+                "code_host.changes with bodies",
+                refused_unasked(|| {
+                    CodeHost::default().changes(
+                        wit_site::ChangeFilter {
+                            bodies: true,
+                            ..all()
+                        },
+                        100,
+                    )
+                }),
+            ),
+            (
+                "code_host.changes carrying more than one mark",
+                refused_unasked(|| {
+                    CodeHost::default().changes(
+                        wit_site::ChangeFilter {
+                            carrying: vec![epic(), running()],
+                            ..all()
+                        },
+                        100,
+                    )
+                }),
+            ),
+            (
+                "code_host.changes with more than ten numbers",
+                refused_unasked(|| {
+                    CodeHost::default().changes(
+                        wit_site::ChangeFilter {
+                            numbers: (1..=11).map(|n| n.to_string()).collect(),
+                            ..all()
+                        },
+                        100,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with closing blueprints",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            closing: true,
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with activity",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            activity: Some(wit_site::Window::Whole(50)),
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with a filter past the states and the head",
+                [
+                    wit_site::ChangeFilter {
+                        bodies: true,
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        carrying: vec![epic()],
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        author: Some(world::Author::Me),
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        closing: vec!["7".to_string()],
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        merged_since: Some(JAN_3),
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        updated_since: Some(JAN_5),
+                        ..open()
+                    },
+                    wit_site::ChangeFilter {
+                        numbers: vec!["21".to_string()],
+                        ..open()
+                    },
+                ]
+                .into_iter()
+                .all(|filter| {
+                    refused_unasked(|| {
+                        Board::default().open_changes(
+                            wit_site::ChangeAsk {
+                                filter,
+                                ..changes_ask(None, None)
+                            },
+                            50,
+                        )
+                    })
+                }),
+            ),
+            (
+                "board.open-changes with siblings of any list but every open change",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            filter: all(),
+                            ..changes_ask(None, Some(5))
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-work with a mark, a kind or a target",
+                [one(), any_of(), kind(), target()]
+                    .into_iter()
+                    .all(|filter| refused_unasked(|| Board::default().open_work(board_ask(filter), 50))),
+            ),
+            (
+                "board.open-work with notes, a history, a history by kind, the closing changes or a control ticket",
+                [
+                    wit_site::BoardAsk {
+                        depth: world::Depth::All,
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        history: Some(wit_site::Window::Whole(100)),
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        history_by_kind: vec![(
+                            wit_site::HappenedKind::Marked,
+                            wit_site::Window::Whole(50),
+                        )],
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(10))),
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        control: Some(wit_site::TicketKey::Number("1".to_string())),
+                        ..board_ask(any_filter())
+                    },
+                ]
+                .into_iter()
+                .all(|ask| refused_unasked(|| Board::default().open_work(ask, 50))),
+            ),
+            (
+                "tickets.list with any of several marks, a kind or more than one mark",
+                [any_of(), kind(), two()]
+                    .into_iter()
+                    .all(|filter| refused_unasked(|| Tickets::default().list(filter, 50))),
+            ),
+            (
+                "tickets.recent with any of several marks, a kind or a target",
+                [any_of(), kind(), target()]
+                    .into_iter()
+                    .all(|filter| refused_unasked(|| Tickets::default().recent(filter, 10))),
+            ),
+            (
+                "tickets.count with any of several marks, a kind or a target",
+                [any_of(), kind(), target()]
+                    .into_iter()
+                    .all(|filter| refused_unasked(|| Tickets::default().count(filter))),
+            ),
+            (
+                "tickets.closed-since with a mark, a kind or a target",
+                [one(), any_of(), kind(), target()].into_iter().all(|filter| {
+                    refused_unasked(|| Tickets::default().closed_since(filter, 0, 50))
+                }),
+            ),
+            (
+                "tickets.history with an `only` of a kind no item type gives, or of no kind",
+                [
+                    vec![wit_site::HappenedKind::Priority],
+                    vec![wit_site::HappenedKind::Unknown],
+                    Vec::new(),
+                ]
+                .into_iter()
+                .all(|only| {
+                    refused_unasked(|| {
+                        Tickets::default().history(
+                            wit_site::TicketKey::Number("7".to_string()),
+                            wit_site::Window::Whole(100),
+                            Some(only),
+                        )
+                    })
+                }),
+            ),
+            (
+                "tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number",
+                refused_unasked(|| {
+                    Tickets::default().history(key(), wit_site::Window::Whole(100), None)
+                }) && refused_unasked(|| Tickets::default().blockers(key()))
+                    && refused_unasked(|| Tickets::default().parts(key()))
+                    && Tickets::default()
+                        .several(vec![key()])
+                        .iter()
+                        .all(|(_, answer)| unsupported(answer))
+                    && Tickets::default()
+                        .several_with_closers(vec![key()])
+                        .iter()
+                        .all(|(_, answer)| unsupported(answer)),
+            ),
+        ];
+        // Refused on what a page answers; each held by the law named.
+        let on_a_page = [
+            // a_filtered_changes_read_refuses_a_page_that_says_more_follow
+            "code_host.changes with an author, closing blueprints, a merge time or an update time, on a page that says more follows",
+            // the_boards_siblings_and_files_refuse_a_page_they_cannot_read_on
+            "board.open-changes with siblings, on a page that says more follows",
+            "board.open-changes with files that run to a second page",
+            // a_search_hit_with_a_parent_is_refused
+            "tickets.recent and tickets.search with a hit that names a parent",
+        ];
+        let rows = refused_ask_rows();
+        for (subject, refused) in &before {
+            assert!(refused, "{subject}: not refused before any request");
+        }
+        let subjects: Vec<&str> = before.iter().map(|(s, _)| *s).chain(on_a_page).collect();
+        for subject in &subjects {
+            let row = rows.iter().find(|(s, _)| s == subject);
+            assert_eq!(
+                row.map(|(_, issue)| issue.as_str()),
+                Some("tehas-app/tehas-plugin-github#57"),
+                "{subject}: no row of NOT_SERVED.md"
+            );
+        }
+        let unheld: Vec<_> = rows
+            .iter()
+            .filter(|(s, _)| !subjects.contains(&s.as_str()))
+            .collect();
+        assert!(unheld.is_empty(), "rows no refusal holds: {unheld:?}");
+    }
+
     /// Siblings are answered beside every open change alone: any other
     /// filter is refused before any request.
     #[test]

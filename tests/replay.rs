@@ -418,7 +418,7 @@ fn not_served() -> Vec<(String, String, String)> {
 }
 
 /// Every row of the list of what is not served names its subject, a
-/// reason, and an issue: a factory issue by its number, or a
+/// reason, and an issue: a factory or a plugin issue by its number, or a
 /// placeholder of an issue not filed yet. Every cursor page it names is
 /// a recording here, and no exchange names one: the host fills no
 /// cursor, so no second page is replayed.
@@ -429,9 +429,13 @@ fn what_is_not_served_names_a_reason_and_an_issue() {
     let asked: Vec<String> = exchanges().into_iter().map(|x| x.recording).collect();
     for (subject, reason, issue) in &rows {
         assert!(!subject.is_empty() && !reason.is_empty(), "{subject:?}");
-        let numbered = issue
-            .strip_prefix("tehas-app/tehas-factory#")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        let numbered = ["tehas-app/tehas-factory#", "tehas-app/tehas-plugin-github#"]
+            .iter()
+            .any(|repo| {
+                issue
+                    .strip_prefix(repo)
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            });
         let placeholder = issue.strip_prefix("ISSUE-").is_some_and(|n| {
             !n.is_empty() && n.bytes().all(|b| b.is_ascii_uppercase() || b == b'-')
         });
