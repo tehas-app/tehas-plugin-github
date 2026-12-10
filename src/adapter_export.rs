@@ -3153,6 +3153,14 @@ mod tests {
     /// answered by its exchange through the recorded host ([`replayed`]),
     /// or as the site not reached where a row of
     /// `tests/replay/NOT_SERVED.md` names it, or fails the law.
+    ///
+    /// The laws past the first twenty two each name their reason above
+    /// them. They hold what an answer says, and the factory host's replay
+    /// holds the request bodies alone: it checks the body each graphql
+    /// exchange sends against what its gate sends, and never what an
+    /// answer holds. So the answer side cases need answers composed here
+    /// until recordings of them land. The list shrinks as they land under
+    /// tehas-app/tehas-factory#4606.
     const COMPOSING_LAWS: &[&str] = &[
         "a_batch_answers_each_asked_key_once_in_the_order_asked",
         "a_batch_read_of_a_project_the_site_holds_not_fails_not_found",
@@ -3176,6 +3184,8 @@ mod tests {
         "branch_checks_of_no_check_name_is_refused_before_any_request",
         "closed_since_keeps_the_tickets_closed_since_not_those_touched_since",
         "the_together_read_fails_only_where_no_one_number_is_named",
+        // A node of another number or name: the changes by number.
+        "the_changes_by_number_hold_each_slot_to_the_number_asked",
     ];
 
     /// A graphql request answered by the thread's fake host fails the law
@@ -7424,6 +7434,147 @@ mod tests {
         assert!(change_taken(&numbers(&["021"]), None, &change));
         assert!(change_taken(&numbers(&["21"]), None, &change));
         assert!(!change_taken(&numbers(&["22", "0210"]), None, &change));
+    }
+
+    /// The operation a request names: the bytes the adapter hands the
+    /// `http` import, `{"operation": <name>, "variables": {}}`.
+    fn operation_of(request: &Outbound) -> String {
+        let body: serde_json::Value =
+            serde_json::from_slice(request.body.as_deref().expect("a graphql body"))
+                .expect("the adapter's body is JSON");
+        assert_eq!(body["variables"], serde_json::json!({}));
+        body["operation"]
+            .as_str()
+            .expect("an operation")
+            .to_string()
+    }
+
+    /// The node of a numbers recording of acme/widget under its alias
+    /// (the recordings name each alias by its number, `n21`).
+    fn numbers_node(recorded: &str, alias: &str) -> serde_json::Value {
+        let answer: serde_json::Value =
+            serde_json::from_slice(&recording(recorded)).expect("the recording is JSON");
+        answer["data"]["repository"][alias].clone()
+    }
+
+    /// The recorded node of change `no` of acme/widget, 21 or 22.
+    fn number_node(no: u64) -> serde_json::Value {
+        numbers_node("code-host/widget/numbers-21-22.json", &format!("n{no}"))
+    }
+
+    /// An answer of the changes by number in the document's own alias
+    /// shape: `viewer` where given, the repository's id and each slot
+    /// `sK` given, every other alias left out as the site leaves out an
+    /// alias not asked, and `errors` where given.
+    fn by_number_answer(
+        viewer: Option<serde_json::Value>,
+        slots: &[(usize, serde_json::Value)],
+        errors: Option<serde_json::Value>,
+    ) -> Vec<u8> {
+        let mut repository = serde_json::Map::new();
+        repository.insert("databaseId".to_string(), 7001.into());
+        for (k, node) in slots {
+            repository.insert(format!("s{k}"), node.clone());
+        }
+        let mut data = serde_json::Map::new();
+        if let Some(viewer) = viewer {
+            data.insert("viewer".to_string(), viewer);
+        }
+        data.insert("repository".to_string(), repository.into());
+        let mut answer = serde_json::json!({ "data": data });
+        if let Some(errors) = errors {
+            answer["errors"] = errors;
+        }
+        serde_json::to_vec(&answer).expect("the answer is JSON")
+    }
+
+    /// The changes of `numbers` (of the handle's own author where `me`)
+    /// answered by `body`: what the handle answered beside the one
+    /// operation it asked.
+    fn by_number_read(
+        numbers: &[&str],
+        me: bool,
+        body: &[u8],
+    ) -> (
+        Result<wit_site::WholeChangeDigest, wit_site::Outcome>,
+        String,
+    ) {
+        let filter = wit_site::ChangeFilter {
+            numbers: numbers.iter().map(|n| n.to_string()).collect(),
+            author: me.then_some(world::Author::Me),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let (got, asked) = through(vec![answered(200, &[], body)], || {
+            CodeHost::default().changes(filter, 100)
+        });
+        assert_eq!(asked.len(), 1, "{numbers:?}");
+        (got, operation_of(&asked[0]))
+    }
+
+    /// The changes by number read their answer whole, each slot held to
+    /// the number asked in it (`PullsByNumber`, `PullsByNumberViewer`).
+    /// The request is the host's fill, as the factory's host fills it:
+    /// alias k the k-th number beside `usek` true, every alias past them
+    /// `0` beside false; the answer, in the document's alias shape, leaves
+    /// out each alias not asked. The factory's host checks the request it
+    /// sends and never the numbers an answer holds, so this law is the
+    /// one check of them: a slot naming another number than the one asked
+    /// is `Unread(Inconsistent)`, a slot of a number not asked is
+    /// `Unread(Malformed)`, and an author of the handle's own with no
+    /// account id answered is `Unread(Malformed)`.
+    #[test]
+    fn the_changes_by_number_hold_each_slot_to_the_number_asked() {
+        let filled = super::recorded_transport::host_body(
+            "acme",
+            "widget",
+            "PullsByNumber",
+            &by_number_words(&["21", "22"]),
+        );
+        let mut want = serde_json::json!({ "owner": "acme", "name": "widget" });
+        for k in 0..ALIASES {
+            let (n, used) = [(21, true), (22, true)]
+                .get(k)
+                .copied()
+                .unwrap_or((0, false));
+            want[format!("n{k}")] = n.into();
+            want[format!("use{k}")] = used.into();
+        }
+        assert_eq!(filled["variables"], want);
+        let both = by_number_answer(None, &[(0, number_node(21)), (1, number_node(22))], None);
+        let (got, operation) = by_number_read(&["21", "22"], false, &both);
+        assert_eq!(operation, "PullsByNumber");
+        assert_eq!(numbers_of(&got.expect("the changes")), ["21", "22"]);
+        let one = by_number_answer(None, &[(0, number_node(21))], None);
+        let (got, _) = by_number_read(&["021"], false, &one);
+        assert_eq!(numbers_of(&got.expect("the change")), ["21"]);
+        let other = by_number_answer(None, &[(0, number_node(22))], None);
+        let (got, _) = by_number_read(&["21"], false, &other);
+        let got = got.expect_err("a node of another number");
+        assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
+        let (got, _) = by_number_read(&["21"], false, &both);
+        let got = got.expect_err("a slot of a number not asked");
+        assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+        let viewer = |id: serde_json::Value| Some(serde_json::json!({ "databaseId": id }));
+        let mine = by_number_answer(
+            viewer(900.into()),
+            &[(0, number_node(21)), (1, number_node(22))],
+            None,
+        );
+        let (got, operation) = by_number_read(&["21", "22"], true, &mine);
+        assert_eq!(operation, "PullsByNumberViewer");
+        assert_eq!(numbers_of(&got.expect("the handle's own")), ["21"]);
+        for unnamed in [
+            by_number_answer(None, &[(0, number_node(21))], None),
+            by_number_answer(
+                viewer(serde_json::Value::Null),
+                &[(0, number_node(21))],
+                None,
+            ),
+        ] {
+            let (got, _) = by_number_read(&["21"], true, &unnamed);
+            let got = got.expect_err("no account asking");
+            assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+        }
     }
 }
 

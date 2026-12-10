@@ -299,6 +299,11 @@
 - The changes read by number takes a change by the value of its number:
   a number word with a leading zero, asked as its value, takes the
   change the site answers for it.
+- A law reads the changes by number through their answer, in the
+  document's own alias shape: a slot of another number is
+  `Unread(Inconsistent)`, a slot of a number not asked and an author of
+  the handle's own with no account id are `Unread(Malformed)`. It joins
+  the closed list of laws that compose an answer.
 
 ## v1.0.0-rc.2 (2026-12-08)
 
