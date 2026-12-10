@@ -244,9 +244,9 @@ fn an_operation_with_no_document_builds_nothing() {
 }
 
 /// The four `ids` variables kept by ruling: the document declares
-/// `[ID!]!` and the table answers with the list of decimals, the word
-/// `list(bigid)` beside the `bigid` the table still carries, held until
-/// the host has an id type of its own (tehas-app/tehas-factory#4604).
+/// `[ID!]!` and the table answers with the committed word `bigid` and
+/// no other, `list(bigid)` included, held until the host has an id type
+/// of its own (tehas-app/tehas-factory#4604).
 /// They are this law's one exception; no other variable may answer an
 /// `ID` of a document, and any other `ID` fails the law whatever word
 /// stands beside it.
@@ -397,7 +397,7 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
         for (name, document_ty) in &declared_vars {
             let held = table.remove(name.as_str());
             if ID_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
-                if document_ty != "[ID!]!" || !matches!(held, Some("list(bigid)") | Some("bigid")) {
+                if document_ty != "[ID!]!" || held != Some("bigid") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no [ID!]! of the ruling",
                         route.operation,
