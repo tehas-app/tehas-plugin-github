@@ -5,15 +5,10 @@
 //! `tests/recorded`. A request no recording holds fails the test. It
 //! never reaches a network.
 //!
-//! A graphql request is keyed as the host's gate sends it, never as the
-//! adapter hands it over: the adapter's body names the persisted
-//! operation and gives no variable, and the fake fills every variable of
-//! the operation's route as the host does, `owner` and `name` from its
-//! instance and every other from the words of the port call in flight,
-//! which the law names with [`Recorded::in_flight`]. The key is the
-//! filled body's `operationName` and `variables`, compared as JSON; the
-//! document's text is the host's and no part of it (the key form is
-//! written once, in `tests/replay/README.md`).
+//! A graphql request is keyed by the body the host sends once it fills
+//! the persisted operation's variables, never by the adapter's body; the
+//! law names the port call in flight with [`Recorded::in_flight`]. The
+//! key form is written once, in `tests/replay/README.md`, The key.
 //!
 //! The exchanges it knows are data, `tests/replay/exchanges.json`. A
 //! recording is in one of two forms. `body` is GitHub's answer body as it

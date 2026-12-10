@@ -160,34 +160,33 @@ rule, and reads the `dist/` that `bin/build` wrote when there is one.
 
 The five read realms open their handles at the opening, identity,
 tickets, the code host, the blueprints and the board, and reads on a
-handle answer through the one funnel. The reads that answer are the
-two rest reads the committed mapping holds, `tickets.notes` and
-`code_host.releases`, and thirty one graphql reads through the
-persisted operations (registered with the caller work,
-tehas-factory#3325, and the reader rounds since, realm by realm): the
-identity viewer `Viewer`; the ten code host reads `Branch`,
-`OneTag`, `Tags` (whole), `BranchChecks` (of a branch),
-`BoardMoreFiles` (a change's files), the changes the filter takes on
-`PullsList`, on `PullsListViewer` (of the handle's own author) and on
-`PullsByNumber` and `PullsByNumberViewer` (of numbers), the author,
-closing blueprints and times filtered by the component from a whole
-page alone, and `PullEvents` (a change's timeline); the twelve
+handle answer through the one funnel. The reads that answer are the two
+rest reads the committed mapping holds, `tickets.notes` and
+`code_host.releases`, and thirty one graphql reads through the persisted
+operations (registered with the caller work, tehas-factory#3325, and the
+reader rounds since, realm by realm): the identity viewer `Viewer`; the
+ten code host reads `Branch`, `OneTag`, `Tags` (whole), `BranchChecks`
+(of a branch), `BoardMoreFiles` (a change's files), the changes the
+filter takes on `PullsList`, on `PullsListViewer` (of the handle's own
+author) and on `PullsByNumber` and `PullsByNumberViewer` (of numbers),
+the author, closing blueprints and times filtered by the component from
+a whole page alone, and `PullEvents` (a change's timeline); the twelve
 ticket reads `IssueEvents`, `IssueBlockers`, `IssueParts`,
 `SearchIssues` (the recent list and the search), `ClosedSince`,
 `IssueTypes`, `LabelsWithIds`, `IssueList`, `SearchCount` and
 `IssuesWithClosers` (the aliased closers and the batch digests); the
-four blueprint reads, the search on `SearchIssues` and the body edits
-on `BodiesHistory`; and the four board reads `OpenWork` (the queue
-page), `ItemsWithState` (the aliased blockers), `BoardPulls` (the
-open changes, and their siblings from a whole list alone) and
-`BoardPullsFiles` (the open changes with each one's files). Six reads that registered before answer
-`Refused(Unsupported)` until the factory's documents can answer them
-whole: the edits of a note and of a comment, one and several
-(`CommentsHistory` asks by a global id and selects no repository of
-the comment), the checks at a commit (`BranchChecks` asks a ref by
-name and requires a check name), the facts (`Repository` selects the
-id and the name alone) and the recent tags (`Tags` lists refs by
-name, not by time).
+four blueprint reads, the search on `SearchIssues` and the body edits on
+`BodiesHistory`; and the four board reads `OpenWork` (the queue page),
+`ItemsWithState` (the aliased blockers), `BoardPulls` (the open changes,
+and their siblings from a whole list alone) and `BoardPullsFiles` (the
+open changes with each one's files). Six reads that registered before
+answer `Refused(Unsupported)` until the factory's documents can answer
+them whole: the edits of a note and of a comment, one and several
+(`CommentsHistory` asks by a global id and selects no repository of the
+comment), the checks at a commit (`BranchChecks` asks a ref by name and
+requires a check name), the facts (`Repository` selects the id and the
+name alone) and the recent tags (`Tags` lists refs by name, not by
+time).
 
 Each entry names its route in `routes.json`, its instance words the host
 fills, its listed query keys and the caller's arguments, the request is

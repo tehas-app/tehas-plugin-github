@@ -48,63 +48,63 @@
   tally, before any request. The changes read (`PullsList`) carries the
   states, the head and one mark, and refuses bodies and more than one
   mark (the list's labels take a change carrying any of several); the
-  filters it serves past them are named above. The board's open work (`OpenWork`) refuses a filter that
-  names a mark, a kind or a target, and an ask the document cannot fill:
-  a depth other than a cut of no note, a history window, a window kept
-  per kind of happening, the closing changes and a control ticket; it
-  reads each ticket cut, with no note, history or closing change, and
-  the marks not read narrow nothing it reads. The history
-  (`IssueEvents`) keeps its `only`: each kind maps onto the item types
-  of the document's `$types`, which the host fills, and the read keeps
-  the events of the kinds asked: an event of an asked item type that
-  reads as unknown is not answered; an `only` that names the priority or
-  the unknown, which no item type gives, or no kind at all, is refused;
-  with no `only` the read answers every event, the unknown among them.
-  The board's open changes (`BoardPulls`) carry the states and the head
-  alone, and refuse a filter past them and an ask of closing blueprints
-  or activity (their files and siblings are named above), and they are
-  ordered by number as a number. The branch checks (`BranchChecks` requires a check name)
-  refuse every check of a branch, a call with no name; the factory
-  change is an optional check name. Each of these reads widens when a
-  factory document carries what it refuses. The closed-since read keeps
-  the tickets closed at or after its time: the document's `since` takes
-  a ticket updated since. A single keyed read (the history, the
-  blockers, the parts, the changed files, the activity, the body edits)
-  answers `NotFound` where the site's NOT_FOUND error, scoped to its
-  asked field, vouches for the null there, or where a NOT_FOUND scoped
-  to the repository vouches for a repository null, and the tag resolve
-  read where the site answers its ref null; every other error stays
-  `Unread(Malformed)`. Those keyed by a number check the key before any
-  request, as the batch reads check each key: a ticket named by its key
-  text is `Refused(Unsupported)`, and a number that breaks the mapping's
-  number rule is `Refused(Invalid)`; an answer of an issue or a pull
-  request of another number than the one asked is `Unread(Inconsistent)`,
-  but for the changed files, whose document selects no number of its
-  change. The reads keyed by a ref's name (the tag resolve, the branch
-  and the branch checks) check the name before any request, by the
-  mapping's rule for the document's `ref` argument, the name under
-  `refs/tags/` or `refs/heads/`: a name whose ref breaks it is
-  `Refused(Invalid)`; an answer of a ref of another name than the one
-  asked, even one that differs in case alone, is `Unread(Inconsistent)`.
-  Each is recorded. The hold comes first: no word that another item's
-  own nodes give (a page cut, a count that disagrees, a node that does
-  not read) answers for the item asked. The aliased batch reads (the
-  several digests, with closers or not, the body edits of several
-  numbers, alone or together, and the blockers of several numbers) read
-  a repository null that a NOT_FOUND scoped to the repository vouches
-  for as a `NotFound` of the read, recorded once, as they read a status
-  404 or 410: the reads that answer a list give it to every key asked,
-  and the together read of body edits fails `NotFound`. The together
-  read fails only on what names no one number, and keeps each number's
-  own `Unread` with it. A link read from the site keeps the world's web
-  link rule or its item is `Unread(Malformed)`; the search reads count
-  their raw nodes against the call's `first` before dropping any; and
-  the batch comment edits, still unregistered, are keyed by the ids
-  asked. The new ticket link, which the component cannot build (the host
-  fills the owner and the name and never tells them), answers
-  `https://adapter.invalid/`, a reserved link (RFC 6761) that keeps the
-  web link rule and opens nothing, in place of an empty text that kept
-  no rule.
+  filters it serves past them are named above. The board's open work
+  (`OpenWork`) refuses a filter that names a mark, a kind or a target,
+  and an ask the document cannot fill: a depth other than a cut of no
+  note, a history window, a window kept per kind of happening, the
+  closing changes and a control ticket; it reads each ticket cut, with
+  no note, history or closing change, and the marks not read narrow
+  nothing it reads. The history (`IssueEvents`) keeps its `only`: each
+  kind maps onto the item types of the document's `$types`, which the
+  host fills, and the read keeps the events of the kinds asked: an event
+  of an asked item type that reads as unknown is not answered; an `only`
+  that names the priority or the unknown, which no item type gives, or
+  no kind at all, is refused; with no `only` the read answers every
+  event, the unknown among them. The board's open changes (`BoardPulls`)
+  carry the states and the head alone, and refuse a filter past them and
+  an ask of closing blueprints or activity (their files and siblings are
+  named above), and they are ordered by number as a number. The branch
+  checks (`BranchChecks` requires a check name) refuse every check of a
+  branch, a call with no name; the factory change is an optional check
+  name. Each of these reads widens when a factory document carries what
+  it refuses. The closed-since read keeps the tickets closed at or after
+  its time: the document's `since` takes a ticket updated since. A
+  single keyed read (the history, the blockers, the parts, the changed
+  files, the activity, the body edits) answers `NotFound` where the
+  site's NOT_FOUND error, scoped to its asked field, vouches for the
+  null there, or where a NOT_FOUND scoped to the repository vouches for
+  a repository null, and the tag resolve read where the site answers its
+  ref null; every other error stays `Unread(Malformed)`. Those keyed by
+  a number check the key before any request, as the batch reads check
+  each key: a ticket named by its key text is `Refused(Unsupported)`,
+  and a number that breaks the mapping's number rule is
+  `Refused(Invalid)`; an answer of an issue or a pull request of another
+  number than the one asked is `Unread(Inconsistent)`, but for the
+  changed files, whose document selects no number of its change. The
+  reads keyed by a ref's name (the tag resolve, the branch and the
+  branch checks) check the name before any request, by the mapping's
+  rule for the document's `ref` argument, the name under `refs/tags/` or
+  `refs/heads/`: a name whose ref breaks it is `Refused(Invalid)`; an
+  answer of a ref of another name than the one asked, even one that
+  differs in case alone, is `Unread(Inconsistent)`. Each is recorded.
+  The hold comes first: no word that another item's own nodes give (a
+  page cut, a count that disagrees, a node that does not read) answers
+  for the item asked. The aliased batch reads (the several digests, with
+  closers or not, the body edits of several numbers, alone or together,
+  and the blockers of several numbers) read a repository null that a
+  NOT_FOUND scoped to the repository vouches for as a `NotFound` of the
+  read, recorded once, as they read a status 404 or 410: the reads that
+  answer a list give it to every key asked, and the together read of
+  body edits fails `NotFound`. The together read fails only on what
+  names no one number, and keeps each number's own `Unread` with it. A
+  link read from the site keeps the world's web link rule or its item is
+  `Unread(Malformed)`; the search reads count their raw nodes against
+  the call's `first` before dropping any; and the batch comment edits,
+  still unregistered, are keyed by the ids asked. The new ticket link,
+  which the component cannot build (the host fills the owner and the
+  name and never tells them), answers `https://adapter.invalid/`, a
+  reserved link (RFC 6761) that keeps the web link rule and opens
+  nothing, in place of an empty text that kept no rule.
 - The served reads fail closed where their documents cannot answer
   whole. Six reads registered earlier in this cycle leave the served set
   and answer `Refused(Unsupported)`, each until a factory document
@@ -277,6 +277,12 @@
   closing blueprints, activity or a filter past the states and the head,
   and the others the component answers Refused(Unsupported). A law asks
   each refusal and holds it to its row.
+- The replay key is written once, in tests/replay/README.md: a graphql
+  exchange is keyed by its body, and the claim that a reader keying on
+  the rest fields alone still reads the file is gone, since every
+  graphql exchange shares them. exchanges.json and the transport point
+  to it, and a law holds that no two exchanges share a key unless both
+  are graphql with bodies that differ.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

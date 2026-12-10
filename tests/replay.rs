@@ -277,6 +277,78 @@ fn no_two_graphql_exchanges_share_a_key() {
     }
 }
 
+/// The rest fields of an exchange: its origin id, its method, the path
+/// the host fills and the query joined. Every graphql exchange shares
+/// them (`api`, `POST`, `/graphql`, no query).
+fn rest_fields(x: &Exchange) -> (&str, &str, &str, &str) {
+    (
+        x.outbound.origin.as_str(),
+        x.outbound.method.as_str(),
+        x.sent_path.as_str(),
+        x.sent_query.as_str(),
+    )
+}
+
+/// No two exchanges share a key unless both are graphql and their
+/// bodies differ: a rest exchange is keyed by its rest fields alone, a
+/// graphql one by its rest fields and the body the host sends. Every
+/// graphql exchange shares the rest fields, so a reader keying on them
+/// alone gets one key for all of them, and the body tells them apart.
+#[test]
+fn no_two_exchanges_share_a_key_unless_both_are_graphql_with_bodies_that_differ() {
+    let all = exchanges();
+    for (i, x) in all.iter().enumerate() {
+        for y in &all[i + 1..] {
+            if rest_fields(x) != rest_fields(y) {
+                continue;
+            }
+            match (&x.graphql, &y.graphql) {
+                (Some(g), Some(h)) => assert_ne!(
+                    g.body, h.body,
+                    "{} and {} share a key",
+                    x.recording, y.recording
+                ),
+                _ => panic!("{} and {} share a key", x.recording, y.recording),
+            }
+        }
+    }
+    let graphql: Vec<&Exchange> = all.iter().filter(|x| x.graphql.is_some()).collect();
+    assert!(graphql.len() > 1, "fewer than two graphql exchanges");
+    assert!(
+        graphql
+            .iter()
+            .all(|x| rest_fields(x) == ("api", "POST", "/graphql", "")),
+        "a graphql exchange whose rest fields are not the one key"
+    );
+}
+
+/// The key form is written once, in `tests/replay/README.md` under "The
+/// key": the `key` of `exchanges.json` points there, and the README says
+/// a graphql exchange is keyed by its body and never that a reader of
+/// the rest fields alone reads the file.
+#[test]
+fn the_key_form_is_written_once() {
+    let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/replay");
+    let file: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("exchanges.json")).expect("exchanges.json"),
+    )
+    .expect("exchanges.json reads");
+    assert_eq!(file["key"], "see tests/replay/README.md, The key");
+    let readme = std::fs::read_to_string(root.join("README.md")).expect("README.md");
+    assert!(
+        readme.contains("## The key"),
+        "README.md has no key section"
+    );
+    assert!(
+        readme.contains("is keyed by its body"),
+        "README.md does not key a graphql exchange by its body"
+    );
+    assert!(
+        !readme.contains("still reads"),
+        "README.md says a reader of the rest fields alone reads the file"
+    );
+}
+
 /// A graphql request the port call in flight fills to a body no
 /// exchange holds is never answered: the test fails.
 #[test]
