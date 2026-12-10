@@ -98,12 +98,24 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "e2603a16a4b25277477ac98961f66634eddd704d8f6f65d76dfcaf63c130635b"
-# The typed value words of part 10.1's table, closed, and the host's
-# composites that no route may ask for.
-TYPED_WORDS = frozenset({"number", "bigid", "sha", "ref", "tag", "label", "login", "datetime"})
-TEXT_WORD = re.compile(r"text\([1-9][0-9]*\)")
+ROUTES_SHA256 = "658fff111cce58b4705e5a9e9e2c1a2590a1244d59d7e8fbc1a6ec2a50bd7f6c"
+# The typed value words a route may name, closed, and the host's
+# composites that no route may ask for. The words are the host's own
+# grammar, written out here because this tree holds no copy of it: the
+# factory contract's list of variable types (host/docs/contract.md),
+# which the host's route table check implements. A base word is one of
+# BASE_WORDS or text(N) with N a positive integer with no leading 0; a
+# word is a base word or list( one base word, itself with an optional
+# ? ), the whole with an optional trailing ?.
+BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "id")
+BASE_WORD = "(?:" + "|".join(BASE_WORDS) + r"|text\([1-9][0-9]*\))"
+TYPED_WORD = re.compile(rf"(?:{BASE_WORD}|list\({BASE_WORD}\??\))\??")
 HOST_COMPOSITES = frozenset({"head", "search"})
+
+
+def is_typed_word(ty: str) -> bool:
+    """Whether `ty` is a typed word of the host's grammar."""
+    return TYPED_WORD.fullmatch(ty) is not None
 
 
 def read_object(path: Path) -> dict[str, object]:
@@ -365,12 +377,11 @@ class Data(unittest.TestCase):
                 )
 
     def test_every_typed_value_names_a_closed_typed_word_and_never_a_host_composite(self) -> None:
-        # Part 10.1's value table: each typed value a route names, a
-        # variable's type and a query key's type alike (the two the
-        # removed mapping check read), is one of the closed words, or
-        # text(N) with N a positive integer. The composites `head` and
-        # `search` are the host's to build, never a route's ask; a value
-        # may be named head, its type never.
+        # Each typed value a route names, a variable's type and a query
+        # key's type alike (the two the removed mapping check read), is
+        # a word of the host's grammar (TYPED_WORD). The composites
+        # `head` and `search` are the host's to build, never a route's
+        # ask; a value may be named head, its type never.
         value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
         assert isinstance(value, dict)
         routes = value.get("routes")
@@ -397,10 +408,60 @@ class Data(unittest.TestCase):
             self.assertNotIn(ty, HOST_COMPOSITES, f"{where}: {ty} is the host's to build")
             self.assertIsInstance(ty, str, f"{where}: no type")
             assert isinstance(ty, str)
-            self.assertTrue(
-                ty in TYPED_WORDS or TEXT_WORD.fullmatch(ty) is not None,
-                f"{where}: {ty!r} is no typed word of the mapping",
-            )
+            self.assertTrue(is_typed_word(ty), f"{where}: {ty!r} is no typed word of the mapping")
+
+    def test_the_typed_word_grammar_takes_the_host_words_and_refuses_the_rest(self) -> None:
+        # The host's grammar, word for word: the base words, text(N), a
+        # list of one base word that may itself be null, and a trailing
+        # ? on the whole. A host composite is no word of it in any
+        # shape, and a malformed word is refused.
+        for ty in (
+            "number",
+            "bigid",
+            "sha",
+            "ref",
+            "tag",
+            "label",
+            "login",
+            "datetime",
+            "bool",
+            "id",
+            "text(1)",
+            "text(255)",
+            "bool?",
+            "text(255)?",
+            "list(bigid)",
+            "list(text(32))",
+            "list(text(32))?",
+            "list(label?)",
+            "list(label?)?",
+        ):
+            self.assertTrue(is_typed_word(ty), f"{ty!r} is a word of the host's grammar")
+        refused = [
+            "list()",
+            "list(list(label))",
+            "list(label",
+            "text(0)",
+            "text(01)",
+            "text()",
+            "text(-1)",
+            "bool??",
+            "list(bool)??",
+            "?",
+            "",
+            "Bool",
+            " bool",
+        ]
+        for composite in sorted(HOST_COMPOSITES):
+            refused += [
+                composite,
+                f"{composite}?",
+                f"list({composite})",
+                f"list({composite}?)",
+                f"list({composite})?",
+            ]
+        for ty in refused:
+            self.assertFalse(is_typed_word(ty), f"{ty!r} is no word of the host's grammar")
 
     def test_the_provenance_file_names_the_vendored_crates(self) -> None:
         # The vendored copies say, in data beside the crates and not in
