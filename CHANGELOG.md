@@ -251,6 +251,12 @@
   is tallied and how the host reads it are unchanged.
 - The comments, the readme and the build notes no longer use the em
   dash as punctuation; the plugin manifest schema keeps its own text.
+- The route table now answers every variable of a graphql route with
+  the type its document declares, so the host fills each with the shape
+  the document reads; the four node id lists of the comments reads keep
+  their decimal word until the host has an id type of its own
+  (tehas-app/tehas-factory#4604). A new routes law holds each variable
+  word to its document.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

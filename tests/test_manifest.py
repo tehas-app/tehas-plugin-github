@@ -98,7 +98,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "e2603a16a4b25277477ac98961f66634eddd704d8f6f65d76dfcaf63c130635b"
+ROUTES_SHA256 = "658fff111cce58b4705e5a9e9e2c1a2590a1244d59d7e8fbc1a6ec2a50bd7f6c"
 # The typed value words of part 10.1's table, closed, and the host's
 # composites that no route may ask for.
 TYPED_WORDS = frozenset({"number", "bigid", "sha", "ref", "tag", "label", "login", "datetime"})
