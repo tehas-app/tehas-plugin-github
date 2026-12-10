@@ -269,7 +269,9 @@
   tests/replay/NOT_SERVED.md (tehas-app/tehas-factory#4606) and answers
   as the site not reached. Every unit law is held where it asks: a
   graphql request with no exchange and no row fails it, and only a
-  closed list of laws of answers no recording holds may compose one.
+  closed list of laws of answers no recording holds may compose one;
+  that list shrinks as recordings land under
+  tehas-app/tehas-factory#4606.
 - tests/replay/NOT_SERVED.md names every filter and ask of a served read
   the component still refuses, each with its reason and
   tehas-app/tehas-plugin-github#57: bodies, more than one mark and more

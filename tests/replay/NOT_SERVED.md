@@ -151,6 +151,12 @@ names the instance and the body the host sends, as the replay keys it;
 the recorded transport answers it as the site not reached, and fails a
 law on any other request no exchange holds.
 
+Beside these, a closed list of the plugin's unit laws
+(`COMPOSING_LAWS`) answers a graphql request with an answer composed
+in the test: the not found, malformed, cut and wrong node cases no
+recording holds. Any other law that composes an answer fails. The
+list shrinks as recordings land under tehas-app/tehas-factory#4606.
+
 | subject | reason | issue |
 | --- | --- | --- |
 | `acme/widget` `{"operationName":"PullsByNumber","variables":{"owner":"acme","name":"widget","n0":21,"use0":true,"n1":22,"use1":true,"n2":0,"use2":false,"n3":0,"use3":false,"n4":0,"use4":false,"n5":0,"use5":false,"n6":0,"use6":false,"n7":0,"use7":false,"n8":0,"use8":false,"n9":0,"use9":false}}` (adapter_export::tests::the_changes_by_number_ask_their_numbers_of_the_aliased_document) | the numbers recordings name their aliases by number (`n21`, `n22`), not `s0` to `s9` as the document does | tehas-app/tehas-factory#4606 |
