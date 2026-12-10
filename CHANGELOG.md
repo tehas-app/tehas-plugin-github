@@ -312,6 +312,10 @@
   their files or their siblings or neither, hold each change to the
   states, the head and the mark asked: a list that names another is
   `Unread(Inconsistent)`, never a change handed back as one asked.
+- The changes reads and the board's open changes require the
+  repository's id their documents select: an answer without it, or with
+  it null, is `Unread(Malformed)`, never a list that reads every closing
+  reference as of another project.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

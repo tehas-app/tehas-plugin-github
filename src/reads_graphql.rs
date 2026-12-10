@@ -2682,7 +2682,8 @@ pub fn open_changes(body: &[u8]) -> Got<wit_site::WholeChangeItem> {
 fn open_changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeItem> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
     let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
     if page.get("hasNextPage").and_then(Value::as_bool)? {
@@ -2753,7 +2754,8 @@ pub fn changes(body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
 fn changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeDigest> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
     let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
     if page.get("hasNextPage").and_then(Value::as_bool)? {
@@ -2810,7 +2812,8 @@ fn pulls_page_answer(body: &[u8]) -> Read<PullsPage> {
     let answer = data(body)?;
     let viewer = viewer_id(&answer)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
     let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
     if page.get("hasNextPage").and_then(Value::as_bool)? {
@@ -2845,10 +2848,14 @@ fn pulls_page_answer(body: &[u8]) -> Read<PullsPage> {
 /// site holds no change there; any other error fails the read.
 pub fn pulls_by_number(body: &[u8]) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
     let answer: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
-    let viewer = answer
-        .get("data")
-        .filter(|d| !d.is_null())
-        .and_then(viewer_id)
+    let data = answer.get("data").filter(|d| !d.is_null());
+    let viewer = data.and_then(viewer_id).ok_or(Unread::Malformed)?;
+    // The document selects the repository's id, and each change reads
+    // which project a blueprint it closes is of by it: an answer
+    // without it is no answer.
+    data.and_then(|d| d.get("repository"))
+        .and_then(|r| r.get("databaseId"))
+        .and_then(Value::as_u64)
         .ok_or(Unread::Malformed)?;
     Ok((viewer, aliased(body, pull_of)?))
 }
@@ -2923,7 +2930,8 @@ fn files_page_of(node: &Value) -> Read<Option<FilesPage>> {
 fn board_page_answer(body: &[u8]) -> Read<BoardPage> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
     let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
     if page.get("hasNextPage").and_then(Value::as_bool)? {

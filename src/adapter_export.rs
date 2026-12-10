@@ -3212,6 +3212,8 @@ mod tests {
         "the_changes_by_number_hold_each_slot_to_the_number_asked",
         // A node of another state or head: the lists the site filters.
         "a_change_of_another_state_or_head_than_asked_is_inconsistent",
+        // Malformed: an answer without the project id its document selects.
+        "a_changes_answer_without_its_project_id_is_malformed",
     ];
 
     /// A graphql request answered by the thread's fake host fails the law
@@ -7718,6 +7720,86 @@ mod tests {
             asked.len(),
             "open changes with siblings of another state",
         );
+    }
+
+    /// A recorded answer with the repository's id taken out, or null.
+    fn without_project_id(name: &str, null: bool) -> Vec<u8> {
+        let mut answer = recorded_json(name);
+        drop_project_id(&mut answer, null);
+        serde_json::to_vec(&answer).expect("the answer is JSON")
+    }
+
+    /// Takes the repository's id out of an answer, or sets it null.
+    fn drop_project_id(answer: &mut serde_json::Value, null: bool) {
+        let repository = answer["data"]["repository"]
+            .as_object_mut()
+            .expect("a repository");
+        assert!(repository.contains_key("databaseId"));
+        if null {
+            repository.insert("databaseId".to_string(), serde_json::Value::Null);
+        } else {
+            repository.remove("databaseId");
+        }
+    }
+
+    /// Every document of the changes and the board's open changes selects
+    /// the repository's id, and a change reads which project each
+    /// blueprint it closes is of by it: an answer without it, or with it
+    /// null, cannot say which closing references are of this project, so
+    /// it does not parse as its document, `Unread(Malformed)`, never a
+    /// list that reads every closing reference as elsewhere. Each path:
+    /// the closing blueprints filtered here (`PullsList`), the board's
+    /// siblings (`BoardPulls`), the changes by number (`PullsByNumber`),
+    /// and the lists the site filters (`PullsList`, `BoardPulls`,
+    /// `BoardPullsFiles`).
+    #[test]
+    fn a_changes_answer_without_its_project_id_is_malformed() {
+        let widget = "code-host/widget/changes-OPEN_CLOSED_MERGED.json";
+        let three = "board/three-open/pulls-first.json";
+        let all = || change_filter(world::ChangeStates::All);
+        for null in [false, true] {
+            let mut got: Vec<(&str, Result<usize, wit_site::Outcome>, usize)> = Vec::new();
+            let closing = wit_site::ChangeFilter {
+                closing: vec!["7".to_string()],
+                ..all()
+            };
+            let (read, asked) = through(
+                vec![answered(200, &[], &without_project_id(widget, null))],
+                || CodeHost::default().changes(closing, 100),
+            );
+            got.push(("closing", read.map(|c| c.len()), asked.len()));
+            let (read, asked) = through(
+                vec![answered(200, &[], &without_project_id(widget, null))],
+                || CodeHost::default().changes(all(), 100),
+            );
+            got.push(("changes", read.map(|c| c.len()), asked.len()));
+            for (files, siblings, what) in [
+                (None, Some(5), "siblings"),
+                (Some(10), None, "files"),
+                (None, None, "open changes"),
+            ] {
+                let (read, asked) = through(
+                    vec![answered(200, &[], &without_project_id(three, null))],
+                    || Board::default().open_changes(changes_ask(files, siblings), 50),
+                );
+                got.push((what, read.map(|c| c.len()), asked.len()));
+            }
+            let mut answer: serde_json::Value =
+                serde_json::from_slice(&by_number_answer(None, &[(0, number_node(21))], None))
+                    .expect("the answer is JSON");
+            drop_project_id(&mut answer, null);
+            let body = serde_json::to_vec(&answer).expect("the answer is JSON");
+            let (read, _) = by_number_read(&["21"], false, &body);
+            got.push(("numbers", read.map(|c| c.len()), 1));
+            for (what, read, asked) in got {
+                assert_eq!(asked, 1, "{what}");
+                let read = read.expect_err(what);
+                assert!(
+                    unread_as(&read, Unread::Malformed),
+                    "{what}, null {null}: {read:?}"
+                );
+            }
+        }
     }
 }
 
