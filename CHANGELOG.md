@@ -262,6 +262,14 @@
   a JSON boolean, every other word as a string. A route whose type
   disagrees with its document now fails the replay instead of being
   masked, and a law holds it.
+- The changes read by number and the changes read by a merge or an
+  update time are asked through the recorded transport like every other
+  replayed read, with no answer rewritten in code. Their requests have
+  no recording of the right shape, so each is a row of
+  tests/replay/NOT_SERVED.md (tehas-app/tehas-factory#4606) and answers
+  as the site not reached. Every unit law is held where it asks: a
+  graphql request with no exchange and no row fails it, and only a
+  closed list of laws of answers no recording holds may compose one.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

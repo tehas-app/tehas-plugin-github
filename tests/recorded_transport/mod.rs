@@ -29,6 +29,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use github_adapter::bindings::tehas::adapter::outcome::Sent;
 use github_adapter::routes::{self, Call};
 use github_adapter::transport::{Answer, Error, Outbound, Transport};
 use serde_json::{Map, Value};
@@ -355,6 +356,41 @@ pub fn host_body_in(
     serde_json::json!({ "operationName": operation, "variables": variables })
 }
 
+/// The section of `tests/replay/NOT_SERVED.md` that names the graphql
+/// requests of the plugin's own laws no recording answers.
+pub const LAW_REQUESTS: &str = "## Requests of the plugin's laws no recording answers";
+
+/// The graphql requests the plugin's own laws make that no recording of
+/// the document's shape answers, as the rows of [`LAW_REQUESTS`] name
+/// them: each row's subject is the instance and the filled body the
+/// host sends, each in backquotes, `` `owner/repo` `{...}` ``, then the
+/// laws that ask it. The recorded host answers such a request as the
+/// site not reached, and fails the law on any other request no exchange
+/// holds.
+pub fn not_served_requests() -> Vec<(String, String, Value)> {
+    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/replay/NOT_SERVED.md");
+    let text = std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display()));
+    let Some((_, section)) = text.split_once(LAW_REQUESTS) else {
+        return Vec::new();
+    };
+    let section = section.split("\n## ").next().unwrap_or_default();
+    section
+        .lines()
+        .filter(|l| l.starts_with("| `"))
+        .map(|l| {
+            let quoted: Vec<&str> = l.split('`').skip(1).step_by(2).collect();
+            let (Some(instance), Some(body)) = (quoted.first(), quoted.get(1)) else {
+                panic!("{l:?}: no instance and body");
+            };
+            let (owner, repo) = instance
+                .split_once('/')
+                .unwrap_or_else(|| panic!("{instance}: no owner/repo"));
+            let body: Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("{body}: {e}"));
+            (owner.to_string(), repo.to_string(), body)
+        })
+        .collect()
+}
+
 /// The adapter's body of a graphql request, held to the one form the
 /// host's gate takes: exactly `{"operation": <name>, "variables": {}}`.
 /// The name it gives; any other body fails the test.
@@ -461,6 +497,8 @@ pub struct Recorded {
     flight: Value,
     asked: Vec<String>,
     keys: Vec<(String, String, Value)>,
+    not_served: Vec<(String, String, Value)>,
+    unanswered: Vec<(String, String, Value)>,
 }
 
 impl Recorded {
@@ -503,6 +541,11 @@ impl Recorded {
             flight: Value::Object(Map::new()),
             asked: Vec::new(),
             keys: Vec::new(),
+            not_served: not_served_requests()
+                .into_iter()
+                .filter(|(o, r, _)| o == owner && r == repo)
+                .collect(),
+            unanswered: Vec::new(),
         }
     }
 
@@ -517,6 +560,13 @@ impl Recorded {
     /// filled body.
     pub fn graphql_asked(&self) -> &[(String, String, Value)] {
         &self.keys
+    }
+
+    /// The graphql requests asked so far that no exchange holds and a row
+    /// of `tests/replay/NOT_SERVED.md` names, each as its instance and
+    /// its filled body: each was answered as the site not reached.
+    pub fn graphql_not_served(&self) -> &[(String, String, Value)] {
+        &self.unanswered
     }
 
     /// The owner this host fills in.
@@ -616,6 +666,13 @@ impl Transport for Recorded {
             filled.as_ref().map(keyed),
         );
         let Some((recording, form)) = self.known.get(&ask).cloned() else {
+            if let Some(body) = &filled {
+                let named = (self.owner.clone(), self.repo.clone(), body.clone());
+                if self.not_served.contains(&named) {
+                    self.unanswered.push(named);
+                    return Err(Error::Unavailable(Sent::No));
+                }
+            }
             let (origin, method, path, query, _) = ask;
             let query = if query.is_empty() {
                 String::new()
@@ -623,7 +680,10 @@ impl Transport for Recorded {
                 format!("?{query}")
             };
             let body = filled.map_or(String::new(), |b| format!(" {b}"));
-            panic!("no recording of {method} {origin} {path}{query}{body}");
+            panic!(
+                "no recording of {method} {origin} {path}{query}{body}, \
+                 and no row of tests/replay/NOT_SERVED.md names it"
+            );
         };
         if let Some(body) = filled {
             self.keys

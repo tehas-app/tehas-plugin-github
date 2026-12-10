@@ -115,6 +115,21 @@ another shape (other aliases, a rest search) is not pointed at.
 | `SearchIssues`, `q` of `alpha` in titles and everywhere, and of `alpha docs` (search::first_n_by_relevance, search::titles_only_matches_titles, search::words_never_widen) | the search recordings are rest search pages, not the document's answer | ISSUE-LAW-RECORDINGS |
 | `PullsList`, `labels` `["tehas:refreshing"]`, every state (code_host::carrying_takes_changes_with_every_mark) | no recording of the changes of that mark at acme/widget | ISSUE-LAW-RECORDINGS |
 
+## Requests of the plugin's laws no recording answers
+
+Each is a graphql request one of the plugin's own unit laws makes for
+which no recording of the document's shape and key exists. The subject
+names the instance and the body the host sends, as the replay keys it;
+the recorded transport answers it as the site not reached, and fails a
+law on any other request no exchange holds.
+
+| subject | reason | issue |
+| --- | --- | --- |
+| `acme/widget` `{"operationName":"PullsByNumber","variables":{"owner":"acme","name":"widget","n0":21,"use0":true,"n1":22,"use1":true,"n2":0,"use2":false,"n3":0,"use3":false,"n4":0,"use4":false,"n5":0,"use5":false,"n6":0,"use6":false,"n7":0,"use7":false,"n8":0,"use8":false,"n9":0,"use9":false}}` (adapter_export::tests::the_changes_by_number_ask_their_numbers_of_the_aliased_document) | the numbers recordings name their aliases by number (`n21`, `n22`), not `s0` to `s9` as the document does | tehas-app/tehas-factory#4606 |
+| `acme/widget` `{"operationName":"PullsByNumberViewer","variables":{"owner":"acme","name":"widget","n0":21,"use0":true,"n1":22,"use1":true,"n2":0,"use2":false,"n3":0,"use3":false,"n4":0,"use4":false,"n5":0,"use5":false,"n6":0,"use6":false,"n7":0,"use7":false,"n8":0,"use8":false,"n9":0,"use9":false}}` (adapter_export::tests::the_changes_by_number_ask_their_numbers_of_the_aliased_document) | the numbers recordings name their aliases by number (`n21`, `n22`), not `s0` to `s9` as the document does | tehas-app/tehas-factory#4606 |
+| `acme/twice` `{"operationName":"PullsList","variables":{"owner":"acme","name":"twice","head":null,"after":null,"states":["OPEN","MERGED","CLOSED"],"labels":null,"order":"UPDATED_AT","direction":"DESC"}}` (adapter_export::tests::a_time_filtered_changes_read_asks_the_list_updated_newest_first, merged since) | the one recording of acme/twice is its list created oldest first; no recording of the list updated newest first exists | tehas-app/tehas-factory#4606 |
+| `acme/twice` `{"operationName":"PullsList","variables":{"owner":"acme","name":"twice","head":null,"after":null,"states":["OPEN"],"labels":null,"order":"UPDATED_AT","direction":"DESC"}}` (adapter_export::tests::a_time_filtered_changes_read_asks_the_list_updated_newest_first, updated since) | the one recording of acme/twice is its list created oldest first; no recording of the list updated newest first exists | tehas-app/tehas-factory#4606 |
+
 ## Cursor pages
 
 A page past the first is asked with the cursor the first page answered.

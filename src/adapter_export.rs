@@ -3124,6 +3124,7 @@ mod tests {
             let Some((asked, replies)) = faked.as_mut() else {
                 return Err(Error::Refused(Rule::Route));
             };
+            composed_graphql_allowed(request);
             asked.push(request.clone());
             match replies.len() {
                 0 => Err(Error::Refused(Rule::Route)),
@@ -3131,6 +3132,60 @@ mod tests {
                 _ => replies.remove(0),
             }
         })
+    }
+
+    /// The unit laws that answer a graphql request with an answer
+    /// composed in code rather than a recording: each holds a case no
+    /// recording of the document's shape holds (a status, a site that
+    /// holds nothing, a malformed, cut or inconsistent answer, a node of
+    /// another number or name, the one ask a refused filter's twin makes).
+    /// The list is closed: a graphql request any other unit law asks is
+    /// answered by its exchange through the recorded host ([`replayed`]),
+    /// or as the site not reached where a row of
+    /// `tests/replay/NOT_SERVED.md` names it, or fails the law.
+    const COMPOSING_LAWS: &[&str] = &[
+        "a_batch_answers_each_asked_key_once_in_the_order_asked",
+        "a_batch_read_of_a_project_the_site_holds_not_fails_not_found",
+        "a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request",
+        "a_filter_the_document_cannot_express_is_refused_before_any_request",
+        "a_history_answers_the_kinds_asked_and_every_event_for_none",
+        "a_history_keeps_its_only_and_refuses_a_kind_no_item_type_gives",
+        "a_keyed_read_asks_only_a_number_and_answers_only_that_number",
+        "a_keyed_read_holds_the_item_asked_before_the_word_of_its_nodes",
+        "an_open_changes_ask_the_document_cannot_answer_is_refused_before_any_request",
+        "an_open_work_ask_the_document_cannot_fill_is_refused_before_any_request",
+        "an_open_work_filter_the_document_cannot_express_is_refused_before_any_request",
+        "an_unread_answer_names_its_word_through_the_funnel",
+        "a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_that_name",
+        "a_search_hit_with_a_parent_is_refused",
+        "a_search_of_more_raw_nodes_than_its_first_reads_malformed",
+        "a_single_read_of_a_key_the_site_holds_not_is_not_found",
+        "a_single_read_of_a_project_the_site_holds_not_is_not_found",
+        "a_whole_list_past_its_bound_is_cut",
+        "a_window_whole_answers_within_its_bound_or_is_cut",
+        "branch_checks_of_no_check_name_is_refused_before_any_request",
+        "closed_since_keeps_the_tickets_closed_since_not_those_touched_since",
+        "the_together_read_fails_only_where_no_one_number_is_named",
+    ];
+
+    /// A graphql request answered by the thread's fake host fails the law
+    /// unless the law is one of [`COMPOSING_LAWS`]: no other law answers a
+    /// graphql read with an answer composed in code. A rest request is
+    /// not held here.
+    fn composed_graphql_allowed(request: &Outbound) {
+        if request.path != "/graphql" {
+            return;
+        }
+        let thread = std::thread::current();
+        let law = thread
+            .name()
+            .and_then(|name| name.rsplit("::").next())
+            .unwrap_or_default();
+        assert!(
+            COMPOSING_LAWS.contains(&law),
+            "{law}: a graphql request with no exchange and no row of \
+             tests/replay/NOT_SERVED.md, answered by a composed answer"
+        );
     }
 
     /// Runs `law` with the handles' shell answering from `replies`, and
@@ -6365,6 +6420,40 @@ mod tests {
         filled: serde_json::Value,
         law: impl FnOnce() -> R,
     ) -> (R, Keys) {
+        let (got, host) = replay_host(owner, repo, filled, law);
+        assert_eq!(
+            host.graphql_not_served(),
+            &[],
+            "a request of a NOT_SERVED row"
+        );
+        (got, host.graphql_asked().to_vec())
+    }
+
+    /// As [`replayed`], for a law whose graphql requests no recording of
+    /// the document's shape answers: each is named by a row of
+    /// `tests/replay/NOT_SERVED.md` and answered as the site not reached.
+    /// Gives back what the law returned beside each such request; no
+    /// exchange answers any.
+    fn replayed_not_served<R>(
+        owner: &str,
+        repo: &str,
+        filled: serde_json::Value,
+        law: impl FnOnce() -> R,
+    ) -> (R, Keys) {
+        let (got, host) = replay_host(owner, repo, filled, law);
+        assert_eq!(host.graphql_asked(), &[], "a request an exchange holds");
+        (got, host.graphql_not_served().to_vec())
+    }
+
+    /// Runs `law` with the handles' shell answering as the recorded host
+    /// of `owner`/`repo`, the port call in flight filling `filled`, and
+    /// gives back what the law returned beside the host.
+    fn replay_host<R>(
+        owner: &str,
+        repo: &str,
+        filled: serde_json::Value,
+        law: impl FnOnce() -> R,
+    ) -> (R, Recorded) {
         let mut host = Recorded::new(owner, repo, &exchanges());
         host.in_flight(filled);
         REPLAY.with(|replay| *replay.borrow_mut() = Some(host));
@@ -6372,7 +6461,7 @@ mod tests {
         let host = REPLAY
             .with(|replay| replay.borrow_mut().take())
             .expect("the replay's host");
-        (got, host.graphql_asked().to_vec())
+        (got, host)
     }
 
     /// The bytes of a recording of the body form.
@@ -6584,6 +6673,25 @@ mod tests {
         assert!(asked.iter().all(|x| listed.contains(x)));
     }
 
+    /// Every row of the plugin's own law requests in
+    /// `tests/replay/NOT_SERVED.md` is asked by a law, and every request
+    /// those laws ask is a row: the rows and the laws are one list. A
+    /// graphql request of any other unit law is held where it is asked:
+    /// the recorded host fails it on a request no exchange and no row
+    /// holds, and the fake host fails a composed answer outside
+    /// [`COMPOSING_LAWS`].
+    #[test]
+    fn every_law_request_no_recording_answers_is_a_row_and_asked() {
+        let mut asked = replay_changes_by_number();
+        asked.extend(replay_time_filtered());
+        let rows = super::recorded_transport::not_served_requests();
+        assert!(!rows.is_empty(), "no row of the laws' requests");
+        let unasked: Vec<_> = rows.iter().filter(|x| !asked.contains(x)).collect();
+        assert!(unasked.is_empty(), "rows no law asks: {unasked:?}");
+        let unrowed: Vec<_> = asked.iter().filter(|x| !rows.contains(x)).collect();
+        assert!(unrowed.is_empty(), "asked with no row: {unrowed:?}");
+    }
+
     // The reads the component filters itself, and the board's files and
     // siblings, each through its handle with its recorded exchange.
 
@@ -6757,100 +6865,124 @@ mod tests {
         assert_eq!(replay_filtered_more_pages().len(), 3);
     }
 
-    /// A merge or an update time fails closed on a page that says more
-    /// follows, as an author and closing blueprints do: the recorded
-    /// first page of a list of two answers the one request asked.
-    #[test]
-    fn a_time_filtered_changes_read_refuses_a_page_that_says_more_follow() {
-        let page = recording("code-host/twice/changes-OPEN.json");
-        for filter in [
-            wit_site::ChangeFilter {
-                merged_since: Some(JAN_3),
-                ..change_filter(world::ChangeStates::All)
-            },
-            wit_site::ChangeFilter {
-                updated_since: Some(JAN_5),
-                ..change_filter(world::ChangeStates::Open)
-            },
+    /// A merge or an update time asks the list updated newest first
+    /// (`PullsList`, `UPDATED_AT` `DESC`): at acme/twice, the project of
+    /// a list of two pages, no recording of that order exists (its one
+    /// recording is of the list created oldest first), so each request is
+    /// a row of `tests/replay/NOT_SERVED.md` and answers as the site not
+    /// reached, never a part of the list. The refusal of a page that says
+    /// more follows is the one check an author and closing blueprints
+    /// replay above (`replay_filtered_more_pages`).
+    fn replay_time_filtered() -> Keys {
+        let mut keys = Vec::new();
+        for (states, filter) in [
+            (
+                world::ChangeStates::All,
+                wit_site::ChangeFilter {
+                    merged_since: Some(JAN_3),
+                    ..change_filter(world::ChangeStates::All)
+                },
+            ),
+            (
+                world::ChangeStates::Open,
+                wit_site::ChangeFilter {
+                    updated_since: Some(JAN_5),
+                    ..change_filter(world::ChangeStates::Open)
+                },
+            ),
         ] {
-            let (got, asked) = through(vec![answered(200, &[], &page)], || {
+            let words = pulls_words(states, true);
+            let (got, asked) = replayed_not_served("acme", "twice", words, || {
                 CodeHost::default().changes(filter, 100)
             });
-            assert!(unsupported(&got), "{got:?}");
+            assert!(not_reached(&got), "{got:?}");
             assert_eq!(asked.len(), 1);
+            keys.extend(asked);
         }
+        keys
     }
 
-    /// The recorded changes by number, their aliases named as the
-    /// document names them (`n21` of the recording is alias `s0`, and
-    /// so on in the order given).
-    fn by_number(recorded: &str, aliases: &[(&str, &str)]) -> Vec<u8> {
-        let mut answer: serde_json::Value =
-            serde_json::from_slice(&recording(recorded)).expect("the recording reads");
-        let repository = answer["data"]["repository"]
-            .as_object_mut()
-            .expect("a repository");
-        for (from, to) in aliases {
-            let node = repository.remove(*from).expect("the alias");
-            repository.insert((*to).to_string(), node);
-        }
-        serde_json::to_vec(&answer).expect("the answer writes")
-    }
-
-    /// The changes by number (`PullsByNumber`, `PullsByNumberViewer`):
-    /// each number's node, held to the number asked at its alias, the
-    /// rest of the filter held here; a node of another number fails the
-    /// read `Unread(Inconsistent)`; more numbers than ten aliases are
-    /// refused before any request.
     #[test]
-    fn the_changes_by_number_answer_each_number_asked() {
+    fn a_time_filtered_changes_read_asks_the_list_updated_newest_first() {
+        assert_eq!(replay_time_filtered().len(), 2);
+    }
+
+    /// Whether an answer is the ports' `Unavailable` of a request never
+    /// sent: the site not reached.
+    fn not_reached<V: std::fmt::Debug>(answer: &Result<V, wit_site::Outcome>) -> bool {
+        matches!(
+            answer,
+            Err(wit_site::Outcome::Unavailable(unavailable))
+                if unavailable.sent == crate::bindings::tehas::adapter::outcome::Sent::No
+        )
+    }
+
+    /// The words the host fills the aliased changes by number with for
+    /// `numbers`, as the factory's port fills them: slot k the k-th
+    /// number and `true`, every slot past them `0` and `false`.
+    fn by_number_words(numbers: &[&str]) -> serde_json::Value {
+        let mut words = serde_json::Map::new();
+        for k in 0..ALIASES {
+            let (n, used) = match numbers.get(k) {
+                Some(n) => (*n, "true"),
+                None => ("0", "false"),
+            };
+            words.insert(format!("n{k}"), n.into());
+            words.insert(format!("use{k}"), used.into());
+        }
+        serde_json::Value::Object(words)
+    }
+
+    /// The changes by number (`PullsByNumber`, and `PullsByNumberViewer`
+    /// beside an author of the handle's own), numbers 21 and 22 at
+    /// acme/widget: the numbers recordings name their aliases by number,
+    /// not as the document does, so no exchange points at them; each
+    /// request is a row of `tests/replay/NOT_SERVED.md` and answers as the
+    /// site not reached. More numbers than ten aliases are refused before
+    /// any request.
+    fn replay_changes_by_number() -> Keys {
         let numbers = |author| wit_site::ChangeFilter {
             numbers: vec!["21".to_string(), "22".to_string()],
             author,
             ..change_filter(world::ChangeStates::All)
         };
-        let body = by_number(
-            "code-host/widget/numbers-21-22.json",
-            &[("n21", "s0"), ("n22", "s1")],
-        );
-        let (got, asked) = through(vec![answered(200, &[], &body)], || {
-            CodeHost::default().changes(numbers(None), 100)
-        });
-        assert_eq!(numbers_of(&got.expect("the changes")), ["21", "22"]);
-        assert_eq!(asked.len(), 1);
-        let body = by_number(
-            "code-host/widget/numbers-21-22-me.json",
-            &[("n21", "s0"), ("n22", "s1")],
-        );
-        let (got, _) = through(vec![answered(200, &[], &body)], || {
-            CodeHost::default().changes(numbers(Some(world::Author::Me)), 100)
-        });
-        assert_eq!(numbers_of(&got.expect("the changes")), ["21"]);
-        let swapped = by_number(
-            "code-host/widget/numbers-21-22.json",
-            &[("n21", "s1"), ("n22", "s0")],
-        );
-        let (got, _) = through(vec![answered(200, &[], &swapped)], || {
-            CodeHost::default().changes(numbers(None), 100)
-        });
-        assert!(
-            matches!(
-                got,
-                Err(wit_site::Outcome::Unread(
-                    crate::bindings::tehas::adapter::outcome::Unread::Inconsistent
-                ))
-            ),
-            "{got:?}"
-        );
+        let mut keys = Vec::new();
+        for author in [None, Some(world::Author::Me)] {
+            let filter = numbers(author);
+            let words = by_number_words(&["21", "22"]);
+            let (got, asked) = replayed_not_served("acme", "widget", words, || {
+                CodeHost::default().changes(filter, 100)
+            });
+            assert!(not_reached(&got), "{got:?}");
+            assert_eq!(asked.len(), 1);
+            keys.extend(asked);
+        }
         let eleven = wit_site::ChangeFilter {
             numbers: (1..=11).map(|n| n.to_string()).collect(),
             ..change_filter(world::ChangeStates::All)
         };
-        let (got, asked) = through(vec![answered(200, &[], &body)], || {
+        let (got, asked) = replayed("acme", "widget", serde_json::json!({}), || {
             CodeHost::default().changes(eleven, 100)
         });
         assert!(unsupported(&got), "{got:?}");
         assert!(asked.is_empty());
+        keys
+    }
+
+    #[test]
+    fn the_changes_by_number_ask_their_numbers_of_the_aliased_document() {
+        assert_eq!(replay_changes_by_number().len(), 2);
+    }
+
+    /// A graphql read a law answers with an answer composed in code fails
+    /// the law, unless the law is one of [`COMPOSING_LAWS`].
+    #[test]
+    #[should_panic(expected = "a graphql request with no exchange and no row of")]
+    fn a_graphql_answer_composed_in_any_other_law_fails_it() {
+        let tags = recording("releases/fixture/tags.json");
+        let _ = through(vec![answered(200, &[], &tags)], || {
+            CodeHost::default().tags(50)
+        });
     }
 
     /// The board's ask of `files` and `siblings` over every open change.
