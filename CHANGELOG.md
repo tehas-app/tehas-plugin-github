@@ -168,25 +168,25 @@
   an argument word, as the factory's bytes have it, which the host fills
   from the typed arguments of the port call in flight. That is the
   mapping's one departure from the factory's bytes, the ruling of
-  2026-12-09 on tehas-factory#3326: no route, operation, path, origin or
-  pool departs. The component gives no word on a persisted route: a
-  graphql body names its operation and gives no variable, a mapping
-  whose graphql routes do not keep those source words does not load, so
-  every operation then refuses before any request, and no route lets the
-  caller choose the repository's owner or name (the laws go first, RED
-  then GREEN; `tests/test_manifest.py` pins the mapping bytes and their
-  one departure, which joins the factory's bytes again with the caller
-  work, tehas-factory#3325). Persisted code host reads register beside
-  the two rest reads and the viewer, each through its typed reader from
-  the last round: the head of a branch, the commit a tag peels to, the
-  tag list whole and the checks of a branch. The tag list by page, the
-  checks of a commit and the repository's facts registered here too and
-  are withdrawn since, as the entry on the reads that fail closed says.
-  A host that holds no persisted route yet answers these requests with
-  its own refusal; the reads build, send once, and fail closed like
-  every other answer. The per repository reads of the other realms still
-  wait for their typed readers: a read registers only when it answers
-  whole.
+  2026-12-09 on tehas-app/tehas-factory#3326: no route, operation, path,
+  origin or pool departs. The component gives no word on a persisted
+  route: a graphql body names its operation and gives no variable, a
+  mapping whose graphql routes do not keep those source words does not
+  load, so every operation then refuses before any request, and no route
+  lets the caller choose the repository's owner or name (the laws go
+  first, RED then GREEN; `tests/test_manifest.py` pins the mapping bytes
+  and their one departure, which joins the factory's bytes again with
+  the caller work, tehas-app/tehas-factory#3325). Persisted code host
+  reads register beside the two rest reads and the viewer, each through
+  its typed reader from the last round: the head of a branch, the commit
+  a tag peels to, the tag list whole and the checks of a branch. The tag
+  list by page, the checks of a commit and the repository's facts
+  registered here too and are withdrawn since, as the entry on the reads
+  that fail closed says. A host that holds no persisted route yet
+  answers these requests with its own refusal; the reads build, send
+  once, and fail closed like every other answer. The per repository
+  reads of the other realms still wait for their typed readers: a read
+  registers only when it answers whole.
 - The served reads answer values, not unread words. The persisted
   operations join the release: `src/operations.json` is a byte copy of
   the factory's query corpus, pinned by `tests/operations/PROVENANCE`
@@ -228,7 +228,7 @@
   committed word table (`src/table.rs`), and only `marker_text`
   answers the empty word.
 - The build notes name the factory change that froze the adapter world,
-  tehas-factory#4527, as the source of `wit/`. Notes only.
+  tehas-app/tehas-factory#4527, as the source of `wit/`. Notes only.
 - The world's doc lines now read in the world's own words: `wit/` is
   recopied byte for byte from the factory's frozen adapter world. No
   type, function or shape changed: the world's imports, its types and
