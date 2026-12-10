@@ -283,6 +283,17 @@
   graphql exchange shares them. exchanges.json and the transport point
   to it, and a law holds that no two exchanges share a key unless both
   are graphql with bodies that differ.
+- Every issue placeholder of tests/replay/NOT_SERVED.md is replaced by
+  its filed issue, in full: the writes tehas-app/tehas-plugin-github#56,
+  the reads with no reader tehas-app/tehas-plugin-github#57, the unwired
+  answers tehas-app/tehas-plugin-github#58, the facts
+  tehas-app/tehas-factory#4601, the checks tehas-app/tehas-factory#4602,
+  the issue read tehas-app/tehas-factory#4603, the comment edits
+  tehas-app/tehas-factory#4604, the recent tags
+  tehas-app/tehas-factory#4605, the law recordings
+  tehas-app/tehas-factory#4606 and the cursor pages
+  tehas-app/tehas-factory#4607. The issue law takes a full issue
+  reference alone.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

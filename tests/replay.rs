@@ -490,10 +490,10 @@ fn not_served() -> Vec<(String, String, String)> {
 }
 
 /// Every row of the list of what is not served names its subject, a
-/// reason, and an issue: a factory or a plugin issue by its number, or a
-/// placeholder of an issue not filed yet. Every cursor page it names is
-/// a recording here, and no exchange names one: the host fills no
-/// cursor, so no second page is replayed.
+/// reason, and an issue: a factory or a plugin issue in full, by its
+/// repository and number. Every cursor page it names
+/// (tehas-app/tehas-factory#4607) is a recording here, and no exchange
+/// names one: the host fills no cursor, so no second page is replayed.
 #[test]
 fn what_is_not_served_names_a_reason_and_an_issue() {
     let rows = not_served();
@@ -508,14 +508,8 @@ fn what_is_not_served_names_a_reason_and_an_issue() {
                     .strip_prefix(repo)
                     .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
             });
-        let placeholder = issue.strip_prefix("ISSUE-").is_some_and(|n| {
-            !n.is_empty() && n.bytes().all(|b| b.is_ascii_uppercase() || b == b'-')
-        });
-        assert!(
-            numbered || placeholder,
-            "{subject}: {issue:?} names no issue"
-        );
-        if issue == "ISSUE-CURSORS" {
+        assert!(numbered, "{subject}: {issue:?} names no issue");
+        if issue == "tehas-app/tehas-factory#4607" {
             let file = subject.split(" (").next().unwrap_or_default();
             assert!(
                 recorded_root().join(file).is_file(),
