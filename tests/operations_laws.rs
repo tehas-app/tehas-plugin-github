@@ -31,12 +31,13 @@ fn no_words() -> Call {
     }
 }
 
-/// Every graphql route of the mapping builds a request whose body names
-/// the operation and gives an empty set of variables, and never carries
-/// a document: no text of the corpus stands in the body. The host fills
-/// every variable of the persisted operation it sends.
+/// Every graphql route of the mapping builds a request whose body is
+/// exactly the object the host's gate takes: one JSON object of the two
+/// fields `operation`, naming the persisted operation, and `variables`,
+/// empty because the host fills every variable of it. Nothing else
+/// stands in the object, and no text of the corpus does.
 #[test]
-fn a_graphql_request_names_its_operation_and_never_a_document() {
+fn a_graphql_request_is_exactly_the_object_the_host_gate_takes() {
     let m = committed();
     let mut served = 0;
     for route in m.routes.iter().filter(|r| r.kind == Kind::Graphql) {
@@ -49,21 +50,13 @@ fn a_graphql_request_names_its_operation_and_never_a_document() {
         let text = String::from_utf8(body.clone()).expect("a utf8 body");
         let given: Value = serde_json::from_slice(&body)
             .unwrap_or_else(|e| panic!("{}: the body does not read: {e}", route.operation));
+        // The gate reads `operation` and `variables` and refuses any
+        // other object: a name under another key, a variable given, a
+        // field beside the two, a document.
         assert_eq!(
-            given["operationName"],
-            Value::String(route.operation.clone()),
-            "{}: the body must name the operation",
-            route.operation
-        );
-        assert_eq!(
-            given["variables"],
-            Value::Object(serde_json::Map::new()),
-            "{}: the host fills every variable of a persisted operation",
-            route.operation
-        );
-        assert!(
-            given["query"].is_null(),
-            "{}: the body must never carry a document: {text}",
+            given,
+            serde_json::json!({ "operation": route.operation, "variables": {} }),
+            "{}: the body is not exactly the object the host's gate takes: {text}",
             route.operation
         );
         assert!(

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A graphql call names its persisted operation under the key the host's
+  gate reads: the bytes it hands the `http` import parse to exactly
+  `{"operation": <name>, "variables": {}}`, the name of the document
+  and no variable, the host filling every variable before it sends.
 - No served read ignores a filter, an ask or a window it cannot honour:
   each refuses it, `Refused(Unsupported)` recorded on the handle's
   tally, before any request. The changes read (`PullsList`) carries the

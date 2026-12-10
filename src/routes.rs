@@ -491,7 +491,7 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
             let doc = crate::corpus::document(operation)
                 .ok_or_else(|| format!("{operation} names no persisted operation of the corpus"))?;
             Some(
-                serde_json::json!({ "operationName": doc.name, "variables": {} })
+                serde_json::json!({ "operation": doc.name, "variables": {} })
                     .to_string()
                     .into_bytes(),
             )

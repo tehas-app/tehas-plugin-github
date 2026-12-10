@@ -4421,7 +4421,14 @@ mod tests {
             assert_eq!(asked.len(), 1);
             let sent: serde_json::Value =
                 serde_json::from_slice(asked[0].body.as_deref().expect("a body")).expect("json");
-            assert_eq!(sent["operationName"], "IssueEvents");
+            // The bytes handed to the http import are exactly the object
+            // the host's gate takes: `operation` and empty `variables`,
+            // nothing beside them.
+            assert_eq!(
+                sent,
+                serde_json::json!({ "operation": "IssueEvents", "variables": {} }),
+                "the history asks with exactly the object the host's gate takes"
+            );
             got.expect("the history").items
         };
         let closed = kinds(Some(vec![K::Closed]));
