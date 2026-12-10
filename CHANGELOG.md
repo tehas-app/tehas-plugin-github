@@ -6,6 +6,15 @@
   gate reads: the bytes it hands the `http` import parse to exactly
   `{"operation": <name>, "variables": {}}`, the name of the document
   and no variable, the host filling every variable before it sends.
+- The recorded graphql reads are keyed by the body the host sends once
+  it fills the persisted operation's variables: its `operationName` and
+  its `variables`, compared as JSON, every variable of the route present
+  and null where the port call gives none, the document's text no part
+  of the key (`tests/replay/README.md`). `tests/replay/exchanges.json`
+  gains one exchange for each graphql request the factory's port laws
+  make of a served read that a recording answers, and the plugin's own
+  unit laws replay each one through its handle, failing on a request no
+  exchange holds.
 - No served read ignores a filter, an ask or a window it cannot honour:
   each refuses it, `Refused(Unsupported)` recorded on the handle's
   tally, before any request. The changes read (`PullsList`) carries the

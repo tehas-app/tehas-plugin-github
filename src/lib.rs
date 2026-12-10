@@ -23,6 +23,11 @@
 // attribute: the gate of `architecture.toml` measures the text of `src/`
 // and holds the count.
 
+// The unit laws replay the recorded exchanges through the transport the
+// integration tests share, which names this crate by its own name.
+#[cfg(test)]
+extern crate self as github_adapter;
+
 pub mod adapter_export;
 pub mod bindings;
 pub mod corpus;

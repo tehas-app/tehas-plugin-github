@@ -1,0 +1,45 @@
+# The replayed exchanges
+
+`exchanges.json` lists every request the recordings under
+`tests/recorded` answer, each beside the recording that answers it. The
+plugin's own suite replays them through the recorded transport
+(`tests/recorded_transport/mod.rs`), and the factory's harness of the
+port laws answers the component's `http` import from the same list. A
+request no exchange holds is never answered: the plugin's suite fails,
+and the harness answers it as the site not reached.
+
+## The key
+
+A request is matched on exactly this key, and on nothing else.
+
+A rest exchange: the origin id, the method, the path as the host fills
+it (`{owner}` and `{repo}` from the instance, every other variable from
+the call's words) and the query pairs joined in order, as `sent` names
+them.
+
+A graphql exchange: the origin id `api`, the method `POST`, the path
+`/graphql`, and the body the host sends after it fills the persisted
+operation's variables, compared as JSON:
+
+    {"operationName": <name>, "variables": {<every variable of the route>}}
+
+- The adapter hands the `http` import exactly
+  `{"operation": <name>, "variables": {}}`; the key is never that body,
+  always the host's filled one.
+- `variables` holds every variable the operation's route in
+  `src/routes.json` names, no more: `owner` and `name` from the
+  instance, and every other from the typed arguments of the port call in
+  flight, which the exchange names as `filled`.
+- A variable the port call does not fill is `null`, a cursor of a first
+  page among them.
+- Each value is of the JSON kind the document declares: a number for an
+  `Int`, a boolean for a `Boolean`, an array for a list, a string for
+  every other.
+- The document's text (`query`) is the host's, sent beside the key and
+  no part of it; `query_sha256` names the sha256 the text must have.
+
+A graphql exchange also carries the rest exchange's fields (`outbound`,
+`sent`, `form`), so a reader that keys on them alone still reads the
+file: for every graphql exchange they are `POST`, `/graphql` and no
+query.
+

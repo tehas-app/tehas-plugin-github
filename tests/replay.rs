@@ -6,14 +6,35 @@
 //! fails the test. The exchanges are data, `tests/replay/exchanges.json`:
 //! each names the operation and the call's words, the `Outbound` it must
 //! build, the request the host sends for it, and the recording that
-//! answers that request.
+//! answers that request. A graphql exchange is keyed by the body the
+//! host sends once it fills the persisted operation's variables, its
+//! `operationName` and `variables` compared as JSON (the key form is in
+//! `tests/replay/README.md`).
 
 #[path = "recorded_transport/mod.rs"]
 mod recorded_transport;
 
 use github_adapter::routes;
 use github_adapter::transport::{Outbound, Transport};
-use recorded_transport::{answer_of, exchanges, key, recorded_root, Form, Recorded};
+use recorded_transport::{
+    answer_of, exchanges, host_body, key, recorded_root, Exchange, Form, Recorded,
+};
+
+/// The rest exchanges, in order.
+fn rest() -> Vec<Exchange> {
+    exchanges()
+        .into_iter()
+        .filter(|x| x.graphql.is_none())
+        .collect()
+}
+
+/// The graphql exchanges, in order.
+fn graphql() -> Vec<Exchange> {
+    exchanges()
+        .into_iter()
+        .filter(|x| x.graphql.is_some())
+        .collect()
+}
 
 /// The committed mapping, as the component compiles it in.
 fn mapping() -> routes::Mapping {
@@ -32,7 +53,7 @@ fn there_are_exchanges_to_replay() {
 #[test]
 fn each_exchange_builds_the_recorded_outbound() {
     let m = mapping();
-    for x in exchanges() {
+    for x in rest() {
         let built = routes::request(&m, &x.operation, &x.call())
             .unwrap_or_else(|why| panic!("{}: {why}", x.recording));
         let want = &x.outbound;
@@ -71,6 +92,9 @@ fn every_recorded_exchange_replays_through_the_transport() {
         };
         let request = routes::request(&m, &x.operation, &x.call())
             .unwrap_or_else(|why| panic!("{}: {why}", x.recording));
+        if let Some(g) = &x.graphql {
+            fakes[at].in_flight(g.filled.clone());
+        }
         let Ok(answer) = fakes[at].request(&request) else {
             panic!("{}: the recorded transport answered an error", x.recording);
         };
@@ -81,11 +105,19 @@ fn every_recorded_exchange_replays_through_the_transport() {
         assert_eq!(want.status, 200, "{}", x.recording);
         let body: serde_json::Value = serde_json::from_slice(&want.body)
             .unwrap_or_else(|e| panic!("{}: the body does not read: {e}", x.recording));
-        assert!(
-            body.is_array(),
-            "{}: a list read answers a list",
-            x.recording
-        );
+        if x.graphql.is_some() {
+            assert!(
+                body["data"].is_object(),
+                "{}: a graphql answer holds its data",
+                x.recording
+            );
+        } else {
+            assert!(
+                body.is_array(),
+                "{}: a list read answers a list",
+                x.recording
+            );
+        }
     }
     let unasked: Vec<String> = fakes.iter().flat_map(Recorded::unasked).collect();
     assert_eq!(unasked, Vec::<String>::new(), "recordings never asked");
@@ -115,7 +147,7 @@ fn a_request_no_recording_holds_fails_the_test() {
 /// and the query joined in order, as each exchange names it.
 #[test]
 fn the_host_fills_the_template_as_each_exchange_was_sent() {
-    for x in exchanges() {
+    for x in rest() {
         let fake = Recorded::new(&x.owner, &x.repo, &[]);
         let request = routes::request(&mapping(), &x.operation, &x.call())
             .unwrap_or_else(|why| panic!("{}: {why}", x.recording));
@@ -159,4 +191,128 @@ fn every_exchange_names_a_copied_recording() {
             x.recording
         );
     }
+}
+
+/// Each graphql exchange is what the component asks and the host sends:
+/// the core builds `POST api /graphql` with exactly the body the gate
+/// takes, `{"operation": <name>, "variables": {}}`, no path value, no
+/// query and no header; the exchange's key is the body the host fills
+/// from its instance and the port call's words, every variable of the
+/// route present; and the document's sha256 is the persisted one's.
+#[test]
+fn each_graphql_exchange_is_keyed_by_the_body_the_host_sends() {
+    let m = mapping();
+    let all = graphql();
+    assert!(!all.is_empty(), "no graphql exchange is listed");
+    for x in all {
+        let g = x.graphql.as_ref().expect("a graphql exchange");
+        let built = routes::request(&m, &x.operation, &x.call())
+            .unwrap_or_else(|why| panic!("{}: {why}", x.recording));
+        assert_eq!(
+            (
+                built.origin.as_str(),
+                built.method.as_str(),
+                built.path.as_str()
+            ),
+            ("api", "POST", "/graphql"),
+            "{}",
+            x.recording
+        );
+        assert!(built.args.is_empty() && built.query.is_empty() && built.headers.is_empty());
+        let given: serde_json::Value =
+            serde_json::from_slice(built.body.as_deref().expect("a graphql body"))
+                .expect("the body reads");
+        assert_eq!(
+            given,
+            serde_json::json!({ "operation": x.operation, "variables": {} }),
+            "{}",
+            x.recording
+        );
+        let want = &x.outbound;
+        assert_eq!(
+            (
+                want.origin.as_str(),
+                want.method.as_str(),
+                want.path.as_str()
+            ),
+            ("api", "POST", "/graphql"),
+            "{}",
+            x.recording
+        );
+        assert!(want.args.is_empty() && want.query.is_empty());
+        assert_eq!(
+            (x.sent_path.as_str(), x.sent_query.as_str()),
+            ("/graphql", "")
+        );
+        assert_eq!(
+            g.body,
+            host_body(&x.owner, &x.repo, &x.operation, &g.filled),
+            "{}: the key is not the host's filled body",
+            x.recording
+        );
+        let doc = github_adapter::corpus::document(&x.operation).expect("a persisted operation");
+        assert_eq!(g.query_sha256, doc.sha256, "{}", x.recording);
+    }
+}
+
+/// No two graphql exchanges of one instance share a key, and each key
+/// names its own operation: the replay never answers one request with
+/// two recordings.
+#[test]
+fn no_two_graphql_exchanges_share_a_key() {
+    let all = graphql();
+    for (i, x) in all.iter().enumerate() {
+        let g = x.graphql.as_ref().expect("a graphql exchange");
+        assert_eq!(g.body["operationName"], x.operation.as_str());
+        for y in &all[i + 1..] {
+            let h = y.graphql.as_ref().expect("a graphql exchange");
+            assert!(
+                (x.owner.as_str(), x.repo.as_str(), &g.body)
+                    != (y.owner.as_str(), y.repo.as_str(), &h.body),
+                "{} and {} answer the same request",
+                x.recording,
+                y.recording
+            );
+        }
+    }
+}
+
+/// A graphql request the port call in flight fills to a body no
+/// exchange holds is never answered: the test fails.
+#[test]
+#[should_panic(expected = "no recording of POST api /graphql")]
+fn a_graphql_request_no_exchange_holds_fails_the_test() {
+    let mut transport = Recorded::new("acme", "widget", &exchanges());
+    transport.in_flight(serde_json::json!({ "number": 8, "types": ["CLOSED_EVENT"] }));
+    let request = routes::request(
+        &mapping(),
+        "IssueEvents",
+        &routes::Call {
+            arguments: Vec::new(),
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        },
+    )
+    .expect("the request builds");
+    let _ = transport.request(&request);
+}
+
+/// The adapter's own body is never the key: a request that hands the
+/// gate anything but `{"operation": <name>, "variables": {}}` fails the
+/// test before any recording is looked up.
+#[test]
+#[should_panic(expected = "the adapter's body is not the one the gate takes")]
+fn a_graphql_body_the_gate_does_not_take_fails_the_test() {
+    let mut transport = Recorded::new("acme", "widget", &exchanges());
+    let _ = transport.request(&Outbound {
+        origin: "api".into(),
+        method: "POST".into(),
+        path: "/graphql".into(),
+        args: Vec::new(),
+        query: Vec::new(),
+        headers: Vec::new(),
+        body: Some(br#"{"operation":"IssueList","variables":{"cursor":null}}"#.to_vec()),
+    });
 }

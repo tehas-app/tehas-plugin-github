@@ -5,6 +5,16 @@
 //! `tests/recorded`. A request no recording holds fails the test. It
 //! never reaches a network.
 //!
+//! A graphql request is keyed as the host's gate sends it, never as the
+//! adapter hands it over: the adapter's body names the persisted
+//! operation and gives no variable, and the fake fills every variable of
+//! the operation's route as the host does, `owner` and `name` from its
+//! instance and every other from the words of the port call in flight,
+//! which the law names with [`Recorded::in_flight`]. The key is the
+//! filled body's `operationName` and `variables`, compared as JSON; the
+//! document's text is the host's and no part of it (the key form is
+//! written once, in `tests/replay/README.md`).
+//!
 //! The exchanges it knows are data, `tests/replay/exchanges.json`. A
 //! recording is in one of two forms. `body` is GitHub's answer body as it
 //! was taken on success, which is a 200 with no header kept. `http` is the
@@ -12,12 +22,16 @@
 //! the blank line, the body; it is named by the request's path and query
 //! (see [`key`]).
 
+// Two crates include this file, the replay law and the component's own
+// unit laws, and each uses a part of it.
+#![allow(dead_code)]
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use github_adapter::routes::Call;
+use github_adapter::routes::{self, Call};
 use github_adapter::transport::{Answer, Error, Outbound, Transport};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The form of one recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +54,10 @@ pub struct Want {
 
 /// One exchange: the instance it runs in, the operation and the words of
 /// its call, the `Outbound` the core must build for it, the request the
-/// host sends for that, and the recording that answers it.
+/// host sends for that, and the recording that answers it. A graphql
+/// exchange also names the words of the port call in flight the host
+/// fills the operation's variables from (`filled`), the body the host
+/// sends, its key (`body`), and the sha256 of the document's text.
 #[derive(Clone, Debug)]
 pub struct Exchange {
     pub owner: String,
@@ -53,6 +70,17 @@ pub struct Exchange {
     pub sent_query: String,
     pub recording: String,
     pub form: Form,
+    pub graphql: Option<Graphql>,
+}
+
+/// What a graphql exchange adds: the port call's words, the filled body
+/// the host sends (its `operationName` and `variables`), and the sha256
+/// of the persisted document's text.
+#[derive(Clone, Debug)]
+pub struct Graphql {
+    pub filled: Value,
+    pub body: Value,
+    pub query_sha256: String,
 }
 
 impl Exchange {
@@ -132,9 +160,132 @@ pub fn exchanges() -> Vec<Exchange> {
                     "http" => Form::Http,
                     other => panic!("{other}: no such form"),
                 },
+                graphql: x.get("body").map(|body| Graphql {
+                    filled: x["filled"].clone(),
+                    body: body.clone(),
+                    query_sha256: text(x, "query_sha256"),
+                }),
             }
         })
         .collect()
+}
+
+/// The committed mapping, as the component compiles it in.
+fn mapping() -> routes::Mapping {
+    routes::parse(include_str!("../../src/routes.json")).expect("the committed mapping reads")
+}
+
+/// The JSON kind a document declares a variable as: the text after its
+/// `$name:` up to the next `,` or `)` of the operation's head, a list
+/// when it opens with `[`.
+fn declared(operation: &str, variable: &str) -> String {
+    let doc = github_adapter::corpus::document(operation)
+        .unwrap_or_else(|| panic!("{operation}: no persisted operation"));
+    let head = doc.text.split_once('{').map_or("", |(h, _)| h);
+    let at = head
+        .find(&format!("${variable}:"))
+        .unwrap_or_else(|| panic!("{operation} declares no ${variable}"));
+    let rest = &head[at + variable.len() + 2..];
+    let end = rest
+        .char_indices()
+        .scan(0i32, |depth, (i, c)| {
+            match c {
+                '[' => *depth += 1,
+                ']' => *depth -= 1,
+                _ => {}
+            }
+            Some((i, c, *depth))
+        })
+        .find(|(_, c, depth)| *depth == 0 && (*c == ',' || *c == ')'))
+        .map_or(rest.len(), |(i, _, _)| i);
+    rest[..end].trim().to_string()
+}
+
+/// Whether `value` is of the JSON kind a document's `ty` names: null for
+/// any type but one that ends in `!`, an array for a list, a number for
+/// an `Int`, a boolean for a `Boolean`, a string for every other.
+fn of_type(value: &Value, ty: &str) -> bool {
+    if value.is_null() {
+        return !ty.ends_with('!');
+    }
+    let ty = ty.trim_end_matches('!');
+    if let Some(inner) = ty.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+        return value
+            .as_array()
+            .is_some_and(|items| items.iter().all(|v| !v.is_null() && of_type(v, inner)));
+    }
+    match ty {
+        "Int" => value.is_u64(),
+        "Boolean" => value.is_boolean(),
+        _ => value.is_string(),
+    }
+}
+
+/// The body the host sends for `operation` in the instance `owner`/`repo`
+/// with the port call's words `filled`: the operation's name and every
+/// variable of its route, `owner` and `name` from the instance and every
+/// other from `filled`, a variable the call does not fill null. A word
+/// that is no variable of the route, a value not of the type the
+/// document declares, or a variable the document requires left null
+/// fails the test. The document's text is the host's and is not part of
+/// the key.
+pub fn host_body(owner: &str, repo: &str, operation: &str, filled: &Value) -> Value {
+    let m = mapping();
+    let route = m
+        .route(operation)
+        .unwrap_or_else(|| panic!("{operation}: no route"));
+    let given = filled
+        .as_object()
+        .unwrap_or_else(|| panic!("{operation}: the port call's words are not an object"));
+    for name in given.keys() {
+        assert!(
+            route
+                .variables
+                .iter()
+                .any(|v| v.name == *name && v.source == "argument"),
+            "{operation}: {name} is no argument variable of the route"
+        );
+    }
+    let mut variables = Map::new();
+    for v in &route.variables {
+        let value = match (v.source.as_str(), v.name.as_str()) {
+            ("instance", "owner") => Value::String(owner.to_string()),
+            ("instance", "name") => Value::String(repo.to_string()),
+            ("instance", other) => panic!("{operation}: {other} is no instance word"),
+            _ => given.get(&v.name).cloned().unwrap_or(Value::Null),
+        };
+        let ty = declared(operation, &v.name);
+        assert!(
+            of_type(&value, &ty),
+            "{operation}: ${} = {value} is not a {ty}",
+            v.name
+        );
+        variables.insert(v.name.clone(), value);
+    }
+    serde_json::json!({ "operationName": operation, "variables": variables })
+}
+
+/// The adapter's body of a graphql request, held to the one form the
+/// host's gate takes: exactly `{"operation": <name>, "variables": {}}`.
+/// The name it gives; any other body fails the test.
+fn adapter_operation(body: &[u8]) -> String {
+    let given: Value = serde_json::from_slice(body).expect("the adapter's body is JSON");
+    let name = given["operation"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{given}: names no operation"))
+        .to_string();
+    assert_eq!(
+        given,
+        serde_json::json!({ "operation": name, "variables": {} }),
+        "the adapter's body is not the one the gate takes"
+    );
+    name
+}
+
+/// The bytes a filled body is keyed by: the JSON written with its keys in
+/// order, so two bodies equal as JSON are one key.
+fn keyed(body: &Value) -> Vec<u8> {
+    serde_json::to_vec(body).expect("a body writes")
 }
 
 /// The name a whole recording was taken under: the request's path and
@@ -210,12 +361,15 @@ fn plain(value: &str, what: &str) -> String {
 type Asked = (String, String, String, String, Option<Vec<u8>>);
 
 /// The fake host of one instance: its owner and repo, each known request
-/// and the recording that answers it, and the recordings asked so far.
+/// and the recording that answers it, the words of the port call in
+/// flight, and the recordings and graphql keys asked so far.
 pub struct Recorded {
     owner: String,
     repo: String,
     known: BTreeMap<Asked, (String, Form)>,
+    flight: Value,
     asked: Vec<String>,
+    keys: Vec<(String, String, Value)>,
 }
 
 impl Recorded {
@@ -232,7 +386,7 @@ impl Recorded {
                 x.outbound.method.clone(),
                 x.sent_path.clone(),
                 x.sent_query.clone(),
-                None,
+                x.graphql.as_ref().map(|g| keyed(&g.body)),
             );
             if let Some((other, _)) = known.insert(ask, (x.recording.clone(), x.form)) {
                 panic!("{} and {other} answer the same request", x.recording);
@@ -242,8 +396,23 @@ impl Recorded {
             owner: owner.to_string(),
             repo: repo.to_string(),
             known,
+            flight: Value::Object(Map::new()),
             asked: Vec::new(),
+            keys: Vec::new(),
         }
+    }
+
+    /// The words of the port call in flight, which the host fills a
+    /// graphql route's argument variables from: an object of each
+    /// variable's value, a variable left out filled null.
+    pub fn in_flight(&mut self, filled: Value) {
+        self.flight = filled;
+    }
+
+    /// The graphql requests answered so far, each as its instance and its
+    /// filled body.
+    pub fn graphql_asked(&self) -> &[(String, String, Value)] {
+        &self.keys
     }
 
     /// The owner this host fills in.
@@ -315,15 +484,26 @@ impl Recorded {
 
 impl Transport for Recorded {
     /// The recorded answer of `request`; a request no recording holds
-    /// fails the test.
+    /// fails the test. A graphql request is keyed by the body the host
+    /// sends for it ([`host_body`]).
     fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
         let (path, query) = self.sent(request);
+        let filled = match (&request.body, request.path.as_str()) {
+            (Some(body), "/graphql") => {
+                let operation = adapter_operation(body);
+                Some(host_body(&self.owner, &self.repo, &operation, &self.flight))
+            }
+            (body, _) => {
+                assert!(body.is_none(), "{}: a read sends no body", request.path);
+                None
+            }
+        };
         let ask = (
             request.origin.clone(),
             request.method.clone(),
             path,
             query,
-            request.body.clone(),
+            filled.as_ref().map(keyed),
         );
         let Some((recording, form)) = self.known.get(&ask).cloned() else {
             let (origin, method, path, query, _) = ask;
@@ -332,8 +512,13 @@ impl Transport for Recorded {
             } else {
                 format!("?{query}")
             };
-            panic!("no recording of {method} {origin} {path}{query}");
+            let body = filled.map_or(String::new(), |b| format!(" {b}"));
+            panic!("no recording of {method} {origin} {path}{query}{body}");
         };
+        if let Some(body) = filled {
+            self.keys
+                .push((self.owner.clone(), self.repo.clone(), body));
+        }
         self.asked.push(recording.clone());
         Ok(answer_of(&recording, form))
     }

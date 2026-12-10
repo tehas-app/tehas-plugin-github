@@ -2748,8 +2748,16 @@ impl wit_site::GuestBoard for Board {
 
 crate::bindings::export!(Site with_types_in crate::bindings);
 
+/// The recorded transport of `tests/`, which the unit laws below replay
+/// the graphql exchanges through: the host of one instance, filling a
+/// persisted operation's variables from the port call in flight.
+#[cfg(test)]
+#[path = "../tests/recorded_transport/mod.rs"]
+mod recorded_transport;
+
 #[cfg(test)]
 mod tests {
+    use super::recorded_transport::{answer_of, exchanges, Form, Recorded};
     use super::*;
     use crate::transport::{failure, Answer, Error, Outbound, Rule};
     use wit_site::{
@@ -2764,12 +2772,23 @@ mod tests {
 
     thread_local! {
         static FAKED: RefCell<Option<Faked>> = const { RefCell::new(None) };
+        static REPLAY: RefCell<Option<Recorded>> = const { RefCell::new(None) };
     }
 
-    /// What the shell answers in a unit law: the thread's fake host, or,
-    /// where the law set none, the host's refusal of a route it does not
-    /// hold, so no law ever reaches the world's import.
+    /// What the shell answers in a unit law: the thread's recorded host
+    /// where the law replays the recorded exchanges, else the thread's
+    /// fake host, or, where the law set neither, the host's refusal of a
+    /// route it does not hold, so no law ever reaches the world's import.
     pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
+        let replayed = REPLAY.with(|replay| {
+            replay
+                .borrow_mut()
+                .as_mut()
+                .map(|host| host.request(request))
+        });
+        if let Some(answer) = replayed {
+            return answer;
+        }
         FAKED.with(|faked| {
             let mut faked = faked.borrow_mut();
             let Some((asked, replies)) = faked.as_mut() else {
@@ -5972,6 +5991,237 @@ mod tests {
             let named = <Site as wit_site::Guest>::mark_name(mark.clone());
             assert_eq!(named, "", "{mark:?}");
         }
+    }
+
+    // The replay of the recorded exchanges (`tests/replay/exchanges.json`)
+    // through the handles: each law below asks one served graphql read
+    // through its handle, the shell answered by the recorded host of the
+    // exchange's instance, the port call in flight named as the host
+    // fills the persisted operation's variables from it. A request the
+    // host fills to a body no exchange holds fails the law.
+
+    /// The graphql requests a replayed law asked, each its instance and
+    /// the body the host sent.
+    type Keys = Vec<(String, String, serde_json::Value)>;
+
+    /// Runs `law` with the handles' shell answering as the recorded host
+    /// of `owner`/`repo`, the port call in flight filling `filled`, and
+    /// gives back what the law returned beside every graphql request the
+    /// host answered.
+    fn replayed<R>(
+        owner: &str,
+        repo: &str,
+        filled: serde_json::Value,
+        law: impl FnOnce() -> R,
+    ) -> (R, Keys) {
+        let mut host = Recorded::new(owner, repo, &exchanges());
+        host.in_flight(filled);
+        REPLAY.with(|replay| *replay.borrow_mut() = Some(host));
+        let got = law();
+        let host = REPLAY
+            .with(|replay| replay.borrow_mut().take())
+            .expect("the replay's host");
+        (got, host.graphql_asked().to_vec())
+    }
+
+    /// The bytes of a recording of the body form.
+    fn recording(name: &str) -> Vec<u8> {
+        answer_of(name, Form::Body).body
+    }
+
+    /// The item types the host fills a history's `$types` with for an
+    /// `only` of none: every type, in the factory port's order.
+    fn every_item_type() -> serde_json::Value {
+        serde_json::json!(crate::reads_graphql::history_item_types(None).expect("every type"))
+    }
+
+    /// The states the host fills a pulls document's `$states` with.
+    fn pull_states(states: world::ChangeStates) -> serde_json::Value {
+        serde_json::json!(match states {
+            world::ChangeStates::Open => vec!["OPEN"],
+            world::ChangeStates::Merged => vec!["MERGED"],
+            world::ChangeStates::Closed => vec!["CLOSED"],
+            world::ChangeStates::All => vec!["OPEN", "MERGED", "CLOSED"],
+        })
+    }
+
+    /// The tags read at the releases fixture (`Tags`, no cursor): the
+    /// whole of the recorded tags.
+    fn replay_tags() -> Keys {
+        let (got, keys) = replayed(
+            "tehas-app",
+            "tehas-rec-releases",
+            serde_json::json!({}),
+            || CodeHost::default().tags(50),
+        );
+        let want = crate::reads_graphql::tags(&recording("releases/fixture/tags.json"))
+            .expect("the recorded tags read");
+        assert_eq!(format!("{:?}", got.expect("the tags")), format!("{want:?}"));
+        keys
+    }
+
+    #[test]
+    fn the_tags_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_tags().len(), 1);
+    }
+
+    /// The branch read of `main` (`Branch`, the ref the host fills from
+    /// the name under `refs/heads/`): the recorded head.
+    fn replay_branch() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "widget",
+            serde_json::json!({ "ref": "refs/heads/main" }),
+            || CodeHost::default().branch("main".to_string()),
+        );
+        assert_eq!(
+            got.expect("the branch").as_deref(),
+            Some("761ea6d6915b74b5479e29e25019d4d9f09e58c7")
+        );
+        keys
+    }
+
+    #[test]
+    fn the_branch_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_branch().len(), 1);
+    }
+
+    /// The whole history of ticket 7 (`IssueEvents`, the number and every
+    /// item type, no cursor): the recorded events, oldest first.
+    fn replay_history() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "widget",
+            serde_json::json!({ "number": 7, "types": every_item_type() }),
+            || {
+                Tickets::default().history(
+                    wit_site::TicketKey::Number("7".to_string()),
+                    wit_site::Window::Whole(100),
+                    None,
+                )
+            },
+        );
+        let want = crate::reads_graphql::history(&recording("issue-7/history.json"))
+            .expect("the recorded history reads");
+        let got = got.expect("the history");
+        assert!(!got.items.is_empty() && !got.more);
+        assert_eq!(format!("{:?}", got.items), format!("{:?}", want.items));
+        keys
+    }
+
+    #[test]
+    fn the_history_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_history().len(), 1);
+    }
+
+    /// The list of every ticket (`IssueList`, no state, label, milestone
+    /// or cursor): the recorded list, whole.
+    fn replay_list() -> Keys {
+        let (got, keys) = replayed("acme", "widget", serde_json::json!({}), || {
+            Tickets::default().list(any_filter(), 50)
+        });
+        let want = crate::reads_graphql::list(&recording("five/list.json"))
+            .expect("the recorded list reads");
+        assert_eq!(format!("{:?}", got.expect("the list")), format!("{want:?}"));
+        keys
+    }
+
+    #[test]
+    fn the_list_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_list().len(), 1);
+    }
+
+    /// The kinds (`IssueTypes`, no cursor): the recorded types.
+    fn replay_kinds() -> Keys {
+        let (got, keys) = replayed("acme", "widget", serde_json::json!({}), || {
+            Tickets::default().kinds()
+        });
+        let want = crate::reads_graphql::kinds(&recording("vocabulary/live/types-first.json"))
+            .expect("the recorded kinds read");
+        assert_eq!(
+            format!("{:?}", got.expect("the kinds")),
+            format!("{want:?}")
+        );
+        keys
+    }
+
+    #[test]
+    fn the_kinds_read_replays_its_recorded_exchange() {
+        assert_eq!(replay_kinds().len(), 1);
+    }
+
+    /// The changes of `states` (`PullsList`, oldest created first, no
+    /// head, mark or cursor) at the recorded project: `recorded`, whole.
+    fn replay_changes(states: world::ChangeStates, recorded: &str) -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "widget",
+            serde_json::json!({
+                "states": pull_states(states),
+                "order": "CREATED_AT",
+                "direction": "ASC",
+            }),
+            || CodeHost::default().changes(change_filter(states), 100),
+        );
+        let want =
+            crate::reads_graphql::changes(&recording(recorded)).expect("the recorded changes read");
+        assert_eq!(
+            format!("{:?}", got.expect("the changes")),
+            format!("{want:?}")
+        );
+        keys
+    }
+
+    #[test]
+    fn the_changes_reads_replay_their_recorded_exchanges() {
+        let all = replay_changes(
+            world::ChangeStates::All,
+            "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+        );
+        let open = replay_changes(
+            world::ChangeStates::Open,
+            "code-host/widget/changes-OPEN.json",
+        );
+        assert_eq!((all.len(), open.len()), (1, 1));
+    }
+
+    /// Every replayed law, run once.
+    fn replay_every_law() -> Keys {
+        let mut keys = Vec::new();
+        keys.extend(replay_tags());
+        keys.extend(replay_branch());
+        keys.extend(replay_history());
+        keys.extend(replay_list());
+        keys.extend(replay_kinds());
+        keys.extend(replay_changes(
+            world::ChangeStates::All,
+            "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+        ));
+        keys.extend(replay_changes(
+            world::ChangeStates::Open,
+            "code-host/widget/changes-OPEN.json",
+        ));
+        keys
+    }
+
+    /// Every graphql exchange of `tests/replay/exchanges.json` is asked
+    /// by at least one replayed law, and no replayed law asks a graphql
+    /// request no exchange holds (the recorded host fails the law on a
+    /// miss): the recordings and the laws are one list.
+    #[test]
+    fn every_graphql_exchange_is_asked_by_a_replayed_law() {
+        let asked = replay_every_law();
+        let listed: Vec<(String, String, serde_json::Value)> = exchanges()
+            .into_iter()
+            .filter_map(|x| {
+                let body = x.graphql?.body;
+                Some((x.owner, x.repo, body))
+            })
+            .collect();
+        let unasked: Vec<&(String, String, serde_json::Value)> =
+            listed.iter().filter(|x| !asked.contains(x)).collect();
+        assert!(unasked.is_empty(), "exchanges no law asks: {unasked:?}");
+        assert!(asked.iter().all(|x| listed.contains(x)));
     }
 }
 
