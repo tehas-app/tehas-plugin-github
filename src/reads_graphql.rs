@@ -2839,10 +2839,15 @@ fn pulls_page_answer(body: &[u8]) -> Read<PullsPage> {
 
 /// The changes by number read (`PullsByNumber`, `PullsByNumberViewer`):
 /// the database id of the account asking where the document asks it,
-/// beside one slot per alias, each change read whole by itself.
+/// beside one slot per alias, each change read whole by itself. The
+/// answer's errors are held as the aliased reads hold them: a NOT_FOUND
+/// scoped to an alias whose node is null is that number's word that the
+/// site holds no change there; any other error fails the read.
 pub fn pulls_by_number(body: &[u8]) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
-    let viewer = data(body)
-        .as_ref()
+    let answer: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
+    let viewer = answer
+        .get("data")
+        .filter(|d| !d.is_null())
         .and_then(viewer_id)
         .ok_or(Unread::Malformed)?;
     Ok((viewer, aliased(body, pull_of)?))

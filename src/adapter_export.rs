@@ -7521,7 +7521,9 @@ mod tests {
     /// one check of them: a slot naming another number than the one asked
     /// is `Unread(Inconsistent)`, a slot of a number not asked is
     /// `Unread(Malformed)`, and an author of the handle's own with no
-    /// account id answered is `Unread(Malformed)`.
+    /// account id answered is `Unread(Malformed)`. A number the site
+    /// holds not, a null its NOT_FOUND error scoped to that alias vouches
+    /// for, is no change taken; any other error fails the read.
     #[test]
     fn the_changes_by_number_hold_each_slot_to_the_number_asked() {
         let filled = super::recorded_transport::host_body(
@@ -7573,6 +7575,30 @@ mod tests {
         ] {
             let (got, _) = by_number_read(&["21"], true, &unnamed);
             let got = got.expect_err("no account asking");
+            assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+        }
+        let recorded: serde_json::Value =
+            serde_json::from_slice(&recording("code-host/widget/numbers-21-99.answer.json"))
+                .expect("the recording is JSON");
+        let mut vouched = recorded["errors"].clone();
+        vouched[0]["path"] = serde_json::json!(["repository", "s1"]);
+        assert_eq!(vouched[0]["type"], "NOT_FOUND");
+        let gone = [(0, number_node(21)), (1, serde_json::Value::Null)];
+        let missing = by_number_answer(None, &gone, Some(vouched.clone()));
+        let (got, _) = by_number_read(&["21", "99"], false, &missing);
+        assert_eq!(numbers_of(&got.expect("no change for 99")), ["21"]);
+        let missing = by_number_answer(viewer(900.into()), &gone, Some(vouched.clone()));
+        let (got, _) = by_number_read(&["21", "99"], true, &missing);
+        assert_eq!(numbers_of(&got.expect("no change for 99")), ["21"]);
+        let mut other = vouched.clone();
+        other[0]["type"] = "FORBIDDEN".into();
+        let present = [(0, number_node(21)), (1, number_node(22))];
+        for unvouched in [
+            by_number_answer(None, &gone, Some(other)),
+            by_number_answer(None, &present, Some(vouched)),
+        ] {
+            let (got, _) = by_number_read(&["21", "22"], false, &unvouched);
+            let got = got.expect_err("an error no null of its path vouches for");
             assert!(unread_as(&got, Unread::Malformed), "{got:?}");
         }
     }

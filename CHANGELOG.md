@@ -304,6 +304,10 @@
   `Unread(Inconsistent)`, a slot of a number not asked and an author of
   the handle's own with no account id are `Unread(Malformed)`. It joins
   the closed list of laws that compose an answer.
+- The changes by number answer a number the site holds not as no change
+  taken, where a NOT_FOUND scoped to its alias vouches for the null; any
+  other error still fails the read, where before one missing number
+  failed it whole.
 
 ## v1.0.0-rc.2 (2026-12-08)
 
