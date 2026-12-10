@@ -163,8 +163,9 @@ tickets, the code host, the blueprints and the board, and reads on a
 handle answer through the one funnel. The reads that answer are the two
 rest reads the committed mapping holds, `tickets.notes` and
 `code_host.releases`, and thirty one graphql reads through the persisted
-operations (registered with the caller work, tehas-factory#3325, and the
-reader rounds since, realm by realm): the identity viewer `Viewer`; the
+operations (registered with the caller work,
+tehas-app/tehas-factory#3325, and the reader rounds since, realm by
+realm): the identity viewer `Viewer`; the
 ten code host reads `Branch`, `OneTag`, `Tags` (whole), `BranchChecks`
 (of a branch), `BoardMoreFiles` (a change's files), the changes the
 filter takes on `PullsList`, on `PullsListViewer` (of the handle's own

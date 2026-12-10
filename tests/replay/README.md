@@ -3,10 +3,18 @@
 `exchanges.json` lists every request the recordings under
 `tests/recorded` answer, each beside the recording that answers it. The
 plugin's own suite replays them through the recorded transport
-(`tests/recorded_transport/mod.rs`), and the factory's harness of the
-port laws answers the component's `http` import from the same list. A
-request no exchange holds is never answered: the plugin's suite fails,
-and the harness answers it as the site not reached.
+(`tests/recorded_transport/mod.rs`); a request no exchange holds is
+never answered, and the suite fails. Beside it:
+
+- The factory host's replay law (tehas-app/tehas-factory#4569) checks
+  the body of each graphql exchange against what its gate sends for the
+  port call the plugin's replay names. It holds the requests alone,
+  never what an answer holds.
+- The factory's port laws (tehas-app/tehas-factory#3326) are to answer
+  the component's `http` import from this list once their replay sits
+  behind the gate, keying each graphql exchange by its body as the key
+  below says, and answering a request no exchange holds as the site not
+  reached. They do not read it yet.
 
 ## The key
 

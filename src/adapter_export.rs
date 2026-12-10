@@ -7097,6 +7097,39 @@ mod tests {
         assert_eq!(replay_board_siblings().len(), 1);
     }
 
+    /// The siblings' bound counts every open change that closes a
+    /// blueprint the change closes, the change itself among them, as the
+    /// factory's board reads siblings: at acme/three-open changes 21 and
+    /// 22 close one blueprint, so a bound of one is `Unread(Cut)` and a
+    /// bound of two answers each the other. Asked through the recorded
+    /// exchange.
+    #[test]
+    fn the_siblings_bound_counts_the_change_itself() {
+        let siblings = |each| {
+            replayed(
+                "acme",
+                "three-open",
+                serde_json::json!({ "states": ["OPEN"] }),
+                || Board::default().open_changes(changes_ask(None, Some(each)), 50),
+            )
+        };
+        let (got, asked) = siblings(1);
+        assert_eq!(asked.len(), 1);
+        let got = got.expect_err("more siblings than the bound");
+        assert!(unread_as(&got, Unread::Cut), "{got:?}");
+        let (got, asked) = siblings(2);
+        assert_eq!(asked.len(), 1);
+        let items = got.expect("two within a bound of two");
+        let paired: Vec<(&str, Vec<&str>)> = items
+            .iter()
+            .map(|item| (item.change.no.as_str(), numbers_of(&item.siblings)))
+            .collect();
+        assert_eq!(
+            paired,
+            [("21", vec!["22"]), ("22", vec!["21"]), ("24", vec![])]
+        );
+    }
+
     /// The siblings fail closed on a page that says more follows: they
     /// are read from the list, and a part of it is no list (recorded: a
     /// project of a hundred and one open changes). A change whose files

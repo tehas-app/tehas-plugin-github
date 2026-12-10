@@ -366,10 +366,10 @@ fn declared(text: &str) -> Result<Vec<(String, String)>, String> {
 /// host fills each variable with the shape the document reads
 /// (a `Boolean!` as a bool, never as the string true), and names no
 /// variable the document does not declare. The one exception stands by
-/// ruling on [`ID_EXCEPTIONS`]: the four `ids` variables, kept as lists
-/// of decimals until the host has an id type
-/// (tehas-app/tehas-factory#4604); any other `ID` of a document fails
-/// here.
+/// ruling on [`ID_EXCEPTIONS`]: the four `ids` variables, each an
+/// `[ID!]!` of its document, held to the committed scalar word `bigid`
+/// until the host has an id type (tehas-app/tehas-factory#4604); any
+/// other `ID` of a document fails here.
 #[test]
 fn the_variable_words_of_the_routes_agree_with_their_documents() {
     let m = committed();

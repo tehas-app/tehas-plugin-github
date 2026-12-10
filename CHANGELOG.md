@@ -253,8 +253,9 @@
   dash as punctuation; the plugin manifest schema keeps its own text.
 - The route table now answers every variable of a graphql route with
   the type its document declares, so the host fills each with the shape
-  the document reads; the four node id lists of the comments reads keep
-  their decimal word until the host has an id type of its own
+  the document reads; the four `ids` variables of the comments reads,
+  each an `[ID!]!` of its document, keep the committed scalar word
+  `bigid` until the host has an id type of its own
   (tehas-app/tehas-factory#4604). A new routes law holds each variable
   word to its document.
 - The recorded transport fills each graphql variable from the type its
@@ -319,6 +320,10 @@
 - A law holds that the changes read by a merge or an update time refuses
   a page that says more follow, `Refused(Unsupported)`, asked once; the
   rows of tests/replay/NOT_SERVED.md for those requests stay as they are.
+- A law holds the board's siblings bound, the change itself counted, and
+  tests/replay/README.md says what the factory's replay law checks today
+  (tehas-app/tehas-factory#4569) and what its port laws are to read
+  later (tehas-app/tehas-factory#3326).
 
 ## v1.0.0-rc.2 (2026-12-08)
 
