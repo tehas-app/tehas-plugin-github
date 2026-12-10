@@ -15,13 +15,30 @@
   make of a served read that a recording answers, and the plugin's own
   unit laws replay each one through its handle, failing on a request no
   exchange holds.
+- The changes read serves the filters it refused before, on the
+  documents the mapping already names: an author of the handle's own
+  on `PullsListViewer`, numbers on `PullsByNumber` (and
+  `PullsByNumberViewer` beside an author of the handle's own), up to
+  ten, each node held to the number asked; another account, closing
+  blueprints of this project, a merge time and an update time filtered
+  by the component on the fields the list selects, as the factory's
+  port filters them. A list the component filters itself is answered
+  from a whole page alone: a page that says more follows is refused,
+  `Refused(Unsupported)`, never a part of the list filtered. Bodies and
+  more than one mark are still refused before any request.
+- The board's open changes serve files and siblings: files on
+  `BoardPullsFiles`, each change's first page, more than the ask's
+  bound `Unread(Cut)` and files that run to a second page
+  `Refused(Unsupported)`; siblings read from the list itself beside
+  every open change alone (any other filter refused before any
+  request), and refused, `Refused(Unsupported)`, where the page says
+  more follows.
 - No served read ignores a filter, an ask or a window it cannot honour:
   each refuses it, `Refused(Unsupported)` recorded on the handle's
   tally, before any request. The changes read (`PullsList`) carries the
-  states, the head and one mark, and refuses an author, closing
-  blueprints, a merge time, an update time, numbers, bodies and more
-  than one mark (the list's labels take a change carrying any of
-  several). The board's open work (`OpenWork`) refuses a filter that
+  states, the head and one mark, and refuses bodies and more than one
+  mark (the list's labels take a change carrying any of several); the
+  filters it serves past them are named above. The board's open work (`OpenWork`) refuses a filter that
   names a mark, a kind or a target, and an ask the document cannot fill:
   a depth other than a cut of no note, a history window, a window kept
   per kind of happening, the closing changes and a control ticket; it
@@ -34,9 +51,9 @@
   the unknown, which no item type gives, or no kind at all, is refused;
   with no `only` the read answers every event, the unknown among them.
   The board's open changes (`BoardPulls`) carry the states and the head
-  alone, and refuse a filter past them and an ask of files, closing
-  blueprints, siblings or activity, and they are ordered by number as a
-  number. The branch checks (`BranchChecks` requires a check name)
+  alone, and refuse a filter past them and an ask of closing blueprints
+  or activity (their files and siblings are named above), and they are
+  ordered by number as a number. The branch checks (`BranchChecks` requires a check name)
   refuse every check of a branch, a call with no name; the factory
   change is an optional check name. Each of these reads widens when a
   factory document carries what it refuses. The closed-since read keeps

@@ -350,12 +350,37 @@ const SERVED_READS: &[ServedRead] = &[
         method: "open-changes",
         operation: "BoardPulls",
     },
+    // The board's open changes with each change's first page of files,
+    // the document the factory's board reads them on.
+    ServedRead {
+        port: "board",
+        method: "open-changes-files",
+        operation: "BoardPullsFiles",
+    },
     // The code host realm: the changes page and the change's timeline,
     // each on its persisted operation, the host filling every variable.
+    // The changes read on the document of its filter: the list, the list
+    // beside the account asking (an author of the handle's own), or the
+    // changes by number (alone, or beside the account asking).
     ServedRead {
         port: "code_host",
         method: "changes",
         operation: "PullsList",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-viewer",
+        operation: "PullsListViewer",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-numbers",
+        operation: "PullsByNumber",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-numbers-viewer",
+        operation: "PullsByNumberViewer",
     },
     ServedRead {
         port: "code_host",
@@ -791,6 +816,35 @@ fn read_open_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site
 /// The reader of the changes read: the changes the filter took, whole.
 fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
     crate::reads_graphql::changes(body)
+}
+
+/// The reader of a changes read the component filters itself: the page,
+/// whether more follow, and the account asking where the document asks
+/// it.
+fn read_pulls_page(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<crate::reads_graphql::PullsPage> {
+    crate::reads_graphql::pulls_page(body)
+}
+
+/// The reader of the changes by number: the account asking where the
+/// document asks it, beside each alias's slot.
+fn read_pulls_by_number(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
+    crate::reads_graphql::pulls_by_number(body)
+}
+
+/// The reader of the board's open changes the component fills an ask of
+/// itself: the page, whether more follow, and each change's first page
+/// of files where the document asks them.
+fn read_board_page(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<crate::reads_graphql::BoardPage> {
+    crate::reads_graphql::board_page(body)
 }
 
 /// The reader of the activity read: the change's events, in the site's
@@ -1500,11 +1554,13 @@ enum ChangesCarry {
 }
 
 /// Whether `by` can express a change filter, decided before any request,
-/// as [`filter_carried`] decides a ticket filter: the ports'
-/// `Refused(Unsupported)` for an author, closing blueprints, a merge or
-/// an update time, numbers, bodies (neither document selects a body) and
-/// more marks than the document carries; `Refused(Invalid)` for a mark of
-/// no word, the caller's own bad input.
+/// as [`filter_carried`] decides a ticket filter: `Refused(Invalid)` for
+/// a mark of no word, the caller's own bad input; the ports'
+/// `Refused(Unsupported)` for bodies (no document selects a body) and
+/// more marks than the document carries. The changes read carries an
+/// author, closing blueprints, a merge or an update time and numbers,
+/// the component filtering on the fields its documents select
+/// ([`change_taken`]); the board's open changes carry none of them.
 fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> Result<(), Refusal> {
     if filter
         .carrying
@@ -1513,21 +1569,132 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> R
     {
         return Err(Refusal::Invalid);
     }
-    let marks = match by {
-        ChangesCarry::PullsList => 1,
-        ChangesCarry::BoardPulls => 0,
+    let (marks, filtered_here) = match by {
+        ChangesCarry::PullsList => (1, true),
+        ChangesCarry::BoardPulls => (0, false),
     };
-    if filter.author.is_some()
-        || !filter.closing.is_empty()
-        || filter.merged_since.is_some()
-        || filter.updated_since.is_some()
-        || !filter.numbers.is_empty()
-        || filter.bodies
+    if filter.bodies
         || filter.carrying.len() > marks
+        || (!filtered_here && (filtered_by_the_component(filter) || !filter.numbers.is_empty()))
     {
         return Err(Refusal::Unsupported);
     }
     Ok(())
+}
+
+/// Whether the component filters a change filter's list itself: an
+/// author, closing blueprints, a merge time or an update time, which no
+/// pulls document carries as a variable. Such a list is answered only
+/// from a whole page: a page that says more follows is refused
+/// ([`CodeHost::changes`]).
+fn filtered_by_the_component(filter: &wit_site::ChangeFilter) -> bool {
+    filter.author.is_some()
+        || !filter.closing.is_empty()
+        || filter.merged_since.is_some()
+        || filter.updated_since.is_some()
+}
+
+/// Whether a change filter takes `change`, as the factory's GitHub port
+/// takes a pull request (its `takes`): its state among the states, its
+/// author the one named (the account asking, by `viewer`, for the
+/// handle's own), its head the branch named, every mark of `carrying`
+/// held, a blueprint of `closing` of this project among those it closes,
+/// merged at or after `merged_since`, updated at or after
+/// `updated_since`, and its number among `numbers` where they are named.
+fn change_taken(
+    filter: &wit_site::ChangeFilter,
+    viewer: Option<&str>,
+    change: &wit_site::ChangeDigest,
+) -> bool {
+    use world::{Author, ChangeState, ChangeStates, RefBlueprintNo};
+    let state = matches!(
+        (filter.states, &change.state),
+        (ChangeStates::All, _)
+            | (ChangeStates::Open, ChangeState::Open)
+            | (ChangeStates::Merged, ChangeState::Merged(_))
+            | (ChangeStates::Closed, ChangeState::Closed(_))
+    );
+    let by = change.author.as_ref().and_then(|a| a.id.as_deref());
+    let author = match &filter.author {
+        None => true,
+        Some(Author::Me) => viewer.is_some() && by == viewer,
+        Some(Author::Account(id)) => by == Some(id.as_str()),
+    };
+    let marks: Vec<String> = change.marks.iter().map(crate::table::mark_name).collect();
+    let carrying = filter
+        .carrying
+        .iter()
+        .all(|mark| marks.contains(&crate::table::mark_name(mark)));
+    let closing = filter.closing.is_empty()
+        || change.closes.iter().any(
+            |closes| matches!(closes, RefBlueprintNo::Here(no) if filter.closing.contains(no)),
+        );
+    let merged = filter
+        .merged_since
+        .is_none_or(|since| matches!(&change.state, ChangeState::Merged(m) if m.at >= since));
+    state
+        && author
+        && carrying
+        && closing
+        && merged
+        && filter.head.as_ref().is_none_or(|head| change.head == *head)
+        && filter
+            .updated_since
+            .is_none_or(|since| change.updated >= since)
+        && (filter.numbers.is_empty() || filter.numbers.contains(&change.no))
+}
+
+/// The open changes of `all` that close a blueprint of this project
+/// `change` closes, `change` itself counted where it is open, as the
+/// factory's board reads siblings: more than `each` fails the read
+/// `Unread(Cut)`; the siblings are the others, in the list's order.
+fn siblings_of(
+    change: &wit_site::ChangeDigest,
+    all: &[wit_site::ChangeDigest],
+    each: wit_site::Bound,
+) -> Result<Vec<wit_site::ChangeDigest>, Unread> {
+    use world::{ChangeState, RefBlueprintNo};
+    let here = |c: &wit_site::ChangeDigest| -> Vec<String> {
+        c.closes
+            .iter()
+            .filter_map(|r| match r {
+                RefBlueprintNo::Here(no) => Some(no.clone()),
+                RefBlueprintNo::Elsewhere(_) => None,
+            })
+            .collect()
+    };
+    let closes = here(change);
+    if closes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let same: Vec<&wit_site::ChangeDigest> = all
+        .iter()
+        .filter(|c| matches!(c.state, ChangeState::Open))
+        .filter(|c| here(c).iter().any(|no| closes.contains(no)))
+        .collect();
+    if same.len() > each as usize {
+        return Err(Unread::Cut);
+    }
+    Ok(same
+        .into_iter()
+        .filter(|c| c.no != change.no)
+        .cloned()
+        .collect())
+}
+
+/// Whether a change filter is every open change and nothing else: the
+/// one filter the board reads siblings beside, since they are read from
+/// the list itself.
+fn every_open(filter: &wit_site::ChangeFilter) -> bool {
+    matches!(filter.states, world::ChangeStates::Open)
+        && filter.author.is_none()
+        && filter.head.is_none()
+        && filter.carrying.is_empty()
+        && filter.closing.is_empty()
+        && filter.merged_since.is_none()
+        && filter.updated_since.is_none()
+        && filter.numbers.is_empty()
+        && !filter.bodies
 }
 
 /// Whether the open work document can fill `ask`, decided before any
@@ -1877,6 +2044,75 @@ impl wit_site::GuestTickets for Tickets {
     }
 }
 
+impl CodeHost {
+    /// The account asking, where the read is of the handle's own author:
+    /// the id the document's viewer gives, an answer with none
+    /// `Unread(Malformed)`, recorded; None where no viewer is asked.
+    fn viewer_asked(&self, me: bool, viewer: Option<u64>) -> Answer<Option<String>> {
+        match (me, viewer) {
+            (false, _) => Ok(None),
+            (true, Some(id)) => Ok(Some(id.to_string())),
+            (true, None) => Err(self.recorded("code_host", Outcome::Unread(Unread::Malformed))),
+        }
+    }
+
+    /// The changes a filter of numbers takes: one question of up to ten
+    /// numbers, alias i the i-th number named, each checked before any
+    /// request; more numbers than the document's aliases is the ports'
+    /// `Refused(Unsupported)`, recorded. A number the site holds not
+    /// (a null its NOT_FOUND vouches for) is no change taken; a node of
+    /// another number fails the read `Unread(Inconsistent)`; a node that
+    /// cannot be read whole fails it with its own word; the rest of the
+    /// filter is held here ([`change_taken`]). The changes come in the
+    /// order of their numbers, each once.
+    fn changes_by_number(
+        &self,
+        filter: &wit_site::ChangeFilter,
+        bound: wit_site::Bound,
+    ) -> Answer<wit_site::WholeChangeDigest> {
+        if filter.numbers.len() > ALIASES {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        }
+        let mut numbers = Vec::with_capacity(filter.numbers.len());
+        for no in &filter.numbers {
+            numbers.push(self.asked_number("code_host", Some(no))?);
+        }
+        let me = matches!(filter.author, Some(world::Author::Me));
+        let method = if me {
+            "changes-numbers-viewer"
+        } else {
+            "changes-numbers"
+        };
+        let (viewer, slots) = self.read_asked(
+            "code_host",
+            method,
+            no_words(),
+            Some(NO_PROJECT),
+            read_pulls_by_number,
+        )?;
+        let viewer = self.viewer_asked(me, viewer)?;
+        let mut taken: Vec<wit_site::ChangeDigest> = Vec::new();
+        for (index, slot) in slots.into_iter().enumerate() {
+            match (numbers.get(index), slot) {
+                (None, Slot::Absent) | (Some(_), Slot::NotFound) => {}
+                (Some(asked), Slot::Node(named, change)) => {
+                    self.held_to("code_host", &asked.to_string(), &named)?;
+                    let change =
+                        change.map_err(|word| self.recorded("code_host", Outcome::Unread(word)))?;
+                    if change_taken(filter, viewer.as_deref(), &change)
+                        && !taken.iter().any(|t| t.no == change.no)
+                    {
+                        taken.push(change);
+                    }
+                }
+                _ => return Err(self.recorded("code_host", Outcome::Unread(Unread::Malformed))),
+            }
+        }
+        taken.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
+        self.within("code_host", taken, bound)
+    }
+}
+
 impl wit_site::GuestCodeHost for CodeHost {
     /// The code host realm's handle opens, bound to the host's instance
     /// and actor; the opening makes the handle and asks nothing of the
@@ -1951,6 +2187,20 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// whole is no answer, fail closed. The filter is kept: what the
     /// pulls list cannot carry is refused before any request
     /// ([`change_filter_carried`]).
+    ///
+    /// An author, closing blueprints, a merge time and an update time are
+    /// filtered here, on the fields the list selects, as the factory's
+    /// port filters them; an author of the handle's own reads the list
+    /// beside the account asking (`PullsListViewer`). Such a list is
+    /// answered from a whole page alone: a page that says more follows
+    /// is refused, `Refused(Unsupported)`, recorded, never a part of the
+    /// list filtered (the next page's cursor is no word the host fills);
+    /// the changes it takes come in the order of their numbers. Numbers
+    /// read the changes by number (`PullsByNumber`, or
+    /// `PullsByNumberViewer` beside the account asking), up to the
+    /// document's ten aliases, each number answered the one asked or
+    /// the read `Unread(Inconsistent)`; a number the site holds not is
+    /// no change taken.
     fn changes(
         &self,
         filter: wit_site::ChangeFilter,
@@ -1961,8 +2211,27 @@ impl wit_site::GuestCodeHost for CodeHost {
             "code_host",
             change_filter_carried(&filter, ChangesCarry::PullsList),
         )?;
-        let changes = self.read_words("code_host", "changes", no_words(), read_changes)?;
-        self.within("code_host", changes, bound)
+        if !filter.numbers.is_empty() {
+            return self.changes_by_number(&filter, bound);
+        }
+        if !filtered_by_the_component(&filter) {
+            let changes = self.read_words("code_host", "changes", no_words(), read_changes)?;
+            return self.within("code_host", changes, bound);
+        }
+        let me = matches!(filter.author, Some(world::Author::Me));
+        let method = if me { "changes-viewer" } else { "changes" };
+        let page = self.read_words("code_host", method, no_words(), read_pulls_page)?;
+        if page.more {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        }
+        let viewer = self.viewer_asked(me, page.viewer)?;
+        let mut taken: Vec<wit_site::ChangeDigest> = page
+            .changes
+            .into_iter()
+            .filter(|change| change_taken(&filter, viewer.as_deref(), change))
+            .collect();
+        taken.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
+        self.within("code_host", taken, bound)
     }
 
     fn change(&self, _no: wit_site::ChangeNo, _bound: wit_site::Bound) -> Answer<wit_site::Change> {
@@ -2707,25 +2976,86 @@ impl wit_site::GuestBoard for Board {
     /// A served persisted read: the body names `BoardPulls` and gives no
     /// variable, the host filling the states, the branch and the page; the
     /// 2xx answer reads into the changes, in the order of their numbers.
-    /// The ask is kept: the document reads no files, closing blueprints,
-    /// siblings or activity, and carries the states and the head alone, so
-    /// an ask of any of the four, or a filter past the states and the head,
-    /// is refused before any request ([`change_filter_carried`]).
+    /// The ask is kept: the documents carry the states and the head alone
+    /// and read no closing blueprints or activity, so an ask of either, or
+    /// a filter past the states and the head, is refused before any
+    /// request ([`change_filter_carried`]). Files are read on the files
+    /// document (`BoardPullsFiles`), each change's first page: more than
+    /// the ask's bound fails the read `Unread(Cut)`, and a change whose
+    /// files run to a second page is refused, `Refused(Unsupported)`,
+    /// since that page's cursor is no word the host fills. Siblings are
+    /// read from the list itself, as the factory's board reads them, so
+    /// they are answered beside every open change alone (any other filter
+    /// is refused before any request), and only from a whole list: a page
+    /// that says more follows is refused, never a part of the list read
+    /// as the whole.
     fn open_changes(
         &self,
         ask: wit_site::ChangeAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeItem> {
-        let unread =
-            ask.files.is_some() || ask.closing || ask.siblings.is_some() || ask.activity.is_some();
+        let unread = ask.closing
+            || ask.activity.is_some()
+            || (ask.siblings.is_some() && !every_open(&ask.filter));
         let check = if unread {
             Err(Refusal::Unsupported)
         } else {
             change_filter_carried(&ask.filter, ChangesCarry::BoardPulls)
         };
         checked_on(self, "board", check)?;
-        let changes = self.read_words("board", "open-changes", no_words(), read_open_changes)?;
-        self.within("board", changes, bound)
+        if ask.files.is_none() && ask.siblings.is_none() {
+            let changes =
+                self.read_words("board", "open-changes", no_words(), read_open_changes)?;
+            return self.within("board", changes, bound);
+        }
+        let method = if ask.files.is_some() {
+            "open-changes-files"
+        } else {
+            "open-changes"
+        };
+        let page = self.read_words("board", method, no_words(), read_board_page)?;
+        let failed = |outcome| Err(self.recorded("board", outcome));
+        if page.more {
+            return failed(if ask.siblings.is_some() {
+                Outcome::Refused(Refusal::Unsupported)
+            } else {
+                Outcome::Unread(Unread::Cut)
+            });
+        }
+        let all: Vec<wit_site::ChangeDigest> = page
+            .items
+            .iter()
+            .map(|(change, _)| change.clone())
+            .collect();
+        let mut items = Vec::with_capacity(page.items.len());
+        for (change, first) in page.items {
+            let files = match (ask.files, first) {
+                (Some(each), Some(first)) if first.total > u64::from(each) => {
+                    return failed(Outcome::Unread(Unread::Cut))
+                }
+                (Some(_), Some(first)) if first.more => {
+                    return failed(Outcome::Refused(Refusal::Unsupported))
+                }
+                (Some(_), Some(first)) => Some(first.files),
+                (Some(_), None) => return failed(Outcome::Unread(Unread::Malformed)),
+                (None, _) => None,
+            };
+            let siblings = match ask.siblings {
+                Some(each) => match siblings_of(&change, &all, each) {
+                    Ok(siblings) => siblings,
+                    Err(word) => return failed(Outcome::Unread(word)),
+                },
+                None => Vec::new(),
+            };
+            items.push(wit_site::ChangeItem {
+                change,
+                files,
+                closing: Vec::new(),
+                siblings,
+                activity: None,
+            });
+        }
+        self.within("board", items, bound)
     }
 
     /// A served persisted read: the body names `ItemsWithState` and gives
@@ -2967,11 +3297,13 @@ mod tests {
         }
     }
 
-    /// The change filters the pulls list cannot express, each beside its
-    /// name: an author, closing blueprints, a merge time, an update time,
-    /// numbers, more than one mark (its labels take a change carrying any
-    /// of several, where `carrying` means every one) and bodies (the
-    /// document selects none).
+    /// The change filters past the states, the head and one mark, each
+    /// beside its name: an author, closing blueprints, a merge time, an
+    /// update time, numbers, more than one mark (the labels take a change
+    /// carrying any of several, where `carrying` means every one) and
+    /// bodies (no document selects one). The board's open changes carry
+    /// none of them; the changes read carries the first five, filtering
+    /// them itself, and refuses the last two.
     fn change_filters_no_list_carries() -> Vec<(&'static str, wit_site::ChangeFilter)> {
         use crate::bindings::tehas::adapter::outcome::State;
         let base = || change_filter(world::ChangeStates::Open);
@@ -4119,12 +4451,13 @@ mod tests {
         }
     }
 
-    /// `board.open_changes` keeps its ask: the board's pulls document
-    /// carries the states and the head alone, and reads no files, closing
-    /// blueprints, siblings or activity. A filter past the states and the
-    /// head, a mark among it, and an ask of any of the four answer the
-    /// ports' `Refused(Unsupported)`, recorded on the handle's tally,
-    /// before any request. The states and the head ask once.
+    /// `board.open_changes` keeps its ask: the board's pulls documents
+    /// carry the states and the head alone, and read no closing
+    /// blueprints or activity. A filter past the states and the head, a
+    /// mark among it, and an ask of either answer the ports'
+    /// `Refused(Unsupported)`, recorded on the handle's tally, before any
+    /// request. The states and the head ask once, and so do files and
+    /// siblings beside every open change.
     #[test]
     fn an_open_changes_ask_the_document_cannot_answer_is_refused_before_any_request() {
         let none = || answered(200, &[], b"{}");
@@ -4141,23 +4474,9 @@ mod tests {
             }),
         ));
         refusing.push((
-            "files",
-            wit_site::ChangeAsk {
-                files: Some(100),
-                ..change_ask(open())
-            },
-        ));
-        refusing.push((
             "closing",
             wit_site::ChangeAsk {
                 closing: true,
-                ..change_ask(open())
-            },
-        ));
-        refusing.push((
-            "siblings",
-            wit_site::ChangeAsk {
-                siblings: Some(10),
                 ..change_ask(open())
             },
         ));
@@ -4184,17 +4503,45 @@ mod tests {
         });
         let (_, asked) = through(vec![none()], || Board::default().open_changes(ask, 50));
         assert_eq!(asked.len(), 1, "open changes of the states and the head");
+        for (name, ask) in [
+            (
+                "files",
+                wit_site::ChangeAsk {
+                    files: Some(100),
+                    ..change_ask(open())
+                },
+            ),
+            (
+                "siblings",
+                wit_site::ChangeAsk {
+                    siblings: Some(10),
+                    ..change_ask(open())
+                },
+            ),
+        ] {
+            let (_, asked) = through(vec![none()], || Board::default().open_changes(ask, 50));
+            assert_eq!(asked.len(), 1, "open changes with {name}");
+        }
     }
 
     /// `code_host.changes` keeps its change filter: the pulls list carries
-    /// the states, the head and one mark, and nothing else. Every field it
-    /// cannot carry answers the ports' `Refused(Unsupported)`, recorded on
-    /// the handle's tally, before any request; a mark of no word is the
-    /// caller's bad input, `Refused(Invalid)`. What it carries asks once.
+    /// the states, the head and one mark, and the component filters an
+    /// author, closing blueprints, a merge and an update time and numbers
+    /// itself. More than one mark and bodies answer the ports'
+    /// `Refused(Unsupported)`, recorded on the handle's tally, before any
+    /// request; a mark of no word is the caller's bad input,
+    /// `Refused(Invalid)`. What it carries asks once.
     #[test]
     fn a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request() {
         let none = || answered(200, &[], b"{}");
-        for (name, filter) in change_filters_no_list_carries() {
+        let (refusing, carried_here): (Vec<_>, Vec<_>) = change_filters_no_list_carries()
+            .into_iter()
+            .partition(|(name, _)| matches!(*name, "two marks" | "bodies"));
+        for (name, filter) in carried_here {
+            let (_, asked) = through(vec![none()], || CodeHost::default().changes(filter, 50));
+            assert_eq!(asked.len(), 1, "changes of {name}");
+        }
+        for (name, filter) in refusing {
             let handle = CodeHost::default();
             let (got, asked) = through(vec![none()], || handle.changes(filter.clone(), 50));
             refused(&got.expect_err(name));
@@ -5185,9 +5532,13 @@ mod tests {
             ("board", "open-work", "OpenWork"),
             ("board", "as-blockers", "ItemsWithState"),
             ("board", "open-changes", "BoardPulls"),
-            // The code host realm: the changes page and the change's
-            // timeline.
+            ("board", "open-changes-files", "BoardPullsFiles"),
+            // The code host realm: the changes page on the document of
+            // its filter, and the change's timeline.
             ("code_host", "changes", "PullsList"),
+            ("code_host", "changes-viewer", "PullsListViewer"),
+            ("code_host", "changes-numbers", "PullsByNumber"),
+            ("code_host", "changes-numbers-viewer", "PullsByNumberViewer"),
             ("code_host", "activity", "PullEvents"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
@@ -6201,6 +6552,15 @@ mod tests {
             world::ChangeStates::Open,
             "code-host/widget/changes-OPEN.json",
         ));
+        keys.extend(replay_changes_by_me());
+        keys.extend(replay_changes_by_account());
+        keys.extend(replay_changes_closing());
+        keys.extend(replay_changes_merged_since());
+        keys.extend(replay_changes_updated_since());
+        keys.extend(replay_filtered_more_pages());
+        keys.extend(replay_board_files());
+        keys.extend(replay_board_siblings());
+        keys.extend(replay_board_more_pages());
         keys
     }
 
@@ -6222,6 +6582,400 @@ mod tests {
             listed.iter().filter(|x| !asked.contains(x)).collect();
         assert!(unasked.is_empty(), "exchanges no law asks: {unasked:?}");
         assert!(asked.iter().all(|x| listed.contains(x)));
+    }
+
+    // The reads the component filters itself, and the board's files and
+    // siblings, each through its handle with its recorded exchange.
+
+    /// The numbers of a whole list of changes, in order.
+    fn numbers_of(changes: &[wit_site::ChangeDigest]) -> Vec<&str> {
+        changes.iter().map(|change| change.no.as_str()).collect()
+    }
+
+    /// The pulls list's words the host fills for `states`, in the order
+    /// the filter asks: created oldest first, or updated newest first
+    /// where a merge or an update time is named.
+    fn pulls_words(states: world::ChangeStates, updated: bool) -> serde_json::Value {
+        let (order, direction) = if updated {
+            ("UPDATED_AT", "DESC")
+        } else {
+            ("CREATED_AT", "ASC")
+        };
+        serde_json::json!({
+            "states": pull_states(states),
+            "order": order,
+            "direction": direction,
+        })
+    }
+
+    /// 2026-01-03T00:00:00Z.
+    const JAN_3: i64 = 1_767_398_400;
+    /// 2026-01-05T00:00:00Z.
+    const JAN_5: i64 = 1_767_571_200;
+
+    /// A filtered changes read at `owner`/`repo` with the host filling
+    /// `words`: what the handle answered beside the requests asked.
+    fn replay_filtered(
+        owner: &str,
+        repo: &str,
+        words: serde_json::Value,
+        filter: wit_site::ChangeFilter,
+    ) -> (Result<wit_site::WholeChangeDigest, wit_site::Outcome>, Keys) {
+        replayed(owner, repo, words, || {
+            CodeHost::default().changes(filter, 100)
+        })
+    }
+
+    /// The handle's own changes (`PullsListViewer`): those whose author
+    /// is the account asking, every state, from the recorded list beside
+    /// its viewer.
+    fn replay_changes_by_me() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            author: Some(world::Author::Me),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(
+            numbers_of(&got.expect("the changes")),
+            ["19", "20", "21", "23"]
+        );
+        keys
+    }
+
+    /// The changes of another account (`PullsList`, filtered here on the
+    /// author's id the list selects).
+    fn replay_changes_by_account() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            author: Some(world::Author::Account("102".to_string())),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(numbers_of(&got.expect("the changes")), ["22"]);
+        keys
+    }
+
+    /// The changes that close blueprint 7 of this project (`PullsList`,
+    /// filtered here on the closing references the list selects).
+    fn replay_changes_closing() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            closing: vec!["7".to_string()],
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(numbers_of(&got.expect("the changes")), ["19", "20"]);
+        keys
+    }
+
+    /// The changes merged since 3 January (`PullsList`, updated newest
+    /// first, filtered here on the merge time the list selects).
+    fn replay_changes_merged_since() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            merged_since: Some(JAN_3),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, true);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(numbers_of(&got.expect("the changes")), ["21"]);
+        keys
+    }
+
+    /// The open changes updated since 5 January (`PullsList`, updated
+    /// newest first, filtered here on the update time the list selects),
+    /// in the order of their numbers.
+    fn replay_changes_updated_since() -> Keys {
+        let filter = wit_site::ChangeFilter {
+            updated_since: Some(JAN_5),
+            ..change_filter(world::ChangeStates::Open)
+        };
+        let words = pulls_words(world::ChangeStates::Open, true);
+        let (got, keys) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(
+            numbers_of(&got.expect("the changes")),
+            ["23", "24", "25", "26"]
+        );
+        keys
+    }
+
+    #[test]
+    fn the_changes_the_component_filters_replay_their_recorded_exchanges() {
+        assert_eq!(replay_changes_by_me().len(), 1);
+        assert_eq!(replay_changes_by_account().len(), 1);
+        assert_eq!(replay_changes_closing().len(), 1);
+        assert_eq!(replay_changes_merged_since().len(), 1);
+        assert_eq!(replay_changes_updated_since().len(), 1);
+    }
+
+    /// Whether an answer is the ports' `Refused(Unsupported)`.
+    fn unsupported<V>(answer: &Result<V, wit_site::Outcome>) -> bool {
+        matches!(
+            answer,
+            Err(wit_site::Outcome::Refused(
+                crate::bindings::tehas::adapter::outcome::Refusal::Unsupported
+            ))
+        )
+    }
+
+    /// A read the component filters itself fails closed on a page that
+    /// says more follows: it asks once and refuses, never a part of the
+    /// list filtered. Recorded: the handle's own changes of a project of
+    /// a hundred and one (`PullsListViewer`), and another account's and
+    /// a blueprint's closers on a list of two pages (`PullsList`).
+    fn replay_filtered_more_pages() -> Keys {
+        let mut keys = Vec::new();
+        let me = wit_site::ChangeFilter {
+            author: Some(world::Author::Me),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, asked) = replay_filtered("acme", "many", words, me);
+        assert!(unsupported(&got), "{got:?}");
+        assert_eq!(asked.len(), 1);
+        keys.extend(asked);
+        let account = wit_site::ChangeFilter {
+            author: Some(world::Author::Account("101".to_string())),
+            ..change_filter(world::ChangeStates::Open)
+        };
+        let closing = wit_site::ChangeFilter {
+            closing: vec!["7".to_string()],
+            ..change_filter(world::ChangeStates::Open)
+        };
+        for filter in [account, closing] {
+            let words = pulls_words(world::ChangeStates::Open, false);
+            let (got, asked) = replay_filtered("acme", "twice", words, filter);
+            assert!(unsupported(&got), "{got:?}");
+            assert_eq!(asked.len(), 1);
+            keys.extend(asked);
+        }
+        keys
+    }
+
+    #[test]
+    fn a_filtered_changes_read_refuses_a_page_that_says_more_follow() {
+        assert_eq!(replay_filtered_more_pages().len(), 3);
+    }
+
+    /// A merge or an update time fails closed on a page that says more
+    /// follows, as an author and closing blueprints do: the recorded
+    /// first page of a list of two answers the one request asked.
+    #[test]
+    fn a_time_filtered_changes_read_refuses_a_page_that_says_more_follow() {
+        let page = recording("code-host/twice/changes-OPEN.json");
+        for filter in [
+            wit_site::ChangeFilter {
+                merged_since: Some(JAN_3),
+                ..change_filter(world::ChangeStates::All)
+            },
+            wit_site::ChangeFilter {
+                updated_since: Some(JAN_5),
+                ..change_filter(world::ChangeStates::Open)
+            },
+        ] {
+            let (got, asked) = through(vec![answered(200, &[], &page)], || {
+                CodeHost::default().changes(filter, 100)
+            });
+            assert!(unsupported(&got), "{got:?}");
+            assert_eq!(asked.len(), 1);
+        }
+    }
+
+    /// The recorded changes by number, their aliases named as the
+    /// document names them (`n21` of the recording is alias `s0`, and
+    /// so on in the order given).
+    fn by_number(recorded: &str, aliases: &[(&str, &str)]) -> Vec<u8> {
+        let mut answer: serde_json::Value =
+            serde_json::from_slice(&recording(recorded)).expect("the recording reads");
+        let repository = answer["data"]["repository"]
+            .as_object_mut()
+            .expect("a repository");
+        for (from, to) in aliases {
+            let node = repository.remove(*from).expect("the alias");
+            repository.insert((*to).to_string(), node);
+        }
+        serde_json::to_vec(&answer).expect("the answer writes")
+    }
+
+    /// The changes by number (`PullsByNumber`, `PullsByNumberViewer`):
+    /// each number's node, held to the number asked at its alias, the
+    /// rest of the filter held here; a node of another number fails the
+    /// read `Unread(Inconsistent)`; more numbers than ten aliases are
+    /// refused before any request.
+    #[test]
+    fn the_changes_by_number_answer_each_number_asked() {
+        let numbers = |author| wit_site::ChangeFilter {
+            numbers: vec!["21".to_string(), "22".to_string()],
+            author,
+            ..change_filter(world::ChangeStates::All)
+        };
+        let body = by_number(
+            "code-host/widget/numbers-21-22.json",
+            &[("n21", "s0"), ("n22", "s1")],
+        );
+        let (got, asked) = through(vec![answered(200, &[], &body)], || {
+            CodeHost::default().changes(numbers(None), 100)
+        });
+        assert_eq!(numbers_of(&got.expect("the changes")), ["21", "22"]);
+        assert_eq!(asked.len(), 1);
+        let body = by_number(
+            "code-host/widget/numbers-21-22-me.json",
+            &[("n21", "s0"), ("n22", "s1")],
+        );
+        let (got, _) = through(vec![answered(200, &[], &body)], || {
+            CodeHost::default().changes(numbers(Some(world::Author::Me)), 100)
+        });
+        assert_eq!(numbers_of(&got.expect("the changes")), ["21"]);
+        let swapped = by_number(
+            "code-host/widget/numbers-21-22.json",
+            &[("n21", "s1"), ("n22", "s0")],
+        );
+        let (got, _) = through(vec![answered(200, &[], &swapped)], || {
+            CodeHost::default().changes(numbers(None), 100)
+        });
+        assert!(
+            matches!(
+                got,
+                Err(wit_site::Outcome::Unread(
+                    crate::bindings::tehas::adapter::outcome::Unread::Inconsistent
+                ))
+            ),
+            "{got:?}"
+        );
+        let eleven = wit_site::ChangeFilter {
+            numbers: (1..=11).map(|n| n.to_string()).collect(),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let (got, asked) = through(vec![answered(200, &[], &body)], || {
+            CodeHost::default().changes(eleven, 100)
+        });
+        assert!(unsupported(&got), "{got:?}");
+        assert!(asked.is_empty());
+    }
+
+    /// The board's ask of `files` and `siblings` over every open change.
+    fn changes_ask(files: Option<u32>, siblings: Option<u32>) -> wit_site::ChangeAsk {
+        wit_site::ChangeAsk {
+            filter: change_filter(world::ChangeStates::Open),
+            files,
+            closing: false,
+            siblings,
+            activity: None,
+        }
+    }
+
+    /// The board's open changes with their files (`BoardPullsFiles`):
+    /// each change's first page of files, whole.
+    fn replay_board_files() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "three-open",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(Some(10), None), 50),
+        );
+        let items = got.expect("the open changes");
+        let files: Vec<(&str, usize)> = items
+            .iter()
+            .map(|item| {
+                let files = item.files.as_ref().expect("the files asked");
+                (item.change.no.as_str(), files.len())
+            })
+            .collect();
+        assert_eq!(files, [("21", 2), ("22", 1), ("24", 0)]);
+        assert!(items.iter().all(|item| item.siblings.is_empty()));
+        keys
+    }
+
+    /// The board's open changes with their siblings (`BoardPulls`): the
+    /// other open changes that close a blueprint of this project each
+    /// closes, read from the list itself.
+    fn replay_board_siblings() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "three-open",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(None, Some(5)), 50),
+        );
+        let items = got.expect("the open changes");
+        let siblings: Vec<(&str, Vec<&str>)> = items
+            .iter()
+            .map(|item| (item.change.no.as_str(), numbers_of(&item.siblings)))
+            .collect();
+        assert_eq!(
+            siblings,
+            [("21", vec!["22"]), ("22", vec!["21"]), ("24", vec![])]
+        );
+        assert!(items.iter().all(|item| item.files.is_none()));
+        keys
+    }
+
+    #[test]
+    fn the_boards_files_and_siblings_replay_their_recorded_exchanges() {
+        assert_eq!(replay_board_files().len(), 1);
+        assert_eq!(replay_board_siblings().len(), 1);
+    }
+
+    /// The siblings fail closed on a page that says more follows: they
+    /// are read from the list, and a part of it is no list (recorded: a
+    /// project of a hundred and one open changes). A change whose files
+    /// run to a second page is refused, its page's cursor no word the
+    /// host fills; one whose files pass the ask's bound is cut.
+    fn replay_board_more_pages() -> Keys {
+        let mut keys = Vec::new();
+        let (got, asked) = replayed(
+            "acme",
+            "two-pages",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(None, Some(5)), 200),
+        );
+        assert!(unsupported(&got), "{got:?}");
+        assert_eq!(asked.len(), 1);
+        keys.extend(asked);
+        let (got, asked) = replayed(
+            "acme",
+            "files-paged",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(Some(200), None), 50),
+        );
+        assert!(unsupported(&got), "{got:?}");
+        keys.extend(asked);
+        let (got, asked) = replayed(
+            "acme",
+            "files-paged",
+            serde_json::json!({ "states": ["OPEN"] }),
+            || Board::default().open_changes(changes_ask(Some(50), None), 50),
+        );
+        assert!(
+            matches!(
+                got,
+                Err(wit_site::Outcome::Unread(
+                    crate::bindings::tehas::adapter::outcome::Unread::Cut
+                ))
+            ),
+            "{got:?}"
+        );
+        keys.extend(asked);
+        keys
+    }
+
+    #[test]
+    fn the_boards_siblings_and_files_refuse_a_page_they_cannot_read_on() {
+        assert_eq!(replay_board_more_pages().len(), 3);
+    }
+
+    /// Siblings are answered beside every open change alone: any other
+    /// filter is refused before any request.
+    #[test]
+    fn siblings_of_a_narrowed_list_are_refused_before_any_request() {
+        let ask = wit_site::ChangeAsk {
+            filter: change_filter(world::ChangeStates::All),
+            ..changes_ask(None, Some(5))
+        };
+        let (got, asked) = through(vec![answered(200, &[], b"{}")], || {
+            Board::default().open_changes(ask, 50)
+        });
+        assert!(unsupported(&got), "{got:?}");
+        assert!(asked.is_empty());
     }
 }
 

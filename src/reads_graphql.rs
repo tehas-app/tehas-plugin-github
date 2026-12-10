@@ -2772,6 +2772,176 @@ fn changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeDigest> {
     Some(Ok(out))
 }
 
+/// A page of a pulls document (`PullsList`, `PullsListViewer`) read for
+/// a filter the component applies itself: the database id of the
+/// account asking where the document asks it, whether the site says
+/// more pages follow, and the page's changes, each read whole. A page
+/// that says more follows holds no change: the component cannot ask the
+/// next page (its cursor is no word the host fills), so it never filters
+/// a part of the list.
+pub struct PullsPage {
+    /// The database id of the account asking, where the document asks it.
+    pub viewer: Option<u64>,
+    /// Whether the site says more pages follow.
+    pub more: bool,
+    /// The changes of the page, whole; none where more pages follow.
+    pub changes: Vec<wit_site::ChangeDigest>,
+}
+
+/// The pulls page read: see [`PullsPage`]. The count must give as many as
+/// the nodes, each change must read whole and no number may be named
+/// twice, as the changes read holds them.
+pub fn pulls_page(body: &[u8]) -> Got<PullsPage> {
+    worded(pulls_page_answer(body))
+}
+
+/// The database id of the account asking: None where the document asks
+/// no viewer, and an answer that names a viewer with no id does not
+/// parse.
+fn viewer_id(answer: &Value) -> Option<Option<u64>> {
+    match answer.get("viewer") {
+        None => Some(None),
+        Some(viewer) => viewer.get("databaseId").and_then(Value::as_u64).map(Some),
+    }
+}
+
+/// The pulls page answer read.
+fn pulls_page_answer(body: &[u8]) -> Read<PullsPage> {
+    let answer = data(body)?;
+    let viewer = viewer_id(&answer)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
+    let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
+    if page.get("hasNextPage").and_then(Value::as_bool)? {
+        return Some(Ok(PullsPage {
+            viewer,
+            more: true,
+            changes: Vec::new(),
+        }));
+    }
+    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
+    let mut changes = Vec::with_capacity(nodes.len());
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for node in nodes {
+        let digest = take!(pull_of(node, here));
+        if !seen.insert(digest.no.clone()) {
+            return Some(Err(Unread::Inconsistent));
+        }
+        changes.push(digest);
+    }
+    Some(Ok(PullsPage {
+        viewer,
+        more: false,
+        changes,
+    }))
+}
+
+/// The changes by number read (`PullsByNumber`, `PullsByNumberViewer`):
+/// the database id of the account asking where the document asks it,
+/// beside one slot per alias, each change read whole by itself.
+pub fn pulls_by_number(body: &[u8]) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
+    let viewer = data(body)
+        .as_ref()
+        .and_then(viewer_id)
+        .ok_or(Unread::Malformed)?;
+    Ok((viewer, aliased(body, pull_of)?))
+}
+
+/// The first page of a change's files the board's files document
+/// (`BoardPullsFiles`) gives beside it: the site's count, whether more
+/// pages follow, and the files of the page.
+pub struct FilesPage {
+    /// The site's count of the change's files.
+    pub total: u64,
+    /// Whether the site says more pages of files follow.
+    pub more: bool,
+    /// The files of the page.
+    pub files: Vec<wit_site::ChangedFile>,
+}
+
+/// A page of the board's open changes read for an ask the component
+/// fills itself (files, siblings): whether more pages follow, and each
+/// change beside its first page of files where the document asks them.
+/// A page that says more follows holds no change.
+pub struct BoardPage {
+    /// Whether the site says more pages follow.
+    pub more: bool,
+    /// The changes in the order of their numbers, each with its files
+    /// where the document asks them.
+    pub items: Vec<(wit_site::ChangeDigest, Option<FilesPage>)>,
+}
+
+/// The board page read: see [`BoardPage`]. Each change reads whole, the
+/// count gives as many as the nodes, no number is named twice, and a
+/// page of files whose count disagrees with its nodes while no page
+/// follows is inconsistent.
+pub fn board_page(body: &[u8]) -> Got<BoardPage> {
+    worded(board_page_answer(body))
+}
+
+/// One file of a change, as the files connection names it.
+fn changed_file_of(node: &Value) -> Option<wit_site::ChangedFile> {
+    Some(wit_site::ChangedFile {
+        path: text(node, "path").filter(|p| !p.is_empty())?.to_string(),
+        added: u32_of(node, "additions")?,
+        deleted: u32_of(node, "deletions")?,
+    })
+}
+
+/// A change's first page of files, None where the node asks none.
+fn files_page_of(node: &Value) -> Read<Option<FilesPage>> {
+    let Some(files) = node.get("files") else {
+        return Some(Ok(None));
+    };
+    let files = files.as_object()?;
+    let total = files.get("totalCount").and_then(Value::as_u64)?;
+    let more = files
+        .get("pageInfo")
+        .and_then(|p| p.get("hasNextPage"))
+        .and_then(Value::as_bool)?;
+    let nodes = files.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > ONE_PAGE {
+        return None;
+    }
+    let files = nodes
+        .iter()
+        .map(changed_file_of)
+        .collect::<Option<Vec<_>>>()?;
+    if !more && total != files.len() as u64 {
+        return Some(Err(Unread::Inconsistent));
+    }
+    Some(Ok(Some(FilesPage { total, more, files })))
+}
+
+/// The board page answer read.
+fn board_page_answer(body: &[u8]) -> Read<BoardPage> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
+    let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
+    if page.get("hasNextPage").and_then(Value::as_bool)? {
+        return Some(Ok(BoardPage {
+            more: true,
+            items: Vec::new(),
+        }));
+    }
+    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
+    let mut items = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        let change = take!(pull_of(node, here));
+        let files = take!(files_page_of(node));
+        items.push((change, files));
+    }
+    // `number_of` vouched each number a decimal, so each parses.
+    items.sort_by_key(|(change, _)| change.no.parse::<u64>().unwrap_or(u64::MAX));
+    if items.windows(2).any(|w| w[0].0.no == w[1].0.no) {
+        return Some(Err(Unread::Inconsistent));
+    }
+    Some(Ok(BoardPage { more: false, items }))
+}
+
 /// One timeline node of the PullEvents document as a change event,
 /// `Some(None)` when the ports leave it out themselves: a label no mark
 /// can have, dropped with the factory's own hand, and a review the site
