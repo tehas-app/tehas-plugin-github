@@ -17,7 +17,7 @@ mod recorded_transport;
 use github_adapter::routes;
 use github_adapter::transport::{Outbound, Transport};
 use recorded_transport::{
-    answer_of, exchanges, host_body, key, recorded_root, Exchange, Form, Recorded,
+    answer_of, exchanges, host_body, host_body_in, key, recorded_root, Exchange, Form, Recorded,
 };
 
 /// The rest exchanges, in order.
@@ -297,6 +297,86 @@ fn a_graphql_request_no_exchange_holds_fails_the_test() {
     )
     .expect("the request builds");
     let _ = transport.request(&request);
+}
+
+/// The committed mapping with the route of `operation` giving its
+/// variable `variable` the word `ty`, its document unchanged.
+fn retyped(operation: &str, variable: &str, ty: &str) -> routes::Mapping {
+    let mut m = mapping();
+    let route = m
+        .routes
+        .iter_mut()
+        .find(|r| r.operation == operation)
+        .unwrap_or_else(|| panic!("{operation}: no route"));
+    let v = route
+        .variables
+        .iter_mut()
+        .find(|v| v.name == variable)
+        .unwrap_or_else(|| panic!("{operation}: no variable {variable}"));
+    v.ty = ty.to_string();
+    m
+}
+
+/// The history of ticket 7 asked of the recorded host of acme/widget
+/// under the routes of `m`, the port call in flight naming the number
+/// and every item type, as its exchange names them.
+fn ask_history(m: routes::Mapping) {
+    let all = exchanges();
+    let x = all
+        .iter()
+        .find(|x| x.operation == "IssueEvents")
+        .expect("the history exchange");
+    let g = x.graphql.as_ref().expect("a graphql exchange");
+    let mut transport = Recorded::with_mapping(&x.owner, &x.repo, &all, m);
+    transport.in_flight(g.filled.clone());
+    let request = routes::request(&mapping(), &x.operation, &x.call()).expect("the request builds");
+    let answer = transport.request(&request);
+    assert!(answer.is_ok(), "the recorded history answers");
+}
+
+/// The host fills each variable from the route's `ty`, never from the
+/// document: on the committed routes the history of ticket 7 answers,
+/// and a route that names its `$number` (an `Int!`) a `text(255)` sends
+/// the number as a string, which the transport refuses rather than key
+/// the document's number.
+#[test]
+#[should_panic(
+    expected = "IssueEvents: the route's ty text(255) fills $number = \"7\", not a Int!"
+)]
+fn a_route_type_its_document_disagrees_with_fails_in_the_transport() {
+    ask_history(mapping());
+    ask_history(retyped("IssueEvents", "number", "text(255)"));
+}
+
+/// The same holds for every kind the host fills: a `bool` route sends a
+/// JSON boolean and a `number` route a JSON number, whatever the call's
+/// word looks like, and a route of text sends text where the document
+/// declares a `Boolean!`.
+#[test]
+fn the_host_fills_each_value_from_the_route_type() {
+    let m = retyped("PullsByNumber", "use0", "text(8)");
+    let mut words = serde_json::Map::new();
+    for k in 0..10 {
+        let (n, used) = if k == 0 {
+            ("21", "true")
+        } else {
+            ("0", "false")
+        };
+        words.insert(format!("n{k}"), n.into());
+        words.insert(format!("use{k}"), used.into());
+    }
+    let words = serde_json::Value::Object(words);
+    let committed = host_body("acme", "widget", "PullsByNumber", &words);
+    assert_eq!(committed["variables"]["n0"], serde_json::json!(21));
+    assert_eq!(committed["variables"]["use0"], serde_json::json!(true));
+    let refused =
+        std::panic::catch_unwind(|| host_body_in(&m, "acme", "widget", "PullsByNumber", &words));
+    let why = refused.expect_err("a text route of a Boolean! is refused");
+    let why = why.downcast_ref::<String>().cloned().unwrap_or_default();
+    assert!(
+        why.contains("the route's ty text(8) fills $use0 = \"true\", not a Boolean!"),
+        "{why}"
+    );
 }
 
 /// The adapter's own body is never the key: a request that hands the

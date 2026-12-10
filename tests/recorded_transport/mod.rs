@@ -221,16 +221,105 @@ fn of_type(value: &Value, ty: &str) -> bool {
     }
 }
 
+/// The word of the port call a value of `filled` carries: text as it
+/// is, a number or a boolean as its JSON text. Any other value is no
+/// word of a call and fails the test.
+fn word(value: &Value, what: &str) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        other => panic!("{what} = {other}: no word of the port call"),
+    }
+}
+
+/// Whether `word` is a value of the route's base word `ty`, as the
+/// host's gate holds a typed argument before it fills it: a `number` of
+/// at most ten digits, a `bigid` of at most twenty, a `bool` true or
+/// false, a `text(N)` of at most N bytes and no control character, and
+/// every other word some text with no control character.
+fn typed(word: &str, ty: &str) -> bool {
+    let digits =
+        |max: usize| (1..=max).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_digit());
+    let plain = !word.chars().any(char::is_control);
+    match ty {
+        "number" => digits(10),
+        "bigid" => digits(20),
+        "bool" => word == "true" || word == "false",
+        _ => match ty
+            .strip_prefix("text(")
+            .and_then(|n| n.strip_suffix(')'))
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            Some(max) => word.len() <= max && plain,
+            None => !word.is_empty() && plain,
+        },
+    }
+}
+
+/// One typed word as the host fills it in the body it sends: a JSON
+/// number for a `number`, a JSON boolean for a `bool`, and a JSON string
+/// for every other word, whatever the document declares.
+fn filled_word(word: &str, ty: &str, what: &str) -> Value {
+    assert!(typed(word, ty), "{what} = {word:?} is no {ty}");
+    match ty {
+        "number" => Value::from(
+            word.parse::<u64>()
+                .unwrap_or_else(|e| panic!("{what} = {word:?}: {e}")),
+        ),
+        "bool" => Value::Bool(word == "true"),
+        _ => Value::String(word.to_string()),
+    }
+}
+
+/// The value the host fills a variable with from the route's `ty`, as
+/// its `operation_body` does: null where the port call gives none, a
+/// list of filled words for `list(..)`, else one filled word. The
+/// document's type plays no part: a route whose `ty` disagrees with its
+/// document sends the value the document does not declare.
+fn fill(ty: &str, value: &Value, what: &str) -> Value {
+    if value.is_null() {
+        return Value::Null;
+    }
+    let bare = ty.strip_suffix('?').unwrap_or(ty);
+    match bare.strip_prefix("list(").and_then(|r| r.strip_suffix(')')) {
+        Some(item) => Value::Array(
+            value
+                .as_array()
+                .unwrap_or_else(|| panic!("{what} = {value}: a {ty} is a list of words"))
+                .iter()
+                .map(|v| filled_word(&word(v, what), item, what))
+                .collect(),
+        ),
+        None => filled_word(&word(value, what), bare, what),
+    }
+}
+
 /// The body the host sends for `operation` in the instance `owner`/`repo`
-/// with the port call's words `filled`: the operation's name and every
-/// variable of its route, `owner` and `name` from the instance and every
-/// other from `filled`, a variable the call does not fill null. A word
-/// that is no variable of the route, a value not of the type the
-/// document declares, or a variable the document requires left null
-/// fails the test. The document's text is the host's and is not part of
-/// the key.
+/// with the port call's words `filled`, on the committed mapping
+/// ([`host_body_in`]).
 pub fn host_body(owner: &str, repo: &str, operation: &str, filled: &Value) -> Value {
-    let m = mapping();
+    host_body_in(&mapping(), owner, repo, operation, filled)
+}
+
+/// The body the host sends for `operation` in the instance `owner`/`repo`
+/// with the port call's words `filled`, under the routes of `m`: the
+/// operation's name and every variable of its route, `owner` and `name`
+/// from the instance and every other from `filled`, a variable the call
+/// does not fill null. Each value is filled from the route's `ty`, as
+/// the host fills it, and then held to the type the document declares:
+/// a word that is no variable of the route, a word not of its route's
+/// `ty`, a filled value the document does not declare (a route whose
+/// `ty` disagrees with its document), or a variable the document
+/// requires left null fails the test. The document's text is the host's
+/// and is not part of the key.
+pub fn host_body_in(
+    m: &routes::Mapping,
+    owner: &str,
+    repo: &str,
+    operation: &str,
+    filled: &Value,
+) -> Value {
     let route = m
         .route(operation)
         .unwrap_or_else(|| panic!("{operation}: no route"));
@@ -252,12 +341,13 @@ pub fn host_body(owner: &str, repo: &str, operation: &str, filled: &Value) -> Va
             ("instance", "owner") => Value::String(owner.to_string()),
             ("instance", "name") => Value::String(repo.to_string()),
             ("instance", other) => panic!("{operation}: {other} is no instance word"),
-            _ => given.get(&v.name).cloned().unwrap_or(Value::Null),
+            _ => fill(&v.ty, given.get(&v.name).unwrap_or(&Value::Null), &v.name),
         };
         let ty = declared(operation, &v.name);
         assert!(
             of_type(&value, &ty),
-            "{operation}: ${} = {value} is not a {ty}",
+            "{operation}: the route's ty {} fills ${} = {value}, not a {ty}",
+            v.ty,
             v.name
         );
         variables.insert(v.name.clone(), value);
@@ -366,6 +456,7 @@ type Asked = (String, String, String, String, Option<Vec<u8>>);
 pub struct Recorded {
     owner: String,
     repo: String,
+    mapping: routes::Mapping,
     known: BTreeMap<Asked, (String, Form)>,
     flight: Value,
     asked: Vec<String>,
@@ -376,6 +467,18 @@ impl Recorded {
     /// The host of `owner`/`repo`, knowing the exchanges of that instance
     /// among `exchanges` and nothing else.
     pub fn new(owner: &str, repo: &str, exchanges: &[Exchange]) -> Recorded {
+        Recorded::with_mapping(owner, repo, exchanges, mapping())
+    }
+
+    /// The host of `owner`/`repo` as [`Recorded::new`], filling a graphql
+    /// route's variables from the routes of `mapping` rather than the
+    /// committed ones.
+    pub fn with_mapping(
+        owner: &str,
+        repo: &str,
+        exchanges: &[Exchange],
+        mapping: routes::Mapping,
+    ) -> Recorded {
         let mut known = BTreeMap::new();
         for x in exchanges
             .iter()
@@ -395,6 +498,7 @@ impl Recorded {
         Recorded {
             owner: owner.to_string(),
             repo: repo.to_string(),
+            mapping,
             known,
             flight: Value::Object(Map::new()),
             asked: Vec::new(),
@@ -491,7 +595,13 @@ impl Transport for Recorded {
         let filled = match (&request.body, request.path.as_str()) {
             (Some(body), "/graphql") => {
                 let operation = adapter_operation(body);
-                Some(host_body(&self.owner, &self.repo, &operation, &self.flight))
+                Some(host_body_in(
+                    &self.mapping,
+                    &self.owner,
+                    &self.repo,
+                    &operation,
+                    &self.flight,
+                ))
             }
             (body, _) => {
                 assert!(body.is_none(), "{}: a read sends no body", request.path);

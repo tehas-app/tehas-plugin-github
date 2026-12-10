@@ -257,6 +257,11 @@
   their decimal word until the host has an id type of its own
   (tehas-app/tehas-factory#4604). A new routes law holds each variable
   word to its document.
+- The recorded transport fills each graphql variable from the type its
+  route names, as the host does: a number as a JSON number, a boolean as
+  a JSON boolean, every other word as a string. A route whose type
+  disagrees with its document now fails the replay instead of being
+  masked, and a law holds it.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

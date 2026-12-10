@@ -32,9 +32,13 @@ operation's variables, compared as JSON:
   flight, which the exchange names as `filled`.
 - A variable the port call does not fill is `null`, a cursor of a first
   page among them.
-- Each value is of the JSON kind the document declares: a number for an
+- Each value is filled from the type its route names, as the host
+  fills it: a JSON number for `number`, a JSON boolean for `bool`, an
+  array for `list(..)`, a string for every other word. The filled value
+  must then be of the JSON kind the document declares (a number for an
   `Int`, a boolean for a `Boolean`, an array for a list, a string for
-  every other.
+  every other); a route whose type disagrees with its document fails
+  the replay.
 - The document's text (`query`) is the host's, sent beside the key and
   no part of it; `query_sha256` names the sha256 the text must have.
 
