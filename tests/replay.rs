@@ -316,3 +316,59 @@ fn a_graphql_body_the_gate_does_not_take_fails_the_test() {
         body: Some(br#"{"operation":"IssueList","variables":{"cursor":null}}"#.to_vec()),
     });
 }
+
+/// The rows of `tests/replay/NOT_SERVED.md`: each a subject, a reason
+/// and an issue.
+fn not_served() -> Vec<(String, String, String)> {
+    let at =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/replay/NOT_SERVED.md");
+    let text = std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display()));
+    text.lines()
+        .filter(|l| l.starts_with("| ") && !l.starts_with("| subject ") && !l.starts_with("| ---"))
+        .map(|l| {
+            let cells: Vec<&str> = l.trim_matches('|').split(" | ").map(str::trim).collect();
+            match cells.as_slice() {
+                [subject, reason, issue] => {
+                    (subject.to_string(), reason.to_string(), issue.to_string())
+                }
+                _ => panic!("{l:?} is not a row of a subject, a reason and an issue"),
+            }
+        })
+        .collect()
+}
+
+/// Every row of the list of what is not served names its subject, a
+/// reason, and an issue: a factory issue by its number, or a
+/// placeholder of an issue not filed yet. Every cursor page it names is
+/// a recording here, and no exchange names one: the host fills no
+/// cursor, so no second page is replayed.
+#[test]
+fn what_is_not_served_names_a_reason_and_an_issue() {
+    let rows = not_served();
+    assert!(!rows.is_empty(), "NOT_SERVED.md lists nothing");
+    let asked: Vec<String> = exchanges().into_iter().map(|x| x.recording).collect();
+    for (subject, reason, issue) in &rows {
+        assert!(!subject.is_empty() && !reason.is_empty(), "{subject:?}");
+        let numbered = issue
+            .strip_prefix("tehas-app/tehas-factory#")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        let placeholder = issue.strip_prefix("ISSUE-").is_some_and(|n| {
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_uppercase() || b == b'-')
+        });
+        assert!(
+            numbered || placeholder,
+            "{subject}: {issue:?} names no issue"
+        );
+        if issue == "ISSUE-CURSORS" {
+            let file = subject.split(" (").next().unwrap_or_default();
+            assert!(
+                recorded_root().join(file).is_file(),
+                "{file}: no such recording"
+            );
+            assert!(
+                !asked.iter().any(|r| r == file),
+                "{file}: a cursor page is replayed"
+            );
+        }
+    }
+}

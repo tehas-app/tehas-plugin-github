@@ -33,6 +33,16 @@
   every open change alone (any other filter refused before any
   request), and refused, `Refused(Unsupported)`, where the page says
   more follows.
+- `tests/replay/NOT_SERVED.md` names every port method, sample and
+  request the component does not serve at this release, one row each
+  with its reason and its issue: the three write realms, the facts and
+  the checks, the windows of the last n (tehas-app/tehas-factory#4540),
+  the ticket and blueprint reads with no route for the issue's own read,
+  the reads with no reader yet, the ten sample files
+  (tehas-app/tehas-factory#4598), the requests of the port laws no
+  recording answers, and every cursor page, since the host fills no
+  cursor. A law holds each row to a reason and an issue, and each cursor
+  page to a recording no exchange names.
 - No served read ignores a filter, an ask or a window it cannot honour:
   each refuses it, `Refused(Unsupported)` recorded on the handle's
   tally, before any request. The changes read (`PullsList`) carries the

@@ -43,3 +43,10 @@ A graphql exchange also carries the rest exchange's fields (`outbound`,
 file: for every graphql exchange they are `POST`, `/graphql` and no
 query.
 
+
+## Not served
+
+`NOT_SERVED.md` names every port method, sample and request the
+component does not serve at this release, each with its reason and its
+issue, the cursor pages among them: a page past the first is never an
+exchange, since the host fills no cursor.
