@@ -1600,7 +1600,8 @@ fn filtered_by_the_component(filter: &wit_site::ChangeFilter) -> bool {
 /// handle's own), its head the branch named, every mark of `carrying`
 /// held, a blueprint of `closing` of this project among those it closes,
 /// merged at or after `merged_since`, updated at or after
-/// `updated_since`, and its number among `numbers` where they are named.
+/// `updated_since`, and its number among `numbers` where they are named,
+/// compared by value ([`number_named`]).
 fn change_taken(
     filter: &wit_site::ChangeFilter,
     viewer: Option<&str>,
@@ -1641,7 +1642,16 @@ fn change_taken(
         && filter
             .updated_since
             .is_none_or(|since| change.updated >= since)
-        && (filter.numbers.is_empty() || filter.numbers.contains(&change.no))
+        && (filter.numbers.is_empty() || number_named(&filter.numbers, &change.no))
+}
+
+/// Whether `no` is among the numbers a filter names, by value: each
+/// word is asked as the number it parses to ([`Handle::asked_number`]),
+/// so a word with a leading zero names the change of its value. A word
+/// or a number that does not parse names nothing.
+fn number_named(numbers: &[String], no: &str) -> bool {
+    no.parse::<u64>()
+        .is_ok_and(|no| numbers.iter().any(|n| n.parse::<u64>() == Ok(no)))
 }
 
 /// The open changes of `all` that close a blueprint of this project
@@ -7383,6 +7393,37 @@ mod tests {
         });
         assert!(unsupported(&got), "{got:?}");
         assert!(asked.is_empty());
+    }
+
+    /// The recorded change numbered `no` of acme/widget's every change.
+    fn widget_change(no: &str) -> wit_site::ChangeDigest {
+        crate::reads_graphql::changes(&recording(
+            "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+        ))
+        .expect("the recorded changes read")
+        .into_iter()
+        .find(|change| change.no == no)
+        .expect("the recorded change")
+    }
+
+    /// Numbers are taken by value, as they are asked: a number word with
+    /// a leading zero passes the mapping's number rule and is asked as
+    /// its value, so "021" takes the change 21 the site answers, never
+    /// an empty list for a change that was asked and answered.
+    #[test]
+    fn a_number_word_takes_the_change_of_its_value() {
+        let numbers = |words: &[&str]| wit_site::ChangeFilter {
+            numbers: words.iter().map(|w| w.to_string()).collect(),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let change = widget_change("21");
+        assert!(matches!(
+            CodeHost::default().asked_number("code_host", Some("021")),
+            Ok(21)
+        ));
+        assert!(change_taken(&numbers(&["021"]), None, &change));
+        assert!(change_taken(&numbers(&["21"]), None, &change));
+        assert!(!change_taken(&numbers(&["22", "0210"]), None, &change));
     }
 }
 

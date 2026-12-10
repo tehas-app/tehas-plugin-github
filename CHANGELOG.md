@@ -296,6 +296,9 @@
   tehas-app/tehas-factory#4606 and the cursor pages
   tehas-app/tehas-factory#4607. The issue law takes a full issue
   reference alone.
+- The changes read by number takes a change by the value of its number:
+  a number word with a leading zero, asked as its value, takes the
+  change the site answers for it.
 
 ## v1.0.0-rc.2 (2026-12-08)
 
