@@ -386,6 +386,31 @@ pub fn not_served_requests() -> Vec<(String, String, Value)> {
         .collect()
 }
 
+/// The section of `tests/replay/NOT_SERVED.md` that names the filters
+/// and asks of served reads the component refuses.
+pub const REFUSED_ASKS: &str = "## Filters and asks of served reads the component refuses";
+
+/// The rows of [`REFUSED_ASKS`]: each a subject and its issue.
+pub fn refused_ask_rows() -> Vec<(String, String)> {
+    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/replay/NOT_SERVED.md");
+    let text = std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display()));
+    let Some((_, section)) = text.split_once(REFUSED_ASKS) else {
+        return Vec::new();
+    };
+    let section = section.split("\n## ").next().unwrap_or_default();
+    section
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.starts_with("| subject ") && !l.starts_with("| ---"))
+        .map(|l| {
+            let cells: Vec<&str> = l.trim_matches('|').split(" | ").map(str::trim).collect();
+            match cells.as_slice() {
+                [subject, _, issue] => (subject.to_string(), issue.to_string()),
+                _ => panic!("{l:?} is not a row"),
+            }
+        })
+        .collect()
+}
+
 /// The adapter's body of a graphql request, held to the one form the
 /// host's gate takes: exactly `{"operation": <name>, "variables": {}}`.
 /// The name it gives; any other body fails the test.
