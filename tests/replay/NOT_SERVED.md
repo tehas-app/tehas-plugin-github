@@ -153,8 +153,9 @@ law on any other request no exchange holds.
 
 Beside these, a closed list of the plugin's unit laws
 (`COMPOSING_LAWS`) answers a graphql request with an answer composed
-in the test: the not found, malformed, cut and wrong node cases no
-recording holds. Any other law that composes an answer fails. The
+in the test: the not found, malformed, cut and wrong node cases, and a
+page that says more follow under a key with no recording, none of which
+a recording holds. Any other law that composes an answer fails. The
 list shrinks as recordings land under tehas-app/tehas-factory#4606.
 
 | subject | reason | issue |

@@ -316,6 +316,9 @@
   repository's id their documents select: an answer without it, or with
   it null, is `Unread(Malformed)`, never a list that reads every closing
   reference as of another project.
+- A law holds that the changes read by a merge or an update time refuses
+  a page that says more follow, `Refused(Unsupported)`, asked once; the
+  rows of tests/replay/NOT_SERVED.md for those requests stay as they are.
 
 ## v1.0.0-rc.2 (2026-12-08)
 
