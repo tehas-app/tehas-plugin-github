@@ -308,6 +308,10 @@
   taken, where a NOT_FOUND scoped to its alias vouches for the null; any
   other error still fails the read, where before one missing number
   failed it whole.
+- The changes read the site filters and the board's open changes, with
+  their files or their siblings or neither, hold each change to the
+  states, the head and the mark asked: a list that names another is
+  `Unread(Inconsistent)`, never a change handed back as one asked.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

@@ -1654,6 +1654,16 @@ fn number_named(numbers: &[String], no: &str) -> bool {
         .is_ok_and(|no| numbers.iter().any(|n| n.parse::<u64>() == Ok(no)))
 }
 
+/// Whether every change of a list the site filtered is one the filter
+/// asked ([`change_taken`]): the site was asked those states, that head
+/// and that mark, so a change of another is no change of the list, and
+/// the read that hands the list back is `Unread(Inconsistent)`.
+fn all_asked(filter: &wit_site::ChangeFilter, changes: &[wit_site::ChangeDigest]) -> bool {
+    changes
+        .iter()
+        .all(|change| change_taken(filter, None, change))
+}
+
 /// The open changes of `all` that close a blueprint of this project
 /// `change` closes, `change` itself counted where it is open, as the
 /// factory's board reads siblings: more than `each` fails the read
@@ -2196,7 +2206,9 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// hold more is no whole answer, and a change that cannot be read
     /// whole is no answer, fail closed. The filter is kept: what the
     /// pulls list cannot carry is refused before any request
-    /// ([`change_filter_carried`]).
+    /// ([`change_filter_carried`]), and a list the site filtered that
+    /// names a change of another state, head or mark than asked is
+    /// `Unread(Inconsistent)` ([`all_asked`]).
     ///
     /// An author, closing blueprints, a merge time and an update time are
     /// filtered here, on the fields the list selects, as the factory's
@@ -2226,6 +2238,9 @@ impl wit_site::GuestCodeHost for CodeHost {
         }
         if !filtered_by_the_component(&filter) {
             let changes = self.read_words("code_host", "changes", no_words(), read_changes)?;
+            if !all_asked(&filter, &changes) {
+                return Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)));
+            }
             return self.within("code_host", changes, bound);
         }
         let me = matches!(filter.author, Some(world::Author::Me));
@@ -2998,7 +3013,8 @@ impl wit_site::GuestBoard for Board {
     /// they are answered beside every open change alone (any other filter
     /// is refused before any request), and only from a whole list: a page
     /// that says more follows is refused, never a part of the list read
-    /// as the whole.
+    /// as the whole. A list that names a change of another state or head
+    /// than asked is `Unread(Inconsistent)` on every path ([`all_asked`]).
     fn open_changes(
         &self,
         ask: wit_site::ChangeAsk,
@@ -3016,6 +3032,11 @@ impl wit_site::GuestBoard for Board {
         if ask.files.is_none() && ask.siblings.is_none() {
             let changes =
                 self.read_words("board", "open-changes", no_words(), read_open_changes)?;
+            let digests: Vec<wit_site::ChangeDigest> =
+                changes.iter().map(|item| item.change.clone()).collect();
+            if !all_asked(&ask.filter, &digests) {
+                return Err(self.recorded("board", Outcome::Unread(Unread::Inconsistent)));
+            }
             return self.within("board", changes, bound);
         }
         let method = if ask.files.is_some() {
@@ -3037,6 +3058,9 @@ impl wit_site::GuestBoard for Board {
             .iter()
             .map(|(change, _)| change.clone())
             .collect();
+        if !all_asked(&ask.filter, &all) {
+            return failed(Outcome::Unread(Unread::Inconsistent));
+        }
         let mut items = Vec::with_capacity(page.items.len());
         for (change, first) in page.items {
             let files = match (ask.files, first) {
@@ -3186,6 +3210,8 @@ mod tests {
         "the_together_read_fails_only_where_no_one_number_is_named",
         // A node of another number or name: the changes by number.
         "the_changes_by_number_hold_each_slot_to_the_number_asked",
+        // A node of another state or head: the lists the site filters.
+        "a_change_of_another_state_or_head_than_asked_is_inconsistent",
     ];
 
     /// A graphql request answered by the thread's fake host fails the law
@@ -7601,6 +7627,97 @@ mod tests {
             let got = got.expect_err("an error no null of its path vouches for");
             assert!(unread_as(&got, Unread::Malformed), "{got:?}");
         }
+    }
+
+    /// A recording's answer as JSON, to compose an answer from.
+    fn recorded_json(name: &str) -> serde_json::Value {
+        serde_json::from_slice(&recording(name)).expect("the recording is JSON")
+    }
+
+    /// The board's open changes of three-open with change 21 closed: a
+    /// node of another state than the open changes asked.
+    fn three_open_one_closed() -> Vec<u8> {
+        let mut answer = recorded_json("board/three-open/pulls-first.json");
+        let node = &mut answer["data"]["repository"]["pullRequests"]["nodes"][0];
+        assert_eq!(node["number"], 21);
+        node["state"] = "CLOSED".into();
+        node["closedAt"] = "2026-01-10T09:00:00Z".into();
+        serde_json::to_vec(&answer).expect("the answer is JSON")
+    }
+
+    /// The reads that hand back a list of changes as the site gave it
+    /// hold each change to what was asked: GitHub was asked those states
+    /// and that head, so an answer naming a change of another state or
+    /// another head is `Unread(Inconsistent)`, never a change answered as
+    /// one asked. Each path: the changes read the site filters
+    /// (`PullsList`), the board's open changes (`BoardPulls`), with their
+    /// files (`BoardPullsFiles`) and with their siblings (`BoardPulls`
+    /// read whole). Siblings are read beside every open change alone, so
+    /// no head is asked there; its case is a change of another state.
+    #[test]
+    fn a_change_of_another_state_or_head_than_asked_is_inconsistent() {
+        let elsewhere = || Some("no-such-branch".to_string());
+        let open = || change_filter(world::ChangeStates::Open);
+        let closed = || change_filter(world::ChangeStates::Closed);
+        let inconsistent =
+            |got: Result<Vec<String>, wit_site::Outcome>, asked: usize, what: &str| {
+                assert_eq!(asked, 1, "{what}");
+                let got = got.expect_err(what);
+                assert!(unread_as(&got, Unread::Inconsistent), "{what}: {got:?}");
+            };
+        let widget = recording("code-host/widget/changes-OPEN.json");
+        for (what, filter) in [
+            ("changes of another state", closed()),
+            (
+                "changes of another head",
+                wit_site::ChangeFilter {
+                    head: elsewhere(),
+                    ..open()
+                },
+            ),
+        ] {
+            let (got, asked) = through(vec![answered(200, &[], &widget)], || {
+                CodeHost::default().changes(filter, 100)
+            });
+            let got = got.map(|c| numbers_of(&c).iter().map(|n| n.to_string()).collect());
+            inconsistent(got, asked.len(), what);
+        }
+        let three = recording("board/three-open/pulls-first.json");
+        for (files, path) in [
+            (None, "open changes"),
+            (Some(10), "open changes with files"),
+        ] {
+            for (what, filter) in [
+                ("of another state", closed()),
+                (
+                    "of another head",
+                    wit_site::ChangeFilter {
+                        head: elsewhere(),
+                        ..open()
+                    },
+                ),
+            ] {
+                let ask = wit_site::ChangeAsk {
+                    filter,
+                    ..changes_ask(files, None)
+                };
+                let (got, asked) = through(vec![answered(200, &[], &three)], || {
+                    Board::default().open_changes(ask, 50)
+                });
+                let got = got.map(|items| items.into_iter().map(|i| i.change.no).collect());
+                inconsistent(got, asked.len(), &format!("{path} {what}"));
+            }
+        }
+        let closed_one = three_open_one_closed();
+        let (got, asked) = through(vec![answered(200, &[], &closed_one)], || {
+            Board::default().open_changes(changes_ask(None, Some(5)), 50)
+        });
+        let got = got.map(|items| items.into_iter().map(|i| i.change.no).collect());
+        inconsistent(
+            got,
+            asked.len(),
+            "open changes with siblings of another state",
+        );
     }
 }
 
