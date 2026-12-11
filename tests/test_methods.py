@@ -174,8 +174,8 @@ LABELS = 19
 # comment_before), the pull read before a change's mark or comment and to
 # settle one (port/code_host_writes.rs, pull_before), the repository
 # before a change is opened, which names the head's owner and the full
-# name every pull request is held to (forge.rs:384-444, confirm_here;
-# decision 1185), and the open pulls of a head before a change is
+# name every pull request is held to (forge.rs:384-444, confirm_here),
+# and the open pulls of a head before a change is
 # opened and to settle one (port/code_host_writes/open.rs, pulls_of),
 # and the issue's comments, which settle a note or a change comment that
 # may have landed by one read at the place the read before counted. A
@@ -205,9 +205,8 @@ WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
 # The values the shim gives each write entry, by name: what the host
 # fills a route's intent variable from (shim.rs, `Entry::of` of each
 # write). A ticket names its `key`, and beside it its issue's number as
-# `no` (`Entry::issue`, tehas-app/tehas-factory fac-bind, decision
-# 1155); a blueprint and a change name theirs `no`, and a comment its id
-# `id`.
+# `no` (`Entry::issue`, tehas-app/tehas-factory#4684); a blueprint and
+# a change name theirs `no`, and a comment its id `id`.
 SHIM_VALUES: dict[str, tuple[str, ...]] = {
     "ticket-writes.mark": ("key", "no"),
     "ticket-writes.unmark": ("key", "no"),
@@ -241,7 +240,7 @@ TARGETS: dict[str, tuple[str, str]] = {
 # The write routes the tickets share with the blueprints and the changes,
 # each with its path as the frozen names give it (rc.6): each binds its
 # issue as the shim's `no`, of the intent, so the host fills it from the
-# call and refuses another (decision 1155).
+# call and refuses another (tehas-app/tehas-factory#4684).
 ISSUE_WRITES: dict[str, str] = {
     "issues.update": "/repos/{owner}/{repo}/issues/{number}",
     "issues.comment": "/repos/{owner}/{repo}/issues/{number}/comments",

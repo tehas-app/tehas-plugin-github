@@ -2,8 +2,8 @@
 # src/writes_change.rs read: one line each. A copy names the sample or
 # the recording of the factory it is, byte for byte (tehas-factory
 # console/github/tests/samples/open-change, samples/code-host-writes and
-# recorded/code-host, at factory main b03c520). A file made by hand says
-# what it was made from and why no sample serves.
+# recorded/code-host, at tehas-app/tehas-factory main). A file made by
+# hand says what it was made from and why no sample serves.
 comment-8-created.json: from the factory's samples/code-host-writes/comment-8-created.json: GitHub's answer to a comment posted on pull request 8
 comment-8-other-project.json: from the factory's samples/code-host-writes/comment-8-other-project.json: a comment answered with the link of another repository's pull request 8
 notes-8-page-1.json: made by hand from comment-8-created.json: the first page of pull request 8's comments, the posted one third, where the read before counted two; the factory's comment is never settled, so its set holds no such page

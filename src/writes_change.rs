@@ -589,7 +589,7 @@ fn arguments(number: &str) -> Vec<(String, String)> {
 
 /// The arguments of a comment on the change `number`: the shared issue
 /// writes bind their issue as the intent's `no` (src/routes.json,
-/// decision 1155), which the host fills and holds to the call's own.
+/// tehas-app/tehas-factory#4684), which the host fills and holds to the call's own.
 fn bound(number: &str) -> Vec<(String, String)> {
     vec![("no".to_string(), number.to_string())]
 }

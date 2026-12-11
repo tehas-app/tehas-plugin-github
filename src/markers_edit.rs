@@ -1,4 +1,4 @@
-//! The one marker render of the crate (decisions 1146, 1164, 1170):
+//! The one marker render of the crate:
 //! a typed marker's words, the check of a caller's text for marker
 //! syntax, and the layout render of a body with markers, written or
 //! edited. The tickets realm writes a note's body and edits a ticket's
@@ -69,7 +69,7 @@ pub fn render(m: &wit_site::Marker) -> Option<Rendered> {
 }
 
 /// [`render`]'s words as a string: the render a call's typed markers give
-/// their words by (`writes_rest::Render`, decision 1146).
+/// their words by (`writes_rest::Render`).
 pub fn render_words(m: &wit_site::Marker) -> Option<String> {
     render(m).map(|r| r.0)
 }
@@ -276,7 +276,7 @@ pub fn written_field(text: &str, markers: &[wit_site::Marker], item: u64) -> Did
         .map(|c| (c.bytes(), c.field()))
 }
 
-/// The body an edit leaves (decisions 1146, 1164 and 1170), byte equal
+/// The body an edit leaves, byte equal
 /// to the factory's `markers::edit` for the same inputs: `body` parsed
 /// into its typed layout (its text, each marker typed on its own lines,
 /// each line end LF, CRLF or a lone CR as the reader reads it), the text
@@ -361,8 +361,7 @@ impl Part {
 
     /// The piece the writer takes this part as: the call's words, the
     /// code's, or bytes kept from the item's own stored body, which the
-    /// writer lets through only into the update of the item it read
-    /// (decision 1163).
+    /// writer lets through only into the update of the item it read.
     fn piece(&self) -> Piece {
         match self {
             Part::Call(s) => Piece::Given(s.clone()),
@@ -567,7 +566,7 @@ fn words_on(m: &wit_site::Marker, inner: Option<(Eol, Eol)>) -> Option<String> {
     }
 }
 
-/// A stored body parsed (decisions 1146, 1164 and 1170): its text as the
+/// A stored body parsed: its text as the
 /// reader reads it, each marker typed with the bytes of the body it
 /// stands on, and the body rendered again from its typed layout: each
 /// line the item's own text or a marker rendered from its typed value,

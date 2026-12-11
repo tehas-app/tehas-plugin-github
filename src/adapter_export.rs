@@ -462,8 +462,8 @@ const SERVED_READS: &[ServedRead] = &[
         method: "ticket-beside",
         operation: "IssueFirst",
     },
-    // Each comment by its REST number (decision 1180): the read the
-    // factory's host holds a comment's author by before an edit.
+    // Each comment by its REST number, the number the comment writes
+    // take.
     ServedRead {
         port: "blueprints",
         method: "comments-by-id",
@@ -1598,7 +1598,7 @@ fn key_word(key: &wit_site::TicketKey) -> String {
 }
 
 /// The render a call's markers give their words by: a pure function of
-/// each typed marker (decision 1146), the one render of the factory's
+/// each typed marker, the one render of the factory's
 /// markers table the realms write by.
 const MARKER_RENDER: crate::writes_rest::Render = crate::markers_edit::render_words;
 

@@ -36,7 +36,7 @@ fn mapping() -> Mapping {
 }
 
 /// Every operation the realm may ask, each a rest route of the mapping
-/// carried with the factory's credential (decision 1137 D).
+/// carried with the factory's credential.
 const OPERATIONS: [&str; 7] = [
     "issue_labels.add",
     "issue_labels.remove",
@@ -1036,7 +1036,7 @@ fn hostile_label() -> Result<Answer, Error> {
 /// The body and the path of every write are functions of the call's
 /// arguments and the table's words alone: no string the site answered,
 /// to a read before the write or to the read that settles it, reaches a
-/// request (ruling C; `Field::Word` holds only the table's words).
+/// request (`Field::Word` holds only the table's words).
 #[test]
 fn no_site_string_reaches_a_request() {
     let m = mapping();

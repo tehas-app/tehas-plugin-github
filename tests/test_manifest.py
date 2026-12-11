@@ -96,10 +96,10 @@ CREDENTIALED = ["api"]
 # changes (an issue's update and comment, a label put on and taken off)
 # name their issue `no`, of the intent: the shim gives every such write
 # its issue's number by that name, and the host fills the path from the
-# call and refuses another (decision 1155). Each served read and write
-# names every route its code sends, and no other (decision 1167); the
-# comments by id read each comment by its REST number (decision 1180),
-# and a change opened reads the repository first (decision 1185).
+# call and refuses another (tehas-app/tehas-factory#4684). Each served
+# read and write names every route its code sends, and no other; the
+# comments by id read each comment by its REST number, and a change
+# opened reads the repository first.
 # The factory's copy of the table moves with these bytes. The sha256 pins
 # the mapping whole: a changed, added or removed route or method, or a
 # source word moved either way, fails here, not first at the host's

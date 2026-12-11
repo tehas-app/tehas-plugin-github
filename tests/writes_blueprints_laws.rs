@@ -1549,7 +1549,7 @@ fn the_marker_text_is_the_words_the_component_writes() {
 /// the item's text and line ends (a marker that shares a line, one that
 /// does not read, another item's marker) is `Refused(Invalid)`, with no
 /// PATCH. A text split by a marker parses under the one layout
-/// (decision 1170) but does not stand in the body in one piece:
+/// but does not stand in the body in one piece:
 /// `Refused(Unsupported)`, as in-tree (markers.rs:363-364), with no
 /// PATCH.
 #[test]
@@ -1587,7 +1587,7 @@ fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
     }
 }
 
-/// Decision 1146, condition 2: the item's own text is never carried:
+/// The item's own text is never carried:
 /// the body an edit leaves is pieces of the call's text, line ends and
 /// typed markers alone, and the item's old text is in none of them. A
 /// marker edit always comes with its text here: `edit-comment` takes a

@@ -1,4 +1,4 @@
-//! The methods map held to the code (decision 1167): each served write
+//! The methods map held to the code: each served write
 //! method's entry in `src/routes.json` names exactly the routes its
 //! realm function sends, no more and no fewer. Each method is driven over
 //! a fake host through every path that sends a route (the read before,

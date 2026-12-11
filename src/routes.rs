@@ -684,7 +684,7 @@ mod tests {
 
     /// The four write routes the tickets share with the blueprints and
     /// the changes bind their issue as the shim's `no`, of the intent
-    /// (decision 1155): the host fills it from the call's own value and
+    /// (tehas-app/tehas-factory#4684): the host fills it from the call's own value and
     /// refuses another. The core gives that value under `no`, so the
     /// filled path is the bytes the frozen template of `{number}` made;
     /// a word under the old name `number` builds nothing.

@@ -6,7 +6,8 @@
 //! The rules are the in-tree adapter's (the factory's
 //! console/github/src/port/writes.rs, `close_at`, `note` and `edit`,
 //! 135 to 273) and its markers' (console/github/src/markers.rs, `write`,
-//! `edit`, `render` and `foreign_text`), held to decision 1146:
+//! `edit`, `render` and `foreign_text`), every marker byte rendered from
+//! the call's typed markers:
 //!
 //! - A close reads the issue first: a closed one is done with nothing
 //!   sent and answers its `closed_at`; an open one is one `PATCH` of
@@ -21,11 +22,11 @@
 //!   marker typed on its own lines and each line end as the reader reads
 //!   it, LF, CRLF or a lone CR; the text and markers are changed as the
 //!   call says, and the body is rendered again from the layout, byte
-//!   equal to in-tree's ([`edited`], decisions 1164 and 1170). A stored
+//!   equal to in-tree's ([`edited`]). A stored
 //!   body that does not render back to its own bytes does not parse,
 //!   and is `Refused(Invalid)` with nothing sent. The item's own text and
 //!   markers go back only as kept pieces of the issue they were read
-//!   from, so a marker edit without text keeps them (decision 1163).
+//!   from, so a marker edit without text keeps them.
 //! - A text of the call that holds marker syntax, a title, a note's
 //!   body, a block's note, is `Refused(Invalid)` before any request
 //!   ([`foreign_text`]).
@@ -386,7 +387,7 @@ fn arguments(number: &str) -> Vec<(String, String)> {
 
 /// The arguments of a write to the issue `number`: the shared issue
 /// writes bind their issue as the intent's `no` (src/routes.json,
-/// decision 1155), which the host fills and holds to the call's own.
+/// tehas-app/tehas-factory#4684), which the host fills and holds to the call's own.
 fn bound(number: &str) -> Vec<(String, String)> {
     vec![("no".to_string(), number.to_string())]
 }

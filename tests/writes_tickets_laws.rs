@@ -426,10 +426,10 @@ fn a_notes_body_is_the_factorys_written_bytes_for_every_in_tree_case() {
 /// bytes, the body the plugin re-renders from the parsed markers, the
 /// call's text and its marker edit is byte equal to the factory's. A
 /// stored body that does not re-render to its own bytes does not parse
-/// (decision 1146): it is refused, and the factory's bytes stay in the
+/// here: it is refused, and the factory's bytes stay in the
 /// fixture as the departure they are.
 ///
-/// The numbers are decision 1164's and 1170's: a body of CRLF line ends
+/// In the numbers, a body of CRLF line ends
 /// around a marker (ticket_writes.rs:906-915 and 954-962) and a body
 /// with text on the line next to a marker (916-921, 922-927, 936-944,
 /// 1016-1024) render back with the line ends and the layout read, and
@@ -458,7 +458,7 @@ fn an_edits_body_is_the_factorys_edited_bytes_where_the_body_parses() {
     assert_eq!((parity, departures), (22, 7));
 }
 
-/// Decisions 1164 and 1170: a stored body keeps the factory's bytes
+/// A stored body keeps the factory's bytes
 /// whatever its line ends, CRLF, LF and a lone CR, mixed in one body
 /// too, and wherever its markers stand on their own lines: the first
 /// line with text right under it, a line right under text, between two
@@ -478,7 +478,7 @@ fn an_edit_keeps_the_line_ends_and_the_layout_read_as_the_factory_does() {
     }
 }
 
-/// Decision 1164, point 5: a CR is a line end only where the reader
+/// A CR is a line end only where the reader
 /// takes one, and never lets marker syntax through. Call text with a CR
 /// beside or inside our wrapper is refused before any request; a set
 /// marker whose field holds a CR does not render and is refused; a
@@ -627,7 +627,7 @@ fn a_notes_marker_bytes_are_the_calls_by_the_hook_and_refused_without_it() {
     assert!(fake.of(COMMENT).is_empty(), "a marker byte left unrendered");
 }
 
-/// Condition 2, carried (decision 1163): a marker edit given without
+/// A marker edit given without
 /// text keeps the item's own text and markers, read from the issue, and
 /// goes through the same render as an edit with text, byte equal to the
 /// factory's `markers::edit` with no text (the cycle's last attempt,
@@ -710,8 +710,7 @@ fn a_marker_edit_without_text_keeps_the_items_own_text_for_its_own_update() {
 /// call's text and its marker edit: the PATCH carries the re-rendered
 /// bytes. A stored body that does not parse is `Refused(Invalid)` after
 /// the one read, nothing sent; a marker parsed from the site goes back
-/// only as a kept piece of the same issue, its bytes the stored body's
-/// (decision 1163).
+/// only as a kept piece of the same issue, its bytes the stored body's.
 #[test]
 fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
     let m = mapping();
@@ -1294,6 +1293,7 @@ fn a_note_timeout_is_settled_by_one_read_and_never_resent() {
         );
     }
 }
+
 /// The note the settle finds is claimed as ours only where an App
 /// account wrote it, `user.type` "Bot" with an id, as the comment edit
 /// holds its author: a person, an App account with no id, or no author,
@@ -1327,6 +1327,7 @@ fn a_note_settle_claims_only_an_app_accounts_comment() {
         assert_eq!(fake.operations(), [GET, COMMENT, NOTES], "{user}");
     }
 }
+
 /// An edit whose text differs from the stored body only by its carriage
 /// returns (the body's CRLF made LF) leaves the revision as it was, so it
 /// is no change: it answers the issue's link after the one read, with no

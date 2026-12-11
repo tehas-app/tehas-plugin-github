@@ -75,9 +75,9 @@ pub enum Piece {
 
 /// The reads whose stored body a write may keep a piece of, each with
 /// the one write it may go to, and the argument that names the item in
-/// each: the same item, read then written in one call (decision 1146,
-/// condition 2). A read names an issue by its `number` and the shared
-/// issue writes bind it as `no` (src/routes.json, decision 1155); a
+/// each: the same item, read then written in one call. A read names an
+/// issue by its `number` and the shared issue writes bind it as `no`
+/// (src/routes.json, tehas-app/tehas-factory#4684); a
 /// comment is its `id` in both.
 const KEPT: [(&str, &str, &str, &str); 2] = [
     ("issues.get", "number", "issues.update", "no"),
@@ -124,7 +124,7 @@ pub enum Field {
 /// A pure render of one typed marker to the bytes a body carries, or
 /// None for a marker it cannot write: a function of the marker alone,
 /// which a realm module gives and the export applies to the call's own
-/// markers (decision 1146).
+/// markers.
 pub type Render = fn(&wit_site::Marker) -> Option<String>;
 
 /// The words a call's typed markers give: each marker's bytes as
@@ -1098,7 +1098,7 @@ mod tests {
     }
 
     // The call's words reach a path too, and a call's typed markers give
-    // words through a pure render (decision 1146).
+    // words through a pure render.
 
     /// A label removal of issue 7, its two path values given.
     fn remove(number: &str, name: &str) -> Write {
