@@ -46,18 +46,21 @@ here, `dist/wasm/adapter.wasm`, has the world's `outcome` and `http`
 imports, its `site` export, and no wasi, as `wasm-tools component wit`
 reads them back.
 
-`routes.json` here is this repository's own route table: the factory's
-bytes, never a hand copy (`tests/test_manifest.py` pins its sha256),
-with one departure, the ruling of 2026-12-09 on tehas-factory#3326: on
-every persisted graphql route the variable `name`, the repository's
-name, is an instance word beside `owner`, so the host fills both from
-the instance. Every other variable of a graphql route stays an argument
-word, as in the factory's bytes, which the host fills from the typed
-arguments of the port call in flight; the component gives no variable
-of its own, and refuses at load a mapping that breaks these words. No
-route, operation, path, origin or pool departs. The mapping joins the
-factory's bytes again with the caller work (tehas-factory#3325). No
-command writes or checks it yet, on either side. The component
+`routes.json` here is this repository's own route table
+(`tests/test_manifest.py` pins its sha256). It began as the factory's
+bytes and departs from them in two places. The plugin's own table names
+its methods: a `methods` map gives each port method the plugin serves
+its credential, its writes and the routes it may send, and a write its
+intent, beside the rest routes those methods send, each under
+`/repos/{owner}/{repo}` of the instance (`tests/test_methods.py` holds
+them to the host's schema and the gate's rules). And on every persisted
+graphql route the variable `name`, the repository's name, is an
+instance word beside `owner`, so the host fills both from the instance
+(the ruling of 2026-12-09 on tehas-factory#3326). Every other variable
+of a graphql route stays an argument word, which the host fills from
+the typed arguments of the port call in flight; the component gives no
+variable of its own, and refuses at load a mapping that breaks these
+words. The factory's copy moves with these bytes. The component
 compiles it in, and `bin/build` copies it to `dist/routes.json`.
 `operations.json` beside it is likewise the factory's bytes, the copy
 of its query corpus that `tests/operations/PROVENANCE` pins by

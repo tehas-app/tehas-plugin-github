@@ -7,6 +7,22 @@
   and ask nothing of the site. Every write is still refused,
   `Refused(Unsupported)`, recorded on the handle and with no request,
   until its realm lands; `apply` still stops at its first part.
+- The route table names its methods: a `methods` map gives each port
+  method the plugin serves, by the shim's entry name, the factory's
+  credential, the most writes one call may make, a conditional one
+  counted, and every route it may send, its reads before and after a
+  write included; a write method carries its intent. Thirteen rest
+  routes join the table, each under `/repos/{owner}/{repo}` of the
+  instance: six reads (`repos.get`, `issues.get`, `comments.get`,
+  `labels.get`, `pulls.get`, `pulls.by_head`) and seven writes
+  (`issues.create`, `issues.update`, `issues.comment`,
+  `comments.update`, `issue_labels.add`, `issue_labels.remove`,
+  `pulls.create`). A comment's edit binds the comment's id to the
+  call's intent, so the host sends it to that comment alone. No
+  graphql route is added and `operations.json` is unchanged: no route
+  is a mutation. The table departs from the factory's bytes here, and
+  the factory's copy moves with it; `tests/test_methods.py` holds the
+  map to the host's schema and the gate's rules.
 - A graphql call names its persisted operation under the key the host's
   gate reads: the bytes it hands the `http` import parse to exactly
   `{"operation": <name>, "variables": {}}`, the name of the document

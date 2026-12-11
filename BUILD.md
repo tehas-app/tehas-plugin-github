@@ -98,10 +98,11 @@ reads the released copy by its vetted hash alone.
    allows `log` and `blobs` and never owes them, and nothing here logs
    or reads a blob yet, so the component imports neither.
 
-5. The mapping is never written here: it is the factory's bytes,
-   carried unchanged, and the factory has no command that writes or
-   checks it yet. Its bytes live in `src/routes.json`, where the
-   component compiles them in, and the manifest test pins their sha256.
+5. The mapping is not built: it is the plugin's own table, tracked in
+   `src/routes.json`, where the component compiles it in, and the
+   manifest test pins its sha256. It began as the factory's bytes and
+   departs from them where it names its methods, and the factory's copy
+   moves with it.
    In the package they sit at `dist/routes.json`, where the factory's
    check reads them.
 
