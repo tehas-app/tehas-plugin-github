@@ -38,29 +38,17 @@
 //! of the pieces.
 
 use serde_json::Value;
-use tehas_ports::{Lost, Outcome, Refusal, Sent, Unread};
+use tehas_ports::{Lost, Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::{self, foreign_text, number};
+use crate::reads_graphql::revision_of;
 use crate::routes::Call;
 use crate::transport::Transport;
-use crate::writes_rest::{self, Did, Field, Settled, Write, Writer};
+use crate::writes_rest::{self, unsent, Did, Field, Settled, Write, Writer};
 
 // ------------------------------------------------------ the answers
-
-/// The ports' outcome of a read before a write: what it was, a write
-/// that may have gone said as not sent, since a read sends nothing
-/// (the in-tree port/mod.rs:55-63, `unsent`).
-fn unsent(o: Outcome) -> Outcome {
-    match o {
-        Outcome::Unavailable { why, .. } => Outcome::Unavailable {
-            why,
-            sent: Sent::No,
-        },
-        other => other,
-    }
-}
 
 fn malformed() -> Outcome {
     Outcome::Unread(Unread::Malformed)
@@ -104,20 +92,6 @@ impl Issue {
     fn revision(&self) -> Option<String> {
         self.title.as_deref().map(|t| revision_of(t, &self.body))
     }
-}
-
-/// The revision of a title and a body: the two sums joined by a colon,
-/// the title's with carriage returns and newlines dropped and the body's
-/// with carriage returns dropped, as the plugin's read gives it
-/// (src/reads_graphql.rs `revision_of`, the factory's `text_revision`).
-fn revision_of(title: &str, body: &str) -> String {
-    let title = title.replace(['\r', '\n'], "");
-    let body = body.replace('\r', "");
-    format!(
-        "{}:{}",
-        tehas_core::sum::sha256_hex(title.as_bytes()),
-        tehas_core::sum::sha256_hex(body.as_bytes())
-    )
 }
 
 /// The issue of an answer (bw.rs:337-374, `read_issue`). An answer

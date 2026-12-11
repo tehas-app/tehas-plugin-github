@@ -31,13 +31,13 @@
 //! never copied into a body or a path.
 
 use serde_json::Value;
-use tehas_ports::{Outcome, Refusal, Sent, Unread};
+use tehas_ports::{Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::routes::{self, Call};
 use crate::table;
 use crate::transport::Transport;
-use crate::writes_rest::{Did, Field, Settled, Settler, Write, Writer};
+use crate::writes_rest::{unsent, Did, Field, Settled, Settler, Write, Writer};
 
 /// The operation a mark goes on by.
 const ADD: &str = "issue_labels.add";
@@ -151,19 +151,6 @@ fn path_value(ty: &str, value: &str) -> Did<()> {
 
 fn invalid() -> Outcome {
     Outcome::Refused(Refusal::Invalid)
-}
-
-/// A read before a write that failed, with nothing sent: a passing
-/// failure of the read says no write left (the factory's
-/// port/mod.rs:55, `unsent`).
-fn unsent(outcome: Outcome) -> Outcome {
-    match outcome {
-        Outcome::Unavailable { why, .. } => Outcome::Unavailable {
-            why,
-            sent: Sent::No,
-        },
-        other => other,
-    }
 }
 
 /// A call of one number, `number`, and maybe one name.

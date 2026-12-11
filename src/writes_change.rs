@@ -38,13 +38,14 @@
 //!   settles a note; anything else stays `sent: Maybe`.
 
 use serde_json::Value;
-use tehas_ports::{Outcome, Refusal, Sent, Unread};
+use tehas_ports::{Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
+use crate::markers_edit::foreign_text;
 use crate::routes::{self, Call};
 use crate::transport::Transport;
-use crate::writes_rest::{self, Did, Field, Piece, Settled, Settler, Write, Writer};
+use crate::writes_rest::{self, unsent, Did, Field, Piece, Settled, Settler, Write, Writer};
 
 /// The read of the repository, before an open.
 const REPOSITORY: &str = "repos.get";
@@ -396,7 +397,7 @@ fn read_pull(v: &Value, here: &Here, head: &str) -> Did<(wit_site::PostedChangeN
 /// ([`live_text`]), trimmed, that is exactly `Fixes #<n>.` or
 /// `Fixes #<n>` is not doubled; every other form gets the line.
 fn with_closes(body: &str, closes: &[&str]) -> Vec<Piece> {
-    let live = live_text(body);
+    let live = crate::reads_rest::live_text(body);
     let mut text = Vec::new();
     if !body.is_empty() {
         text.push(Piece::Given(body.to_string()));
@@ -436,110 +437,6 @@ fn closing_line(live: &str, n: &str) -> bool {
 /// no number the line can carry.
 fn canonical(b: &str) -> Option<&str> {
     (routes::check_value("number", b).is_ok() && !b.starts_with('0')).then_some(b)
-}
-
-/// `body` with every line GitHub may not read as said blanked to spaces,
-/// line ends kept: the factory's `markers::live_text`
-/// (console/github/src/markers.rs:533-569), ported as a rule that blanks
-/// at least what it blanks. Blanking more only adds a closing line, which
-/// is harmless (open.rs:139-144); blanking less could drop one.
-///
-/// The factory's reading blanks quotes, fenced and indented code, code
-/// spans, HTML blocks and comments, by its block parser and its older
-/// line rules (markers.rs:571-620; the reference of
-/// console/github/tests/live_text_union.rs:12-83). Each of those needs,
-/// in the line's own paragraph or before it, one of the characters this
-/// rule takes as a sign, so a line is left only where none can reach it.
-/// A line is blanked when:
-///
-/// - its indent holds a tab or is four spaces or more (indented code,
-///   or a list item's code);
-/// - its paragraph, the run of lines that are not blank about it, holds
-///   any of `` ` ``, `~`, `<`, `>`, `|`, `[`, `\`, a tab or a carriage
-///   return (a code span, a fence, HTML, a quote, a table, a link or an
-///   escape may hold it);
-/// - a paragraph before it holds any of `` ` ``, `~`, `<` or `>` (a
-///   fence, an HTML block or a nested quote may run on past a blank
-///   line).
-fn live_text(body: &str) -> String {
-    let lines = lf_lines(body);
-    let blank = |l: &(usize, usize, usize)| body[l.0..l.1].trim().is_empty();
-    let mut gone: Vec<(usize, usize)> = Vec::new();
-    let mut carried = false;
-    let mut i = 0;
-    while i < lines.len() {
-        if blank(&lines[i]) {
-            // A blank line says nothing: its white space goes too.
-            gone.push((lines[i].0, lines[i].2));
-            i += 1;
-            continue;
-        }
-        let mut j = i;
-        while j < lines.len() && !blank(&lines[j]) {
-            j += 1;
-        }
-        let para = &body[lines[i].0..lines[j - 1].2];
-        let signed = para.contains(['`', '~', '<', '>', '|', '[', '\\', '\t', '\r']);
-        for l in &lines[i..j] {
-            let raw = &body[l.0..l.1];
-            let lead = &raw[..raw.len() - raw.trim_start().len()];
-            if carried || signed || lead.contains('\t') || lead.len() >= 4 {
-                gone.push((l.0, l.2));
-            }
-        }
-        carried = carried || para.contains(['`', '~', '<', '>']);
-        i = j;
-    }
-    body.char_indices()
-        .map(|(at, c)| {
-            if c != '\n' && gone.iter().any(|(s, e)| (*s..*e).contains(&at)) {
-                ' '
-            } else {
-                c
-            }
-        })
-        .collect()
-}
-
-/// The lines of `body` split at LF alone: where each starts, where its
-/// text ends without the LF and a CR before it, and where the next
-/// starts (markers.rs:621-640).
-fn lf_lines(body: &str) -> Vec<(usize, usize, usize)> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    while start < body.len() {
-        let next = body[start..]
-            .find('\n')
-            .map_or(body.len(), |i| start + i + 1);
-        let text = body[start..next].trim_end_matches('\n');
-        let text = text.strip_suffix('\r').unwrap_or(text);
-        out.push((start, start + text.len(), next));
-        start = next;
-    }
-    out
-}
-
-/// Whether a text a caller gives may not go into a body: it holds our
-/// wrapper anywhere, opening or closing, or anything the crate's one
-/// reader reports as a marker (the factory's `markers::foreign_text`,
-/// console/github/src/markers.rs:249-256, with `has_marker` of
-/// console/core/src/text.rs:95-109, which the wrappers hold).
-fn foreign_text(text: &str) -> bool {
-    wrappers(text) > 0 || !crate::reads_rest::read_markers(text).1.is_empty()
-}
-
-/// How many of our wrappers, opening or closing, stand in `text`: each
-/// `<!--` that white space and then `tehas:` or `/tehas:`, in any case,
-/// follow (markers.rs:216-227).
-fn wrappers(text: &str) -> usize {
-    text.match_indices("<!--")
-        .filter(|(at, _)| {
-            let rest = text[at + 4..].trim_start_matches(char::is_whitespace);
-            let rest = rest.strip_prefix('/').unwrap_or(rest);
-            rest.get(..6)
-                .is_some_and(|w| w.eq_ignore_ascii_case("tehas:"))
-        })
-        .count()
 }
 
 // ------------------------------------------------------------ the comment
@@ -703,17 +600,6 @@ fn plain_call(arguments: Vec<(String, String)>) -> Call {
     }
 }
 
-/// A failure before any write: whatever it met, nothing was sent.
-fn unsent(o: Outcome) -> Outcome {
-    match o {
-        Outcome::Unavailable { why, .. } => Outcome::Unavailable {
-            why,
-            sent: Sent::No,
-        },
-        other => other,
-    }
-}
-
 fn invalid() -> Outcome {
     Outcome::Refused(Refusal::Invalid)
 }
@@ -726,8 +612,10 @@ fn malformed() -> Outcome {
 mod tests {
     use super::*;
     use crate::bindings::tehas::adapter::outcome::Sent as WorldSent;
+    use crate::reads_rest::{lf_lines, live_text};
     use crate::transport::{Answer, Error, Outbound};
     use tehas_ports::Passing;
+    use tehas_ports::Sent;
 
     // ------------------------------------------------------- live_text
 
@@ -947,7 +835,7 @@ mod tests {
             "- a\n\n      Fixes #7",
             "x `a\nFixes #7\nb` y",
         ] {
-            let live = live_text(body);
+            let live = crate::reads_rest::live_text(body);
             assert!(!closing_line(&live, "7"), "{body:?}: {live:?}");
         }
         for body in ["Fixes #7", "Work.\n\n  Fixes #7.  \n", "a\nFixes #7\nb"] {

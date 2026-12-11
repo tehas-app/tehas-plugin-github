@@ -725,6 +725,102 @@ pub(crate) fn read_markers_of(body: &str, item: Option<u64>) -> (String, Vec<wit
     (without(body, &lines, &spans), markers)
 }
 
+/// `body` with every character GitHub may not read as said blanked to a
+/// space, line ends kept: the one `live_text` of the crate (the factory's
+/// `markers::live_text`, console/github/src/markers.rs:533-569), which a
+/// change's closing lines are read through (src/writes_change.rs,
+/// `with_closes`). It is built on this reader's own reading of dead text,
+/// [`dead`]: every line of a block quote and the lines that lazily
+/// continue it, fenced and indented code with its fences, and what may
+/// sit inside a code span. The reader does not read HTML blocks, HTML
+/// comments, or a quote or a fence a list item holds, which the
+/// factory's block parser blanks too; for those the sign rule
+/// ([`signed`]) blanks at least what the factory's reading blanks.
+/// Blanking more only adds a closing line, which is harmless
+/// (open.rs:139-144); blanking less could drop one.
+pub(crate) fn live_text(body: &str) -> String {
+    let mut gone = dead(body, &lines(body));
+    gone.extend(signed(body));
+    body.char_indices()
+        .map(|(at, c)| {
+            if c != '\n' && gone.iter().any(|(s, e)| (*s..*e).contains(&at)) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// What of `body` the sign rule blanks, beside the reader's dead text
+/// (the factory's older line rules and its block parser,
+/// markers.rs:571-620; the reference of
+/// console/github/tests/live_text_union.rs:12-83). Each construct the
+/// factory blanks needs, in the line's own paragraph or before it, one
+/// of the characters this rule takes as a sign, so a line is left only
+/// where none can reach it. A line is blanked when:
+///
+/// - its indent holds a tab or is four spaces or more (indented code,
+///   or a list item's code);
+/// - its paragraph, the run of lines that are not blank about it, holds
+///   any of `` ` ``, `~`, `<`, `>`, `|`, `[`, `\`, a tab or a carriage
+///   return (a code span, a fence, HTML, a quote, a table, a link or an
+///   escape may hold it);
+/// - a paragraph before it holds any of `` ` ``, `~`, `<` or `>` (a
+///   fence, an HTML block or a nested quote may run on past a blank
+///   line).
+///
+/// A blank line says nothing, and its white space goes too.
+fn signed(body: &str) -> Vec<(usize, usize)> {
+    let lines = lf_lines(body);
+    let blank = |l: &(usize, usize, usize)| body[l.0..l.1].trim().is_empty();
+    let mut gone: Vec<(usize, usize)> = Vec::new();
+    let mut carried = false;
+    let mut i = 0;
+    while i < lines.len() {
+        if blank(&lines[i]) {
+            // A blank line says nothing: its white space goes too.
+            gone.push((lines[i].0, lines[i].2));
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < lines.len() && !blank(&lines[j]) {
+            j += 1;
+        }
+        let para = &body[lines[i].0..lines[j - 1].2];
+        let signed = para.contains(['`', '~', '<', '>', '|', '[', '\\', '\t', '\r']);
+        for l in &lines[i..j] {
+            let raw = &body[l.0..l.1];
+            let lead = &raw[..raw.len() - raw.trim_start().len()];
+            if carried || signed || lead.contains('\t') || lead.len() >= 4 {
+                gone.push((l.0, l.2));
+            }
+        }
+        carried = carried || para.contains(['`', '~', '<', '>']);
+        i = j;
+    }
+    gone
+}
+
+/// The lines of `body` split at LF alone: where each starts, where its
+/// text ends without the LF and a CR before it, and where the next
+/// starts (markers.rs:621-640).
+pub(crate) fn lf_lines(body: &str) -> Vec<(usize, usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < body.len() {
+        let next = body[start..]
+            .find('\n')
+            .map_or(body.len(), |i| start + i + 1);
+        let text = body[start..next].trim_end_matches('\n');
+        let text = text.strip_suffix('\r').unwrap_or(text);
+        out.push((start, start + text.len(), next));
+        start = next;
+    }
+    out
+}
+
 /// One line: where it starts, where its text ends, and where the next
 /// line starts. A line ends at a LF, a CRLF or a lone CR.
 #[derive(Clone, Copy)]

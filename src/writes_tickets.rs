@@ -38,13 +38,15 @@
 //! host/markers.tsv.
 
 use serde_json::Value;
-use tehas_ports::{Lost, Outcome, Refusal, Sent, Unread};
+use tehas_ports::{Lost, Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::markers_edit;
+use crate::reads_graphql::revision_of;
+use crate::reads_rest::epoch;
 use crate::routes::{self, Call};
 use crate::transport::Transport;
-use crate::writes_rest::{Did, Field, Settled, Settler, Write, Writer};
+use crate::writes_rest::{unsent, Did, Field, Settled, Settler, Write, Writer};
 
 /// The read of one issue: before every write, and the settle of a close
 /// and an edit.
@@ -344,84 +346,6 @@ fn comment_of(v: &Value, number: &str) -> Did<wit_site::PostedCommentId> {
 fn read_first<T: Transport>(w: &mut Writer<'_, T>, number: &str) -> Did<Issue> {
     w.read(ISSUE, &issue_call(number), |_, _, b| issue_of(b, number))
         .map_err(unsent)
-}
-
-/// A failure before any write: whatever it met, nothing was sent.
-fn unsent(o: Outcome) -> Outcome {
-    match o {
-        Outcome::Unavailable { why, .. } => Outcome::Unavailable {
-            why,
-            sent: Sent::No,
-        },
-        other => other,
-    }
-}
-
-/// The revision of a title and a body: the two sums joined by a colon,
-/// the title's with carriage returns and newlines dropped and the body's
-/// with carriage returns dropped (the factory's `text_revision`,
-/// blueprint_writes.rs:301; the reads' `revision_of`,
-/// src/reads_graphql.rs:971).
-fn revision_of(title: &str, body: &str) -> String {
-    let title = title.replace(['\r', '\n'], "");
-    let body = body.replace('\r', "");
-    format!(
-        "{}:{}",
-        tehas_core::sum::sha256_hex(title.as_bytes()),
-        tehas_core::sum::sha256_hex(body.as_bytes())
-    )
-}
-
-/// Seconds since the epoch of GitHub's `YYYY-MM-DDTHH:MM:SSZ`, None for
-/// any other text (the reads' `epoch`, src/reads_rest.rs:197).
-fn epoch(text: &str) -> Option<i64> {
-    let b = text.as_bytes();
-    if b.len() != 20
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || b[10] != b'T'
-        || b[13] != b':'
-        || b[16] != b':'
-        || b[19] != b'Z'
-    {
-        return None;
-    }
-    let num = |from: usize, to: usize| -> Option<i64> {
-        let s = text.get(from..to)?;
-        s.bytes()
-            .all(|c| c.is_ascii_digit())
-            .then(|| s.parse().ok())?
-    };
-    let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
-    let (hh, mm, ss) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
-    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    let days_in = [
-        31,
-        if leap { 29 } else { 28 },
-        31,
-        30,
-        31,
-        30,
-        31,
-        31,
-        30,
-        31,
-        30,
-        31,
-    ];
-    let month = usize::try_from(m.checked_sub(1)?).ok()?;
-    if month > 11 || d < 1 || d > *days_in.get(month)? || hh > 23 || mm > 59 || ss > 59 {
-        return None;
-    }
-    // Days from the civil date (Howard Hinnant's algorithm).
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + hh * 3_600 + mm * 60 + ss)
 }
 
 // ------------------------------------------------------------ the words

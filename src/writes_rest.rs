@@ -454,6 +454,20 @@ fn read_once<T: Transport, V>(
     }
 }
 
+/// A failure of a read before any write, with nothing sent: whatever
+/// it met, a passing failure of the read says no write left (the
+/// factory's port/mod.rs:55-63, `unsent`). The one copy the realms
+/// share.
+pub fn unsent(o: Outcome) -> Outcome {
+    match o {
+        Outcome::Unavailable { why, .. } => Outcome::Unavailable {
+            why,
+            sent: Sent::No,
+        },
+        other => other,
+    }
+}
+
 /// The refusal every write answers until its realm lands: the ports'
 /// `Refused(Unsupported)`, with nothing sent.
 pub fn unsupported<V>() -> Did<V> {
