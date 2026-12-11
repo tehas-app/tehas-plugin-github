@@ -756,6 +756,28 @@ fn an_answer_for_another_number_is_inconsistent() {
     );
     assert_eq!(fake.operations(), [GET]);
 
+    // The number alone of another issue, the link still issue 7's; and
+    // the link alone of another issue: each is inconsistent.
+    let mut v: Value = serde_json::from_slice(&recorded("issue-7.json")).expect("json");
+    v["number"] = 12.into();
+    let number_only = v.to_string();
+    let link_only = String::from_utf8(recorded("issue-7.json"))
+        .expect("utf8")
+        .replace(
+            "github.com/acme/widget/issues/7",
+            "github.com/acme/widget/issues/12",
+        );
+    for answer_of in [number_only, link_only] {
+        let mut fake = Fake::new(&m).on(GET, raw(200, &answer_of));
+        let mut w = Writer::new(&mut fake, Some(&m), None, close_words("7"));
+        assert_eq!(
+            writes_tickets::close_at(&mut w, &key("7"), &reason),
+            Err(Outcome::Unread(Unread::Inconsistent)),
+            "{answer_of}"
+        );
+        assert_eq!(fake.operations(), [GET]);
+    }
+
     for (patched, want) in [
         ("issue-12.json", Outcome::Unread(Unread::Inconsistent)),
         ("issue-7.json", Outcome::Unread(Unread::Inconsistent)),
