@@ -9,4 +9,3 @@ issue-7.json: from the factory's samples/blueprint-writes/issue-7.json: issue 7 
 issue-created.json: from the factory's samples/blueprint-writes/issue-created.json: GitHub's answer to issue 42 opened
 pull-8.json: from the factory's samples/blueprint-writes/pull-8.json: pull request 8 read as an issue, which is no blueprint
 parity.json: made here: the in-tree fixtures of markers::edit, each case's inputs and expected bytes copied from the factory test it names (console/github/tests/blueprint_writes.rs and ticket_writes.rs), the expected None where the in-tree edit sends nothing
-routes.json: made here: the committed mapping's origins beside the seven routes these writes and their reads name, copied from the route table's own work (the frozen route names of plugin rc.6), until that table lands in src/routes.json

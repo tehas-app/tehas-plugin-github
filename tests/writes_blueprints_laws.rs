@@ -68,7 +68,7 @@ fn timeout() -> Result<Answer, Error> {
 }
 
 fn mapping() -> Mapping {
-    routes::load(include_str!("recorded/writes_blueprints/routes.json")).expect("the laws' mapping")
+    routes::load(include_str!("../src/routes.json")).expect("the committed mapping")
 }
 
 fn sample(name: &str) -> String {
@@ -329,12 +329,9 @@ fn a_comment_reads_the_issue_then_posts_its_body() {
     assert_eq!(methods(&fake), ["GET", "POST"]);
     assert_eq!(
         fake.asked[1].path,
-        "/repos/{owner}/{repo}/issues/{number}/comments"
+        "/repos/{owner}/{repo}/issues/{no}/comments"
     );
-    assert_eq!(
-        fake.asked[1].args,
-        [("number".to_string(), "7".to_string())]
-    );
+    assert_eq!(fake.asked[1].args, [("no".to_string(), "7".to_string())]);
     assert_eq!(sent(&fake, 1), serde_json::json!({"body": body}));
 }
 
@@ -515,7 +512,8 @@ fn an_edit_reads_the_issue_then_patches_only_what_it_is_given() {
         .expect("edited");
         assert_eq!(got, "https://github.com/acme/widget/issues/7");
         assert_eq!(methods(&fake), ["GET", "PATCH"]);
-        assert_eq!(fake.asked[1].path, "/repos/{owner}/{repo}/issues/{number}");
+        assert_eq!(fake.asked[1].path, "/repos/{owner}/{repo}/issues/{no}");
+        assert_eq!(fake.asked[1].args, [("no".to_string(), "7".to_string())]);
         assert_eq!(sent(&fake, 1), want);
     }
     // Nothing given: the read alone (in-tree :85-87 and :605).

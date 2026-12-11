@@ -1050,7 +1050,7 @@ pub fn comment<T: Transport>(
     let (now, _) = read_before(w, n)?;
     let write = Write {
         operation: "issues.comment",
-        arguments: vec![("number".into(), n.to_string())],
+        arguments: vec![("no".into(), n.to_string())],
         body: Some(vec![("body", Field::Given(body.to_string()))]),
         trigger: None,
         taken: None,
@@ -1127,7 +1127,7 @@ pub fn edit<T: Transport>(
     }
     let write = Write {
         operation: "issues.update",
-        arguments: vec![("number".into(), n.to_string())],
+        arguments: vec![("no".into(), n.to_string())],
         body: Some(fields),
         trigger: None,
         taken: None,
