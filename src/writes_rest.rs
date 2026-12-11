@@ -468,7 +468,7 @@ pub fn unsent(o: Outcome) -> Outcome {
     }
 }
 
-/// The refusal every write answers until its realm lands: the ports'
+/// The refusal of a write the plugin does not serve: the ports'
 /// `Refused(Unsupported)`, with nothing sent.
 pub fn unsupported<V>() -> Did<V> {
     Err(Outcome::Refused(Refusal::Unsupported))

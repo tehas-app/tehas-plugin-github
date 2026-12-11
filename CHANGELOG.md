@@ -2,18 +2,71 @@
 
 ## Unreleased
 
-- The three write handles open, the tickets writes, the blueprint
-  writes and the code host writes, bound to the actor the host names,
-  and ask nothing of the site. Every write is still refused,
-  `Refused(Unsupported)`, recorded on the handle and with no request,
-  until its realm lands; `apply` still stops at its first part. The
-  one path a write will leave by holds it to the call's words: each
-  body value and each path value is one of them, whole, or the write is
-  refused, `Refused(Invalid)`, before the send. A call's typed markers
-  give words through a pure render of each marker, none until a realm
-  gives its render, and a mark gives the label the word table spells
-  it by. A write is sent once; one that may have landed is settled by
-  one read, never sent again.
+- The writes are served (tehas-app/tehas-plugin-github#56). The three
+  write handles open bound to the actor the host names, and every write
+  leaves by one path, which holds it to the call's words: each body
+  value and each path value is one of them, whole, a word of the code's
+  own, a marker the one render makes of the call's typed markers, or
+  bytes kept from the item the call read, which reach only that item's
+  update; anything else is `Refused(Invalid)` before the send. The
+  rules every write keeps, stated once: a call text that holds our
+  marker syntax is `Refused(Invalid)` before any request; a failed read
+  before a write is its outcome, with nothing sent; a write is sent
+  once, and one that may have landed (a time limit, a server's error,
+  no answer after the send) is `sent: Maybe`, settled by exactly one
+  read where the method can tell, `sent: No` only where that read shows
+  nothing landed, and never sent again; the one status besides a 2xx a
+  write reads itself is a 422, after which a label made is put back by
+  one update and a change opened is told apart by one read of its head.
+  What is not served is named in `tests/replay/NOT_SERVED.md`.
+- The marks writes: a mark put on and taken off a ticket or a change,
+  a mark made or put back, and the factory's marks prepared. A mark is
+  its label as the word table spells it, or a project's own name; a
+  ticket's mark reads nothing first, a change's reads its pull request
+  and goes to its number, a closed change takes none. Taking off an
+  absent mark is done. The factory's label colours and texts live in
+  the word table, held to the factory's labels file, and prepare names
+  each label it may put back as a word of the call.
+- The tickets writes: a close reads the issue and sends one `PATCH` of
+  its state and reason, or nothing when it is closed already, and
+  answers its `closed_at`. A note sends one `POST`, its markers
+  rendered from the call's typed markers, and answers the comment's
+  REST id and link. An edit holds the issue to its revision and sends
+  one `PATCH` of what changes, its body rendered again from the parsed
+  layout and the call's text, byte equal to the factory's edit of the
+  same body: CRLF, a lone CR and text on the line before or after a
+  marker are kept as the factory keeps them. A marker edit without text
+  keeps the issue's own text and markers, which go back only to that
+  issue's update. A stored body that does not render back to its own
+  bytes is refused, never rewritten.
+- The blueprint writes: a blueprint opened, a comment on one, and a
+  blueprint edited, as the in-tree adapter does them, each answer held
+  to its own repository and issue. A comment edit is served through a
+  handle of `ours` alone: the factory's host holds the comment's author
+  to the factory's own account, by its id through `comments-by-id`,
+  before it forwards the call; any other handle is `Forbidden` with
+  nothing sent, and a comment whose author is missing or is no
+  program's account is `Forbidden` after its read. Its body goes
+  through the same render as a ticket's edit. One switch in the code
+  turns it back to `Refused(Unsupported)`.
+- The change writes: an open reads the repository once, for the
+  head's owner and the full name every pull request is held to, then
+  the head's open pull requests; one already open is `Refused(Exists)`
+  with nothing sent. It sends one `POST` of the title, head, base,
+  draft and body, with a closing line per blueprint GitHub does not
+  already read as said; a 422 is `Refused(Exists)` where one read of
+  the head finds a change, else `Refused(Invalid)`. Every pull request
+  an answer holds must be of the head and the repository. A comment on
+  a change reads the pull request, sends one `POST`, and answers the
+  comment's REST id and link; markers are refused before any request.
+- One marker module renders, checks and lays out every body with
+  markers, and the tickets and blueprints writes call it; the live
+  text a change's closing lines are read through is the reader's.
+- A comment read gives its REST number as its id, the number the
+  comment writes take; a node id given to a write is `NotFound` with
+  no request. The comments by id are served: one `comments.get` each,
+  in the order asked, each with its own answer, held to the comment
+  asked and to an issue of the repository its own API link names.
 - The route table names its methods: a `methods` map gives each port
   method the plugin serves, by the shim's entry name, the factory's
   credential, the most writes one call may make, a conditional one
@@ -29,8 +82,14 @@
   graphql route is added and `operations.json` is unchanged: no route
   is a mutation. The table departs from the factory's bytes here;
   `tests/test_methods.py` holds the map to the host's schema and the
-  gate's rules. The writes it names are still refused until their
-  realm lands.
+  gate's rules. The write routes an issue shares with blueprints and
+  changes (an issue's update and comment, a label put on and taken off)
+  bind their issue as the call's own `no`, so the host fills it and
+  refuses another (decision 1155). Each served method's entry names
+  every route its code sends and no other, a law driving each write
+  method holds it so (decision 1167): a change opened names the
+  repository's read (decision 1185) and the comments by id name
+  `comments.get` (decision 1180).
 - The reads of one repository and one issue are served over GitHub's
   rest API, as the factory's port reads them: the facts, all six words,
   and the remote, the https clone link the answer gives, on the

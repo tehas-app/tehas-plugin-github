@@ -18,8 +18,8 @@
 //! module, `writes_rest`, which sends each write once and builds its
 //! body only from the call's words; the export calls one function of a
 //! realm module for each write method (`writes_marks`, `writes_tickets`,
-//! `writes_blueprints`, `writes_change`), each refusing until its realm
-//! lands.
+//! `writes_blueprints`, `writes_change`). The one marker render the
+//! tickets and blueprints realms write by is `markers_edit`.
 //!
 //! No library crate depends on this one: a program's wiring does.
 
