@@ -411,3 +411,114 @@ fn reads_rest_a_link_that_is_no_web_link_reads_none() {
         );
     }
 }
+
+// The comments page of a blueprint (`issue_comments`), read as the
+// factory's blueprint port reads it: the REST number, the marker reading
+// of a text of the blueprint, the sum of the raw text, the link on the
+// blueprint's own issue, and the touched word.
+
+/// A page of issue 7's comments: one comment of this body, written and
+/// last updated at these times.
+fn page_of(body: &str, created: &str, updated: &str) -> Vec<u8> {
+    serde_json::json!([{
+        "id": 2501240021u64,
+        "node_id": "IC_kwDOAbCdEf6VEd0021",
+        "html_url": "https://github.com/acme/widget/issues/7#issuecomment-2501240021",
+        "body": body,
+        "created_at": created,
+        "updated_at": updated,
+        "user": {"login": "Octo-Dev", "id": 5001, "type": "User"}
+    }])
+    .to_string()
+    .into_bytes()
+}
+
+const AT: &str = "2026-11-20T10:00:00Z";
+
+#[test]
+fn reads_rest_issue_comments_read_the_blueprints_page() {
+    let body = page_of(
+        "<!-- tehas:finish issue=7 result=refused -->\r\nNo.\r\n<!-- tehas:finish issue=9 result=opened -->",
+        AT,
+        AT,
+    );
+    let page = reads_rest::issue_comments(7, &[], &body).expect("the page reads");
+    assert!(!page.touched && !page.next);
+    let c = &page.comments[0];
+    assert_eq!(c.id, "2501240021");
+    assert_eq!(c.body, "No.\r\n<!-- tehas:finish issue=9 result=opened -->");
+    assert_eq!(
+        c.markers.len(),
+        1,
+        "issue 9's marker is no marker of issue 7"
+    );
+    let author = c.author.as_ref().expect("an author");
+    assert_eq!(author.login, "octo-dev");
+    assert_eq!(author.realm, wit::Realm::CodeHost);
+    assert_eq!(author.id.as_deref(), Some("5001"));
+    assert!(c.edited.is_none() && c.editor.is_none());
+    let next = [(
+        "link".to_string(),
+        "<https://api.github.com/x?page=2>; rel=\"next\"".to_string(),
+    )];
+    assert!(
+        reads_rest::issue_comments(7, &next, &body)
+            .expect("reads")
+            .next
+    );
+}
+
+#[test]
+fn reads_rest_issue_comments_say_when_a_comment_was_touched() {
+    let edited = page_of("Fine.", AT, "2026-11-20T10:00:01Z");
+    assert!(
+        reads_rest::issue_comments(7, &[], &edited)
+            .expect("reads")
+            .touched
+    );
+    let approval = page_of("Start #7 on 0abc.", AT, AT);
+    assert!(
+        reads_rest::issue_comments(7, &[], &approval)
+            .expect("reads")
+            .touched,
+        "a text that may name an approval is asked for its edit whatever its times"
+    );
+    let other = page_of("Start #8 on 0abc.", AT, AT);
+    assert!(
+        !reads_rest::issue_comments(7, &[], &other)
+            .expect("reads")
+            .touched
+    );
+}
+
+#[test]
+fn reads_rest_issue_comments_of_another_issue_or_out_of_order_are_inconsistent() {
+    use tehas_ports::Unread;
+    let page = page_of("Fine.", AT, AT);
+    assert!(matches!(
+        reads_rest::issue_comments(8, &[], &page),
+        Err(Unread::Inconsistent)
+    ));
+    let mut twice: serde_json::Value = serde_json::from_slice(&page).expect("JSON");
+    let first = twice[0].clone();
+    twice.as_array_mut().expect("a list").push(first);
+    assert!(matches!(
+        reads_rest::issue_comments(7, &[], twice.to_string().as_bytes()),
+        Err(Unread::Inconsistent)
+    ));
+    for field in ["id", "html_url", "created_at", "updated_at"] {
+        let mut v: serde_json::Value = serde_json::from_slice(&page).expect("JSON");
+        v[0].as_object_mut().expect("an object").remove(field);
+        assert!(
+            matches!(
+                reads_rest::issue_comments(7, &[], v.to_string().as_bytes()),
+                Err(Unread::Malformed)
+            ),
+            "{field}"
+        );
+    }
+    assert!(matches!(
+        reads_rest::issue_comments(7, &[], b"{}"),
+        Err(Unread::Malformed)
+    ));
+}

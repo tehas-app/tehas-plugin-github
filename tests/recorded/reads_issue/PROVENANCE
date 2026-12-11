@@ -1,0 +1,16 @@
+# The answers the laws of tests/reads_issue_laws.rs read: one line each.
+# A copy names the recording of the factory's recorded set it is, byte
+# for byte (tehas-factory console/github/tests/recorded, the revision the
+# top PROVENANCE names; each is the same file there today). A file made
+# by hand says why no recording serves.
+body-edit-7.json: made by hand: the BodyEdit answer of issue 7, its last edit by octo-dev; the factory's recorded set holds the body edits as nodes of the other documents and no whole BodyEdit answer
+comments-7-touched.json: from the factory's edits/site/comments-7.json: a page whose first comment was edited after it was written
+comments-7.json: made by hand: a page of issue 7 whose comments were never edited, one carrying a marker of issue 7 and one a copy of issue 8's; every page the factory's set holds for issue 7 has an edited comment
+issue-first-20.json: from the factory's issue-20/ticket-cut.json: the IssueFirst answer of issue 20
+issues-get-20.json: from the factory's issue-20/issue.json: a closed issue with labels, assignees, a milestone and a type
+issues-get-30-pull.json: from the factory's issue-29/issue.json: GitHub's answer at the issue path for pull request 30
+issues-get-7-touched.json: from the factory's edits/site/rest-issue-7.json: issue 7 changed since it was opened
+issues-get-7.json: made by hand: issue 7 never changed since it was opened, its labels with their node ids and a body holding a marker of its own and a copy of issue 8's; the factory's set holds no untouched issue 7 with comments
+repos-get-live.json: from the factory's releases/fixture/project.json: the repository read of tehas-app/tehas-rec-releases, recorded live
+repos-get-vault.json: from the factory's code-host/vault/repo.json: a private, archived repository with its tracker off
+repos-get-widget.json: made by hand: the factory's code-host/widget/repo.json with GitHub's three clone links added, which that recording does not hold; its id 7001 kept, the databaseId the replay's acme/widget answers give
