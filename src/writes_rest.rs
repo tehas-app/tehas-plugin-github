@@ -3,42 +3,55 @@
 //! `writes_blueprints`, `writes_change`) leaves through a [`Writer`], and
 //! nothing else in the crate sends one.
 //!
-//! The rules are the in-tree adapter's (console/github/src/port/writes.rs,
-//! the `edit` and `note` of the tickets writes; console/github/src/port/
-//! code_host_writes.rs, `settle`):
+//! The rules are the in-tree adapter's (the factory's
+//! console/github/src/port/writes.rs, the settle of `edit`, and
+//! console/github/src/port/code_host_writes.rs, `settle`):
 //!
 //! - A write is sent once. A time limit, a server's error or a refusal
 //!   after the send is `Unavailable { sent: Maybe }`: it may have landed,
 //!   and it is never sent again. A caller that can tell it apart settles
-//!   it by exactly one read ([`Writer::send_settled`]); a caller that
-//!   cannot leaves it `sent: Maybe` ([`Writer::send`]). Past a write that
-//!   stays unsettled, the writer sends nothing more on its call.
-//! - A body is built here, and only from the call's own words: each value
-//!   of a [`Field::Given`] or [`Field::Givens`] is one of the words the
-//!   call gave ([`Write::given`]), whole and byte for byte, and the rest
-//!   are the code's own words ([`Field::Word`], [`Field::Flag`]). A value
-//!   that is no word of the call is `Refused(Invalid)` before the send:
-//!   no byte read from the site, or made up, reaches a body.
-//! - Every outcome that stops a call is written to the handle's tally
-//!   once, through the handle's own recorder; a value records no row.
+//!   it by exactly one read through the settle function it gives
+//!   ([`Writer::send_settled`]); a caller that cannot leaves it
+//!   `sent: Maybe` ([`Writer::send`]). Past a write that stays
+//!   unsettled, the writer sends nothing more on its call and answers
+//!   that same `Maybe`.
+//! - A body is built here, and only from the call's own words: the
+//!   export collects the words of the port call's arguments when it
+//!   makes the writer, and the realm module cannot add to them. Each
+//!   [`Field::Given`], [`Field::Givens`] and [`Piece::Given`] is one of
+//!   those words, whole and byte for byte; the rest are the code's own
+//!   words ([`Field::Word`], [`Field::Words`], [`Piece::Word`],
+//!   [`Field::Flag`]). A value that is no word of the call, or a key
+//!   named twice, is `Refused(Invalid)` before the send: no byte read
+//!   from the site, or made up, reaches a body.
+//! - The writer keeps its tally of the writes it asked of the host
+//!   ([`Writer::asked`]); the outcome that stops a call is the realm
+//!   function's `Err`, which the export writes to the handle's tally
+//!   once.
 //!
 //! The writer is generic over the [`Transport`], so the realm modules
 //! drive it over the shell in the component and over a counting fake in
 //! their laws.
 
-use tehas_ports::{Outcome, Refusal, Sent};
+use tehas_ports::{Outcome, Pool, Refusal, Sent};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::routes::{self, Call, Kind, Mapping};
 use crate::status;
 use crate::transport::{self, Transport};
 
-/// One method's answer, in the world's shape.
-pub type Answer<T> = Result<T, wit_site::Outcome>;
+/// What a realm function answers: its value, or the ports' outcome
+/// that stopped it, which the export records once on the handle.
+pub type Did<V> = Result<V, Outcome>;
 
-/// The handle's recorder: writes one outcome to its tally and gives it
-/// back in the world's words.
-pub type Tally<'a> = &'a dyn Fn(Outcome) -> wit_site::Outcome;
+/// One piece of a text a body carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Piece {
+    /// One word the call gave, whole.
+    Given(String),
+    /// A word of the code's own.
+    Word(&'static str),
+}
 
 /// One value of a write's body.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,28 +60,36 @@ pub enum Field {
     Given(String),
     /// Words the call gave, each whole: a JSON array of strings.
     Givens(Vec<String>),
-    /// A word of the code's own (a state, a reason): a JSON string.
+    /// A text joined from the call's words and the code's own, in order:
+    /// a JSON string.
+    Text(Vec<Piece>),
+    /// A word of the code's own (a state, a reason, a label of the
+    /// code's table): a JSON string.
     Word(&'static str),
+    /// Words of the code's own: a JSON array of strings.
+    Words(Vec<&'static str>),
     /// A flag of the code's own: a JSON boolean.
     Flag(bool),
 }
 
 /// One write: the mapping's operation, the caller's value of each of its
-/// template variables, the words the call gave that its body may carry,
-/// the body's fields (None for a write with no body, a `DELETE`), and
-/// the answer a conditional write follows.
+/// template variables, the body's fields (None for a write with no body,
+/// a `DELETE`), the answer a conditional write follows, and the one
+/// status besides a 2xx that the call reads itself (the status a
+/// conditional write follows, the 422 of a label that is there).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Write {
-    /// The operation of the mapping, a route on the `writes` pool.
+    /// The operation of the mapping, a rest route on the `writes` pool.
     pub operation: &'static str,
     /// The caller's value of each template variable the host does not fill.
     pub arguments: Vec<(String, String)>,
-    /// The words of the call: what a [`Field::Given`] may hold.
-    pub given: Vec<String>,
     /// The body's fields, by key, or no body.
     pub body: Option<Vec<(&'static str, Field)>>,
     /// The operation and status a conditional write follows.
     pub trigger: Option<(String, u16)>,
+    /// A status besides a 2xx that reaches the reader rather than the
+    /// status table.
+    pub taken: Option<u16>,
 }
 
 /// What one settle read found of a write that may have landed.
@@ -76,15 +97,21 @@ pub struct Write {
 pub enum Settled<V> {
     /// The write landed: its value.
     Done(V),
-    /// The write did not land: the thing is still as it was read before.
+    /// The write did not land: the thing is still as it was before.
     NotSent,
     /// The read cannot tell, or failed: the write stays `sent: Maybe`.
     Unknown,
 }
 
-/// The one read a settle may make: a `GET` route of the mapping, asked
-/// once. A second ask, or an ask of a route that is no read, reaches no
-/// host and answers `Refused(Unsupported)`.
+/// A reader of an answer the call takes: its status, its headers and
+/// its body.
+pub trait Reader<V>: FnOnce(u16, &[(String, String)], &[u8]) -> Did<V> {}
+
+impl<V, F: FnOnce(u16, &[(String, String)], &[u8]) -> Did<V>> Reader<V> for F {}
+
+/// The one read a settle may make: a rest `GET` route of the mapping,
+/// asked once. A second ask, or an ask of a route that is no read,
+/// reaches no host and answers `Refused(Unsupported)`.
 pub struct Settler<'s, T: Transport> {
     host: &'s mut T,
     mapping: &'s Mapping,
@@ -92,14 +119,9 @@ pub struct Settler<'s, T: Transport> {
 }
 
 impl<T: Transport> Settler<'_, T> {
-    /// The settle's one read of `operation` with the call's words, its
-    /// 2xx read by `read`; a failure is its outcome.
-    pub fn read<V>(
-        &mut self,
-        operation: &str,
-        call: &Call,
-        read: impl FnOnce(&[(String, String)], &[u8]) -> Result<V, Outcome>,
-    ) -> Result<V, Outcome> {
+    /// The settle's one read of `operation` with `call`'s words, its 2xx
+    /// read by `read`; a failure is its outcome.
+    pub fn read<V>(&mut self, operation: &str, call: &Call, read: impl Reader<V>) -> Did<V> {
         if self.asked {
             return Err(Outcome::Refused(Refusal::Unsupported));
         }
@@ -109,31 +131,33 @@ impl<T: Transport> Settler<'_, T> {
 }
 
 /// The writer of one port call: the host, the mapping, the actor the
-/// handle was opened by, the handle's recorder, and what was sent.
+/// handle was opened by, the words of the call, how many writes it asked
+/// of the host, and the write that stays unsettled.
 pub struct Writer<'a, T: Transport> {
     host: &'a mut T,
     mapping: Option<&'a Mapping>,
     by: Option<&'a wit_site::Actor>,
-    tally: Tally<'a>,
-    sent: u32,
+    given: Vec<String>,
+    asked: u32,
     unsettled: Option<Outcome>,
 }
 
 impl<'a, T: Transport> Writer<'a, T> {
-    /// A writer over `host`. With no mapping every send and read is
+    /// A writer over `host` for one port call whose arguments gave the
+    /// words `given`. With no mapping every send and read is
     /// `Refused(Unsupported)`, fail closed.
     pub fn new(
         host: &'a mut T,
         mapping: Option<&'a Mapping>,
         by: Option<&'a wit_site::Actor>,
-        tally: Tally<'a>,
+        given: Vec<String>,
     ) -> Self {
         Self {
             host,
             mapping,
             by,
-            tally,
-            sent: 0,
+            given,
+            asked: 0,
             unsettled: None,
         }
     }
@@ -143,78 +167,62 @@ impl<'a, T: Transport> Writer<'a, T> {
         self.by
     }
 
-    /// How many writes this call sent.
-    pub fn sent(&self) -> u32 {
-        self.sent
+    /// The words of the call: what a body may carry.
+    pub fn given(&self) -> &[String] {
+        &self.given
     }
 
-    /// `outcome`, written to the tally.
-    pub fn failed(&self, outcome: Outcome) -> wit_site::Outcome {
-        (self.tally)(outcome)
+    /// How many writes this call asked of the host.
+    pub fn asked(&self) -> u32 {
+        self.asked
     }
 
-    /// The refusal `refusal`, written to the tally, with nothing sent.
-    pub fn refused(&self, refusal: Refusal) -> wit_site::Outcome {
-        self.failed(Outcome::Refused(refusal))
-    }
-
-    /// A read before a write: one `GET` route of the mapping with the
-    /// call's words, its 2xx read by `read`; every failure is written to
-    /// the tally.
-    pub fn read<V>(
-        &mut self,
-        operation: &str,
-        call: &Call,
-        read: impl FnOnce(&[(String, String)], &[u8]) -> Result<V, Outcome>,
-    ) -> Answer<V> {
+    /// A read before a write: one rest `GET` route of the mapping with
+    /// `call`'s words, its 2xx read by `read`.
+    pub fn read<V>(&mut self, operation: &str, call: &Call, read: impl Reader<V>) -> Did<V> {
         let Some(mapping) = self.mapping else {
-            return Err(self.refused(Refusal::Unsupported));
+            return Err(Outcome::Refused(Refusal::Unsupported));
         };
-        read_once(self.host, mapping, operation, call, read).map_err(|o| self.failed(o))
+        read_once(self.host, mapping, operation, call, read)
     }
 
-    /// `write`, sent once, its 2xx read by `read`. A write that may have
-    /// landed stays `sent: Maybe`: nothing settles it here.
-    pub fn send<V>(
-        &mut self,
-        write: &Write,
-        read: impl FnOnce(&[(String, String)], &[u8]) -> Result<V, Outcome>,
-    ) -> Answer<V> {
+    /// `write`, sent once, its 2xx (or the status it takes) read by
+    /// `read`. A write that may have landed stays `sent: Maybe`: nothing
+    /// settles it here.
+    pub fn send<V>(&mut self, write: &Write, read: impl Reader<V>) -> Did<V> {
         self.send_settled(write, read, |_| Settled::Unknown)
     }
 
-    /// `write`, sent once, its 2xx read by `read`. A write that may have
-    /// landed (`Unavailable { sent: Maybe }`) is never sent again: it is
-    /// settled by `settle`, which may make exactly one read. Done is the
-    /// value; not sent is `Unavailable { sent: No }` with the passing
-    /// failure the write met; anything else stays `sent: Maybe`.
+    /// `write`, sent once, its 2xx (or the status it takes) read by
+    /// `read`. A write that may have landed (`Unavailable { sent: Maybe }`)
+    /// is never sent again: `settle` settles it, and may make exactly one
+    /// read. Done is the value; not sent is `Unavailable { sent: No }`
+    /// with the passing failure the write met; anything else stays
+    /// `sent: Maybe`. Every other failure is the write's answer as it is.
     pub fn send_settled<V>(
         &mut self,
         write: &Write,
-        read: impl FnOnce(&[(String, String)], &[u8]) -> Result<V, Outcome>,
+        read: impl Reader<V>,
         settle: impl FnOnce(&mut Settler<'_, T>) -> Settled<V>,
-    ) -> Answer<V> {
+    ) -> Did<V> {
         if let Some(maybe) = &self.unsettled {
-            return Err(self.failed(maybe.clone()));
+            return Err(maybe.clone());
         }
         let Some(mapping) = self.mapping else {
-            return Err(self.refused(Refusal::Unsupported));
+            return Err(Outcome::Refused(Refusal::Unsupported));
         };
-        let request = match outbound(mapping, write) {
-            Ok(request) => request,
-            Err(refusal) => return Err(self.refused(refusal)),
-        };
-        self.sent = self.sent.saturating_add(1);
+        let request = outbound(mapping, write, &self.given).map_err(Outcome::Refused)?;
+        self.asked = self.asked.saturating_add(1);
         let met = match self.host.request(&request) {
-            Ok(answer) => match status::decode(
-                answer.status,
-                &answer.headers,
-                &answer.body,
-                tehas_ports::Pool::Writes,
-            ) {
-                None => return read(&answer.headers, &answer.body).map_err(|o| self.failed(o)),
-                Some(outcome) => outcome,
-            },
+            Ok(answer) if write.taken == Some(answer.status) => {
+                return read(answer.status, &answer.headers, &answer.body)
+            }
+            Ok(answer) => {
+                match status::decode(answer.status, &answer.headers, &answer.body, Pool::Writes) {
+                    None => return read(answer.status, &answer.headers, &answer.body),
+                    Some(outcome) => outcome,
+                }
+            }
             Err(error) => transport::failure(error).outcome,
         };
         let Outcome::Unavailable {
@@ -222,7 +230,7 @@ impl<'a, T: Transport> Writer<'a, T> {
             sent: Sent::Maybe,
         } = met
         else {
-            return Err(self.failed(met));
+            return Err(met);
         };
         let settled = settle(&mut Settler {
             host: &mut *self.host,
@@ -231,23 +239,27 @@ impl<'a, T: Transport> Writer<'a, T> {
         });
         match settled {
             Settled::Done(value) => Ok(value),
-            Settled::NotSent => Err(self.failed(Outcome::Unavailable {
+            Settled::NotSent => Err(Outcome::Unavailable {
                 why,
                 sent: Sent::No,
-            })),
+            }),
             Settled::Unknown => {
                 self.unsettled = Some(met.clone());
-                Err(self.failed(met))
+                Err(met)
             }
         }
     }
 }
 
 /// The request of `write`, or the refusal that keeps it from the host:
-/// an operation that is no rest write of the mapping is
-/// `Refused(Unsupported)`; a body value that is no word of the call, or
-/// words the builder cannot build from, is `Refused(Invalid)`.
-fn outbound(mapping: &Mapping, write: &Write) -> Result<transport::Outbound, Refusal> {
+/// an operation that is no rest write of the mapping is `Unsupported`;
+/// a body value that is no word of `given`, or words the builder cannot
+/// build from, is `Invalid`.
+fn outbound(
+    mapping: &Mapping,
+    write: &Write,
+    given: &[String],
+) -> Result<transport::Outbound, Refusal> {
     let is_rest_write = mapping.route(write.operation).is_some_and(|route| {
         route.kind == Kind::Rest && route.method.as_deref().is_some_and(|m| m != "GET")
     }) && mapping.is_write(write.operation);
@@ -256,7 +268,7 @@ fn outbound(mapping: &Mapping, write: &Write) -> Result<transport::Outbound, Ref
     }
     let body = match &write.body {
         None => None,
-        Some(fields) => Some(body_of(fields, &write.given).ok_or(Refusal::Invalid)?),
+        Some(fields) => Some(body_of(fields, given).ok_or(Refusal::Invalid)?),
     };
     let call = Call {
         arguments: write.arguments.clone(),
@@ -269,7 +281,7 @@ fn outbound(mapping: &Mapping, write: &Write) -> Result<transport::Outbound, Ref
 }
 
 /// The body's bytes, a JSON object of `fields`, or None when a value is
-/// no word of `given`.
+/// no word of `given` or a key is named twice.
 fn body_of(fields: &[(&'static str, Field)], given: &[String]) -> Option<Vec<u8>> {
     let of_the_call = |word: &String| given.iter().any(|g| g == word);
     let mut object = serde_json::Map::new();
@@ -279,7 +291,19 @@ fn body_of(fields: &[(&'static str, Field)], given: &[String]) -> Option<Vec<u8>
             Field::Givens(words) if words.iter().all(of_the_call) => {
                 serde_json::Value::from(words.clone())
             }
+            Field::Text(pieces) => {
+                let mut text = String::new();
+                for piece in pieces {
+                    match piece {
+                        Piece::Given(word) if of_the_call(word) => text.push_str(word),
+                        Piece::Word(word) => text.push_str(word),
+                        Piece::Given(_) => return None,
+                    }
+                }
+                serde_json::Value::from(text)
+            }
             Field::Word(word) => serde_json::Value::from(*word),
+            Field::Words(words) => serde_json::Value::from(words.clone()),
             Field::Flag(flag) => serde_json::Value::from(*flag),
             Field::Given(_) | Field::Givens(_) => return None,
         };
@@ -290,29 +314,492 @@ fn body_of(fields: &[(&'static str, Field)], given: &[String]) -> Option<Vec<u8>
     Some(serde_json::Value::Object(object).to_string().into_bytes())
 }
 
-/// One read of a `GET` route of the mapping, asked of `host` once; an
-/// operation that is no such route reaches no host.
+/// One read of a rest `GET` route of the mapping, asked of `host` once;
+/// an operation that is no such route reaches no host. A 2xx reaches
+/// `read`; every other answer is read by the status table, and a host's
+/// error by its table.
 fn read_once<T: Transport, V>(
     host: &mut T,
     mapping: &Mapping,
     operation: &str,
     call: &Call,
-    read: impl FnOnce(&[(String, String)], &[u8]) -> Result<V, Outcome>,
-) -> Result<V, Outcome> {
+    read: impl Reader<V>,
+) -> Did<V> {
     let Some(route) = mapping.route(operation) else {
         return Err(Outcome::Refused(Refusal::Unsupported));
     };
-    if route.kind != Kind::Rest || route.method.as_deref().unwrap_or("GET") != "GET" {
+    if route.kind != Kind::Rest
+        || route.method.as_deref().unwrap_or("GET") != "GET"
+        || mapping.is_write(operation)
+    {
         return Err(Outcome::Refused(Refusal::Unsupported));
     }
     let pool = status::pool(route.pools.first().map(String::as_str));
-    let request =
-        routes::request(mapping, operation, call).map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+    let request = routes::request(mapping, operation, call)
+        .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
     match host.request(&request) {
         Ok(answer) => match status::decode(answer.status, &answer.headers, &answer.body, pool) {
-            None => read(&answer.headers, &answer.body),
+            None => read(answer.status, &answer.headers, &answer.body),
             Some(outcome) => Err(outcome),
         },
         Err(error) => Err(transport::failure(error).outcome),
+    }
+}
+
+/// The refusal every write answers until its realm lands: the ports'
+/// `Refused(Unsupported)`, with nothing sent.
+pub fn unsupported<V>() -> Did<V> {
+    Err(Outcome::Refused(Refusal::Unsupported))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bindings::tehas::adapter::outcome::Sent as WorldSent;
+    use crate::transport::{Answer as HostAnswer, Error, Outbound};
+    use tehas_ports::Passing;
+
+    /// A counting fake host: every request it is asked, and its replies
+    /// in turn, the last one again past them.
+    struct Counting {
+        asked: Vec<Outbound>,
+        replies: Vec<Result<HostAnswer, Error>>,
+    }
+
+    impl Transport for Counting {
+        fn request(&mut self, request: &Outbound) -> Result<HostAnswer, Error> {
+            self.asked.push(request.clone());
+            match self.replies.len() {
+                0 => Err(Error::Refused(crate::transport::Rule::Route)),
+                1 => self.replies[0].clone(),
+                _ => self.replies.remove(0),
+            }
+        }
+    }
+
+    fn host(replies: Vec<Result<HostAnswer, Error>>) -> Counting {
+        Counting {
+            asked: Vec::new(),
+            replies,
+        }
+    }
+
+    fn status(code: u16, body: &str) -> Result<HostAnswer, Error> {
+        Ok(HostAnswer {
+            status: code,
+            headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        })
+    }
+
+    fn mapping() -> Mapping {
+        routes::load(include_str!("routes.json")).expect("the committed mapping")
+    }
+
+    /// The words of the call the laws make: a mark's name and colour.
+    fn given() -> Vec<String> {
+        vec!["needs-work".to_string(), "ff0000".to_string()]
+    }
+
+    /// A label made from the call's words: the committed write route
+    /// with no template word of the caller's.
+    fn create(name: &str) -> Write {
+        Write {
+            operation: "labels.create",
+            arguments: Vec::new(),
+            body: Some(vec![
+                ("name", Field::Given(name.to_string())),
+                ("color", Field::Given("ff0000".to_string())),
+            ]),
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// The settle read the laws make: the notes of ticket 7.
+    fn notes() -> Call {
+        Call {
+            arguments: vec![("number".to_string(), "7".to_string())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        }
+    }
+
+    fn maybe(why: Passing) -> Outcome {
+        Outcome::Unavailable {
+            why,
+            sent: Sent::Maybe,
+        }
+    }
+
+    fn landed(status: u16, _: &[(String, String)], body: &[u8]) -> Did<(u16, Vec<u8>)> {
+        Ok((status, body.to_vec()))
+    }
+
+    /// A write is sent once, its body the call's words, and its 2xx is
+    /// the value its reader gives.
+    #[test]
+    fn a_write_is_sent_once_with_the_calls_words() {
+        let m = mapping();
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        let got = w.send(&create("needs-work"), landed);
+        assert_eq!(got, Ok((201, b"{}".to_vec())));
+        assert_eq!(w.asked(), 1);
+        assert_eq!(fake.asked.len(), 1);
+        let sent = &fake.asked[0];
+        assert_eq!(sent.method, "POST");
+        let body: serde_json::Value =
+            serde_json::from_slice(sent.body.as_deref().unwrap_or_default()).expect("json");
+        assert_eq!(
+            body,
+            serde_json::json!({ "name": "needs-work", "color": "ff0000" })
+        );
+    }
+
+    /// A time limit after the send is `sent: Maybe`, and the write is
+    /// never sent again: not by this send, and not by a later one on the
+    /// same call, which answers the same `Maybe` and asks nothing.
+    #[test]
+    fn a_timeout_after_the_send_is_sent_maybe_and_never_resent() {
+        let m = mapping();
+        let mut fake = host(vec![Err(Error::Timeout(WorldSent::Maybe))]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        assert_eq!(
+            w.send(&create("needs-work"), landed),
+            Err(maybe(Passing::Timeout))
+        );
+        assert_eq!(
+            w.send(&create("needs-work"), landed),
+            Err(maybe(Passing::Timeout))
+        );
+        assert_eq!(w.asked(), 1);
+        assert_eq!(
+            fake.asked.len(),
+            1,
+            "a write that may have landed was sent again"
+        );
+    }
+
+    /// A server's error after the send (any 5xx) is `sent: Maybe`, and
+    /// the write is never sent again.
+    #[test]
+    fn a_5xx_after_the_send_is_sent_maybe_and_never_resent() {
+        for code in [500, 502, 503, 599] {
+            let m = mapping();
+            let mut fake = host(vec![status(code, "")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, given());
+            assert_eq!(
+                w.send(&create("needs-work"), landed),
+                Err(maybe(Passing::Server)),
+                "{code}"
+            );
+            assert_eq!(
+                w.send(&create("needs-work"), landed),
+                Err(maybe(Passing::Server)),
+                "{code}"
+            );
+            assert_eq!(fake.asked.len(), 1, "{code}: sent again");
+        }
+    }
+
+    /// A write that may have landed is settled by exactly one read: the
+    /// read that finds it done answers done, with the one write and the
+    /// one read asked and nothing more.
+    #[test]
+    fn a_settle_read_that_finds_the_write_done_answers_done() {
+        for met in [
+            Err(Error::Timeout(WorldSent::Maybe)),
+            Err(Error::Unavailable(WorldSent::Maybe)),
+            Err(Error::RefusedAfterSend(crate::transport::Rule::Redirect)),
+            status(500, ""),
+        ] {
+            let m = mapping();
+            let mut fake = host(vec![met.clone(), status(200, "[]")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, given());
+            let got = w.send_settled(&create("needs-work"), landed, |s| {
+                match s.read("tickets.notes", &notes(), landed) {
+                    Ok(_) => Settled::Done((201, b"settled".to_vec())),
+                    Err(_) => Settled::Unknown,
+                }
+            });
+            assert_eq!(got, Ok((201, b"settled".to_vec())), "{met:?}");
+            assert_eq!(fake.asked.len(), 2, "{met:?}");
+            assert_eq!(fake.asked[0].method, "POST");
+            assert_eq!(fake.asked[1].method, "GET");
+            assert_eq!(fake.asked[1].body, None);
+        }
+    }
+
+    /// A settle reads once: a second read in the same settle asks no
+    /// host and is refused; a settle that cannot tell leaves the write
+    /// `sent: Maybe`, never sent again.
+    #[test]
+    fn a_settle_reads_once_and_an_unsettled_write_stays_maybe() {
+        let m = mapping();
+        let mut fake = host(vec![status(503, ""), status(200, "[]")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        let got = w.send_settled(&create("needs-work"), landed, |s| {
+            let first = s.read("tickets.notes", &notes(), landed);
+            let second = s.read("tickets.notes", &notes(), landed);
+            assert!(first.is_ok());
+            assert_eq!(second, Err(Outcome::Refused(Refusal::Unsupported)));
+            Settled::Unknown
+        });
+        assert_eq!(got, Err(maybe(Passing::Server)));
+        assert_eq!(
+            w.send(&create("needs-work"), landed),
+            Err(maybe(Passing::Server))
+        );
+        assert_eq!(fake.asked.len(), 2, "one write and one settle read");
+    }
+
+    /// A settle may read only: a write route asked through it reaches no
+    /// host.
+    #[test]
+    fn a_settle_cannot_send() {
+        let m = mapping();
+        let mut fake = host(vec![status(500, "")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        let got = w.send_settled(&create("needs-work"), landed, |s| {
+            assert_eq!(
+                s.read("labels.create", &notes(), landed),
+                Err(Outcome::Refused(Refusal::Unsupported))
+            );
+            Settled::Unknown
+        });
+        assert_eq!(got, Err(maybe(Passing::Server)));
+        assert_eq!(fake.asked.len(), 1);
+    }
+
+    /// A settle read that finds the thing as it was before the write
+    /// answers that nothing was sent, with the passing failure the write
+    /// met, and the write is not sent again.
+    #[test]
+    fn a_settle_that_finds_nothing_landed_answers_sent_no() {
+        let m = mapping();
+        let mut fake = host(vec![
+            Err(Error::Timeout(WorldSent::Maybe)),
+            status(200, "[]"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        let got = w.send_settled(&create("needs-work"), landed, |_| Settled::NotSent);
+        assert_eq!(
+            got,
+            Err(Outcome::Unavailable {
+                why: Passing::Timeout,
+                sent: Sent::No,
+            })
+        );
+        assert_eq!(fake.asked.len(), 1);
+    }
+
+    /// A failure that says nothing left, or a refusal of the site, is
+    /// the write's answer as it is: no settle runs.
+    #[test]
+    fn a_write_that_did_not_leave_is_not_settled() {
+        for (met, want) in [
+            (
+                Err(Error::Timeout(WorldSent::No)),
+                Outcome::Unavailable {
+                    why: Passing::Timeout,
+                    sent: Sent::No,
+                },
+            ),
+            (
+                Err(Error::Refused(crate::transport::Rule::Body)),
+                Outcome::Refused(Refusal::Invalid),
+            ),
+            (status(404, ""), Outcome::NotFound),
+            (status(401, ""), Outcome::SignedOut),
+        ] {
+            let m = mapping();
+            let mut fake = host(vec![met.clone()]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, given());
+            let got = w.send_settled(&create("needs-work"), landed, |_| {
+                Settled::Done((0, b"a settle ran".to_vec()))
+            });
+            assert_eq!(got, Err(want), "{met:?}");
+            assert_eq!(fake.asked.len(), 1, "{met:?}");
+        }
+    }
+
+    /// A body value that is no word of the call is refused,
+    /// `Refused(Invalid)`, before the send: whole or as a piece of a
+    /// text, alone or in a list; so is a body that names a key twice.
+    #[test]
+    fn a_body_byte_not_from_the_call_is_refused_before_the_send() {
+        let foreign = |body: Vec<(&'static str, Field)>| Write {
+            operation: "labels.create",
+            arguments: Vec::new(),
+            body: Some(body),
+            trigger: None,
+            taken: None,
+        };
+        let cases = [
+            create("needs-work!"),
+            create("needs"),
+            create("needs-work needs-work"),
+            foreign(vec![(
+                "name",
+                Field::Givens(vec![
+                    "needs-work".to_string(),
+                    "read-from-the-site".to_string(),
+                ]),
+            )]),
+            foreign(vec![(
+                "name",
+                Field::Text(vec![
+                    Piece::Given("needs-work".to_string()),
+                    Piece::Given("work".to_string()),
+                ]),
+            )]),
+            foreign(vec![
+                ("name", Field::Given("needs-work".to_string())),
+                ("name", Field::Word("other")),
+            ]),
+        ];
+        for write in cases {
+            let m = mapping();
+            let mut fake = host(vec![status(201, "{}")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, given());
+            assert_eq!(
+                w.send(&write, landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{write:?}"
+            );
+            assert_eq!(w.asked(), 0, "{write:?}");
+            assert!(fake.asked.is_empty(), "{write:?}: sent");
+        }
+    }
+
+    /// The code's own words and the call's join into a text, and the
+    /// list and the flag kinds build as JSON.
+    #[test]
+    fn a_body_joins_the_calls_words_with_the_codes_own() {
+        let m = mapping();
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        let write = Write {
+            operation: "labels.create",
+            arguments: Vec::new(),
+            body: Some(vec![
+                (
+                    "name",
+                    Field::Text(vec![
+                        Piece::Word("x:"),
+                        Piece::Given("needs-work".to_string()),
+                    ]),
+                ),
+                ("labels", Field::Givens(given())),
+                ("words", Field::Words(vec!["a", "b"])),
+                ("state", Field::Word("closed")),
+                ("draft", Field::Flag(true)),
+            ]),
+            trigger: None,
+            taken: None,
+        };
+        assert!(w.send(&write, landed).is_ok());
+        let body: serde_json::Value =
+            serde_json::from_slice(fake.asked[0].body.as_deref().unwrap_or_default())
+                .expect("json");
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "name": "x:needs-work",
+                "labels": ["needs-work", "ff0000"],
+                "words": ["a", "b"],
+                "state": "closed",
+                "draft": true,
+            })
+        );
+    }
+
+    /// Only a write route of the mapping is sent: a read, a name the
+    /// mapping does not hold, or a writer with no mapping at all is
+    /// `Refused(Unsupported)` before any request.
+    #[test]
+    fn only_a_write_route_is_sent() {
+        let m = mapping();
+        for operation in ["tickets.notes", "no.such"] {
+            let mut fake = host(vec![status(201, "{}")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, given());
+            let write = Write {
+                operation,
+                arguments: vec![("number".to_string(), "7".to_string())],
+                body: None,
+                trigger: None,
+                taken: None,
+            };
+            assert_eq!(
+                w.send(&write, landed),
+                Err(Outcome::Refused(Refusal::Unsupported)),
+                "{operation}"
+            );
+            assert!(fake.asked.is_empty(), "{operation}");
+        }
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, None, None, given());
+        assert_eq!(
+            w.send(&create("needs-work"), landed),
+            Err(Outcome::Refused(Refusal::Unsupported))
+        );
+        assert_eq!(
+            w.read("tickets.notes", &notes(), landed),
+            Err(Outcome::Refused(Refusal::Unsupported))
+        );
+        assert!(fake.asked.is_empty());
+    }
+
+    /// A conditional write follows the status it names: the status the
+    /// first write takes reaches its reader, and the follow carries its
+    /// trigger; a status no write takes is read by the table.
+    #[test]
+    fn a_conditional_write_follows_the_status_it_takes() {
+        let m = mapping();
+        let mut fake = host(vec![status(422, "{}"), status(200, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        let mut first = create("needs-work");
+        first.taken = Some(422);
+        assert_eq!(w.send(&first, landed), Ok((422, b"{}".to_vec())));
+        let follow = Write {
+            operation: "labels.update",
+            arguments: vec![("name".to_string(), "needs-work".to_string())],
+            body: Some(vec![("color", Field::Given("ff0000".to_string()))]),
+            trigger: Some(("labels.create".to_string(), 422)),
+            taken: None,
+        };
+        assert_eq!(w.send(&follow, landed), Ok((200, b"{}".to_vec())));
+        assert_eq!(fake.asked.len(), 2);
+        assert_eq!(fake.asked[1].method, "PATCH");
+
+        let mut fake = host(vec![status(422, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        assert_eq!(
+            w.send(&create("needs-work"), landed),
+            Err(Outcome::Unread(tehas_ports::Unread::Malformed))
+        );
+    }
+
+    /// A read before a write asks one `GET` route, and a write route
+    /// asked as a read reaches no host.
+    #[test]
+    fn a_read_before_a_write_asks_only_a_read() {
+        let m = mapping();
+        let mut fake = host(vec![status(200, "[]")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given());
+        assert_eq!(
+            w.read("tickets.notes", &notes(), landed),
+            Ok((200, b"[]".to_vec()))
+        );
+        assert_eq!(
+            w.read("labels.create", &notes(), landed),
+            Err(Outcome::Refused(Refusal::Unsupported))
+        );
+        assert_eq!(w.asked(), 0, "a read is no write");
+        assert_eq!(fake.asked.len(), 1);
+        assert_eq!(fake.asked[0].method, "GET");
     }
 }

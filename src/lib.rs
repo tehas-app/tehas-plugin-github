@@ -38,3 +38,4 @@ pub mod status;
 pub mod table;
 pub mod transport;
 pub mod wit_shell;
+pub mod writes_rest;
