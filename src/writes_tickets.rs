@@ -23,9 +23,9 @@
 //!   call says, and the body is rendered again from the layout, byte
 //!   equal to in-tree's ([`edited`], decisions 1164 and 1170). A stored
 //!   body that does not render back to its own bytes does not parse,
-//!   and is `Refused(Invalid)` with nothing sent. A marker edit without
-//!   text would carry the item's own text, which the writer cannot carry
-//!   yet: it is `Refused(Unsupported)` before any request.
+//!   and is `Refused(Invalid)` with nothing sent. The item's own text and
+//!   markers go back only as kept pieces of the issue they were read
+//!   from, so a marker edit without text keeps them (decision 1163).
 //! - A text of the call that holds marker syntax, a title, a note's
 //!   body, a block's note, is `Refused(Invalid)` before any request
 //!   ([`foreign_text`]).
@@ -179,10 +179,11 @@ pub fn note<T: Transport>(
 
 /// `ticket_writes.edit`: the ticket `key`'s title and text edited, its
 /// markers set and dropped by `markers`, where it still stands at
-/// `since` (writes.rs:208-273). The guards refuse before any request; a
-/// marker edit without text is `Refused(Unsupported)`, nothing asked.
+/// `since` (writes.rs:208-273). The guards refuse before any request.
 /// The issue read and held to `since`; then one `PATCH` of what
 /// changes, its body [`edited`]; nothing that would not change is sent.
+/// A marker edit without text keeps the item's own text through the
+/// same render (decision 1163; the cycle's last attempt).
 /// A `PATCH` that may have landed is settled by one read: at the
 /// revision of what was sent it is done, still at `since` it was not
 /// sent, else it stays `sent: Maybe`.
@@ -201,9 +202,6 @@ pub fn edit<T: Transport>(
         return Err(invalid());
     }
     let changes_markers = !markers.set.is_empty() || !markers.drop.is_empty();
-    if text.is_none() && changes_markers {
-        return Err(Outcome::Refused(Refusal::Unsupported));
-    }
     let now = read_first(w, &number)?;
     match &now.revision {
         Some(r) if r == since => {}
@@ -347,8 +345,8 @@ fn guard_edit(text: Option<&str>, edit: &wit_site::MarkerEdit) -> Did<()> {
 }
 
 /// Where a piece of a body came from: the call's own words, the code's,
-/// or bytes the item's own stored body holds, which the writer refuses
-/// until it can bind them to the item they were read from.
+/// or bytes the item's own stored body holds, which the writer binds to
+/// the item they were read from.
 #[derive(Clone, Debug)]
 enum Part {
     Call(String),
@@ -376,9 +374,14 @@ impl Part {
         }
     }
 
+    /// The piece the writer takes this part as: the call's words, the
+    /// code's, or bytes kept from the item's own stored body, which the
+    /// writer lets through only into the update of the item it read
+    /// (decision 1163).
     fn piece(&self) -> Piece {
         match self {
-            Part::Call(s) | Part::Site(s) => Piece::Given(s.clone()),
+            Part::Call(s) => Piece::Given(s.clone()),
+            Part::Site(s) => Piece::Kept(s.clone()),
             Part::Word(w) => Piece::Word(w),
         }
     }

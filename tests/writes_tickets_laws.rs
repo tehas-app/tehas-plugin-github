@@ -653,12 +653,14 @@ fn a_notes_marker_bytes_are_the_calls_by_the_hook_and_refused_without_it() {
     assert!(fake.of(COMMENT).is_empty(), "a marker byte left unrendered");
 }
 
-/// Condition 2, the fallback: a marker edit given without text would
-/// carry the item's own text, which the writer cannot carry yet; it is
-/// refused `Unsupported` before any request, so no byte of the item
-/// reaches any route.
+/// Condition 2, carried (decision 1163): a marker edit given without
+/// text keeps the item's own text and markers, read from the issue, and
+/// goes through the same render as an edit with text, byte equal to the
+/// factory's `markers::edit` with no text (the cycle's last attempt,
+/// console/cycle/src/apply.rs:552-561). The kept bytes reach only the
+/// update of the issue they were read from, bound as its `no`.
 #[test]
-fn a_marker_edit_without_text_is_refused_with_nothing_asked() {
+fn a_marker_edit_without_text_keeps_the_items_own_text_for_its_own_update() {
     let m = mapping();
     let set = wit::MarkerEdit {
         set: vec![wit::Marker::HoldCleared],
@@ -668,30 +670,74 @@ fn a_marker_edit_without_text_is_refused_with_nothing_asked() {
         set: Vec::new(),
         drop: vec![(out::MarkerKind::Blocked, None)],
     };
-    for edit in [set, drop] {
-        let mut fake = Fake::new(&m)
-            .on(GET, answer(200, "issue-7.json"))
-            .on(UPDATE, answer(200, "issue-7.json"));
-        let mut w = Writer::new(
-            &mut fake,
-            Some(&m),
-            None,
-            edit_words("7", None, None, &edit),
-        );
+    let stored = "Old text.\n\n<!-- tehas:blocked by=3 -->";
+    for (edit, want) in [
+        (
+            &set,
+            "Old text.\n\n<!-- tehas:blocked by=3 -->\n<!-- tehas:hold-cleared -->",
+        ),
+        (&drop, "Old text.\n"),
+    ] {
         assert_eq!(
-            writes_tickets::edit(&mut w, &key("7"), None, None, &edit, &since_7()),
-            Err(Outcome::Refused(Refusal::Unsupported))
+            writes_tickets::edited(stored, None, edit, 7),
+            Ok(Some(want.to_string()))
         );
-        assert!(fake.asked.is_empty(), "{:?}", fake.operations());
+        let mut fake = Fake::new(&m)
+            .on(GET, issue_7(TITLE_7, stored))
+            .on(UPDATE, answer(200, "issue-7.json"));
+        let mut w = Writer::new(&mut fake, Some(&m), None, edit_words("7", None, None, edit));
+        let since = revision(TITLE_7, stored);
+        assert_eq!(
+            writes_tickets::edit(&mut w, &key("7"), None, None, edit, &since),
+            Ok(LINK_7.to_string())
+        );
+        assert_eq!(fake.operations(), [GET, UPDATE]);
+        assert_eq!(fake.body_of(UPDATE), serde_json::json!({ "body": want }));
+        assert_eq!(fake.of(UPDATE)[0].path, "/repos/{owner}/{repo}/issues/{no}");
+        assert_eq!(
+            fake.of(UPDATE)[0].args,
+            [("no".to_string(), "7".to_string())]
+        );
     }
+
+    // The recorded issue, CRLF text and no marker: the marker goes after
+    // the text, the text kept as the reader keeps it.
+    let mut fake = Fake::new(&m)
+        .on(GET, answer(200, "issue-7.json"))
+        .on(UPDATE, answer(200, "issue-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, edit_words("7", None, None, &set));
+    assert_eq!(
+        writes_tickets::edit(&mut w, &key("7"), None, None, &set, &since_7()),
+        Ok(LINK_7.to_string())
+    );
+    let want = writes_tickets::edited(BODY_7, None, &set, 7)
+        .expect("edited")
+        .expect("a change");
+    assert_eq!(fake.body_of(UPDATE), serde_json::json!({ "body": want }));
+    assert!(want.starts_with(BODY_7), "{want:?}");
+
+    // A drop of a kind the body does not carry changes nothing: nothing
+    // is sent, and the answer is the link.
+    let mut fake = Fake::new(&m).on(GET, answer(200, "issue-7.json"));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, None, &drop),
+    );
+    assert_eq!(
+        writes_tickets::edit(&mut w, &key("7"), None, None, &drop, &since_7()),
+        Ok(LINK_7.to_string())
+    );
+    assert_eq!(fake.operations(), [GET]);
 }
 
 /// An edit with text re-renders the body from the parsed markers, the
 /// call's text and its marker edit: the PATCH carries the re-rendered
 /// bytes. A stored body that does not parse is `Refused(Invalid)` after
-/// the one read, nothing sent; a re-rendered body that would carry a
-/// marker parsed from the site is refused by the writer before the send
-/// until the shared patch lets a kept piece of the same item through.
+/// the one read, nothing sent; a marker parsed from the site goes back
+/// only as a kept piece of the same issue, its bytes the stored body's
+/// (decision 1163).
 #[test]
 fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
     let m = mapping();
@@ -758,9 +804,15 @@ fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
     let since = revision(TITLE_7, stored);
     assert_eq!(
         writes_tickets::edit(&mut w, &key("7"), None, Some(text), &set, &since),
-        invalid()
+        Ok(LINK_7.to_string())
     );
-    assert_eq!(fake.operations(), [GET], "a parsed marker left the plugin");
+    assert_eq!(fake.operations(), [GET, UPDATE]);
+    assert_eq!(
+        fake.body_of(UPDATE),
+        serde_json::json!({
+            "body": "New text.\n\n<!-- tehas:blocked by=3 -->\n<!-- tehas:hold-cleared -->"
+        })
+    );
 }
 
 /// Condition 3 and law (f): call text holding marker syntax is handled
