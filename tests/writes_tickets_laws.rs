@@ -860,10 +860,7 @@ fn an_open_issue_is_closed_by_one_patch_of_its_state_and_reason() {
             fake.body_of(UPDATE),
             serde_json::json!({ "state": "closed", "state_reason": word })
         );
-        assert_eq!(
-            fake.of(UPDATE)[0].path,
-            "/repos/{owner}/{repo}/issues/{number}"
-        );
+        assert_eq!(fake.of(UPDATE)[0].path, "/repos/{owner}/{repo}/issues/{no}");
     }
 }
 

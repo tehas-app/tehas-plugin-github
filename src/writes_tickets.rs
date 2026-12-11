@@ -91,7 +91,7 @@ pub fn close_at<T: Transport>(
     };
     let write = Write {
         operation: UPDATE,
-        arguments: arguments(&number),
+        arguments: bound(&number),
         body: Some(vec![
             ("state", Field::Word("closed")),
             ("state_reason", Field::Word(why)),
@@ -135,7 +135,7 @@ pub fn note<T: Transport>(
     let sent = text.bytes();
     let write = Write {
         operation: COMMENT,
-        arguments: arguments(&number),
+        arguments: bound(&number),
         body: Some(vec![("body", text.field())]),
         trigger: None,
         taken: None,
@@ -231,7 +231,7 @@ pub fn edit<T: Transport>(
     }
     let write = Write {
         operation: UPDATE,
-        arguments: arguments(&number),
+        arguments: bound(&number),
         body: Some(fields),
         trigger: None,
         taken: None,
@@ -1314,8 +1314,16 @@ fn item_of(number: &str) -> Did<u64> {
     number.parse().map_err(|_| invalid())
 }
 
+/// The arguments of a read of the issue `number`.
 fn arguments(number: &str) -> Vec<(String, String)> {
     vec![("number".to_string(), number.to_string())]
+}
+
+/// The arguments of a write to the issue `number`: the shared issue
+/// writes bind their issue as the intent's `no` (src/routes.json,
+/// decision 1155), which the host fills and holds to the call's own.
+fn bound(number: &str) -> Vec<(String, String)> {
+    vec![("no".to_string(), number.to_string())]
 }
 
 fn issue_call(number: &str) -> Call {
