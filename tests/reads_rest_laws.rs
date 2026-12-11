@@ -45,7 +45,9 @@ fn response(rel: &str) -> (Vec<(String, String)>, Vec<u8>) {
 
 /// The comments answer of the edits recording decodes whole: two
 /// comments, the first the factory's question marker read out of its
-/// body, the second a person's plain word.
+/// body, the second a person's plain word. Each comment's id is its REST
+/// number, the `bigid` comments.get and comments.update take, as in-tree
+/// gave it; its node id is not read.
 #[test]
 fn reads_rest_comments_recording_decodes() {
     let body = recorded("edits/site/comments-7.json");
@@ -53,7 +55,7 @@ fn reads_rest_comments_recording_decodes() {
     assert!(!took.more, "the answer carries no Link header");
     assert_eq!(took.items.len(), 2);
     let first = &took.items[0];
-    assert_eq!(first.id, "IC_kwDOAbCdEf6VEd0001");
+    assert_eq!(first.id, "2501240001");
     let author = first.author.as_ref().expect("the bot is named");
     assert_eq!(author.realm, wit::Realm::Tickets);
     assert_eq!(author.login, "tehas-bot[bot]");
@@ -82,7 +84,7 @@ fn reads_rest_comments_recording_decodes() {
         "the question marker reads out of the body"
     );
     let second = &took.items[1];
-    assert_eq!(second.id, "IC_kwDOAbCdEf6VEd0002");
+    assert_eq!(second.id, "2501240002");
     let author = second.author.as_ref().expect("the person is named");
     assert_eq!(author.login, "octo-dev");
     assert_eq!(author.kind, wit_out::AccountKind::Person);
@@ -409,6 +411,37 @@ fn reads_rest_a_link_that_is_no_web_link_reads_none() {
             reads_rest::releases(&[], &body).is_err(),
             "a release's {link:?}"
         );
+    }
+}
+
+/// A comment's id is its REST number: a comment with a node id and no
+/// number, a number of 0 or one that is not a number does not read, so
+/// the answer is `Unread(Malformed)`; a node id beside the number is
+/// never the id.
+#[test]
+fn reads_rest_a_comments_id_is_its_rest_number() {
+    let one = |id: serde_json::Value| {
+        serde_json::json!([{
+            "id": id,
+            "node_id": "IC_kwDOAbCdEf6VEd0001",
+            "html_url": "https://github.com/acme/widget/issues/7#issuecomment-2501240001",
+            "body": "Plain.",
+            "created_at": "2026-11-20T10:00:00Z",
+            "updated_at": "2026-11-20T10:00:00Z",
+            "user": {"login": "octo-dev", "type": "User"}
+        }])
+        .to_string()
+        .into_bytes()
+    };
+    let took = reads_rest::comments(&[], &one(2501240001u64.into())).expect("reads");
+    assert_eq!(took.items[0].id, "2501240001");
+    for id in [
+        serde_json::Value::Null,
+        0.into(),
+        "2501240001".into(),
+        "IC_kwDOAbCdEf6VEd0001".into(),
+    ] {
+        assert!(reads_rest::comments(&[], &one(id.clone())).is_err(), "{id}");
     }
 }
 

@@ -261,17 +261,20 @@ pub(crate) fn web_link(link: &str) -> bool {
 }
 
 /// One comment of the page, None when a field the port's value needs
-/// does not read. The id is the comment's node id, or its number as
-/// text when the answer carries none. The author is None where the site
+/// does not read. The id is the comment's REST number, the `bigid`
+/// comments.get and comments.update take, as in-tree gave it; a comment
+/// with no number, or a number of 0, does not read. The author is None
+/// where the site
 /// names nobody: a deleted account's user is null. The revision is the
 /// comment's updated_at text. The body goes through the marker reading:
 /// `raw` holds it whole, `body` holds it without our markers, and
 /// `markers` holds what the reading found.
 fn comment(v: &Value) -> Option<wit_site::Comment> {
-    let id = text(v.get("node_id"))
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| v.get("id").and_then(Value::as_u64).map(|i| i.to_string()))?;
+    let id = v
+        .get("id")
+        .and_then(Value::as_u64)
+        .filter(|i| *i > 0)?
+        .to_string();
     let author = account(v.get("user"));
     let created = epoch(text(v.get("created_at"))?)?;
     let updated = text(v.get("updated_at"));
