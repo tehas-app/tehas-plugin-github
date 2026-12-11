@@ -1,4 +1,4 @@
-# Not served at v1.0.0-rc.5
+# Not served at v1.0.0-rc.6
 
 What the component does not serve at this release, one row each: the
 port method, filter, ask, sample or request, why, and the issue. The
@@ -10,9 +10,33 @@ the issue named in full by its repository and number.
 
 | subject | reason | issue |
 | --- | --- | --- |
-| ticket_writes (every method) | the handle opens, and every method answers `Refused(Unsupported)` with no request: no write is served until its realm lands | tehas-app/tehas-plugin-github#56 |
-| blueprint_writes (every method) | the handle opens, and every method answers `Refused(Unsupported)` with no request: no write is served until its realm lands | tehas-app/tehas-plugin-github#56 |
-| code_host_writes (every method) | the handle opens, and every method answers `Refused(Unsupported)` with no request: no write is served until its realm lands | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.apply | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.file | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.reopen | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.set-kind | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.set-priority | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.wait-on | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.stop-waiting | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.assign | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.add-part | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.remove-part | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.new-target | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.edit-target | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.set-target | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| blueprint_writes.close | answers `Refused(Unsupported)` with no request, as the in-tree adapter does (port/blueprint_writes.rs:233-235) | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.edit-change | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.close-change | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.merge | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.propose | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.tag | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.set-status | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.new-release | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.upload | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.publish-release | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.note and code_host_writes.comment-change, the settle of a comment that may have landed | the one read of the notes at the place the read before counted is no route the methods map names for these methods, so the host refuses it and the comment stays `sent: Maybe`, never sent again | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.unmark, code_host_writes.unmark-change and a put back of a project mark whose name holds a space, a dot or a slash | the label path type takes letters, digits, `:`, `-` and `_` alone, and the host refuses a slash in a segment: `Refused(Invalid)` before any request | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.edit and blueprint_writes.edit-comment over a stored body with a marker on a line of text, a marker that does not read, or another item's marker | the body does not parse into the one layout, so it is `Refused(Invalid)` after the one read and never rewritten (decisions 1146 and 1170) | tehas-app/tehas-plugin-github#56 |
+| code_host_writes.open-change, a change that may have landed | the component knows no user id of the factory's bot, so the one settle read finds no change of its own and the open stays `sent: Maybe`, never sent again | tehas-app/tehas-plugin-github#56 |
 
 ## Reads
 
@@ -27,48 +51,47 @@ the issue named in full by its repository and number.
 | blueprints.comment-edits | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | blueprints.comment-edits-of | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | code_host.recent-tags | `Tags` lists refs by name, not by time, so the newest cannot be told | tehas-app/tehas-factory#4605 |
-| identity.standing | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| identity.account | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| identity.account-by-login | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| identity.is-organisation | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| identity.assignable | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| identity.sign-in-link | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.what-is | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.what-are | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.recently-closed | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.filed-by | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.find-marked | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.targets | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.members | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.changed | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| tickets.delta | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.compare | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.file | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.change | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.reviews | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.review-comments | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.conversation | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.may-write | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.recent-releases | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.latest-release | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.release | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.changed | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.delta | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.download | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.archive | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| blueprints.comments-by-id | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| blueprints.attachments | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| blueprints.fetch | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| blueprints.changed | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| blueprints.delta | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| board.work-item | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| board.closed-work | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| board.target-work | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
+| identity.standing | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| identity.account | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| identity.account-by-login | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| identity.is-organisation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| identity.assignable | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| identity.sign-in-link | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.what-is | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.what-are | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.recently-closed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.filed-by | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.find-marked | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.targets | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.members | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| tickets.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.file | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.change | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.reviews | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.review-comments | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.conversation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.may-write | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.recent-releases | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.latest-release | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.release | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.download | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.archive | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| blueprints.attachments | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| blueprints.fetch | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| blueprints.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| blueprints.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| board.work-item | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| board.closed-work | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| board.target-work | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.cite, code_host.cite, blueprints.cite | answered unwired, an empty cite: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
 | tickets.link, code_host.link, blueprints.link | answered unwired, no link: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
 | tickets.new-ticket-link | answered unwired, the reserved link `https://adapter.invalid/` | tehas-app/tehas-plugin-github#58 |
 | blueprints.attachments-in | answered unwired, no attachment | tehas-app/tehas-plugin-github#58 |
-| site.marker-text | answered unwired, `""` for every marker: the component writes no marker | tehas-app/tehas-plugin-github#58 |
+| site.marker-text | answered unwired, `""` for every marker: the realms write their markers through the one render, which this method does not answer yet | tehas-app/tehas-plugin-github#58 |
 | site.meter | answered unwired, no row | tehas-app/tehas-plugin-github#58 |
 
 ## Filters and asks of served reads the component refuses
@@ -165,7 +188,7 @@ list shrinks as recordings land under tehas-app/tehas-factory#4606.
 
 A page past the first is asked with the cursor the first page answered.
 The host fills no cursor today: a variable the adapter would give is
-refused by the host's gate, so no second page is asked at rc.5, and a
+refused by the host's gate, so no second page is asked at rc.6, and a
 read that needs one answers `Unread(Cut)` or, where the component
 filters the list itself, `Refused(Unsupported)`.
 
