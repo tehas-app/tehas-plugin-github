@@ -98,6 +98,34 @@ fn label_of(mark: &wit_site::Mark) -> Did<Label> {
     }
 }
 
+/// The words a mark gives the call that names it: a project's own mark
+/// names itself, and every mark the label GitHub spells it by, a pure
+/// function of the typed mark by the code's one table
+/// (`table::mark_name`), so a write may name the label in its path or its
+/// body. A mark that is no word gives none. The export gives these words
+/// to each write of a mark; the laws give the same.
+pub fn mark_words(mark: &wit_site::Mark) -> Vec<String> {
+    let mut words = Vec::new();
+    if let wit_site::Mark::Project(name) = mark {
+        words.push(name.clone());
+    }
+    let label = table::mark_name(mark);
+    if !label.is_empty() && !words.contains(&label) {
+        words.push(label);
+    }
+    words
+}
+
+/// The words of `prepare`, which the call names none of: the label of
+/// every factory mark of the table's specs, a pure function of the code's
+/// table, so a put back may name the label in its path.
+pub fn prepare_words() -> Vec<String> {
+    table::LABEL_SPECS
+        .iter()
+        .flat_map(|spec| mark_words(&spec.mark))
+        .collect()
+}
+
 /// The number of a ticket or a change, the word the call gave, when it
 /// keeps the mapping's rule of a number; else `Refused(Invalid)`. A
 /// ticket's key is no number: a GitHub ticket is its number (the

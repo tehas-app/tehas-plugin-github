@@ -48,6 +48,7 @@ use crate::routes::{self, Call};
 use crate::status;
 use crate::transport::{self, Outbound, Transport};
 use crate::wit_shell::Gate;
+use crate::writes_marks::mark_words;
 use crate::writes_rest::{Did, Writer};
 use crate::{writes_blueprints, writes_change, writes_marks, writes_tickets};
 
@@ -1584,22 +1585,6 @@ fn key_word(key: &wit_site::TicketKey) -> String {
     }
 }
 
-/// The words a mark gives: a project's own mark names itself, and every
-/// mark the label GitHub spells it by, a pure function of the typed mark
-/// by the code's one table (`table::mark_name`), so a write may name the
-/// label in its path or its body. A mark that is no word gives none.
-fn mark_words(mark: &wit_site::Mark) -> Vec<String> {
-    let mut words = Vec::new();
-    if let wit_site::Mark::Project(name) = mark {
-        words.push(name.clone());
-    }
-    let label = crate::table::mark_name(mark);
-    if !label.is_empty() && !words.contains(&label) {
-        words.push(label);
-    }
-    words
-}
-
 /// The render a call's markers give their words by: a pure function of
 /// each typed marker (decision 1146). No realm writes a marker yet, so it
 /// renders none, and a body that carries marker bytes is refused; the
@@ -2819,7 +2804,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// outcome it met, written to the tally once.
     fn prepare(&self) -> Result<(), wit_site::Unprepared> {
         let mut stopped = None;
-        self.wrote(Vec::new(), |w| {
+        self.wrote(writes_marks::prepare_words(), |w| {
             writes_marks::prepare(w).map_err(|(mark, outcome)| {
                 stopped = mark;
                 outcome

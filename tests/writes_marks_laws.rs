@@ -230,14 +230,11 @@ fn run<V>(
 
 // ------------------------------------------------------------- the words
 
-/// The words the export gives a mark's call (src/adapter_export.rs,
-/// `mark_words` and `key_word`): a project's own mark names itself, and
-/// the key or the change number is given.
+/// The words the export gives a mark's call (`writes_marks::mark_words`
+/// and the export's `key_word`): a project's own mark names itself, a
+/// table mark gives its label, and the key or the change number is given.
 fn given(key: &str, mark: &wit::Mark) -> Vec<String> {
-    let mut words = match mark {
-        wit::Mark::Project(name) => vec![name.clone()],
-        _ => Vec::new(),
-    };
+    let mut words = writes_marks::mark_words(mark);
     words.push(key.to_string());
     words
 }
@@ -741,7 +738,7 @@ fn prepare_one_makes_the_mark_held() {
 
     // Right: read, and nothing written.
     let fake = Fake::new(&m).on("labels.get", answer(200, "labels-get-escalated.json"));
-    let (got, fake) = run(&m, fake, Vec::new(), |w| {
+    let (got, fake) = run(&m, fake, writes_marks::mark_words(&escalated), |w| {
         writes_marks::prepare_one(w, &escalated)
     });
     assert_eq!(got, Ok(()));
@@ -752,7 +749,7 @@ fn prepare_one_makes_the_mark_held() {
     let fake = Fake::new(&m)
         .on("labels.get", answer(404, "labels-get-missing.json"))
         .on("labels.create", answer(201, "labels-create-escalated.json"));
-    let (got, fake) = run(&m, fake, Vec::new(), |w| {
+    let (got, fake) = run(&m, fake, writes_marks::mark_words(&escalated), |w| {
         writes_marks::prepare_one(w, &escalated)
     });
     assert_eq!(got, Ok(()));
@@ -769,7 +766,7 @@ fn prepare_one_makes_the_mark_held() {
             .on("labels.get", answer(200, held))
             .on("labels.create", answer(422, "labels-create-exists.json"))
             .on("labels.update", answer(200, "labels-create-escalated.json"));
-        let (got, fake) = run(&m, fake, Vec::new(), |w| {
+        let (got, fake) = run(&m, fake, writes_marks::mark_words(&escalated), |w| {
             writes_marks::prepare_one(w, &escalated)
         });
         assert_eq!(got, Ok(()), "{held}");
@@ -785,13 +782,13 @@ fn prepare_one_makes_the_mark_held() {
 
     // A read that fails is the answer, with nothing sent.
     let fake = Fake::new(&m).on("labels.get", raw(401, "{}"));
-    let (got, fake) = run(&m, fake, Vec::new(), |w| {
+    let (got, fake) = run(&m, fake, writes_marks::mark_words(&escalated), |w| {
         writes_marks::prepare_one(w, &escalated)
     });
     assert_eq!(got, Err(Outcome::SignedOut));
     assert_eq!(fake.operations(), ["labels.get"]);
     let fake = Fake::new(&m).on("labels.get", timeout());
-    let (got, fake) = run(&m, fake, Vec::new(), |w| {
+    let (got, fake) = run(&m, fake, writes_marks::mark_words(&escalated), |w| {
         writes_marks::prepare_one(w, &escalated)
     });
     assert_eq!(
@@ -813,7 +810,12 @@ fn prepare_makes_every_factory_mark_in_the_files_order() {
     let fake = Fake::new(&m)
         .on("labels.get", answer(404, "labels-get-missing.json"))
         .on("labels.create", answer(201, "labels-create-escalated.json"));
-    let (got, fake) = run(&m, fake, Vec::new(), writes_marks::prepare);
+    let (got, fake) = run(
+        &m,
+        fake,
+        writes_marks::prepare_words(),
+        writes_marks::prepare,
+    );
     assert_eq!(got, Ok(()));
     let made: Vec<Value> = fake.of("labels.create").into_iter().map(body).collect();
     let want: Vec<Value> = SPECS
@@ -830,6 +832,42 @@ fn prepare_makes_every_factory_mark_in_the_files_order() {
     assert_eq!(read, names);
 }
 
+/// `prepare` puts back every factory label held otherwise, each by one
+/// create and, on its 422, one `PATCH` that names the label in its path.
+/// The export gives `prepare` the table's labels as its words
+/// (`writes_marks::prepare_words`), so each path name is a word of the
+/// call, as the writer's path rule asks; without them each put back is
+/// refused before it is sent.
+#[test]
+fn prepare_puts_back_every_label_held_otherwise_by_the_tables_words() {
+    let names: Vec<String> = SPECS.iter().map(|(n, _, _)| n.to_string()).collect();
+    assert_eq!(writes_marks::prepare_words(), names);
+    let m = mapping();
+    let mut fake = Fake::new(&m);
+    for _ in SPECS {
+        fake = fake
+            .on(
+                "labels.get",
+                answer(200, "labels-get-escalated-colour.json"),
+            )
+            .on("labels.create", answer(422, "labels-create-exists.json"))
+            .on("labels.update", raw(200, "{}"));
+    }
+    let (got, fake) = run(
+        &m,
+        fake,
+        writes_marks::prepare_words(),
+        writes_marks::prepare,
+    );
+    assert_eq!(got, Ok(()));
+    let put: Vec<&str> = fake
+        .of("labels.update")
+        .into_iter()
+        .filter_map(|r| arg(r, "name"))
+        .collect();
+    assert_eq!(put, names);
+}
+
 /// `prepare` reports the first mark that failed, by its name, with the
 /// outcome it met (writes.rs:72 to 76), and a write that may have landed
 /// is sent no more: nothing past it is sent.
@@ -842,7 +880,12 @@ fn prepare_names_the_first_mark_that_failed() {
         .on("labels.create", answer(201, "labels-create-escalated.json"))
         .on("labels.create", raw(502, ""))
         .on("labels.create", answer(201, "labels-create-escalated.json"));
-    let (got, fake) = run(&m, fake, Vec::new(), writes_marks::prepare);
+    let (got, fake) = run(
+        &m,
+        fake,
+        writes_marks::prepare_words(),
+        writes_marks::prepare,
+    );
     assert_eq!(
         got,
         Err((
@@ -861,7 +904,12 @@ fn prepare_names_the_first_mark_that_failed() {
         .on("labels.get", answer(404, "labels-get-missing.json"))
         .on("labels.create", raw(403, "{}"))
         .on("labels.create", answer(201, "labels-create-escalated.json"));
-    let (got, fake) = run(&m, fake, Vec::new(), writes_marks::prepare);
+    let (got, fake) = run(
+        &m,
+        fake,
+        writes_marks::prepare_words(),
+        writes_marks::prepare,
+    );
     assert_eq!(
         got,
         Err((Some("tehas:ready".to_string()), Outcome::Forbidden))
@@ -1059,17 +1107,26 @@ fn no_site_string_reaches_a_request() {
             .on("labels.get", hostile_label())
             .on("labels.create", create)
             .on("labels.update", raw(200, "{}"));
-        let (_, fake) = run(&m, fake, Vec::new(), |w| {
+        let (_, fake) = run(&m, fake, writes_marks::mark_words(&escalated), |w| {
             writes_marks::prepare_one(w, &escalated)
         });
-        runs.push(("prepare_one".to_string(), Vec::new(), fake));
+        runs.push((
+            "prepare_one".to_string(),
+            writes_marks::mark_words(&escalated),
+            fake,
+        ));
     }
     let fake = Fake::new(&m)
         .on("labels.get", hostile_label())
         .on("labels.create", raw(422, "{}"))
         .on("labels.update", raw(200, "{}"));
-    let (_, fake) = run(&m, fake, Vec::new(), writes_marks::prepare);
-    runs.push(("prepare".to_string(), Vec::new(), fake));
+    let (_, fake) = run(
+        &m,
+        fake,
+        writes_marks::prepare_words(),
+        writes_marks::prepare,
+    );
+    runs.push(("prepare".to_string(), writes_marks::prepare_words(), fake));
 
     let mut writes = 0;
     for (name, words, fake) in &runs {
