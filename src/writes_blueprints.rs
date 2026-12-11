@@ -1263,15 +1263,12 @@ pub fn edit_comment_as<T: Transport>(
     }
 }
 
-/// A body piece as the sending path takes it. The call's text and the
-/// line ends go as they are. A rendered marker needs the sending path's
-/// own piece for it (the shared patch of this work); until it has one,
-/// its words go as a word of the call, which they are not, so the
-/// sending path refuses the write before the send, `Refused(Invalid)`.
+/// A body piece as the sending path takes it: the call's text, the line
+/// ends and each rendered marker, each as its own piece.
 fn wired(piece: Piece) -> writes_rest::Piece {
     match piece {
         Piece::Given(t) => writes_rest::Piece::Given(t),
         Piece::Word(w) => writes_rest::Piece::Word(w),
-        Piece::Marker(r) => writes_rest::Piece::Given(r.0),
+        Piece::Marker(r) => writes_rest::Piece::Marker(r),
     }
 }

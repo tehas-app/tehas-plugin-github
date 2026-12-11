@@ -905,12 +905,8 @@ fn our_comment_is_read_then_patched_once() {
 
 /// The question comment, its marker in, edited (in-tree :1350): the body
 /// [`wb::edit_body`] makes is the in-tree bytes (the parity law's first
-/// case), its marker a rendered piece. The sending path of this base
-/// takes no rendered piece: it reads the marker's words as a word the
-/// call did not give and refuses the write before the send,
-/// `Refused(Invalid)`, after the read alone. The shared patch of this
-/// work gives the sending path that piece; this law then holds the
-/// PATCH to those bytes.
+/// case), its marker a rendered piece, and the one PATCH carries those
+/// bytes.
 #[test]
 fn a_comment_edit_keeping_its_marker_sends_only_through_a_rendered_piece() {
     let m = mapping();
@@ -935,9 +931,12 @@ fn a_comment_edit_keeping_its_marker_sends_only_through_a_rendered_piece() {
         &none(),
         &QUESTION_AT.to_string(),
     );
-    assert_eq!(got, invalid());
-    assert_eq!(w.asked(), 0);
-    assert_eq!(methods(&fake), ["GET"]);
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
 }
 
 /// in-tree :213, :216-230 and :1623: a comment edit that may have landed
