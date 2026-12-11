@@ -92,6 +92,12 @@ CREDENTIALED = ["api"]
 # instance (the ruling of 2026-12-09 on tehas-factory#3326); every
 # other variable of a graphql route stays an argument word, which the
 # host fills from the typed arguments of the port call in flight. The
+# four write routes the tickets share with the blueprints and the
+# changes (an issue's update and comment, a label put on and taken off)
+# name their issue `no`, of the intent: the shim gives every such write
+# its issue's number by that name, and the host fills the path from the
+# call and refuses another (decision 1155). Each served read and write
+# names every route its code sends, and no other (decision 1167). The
 # factory's copy of the table moves with these bytes. The sha256 pins
 # the mapping whole: a changed, added or removed route or method, or a
 # source word moved either way, fails here, not first at the host's
@@ -102,7 +108,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "b43335f33e9dde0b0f7d0573ed691fba57e901b858b1690d0477f91f86bc4a27"
+ROUTES_SHA256 = "4fedc5cbf6985035ff2e2990a3a5724acfad88717bc71e24792a0eaabbae375b"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the

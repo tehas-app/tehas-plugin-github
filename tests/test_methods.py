@@ -41,11 +41,13 @@ SCHEMA_SHA256 = "45327d27133b45369cadd8591873260cfee6fb018dfd75b3322f3542762a946
 OPERATIONS_SHA256 = "0ecdefaa550c2ca78d05ac19d4fa2621fbf0247f233821c5d8acb05e3f1e9ede"
 
 # The reads the plugin serves, each by the shim's entry name, with every
-# route operation a call of it may send. The served reads of
-# src/adapter_export.rs (SERVED_READS) are here by the entry their port
-# method enters: a read the component answers on more than one document,
-# by the filter asked, names each of them. The last five are the reads
-# the table adds over REST.
+# route operation a call of it may send, in the order the table names
+# them. The served reads of src/adapter_export.rs (SERVED_READS) are here
+# by the entry their port method enters: a read the component answers on
+# more than one document, by the filter asked, names each of them, and a
+# read that asks a question beside its own names the question's route
+# too (ENTRY_ROWS below says which rows each entry's code asks). The
+# last five are the reads the table adds over REST.
 READS: dict[str, tuple[str, ...]] = {
     "tickets.notes": ("tickets.notes",),
     "code-host.releases": ("code_host.releases",),
@@ -74,14 +76,86 @@ READS: dict[str, tuple[str, ...]] = {
     "board.open_work": ("OpenWork",),
     "board.as_blockers": ("ItemsWithState",),
     "board.open_changes": ("BoardPulls", "BoardPullsFiles"),
-    "code-host.changes": ("PullsList", "PullsListViewer", "PullsByNumber", "PullsByNumberViewer"),
+    "code-host.changes": (
+        "PullsList",
+        "PullsListViewer",
+        "PullsByNumber",
+        "PullsByNumberViewer",
+        "PullsListBodies",
+        "PullsListViewerBodies",
+        "PullsByNumberBodies",
+        "PullsByNumberViewerBodies",
+    ),
     "code-host.activity": ("PullEvents",),
     "code-host.facts": ("repos.get",),
     "code-host.remote": ("repos.get",),
-    "blueprints.blueprint": ("issues.get", "tickets.notes"),
-    "tickets.ticket": ("issues.get",),
-    "blueprints.comments": ("tickets.notes",),
+    "blueprints.blueprint": ("issues.get", "BodyEdit", "tickets.notes"),
+    "tickets.ticket": ("issues.get", "IssueFirst", "repos.get"),
+    "blueprints.comments": ("issues.get", "tickets.notes"),
 }
+
+# The rows of SERVED_READS (src/adapter_export.rs), each `port.method`,
+# that the code of each entry asks: the gate of the export lets a port
+# ask only its own rows, each row one operation. Each served
+# read is the export's method of the entry's name; the reads of one
+# issue are `reads_rest::issue`'s (src/reads_issue.rs): `blueprint`
+# reads the issue, its last body edit where it changed, and its notes;
+# `comments` reads the issue and one page of its notes; `ticket` reads
+# the issue, the question beside it, and the repository once on a 404
+# (`visible_or`). The changes read asks the document of its filter
+# (`changes`, the eight documents of the list, the viewer, the numbers
+# and their Bodies twins), and the board's open changes ask the files'
+# document where the files are asked.
+ENTRY_ROWS: dict[str, tuple[str, ...]] = {
+    "tickets.notes": ("tickets.notes",),
+    "code-host.releases": ("code_host.releases",),
+    "identity.me": ("identity.me",),
+    "code-host.branch": ("code_host.branch",),
+    "code-host.resolve_tag": ("code_host.resolve-tag",),
+    "code-host.tags": ("code_host.tags",),
+    "code-host.branch_checks": ("code_host.branch-checks",),
+    "tickets.history": ("tickets.history",),
+    "tickets.blockers": ("tickets.blockers",),
+    "tickets.parts": ("tickets.parts",),
+    "tickets.recent": ("tickets.recent",),
+    "tickets.search": ("tickets.search",),
+    "tickets.closed_since": ("tickets.closed-since",),
+    "tickets.kinds": ("tickets.kinds",),
+    "tickets.marks": ("tickets.marks",),
+    "tickets.list": ("tickets.list",),
+    "tickets.count": ("tickets.count",),
+    "tickets.several_with_closers": ("tickets.several-with-closers",),
+    "tickets.several": ("tickets.several",),
+    "blueprints.search": ("blueprints.search",),
+    "blueprints.body_edits": ("blueprints.body-edits",),
+    "blueprints.body_edits_of": ("blueprints.body-edits-of",),
+    "blueprints.body_edits_together": ("blueprints.body-edits-together",),
+    "code-host.changed_files": ("code_host.changed-files",),
+    "board.open_work": ("board.open-work",),
+    "board.as_blockers": ("board.as-blockers",),
+    "board.open_changes": ("board.open-changes", "board.open-changes-files"),
+    "code-host.changes": (
+        "code_host.changes",
+        "code_host.changes-viewer",
+        "code_host.changes-numbers",
+        "code_host.changes-numbers-viewer",
+        "code_host.changes-bodies",
+        "code_host.changes-viewer-bodies",
+        "code_host.changes-numbers-bodies",
+        "code_host.changes-numbers-viewer-bodies",
+    ),
+    "code-host.activity": ("code_host.activity",),
+    "code-host.facts": ("code_host.facts",),
+    "code-host.remote": ("code_host.remote",),
+    "blueprints.blueprint": ("blueprints.blueprint", "blueprints.blueprint-edit", "blueprints.blueprint-notes"),
+    "tickets.ticket": ("tickets.ticket", "tickets.ticket-beside", "tickets.ticket-seen"),
+    "blueprints.comments": ("blueprints.comments", "blueprints.blueprint-notes"),
+}
+
+EXPORT = ROOT / "src" / "adapter_export.rs"
+SERVED_ROW = re.compile(
+    r'ServedRead\s*\{\s*port:\s*"([^"]+)",\s*method:\s*"([^"]+)",\s*operation:\s*"([^"]+)",\s*\}'
+)
 
 # The labels of the factory's table (host/labels.tsv, nineteen rows),
 # each made or put back at most by a create and the update that follows
@@ -99,9 +173,10 @@ LABELS = 19
 # settle one (port/code_host_writes.rs, pull_before), and the open pulls
 # of a head before a change is opened and to settle one
 # (port/code_host_writes/open.rs, pulls_of). A mark on a ticket reads
-# its label first, and the issue settles it.
+# nothing first, as in-tree (port/writes.rs:11 and :122-126), and the
+# issue settles it.
 WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
-    "ticket-writes.mark": (1, ("labels.get", "issue_labels.add", "issues.get")),
+    "ticket-writes.mark": (1, ("issue_labels.add", "issues.get")),
     "ticket-writes.unmark": (1, ("issue_labels.remove", "issues.get")),
     "ticket-writes.ensure_mark": (2, ("labels.create", "labels.update")),
     "ticket-writes.prepare": (2 * LABELS, ("labels.get", "labels.create", "labels.update")),
@@ -122,18 +197,20 @@ WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
 
 # The values the shim gives each write entry, by name: what the host
 # fills a route's intent variable from (shim.rs, `Entry::of` of each
-# write). A ticket names its issue `key`, a blueprint and a change name
-# theirs `no`, and a comment its id `id`.
+# write). A ticket names its `key`, and beside it its issue's number as
+# `no` (`Entry::issue`, tehas-app/tehas-factory fac-bind, decision
+# 1155); a blueprint and a change name theirs `no`, and a comment its id
+# `id`.
 SHIM_VALUES: dict[str, tuple[str, ...]] = {
-    "ticket-writes.mark": ("key",),
-    "ticket-writes.unmark": ("key",),
+    "ticket-writes.mark": ("key", "no"),
+    "ticket-writes.unmark": ("key", "no"),
     "ticket-writes.ensure_mark": (),
     "ticket-writes.prepare": (),
     "ticket-writes.prepare_one": (),
-    "ticket-writes.close": ("key",),
-    "ticket-writes.close_at": ("key",),
-    "ticket-writes.note": ("key", "body"),
-    "ticket-writes.edit": ("key", "title", "text"),
+    "ticket-writes.close": ("key", "no"),
+    "ticket-writes.close_at": ("key", "no"),
+    "ticket-writes.note": ("key", "no", "body"),
+    "ticket-writes.edit": ("key", "no", "title", "text"),
     "blueprint-writes.open": (),
     "blueprint-writes.edit": ("no", "title", "body"),
     "blueprint-writes.comment": ("no", "body"),
@@ -146,18 +223,24 @@ SHIM_VALUES: dict[str, tuple[str, ...]] = {
 
 # The value of each write that names what it writes to, and its type:
 # the write's intent. A write of no such value (a new item, a label of
-# the repository) has an empty intent.
+# the repository) has an empty intent. A ticket's `key` is no target: it
+# may be a key and not a number, and its issue's number comes beside it
+# as `no`, the one word a route shared with blueprints and changes binds.
 TARGETS: dict[str, tuple[str, str]] = {
-    "key": ("key", "number"),
     "no": ("no", "number"),
     "id": ("id", "bigid"),
 }
 
-# The write routes no variable can bind to the intent: methods that name
-# their target by two value names send them, a ticket's `key` beside a
-# blueprint's or a change's `no`, and the host fills an intent variable
-# by one name. Their target is a typed argument the adapter gives.
-UNBOUND = frozenset({"issues.update", "issues.comment", "issue_labels.add", "issue_labels.remove"})
+# The write routes the tickets share with the blueprints and the changes,
+# each with its path as the frozen names give it (rc.6): each binds its
+# issue as the shim's `no`, of the intent, so the host fills it from the
+# call and refuses another (decision 1155).
+ISSUE_WRITES: dict[str, str] = {
+    "issues.update": "/repos/{owner}/{repo}/issues/{number}",
+    "issues.comment": "/repos/{owner}/{repo}/issues/{number}/comments",
+    "issue_labels.add": "/repos/{owner}/{repo}/issues/{number}/labels",
+    "issue_labels.remove": "/repos/{owner}/{repo}/issues/{number}/labels/{name}",
+}
 
 # The words the gate has a type of (table.rs, `typed`): the contract's
 # list without `id`, which the host refuses as a ty.
@@ -278,6 +361,20 @@ class Methods(unittest.TestCase):
             self.assertEqual(m.get("operations"), list(operations), f"{name}: not the routes it sends")
             self.assertEqual(m.get("writes"), writes, f"{name}: not the writes one call may make")
 
+    def test_every_served_read_names_exactly_the_routes_its_rows_ask(self) -> None:
+        source = EXPORT.read_text(encoding="utf-8")
+        _, _, body = source.partition("const SERVED_READS")
+        rows = {f"{p}.{m}": o for p, m, o in SERVED_ROW.findall(body.partition("];")[0])}
+        self.assertGreater(len(rows), 40, "SERVED_READS reads as too few rows")
+        asked = {row for named in ENTRY_ROWS.values() for row in named}
+        self.assertEqual(sorted(set(rows) - asked), [], "a served read no entry asks")
+        self.assertEqual(sorted(asked - set(rows)), [], "an entry asks a row SERVED_READS lacks")
+        self.assertEqual(sorted(ENTRY_ROWS), sorted(READS), "an entry with no rows, or rows of no entry")
+        for entry, named in ENTRY_ROWS.items():
+            sent = {rows[r] for r in named}
+            self.assertEqual(sorted(sent), sorted(READS[entry]), f"{entry}: not the routes its rows ask")
+            self.assertEqual(len(READS[entry]), len(set(READS[entry])), f"{entry}: a route named twice")
+
     def test_the_table_names_no_method_outside_the_served_set(self) -> None:
         extra = sorted(set(methods_of(table())).difference(served()))
         self.assertEqual(extra, [], "the table names a method the plugin does not serve")
@@ -370,9 +467,6 @@ class Intents(unittest.TestCase):
             op = text(route.get("operation"))
             naming = naming_of(methods, text(op))
             targets = {tuple(intent_of(n).items()) for n in naming}
-            if op in UNBOUND:
-                self.assertGreater(len(targets), 1, f"{op}: one target, so it binds it")
-                continue
             if targets == {()}:
                 continue
             self.assertEqual(len(targets), 1, f"{op}: two targets, so it is unbound")
@@ -380,6 +474,32 @@ class Intents(unittest.TestCase):
             want = {"name": field, "ty": ty, "source": "intent"}
             self.assertIn(want, variables_of(route), f"{op}: its target {field} is not bound")
             self.assertIn(field, path_names(route), f"{op}: its target {field} is no path variable")
+
+    def test_each_shared_issue_write_binds_no_of_the_intent(self) -> None:
+        t = table()
+        by_name = {text(r.get("operation")): r for r in routes_of(t)}
+        for op, frozen in ISSUE_WRITES.items():
+            route = by_name[op]
+            path = text(route.get("path"))
+            # The same path the frozen name gives, its issue's place named
+            # `no`: filled with the same number, the same bytes.
+            self.assertEqual(path.replace("{no}", "{number}"), frozen, f"{op}: not its frozen path")
+            self.assertIn("no", path_names(route), f"{op}: no `no` in its path")
+            issue = [v for v in variables_of(route) if v.get("name") in ("no", "number")]
+            self.assertEqual(issue, [{"name": "no", "ty": "number", "source": "intent"}], f"{op}: its issue")
+
+    def test_every_method_naming_a_shared_issue_write_carries_no_in_its_intent(self) -> None:
+        methods = methods_of(table())
+        named = 0
+        for op in ISSUE_WRITES:
+            for n in naming_of(methods, op):
+                named += 1
+                intent = methods[n].get("intent")
+                self.assertIsInstance(intent, dict, f"{op}: named by {n}, a method of no intent")
+                assert isinstance(intent, dict)
+                self.assertEqual(intent.get("no"), "number", f"{op}: {n} gives no `no` of type number")
+                self.assertIn("no", SHIM_VALUES.get(n, ()), f"{op}: {n}'s entry gives no `no`")
+        self.assertEqual(named, 11, "the shared issue writes are not named by their eleven methods")
 
 
 class NoMutation(unittest.TestCase):

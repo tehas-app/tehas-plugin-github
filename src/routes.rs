@@ -615,18 +615,15 @@ mod tests {
         let removed = request(
             &m,
             "issue_labels.remove",
-            &call(&[("name", "tehas:ready"), ("number", "7")], &[]),
+            &call(&[("name", "tehas:ready"), ("no", "7")], &[]),
         )
         .expect("a request");
         assert_eq!(removed.method, "DELETE");
         assert_eq!(
             removed.path,
-            "/repos/{owner}/{repo}/issues/{number}/labels/{name}"
+            "/repos/{owner}/{repo}/issues/{no}/labels/{name}"
         );
-        assert_eq!(
-            removed.args,
-            pairs(&[("number", "7"), ("name", "tehas:ready")])
-        );
+        assert_eq!(removed.args, pairs(&[("no", "7"), ("name", "tehas:ready")]));
         let edited = request(
             &m,
             "comments.update",
@@ -660,6 +657,81 @@ mod tests {
             },
         )
         .is_err());
+    }
+
+    /// The four write routes the tickets share with the blueprints and
+    /// the changes bind their issue as the shim's `no`, of the intent
+    /// (decision 1155): the host fills it from the call's own value and
+    /// refuses another. The core gives that value under `no`, so the
+    /// filled path is the bytes the frozen template of `{number}` made;
+    /// a word under the old name `number` builds nothing.
+    #[test]
+    fn the_shared_issue_writes_bind_no_of_the_intent() {
+        let m = committed();
+        let body = || Some(b"{}".to_vec());
+        for (operation, template, extra) in [
+            ("issues.update", "/repos/{owner}/{repo}/issues/{no}", None),
+            (
+                "issues.comment",
+                "/repos/{owner}/{repo}/issues/{no}/comments",
+                None,
+            ),
+            (
+                "issue_labels.add",
+                "/repos/{owner}/{repo}/issues/{no}/labels",
+                None,
+            ),
+            (
+                "issue_labels.remove",
+                "/repos/{owner}/{repo}/issues/{no}/labels/{name}",
+                Some(("name", "tehas:ready")),
+            ),
+        ] {
+            let route = m.route(operation).expect(operation);
+            let bound: Vec<(&str, &str, &str)> = route
+                .variables
+                .iter()
+                .filter(|v| v.source == "intent")
+                .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+                .collect();
+            assert_eq!(bound, [("no", "number", "intent")], "{operation}");
+            assert!(
+                route.variables.iter().all(|v| v.name != "number"),
+                "{operation}"
+            );
+            let given = |issue: (&str, &str)| Call {
+                arguments: std::iter::once(issue)
+                    .chain(extra)
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                query: Vec::new(),
+                variables: Vec::new(),
+                body: if operation == "issue_labels.remove" {
+                    None
+                } else {
+                    body()
+                },
+                trigger: None,
+            };
+            let sent = request(&m, operation, &given(("no", "7"))).expect(operation);
+            assert_eq!(sent.path, template, "{operation}");
+            assert_eq!(
+                sent.args.first(),
+                Some(&("no".to_string(), "7".to_string()))
+            );
+            // Filled with the same number, the path is the frozen one's.
+            let filled = sent.args.iter().fold(sent.path.clone(), |p, (k, v)| {
+                p.replace(&format!("{{{k}}}"), v)
+            });
+            let frozen = template
+                .replace("{no}", "7")
+                .replace("{name}", "tehas:ready");
+            assert_eq!(filled, frozen, "{operation}");
+            assert!(
+                request(&m, operation, &given(("number", "7"))).is_err(),
+                "{operation}: the old word builds a request"
+            );
+        }
     }
 
     /// The words the host fills are never the caller's: an argument that

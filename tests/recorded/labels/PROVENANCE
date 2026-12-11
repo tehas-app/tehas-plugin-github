@@ -1,0 +1,4 @@
+# The factory's labels, which src/table.rs's label specs are held to row
+# by row, in file order (the law `the_label_specs_are_the_factorys_labels_row_by_row`).
+# The copy is byte for byte; its digest is its row of SHA256SUMS.
+labels.tsv: from tehas-app/tehas-factory host/labels.tsv at main: the nineteen labels the factory makes, each its name, colour, text and the mark it spells, tab separated
