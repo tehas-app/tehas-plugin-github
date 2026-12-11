@@ -46,7 +46,7 @@ use crate::reads_graphql::revision_of;
 use crate::reads_rest::epoch;
 use crate::routes::{self, Call};
 use crate::transport::Transport;
-use crate::writes_rest::{unsent, Did, Field, Settled, Settler, Write, Writer};
+use crate::writes_rest::{self, unsent, Did, Field, Settled, Settler, Write, Writer};
 
 /// The read of one issue: before every write, and the settle of a close
 /// and an edit.
@@ -122,8 +122,9 @@ pub fn close_at<T: Transport>(
 /// `key`. Its body is [`written`], refused before any request; then the
 /// issue read, then one `POST` (writes.rs:175-184). A note that may have
 /// landed is settled by one read of the issue's notes at the place the
-/// read before counted: the note there with the bytes sent is done;
-/// anything else stays `sent: Maybe`.
+/// read before counted: the note there with the bytes sent, written by an
+/// App account ([`writes_rest::by_an_app`]), is done; anything else, a
+/// person's comment of the same bytes among it, stays `sent: Maybe`.
 pub fn note<T: Transport>(
     w: &mut Writer<'_, T>,
     key: &wit_site::TicketKey,
@@ -164,7 +165,10 @@ pub fn note<T: Transport>(
             let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
             let list = v.as_array().ok_or_else(malformed)?;
             match list.get(at) {
-                Some(c) if c.get("body").and_then(Value::as_str) == Some(sent.as_str()) => {
+                Some(c)
+                    if c.get("body").and_then(Value::as_str) == Some(sent.as_str())
+                        && writes_rest::by_an_app(c) =>
+                {
                     comment_of(c, &number).map(Some)
                 }
                 _ => Ok(None),

@@ -468,6 +468,22 @@ pub fn unsent(o: Outcome) -> Outcome {
     }
 }
 
+/// Whether a comment as GitHub answers it was written by an App
+/// account: its `user` has an account id and the type `Bot`, as the
+/// comment edit holds its author. A settle takes a comment it finds as
+/// the one it sent only then; the component knows no account id of the
+/// factory's own, so this is the most it can hold the author to.
+pub fn by_an_app(comment: &serde_json::Value) -> bool {
+    let user = comment.get("user");
+    user.and_then(|u| u.get("id"))
+        .and_then(serde_json::Value::as_u64)
+        .is_some()
+        && user
+            .and_then(|u| u.get("type"))
+            .and_then(serde_json::Value::as_str)
+            == Some("Bot")
+}
+
 /// The refusal of a write the plugin does not serve: the ports'
 /// `Refused(Unsupported)`, with nothing sent.
 pub fn unsupported<V>() -> Did<V> {

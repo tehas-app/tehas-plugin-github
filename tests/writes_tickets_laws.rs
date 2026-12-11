@@ -1285,3 +1285,36 @@ fn a_note_timeout_is_settled_by_one_read_and_never_resent() {
         );
     }
 }
+/// The note the settle finds is claimed as ours only where an App
+/// account wrote it, `user.type` "Bot" with an id, as the comment edit
+/// holds its author: a person, an App account with no id, or no author,
+/// who posted the same bytes at the place the read before counted,
+/// leaves the note `sent: Maybe`, never done with another's comment.
+#[test]
+fn a_note_settle_claims_only_an_app_accounts_comment() {
+    let m = mapping();
+    let text = "Tehas cycle stopped.";
+    let sent = markers_edit::written(text, &[], 7).expect("written");
+    let authored = |user: Value| {
+        let Ok(page) = notes_with(Some(&sent)) else {
+            unreachable!("the page is made here")
+        };
+        let mut v: Value = serde_json::from_slice(&page.body).expect("json");
+        v[2]["user"] = user;
+        raw(200, &v.to_string())
+    };
+    for user in [
+        serde_json::json!({"login": "mallory", "id": 666, "type": "User"}),
+        serde_json::json!({"login": "an-app[bot]", "type": "Bot"}),
+        Value::Null,
+    ] {
+        let mut fake = Fake::new(&m)
+            .on(GET, answer(200, "issue-7.json"))
+            .on(COMMENT, timeout())
+            .on(NOTES, authored(user.clone()));
+        let mut w = Writer::new(&mut fake, Some(&m), None, note_words("7", text, &[]));
+        let got = writes_tickets::note(&mut w, &key("7"), text, &[]);
+        assert_eq!(got.map(|p| p.id), Err(maybe(Passing::Timeout)), "{user}");
+        assert_eq!(fake.operations(), [GET, COMMENT, NOTES], "{user}");
+    }
+}

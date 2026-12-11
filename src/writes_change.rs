@@ -530,9 +530,10 @@ fn comment_of(v: &Value, pull: &str) -> Did<wit_site::PostedCommentId> {
 
 /// The settle of a comment that may have landed: one read of the pull
 /// request's comments at the place the read before counted. The comment
-/// there with the bytes sent, held to the pull request, is done;
-/// anything else stays `sent: Maybe`, never `sent: No`, as the tickets
-/// realm settles a note.
+/// there with the bytes sent, written by an App account
+/// (`writes_rest::by_an_app`) and held to the pull request, is done;
+/// anything else, a person's comment of the same bytes among it, stays
+/// `sent: Maybe`, never `sent: No`, as the tickets realm settles a note.
 fn settle_comment<T: Transport>(
     s: &mut Settler<'_, T>,
     number: &str,
@@ -557,7 +558,10 @@ fn settle_comment<T: Transport>(
         let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
         let list = v.as_array().ok_or_else(malformed)?;
         match list.get(at) {
-            Some(c) if c.get("body").and_then(Value::as_str) == Some(body) => {
+            Some(c)
+                if c.get("body").and_then(Value::as_str) == Some(body)
+                    && crate::writes_rest::by_an_app(c) =>
+            {
                 comment_of(c, &pull.link).map(Some)
             }
             _ => Ok(None),

@@ -1058,6 +1058,37 @@ fn a_comment_that_may_have_landed_is_settled_by_one_read_and_never_sent_again() 
     }
 }
 
+/// (c) The comment the settle finds is claimed as ours only where an App
+/// account wrote it, `user.type` "Bot" with an id, as the comment edit
+/// holds its author: a person, an App account with no id, or no author,
+/// who posted the same bytes at the place the read before counted,
+/// leaves the comment `sent: Maybe`.
+#[test]
+fn a_comment_settle_claims_only_an_app_accounts_comment() {
+    let m = mapping();
+    let body = "The refresh is done.";
+    for user in [
+        serde_json::json!({"login": "mallory", "id": 666, "type": "User"}),
+        serde_json::json!({"login": "an-app[bot]", "type": "Bot"}),
+        Value::Null,
+    ] {
+        let mut page: Value =
+            serde_json::from_slice(&recorded("notes-8-page-1.json")).expect("json");
+        page[2]["user"] = user.clone();
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("issues.comment", timeout())
+            .on("tickets.notes", raw(200, &page.to_string()));
+        assert_eq!(
+            comment(&m, &mut fake, "8", body, &[]),
+            Err(maybe(Passing::Timeout)),
+            "{user}"
+        );
+        assert_eq!(fake.writes(), 1, "{user}");
+        assert_eq!(fake.of("tickets.notes").len(), 1, "{user}");
+    }
+}
+
 // ------------------------------------------------------------- the routes
 
 /// (g) Every request of every path of both writes goes only to the
