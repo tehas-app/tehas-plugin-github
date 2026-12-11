@@ -24,6 +24,13 @@
 //!   [`Field::Flag`]). A value that is no word of the call, or a key
 //!   named twice, is `Refused(Invalid)` before the send: no byte read
 //!   from the site, or made up, reaches a body.
+//! - A path value ([`Write::arguments`]) is held the same way: each is
+//!   one of the call's words, whole, or the write is `Refused(Invalid)`
+//!   before the send.
+//! - A call's typed markers give words through a pure [`Render`] the
+//!   export applies ([`marker_words`]): the marker bytes a note or a
+//!   comment carries count as the call's because they are a function of
+//!   its markers alone.
 //! - The writer keeps its tally of the writes it asked of the host
 //!   ([`Writer::asked`]); the outcome that stops a call is the realm
 //!   function's `Err`, which the export writes to the handle's tally
@@ -70,6 +77,36 @@ pub enum Field {
     Words(Vec<&'static str>),
     /// A flag of the code's own: a JSON boolean.
     Flag(bool),
+}
+
+/// A pure render of one typed marker to the bytes a body carries, or
+/// None for a marker it cannot write: a function of the marker alone,
+/// which a realm module gives and the export applies to the call's own
+/// markers (decision 1146).
+pub type Render = fn(&wit_site::Marker) -> Option<String>;
+
+/// The words a call's typed markers give: each marker's bytes as
+/// `render` writes them, one word each, in order. The bytes are of the
+/// call because they are a pure function of its typed markers, so they
+/// count as its words; a marker the render cannot write gives none, and
+/// so does a render that gives other bytes when asked again, which is no
+/// function of the marker alone. The export adds these to the words it
+/// gives the writer; a realm module cannot.
+pub fn marker_words(markers: &[wit_site::Marker], render: Render) -> Vec<String> {
+    markers
+        .iter()
+        .filter_map(|marker| match (render(marker), render(marker)) {
+            (Some(once), Some(again)) if once == again => Some(once),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The render of a write whose realm has given none yet: it writes no
+/// marker, so a call's markers give no word and a body that carries
+/// marker bytes is refused.
+pub fn unrendered(_: &wit_site::Marker) -> Option<String> {
+    None
 }
 
 /// One write: the mapping's operation, the caller's value of each of its
@@ -253,8 +290,8 @@ impl<'a, T: Transport> Writer<'a, T> {
 
 /// The request of `write`, or the refusal that keeps it from the host:
 /// an operation that is no rest write of the mapping is `Unsupported`;
-/// a body value that is no word of `given`, or words the builder cannot
-/// build from, is `Invalid`.
+/// a path value or a body value that is no word of `given`, or words the
+/// builder cannot build from, is `Invalid`.
 fn outbound(
     mapping: &Mapping,
     write: &Write,
@@ -265,6 +302,15 @@ fn outbound(
     }) && mapping.is_write(write.operation);
     if !is_rest_write {
         return Err(Refusal::Unsupported);
+    }
+    // A path value is one of the call's words, whole, as a body's is: no
+    // byte read from the site, or made up, picks what a write reaches.
+    if write
+        .arguments
+        .iter()
+        .any(|(_, value)| !given.iter().any(|g| g == value))
+    {
+        return Err(Refusal::Invalid);
     }
     let body = match &write.body {
         None => None,
@@ -801,5 +847,165 @@ mod tests {
         assert_eq!(w.asked(), 0, "a read is no write");
         assert_eq!(fake.asked.len(), 1);
         assert_eq!(fake.asked[0].method, "GET");
+    }
+
+    // The call's words reach a path too, and a call's typed markers give
+    // words through a pure render (decision 1146).
+
+    /// A label removal of issue 7, its two path values given.
+    fn remove(number: &str, name: &str) -> Write {
+        Write {
+            operation: "issue_labels.remove",
+            arguments: vec![
+                ("number".to_string(), number.to_string()),
+                ("name".to_string(), name.to_string()),
+            ],
+            body: None,
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// Each path value is one of the call's words, whole: a value the
+    /// call did not give, a part of one or one extended, is
+    /// `Refused(Invalid)` before any request; the call's own are sent.
+    #[test]
+    fn a_path_value_not_from_the_call_is_refused_before_the_send() {
+        let m = mapping();
+        let words = vec!["7".to_string(), "needs-work".to_string()];
+        for (number, name) in [
+            ("8", "needs-work"),
+            ("7", "tehas:running"),
+            ("77", "needs-work"),
+            ("7", "needs"),
+            ("", "needs-work"),
+        ] {
+            let mut fake = host(vec![status(200, "[]")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, words.clone());
+            assert_eq!(
+                w.send(&remove(number, name), landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{number} {name}"
+            );
+            assert_eq!(w.asked(), 0);
+            assert!(fake.asked.is_empty(), "{number} {name}");
+        }
+        let mut fake = host(vec![status(200, "[]")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, words);
+        assert_eq!(
+            w.send(&remove("7", "needs-work"), landed),
+            Ok((200, b"[]".to_vec()))
+        );
+        assert_eq!(fake.asked.len(), 1);
+        assert_eq!(fake.asked[0].method, "DELETE");
+    }
+
+    /// The laws' render: a hold cleared, and a blocked marker of no
+    /// ticket; any other marker it cannot write.
+    fn render(marker: &wit_site::Marker) -> Option<String> {
+        match marker {
+            wit_site::Marker::HoldCleared => Some("<!-- tehas:hold-cleared -->".to_string()),
+            wit_site::Marker::Blocked(_) => Some("<!-- tehas:blocked by= -->".to_string()),
+            _ => None,
+        }
+    }
+
+    /// A render that gives other bytes each time it is asked: no pure
+    /// render of the marker.
+    fn drifting(_: &wit_site::Marker) -> Option<String> {
+        static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(format!("<!-- tehas:hold-cleared n={n} -->"))
+    }
+
+    /// A note's text, the call's body and then each marker the call's
+    /// markers render, joined by the code's own line breaks.
+    fn note(pieces: Vec<Piece>) -> Write {
+        Write {
+            operation: "issues.comment",
+            arguments: vec![("number".to_string(), "7".to_string())],
+            body: Some(vec![("body", Field::Text(pieces))]),
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// The bytes a pure render gives of the call's own markers count as
+    /// the call's words, each marker its own word, in order: a body that
+    /// carries them is sent, byte for byte.
+    #[test]
+    fn a_render_of_the_calls_markers_counts_as_the_calls_words() {
+        let markers = [wit_site::Marker::HoldCleared];
+        let rendered = marker_words(&markers, render);
+        assert_eq!(rendered, ["<!-- tehas:hold-cleared -->"]);
+        let mut words = vec!["7".to_string(), "Done here.".to_string()];
+        words.extend(rendered);
+        let m = mapping();
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, words);
+        let write = note(vec![
+            Piece::Given("Done here.".to_string()),
+            Piece::Word("\n\n"),
+            Piece::Given("<!-- tehas:hold-cleared -->".to_string()),
+        ]);
+        assert_eq!(w.send(&write, landed), Ok((201, b"{}".to_vec())));
+        drop(w);
+        assert_eq!(fake.asked.len(), 1);
+        let sent: serde_json::Value =
+            serde_json::from_slice(fake.asked[0].body.as_deref().unwrap_or_default())
+                .unwrap_or_default();
+        assert_eq!(sent["body"], "Done here.\n\n<!-- tehas:hold-cleared -->");
+    }
+
+    /// A render of bytes the call's markers do not give is refused: a
+    /// marker the call did not carry, a marker the render cannot write,
+    /// and a render that is no pure function of the marker give no word,
+    /// so a body that carries such bytes is `Refused(Invalid)` before any
+    /// request.
+    #[test]
+    fn a_render_of_foreign_bytes_is_refused() {
+        let blocked =
+            wit_site::Marker::Blocked(crate::bindings::tehas::adapter::outcome::MarkerBlocked {
+                by: Vec::new(),
+            });
+        assert_eq!(
+            marker_words(std::slice::from_ref(&blocked), render),
+            ["<!-- tehas:blocked by= -->"]
+        );
+        assert!(
+            marker_words(&[wit_site::Marker::Unknown], render).is_empty(),
+            "a marker the render cannot write gives no word"
+        );
+        assert!(
+            marker_words(&[wit_site::Marker::HoldCleared], drifting).is_empty(),
+            "a render that drifts gives no word"
+        );
+        let m = mapping();
+        let foreign = [
+            // Another marker's bytes than the call's.
+            "<!-- tehas:blocked by= -->".to_string(),
+            // The drifting render's first bytes.
+            "<!-- tehas:hold-cleared n=0 -->".to_string(),
+            // The call's marker, extended.
+            "<!-- tehas:hold-cleared --> ".to_string(),
+        ];
+        for bytes in foreign {
+            let mut words = vec!["7".to_string(), "Done here.".to_string()];
+            words.extend(marker_words(&[wit_site::Marker::HoldCleared], render));
+            words.extend(marker_words(&[wit_site::Marker::HoldCleared], drifting));
+            let mut fake = host(vec![status(201, "{}")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, words);
+            let write = note(vec![
+                Piece::Given("Done here.".to_string()),
+                Piece::Word("\n\n"),
+                Piece::Given(bytes.clone()),
+            ]);
+            assert_eq!(
+                w.send(&write, landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{bytes}"
+            );
+            assert!(fake.asked.is_empty(), "{bytes}");
+        }
     }
 }

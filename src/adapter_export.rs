@@ -1584,14 +1584,42 @@ fn key_word(key: &wit_site::TicketKey) -> String {
     }
 }
 
-/// The words a mark gives: a project's own mark names itself; every
-/// other mark is a word of the code's table, which the call does not
-/// give.
+/// The words a mark gives: a project's own mark names itself, and every
+/// mark the label GitHub spells it by, a pure function of the typed mark
+/// by the code's one table (`table::mark_name`), so a write may name the
+/// label in its path or its body. A mark that is no word gives none.
 fn mark_words(mark: &wit_site::Mark) -> Vec<String> {
-    match mark {
-        wit_site::Mark::Project(name) => vec![name.clone()],
-        _ => Vec::new(),
+    let mut words = Vec::new();
+    if let wit_site::Mark::Project(name) = mark {
+        words.push(name.clone());
     }
+    let label = crate::table::mark_name(mark);
+    if !label.is_empty() && !words.contains(&label) {
+        words.push(label);
+    }
+    words
+}
+
+/// The render a call's markers give their words by: a pure function of
+/// each typed marker (decision 1146). No realm writes a marker yet, so it
+/// renders none, and a body that carries marker bytes is refused; the
+/// realm that writes markers gives its own render here.
+const MARKER_RENDER: crate::writes_rest::Render = crate::writes_rest::unrendered;
+
+/// The words of a call with its typed markers: the call's own, then each
+/// marker's bytes as [`MARKER_RENDER`] writes them.
+fn marked(given: Vec<String>, markers: &[wit_site::Marker]) -> Vec<String> {
+    marked_with(given, markers, MARKER_RENDER)
+}
+
+/// [`marked`] through `render`.
+fn marked_with(
+    mut given: Vec<String>,
+    markers: &[wit_site::Marker],
+    render: crate::writes_rest::Render,
+) -> Vec<String> {
+    given.extend(crate::writes_rest::marker_words(markers, render));
+    given
 }
 
 /// The words a close reason gives: the duplicate's key.
@@ -2843,7 +2871,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         body: String,
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        let given = vec![key_word(&key), body.clone()];
+        let given = marked(vec![key_word(&key), body.clone()], &markers);
         self.wrote(given, |w| writes_tickets::note(w, &key, &body, &markers))
     }
 
@@ -2861,6 +2889,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     ) -> Answer<wit_site::WebLink> {
         let mut given = some_words([title.as_ref(), text.as_ref()]);
         given.push(key_word(&key));
+        let given = marked(given, &markers.set);
         self.wrote(given, |w| {
             writes_tickets::edit(w, &key, title.as_deref(), text.as_deref(), &markers, &since)
         })
@@ -3135,6 +3164,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
     fn open_blueprint(&self, new: wit_site::NewBlueprint) -> Answer<wit_site::PostedBlueprintNo> {
         let mut given = body_words(&new.body);
         given.push(new.title.clone());
+        let given = marked(given, &new.markers);
         self.wrote(given, |w| writes_blueprints::open_blueprint(w, &new))
     }
 
@@ -3148,6 +3178,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
     ) -> Answer<wit_site::WebLink> {
         let mut given = some_words([title.as_ref(), body.as_ref()]);
         given.push(no.clone());
+        let given = marked(given, &markers.set);
         self.wrote(given, |w| {
             writes_blueprints::edit(w, &no, title.as_deref(), body.as_deref(), &markers, &since)
         })
@@ -3159,7 +3190,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         body: String,
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        let given = vec![no.clone(), body.clone()];
+        let given = marked(vec![no.clone(), body.clone()], &markers);
         self.wrote(given, |w| {
             writes_blueprints::comment(w, &no, &body, &markers)
         })
@@ -3172,7 +3203,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         markers: wit_site::MarkerEdit,
         since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
-        let given = vec![id.clone(), body.clone()];
+        let given = marked(vec![id.clone(), body.clone()], &markers.set);
         self.wrote(given, |w| {
             writes_blueprints::edit_comment(w, &id, &body, &markers, &since)
         })
@@ -3233,7 +3264,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         body: String,
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        let given = vec![no.clone(), body.clone()];
+        let given = marked(vec![no.clone(), body.clone()], &markers);
         self.wrote(given, |w| {
             writes_change::comment_change(w, &no, &body, &markers)
         })
@@ -3495,6 +3526,61 @@ mod tests {
     thread_local! {
         static FAKED: RefCell<Option<Faked>> = const { RefCell::new(None) };
         static REPLAY: RefCell<Option<Recorded>> = const { RefCell::new(None) };
+    }
+
+    /// A mark gives its label as GitHub spells it, a pure function of the
+    /// typed mark by the code's one table, so a write may name the label
+    /// in its path; a project's own mark names itself; a mark that is no
+    /// word gives none.
+    #[test]
+    fn a_mark_gives_its_label_as_the_calls_word() {
+        use crate::bindings::tehas::adapter::outcome::{Act, State};
+        assert_eq!(
+            mark_words(&wit_site::Mark::State(State::Running)),
+            ["tehas:running"]
+        );
+        assert_eq!(
+            mark_words(&wit_site::Mark::State(State::NeedsPerson)),
+            ["needs-human-attention"]
+        );
+        assert_eq!(
+            mark_words(&wit_site::Mark::Act(Act::Approve)),
+            ["tehas:ready"]
+        );
+        assert_eq!(mark_words(&wit_site::Mark::Epic), ["epic"]);
+        assert_eq!(
+            mark_words(&wit_site::Mark::Project("area-x".to_string())),
+            ["area-x"]
+        );
+        assert!(mark_words(&wit_site::Mark::Unknown).is_empty());
+        assert!(mark_words(&wit_site::Mark::Act(Act::Unknown)).is_empty());
+    }
+
+    /// A call's markers join its words through the render, each marker
+    /// one word after the call's own; with the render the export holds
+    /// until a realm gives its own, they give none.
+    #[test]
+    fn a_calls_markers_join_its_words_through_the_render() {
+        fn render(marker: &wit_site::Marker) -> Option<String> {
+            match marker {
+                wit_site::Marker::HoldCleared => Some("<!-- tehas:hold-cleared -->".to_string()),
+                _ => None,
+            }
+        }
+        let markers = [wit_site::Marker::HoldCleared, wit_site::Marker::Unknown];
+        assert_eq!(
+            marked_with(vec!["7".to_string()], &markers, render),
+            ["7", "<!-- tehas:hold-cleared -->"]
+        );
+        assert_eq!(marked(vec!["7".to_string()], &markers), ["7"]);
+        let edit = wit_site::MarkerEdit {
+            set: vec![wit_site::Marker::HoldCleared],
+            drop: Vec::new(),
+        };
+        assert_eq!(
+            marked_with(Vec::new(), &edit.set, render),
+            ["<!-- tehas:hold-cleared -->"]
+        );
     }
 
     /// What the shell answers in a unit law: the thread's recorded host
