@@ -24,7 +24,7 @@ use github_adapter::bindings::tehas::adapter::outcome as out;
 use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
-use github_adapter::writes_rest::Writer;
+use github_adapter::writes_rest::{self, Writer};
 use github_adapter::{markers_edit, writes_tickets};
 use serde_json::Value;
 use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
@@ -193,10 +193,13 @@ fn close_words(k: &str) -> Vec<String> {
 }
 
 /// The words the export gives a note, with the rendered markers the
-/// export adds at landing (decision 1146; the hook of the shared patch).
+/// export adds: the one marker words function, through the one render.
 fn note_words(k: &str, body: &str, markers: &[wit::Marker]) -> Vec<String> {
     let mut given = vec![k.to_string(), body.to_string()];
-    given.extend(markers_edit::marker_words(markers));
+    given.extend(writes_rest::marker_words(
+        markers,
+        markers_edit::render_words,
+    ));
     given
 }
 
@@ -210,7 +213,10 @@ fn edit_words(
 ) -> Vec<String> {
     let mut given: Vec<String> = title.into_iter().chain(text).map(str::to_string).collect();
     given.push(k.to_string());
-    given.extend(markers_edit::marker_words(&edit.set));
+    given.extend(writes_rest::marker_words(
+        &edit.set,
+        markers_edit::render_words,
+    ));
     given
 }
 
@@ -571,7 +577,10 @@ fn render_is_the_one_markers_body_and_the_words_the_export_adds() {
             match markers_edit::written("", std::slice::from_ref(&m), 7) {
                 Ok(body) => {
                     assert_eq!(markers_edit::render_words(&m), Some(body.clone()));
-                    assert_eq!(markers_edit::marker_words(&[m]), vec![body]);
+                    assert_eq!(
+                        writes_rest::marker_words(&[m], markers_edit::render_words),
+                        vec![body]
+                    );
                 }
                 Err(_) => assert!(
                     markers_edit::render(&m).is_none()

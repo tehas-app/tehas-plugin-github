@@ -1402,13 +1402,12 @@ fn the_rendered_body_is_byte_equal_to_the_in_tree_edit() {
     }
 }
 
-/// Condition 1, the render: each marker's words are its row of the
-/// in-tree table (host/markers.tsv, table.rs:136-163), optional fields
-/// left out with their space.
-#[test]
-fn each_marker_renders_its_table_row() {
+/// One marker of each kind the table writes, with its row's words
+/// (host/markers.tsv, table.rs:136-163), optional fields left out with
+/// their space.
+fn written_markers() -> Vec<(wo::Marker, String)> {
     let sha = "ab".repeat(32);
-    let cases: Vec<(wo::Marker, String)> = vec![
+    vec![
         (
             question("7", 1),
             "<!-- tehas:question kind=plan issue=7 turn=1 -->".into(),
@@ -1483,14 +1482,13 @@ fn each_marker_renders_its_table_row() {
             }),
             "<!-- tehas:declined question=2501230002 -->".into(),
         ),
-    ];
-    for (m, want) in cases {
-        let got = markers_edit::render(&m).map(|r| r.as_str().to_string());
-        assert_eq!(got.as_deref(), Some(want.as_str()), "{m:?}");
-    }
-    // A marker that is not writable renders nothing (in-tree
-    // marker.rs:461 `writable`).
-    for m in [
+    ]
+}
+
+/// Markers the table cannot write (in-tree marker.rs:461 `writable`).
+fn unwritten_markers() -> Vec<wo::Marker> {
+    let sha = "ab".repeat(32);
+    vec![
         question("07", 1),
         question("0", 1),
         question("7", 0),
@@ -1511,12 +1509,43 @@ fn each_marker_renders_its_table_row() {
             base: sha.clone(),
             note: "Note.\r".into(),
         }),
-    ] {
+    ]
+}
+
+/// Condition 1, the render: each marker's words are its row of the
+/// in-tree table (host/markers.tsv, table.rs:136-163), optional fields
+/// left out with their space.
+#[test]
+fn each_marker_renders_its_table_row() {
+    for (m, want) in written_markers() {
+        let got = markers_edit::render(&m).map(|r| r.as_str().to_string());
+        assert_eq!(got.as_deref(), Some(want.as_str()), "{m:?}");
+    }
+    // A marker that is not writable renders nothing.
+    for m in unwritten_markers() {
         assert!(markers_edit::render(&m).is_none(), "{m:?}");
     }
 }
 
-/// Decision 1146: a site body that does not parse into typed markers,
+/// `site.marker-text` answers the words the component writes for each
+/// marker kind it writes, the one render's bytes, and `""` for a marker
+/// the table cannot write, a project's own among them (wit/adapter.wit,
+/// `marker-text`).
+#[test]
+fn the_marker_text_is_the_words_the_component_writes() {
+    use github_adapter::adapter_export::Site;
+    use github_adapter::bindings::exports::tehas::adapter::site::Guest;
+    for (m, want) in written_markers() {
+        assert_eq!(<Site as Guest>::marker_text(m.clone()), want, "{m:?}");
+    }
+    let mut unwritten = unwritten_markers();
+    unwritten.push(project("needs-work"));
+    for m in unwritten {
+        assert_eq!(<Site as Guest>::marker_text(m.clone()), "", "{m:?}");
+    }
+}
+
+/// A site body that does not parse into typed markers,
 /// the item's text and line ends (a marker that shares a line, one that
 /// does not read, another item's marker) is `Refused(Invalid)`, with no
 /// PATCH. A text split by a marker parses under the one layout

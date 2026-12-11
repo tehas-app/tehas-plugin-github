@@ -74,14 +74,6 @@ pub fn render_words(m: &wit_site::Marker) -> Option<String> {
     render(m).map(|r| r.0)
 }
 
-/// The rendered bytes of the call's typed markers, each [`render`]s, in
-/// the order given: the words the export adds to the call's words for a
-/// note, a comment and the set of a marker edit (decision 1146). Pure in
-/// the typed markers: a marker [`render`] cannot write gives none.
-pub fn marker_words(markers: &[wit_site::Marker]) -> Vec<String> {
-    markers.iter().filter_map(render_words).collect()
-}
-
 /// A marker's table words when it is writable, unchecked against the
 /// reader: the words [`render`] holds to read back.
 fn words_of_marker(m: &wit_site::Marker) -> Option<String> {

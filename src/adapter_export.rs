@@ -1700,9 +1700,11 @@ impl wit_site::Guest for Site {
         crate::table::mark_name(&mark)
     }
 
-    /// Unwired: an adapter that writes no marker names every marker `""`.
-    fn marker_text(_marker: wit_site::Marker) -> String {
-        String::new()
+    /// The words the component writes for `marker`, the one render's
+    /// bytes ([`MARKER_RENDER`]); `""` for a marker the table cannot
+    /// write, a project's own among them, which is never asked.
+    fn marker_text(marker: wit_site::Marker) -> String {
+        MARKER_RENDER(&marker).unwrap_or_default()
     }
 }
 

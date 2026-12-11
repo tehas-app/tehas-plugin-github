@@ -92,7 +92,6 @@ the issue named in full by its repository and number.
 | tickets.link, code_host.link, blueprints.link | answered unwired, no link: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
 | tickets.new-ticket-link | answered unwired, the reserved link `https://adapter.invalid/` | tehas-app/tehas-plugin-github#58 |
 | blueprints.attachments-in | answered unwired, no attachment | tehas-app/tehas-plugin-github#58 |
-| site.marker-text | answered unwired, `""` for every marker: the realms write their markers through the one render, which this method does not answer yet | tehas-app/tehas-plugin-github#58 |
 | site.meter | answered unwired, no row | tehas-app/tehas-plugin-github#58 |
 
 ## Filters and asks of served reads the component refuses
