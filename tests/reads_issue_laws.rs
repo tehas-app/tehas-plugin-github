@@ -768,6 +768,19 @@ fn a_ticket_beside_another_issue_is_inconsistent_and_a_cut_list_is_cut() {
         Some(Outcome::Unread(Unread::Cut))
     );
 
+    for (total, word) in [(9, Unread::Cut), (3, Unread::Inconsistent)] {
+        let mut counted = json("issue-first-20.json");
+        counted["data"]["repository"]["issue"]["mentions"]["totalCount"] = total.into();
+        let mut host = Fake::default()
+            .with("issues.get", recorded("issues-get-20.json"))
+            .with("IssueFirst", counted.to_string().into_bytes());
+        assert_eq!(
+            reads_issue::ticket(&mut host, &key, &cut, None).err(),
+            Some(Outcome::Unread(word)),
+            "four mentions on the page, the site counting {total}"
+        );
+    }
+
     let none = br#"{"data":{"repository":{"databaseId":7001,"issue":null}},"errors":[{"type":"NOT_FOUND","path":["repository","issue"],"message":"no issue"}]}"#;
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
