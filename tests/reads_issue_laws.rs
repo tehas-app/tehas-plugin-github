@@ -800,3 +800,89 @@ fn a_ticket_beside_another_issue_is_inconsistent_and_a_cut_list_is_cut() {
         .with("IssueFirst", no_parent.to_string().into_bytes());
     malformed(reads_issue::ticket(&mut host, &key, &cut, None));
 }
+
+// A ticket's 404, judged for absence (factory console/github/src/tickets.rs:213-247,
+// `visible_or` and `repository_seen`, taken by `ticket` at ticket.rs:623;
+// tehas-app/tehas-factory#4083): GitHub answers 404 to a credential that cannot
+// see the repository, so one read of the repository tells the issue's own
+// absence from a refusal.
+
+/// The outcome of a read that could not be had.
+fn timeout() -> Outcome {
+    Outcome::Unavailable {
+        why: tehas_ports::Passing::Timeout,
+        sent: tehas_ports::Sent::No,
+    }
+}
+
+#[test]
+fn a_tickets_404_in_a_repository_the_credential_sees_is_not_found() {
+    let mut host = Fake::default().with("repos.get", recorded("repos-get-widget.json"));
+    host.answer("issues.get", Err(Outcome::NotFound));
+    let key = wit::TicketKey::Number("7".to_string());
+    let cut = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
+    assert_eq!(
+        reads_issue::ticket(&mut host, &key, &cut, None).err(),
+        Some(Outcome::NotFound)
+    );
+    assert_eq!(
+        host.operations(),
+        vec!["issues.get", "repos.get"],
+        "one read of the repository, then nothing"
+    );
+    assert!(
+        host.asked[1].1.is_empty(),
+        "the repository read gives no word"
+    );
+}
+
+#[test]
+fn a_tickets_404_in_a_repository_the_credential_cannot_see_is_forbidden() {
+    let mut host = Fake::default();
+    host.answer("issues.get", Err(Outcome::NotFound));
+    host.answer("repos.get", Err(Outcome::NotFound));
+    let key = wit::TicketKey::Number("7".to_string());
+    let cut = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
+    assert_eq!(
+        reads_issue::ticket(&mut host, &key, &cut, None).err(),
+        Some(Outcome::Forbidden)
+    );
+    assert_eq!(host.operations(), vec!["issues.get", "repos.get"]);
+}
+
+#[test]
+fn a_tickets_404_with_no_repository_read_passes_that_reads_failure() {
+    let mut host = Fake::default();
+    host.answer("issues.get", Err(Outcome::NotFound));
+    host.answer("repos.get", Err(timeout()));
+    let key = wit::TicketKey::Number("7".to_string());
+    let cut = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
+    assert_eq!(
+        reads_issue::ticket(&mut host, &key, &cut, None).err(),
+        Some(timeout())
+    );
+    assert_eq!(host.operations(), vec!["issues.get", "repos.get"]);
+}
+
+#[test]
+fn a_tickets_other_failure_and_a_blueprints_404_ask_no_repository() {
+    let key = wit::TicketKey::Number("7".to_string());
+    let cut = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
+    for failure in [Outcome::Forbidden, Outcome::SignedOut, timeout()] {
+        let mut host = Fake::default().with("repos.get", recorded("repos-get-widget.json"));
+        host.answer("issues.get", Err(failure.clone()));
+        assert_eq!(
+            reads_issue::ticket(&mut host, &key, &cut, None).err(),
+            Some(failure)
+        );
+        assert_eq!(host.operations(), vec!["issues.get"]);
+    }
+    // The blueprint read takes the 404 as it comes (port/blueprints.rs:277-279).
+    let mut host = Fake::default().with("repos.get", recorded("repos-get-widget.json"));
+    host.answer("issues.get", Err(Outcome::NotFound));
+    assert_eq!(
+        reads_issue::blueprint(&mut host, "7", &cut).err(),
+        Some(Outcome::NotFound)
+    );
+    assert_eq!(host.operations(), vec!["issues.get"]);
+}

@@ -461,6 +461,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "ticket-beside",
         operation: "IssueFirst",
     },
+    // The one read of the repository a ticket's 404 takes, to tell the
+    // issue's absence from a refused read (tehas-app/tehas-factory#4083).
+    ServedRead {
+        port: "tickets",
+        method: "ticket-seen",
+        operation: "repos.get",
+    },
 ];
 
 /// The operations that answer through the shell, made once from
@@ -6014,6 +6021,7 @@ mod tests {
             ("blueprints", "comments", "issues.get"),
             ("tickets", "ticket", "issues.get"),
             ("tickets", "ticket-beside", "IssueFirst"),
+            ("tickets", "ticket-seen", "repos.get"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
             .iter()

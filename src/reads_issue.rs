@@ -448,6 +448,26 @@ fn ask_issue<A: Ask>(host: &mut A, number: u64) -> Result<Issue, Outcome> {
     read_issue(number, &answer.body)
 }
 
+/// The outcome of a ticket's read that failed, judged for absence, as the
+/// factory judges it (console/github/src/tickets.rs:213-247, `visible_or`
+/// and `repository_seen`; tehas-app/tehas-factory#4083): GitHub answers
+/// 404 to a credential that cannot see the repository, and that refusal
+/// is no answer that the issue is gone. One read of the repository tells
+/// them apart: where it answers, the 404 is the issue's own, `NotFound`;
+/// where it is absent too, the read was refused, `Forbidden`; a read that
+/// could not be had passes its own failure on. Any other failure is
+/// passed on as it came, with nothing asked.
+fn visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
+    if why != Outcome::NotFound {
+        return why;
+    }
+    match host.ask(REPOS_GET, question()) {
+        Ok(_) => Outcome::NotFound,
+        Err(Outcome::NotFound) => Outcome::Forbidden,
+        Err(other) => other,
+    }
+}
+
 /// A persisted question of one issue, asked once: the site's word that
 /// it holds no such issue is `NotFound`, any other answer read by `read`.
 fn ask_question<A: Ask, V>(
@@ -736,7 +756,10 @@ pub fn ticket<A: Ask>(
     if window {
         return Err(Outcome::Refused(Refusal::Unsupported));
     }
-    let issue = ask_issue(host, number)?;
+    let answer = host
+        .ask(ISSUES_GET, issue_call(number, Vec::new()))
+        .map_err(|why| visible_or(host, why))?;
+    let issue = read_issue(number, &answer.body)?;
     let (answered, beside) = ask_question(host, ISSUE_FIRST, reads_graphql::issue_first)?;
     if answered != number {
         return Err(unread(Unread::Inconsistent));
