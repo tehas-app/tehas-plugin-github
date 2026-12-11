@@ -1370,6 +1370,13 @@ fn each_marker_renders_its_table_row() {
             base: sha.clone(),
             note: "<!-- /tehas:last-attempt -->".into(),
         }),
+        // Writable field by field, but its words do not read back as
+        // itself: the reader takes a lone CR before the close line off
+        // the note (src/reads_rest.rs), so the one render refuses it.
+        wo::Marker::LastAttempt(wo::LastAttemptMarker {
+            base: sha.clone(),
+            note: "Note.\r".into(),
+        }),
     ] {
         assert!(markers_edit::render(&m).is_none(), "{m:?}");
     }
