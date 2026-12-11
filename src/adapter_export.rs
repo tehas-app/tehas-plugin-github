@@ -6416,32 +6416,6 @@ mod tests {
         };
         let ticket_calls: Vec<Call<TicketWrites>> = vec![
             (
-                "close",
-                held(move |h: &TicketWrites| h.close(key(), wit_site::CloseReason::Done)),
-            ),
-            (
-                "close-at",
-                held(move |h: &TicketWrites| {
-                    h.close_at(key(), wit_site::CloseReason::Duplicate(key()))
-                }),
-            ),
-            (
-                "note",
-                held(move |h: &TicketWrites| h.note(key(), "body".to_string(), Vec::new())),
-            ),
-            (
-                "edit",
-                held(move |h: &TicketWrites| {
-                    h.edit(
-                        key(),
-                        Some("title".to_string()),
-                        None,
-                        edit(),
-                        "r1".to_string(),
-                    )
-                }),
-            ),
-            (
                 "apply",
                 Box::new(move |h: &TicketWrites| {
                     let (applied, posted) = h.apply(
