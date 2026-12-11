@@ -455,7 +455,7 @@ fn ask_issue<A: Ask>(host: &mut A, number: u64) -> Result<Issue, Outcome> {
 /// is no answer that the issue is gone. One read of the repository tells
 /// them apart: where it answers, the 404 is the issue's own, `NotFound`;
 /// where it is absent too, the read was refused, `Forbidden`; a read that
-/// could not be had passes its own failure on. Any other failure is
+/// could not be had passes its own failure on. Every other failure is
 /// passed on as it came, with nothing asked.
 fn visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
     if why != Outcome::NotFound {
