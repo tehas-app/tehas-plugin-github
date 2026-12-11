@@ -3531,7 +3531,8 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.comment"
+        "issues.comment",
+        "tickets.notes"
       ],
       "intent": {
         "no": "number"
@@ -3626,7 +3627,8 @@
       "writes": 1,
       "operations": [
         "pulls.get",
-        "issues.comment"
+        "issues.comment",
+        "tickets.notes"
       ],
       "intent": {
         "no": "number"

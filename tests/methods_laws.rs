@@ -45,19 +45,6 @@ fn entries() -> BTreeMap<String, BTreeSet<String>> {
         .collect()
 }
 
-/// The routes a served write's code sends that its entry does not name,
-/// each with its reason. The two settle reads of a comment the brief of
-/// each realm asked (a note's and a change comment's, by one read of
-/// the issue's notes at the place the read before counted) are not in
-/// their entries: the table may change only the lines named for this
-/// part, so the host refuses that read for the method, and the write
-/// stays `sent: Maybe`, as in-tree leaves it. Named here so any other
-/// drift fails.
-const NOT_LISTED: [(&str, &str); 2] = [
-    ("ticket-writes.note", "tickets.notes"),
-    ("code-host-writes.comment_change", "tickets.notes"),
-];
-
 /// A recorded answer of `tests/recorded/<dir>/<name>`.
 fn recorded(dir: &str, name: &str) -> Vec<u8> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -86,6 +73,10 @@ struct Fake {
     routes: Vec<(String, String, String)>,
     answers: BTreeMap<String, Vec<Result<Answer, Error>>>,
     asked: Vec<String>,
+    /// The host's gate, where it is set: the operations of the one
+    /// method entry the call is made under. Any other route is refused
+    /// before it is sent, as the host refuses it.
+    gate: Option<BTreeSet<String>>,
 }
 
 impl Fake {
@@ -98,7 +89,14 @@ impl Fake {
                 .collect(),
             answers: BTreeMap::new(),
             asked: Vec::new(),
+            gate: None,
         }
+    }
+
+    /// The fake behind the host's gate of method entry `name`.
+    fn under(mut self, name: &str) -> Self {
+        self.gate = Some(entries()[name].clone());
+        self
     }
 
     fn on(mut self, operation: &str, answer: Result<Answer, Error>) -> Self {
@@ -120,6 +118,9 @@ impl Transport for Fake {
             return Err(Error::Refused(Rule::Route));
         };
         let op = op.clone();
+        if self.gate.as_ref().is_some_and(|g| !g.contains(&op)) {
+            return Err(Error::Refused(Rule::Route));
+        }
         self.asked.push(op.clone());
         match self.answers.get_mut(&op) {
             Some(list) if list.len() > 1 => list.remove(0),
@@ -449,9 +450,9 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
 }
 
 /// Each served write method's entry names exactly the routes its code
-/// sends: none it never sends, and none it sends unnamed but the ones
-/// [`NOT_LISTED`] names; and every write entry of the map is driven
-/// here, so a write the map names and the code does not serve fails.
+/// sends: none it never sends, and none it sends unnamed; and every
+/// write entry of the map is driven here, so a write the map names and
+/// the code does not serve fails.
 #[test]
 fn each_write_entry_names_exactly_the_routes_its_code_sends() {
     let entries = entries();
@@ -464,19 +465,10 @@ fn each_write_entry_names_exactly_the_routes_its_code_sends() {
     assert_eq!(writes, sent.keys().copied().collect::<BTreeSet<_>>());
     for (name, ops) in &sent {
         let listed = &entries[*name];
-        let unlisted: BTreeSet<&str> = ops
-            .iter()
-            .filter(|o| !listed.contains(*o))
-            .map(String::as_str)
-            .collect();
-        let allowed: BTreeSet<&str> = NOT_LISTED
-            .iter()
-            .filter(|(n, _)| n == name)
-            .map(|(_, o)| *o)
-            .collect();
-        assert_eq!(
-            unlisted, allowed,
-            "{name}: sends routes its entry does not name"
+        let unlisted: Vec<&String> = ops.iter().filter(|o| !listed.contains(*o)).collect();
+        assert!(
+            unlisted.is_empty(),
+            "{name}: sends routes its entry does not name: {unlisted:?}"
         );
         let unsent: Vec<&String> = listed.iter().filter(|o| !ops.contains(*o)).collect();
         assert!(
@@ -486,4 +478,72 @@ fn each_write_entry_names_exactly_the_routes_its_code_sends() {
     }
     // The one render is the one the writes use.
     assert!(markers_edit::render(&wit::Marker::HoldCleared).is_some());
+}
+
+/// The comments of issue 7 as `tickets.notes` answers them: two earlier
+/// comments, then the one posted with `body`.
+fn notes_of_7(body: &str) -> Vec<u8> {
+    let posted: Value =
+        serde_json::from_slice(&recorded("writes_tickets", "comment-posted.json")).expect("JSON");
+    let mut list = Vec::new();
+    for (i, id) in [2_507_000_001_u64, 2_507_000_002].iter().enumerate() {
+        let mut c = posted.clone();
+        c["id"] = (*id).into();
+        c["html_url"] = format!("https://github.com/acme/widget/issues/7#issuecomment-{id}").into();
+        c["body"] = format!("An earlier comment, {i}.").into();
+        list.push(c);
+    }
+    let mut c = posted;
+    c["body"] = body.into();
+    list.push(c);
+    Value::Array(list).to_string().into_bytes()
+}
+
+/// A note and a change comment that may have landed are settled by one
+/// read of the issue's comments, `tickets.notes`, which their entries
+/// in the methods map name: behind the host's gate of each entry the
+/// settle read is sent and answered, and the comment found there is
+/// done with its id, not left `sent: Maybe`.
+#[test]
+fn the_comment_settles_reach_the_issues_comments_through_the_table() {
+    let m = mapping();
+    let text = "Tehas cycle stopped.";
+    let sent = markers_edit::written(text, &[], 7).expect("written");
+    let mut fake = Fake::new(&m)
+        .under("ticket-writes.note")
+        .on(
+            "issues.get",
+            ok(200, recorded("writes_tickets", "issue-7.json")),
+        )
+        .on("issues.comment", timeout())
+        .on("tickets.notes", ok(200, notes_of_7(&sent)));
+    let got = {
+        let mut w = Writer::new(&mut fake, Some(&m), None, strings(&["7", text]));
+        writes_tickets::note(&mut w, &wit::TicketKey::Number("7".to_string()), text, &[])
+            .map(|p| p.id)
+    };
+    assert_eq!(got, Ok("2507654321".to_string()));
+    assert_eq!(
+        fake.asked,
+        ["issues.get", "issues.comment", "tickets.notes"]
+    );
+
+    let body = "The refresh is done.";
+    let mut fake = Fake::new(&m)
+        .under("code-host-writes.comment_change")
+        .on(
+            "pulls.get",
+            ok(200, recorded("writes_change", "pull-8-open.json")),
+        )
+        .on("issues.comment", timeout())
+        .on(
+            "tickets.notes",
+            ok(200, recorded("writes_change", "notes-8-page-1.json")),
+        );
+    let got = {
+        let mut w = Writer::new(&mut fake, Some(&m), None, strings(&["8", body]));
+        writes_change::comment_change(&mut w, &"8".to_string(), body, &[]).map(|p| p.id)
+    };
+    assert_eq!(got, Ok("2502345678".to_string()));
+    assert_eq!(fake.asked, ["pulls.get", "issues.comment", "tickets.notes"]);
 }
