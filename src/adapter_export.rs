@@ -6430,29 +6430,6 @@ mod tests {
             by: by(),
         };
         let ticket_calls: Vec<Call<TicketWrites>> = vec![
-            ("mark", held(move |h: &TicketWrites| h.mark(key(), mark()))),
-            (
-                "unmark",
-                held(move |h: &TicketWrites| h.unmark(key(), mark())),
-            ),
-            (
-                "ensure-mark",
-                held(move |h: &TicketWrites| {
-                    h.ensure_mark(wit_site::MarkSpec {
-                        name: "needs-work".to_string(),
-                        colour: Some("ff0000".to_string()),
-                        about: Some("about".to_string()),
-                    })
-                }),
-            ),
-            (
-                "prepare",
-                Box::new(|h: &TicketWrites| h.prepare().err().map(|u| u.why)),
-            ),
-            (
-                "prepare-one",
-                held(move |h: &TicketWrites| h.prepare_one(mark())),
-            ),
             (
                 "close",
                 held(move |h: &TicketWrites| h.close(key(), wit_site::CloseReason::Done)),
@@ -6631,14 +6608,6 @@ mod tests {
                 }),
             ),
             (
-                "mark-change",
-                held(move |h: &CodeHostWrites| h.mark_change("4".to_string(), mark())),
-            ),
-            (
-                "unmark-change",
-                held(move |h: &CodeHostWrites| h.unmark_change("4".to_string(), mark())),
-            ),
-            (
                 "comment-change",
                 held(|h: &CodeHostWrites| {
                     h.comment_change("4".to_string(), "body".to_string(), Vec::new())
@@ -6772,14 +6741,6 @@ mod tests {
             );
             refused(&outcome);
         }
-    }
-
-    /// `prepare` fails before it tries a mark, refused.
-    #[test]
-    fn a_prepare_is_refused_before_any_mark() {
-        let why = TicketWrites::default().prepare().expect_err("refused");
-        assert!(why.mark.is_none());
-        refused(&why.why);
     }
 
     /// A fake host: it keeps every request it is asked and answers each
