@@ -959,6 +959,32 @@ fn a_comment_edit_with_marked_text_is_refused_before_any_request() {
     }
 }
 
+/// Every refusal of the marker guard is kept before the comment's read:
+/// a marker set the guard answers `Refused(Unsupported)`, a project's
+/// own marker, is that refusal with no request, as a marker set it
+/// answers `Refused(Invalid)` is.
+#[test]
+fn a_comment_edit_the_guard_refuses_unsupported_asks_nothing() {
+    let m = mapping();
+    let by = ours();
+    let project = wo::MarkerEdit {
+        set: vec![project("x")],
+        drop: Vec::new(),
+    };
+    let mut fake = host(vec![ok(200, &plain_question())]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, "b");
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        "b",
+        &project,
+        &question_at(),
+    );
+    assert_eq!(got, unsupported());
+    assert!(fake.asked.is_empty(), "{:?}", methods(&fake));
+}
+
 /// in-tree :201-211 and :1350: our comment, at `since`, read then one
 /// PATCH of the new body, and the comment's link; a body that would not
 /// change sends nothing (in-tree :1574).
