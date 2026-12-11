@@ -10,7 +10,7 @@
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use serde_json::Value;
-use tehas_ports::Unread;
+use tehas_ports::{Outcome, Refusal, Unread};
 
 /// The reads of one repository and one issue (`src/reads_issue.rs`):
 /// declared here, beside the rest readers they read with, so the crate
@@ -152,6 +152,78 @@ fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, wit_site::Comme
             link: link.to_owned(),
         },
     ))
+}
+
+/// One comment read by its REST number `n` (`comments.get`), for
+/// `blueprints.comments-by-id`: the comment as the blueprint's comments
+/// read gives it ([`issue_comments`]), held to the comment asked. Its
+/// `id` must be `n`; its API link names the repository the instance's
+/// route answered from, `https://api.github.com/repos/{owner}/{repo}`,
+/// and its issue link and its page are of an issue of that same
+/// repository. `Unread(Malformed)`: an answer that does not parse, or a
+/// field every comment has that does not read; `Unread(Inconsistent)`:
+/// another number, or a link of another repository or issue; `NotFound`:
+/// a comment on a pull request, which is no blueprint's;
+/// `Refused(Unsupported)`: a comment that was touched, whose editor no
+/// word of the answer names, as the blueprint's comments read refuses it.
+pub fn comment_by_id(n: u64, body: &[u8]) -> Result<wit_site::Comment, Outcome> {
+    let malformed = Outcome::Unread(Unread::Malformed);
+    let inconsistent = Outcome::Unread(Unread::Inconsistent);
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
+    if !v.is_object() {
+        return Err(malformed);
+    }
+    match v.get("id").map(Value::as_u64) {
+        Some(Some(id)) if id == n => {}
+        Some(Some(_)) => return Err(inconsistent),
+        _ => return Err(malformed),
+    }
+    let api = text(v.get("url"))
+        .and_then(|u| u.strip_prefix("https://api.github.com/repos/"))
+        .and_then(|u| u.strip_suffix(&format!("/issues/comments/{n}")))
+        .and_then(|r| r.split_once('/'))
+        .filter(|(o, r)| segment(o) && segment(r))
+        .ok_or_else(|| inconsistent.clone())?;
+    let (owner, repo) = api;
+    let html = text(v.get("html_url")).ok_or_else(|| malformed.clone())?;
+    let page = html
+        .strip_suffix(&format!("#issuecomment-{n}"))
+        .and_then(|p| p.strip_prefix(&format!("https://github.com/{owner}/{repo}/")))
+        .ok_or_else(|| inconsistent.clone())?;
+    let (kind, no) = page.split_once('/').ok_or_else(|| inconsistent.clone())?;
+    let no = no
+        .parse::<u64>()
+        .ok()
+        .filter(|x| *x > 0 && x.to_string() == no)
+        .ok_or_else(|| inconsistent.clone())?;
+    match kind {
+        "issues" => {}
+        "pull" => return Err(Outcome::NotFound),
+        _ => return Err(inconsistent),
+    }
+    let issue = format!("https://api.github.com/repos/{owner}/{repo}/issues/{no}");
+    if text(v.get("issue_url")) != Some(issue.as_str()) {
+        return Err(inconsistent);
+    }
+    let (_, on_issue, touched, comment) = issue_comment(no, &v).ok_or(malformed)?;
+    if !on_issue {
+        return Err(inconsistent);
+    }
+    if touched {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    Ok(comment)
+}
+
+/// An owner or a repository's name as GitHub's links carry it: no
+/// slash, no dot segment, nothing empty. The one check of the crate;
+/// the blueprints realm takes it too.
+pub(crate) fn segment(v: &str) -> bool {
+    !v.is_empty()
+        && v != "."
+        && v != ".."
+        && v.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// The sum of a text as the factory sums a comment's or a body's raw

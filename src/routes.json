@@ -3446,6 +3446,13 @@
         "tickets.notes"
       ]
     },
+    "blueprints.comments_by_id": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "comments.get"
+      ]
+    },
     "ticket-writes.mark": {
       "credential": "factory",
       "writes": 1,

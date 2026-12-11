@@ -92,6 +92,7 @@ READS: dict[str, tuple[str, ...]] = {
     "blueprints.blueprint": ("issues.get", "BodyEdit", "tickets.notes"),
     "tickets.ticket": ("issues.get", "IssueFirst", "repos.get"),
     "blueprints.comments": ("issues.get", "tickets.notes"),
+    "blueprints.comments_by_id": ("comments.get",),
 }
 
 # The rows of SERVED_READS (src/adapter_export.rs), each `port.method`,
@@ -150,6 +151,7 @@ ENTRY_ROWS: dict[str, tuple[str, ...]] = {
     "blueprints.blueprint": ("blueprints.blueprint", "blueprints.blueprint-edit", "blueprints.blueprint-notes"),
     "tickets.ticket": ("tickets.ticket", "tickets.ticket-beside", "tickets.ticket-seen"),
     "blueprints.comments": ("blueprints.comments", "blueprints.blueprint-notes"),
+    "blueprints.comments_by_id": ("blueprints.comments-by-id",),
 }
 
 EXPORT = ROOT / "src" / "adapter_export.rs"

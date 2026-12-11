@@ -886,3 +886,149 @@ fn a_tickets_other_failure_and_a_blueprints_404_ask_no_repository() {
     );
     assert_eq!(host.operations(), vec!["issues.get"]);
 }
+
+// The comments by id.
+
+/// The recorded `comments.get` answer of the question comment on issue
+/// 7 (tests/recorded/writes_blueprints, a byte copy of the factory's
+/// sample).
+fn question_comment() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/recorded/writes_blueprints/comment-7-question.json");
+    serde_json::from_slice(&std::fs::read(&path).expect("the recording")).expect("JSON")
+}
+
+/// The question comment with `fields` set.
+fn question_with(fields: &[(&str, Value)]) -> Vec<u8> {
+    let mut v = question_comment();
+    for (k, x) in fields {
+        v[*k] = x.clone();
+    }
+    serde_json::to_vec(&v).expect("JSON")
+}
+
+/// `blueprints.comments-by-id` reads each comment by its REST number,
+/// one `comments.get` each, the number the host fills from the call's
+/// word; the comment is the one the blueprint's comments read gives for
+/// the same answer, its author's kind and id among it.
+#[test]
+fn comments_by_id_reads_each_comment_by_its_rest_number() {
+    let mut host = Fake::default().with("comments.get", recorded_question());
+    let got = reads_issue::comments_by_id(&mut host, &["2501230002".to_string()]);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].0, "2501230002");
+    let comment = got[0].1.as_ref().expect("the comment");
+    assert_eq!(comment.id, "2501230002");
+    let bot = comment.author.as_ref().expect("the bot");
+    assert_eq!(bot.kind, wit_out::AccountKind::Bot);
+    assert_eq!(
+        format!("{:?}", comment.markers),
+        format!(
+            "{:?}",
+            vec![wit::Marker::Question(wit_out::MarkerQuestion {
+                kind: wit_out::QuestionKind::Plan,
+                blueprint: "7".to_string(),
+                turn: 1,
+            })]
+        )
+    );
+    assert_eq!(
+        host.asked,
+        vec![(
+            "comments.get".to_string(),
+            vec![("id".to_string(), "2501230002".to_string())],
+            Vec::new()
+        )]
+    );
+    // The same answer on the blueprint's page reads as the same comment.
+    let page = serde_json::to_vec(&vec![question_comment()]).expect("JSON");
+    let on_page = github_adapter::reads_rest::issue_comments(7, &[], &page).expect("the page");
+    assert_eq!(format!("{:?}", on_page.comments[0]), format!("{comment:?}"));
+}
+
+fn recorded_question() -> Vec<u8> {
+    serde_json::to_vec(&question_comment()).expect("JSON")
+}
+
+/// Each answer is held to the comment asked: an id that is no REST
+/// number is `NotFound` with no request; an answer of another number,
+/// or whose links name another issue or repository than its own API
+/// link, is `Unread(Inconsistent)`; a comment on a pull request is no
+/// blueprint's, `NotFound`; one that was touched is
+/// `Refused(Unsupported)`, as the blueprint's comments read refuses it;
+/// the site's failure is that comment's own outcome. No comment is
+/// skipped: every id asked has its answer, in the order asked.
+#[test]
+fn comments_by_id_holds_each_answer_to_the_comment_asked() {
+    for id in [
+        "",
+        "0",
+        "07",
+        "12a",
+        "-1",
+        "IC_kwDOAbCdEf6VFm0002",
+        "123456789012345678901",
+    ] {
+        let mut host = Fake::default().with("comments.get", recorded_question());
+        let got = reads_issue::comments_by_id(&mut host, &[id.to_string()]);
+        assert_eq!(got.len(), 1, "{id:?}");
+        assert_eq!(got[0].0, id);
+        assert_eq!(got[0].1.as_ref().err(), Some(&Outcome::NotFound), "{id:?}");
+        assert!(host.asked.is_empty(), "{id:?}");
+    }
+    let other = "https://github.com/acme/other/issues/7#issuecomment-2501230002";
+    let cases: Vec<(Vec<u8>, Outcome)> = vec![
+        (
+            question_with(&[("id", 2501230003u64.into())]),
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (
+            question_with(&[("html_url", other.into())]),
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (
+            question_with(&[(
+                "issue_url",
+                "https://api.github.com/repos/acme/widget/issues/8".into(),
+            )]),
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (
+            question_with(&[("url", Value::Null)]),
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (
+            question_with(&[(
+                "html_url",
+                "https://github.com/acme/widget/pull/7#issuecomment-2501230002".into(),
+            )]),
+            Outcome::NotFound,
+        ),
+        (
+            question_with(&[("updated_at", "2026-11-21T11:00:00Z".into())]),
+            Outcome::Refused(Refusal::Unsupported),
+        ),
+        (b"[]".to_vec(), Outcome::Unread(Unread::Malformed)),
+    ];
+    for (body, want) in cases {
+        let mut host = Fake::default().with("comments.get", body);
+        let got = reads_issue::comments_by_id(&mut host, &["2501230002".to_string()]);
+        assert_eq!(got[0].1.as_ref().err(), Some(&want));
+        assert_eq!(host.operations(), ["comments.get"]);
+    }
+    // A missing comment is its own answer, and the next is still read.
+    let mut host = Fake::default();
+    host.answer("comments.get", Err(Outcome::NotFound));
+    host.answer(
+        "comments.get",
+        Ok(answered(Vec::new(), recorded_question())),
+    );
+    let ids = ["2501230001".to_string(), "2501230002".to_string()];
+    let got = reads_issue::comments_by_id(&mut host, &ids);
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].0, ids[0]);
+    assert_eq!(got[0].1.as_ref().err(), Some(&Outcome::NotFound));
+    assert_eq!(got[1].0, ids[1]);
+    assert!(got[1].1.is_ok());
+    assert_eq!(host.operations(), ["comments.get", "comments.get"]);
+}

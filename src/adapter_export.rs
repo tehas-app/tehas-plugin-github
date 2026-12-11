@@ -462,6 +462,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "ticket-beside",
         operation: "IssueFirst",
     },
+    // Each comment by its REST number (decision 1180): the read the
+    // factory's host holds a comment's author by before an edit.
+    ServedRead {
+        port: "blueprints",
+        method: "comments-by-id",
+        operation: "comments.get",
+    },
     // The one read of the repository a ticket's 404 takes, to tell the
     // issue's absence from a refused read (tehas-app/tehas-factory#4083).
     ServedRead {
@@ -2986,12 +2993,19 @@ impl wit_site::GuestBlueprints for Blueprints {
             .map_err(|outcome| self.recorded("blueprints", outcome))
     }
 
+    /// Each comment read by its REST number, one `comments.get` each,
+    /// in the order asked, each with its own answer, held to the comment
+    /// asked (`reads_rest::issue::comments_by_id`); each failure is
+    /// recorded on the tally.
     fn comments_by_id(
         &self,
-        _ids: Vec<wit_site::CommentId>,
+        ids: Vec<wit_site::CommentId>,
     ) -> Vec<(wit_site::CommentId, Answer<wit_site::Comment>)> {
-        let _ = self.answered("blueprints", "comments-by-id");
-        Vec::new()
+        let mut host = IssueAsk { port: "blueprints" };
+        crate::reads_rest::issue::comments_by_id(&mut host, &ids)
+            .into_iter()
+            .map(|(id, got)| (id, got.map_err(|o| self.recorded("blueprints", o))))
+            .collect()
     }
 
     /// The edits of one body, oldest first: the number is checked before
@@ -6097,6 +6111,7 @@ mod tests {
             ("blueprints", "comments", "issues.get"),
             ("tickets", "ticket", "issues.get"),
             ("tickets", "ticket-beside", "IssueFirst"),
+            ("blueprints", "comments-by-id", "comments.get"),
             ("tickets", "ticket-seen", "repos.get"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS

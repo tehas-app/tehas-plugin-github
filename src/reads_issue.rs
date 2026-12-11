@@ -41,6 +41,9 @@ pub const BODY_EDIT: &str = "BodyEdit";
 /// What stands beside a ticket, one persisted question.
 pub const ISSUE_FIRST: &str = "IssueFirst";
 
+/// The read of one comment by its REST number.
+pub const COMMENT_GET: &str = "comments.get";
+
 /// The comments a page of GitHub's rest list holds at most.
 const PER_PAGE: usize = 100;
 
@@ -605,6 +608,38 @@ pub fn comments<A: Ask>(
         }
         Ok(page.comments)
     })
+}
+
+/// `blueprints.comments-by-id`: each comment read by its REST number,
+/// one `comments.get` each, in the order asked, each with its own
+/// answer ([`reads_rest::comment_by_id`]): an id that is no REST number
+/// (a decimal of at most 20 digits, no leading zero, never 0; a node id
+/// among them) is `NotFound` with no request, as the comment writes take
+/// it; the site's failure is that comment's outcome. No id is skipped.
+pub fn comments_by_id<A: Ask>(
+    host: &mut A,
+    ids: &[String],
+) -> Vec<(String, Result<wit_site::Comment, Outcome>)> {
+    ids.iter()
+        .map(|id| (id.clone(), comment_by_id(host, id)))
+        .collect()
+}
+
+/// One comment of [`comments_by_id`].
+fn comment_by_id<A: Ask>(host: &mut A, id: &str) -> Result<wit_site::Comment, Outcome> {
+    if !crate::markers_edit::number(id, 20) {
+        return Err(Outcome::NotFound);
+    }
+    let n = id.parse::<u64>().map_err(|_| Outcome::NotFound)?;
+    let call = Call {
+        arguments: vec![("id".to_string(), id.to_string())],
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    };
+    let answer = host.ask(COMMENT_GET, call)?;
+    reads_rest::comment_by_id(n, &answer.body)
 }
 
 /// One page of issue `number`'s comments, `size` a page, page `page`

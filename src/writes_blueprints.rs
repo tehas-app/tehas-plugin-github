@@ -44,6 +44,7 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::{self, foreign_text, number};
 use crate::reads_graphql::revision_of;
+use crate::reads_rest::segment;
 use crate::routes::Call;
 use crate::transport::Transport;
 use crate::writes_rest::{self, unsent, Did, Field, Settled, Write, Writer};
@@ -56,16 +57,6 @@ fn malformed() -> Outcome {
 
 fn inconsistent() -> Outcome {
     Outcome::Unread(Unread::Inconsistent)
-}
-
-/// An owner or a repository's name as GitHub's links carry it: no
-/// slash, no dot segment, nothing empty.
-fn segment(v: &str) -> bool {
-    !v.is_empty()
-        && v != "."
-        && v != ".."
-        && v.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// The web page of the repository an answer's `repository_url` names,
