@@ -974,11 +974,35 @@ mod tests {
         }
     }
 
+    /// The recorded answer `name` of `tests/recorded/writes_change`, as
+    /// the build took it in; a name it does not hold is no answer.
     fn recorded(name: &str) -> String {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/recorded/writes_change")
-            .join(name);
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+        let text = match name {
+            "pulls-of-head-41-by-a-person.json" => {
+                include_str!("../tests/recorded/writes_change/pulls-of-head-41-by-a-person.json")
+            }
+            "pulls-of-head-41.json" => {
+                include_str!("../tests/recorded/writes_change/pulls-of-head-41.json")
+            }
+            "pulls-of-head-41-other-title.json" => {
+                include_str!("../tests/recorded/writes_change/pulls-of-head-41-other-title.json")
+            }
+            "pulls-of-head-none.json" => {
+                include_str!("../tests/recorded/writes_change/pulls-of-head-none.json")
+            }
+            "pulls-of-head-other-head.json" => {
+                include_str!("../tests/recorded/writes_change/pulls-of-head-other-head.json")
+            }
+            "pulls-of-head-two.json" => {
+                include_str!("../tests/recorded/writes_change/pulls-of-head-two.json")
+            }
+            "repos-get-widget.json" => {
+                include_str!("../tests/recorded/writes_change/repos-get-widget.json")
+            }
+            _ => "",
+        };
+        assert!(!text.is_empty(), "no recording {name}");
+        text.to_string()
     }
 
     fn ok(body: String) -> Result<Answer, Error> {
