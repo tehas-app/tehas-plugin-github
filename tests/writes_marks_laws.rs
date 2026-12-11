@@ -71,12 +71,16 @@ const FROZEN: &str = r#"[
 ]"#;
 
 /// The committed mapping, with each frozen route it does not hold yet.
+/// A frozen route the committed mapping holds is the one written here,
+/// field for field, so the laws never drive a route the table does not
+/// have.
 fn mapping() -> Mapping {
     let mut m = routes::load(include_str!("../src/routes.json")).expect("the committed mapping");
     let frozen: Vec<Route> = serde_json::from_str(FROZEN).expect("the frozen routes");
     for route in frozen {
-        if m.route(&route.operation).is_none() {
-            m.routes.push(route);
+        match m.route(&route.operation) {
+            Some(committed) => assert_eq!(committed, &route, "{}", route.operation),
+            None => m.routes.push(route),
         }
     }
     m
