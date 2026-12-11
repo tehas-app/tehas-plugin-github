@@ -371,6 +371,15 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
     );
     let ours = wit::Actor::Ours(out::Scope::Full);
     let text = "Which defaults: the shipped ones.";
+    // The comment's revision, the sum of its body, as both comment
+    // reads give it.
+    let comment_since = {
+        let v: Value =
+            serde_json::from_slice(&recorded("writes_blueprints", "comment-7-question.json"))
+                .expect("JSON");
+        let body = v["body"].as_str().expect("a body").replace('\r', "");
+        tehas_core::sum::sha256_hex(body.as_bytes())
+    };
     add(
         "blueprint-writes.edit_comment",
         asked(
@@ -385,7 +394,7 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
                     &"2501230002".to_string(),
                     text,
                     &no_edit(),
-                    &"2026-11-20T11:00:00Z".to_string(),
+                    &comment_since,
                 );
             },
         ),

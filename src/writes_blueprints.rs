@@ -166,7 +166,8 @@ struct Held {
     author: (Option<u64>, Option<String>),
     body: String,
     link: String,
-    /// Its update time, the revision the plugin's comment read gives.
+    /// Its revision: the sum of its body, as both comment reads give it
+    /// (`reads_rest::text_sum`, in-tree bw.rs:305-309).
     revision: String,
 }
 
@@ -231,13 +232,9 @@ fn held(body: &[u8], n: u64) -> Did<Held> {
                 .and_then(Value::as_str)
                 .map(str::to_string),
         ),
+        revision: crate::reads_rest::text_sum(&text),
         body: text,
         link: url.to_string(),
-        revision: v
-            .get("updated_at")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
     })
 }
 
@@ -515,7 +512,8 @@ pub fn edit_comment_switched<T: Transport>(
 ///   `ours` is `Forbidden`; an id that is no comment's number is
 ///   `NotFound`; each with no request;
 /// - the comment is read: one another account wrote, or whose author is
-///   missing, is `Forbidden`; one no longer at `since` is
+///   missing, is `Forbidden`; one whose body's sum is no longer
+///   `since`, the revision both comment reads give, is
 ///   `Conflict(Changed)`; one that would not change is its link; each
 ///   with no PATCH;
 /// - one PATCH of the body [`edit_body`] makes; a comment gone by then is

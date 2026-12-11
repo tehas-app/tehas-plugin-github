@@ -97,9 +97,24 @@ fn ours() -> wo::Actor {
 /// (comment-7-question.json, its user).
 const BOT: u64 = 100001;
 
-/// The revision the plugin's comment read gives (src/reads_rest.rs,
-/// `comment`): its updated_at text.
-const QUESTION_AT: &str = "2026-11-20T11:00:00Z";
+/// A comment's revision as both comment reads give it
+/// (src/reads_rest.rs, `text_sum`): the sha256 of its body, carriage
+/// returns dropped.
+fn sum_of(body: &str) -> String {
+    tehas_core::sum::sha256_hex(body.replace('\r', "").as_bytes())
+}
+
+/// The revision of the question comment with no marker
+/// ([`plain_question`]).
+fn question_at() -> String {
+    sum_of("Which defaults: the shipped ones or the site's?")
+}
+
+/// The revision of the question comment as recorded, its marker in.
+fn marked_at() -> String {
+    let v: Value = serde_json::from_str(&sample("comment-7-question.json")).expect("json");
+    sum_of(v["body"].as_str().expect("a body"))
+}
 
 /// The body sent by request `i`, as JSON.
 fn sent(fake: &Counting, i: usize) -> Value {
@@ -725,7 +740,7 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
             &QUESTION_ID.to_string(),
             "x",
             &none(),
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, Err(Outcome::Forbidden), "{by:?}");
         assert!(fake.asked.is_empty(), "{by:?}");
@@ -739,7 +754,7 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
         &QUESTION_ID.to_string(),
         "x",
         &none(),
-        &QUESTION_AT.to_string(),
+        &question_at(),
     );
     assert_eq!(got, Err(Outcome::Forbidden));
     assert_eq!(methods(&fake), ["GET"]);
@@ -754,7 +769,7 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
             &QUESTION_ID.to_string(),
             "x",
             &none(),
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, unsupported(), "{by:?}");
         assert!(fake.asked.is_empty(), "{by:?}");
@@ -774,7 +789,7 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
             &QUESTION_ID.to_string(),
             "x",
             &none(),
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, Err(Outcome::Forbidden), "{user}");
         assert_eq!(methods(&fake), ["GET"], "{user}");
@@ -810,10 +825,62 @@ fn a_comment_edit_at_a_stale_revision_is_a_conflict_with_no_patch() {
             &id.to_string(),
             "x",
             &none(),
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, Err(Outcome::NotFound), "{id:?}");
         assert!(fake.asked.is_empty(), "{id:?}");
+    }
+}
+
+/// The revision the comment edit takes is the one both comment reads
+/// give (in-tree bw.rs:305-309): the sum of the comment's body. A
+/// revision read through `blueprints.comments` or through
+/// `comments-by-id`, passed as `since`, edits the comment with one
+/// PATCH; a body changed since that read is `Conflict(Changed)` with no
+/// PATCH, whatever its update time says.
+#[test]
+fn a_revision_either_comment_read_gives_is_the_one_the_comment_edit_takes() {
+    let m = mapping();
+    let by = ours();
+    let read = sample("comment-7-question.json");
+    let n: u64 = QUESTION_ID.parse().expect("a number");
+    let by_id = github_adapter::reads_rest::comment_by_id(n, read.as_bytes())
+        .expect("the comment by id")
+        .revision;
+    let page = github_adapter::reads_rest::issue_comments(7, &[], format!("[{read}]").as_bytes())
+        .expect("the blueprint's comments");
+    assert_eq!(page.comments.len(), 1);
+    let listed = page.comments[0].revision.clone();
+    assert_eq!(by_id, listed);
+    let text = "Which defaults: the shipped ones.";
+    let want =
+        "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones.";
+    for since in [&by_id, &listed] {
+        let mut fake = host(vec![
+            ok(200, &read),
+            ok(
+                200,
+                &with("comment-7-question.json", &[("body", want.into())]),
+            ),
+        ]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+        let got =
+            wb::edit_comment_switched(true, &mut w, &QUESTION_ID.to_string(), text, &none(), since);
+        assert_eq!(
+            got.as_deref(),
+            Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+        );
+        assert_eq!(methods(&fake), ["GET", "PATCH"]);
+        assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+
+        // The body changed since the read, its update time the same.
+        let changed = with("comment-7-question.json", &[("body", "Another's.".into())]);
+        let mut fake = host(vec![ok(200, &changed)]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+        let got =
+            wb::edit_comment_switched(true, &mut w, &QUESTION_ID.to_string(), text, &none(), since);
+        assert_eq!(got, Err(Outcome::Conflict(Lost::Changed)));
+        assert_eq!(methods(&fake), ["GET"]);
     }
 }
 
@@ -843,7 +910,7 @@ fn a_comment_edit_with_marked_text_is_refused_before_any_request() {
             &QUESTION_ID.to_string(),
             body,
             &edit,
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, invalid(), "{body}");
         assert!(fake.asked.is_empty(), "{body}");
@@ -872,7 +939,7 @@ fn our_comment_is_read_then_patched_once() {
         &QUESTION_ID.to_string(),
         text,
         &none(),
-        &QUESTION_AT.to_string(),
+        &question_at(),
     );
     assert_eq!(
         got.as_deref(),
@@ -898,7 +965,7 @@ fn our_comment_is_read_then_patched_once() {
         &QUESTION_ID.to_string(),
         same,
         &none(),
-        &QUESTION_AT.to_string(),
+        &question_at(),
     );
     assert!(got.is_ok(), "{got:?}");
     assert_eq!(methods(&fake), ["GET"]);
@@ -932,7 +999,7 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
             &QUESTION_ID.to_string(),
             "x",
             &none(),
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, Err(Outcome::Forbidden), "{by:?}");
         assert!(fake.asked.is_empty(), "{by:?}");
@@ -951,7 +1018,7 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
             &QUESTION_ID.to_string(),
             "x",
             &none(),
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, Err(Outcome::Forbidden));
         assert_eq!(methods(&fake), ["GET"]);
@@ -984,7 +1051,7 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
         &QUESTION_ID.to_string(),
         text,
         &none(),
-        &QUESTION_AT.to_string(),
+        &marked_at(),
     );
     if wb::EDIT_COMMENT_SERVED {
         assert_eq!(
@@ -1018,7 +1085,7 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
         &QUESTION_ID.to_string(),
         text,
         &none(),
-        &QUESTION_AT.to_string(),
+        &marked_at(),
     );
     assert_eq!(
         got.as_deref(),
@@ -1063,7 +1130,7 @@ fn a_comment_edit_keeping_its_marker_sends_only_through_a_rendered_piece() {
         &QUESTION_ID.to_string(),
         text,
         &none(),
-        &QUESTION_AT.to_string(),
+        &marked_at(),
     );
     assert_eq!(
         got.as_deref(),
@@ -1118,7 +1185,7 @@ fn a_comment_edit_that_may_have_landed_settles_with_one_read() {
             &QUESTION_ID.to_string(),
             text,
             &none(),
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, want);
         assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
@@ -1131,7 +1198,7 @@ fn a_comment_edit_that_may_have_landed_settles_with_one_read() {
         &QUESTION_ID.to_string(),
         text,
         &none(),
-        &QUESTION_AT.to_string(),
+        &question_at(),
     );
     assert_eq!(got, Err(Outcome::Conflict(Lost::Gone)));
     assert_eq!(methods(&fake), ["GET", "PATCH"]);
@@ -1176,7 +1243,7 @@ fn a_comment_of_a_pull_request_or_another_comment_is_not_edited() {
             &QUESTION_ID.to_string(),
             "x",
             &none(),
-            &QUESTION_AT.to_string(),
+            &question_at(),
         );
         assert_eq!(got, Err(want), "{fields:?}");
         assert_eq!(methods(&fake), ["GET"]);
@@ -1417,7 +1484,7 @@ fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
             &QUESTION_ID.to_string(),
             "x",
             &none(),
-            &QUESTION_AT.to_string(),
+            &sum_of(body),
         );
         assert_eq!(got, Err(Outcome::Refused(refusal)), "{body:?}");
         assert_eq!(methods(&fake), ["GET"], "{body:?}");
