@@ -168,6 +168,15 @@ fn question(blueprint: &str, turn: u32) -> wo::Marker {
     })
 }
 
+/// A project's own marker of the kind `name`, with no key or field.
+fn project(name: &str) -> wo::Marker {
+    wo::Marker::Project(wo::MarkerProject {
+        name: name.to_string(),
+        key: None,
+        fields: Vec::new(),
+    })
+}
+
 fn invalid<V>() -> Result<V, Outcome> {
     Err(Outcome::Refused(Refusal::Invalid))
 }
@@ -971,17 +980,16 @@ fn our_comment_is_read_then_patched_once() {
     assert_eq!(methods(&fake), ["GET"]);
 }
 
-/// The served `edit-comment` (decision 1180), the switch on: the
-/// factory's host holds the comment's author to the factory's own
-/// account by its id, through `comments-by-id`, before it forwards the
-/// call, so the component asks no id of its own. Through any handle but
-/// `ours` it is `Forbidden` with nothing sent; through ours the comment
-/// is read once (`comments.get`), and one whose author is missing or is
-/// no program's account (a person's) is `Forbidden` with no PATCH; the
-/// factory's comment is edited by one PATCH of the body the one render
-/// makes, its marker kept; one that may have landed is settled by one
-/// read. The switch, `EDIT_COMMENT_SERVED`, is the one place the method
-/// is turned back to `Refused(Unsupported)`, and NOT_SERVED.md names it
+/// The built `edit-comment`, the switch on: the author is held to an App
+/// account, since no word of the call gives the factory's own id.
+/// Through any handle but `ours` it is `Forbidden` with nothing sent;
+/// through ours the comment is read once (`comments.get`), and one whose
+/// author is missing or is no App account (a person's) is `Forbidden`
+/// with no PATCH; the factory's comment is edited by one PATCH of the
+/// body the one render makes, its marker kept; one that may have landed
+/// is settled by one read. The switch, `EDIT_COMMENT_SERVED`, is off in
+/// this release (tehas-app/tehas-plugin-github#57): the method answers
+/// `Refused(Unsupported)` with no request, and NOT_SERVED.md names it
 /// exactly when it is off.
 #[test]
 fn the_served_comment_edit_goes_through_ours_and_the_one_render() {

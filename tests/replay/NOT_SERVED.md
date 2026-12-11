@@ -24,6 +24,7 @@ the issue named in full by its repository and number.
 | ticket_writes.edit-target | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.set-target | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | blueprint_writes.close | answers `Refused(Unsupported)` with no request, as the in-tree adapter does (port/blueprint_writes.rs:233-235) | tehas-app/tehas-plugin-github#56 |
+| blueprint_writes.edit-comment | built behind one switch, it answers `Refused(Unsupported)` with no request: a comment edited since it was written is refused by the reads (who edited it is no word of the rest answer), so a served edit would make its own comment and its blueprint's comment page unreadable; the edit is served once the editor read is served | tehas-app/tehas-plugin-github#57 |
 | code_host_writes.edit-change | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | code_host_writes.close-change | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | code_host_writes.merge | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |

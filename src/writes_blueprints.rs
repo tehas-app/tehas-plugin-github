@@ -22,18 +22,19 @@
 //!   `open` has no read and stays `sent: Maybe` (bw.rs, the law at the
 //!   in-tree tests' :1023).
 //! - `edit_comment` edits only the factory's own comment, through a
-//!   handle of `ours`, known by its account id (bw.rs:189-197). The
-//!   factory's adapter host holds the author to that id through
-//!   `comments-by-id` before it forwards the call (decision 1180), so
-//!   the served [`edit_comment`] asks no id of its own: any other handle
-//!   is `Forbidden` with nothing sent, and a comment whose author is
-//!   missing or is no program's account is `Forbidden` after its read.
-//!   One switch, [`EDIT_COMMENT_SERVED`], turns it back to
-//!   `Refused(Unsupported)`; [`edit_comment_as`] holds the in-tree path
-//!   for a handle given the id.
+//!   handle of `ours`, known by its account id (bw.rs:189-197). It is
+//!   built behind one switch, [`EDIT_COMMENT_SERVED`], which is off in
+//!   this release: the method answers `Refused(Unsupported)` with no
+//!   request. The reads refuse a comment edited since it was written,
+//!   since who edited it is no word of the rest answer, so a served edit
+//!   would make its own comment and its blueprint's comment page
+//!   unreadable; the edit is served once tehas-app/tehas-plugin-github#57
+//!   serves the read of a comment's editor. [`edit_comment_switched`]
+//!   holds the built path, and [`edit_comment_as`] the in-tree path for a
+//!   handle given the id.
 //!
 //! The comment edit's body is the one marker render's
-//! (`markers_edit::edit_body`, decisions 1146, 1164 and 1170): the
+//! (`markers_edit::edit_body`): the
 //! comment as read is parsed into its typed layout, its text replaced by
 //! the call's and its markers changed as the call says, and the body is
 //! rendered again, byte equal to in-tree's `markers::edit`. The item's
@@ -455,15 +456,15 @@ pub fn edit<T: Transport>(
     )
 }
 
-/// The one switch of `blueprint_writes.edit-comment` (decision 1180):
-/// `true` serves it as [`edit_comment_switched`] says; `false` turns it
-/// back to `Refused(Unsupported)` with no request, and
-/// tests/replay/NOT_SERVED.md then names it (a law holds the two
-/// together). The factory's adapter host holds a comment's author to the
-/// factory's own account, by its account id through `comments-by-id`,
-/// before it forwards the call; where that host change has not landed,
-/// the switch goes off.
-pub const EDIT_COMMENT_SERVED: bool = true;
+/// The one switch of `blueprint_writes.edit-comment`: `true` serves it
+/// as [`edit_comment_switched`] says; `false`, as in this release,
+/// answers `Refused(Unsupported)` with no request, and
+/// tests/replay/NOT_SERVED.md names it (a law holds the two together).
+/// It stays off until tehas-app/tehas-plugin-github#57 serves the read
+/// of a comment's editor: the reads refuse a comment edited since it was
+/// written, so a served edit would leave its own comment and its
+/// blueprint's comment page unreadable.
+pub const EDIT_COMMENT_SERVED: bool = false;
 
 /// `blueprint_writes.edit-comment`, as the one switch
 /// [`EDIT_COMMENT_SERVED`] sets it.
@@ -480,13 +481,12 @@ pub fn edit_comment<T: Transport>(
 /// `blueprint_writes.edit-comment`: the comment `id`'s body edited, its
 /// markers set and dropped by `markers`, where it still stands at
 /// `since`. Served (`served`), it is [`edit_comment_as`]'s path with the
-/// author's id held by the factory's host, which has read the comment's
-/// author through `comments-by-id` and holds it to the factory's own
-/// account before it forwards the call: through a handle of any actor
-/// but `ours` it is `Forbidden` with nothing sent, and a comment whose
-/// author is missing or is no program's account is `Forbidden` after the
-/// read, with no PATCH. Not served, it is `Refused(Unsupported)` with no
-/// request.
+/// author held to an App account, an account id of the type `Bot`, since
+/// no word of the call gives the factory's own id: through a handle of
+/// any actor but `ours` it is `Forbidden` with nothing sent, and a
+/// comment whose author is missing or is no App account is `Forbidden`
+/// after the read, with no PATCH. Not served, it is
+/// `Refused(Unsupported)` with no request.
 pub fn edit_comment_switched<T: Transport>(
     served: bool,
     w: &mut Writer<'_, T>,
@@ -508,7 +508,8 @@ pub fn edit_comment_switched<T: Transport>(
 /// id `ours` (bw.rs:178-231):
 ///
 /// - a marker set that cannot be written, or a body that holds our
-///   marker syntax, is `Refused(Invalid)`; a handle of any actor but
+///   marker syntax, is `Refused(Invalid)`; a project's own marker set is
+///   `Refused(Unsupported)`; a handle of any actor but
 ///   `ours` is `Forbidden`; an id that is no comment's number is
 ///   `NotFound`; each with no request;
 /// - the comment is read: one another account wrote, or whose author is
@@ -545,9 +546,7 @@ fn edit_comment_by<T: Transport>(
     markers: &wit_site::MarkerEdit,
     since: &wit_site::Revision,
 ) -> Did<wit_site::WebLink> {
-    if let Err(Outcome::Refused(Refusal::Invalid)) = markers_edit::guard_edit(Some(body), markers) {
-        return Err(Outcome::Refused(Refusal::Invalid));
-    }
+    markers_edit::guard_edit(Some(body), markers)?;
     if !matches!(w.by(), Some(wit_site::Actor::Ours(_))) {
         return Err(Outcome::Forbidden);
     }

@@ -6404,6 +6404,43 @@ mod tests {
         assert_eq!(rows[0].calls, 1);
     }
 
+    /// The comment edit is not served in this release
+    /// (tehas-app/tehas-plugin-github#57): through a handle of `ours`,
+    /// the one handle the built path would edit through, the export
+    /// answers `Refused(Unsupported)` with no request, though the fake
+    /// host would answer the comment's read, and the call is one count
+    /// of the handle's one row on its tally.
+    #[test]
+    fn the_comment_edit_through_ours_is_refused_unsupported_unasked() {
+        let handle = BlueprintWrites {
+            reports: RefCell::default(),
+            by: Some(wit_site::Actor::Ours(
+                crate::bindings::tehas::adapter::outcome::Scope::Full,
+            )),
+        };
+        let comment = Ok(Answer {
+            status: 200,
+            headers: Vec::new(),
+            body: br#"{"id": 9, "body": "body", "user": {"id": 1, "type": "Bot"}}"#.to_vec(),
+        });
+        let (got, asked) = through(vec![comment], || {
+            handle.edit_comment(
+                "9".to_string(),
+                "body".to_string(),
+                wit_site::MarkerEdit {
+                    set: Vec::new(),
+                    drop: Vec::new(),
+                },
+                "r1".to_string(),
+            )
+        });
+        refused(&got.expect_err("refused"));
+        assert!(asked.is_empty(), "{asked:?}");
+        let rows = handle.take_reports();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].calls, 1);
+    }
+
     /// Every write method on an opened handle answers the ports'
     /// `Refused(Unsupported)` while its realm has not landed, and every
     /// method the release does not serve answers it for good: the served
