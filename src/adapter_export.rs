@@ -8346,8 +8346,9 @@ mod tests {
             // a_search_hit_with_a_parent_is_refused
             "tickets.recent and tickets.search with a hit that names a parent",
             // comments_of_a_touched_page_are_refused_and_of_a_pull_request_not_found
+            // and comments_by_id_holds_each_answer_to_the_comment_asked
             // (tests/reads_issue_laws.rs)
-            "blueprints.comments and blueprints.blueprint with a comment edited since it was written",
+            "blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment edited since it was written",
         ];
         let rows = super::recorded_transport::refused_ask_rows();
         for (subject, refused) in &before {
