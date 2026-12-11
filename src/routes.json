@@ -348,7 +348,7 @@
       "operation": "issues.update",
       "kind": "rest",
       "method": "PATCH",
-      "path": "/repos/{owner}/{repo}/issues/{number}",
+      "path": "/repos/{owner}/{repo}/issues/{no}",
       "origin": "api",
       "pools": [
         "writes"
@@ -366,9 +366,9 @@
           "source": "instance"
         },
         {
-          "name": "number",
+          "name": "no",
           "ty": "number",
-          "source": "argument"
+          "source": "intent"
         }
       ]
     },
@@ -376,7 +376,7 @@
       "operation": "issues.comment",
       "kind": "rest",
       "method": "POST",
-      "path": "/repos/{owner}/{repo}/issues/{number}/comments",
+      "path": "/repos/{owner}/{repo}/issues/{no}/comments",
       "origin": "api",
       "pools": [
         "writes"
@@ -394,9 +394,9 @@
           "source": "instance"
         },
         {
-          "name": "number",
+          "name": "no",
           "ty": "number",
-          "source": "argument"
+          "source": "intent"
         }
       ]
     },
@@ -432,7 +432,7 @@
       "operation": "issue_labels.add",
       "kind": "rest",
       "method": "POST",
-      "path": "/repos/{owner}/{repo}/issues/{number}/labels",
+      "path": "/repos/{owner}/{repo}/issues/{no}/labels",
       "origin": "api",
       "pools": [
         "writes"
@@ -450,9 +450,9 @@
           "source": "instance"
         },
         {
-          "name": "number",
+          "name": "no",
           "ty": "number",
-          "source": "argument"
+          "source": "intent"
         }
       ]
     },
@@ -460,7 +460,7 @@
       "operation": "issue_labels.remove",
       "kind": "rest",
       "method": "DELETE",
-      "path": "/repos/{owner}/{repo}/issues/{number}/labels/{name}",
+      "path": "/repos/{owner}/{repo}/issues/{no}/labels/{name}",
       "origin": "api",
       "pools": [
         "writes"
@@ -478,9 +478,9 @@
           "source": "instance"
         },
         {
-          "name": "number",
+          "name": "no",
           "ty": "number",
-          "source": "argument"
+          "source": "intent"
         },
         {
           "name": "name",
@@ -3392,7 +3392,11 @@
         "PullsList",
         "PullsListViewer",
         "PullsByNumber",
-        "PullsByNumberViewer"
+        "PullsByNumberViewer",
+        "PullsListBodies",
+        "PullsListViewerBodies",
+        "PullsByNumberBodies",
+        "PullsByNumberViewerBodies"
       ]
     },
     "code-host.activity": {
@@ -3421,6 +3425,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
+        "BodyEdit",
         "tickets.notes"
       ]
     },
@@ -3428,13 +3433,16 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "issues.get"
+        "issues.get",
+        "IssueFirst",
+        "repos.get"
       ]
     },
     "blueprints.comments": {
       "credential": "factory",
       "writes": 0,
       "operations": [
+        "issues.get",
         "tickets.notes"
       ]
     },
@@ -3442,12 +3450,11 @@
       "credential": "factory",
       "writes": 1,
       "operations": [
-        "labels.get",
         "issue_labels.add",
         "issues.get"
       ],
       "intent": {
-        "key": "number"
+        "no": "number"
       }
     },
     "ticket-writes.unmark": {
@@ -3458,7 +3465,7 @@
         "issues.get"
       ],
       "intent": {
-        "key": "number"
+        "no": "number"
       }
     },
     "ticket-writes.ensure_mark": {
@@ -3498,7 +3505,7 @@
         "issues.update"
       ],
       "intent": {
-        "key": "number"
+        "no": "number"
       }
     },
     "ticket-writes.close_at": {
@@ -3509,7 +3516,7 @@
         "issues.update"
       ],
       "intent": {
-        "key": "number"
+        "no": "number"
       }
     },
     "ticket-writes.note": {
@@ -3520,7 +3527,7 @@
         "issues.comment"
       ],
       "intent": {
-        "key": "number"
+        "no": "number"
       }
     },
     "ticket-writes.edit": {
@@ -3531,7 +3538,7 @@
         "issues.update"
       ],
       "intent": {
-        "key": "number"
+        "no": "number"
       }
     },
     "blueprint-writes.open": {
