@@ -743,12 +743,13 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
     );
     assert_eq!(got, Err(Outcome::Forbidden));
     assert_eq!(methods(&fake), ["GET"]);
-    // The frozen entry: the plugin cannot tell the id, so it serves no
-    // comment edit and asks nothing.
+    // The switch off: no comment edit is served and nothing is asked,
+    // through any handle.
     for by in [ours(), wo::Actor::Operator] {
         let mut fake = host(vec![ok(200, &plain_question())]);
         let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
-        let got = wb::edit_comment(
+        let got = wb::edit_comment_switched(
+            false,
             &mut w,
             &QUESTION_ID.to_string(),
             "x",
@@ -901,6 +902,139 @@ fn our_comment_is_read_then_patched_once() {
     );
     assert!(got.is_ok(), "{got:?}");
     assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// The served `edit-comment` (decision 1180), the switch on: the
+/// factory's host holds the comment's author to the factory's own
+/// account by its id, through `comments-by-id`, before it forwards the
+/// call, so the component asks no id of its own. Through any handle but
+/// `ours` it is `Forbidden` with nothing sent; through ours the comment
+/// is read once (`comments.get`), and one whose author is missing or is
+/// no program's account (a person's) is `Forbidden` with no PATCH; the
+/// factory's comment is edited by one PATCH of the body the one render
+/// makes, its marker kept; one that may have landed is settled by one
+/// read. The switch, `EDIT_COMMENT_SERVED`, is the one place the method
+/// is turned back to `Refused(Unsupported)`, and NOT_SERVED.md names it
+/// exactly when it is off.
+#[test]
+fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
+    let m = mapping();
+    for by in [
+        wo::Actor::Operator,
+        wo::Actor::Given("k".into()),
+        wo::Actor::Person("k".into()),
+    ] {
+        let mut fake = host(vec![ok(200, &plain_question())]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_switched(
+            true,
+            &mut w,
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &QUESTION_AT.to_string(),
+        );
+        assert_eq!(got, Err(Outcome::Forbidden), "{by:?}");
+        assert!(fake.asked.is_empty(), "{by:?}");
+    }
+    let by = ours();
+    let person = serde_json::json!({"login": "octo-dev", "id": 5001, "type": "User"});
+    for read in [
+        with("comment-7-question.json", &[("user", person)]),
+        with("comment-7-question.json", &[("user", Value::Null)]),
+    ] {
+        let mut fake = host(vec![ok(200, &read)]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_switched(
+            true,
+            &mut w,
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &QUESTION_AT.to_string(),
+        );
+        assert_eq!(got, Err(Outcome::Forbidden));
+        assert_eq!(methods(&fake), ["GET"]);
+    }
+    let text = "Which defaults: the shipped ones.";
+    let want =
+        "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones.";
+    assert_eq!(
+        markers_edit::edited(
+            serde_json::from_str::<Value>(&sample("comment-7-question.json")).expect("json")
+                ["body"]
+                .as_str()
+                .expect("a body"),
+            Some(text),
+            &none(),
+            7
+        ),
+        Ok(Some(want.to_string()))
+    );
+    let mut fake = host(vec![
+        ok(200, &sample("comment-7-question.json")),
+        ok(
+            200,
+            &with("comment-7-question.json", &[("body", want.into())]),
+        ),
+    ]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment(
+        &mut w,
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &QUESTION_AT.to_string(),
+    );
+    if wb::EDIT_COMMENT_SERVED {
+        assert_eq!(
+            got.as_deref(),
+            Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+        );
+        assert_eq!(methods(&fake), ["GET", "PATCH"]);
+        assert_eq!(
+            fake.asked[1].path,
+            "/repos/{owner}/{repo}/issues/comments/{id}"
+        );
+        assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+    } else {
+        assert_eq!(got, unsupported());
+        assert!(fake.asked.is_empty());
+    }
+    // A PATCH that may have landed is settled by one read: the body
+    // sent read back is done.
+    let mut fake = host(vec![
+        ok(200, &sample("comment-7-question.json")),
+        timeout(),
+        ok(
+            200,
+            &with("comment-7-question.json", &[("body", want.into())]),
+        ),
+    ]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_switched(
+        true,
+        &mut w,
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &QUESTION_AT.to_string(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+
+    // The switch and NOT_SERVED.md agree.
+    let not_served = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/replay/NOT_SERVED.md"),
+    )
+    .expect("NOT_SERVED.md");
+    let row = not_served
+        .lines()
+        .any(|l| l.starts_with("| blueprint_writes.edit-comment |"));
+    assert_eq!(row, !wb::EDIT_COMMENT_SERVED);
 }
 
 /// The question comment, its marker in, edited (in-tree :1350): the body

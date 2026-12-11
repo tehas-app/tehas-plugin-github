@@ -23,19 +23,22 @@
 //!   in-tree tests' :1023).
 //! - `edit_comment` edits only the factory's own comment, through a
 //!   handle of `ours`, known by its account id (bw.rs:189-197). The
-//!   plugin cannot tell that id yet, so the frozen [`edit_comment`]
-//!   edits no comment and asks nothing, `Refused(Unsupported)`;
-//!   [`edit_comment_as`] holds the in-tree path for a handle given the
-//!   id.
+//!   factory's adapter host holds the author to that id through
+//!   `comments-by-id` before it forwards the call (decision 1180), so
+//!   the served [`edit_comment`] asks no id of its own: any other handle
+//!   is `Forbidden` with nothing sent, and a comment whose author is
+//!   missing or is no program's account is `Forbidden` after its read.
+//!   One switch, [`EDIT_COMMENT_SERVED`], turns it back to
+//!   `Refused(Unsupported)`; [`edit_comment_as`] holds the in-tree path
+//!   for a handle given the id.
 //!
-//! The comment edit's body (decision 1146): the comment as read is
-//! parsed into typed markers, the item's text and line ends; a body that
-//! does not parse so is `Refused(Invalid)`. The new body is the in-tree
-//! `markers::edit` (markers.rs:315-480) over those typed parts, and is
-//! sent as pieces: the call's text whole, line ends of the code's own,
-//! and each marker re-rendered by [`render`] from its typed value. No
-//! byte read from the site is carried: the item's old text is in none
-//! of the pieces.
+//! The comment edit's body is the one marker render's
+//! (`markers_edit::edit_body`, decisions 1146, 1164 and 1170): the
+//! comment as read is parsed into its typed layout, its text replaced by
+//! the call's and its markers changed as the call says, and the body is
+//! rendered again, byte equal to in-tree's `markers::edit`. The item's
+//! own markers go back only as kept pieces of the comment read, which
+//! the writer lets through only into that comment's update.
 
 use serde_json::Value;
 use tehas_ports::{Lost, Outcome, Refusal, Unread};
@@ -455,21 +458,53 @@ pub fn edit<T: Transport>(
     )
 }
 
+/// The one switch of `blueprint_writes.edit-comment` (decision 1180):
+/// `true` serves it as [`edit_comment_switched`] says; `false` turns it
+/// back to `Refused(Unsupported)` with no request, and
+/// tests/replay/NOT_SERVED.md then names it (a law holds the two
+/// together). The factory's adapter host holds a comment's author to the
+/// factory's own account, by its account id through `comments-by-id`,
+/// before it forwards the call; where that host change has not landed,
+/// the switch goes off.
+pub const EDIT_COMMENT_SERVED: bool = true;
+
+/// `blueprint_writes.edit-comment`, as the one switch
+/// [`EDIT_COMMENT_SERVED`] sets it.
+pub fn edit_comment<T: Transport>(
+    w: &mut Writer<'_, T>,
+    id: &wit_site::CommentId,
+    body: &str,
+    markers: &wit_site::MarkerEdit,
+    since: &wit_site::Revision,
+) -> Did<wit_site::WebLink> {
+    edit_comment_switched(EDIT_COMMENT_SERVED, w, id, body, markers, since)
+}
+
 /// `blueprint_writes.edit-comment`: the comment `id`'s body edited, its
 /// markers set and dropped by `markers`, where it still stands at
-/// `since`. The world's `edit-comment` says a handle that cannot tell
-/// the factory's account id edits no comment, and the plugin cannot
-/// tell it yet: nothing gives it the id. So this answers
-/// `Refused(Unsupported)` and asks nothing, until the id is wired to
-/// [`edit_comment_as`], which holds the in-tree path whole.
-pub fn edit_comment<T: Transport>(
-    _w: &mut Writer<'_, T>,
-    _id: &wit_site::CommentId,
-    _body: &str,
-    _markers: &wit_site::MarkerEdit,
-    _since: &wit_site::Revision,
+/// `since`. Served (`served`), it is [`edit_comment_as`]'s path with the
+/// author's id held by the factory's host, which has read the comment's
+/// author through `comments-by-id` and holds it to the factory's own
+/// account before it forwards the call: through a handle of any actor
+/// but `ours` it is `Forbidden` with nothing sent, and a comment whose
+/// author is missing or is no program's account is `Forbidden` after the
+/// read, with no PATCH. Not served, it is `Refused(Unsupported)` with no
+/// request.
+pub fn edit_comment_switched<T: Transport>(
+    served: bool,
+    w: &mut Writer<'_, T>,
+    id: &wit_site::CommentId,
+    body: &str,
+    markers: &wit_site::MarkerEdit,
+    since: &wit_site::Revision,
 ) -> Did<wit_site::WebLink> {
-    writes_rest::unsupported()
+    if !served {
+        return writes_rest::unsupported();
+    }
+    let held_by_host = |author: &(Option<u64>, Option<String>)| {
+        author.0.is_some() && author.1.as_deref() == Some("Bot")
+    };
+    edit_comment_by(w, held_by_host, id, body, markers, since)
 }
 
 /// [`edit_comment`] through a handle that knows the factory's account
@@ -495,6 +530,23 @@ pub fn edit_comment_as<T: Transport>(
     markers: &wit_site::MarkerEdit,
     since: &wit_site::Revision,
 ) -> Did<wit_site::WebLink> {
+    let is_ours = |author: &(Option<u64>, Option<String>)| {
+        ours.is_some_and(|o| author.0 == Some(o)) && author.1.as_deref() == Some("Bot")
+    };
+    edit_comment_by(w, is_ours, id, body, markers, since)
+}
+
+/// The comment edit's one path, its author held by `is_ours`: the
+/// guards, the handle's actor, the one read, the one render, the one
+/// PATCH and its one settle read.
+fn edit_comment_by<T: Transport>(
+    w: &mut Writer<'_, T>,
+    is_ours: impl Fn(&(Option<u64>, Option<String>)) -> bool,
+    id: &wit_site::CommentId,
+    body: &str,
+    markers: &wit_site::MarkerEdit,
+    since: &wit_site::Revision,
+) -> Did<wit_site::WebLink> {
     if let Err(Outcome::Refused(Refusal::Invalid)) = markers_edit::guard_edit(Some(body), markers) {
         return Err(Outcome::Refused(Refusal::Invalid));
     }
@@ -509,9 +561,7 @@ pub fn edit_comment_as<T: Transport>(
     let now = w
         .read("comments.get", &ask(), |_, _, b: &[u8]| held(b, n))
         .map_err(unsent)?;
-    let is_ours =
-        ours.is_some_and(|o| now.author.0 == Some(o)) && now.author.1.as_deref() == Some("Bot");
-    if !is_ours {
+    if !is_ours(&now.author) {
         return Err(Outcome::Forbidden);
     }
     if now.revision != *since {
