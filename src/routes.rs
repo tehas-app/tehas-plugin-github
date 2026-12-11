@@ -12,9 +12,10 @@
 //! repository `name` of every graphql route is an instance word beside
 //! `owner`. The manifest test pins its sha256 and ties its origins to
 //! the manifest's, and `tests/test_methods.py` holds its methods to the
-//! host's schema and rules. This module reads its routes; the `methods`
-//! map is the host's to read, and no build of the component reads it.
-//! Each entry
+//! host's schema and rules. This module reads its routes, and of the
+//! `methods` map the most writes each method may make, which the export
+//! gives the writer of each write call as its cap ([`writes_over`]); the
+//! rest of the map is the host's to read. Each entry
 //! names the words the spec uses: operation, kind, method, path
 //! template, origin and pools, the typed value of every key, and the
 //! `when` of a conditional write's second step. The host fills
@@ -24,6 +25,8 @@
 //! call in flight. The adapter names none of a graphql route's
 //! variables, and the composites (`head`, the search string) are the
 //! host's to build.
+
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
@@ -99,18 +102,35 @@ pub struct Route {
     pub variables: Vec<Variable>,
 }
 
+/// One entry of the `methods` map as the component reads it: the most
+/// writes one call of the method may make, a conditional one counted.
+/// The entry's credential, routes and intent are the host's to read.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Method {
+    pub writes: u32,
+}
+
 /// The whole mapping.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Mapping {
     pub mapping: u32,
     pub origins: Vec<Origin>,
     pub routes: Vec<Route>,
+    /// The `methods` map, by the shim's entry name.
+    #[serde(default)]
+    pub methods: BTreeMap<String, Method>,
 }
 
 impl Mapping {
     /// The route of one operation.
     pub fn route(&self, operation: &str) -> Option<&Route> {
         self.routes.iter().find(|r| r.operation == operation)
+    }
+
+    /// The most writes one call of `method` may make, by its entry of the
+    /// `methods` map; None for a name the map does not hold.
+    pub fn writes_of(&self, method: &str) -> Option<u32> {
+        self.methods.get(method).map(|m| m.writes)
     }
 
     /// A query key of `operation` is listed, or refused before it reaches
@@ -331,10 +351,13 @@ impl Mapping {
 /// so the rule is proven for the mapping's shape without parsing the
 /// file inside a proof.
 ///
-/// No port call makes a write in 2.1 yet, so nothing but its test and
-/// its proof calls this today. It and [`Write`] stay because the cap is
-/// the core's own rule (10.3), which the write calls of the caller work
-/// (tehas-factory#3325) will ask, and its Kani proof holds the rule now.
+/// The cap is the core's own rule (10.3), and this is the one place it
+/// is decided: the writer of every write call
+/// (`writes_rest::Writer::send_settled`) asks it before each write, with
+/// the writes the call has made and the one it would make, against the
+/// most writes the method's entry of the `methods` map names, and a
+/// write that would go over is refused with nothing sent. Its Kani proof
+/// holds the rule for every write of the mapping.
 pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write]) -> Option<String> {
     for w in writes {
         if !is_write(&w.operation) {
@@ -930,22 +953,33 @@ mod proofs {
     /// The write cap: a call goes over exactly when it names an operation
     /// that is not a write, or makes more writes than the cap, a
     /// conditional second write counted like any. Every cap, every call
-    /// of up to three writes among the two writes and one other.
+    /// of up to three writes, each any write of `WRITE_SET` or one
+    /// operation that is no write. This is the rule the writer of every
+    /// write call asks before each write (`writes_rest::Writer`).
     #[kani::proof]
     #[kani::stub(std::fmt::format, no_message)]
     #[kani::stub(core::slice::memchr::memchr, first_byte)]
     #[kani::unwind(16)]
     fn the_write_cap_counts_every_write_and_refuses_the_unlisted() {
+        const UNLISTED: &str = "labels.delete";
         let most: u32 = kani::any();
         let n: usize = kani::any_where(|n| *n <= 3);
         let mut writes = Vec::new();
+        let mut unlisted = false;
         for _ in 0..n {
+            let at: usize = kani::any_where(|i| *i <= WRITE_SET.len());
+            let operation = match WRITE_SET.get(at) {
+                Some((name, _)) => *name,
+                None => {
+                    unlisted = true;
+                    UNLISTED
+                }
+            };
             writes.push(Write {
-                operation: one_of(&["labels.create", "labels.update", "labels.delete"]),
+                operation: operation.to_string(),
                 conditional: kani::any(),
             });
         }
-        let unlisted = writes.iter().any(|w| w.operation == "labels.delete");
         let over = n as u64 > u64::from(most);
         assert!(writes_over(a_write, most, &writes).is_some() == (unlisted || over));
     }
@@ -996,6 +1030,7 @@ mod proofs {
                 credential: String::new(),
             }],
             routes: vec![route],
+            methods: BTreeMap::new(),
         }
     }
 

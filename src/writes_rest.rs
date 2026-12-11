@@ -31,6 +31,13 @@
 //!   export applies ([`marker_words`]): the marker bytes a note or a
 //!   comment carries count as the call's because they are a function of
 //!   its markers alone.
+//! - A call makes at most the writes its method's entry of the methods
+//!   map names, a conditional one counted: the export gives the writer
+//!   that count ([`Writer::capped`]), and before each write the writer
+//!   asks the one rule of the cap, `routes::writes_over`, which the Kani
+//!   proof of the cap holds, with the writes the call has made and the one
+//!   it would make. A write that would go over is `Refused(Unsupported)`,
+//!   with nothing sent.
 //! - The writer keeps its tally of the writes it asked of the host
 //!   ([`Writer::asked`]); the outcome that stops a call is the realm
 //!   function's `Err`, which the export writes to the handle's tally
@@ -196,13 +203,16 @@ impl<T: Transport> Settler<'_, T> {
 }
 
 /// The writer of one port call: the host, the mapping, the actor the
-/// handle was opened by, the words of the call, how many writes it asked
-/// of the host, and the write that stays unsettled.
+/// handle was opened by, the words of the call, the most writes it may
+/// make and the writes it asked of the host, and the write that stays
+/// unsettled.
 pub struct Writer<'a, T: Transport> {
     host: &'a mut T,
     mapping: Option<&'a Mapping>,
     by: Option<&'a wit_site::Actor>,
     given: Vec<String>,
+    most: u32,
+    made: Vec<routes::Write>,
     asked: u32,
     unsettled: Option<Outcome>,
     /// The stored body of each item this call read before a write: the
@@ -212,7 +222,9 @@ pub struct Writer<'a, T: Transport> {
 
 impl<'a, T: Transport> Writer<'a, T> {
     /// A writer over `host` for one port call whose arguments gave the
-    /// words `given`. With no mapping every send and read is
+    /// words `given`, with no cap of its own until [`Writer::capped`]
+    /// gives one: the laws of a realm module drive it so, and the export
+    /// caps every writer it makes. With no mapping every send and read is
     /// `Refused(Unsupported)`, fail closed.
     pub fn new(
         host: &'a mut T,
@@ -225,10 +237,19 @@ impl<'a, T: Transport> Writer<'a, T> {
             mapping,
             by,
             given,
+            most: u32::MAX,
+            made: Vec::new(),
             asked: 0,
             unsettled: None,
             read: Vec::new(),
         }
+    }
+
+    /// The writer, held to at most `most` writes on its call: the count
+    /// its method's entry of the methods map names.
+    pub fn capped(mut self, most: u32) -> Self {
+        self.most = most;
+        self
     }
 
     /// The actor the handle was opened by, when the host named one.
@@ -285,6 +306,8 @@ impl<'a, T: Transport> Writer<'a, T> {
     /// read. Done is the value; not sent is `Unavailable { sent: No }`
     /// with the passing failure the write met; anything else stays
     /// `sent: Maybe`. Every other failure is the write's answer as it is.
+    /// A write past the writer's cap is `Refused(Unsupported)` before the
+    /// send, by the one rule of the cap, `routes::writes_over`.
     pub fn send_settled<V>(
         &mut self,
         write: &Write,
@@ -297,8 +320,18 @@ impl<'a, T: Transport> Writer<'a, T> {
         let Some(mapping) = self.mapping else {
             return Err(Outcome::Refused(Refusal::Unsupported));
         };
+        let would = routes::Write {
+            operation: write.operation.to_string(),
+            conditional: write.trigger.is_some(),
+        };
+        let mut planned = self.made.clone();
+        planned.push(would.clone());
+        if routes::writes_over(|op| mapping.is_write(op), self.most, &planned).is_some() {
+            return Err(Outcome::Refused(Refusal::Unsupported));
+        }
         let request =
             outbound(mapping, write, &self.given, &self.read).map_err(Outcome::Refused)?;
+        self.made.push(would);
         self.asked = self.asked.saturating_add(1);
         let met = match self.host.request(&request) {
             Ok(answer) if write.taken == Some(answer.status) => {
@@ -669,6 +702,52 @@ mod tests {
             assert_eq!(fake.asked[1].method, "GET");
             assert_eq!(fake.asked[1].body, None);
         }
+    }
+
+    /// A writer capped at one write refuses a second, `Refused(Unsupported)`
+    /// with nothing sent, through the cap the harness proves
+    /// (`routes::writes_over`); a conditional follow counts like any
+    /// write; capped at two, both leave.
+    #[test]
+    fn a_write_past_the_cap_is_refused_before_the_send() {
+        let m = mapping();
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(1);
+        assert!(w.send(&create("needs-work"), landed).is_ok());
+        assert_eq!(
+            w.send(&create("needs-work"), landed),
+            Err(Outcome::Refused(Refusal::Unsupported))
+        );
+        assert_eq!(w.asked(), 1);
+        assert_eq!(fake.asked.len(), 1, "a write past the cap was sent");
+
+        let mut fake = host(vec![status(422, "{}"), status(200, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(1);
+        let mut first = create("needs-work");
+        first.taken = Some(422);
+        assert!(w.send(&first, landed).is_ok());
+        let follow = Write {
+            operation: "labels.update",
+            arguments: vec![("name".to_string(), "needs-work".to_string())],
+            body: Some(vec![("color", Field::Given("ff0000".to_string()))]),
+            trigger: Some(("labels.create".to_string(), 422)),
+            taken: None,
+        };
+        assert_eq!(
+            w.send(&follow, landed),
+            Err(Outcome::Refused(Refusal::Unsupported))
+        );
+        assert_eq!(
+            fake.asked.len(),
+            1,
+            "a conditional follow past the cap was sent"
+        );
+
+        let mut fake = host(vec![status(422, "{}"), status(200, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(2);
+        assert!(w.send(&first, landed).is_ok());
+        assert!(w.send(&follow, landed).is_ok());
+        assert_eq!(fake.asked.len(), 2);
     }
 
     /// A settle reads once: a second read in the same settle asks no

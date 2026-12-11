@@ -1540,7 +1540,8 @@ trait Writes: Handle {
 
     /// One write method's answer: `write`, the realm module's function,
     /// called with a [`Writer`] over the shell that holds `given`, the
-    /// words of the call's arguments, and the actor; what stops it is
+    /// words of the call's arguments, and the actor, capped at the most
+    /// writes `method`'s entry of the methods map names; what stops it is
     /// written to the tally once. The one path a write is answered by.
     fn wrote<V>(
         &self,
@@ -1548,7 +1549,7 @@ trait Writes: Handle {
         write: impl FnOnce(&mut Writer<'_, Shell>) -> Did<V>,
     ) -> Answer<V> {
         let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
-        self.wrote_by(&mut shell, mapping(), given, write)
+        self.wrote_by(&mut shell, mapping(), method, given, write)
     }
 
     /// [`Writes::wrote`] over `host` and `mapping`: the path production
@@ -1560,7 +1561,8 @@ trait Writes: Handle {
         given: Vec<String>,
         write: impl FnOnce(&mut Writer<'_, T>) -> Did<V>,
     ) -> Answer<V> {
-        let mut writer = Writer::new(host, mapping, self.by(), given);
+        let most = mapping.and_then(|m| m.writes_of(method)).unwrap_or(0);
+        let mut writer = Writer::new(host, mapping, self.by(), given).capped(most);
         write(&mut writer).map_err(|outcome| self.recorded(Self::PORT, outcome))
     }
 }
@@ -2810,40 +2812,54 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// outcome it met, written to the tally once.
     fn prepare(&self) -> Result<(), wit_site::Unprepared> {
         let mut stopped = None;
-        self.wrote(writes_marks::prepare_words(), |w| {
-            writes_marks::prepare(w).map_err(|(mark, outcome)| {
-                stopped = mark;
-                outcome
-            })
-        })
+        self.wrote(
+            "ticket-writes.prepare",
+            writes_marks::prepare_words(),
+            |w| {
+                writes_marks::prepare(w).map_err(|(mark, outcome)| {
+                    stopped = mark;
+                    outcome
+                })
+            },
+        )
         .map_err(|why| wit_site::Unprepared { mark: stopped, why })
     }
 
     fn prepare_one(&self, mark: wit_site::Mark) -> Answer<()> {
-        self.wrote(mark_words(&mark), |w| writes_marks::prepare_one(w, &mark))
+        self.wrote("ticket-writes.prepare_one", mark_words(&mark), |w| {
+            writes_marks::prepare_one(w, &mark)
+        })
     }
 
     fn ensure_mark(&self, spec: wit_site::MarkSpec) -> Answer<()> {
         let given = some_words([Some(&spec.name), spec.colour.as_ref(), spec.about.as_ref()]);
-        self.wrote(given, |w| writes_marks::ensure_mark(w, &spec))
+        self.wrote("ticket-writes.ensure_mark", given, |w| {
+            writes_marks::ensure_mark(w, &spec)
+        })
     }
 
     fn mark(&self, key: wit_site::TicketKey, mark: wit_site::Mark) -> Answer<()> {
         let mut given = mark_words(&mark);
         given.push(key_word(&key));
-        self.wrote(given, |w| writes_marks::mark(w, &key, &mark))
+        self.wrote("ticket-writes.mark", given, |w| {
+            writes_marks::mark(w, &key, &mark)
+        })
     }
 
     fn unmark(&self, key: wit_site::TicketKey, mark: wit_site::Mark) -> Answer<()> {
         let mut given = mark_words(&mark);
         given.push(key_word(&key));
-        self.wrote(given, |w| writes_marks::unmark(w, &key, &mark))
+        self.wrote("ticket-writes.unmark", given, |w| {
+            writes_marks::unmark(w, &key, &mark)
+        })
     }
 
     fn close(&self, key: wit_site::TicketKey, reason: wit_site::CloseReason) -> Answer<()> {
         let mut given = reason_words(&reason);
         given.push(key_word(&key));
-        self.wrote(given, |w| writes_tickets::close(w, &key, &reason))
+        self.wrote("ticket-writes.close", given, |w| {
+            writes_tickets::close(w, &key, &reason)
+        })
     }
 
     fn close_at(
@@ -2853,7 +2869,9 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     ) -> Answer<Option<wit_site::At>> {
         let mut given = reason_words(&reason);
         given.push(key_word(&key));
-        self.wrote(given, |w| writes_tickets::close_at(w, &key, &reason))
+        self.wrote("ticket-writes.close_at", given, |w| {
+            writes_tickets::close_at(w, &key, &reason)
+        })
     }
 
     fn note(
@@ -2863,7 +2881,9 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
         let given = marked(vec![key_word(&key), body.clone()], &markers);
-        self.wrote(given, |w| writes_tickets::note(w, &key, &body, &markers))
+        self.wrote("ticket-writes.note", given, |w| {
+            writes_tickets::note(w, &key, &body, &markers)
+        })
     }
 
     fn file(&self, _new: wit_site::NewTicket) -> Answer<wit_site::PostedTicketKey> {
@@ -2881,7 +2901,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         let mut given = some_words([title.as_ref(), text.as_ref()]);
         given.push(key_word(&key));
         let given = marked(given, &markers.set);
-        self.wrote(given, |w| {
+        self.wrote("ticket-writes.edit", given, |w| {
             writes_tickets::edit(w, &key, title.as_deref(), text.as_deref(), &markers, &since)
         })
     }
@@ -3163,7 +3183,9 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         let mut given = body_words(&new.body);
         given.push(new.title.clone());
         let given = marked(given, &new.markers);
-        self.wrote(given, |w| writes_blueprints::open_blueprint(w, &new))
+        self.wrote("blueprint-writes.open", given, |w| {
+            writes_blueprints::open_blueprint(w, &new)
+        })
     }
 
     fn edit(
@@ -3177,7 +3199,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         let mut given = some_words([title.as_ref(), body.as_ref()]);
         given.push(no.clone());
         let given = marked(given, &markers.set);
-        self.wrote(given, |w| {
+        self.wrote("blueprint-writes.edit", given, |w| {
             writes_blueprints::edit(w, &no, title.as_deref(), body.as_deref(), &markers, &since)
         })
     }
@@ -3189,7 +3211,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
         let given = marked(vec![no.clone(), body.clone()], &markers);
-        self.wrote(given, |w| {
+        self.wrote("blueprint-writes.comment", given, |w| {
             writes_blueprints::comment(w, &no, &body, &markers)
         })
     }
@@ -3202,7 +3224,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
         let given = marked(vec![id.clone(), body.clone()], &markers.set);
-        self.wrote(given, |w| {
+        self.wrote("blueprint-writes.edit_comment", given, |w| {
             writes_blueprints::edit_comment(w, &id, &body, &markers, &since)
         })
     }
@@ -3231,7 +3253,9 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         let mut given = body_words(&new.body);
         given.extend([new.head.clone(), new.base.clone(), new.title.clone()]);
         given.extend(new.closes.iter().cloned());
-        self.wrote(given, |w| writes_change::open_change(w, &new))
+        self.wrote("code-host-writes.open_change", given, |w| {
+            writes_change::open_change(w, &new)
+        })
     }
 
     fn edit_change(
@@ -3247,13 +3271,17 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     fn mark_change(&self, no: wit_site::ChangeNo, mark: wit_site::Mark) -> Answer<()> {
         let mut given = mark_words(&mark);
         given.push(no.clone());
-        self.wrote(given, |w| writes_marks::mark_change(w, &no, &mark))
+        self.wrote("code-host-writes.mark_change", given, |w| {
+            writes_marks::mark_change(w, &no, &mark)
+        })
     }
 
     fn unmark_change(&self, no: wit_site::ChangeNo, mark: wit_site::Mark) -> Answer<()> {
         let mut given = mark_words(&mark);
         given.push(no.clone());
-        self.wrote(given, |w| writes_marks::unmark_change(w, &no, &mark))
+        self.wrote("code-host-writes.unmark_change", given, |w| {
+            writes_marks::unmark_change(w, &no, &mark)
+        })
     }
 
     fn comment_change(
@@ -3263,7 +3291,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
         let given = marked(vec![no.clone(), body.clone()], &markers);
-        self.wrote(given, |w| {
+        self.wrote("code-host-writes.comment_change", given, |w| {
             writes_change::comment_change(w, &no, &body, &markers)
         })
     }
@@ -6179,6 +6207,7 @@ mod tests {
                 when: None,
                 variables: Vec::new(),
             }],
+            methods: Default::default(),
         };
         let mut host = fake(status(200));
         let got = ask(&mut host, &m, "Ghost", &no_words());
@@ -6402,6 +6431,46 @@ mod tests {
         let rows = handle.take_reports();
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(rows[0].calls, 1);
+    }
+
+    /// The write cap of the methods map runs: the export gives each write
+    /// method's writer the most writes its entry names, and a stub realm
+    /// that would send a second write under an entry of `writes: 1`
+    /// (`ticket-writes.close`) is `Refused(Unsupported)` before the second
+    /// request; under an entry of `writes: 2`
+    /// (`ticket-writes.ensure_mark`) both are sent; under a name the map
+    /// does not hold, none is.
+    #[test]
+    fn a_write_past_its_methods_count_is_refused_before_it_is_sent() {
+        let m = mapping().expect("the committed mapping");
+        let handle = TicketWrites {
+            reports: RefCell::default(),
+            by: None,
+        };
+        let close = crate::writes_rest::Write {
+            operation: "issues.update",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![("state", crate::writes_rest::Field::Word("closed"))]),
+            trigger: None,
+            taken: None,
+        };
+        let twice = |w: &mut Writer<'_, Fake>| {
+            w.send(&close, |_, _, _| Ok(()))?;
+            w.send(&close, |_, _, _| Ok(()))
+        };
+        for (method, sent, answered) in [
+            ("ticket-writes.close", 1, false),
+            ("ticket-writes.ensure_mark", 2, true),
+            ("ticket-writes.no-such-method", 0, false),
+        ] {
+            let mut host = fake(status(200));
+            let got = handle.wrote_by(&mut host, Some(m), method, vec!["7".to_string()], twice);
+            assert_eq!(got.is_ok(), answered, "{method}: {got:?}");
+            if let Err(outcome) = &got {
+                refused(outcome);
+            }
+            assert_eq!(host.asked.len(), sent, "{method}");
+        }
     }
 
     /// The comment edit is not served in this release
@@ -8932,6 +9001,7 @@ mod proofs {
             mapping: routes::MAPPING,
             origins: Vec::new(),
             routes: Vec::new(),
+            methods: Default::default(),
         };
         let call = Call {
             arguments: Vec::new(),

@@ -320,7 +320,8 @@ that builds a request and one for a builder that refuses.
 
 Each harness proves its property for every input within a bound, and
 its doc comment says the bound: ASCII texts of a few bytes for the
-value checks, up to three writes for the write cap. A failed proof
+value checks, up to three writes for the write cap, each any write of
+the mapping or one operation that is no write. A failed proof
 prints the input that breaks it.
 
 ## The recordings and the replay law

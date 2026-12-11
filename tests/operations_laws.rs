@@ -236,6 +236,7 @@ fn an_operation_with_no_document_builds_nothing() {
                 source: "instance".to_string(),
             }],
         }],
+        methods: Default::default(),
     };
     assert!(
         routes::request(&m, "Ghost", &no_words()).is_err(),

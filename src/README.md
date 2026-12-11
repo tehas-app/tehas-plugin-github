@@ -53,7 +53,9 @@ its methods: a `methods` map gives each port method the plugin serves
 its credential, its writes and the routes it may send, and a write its
 intent, beside the rest routes those methods send, each under
 `/repos/{owner}/{repo}` of the instance (`tests/test_methods.py` holds
-them to the host's schema and the gate's rules). And on every persisted
+them to the host's schema and the gate's rules). The component reads
+each method's writes as the cap the writer of its calls holds: a write
+past it is refused before it is sent. And on every persisted
 graphql route the variable `name`, the repository's name, is an
 instance word beside `owner`, so the host fills both from the instance
 (the ruling of 2026-12-09 on tehas-factory#3326). Every other variable
