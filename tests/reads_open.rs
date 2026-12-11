@@ -1,8 +1,7 @@
-//! The open laws: the five read realms make a handle and the three
-//! write realms still refuse, the ports' `Refused(Unsupported)`, never
-//! with a made-up handle (10.2). A read realm's methods keep answering
-//! through the funnel whatever they meet, and the write realms' methods
-//! refuse, both held by the unit laws of `src/adapter_export.rs`.
+//! The open laws: the five read realms make a handle (10.2); the three
+//! write realms' are `tests/writes_open.rs`. A read realm's methods keep
+//! answering through the funnel whatever they meet, held by the unit
+//! laws of `src/adapter_export.rs`.
 //!
 //! A handle the guest makes is created through the world's own resource
 //! imports: on a native test linkage the bindings ask a resolver
@@ -13,14 +12,10 @@
 use std::ptr::NonNull;
 use std::sync::{Mutex, Once};
 
-use github_adapter::adapter_export::{
-    BlueprintWrites, Blueprints, Board, CodeHost, CodeHostWrites, Identity, TicketWrites, Tickets,
-};
+use github_adapter::adapter_export::{Blueprints, Board, CodeHost, Identity, Tickets};
 use github_adapter::bindings::exports::tehas::adapter::site::{
-    Actor, GuestBlueprintWrites, GuestBlueprints, GuestBoard, GuestCodeHost, GuestCodeHostWrites,
-    GuestIdentity, GuestTicketWrites, GuestTickets, Outcome,
+    Actor, GuestBlueprints, GuestBoard, GuestCodeHost, GuestIdentity, GuestTickets,
 };
-use github_adapter::bindings::tehas::adapter::outcome::Refusal;
 
 /// The handles the openings made, kept whole for the process: the law
 /// reads the opening, not the handle, and a leaked handle of a test is
@@ -108,42 +103,3 @@ fn each_read_realm_opens() {
     std::mem::forget(blueprints);
     std::mem::forget(board);
 }
-
-/// Each write realm's `open` still refuses: the tickets writes, the
-/// blueprint writes and the code host writes answer the ports'
-/// `Refused(Unsupported)`, so a write never reads as begun (10.2).
-#[test]
-fn each_write_realm_still_refuses() {
-    install_resolver();
-    let by = || Actor::Given(String::new());
-    let opened = |name: &str, outcome: OutcomeWord| match outcome {
-        Err(o) => assert!(
-            matches!(o, Outcome::Refused(Refusal::Unsupported)),
-            "{name}: {o:?}"
-        ),
-        Ok(()) => panic!("{name} opened while it must refuse"),
-    };
-    opened(
-        "the tickets writes",
-        <TicketWrites as GuestTicketWrites>::open(by(), String::new()).map(|h| {
-            std::mem::forget(h);
-        }),
-    );
-    opened(
-        "the blueprint writes",
-        <BlueprintWrites as GuestBlueprintWrites>::open(by(), String::new()).map(|h| {
-            std::mem::forget(h);
-        }),
-    );
-    opened(
-        "the code host writes",
-        <CodeHostWrites as GuestCodeHostWrites>::open(by(), String::new()).map(|h| {
-            std::mem::forget(h);
-        }),
-    );
-}
-
-/// The refused outcome of an opening, whatever handle it refused to
-/// make: the word is the world's own, shared through the outcome
-/// interface.
-type OutcomeWord = Result<(), Outcome>;

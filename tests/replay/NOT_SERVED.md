@@ -10,9 +10,9 @@ the issue named in full by its repository and number.
 
 | subject | reason | issue |
 | --- | --- | --- |
-| ticket_writes (every method) | the realm refuses at the opening, `Refused(Unsupported)`: no write is served at rc.5 | tehas-app/tehas-plugin-github#56 |
-| blueprint_writes (every method) | the realm refuses at the opening, `Refused(Unsupported)`: no write is served at rc.5 | tehas-app/tehas-plugin-github#56 |
-| code_host_writes (every method) | the realm refuses at the opening, `Refused(Unsupported)`: no write is served at rc.5 | tehas-app/tehas-plugin-github#56 |
+| ticket_writes (every method) | the handle opens, and every method answers `Refused(Unsupported)` with no request: no write is served until its realm lands | tehas-app/tehas-plugin-github#56 |
+| blueprint_writes (every method) | the handle opens, and every method answers `Refused(Unsupported)` with no request: no write is served until its realm lands | tehas-app/tehas-plugin-github#56 |
+| code_host_writes (every method) | the handle opens, and every method answers `Refused(Unsupported)` with no request: no write is served until its realm lands | tehas-app/tehas-plugin-github#56 |
 
 ## Reads
 

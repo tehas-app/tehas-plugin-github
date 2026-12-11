@@ -48,6 +48,8 @@ use crate::routes::{self, Call};
 use crate::status;
 use crate::transport::{self, Outbound, Transport};
 use crate::wit_shell::Gate;
+use crate::writes_rest::{Did, Writer};
+use crate::{writes_blueprints, writes_change, writes_marks, writes_tickets};
 
 /// One method's answer, in the world's shape.
 type Answer<T> = Result<T, wit_site::Outcome>;
@@ -80,13 +82,16 @@ pub struct CodeHost {
     reports: RefCell<Reports>,
 }
 
-/// The tickets realm's writes, closed. This resource and the two below
-/// (the blueprint writes and the code host writes) wait for their
-/// work: none opens, and every method that answers an outcome asks
-/// [`Handle::answered`], so it is the ports' `Refused(Unsupported)`.
+/// The tickets realm's writes. The handle opens, bound to the actor the
+/// host names; this resource and the two below (the blueprint writes and
+/// the code host writes) answer each write the release serves through
+/// its realm module ([`Writes::wrote`]), and every other method through
+/// [`Handle::answered`], the ports' `Refused(Unsupported)` with no
+/// request. A realm module not yet filled refuses the same way.
 #[derive(Default)]
 pub struct TicketWrites {
     reports: RefCell<Reports>,
+    by: Option<wit_site::Actor>,
 }
 
 /// The blueprints realm's reads. The handle opens; each read answers
@@ -96,16 +101,18 @@ pub struct Blueprints {
     reports: RefCell<Reports>,
 }
 
-/// The blueprints realm's writes, closed (see [`TicketWrites`]).
+/// The blueprints realm's writes (see [`TicketWrites`]).
 #[derive(Default)]
 pub struct BlueprintWrites {
     reports: RefCell<Reports>,
+    by: Option<wit_site::Actor>,
 }
 
-/// The code host realm's writes, closed (see [`TicketWrites`]).
+/// The code host realm's writes (see [`TicketWrites`]).
 #[derive(Default)]
 pub struct CodeHostWrites {
     reports: RefCell<Reports>,
+    by: Option<wit_site::Actor>,
 }
 
 /// The joined reads. The handle opens; each read answers through the
@@ -529,7 +536,10 @@ fn first_page(size: u32) -> Vec<(String, String)> {
 
 /// One call of the funnel: the mapping's answer for `port.method`, and
 /// only where the gates serve it, the one request the mapping builds
-/// for it carried to the host through the shell.
+/// for it carried to the host through the shell. The laws' ask of the
+/// gates with no handle to record on; every port call answers on its
+/// handle.
+#[cfg(test)]
 fn answer_ports(port: &str, method: &str) -> Outcome {
     match serving(port, method) {
         Serving::Refused => Outcome::Refused(Refusal::Unsupported),
@@ -540,8 +550,8 @@ fn answer_ports(port: &str, method: &str) -> Outcome {
     }
 }
 
-/// One call of the funnel in the world's words: the opening's ask, where
-/// no handle exists to record on.
+/// One call of the funnel in the world's words, as [`answer_ports`].
+#[cfg(test)]
 fn answer(port: &str, method: &str) -> wit_site::Outcome {
     crate::bindings::outcome_to_world(answer_ports(port, method))
 }
@@ -1347,6 +1357,102 @@ handles!(
     CodeHostWrites,
     Board,
 );
+
+/// A write resource: a [`Handle`] that knows the actor it was opened by
+/// and the port word its tally rows name, and answers each write it
+/// serves through its realm module.
+trait Writes: Handle {
+    /// The port word of the resource's tally rows.
+    const PORT: &'static str;
+
+    /// The actor the handle was opened by.
+    fn by(&self) -> Option<&wit_site::Actor>;
+
+    /// One write method's answer: `write`, the realm module's function,
+    /// called with a [`Writer`] over the shell that holds `given`, the
+    /// words of the call's arguments, and the actor; what stops it is
+    /// written to the tally once. The one path a write is answered by.
+    fn wrote<V>(
+        &self,
+        given: Vec<String>,
+        write: impl FnOnce(&mut Writer<'_, Shell>) -> Did<V>,
+    ) -> Answer<V> {
+        let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+        self.wrote_by(&mut shell, mapping(), given, write)
+    }
+
+    /// [`Writes::wrote`] over `host` and `mapping`: the path production
+    /// walks with the shell and the laws drive with a counting fake.
+    fn wrote_by<T: Transport, V>(
+        &self,
+        host: &mut T,
+        mapping: Option<&routes::Mapping>,
+        given: Vec<String>,
+        write: impl FnOnce(&mut Writer<'_, T>) -> Did<V>,
+    ) -> Answer<V> {
+        let mut writer = Writer::new(host, mapping, self.by(), given);
+        write(&mut writer).map_err(|outcome| self.recorded(Self::PORT, outcome))
+    }
+}
+
+macro_rules! writes {
+    ($($resource:ty => $port:literal),* $(,)?) => {
+        $(
+            impl Writes for $resource {
+                const PORT: &'static str = $port;
+
+                fn by(&self) -> Option<&wit_site::Actor> {
+                    self.by.as_ref()
+                }
+            }
+        )*
+    };
+}
+
+writes!(
+    TicketWrites => "ticket_writes",
+    BlueprintWrites => "blueprint_writes",
+    CodeHostWrites => "code_host_writes",
+);
+
+/// The word of a ticket key, the number or the key text as the call gave it.
+fn key_word(key: &wit_site::TicketKey) -> String {
+    match key {
+        wit_site::TicketKey::Number(word) | wit_site::TicketKey::Key(word) => word.clone(),
+    }
+}
+
+/// The words a mark gives: a project's own mark names itself; every
+/// other mark is a word of the code's table, which the call does not
+/// give.
+fn mark_words(mark: &wit_site::Mark) -> Vec<String> {
+    match mark {
+        wit_site::Mark::Project(name) => vec![name.clone()],
+        _ => Vec::new(),
+    }
+}
+
+/// The words a close reason gives: the duplicate's key.
+fn reason_words(reason: &wit_site::CloseReason) -> Vec<String> {
+    match reason {
+        wit_site::CloseReason::Duplicate(key) => vec![key_word(key)],
+        wit_site::CloseReason::Done | wit_site::CloseReason::NotPlanned => Vec::new(),
+    }
+}
+
+/// The words a body gives: its text; a summed body is a blob the host
+/// holds, whose bytes the call does not give as words.
+fn body_words(body: &world::Body) -> Vec<String> {
+    match body {
+        world::Body::Text(text) => vec![text.clone()],
+        world::Body::Summed(_) => Vec::new(),
+    }
+}
+
+/// The words of the call, each optional word that was given.
+fn some_words<'a>(words: impl IntoIterator<Item = Option<&'a String>>) -> Vec<String> {
+    words.into_iter().flatten().cloned().collect()
+}
 
 /// The pool the status table reads for `operation`: the first pool its
 /// route names, in the ports' word. An operation with no route and no
@@ -2460,8 +2566,14 @@ impl wit_site::GuestCodeHost for CodeHost {
 }
 
 impl wit_site::GuestTicketWrites for TicketWrites {
-    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::TicketWrites> {
-        Err(answer("ticket_writes", "open"))
+    /// The tickets writes' handle opens, bound to the host's instance and the
+    /// actor it names; the opening makes the handle and asks nothing of
+    /// the site (10.2).
+    fn open(by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::TicketWrites> {
+        Ok(wit_site::TicketWrites::new(TicketWrites {
+            reports: RefCell::default(),
+            by: Some(by),
+        }))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
@@ -2492,48 +2604,64 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         (applied, None)
     }
 
+    /// The one error names the mark the realm stopped at, with the
+    /// outcome it met, written to the tally once.
     fn prepare(&self) -> Result<(), wit_site::Unprepared> {
-        Err(wit_site::Unprepared {
-            mark: None,
-            why: self.answered("ticket_writes", "prepare"),
+        let mut stopped = None;
+        self.wrote(Vec::new(), |w| {
+            writes_marks::prepare(w).map_err(|(mark, outcome)| {
+                stopped = mark;
+                outcome
+            })
         })
+        .map_err(|why| wit_site::Unprepared { mark: stopped, why })
     }
 
-    fn prepare_one(&self, _mark: wit_site::Mark) -> Answer<()> {
-        Err(self.answered("ticket_writes", "prepare-one"))
+    fn prepare_one(&self, mark: wit_site::Mark) -> Answer<()> {
+        self.wrote(mark_words(&mark), |w| writes_marks::prepare_one(w, &mark))
     }
 
-    fn ensure_mark(&self, _spec: wit_site::MarkSpec) -> Answer<()> {
-        Err(self.answered("ticket_writes", "ensure-mark"))
+    fn ensure_mark(&self, spec: wit_site::MarkSpec) -> Answer<()> {
+        let given = some_words([Some(&spec.name), spec.colour.as_ref(), spec.about.as_ref()]);
+        self.wrote(given, |w| writes_marks::ensure_mark(w, &spec))
     }
 
-    fn mark(&self, _key: wit_site::TicketKey, _mark: wit_site::Mark) -> Answer<()> {
-        Err(self.answered("ticket_writes", "mark"))
+    fn mark(&self, key: wit_site::TicketKey, mark: wit_site::Mark) -> Answer<()> {
+        let mut given = mark_words(&mark);
+        given.push(key_word(&key));
+        self.wrote(given, |w| writes_marks::mark(w, &key, &mark))
     }
 
-    fn unmark(&self, _key: wit_site::TicketKey, _mark: wit_site::Mark) -> Answer<()> {
-        Err(self.answered("ticket_writes", "unmark"))
+    fn unmark(&self, key: wit_site::TicketKey, mark: wit_site::Mark) -> Answer<()> {
+        let mut given = mark_words(&mark);
+        given.push(key_word(&key));
+        self.wrote(given, |w| writes_marks::unmark(w, &key, &mark))
     }
 
-    fn close(&self, _key: wit_site::TicketKey, _reason: wit_site::CloseReason) -> Answer<()> {
-        Err(self.answered("ticket_writes", "close"))
+    fn close(&self, key: wit_site::TicketKey, reason: wit_site::CloseReason) -> Answer<()> {
+        let mut given = reason_words(&reason);
+        given.push(key_word(&key));
+        self.wrote(given, |w| writes_tickets::close(w, &key, &reason))
     }
 
     fn close_at(
         &self,
-        _key: wit_site::TicketKey,
-        _reason: wit_site::CloseReason,
+        key: wit_site::TicketKey,
+        reason: wit_site::CloseReason,
     ) -> Answer<Option<wit_site::At>> {
-        Err(self.answered("ticket_writes", "close-at"))
+        let mut given = reason_words(&reason);
+        given.push(key_word(&key));
+        self.wrote(given, |w| writes_tickets::close_at(w, &key, &reason))
     }
 
     fn note(
         &self,
-        _key: wit_site::TicketKey,
-        _body: String,
-        _markers: Vec<wit_site::Marker>,
+        key: wit_site::TicketKey,
+        body: String,
+        markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        Err(self.answered("ticket_writes", "note"))
+        let given = vec![key_word(&key), body.clone()];
+        self.wrote(given, |w| writes_tickets::note(w, &key, &body, &markers))
     }
 
     fn file(&self, _new: wit_site::NewTicket) -> Answer<wit_site::PostedTicketKey> {
@@ -2542,13 +2670,17 @@ impl wit_site::GuestTicketWrites for TicketWrites {
 
     fn edit(
         &self,
-        _key: wit_site::TicketKey,
-        _title: Option<String>,
-        _text: Option<String>,
-        _markers: wit_site::MarkerEdit,
-        _since: wit_site::Revision,
+        key: wit_site::TicketKey,
+        title: Option<String>,
+        text: Option<String>,
+        markers: wit_site::MarkerEdit,
+        since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
-        Err(self.answered("ticket_writes", "edit"))
+        let mut given = some_words([title.as_ref(), text.as_ref()]);
+        given.push(key_word(&key));
+        self.wrote(given, |w| {
+            writes_tickets::edit(w, &key, title.as_deref(), text.as_deref(), &markers, &since)
+        })
     }
 
     fn reopen(&self, _key: wit_site::TicketKey) -> Answer<()> {
@@ -2794,46 +2926,64 @@ impl wit_site::GuestBlueprints for Blueprints {
 }
 
 impl wit_site::GuestBlueprintWrites for BlueprintWrites {
-    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::BlueprintWrites> {
-        Err(answer("blueprint_writes", "open"))
+    /// The blueprint writes' handle opens, bound to the host's instance and the
+    /// actor it names; the opening makes the handle and asks nothing of
+    /// the site (10.2).
+    fn open(by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::BlueprintWrites> {
+        Ok(wit_site::BlueprintWrites::new(BlueprintWrites {
+            reports: RefCell::default(),
+            by: Some(by),
+        }))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
         self.reports.borrow_mut().drain()
     }
 
-    fn open_blueprint(&self, _new: wit_site::NewBlueprint) -> Answer<wit_site::PostedBlueprintNo> {
-        Err(self.answered("blueprint_writes", "open-blueprint"))
+    fn open_blueprint(&self, new: wit_site::NewBlueprint) -> Answer<wit_site::PostedBlueprintNo> {
+        let mut given = body_words(&new.body);
+        given.push(new.title.clone());
+        self.wrote(given, |w| writes_blueprints::open_blueprint(w, &new))
     }
 
     fn edit(
         &self,
-        _no: wit_site::BlueprintNo,
-        _title: Option<String>,
-        _body: Option<String>,
-        _markers: wit_site::MarkerEdit,
-        _since: wit_site::Revision,
+        no: wit_site::BlueprintNo,
+        title: Option<String>,
+        body: Option<String>,
+        markers: wit_site::MarkerEdit,
+        since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
-        Err(self.answered("blueprint_writes", "edit"))
+        let mut given = some_words([title.as_ref(), body.as_ref()]);
+        given.push(no.clone());
+        self.wrote(given, |w| {
+            writes_blueprints::edit(w, &no, title.as_deref(), body.as_deref(), &markers, &since)
+        })
     }
 
     fn comment(
         &self,
-        _no: wit_site::BlueprintNo,
-        _body: String,
-        _markers: Vec<wit_site::Marker>,
+        no: wit_site::BlueprintNo,
+        body: String,
+        markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        Err(self.answered("blueprint_writes", "comment"))
+        let given = vec![no.clone(), body.clone()];
+        self.wrote(given, |w| {
+            writes_blueprints::comment(w, &no, &body, &markers)
+        })
     }
 
     fn edit_comment(
         &self,
-        _id: wit_site::CommentId,
-        _body: String,
-        _markers: wit_site::MarkerEdit,
-        _since: wit_site::Revision,
+        id: wit_site::CommentId,
+        body: String,
+        markers: wit_site::MarkerEdit,
+        since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
-        Err(self.answered("blueprint_writes", "edit-comment"))
+        let given = vec![id.clone(), body.clone()];
+        self.wrote(given, |w| {
+            writes_blueprints::edit_comment(w, &id, &body, &markers, &since)
+        })
     }
 
     fn close(&self, _no: wit_site::BlueprintNo, _done: bool) -> Answer<()> {
@@ -2842,16 +2992,25 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
 }
 
 impl wit_site::GuestCodeHostWrites for CodeHostWrites {
-    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::CodeHostWrites> {
-        Err(answer("code_host_writes", "open"))
+    /// The code host writes' handle opens, bound to the host's instance and the
+    /// actor it names; the opening makes the handle and asks nothing of
+    /// the site (10.2).
+    fn open(by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::CodeHostWrites> {
+        Ok(wit_site::CodeHostWrites::new(CodeHostWrites {
+            reports: RefCell::default(),
+            by: Some(by),
+        }))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
         self.reports.borrow_mut().drain()
     }
 
-    fn open_change(&self, _new: wit_site::NewChange) -> Answer<wit_site::PostedChangeNo> {
-        Err(self.answered("code_host_writes", "open-change"))
+    fn open_change(&self, new: wit_site::NewChange) -> Answer<wit_site::PostedChangeNo> {
+        let mut given = body_words(&new.body);
+        given.extend([new.head.clone(), new.base.clone(), new.title.clone()]);
+        given.extend(new.closes.iter().cloned());
+        self.wrote(given, |w| writes_change::open_change(w, &new))
     }
 
     fn edit_change(
@@ -2864,21 +3023,28 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         Err(self.answered("code_host_writes", "edit-change"))
     }
 
-    fn mark_change(&self, _no: wit_site::ChangeNo, _mark: wit_site::Mark) -> Answer<()> {
-        Err(self.answered("code_host_writes", "mark-change"))
+    fn mark_change(&self, no: wit_site::ChangeNo, mark: wit_site::Mark) -> Answer<()> {
+        let mut given = mark_words(&mark);
+        given.push(no.clone());
+        self.wrote(given, |w| writes_marks::mark_change(w, &no, &mark))
     }
 
-    fn unmark_change(&self, _no: wit_site::ChangeNo, _mark: wit_site::Mark) -> Answer<()> {
-        Err(self.answered("code_host_writes", "unmark-change"))
+    fn unmark_change(&self, no: wit_site::ChangeNo, mark: wit_site::Mark) -> Answer<()> {
+        let mut given = mark_words(&mark);
+        given.push(no.clone());
+        self.wrote(given, |w| writes_marks::unmark_change(w, &no, &mark))
     }
 
     fn comment_change(
         &self,
-        _no: wit_site::ChangeNo,
-        _body: String,
-        _markers: Vec<wit_site::Marker>,
+        no: wit_site::ChangeNo,
+        body: String,
+        markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
-        Err(self.answered("code_host_writes", "comment-change"))
+        let given = vec![no.clone(), body.clone()];
+        self.wrote(given, |w| {
+            writes_change::comment_change(w, &no, &body, &markers)
+        })
     }
 
     fn close_change(&self, _no: wit_site::ChangeNo) -> Answer<()> {
@@ -5899,22 +6065,362 @@ mod tests {
         refused(&answer("code_host", "compare"));
     }
 
-    /// The three write realms wait for their work: none opens, each
-    /// refused as not served, never with a made-up handle (10.2). The
-    /// five read realms open: the law that holds them open is the
-    /// interface test `tests/reads_open.rs`, which drives them through
+    /// Every write method on an opened handle answers the ports'
+    /// `Refused(Unsupported)` while its realm has not landed, and every
+    /// method the release does not serve answers it for good: the served
+    /// ones through their realm module's function, the rest through the
+    /// gates. None asks the host anything, though the fake host would
+    /// answer every request with a 201, and each call is one count of the
+    /// handle's one row on its tally. The law that the handles open is the
+    /// interface test `tests/writes_open.rs`, which drives them through
     /// the world's own resource imports.
     #[test]
-    fn no_write_realm_opens() {
-        let by = || wit_site::Actor::Given(String::new());
-        for outcome in [
-            TicketWrites::open(by(), String::new()).err(),
-            BlueprintWrites::open(by(), String::new()).err(),
-            CodeHostWrites::open(by(), String::new()).err(),
-        ] {
-            let outcome = outcome.expect("an opening that is refused");
-            refused(&outcome);
+    fn every_write_on_an_opened_handle_is_refused_unasked_and_recorded() {
+        let by = || Some(wit_site::Actor::Given("someone".to_string()));
+        let key = || wit_site::TicketKey::Number("7".to_string());
+        let mark = || wit_site::Mark::Project("needs-work".to_string());
+        let text = || world::Body::Text("text".to_string());
+        let edit = || wit_site::MarkerEdit {
+            set: Vec::new(),
+            drop: Vec::new(),
+        };
+        let sum = || wit_site::Sum {
+            sha256: "0".repeat(64),
+            len: "1".to_string(),
+        };
+        let change = move || wit_site::NewChange {
+            head: "topic".to_string(),
+            base: "main".to_string(),
+            title: "title".to_string(),
+            body: text(),
+            draft: false,
+            closes: vec!["3".to_string()],
+        };
+        let commit = || "a".repeat(40);
+        let created = || {
+            Ok(Answer {
+                status: 201,
+                headers: Vec::new(),
+                body: b"{}".to_vec(),
+            })
+        };
+        type Asks<H> = Box<dyn Fn(&H) -> Option<wit_site::Outcome>>;
+        type Call<H> = (&'static str, Asks<H>);
+        fn held<H, V>(f: impl Fn(&H) -> Result<V, wit_site::Outcome> + 'static) -> Asks<H> {
+            Box::new(move |h| f(h).err())
         }
+        fn law<H: Handle>(
+            handle: &H,
+            calls: Vec<Call<H>>,
+            take: impl Fn(&H) -> Vec<wit_site::Report>,
+            created: impl Fn() -> Result<Answer, Error>,
+        ) {
+            for (name, call) in &calls {
+                let (got, asked) = through(vec![created()], || call(handle));
+                let got = got.expect("an answer that is refused");
+                refused(&got);
+                assert!(asked.is_empty(), "{name} asked the host: {asked:?}");
+            }
+            let rows = take(handle);
+            assert_eq!(rows.len(), 1, "{rows:?}");
+            assert_eq!(rows[0].port, world::PortName::Unknown);
+            refused(&rows[0].outcome);
+            assert_eq!(rows[0].calls as usize, calls.len(), "{rows:?}");
+        }
+
+        let tickets = TicketWrites {
+            reports: RefCell::default(),
+            by: by(),
+        };
+        let ticket_calls: Vec<Call<TicketWrites>> = vec![
+            ("mark", held(move |h: &TicketWrites| h.mark(key(), mark()))),
+            (
+                "unmark",
+                held(move |h: &TicketWrites| h.unmark(key(), mark())),
+            ),
+            (
+                "ensure-mark",
+                held(move |h: &TicketWrites| {
+                    h.ensure_mark(wit_site::MarkSpec {
+                        name: "needs-work".to_string(),
+                        colour: Some("ff0000".to_string()),
+                        about: Some("about".to_string()),
+                    })
+                }),
+            ),
+            (
+                "prepare",
+                Box::new(|h: &TicketWrites| h.prepare().err().map(|u| u.why)),
+            ),
+            (
+                "prepare-one",
+                held(move |h: &TicketWrites| h.prepare_one(mark())),
+            ),
+            (
+                "close",
+                held(move |h: &TicketWrites| h.close(key(), wit_site::CloseReason::Done)),
+            ),
+            (
+                "close-at",
+                held(move |h: &TicketWrites| {
+                    h.close_at(key(), wit_site::CloseReason::Duplicate(key()))
+                }),
+            ),
+            (
+                "note",
+                held(move |h: &TicketWrites| h.note(key(), "body".to_string(), Vec::new())),
+            ),
+            (
+                "edit",
+                held(move |h: &TicketWrites| {
+                    h.edit(
+                        key(),
+                        Some("title".to_string()),
+                        None,
+                        edit(),
+                        "r1".to_string(),
+                    )
+                }),
+            ),
+            (
+                "apply",
+                Box::new(move |h: &TicketWrites| {
+                    let (applied, posted) = h.apply(
+                        key(),
+                        wit_site::Step {
+                            note: Some("note".to_string()),
+                            markers: Vec::new(),
+                            unmark: Vec::new(),
+                            mark: vec![mark()],
+                            close: Some(wit_site::CloseReason::Done),
+                        },
+                    );
+                    assert!(applied.done.is_empty() && posted.is_none());
+                    applied.stopped.map(|(_, outcome)| outcome)
+                }),
+            ),
+            (
+                "file",
+                held(move |h: &TicketWrites| {
+                    h.file(wit_site::NewTicket {
+                        title: "title".to_string(),
+                        text: text(),
+                        markers: Vec::new(),
+                        marks: Vec::new(),
+                        kind: Some(wit_site::Kind::Bug),
+                        priority: wit_site::Priority::Normal,
+                        target: None,
+                        parent: None,
+                    })
+                }),
+            ),
+            ("reopen", held(move |h: &TicketWrites| h.reopen(key()))),
+            (
+                "set-kind",
+                held(move |h: &TicketWrites| h.set_kind(key(), Some(wit_site::Kind::Task))),
+            ),
+            (
+                "set-priority",
+                held(move |h: &TicketWrites| h.set_priority(key(), wit_site::Priority::Urgent)),
+            ),
+            (
+                "wait-on",
+                held(move |h: &TicketWrites| h.wait_on(key(), wit_site::Item::Ticket(key()))),
+            ),
+            (
+                "stop-waiting",
+                held(move |h: &TicketWrites| {
+                    h.stop_waiting(key(), wit_site::Item::Change("4".to_string()))
+                }),
+            ),
+            (
+                "assign",
+                held(move |h: &TicketWrites| h.assign(key(), "someone".to_string())),
+            ),
+            (
+                "add-part",
+                held(move |h: &TicketWrites| h.add_part(key(), key())),
+            ),
+            (
+                "remove-part",
+                held(move |h: &TicketWrites| h.remove_part(key(), key())),
+            ),
+            (
+                "new-target",
+                held(|h: &TicketWrites| h.new_target("target".to_string(), None)),
+            ),
+            (
+                "edit-target",
+                held(|h: &TicketWrites| {
+                    h.edit_target("1".to_string(), wit_site::TargetEdit::Close)
+                }),
+            ),
+            (
+                "set-target",
+                held(move |h: &TicketWrites| h.set_target(key(), None)),
+            ),
+        ];
+        law(&tickets, ticket_calls, TicketWrites::take_reports, created);
+
+        let blueprints = BlueprintWrites {
+            reports: RefCell::default(),
+            by: by(),
+        };
+        let blueprint_calls: Vec<Call<BlueprintWrites>> = vec![
+            (
+                "open-blueprint",
+                held(move |h: &BlueprintWrites| {
+                    h.open_blueprint(wit_site::NewBlueprint {
+                        title: "title".to_string(),
+                        body: text(),
+                        markers: Vec::new(),
+                    })
+                }),
+            ),
+            (
+                "comment",
+                held(|h: &BlueprintWrites| {
+                    h.comment("3".to_string(), "body".to_string(), Vec::new())
+                }),
+            ),
+            (
+                "edit",
+                held(move |h: &BlueprintWrites| {
+                    h.edit(
+                        "3".to_string(),
+                        None,
+                        Some("body".to_string()),
+                        edit(),
+                        "r1".to_string(),
+                    )
+                }),
+            ),
+            (
+                "edit-comment",
+                held(move |h: &BlueprintWrites| {
+                    h.edit_comment(
+                        "9".to_string(),
+                        "body".to_string(),
+                        edit(),
+                        "r1".to_string(),
+                    )
+                }),
+            ),
+            (
+                "close",
+                held(|h: &BlueprintWrites| h.close("3".to_string(), true)),
+            ),
+        ];
+        law(
+            &blueprints,
+            blueprint_calls,
+            BlueprintWrites::take_reports,
+            created,
+        );
+
+        let code_host = CodeHostWrites {
+            reports: RefCell::default(),
+            by: by(),
+        };
+        let code_host_calls: Vec<Call<CodeHostWrites>> = vec![
+            (
+                "open-change",
+                held(move |h: &CodeHostWrites| h.open_change(change())),
+            ),
+            (
+                "edit-change",
+                held(move |h: &CodeHostWrites| {
+                    h.edit_change("4".to_string(), Some("title".to_string()), None, edit())
+                }),
+            ),
+            (
+                "mark-change",
+                held(move |h: &CodeHostWrites| h.mark_change("4".to_string(), mark())),
+            ),
+            (
+                "unmark-change",
+                held(move |h: &CodeHostWrites| h.unmark_change("4".to_string(), mark())),
+            ),
+            (
+                "comment-change",
+                held(|h: &CodeHostWrites| {
+                    h.comment_change("4".to_string(), "body".to_string(), Vec::new())
+                }),
+            ),
+            (
+                "close-change",
+                held(|h: &CodeHostWrites| h.close_change("4".to_string())),
+            ),
+            (
+                "merge",
+                held(move |h: &CodeHostWrites| {
+                    h.merge("4".to_string(), commit(), wit_site::MergeHow::Squash)
+                }),
+            ),
+            (
+                "propose",
+                Box::new(move |h: &CodeHostWrites| {
+                    let stopped = h
+                        .propose(wit_site::Proposal {
+                            base: commit(),
+                            branch: "topic".to_string(),
+                            files: vec![("a.txt".to_string(), sum())],
+                            message: "message".to_string(),
+                            change: change(),
+                            takeover: world::Takeover::Never,
+                        })
+                        .err()?;
+                    assert!(stopped.done.is_empty());
+                    stopped.stopped.map(|(_, outcome)| outcome)
+                }),
+            ),
+            (
+                "tag",
+                held(move |h: &CodeHostWrites| h.tag("v1".to_string(), commit())),
+            ),
+            (
+                "set-status",
+                held(move |h: &CodeHostWrites| {
+                    h.set_status(
+                        commit(),
+                        wit_site::Status {
+                            name: "check".to_string(),
+                            state: world::StatusState::Passed,
+                            about: "about".to_string(),
+                            link: None,
+                        },
+                    )
+                }),
+            ),
+            (
+                "new-release",
+                held(move |h: &CodeHostWrites| {
+                    h.new_release(wit_site::NewRelease {
+                        tag: "v1".to_string(),
+                        title: "title".to_string(),
+                        notes: text(),
+                        draft: false,
+                        prerelease: false,
+                    })
+                }),
+            ),
+            (
+                "upload",
+                held(move |h: &CodeHostWrites| {
+                    h.upload("1".to_string(), "a.txt".to_string(), sum())
+                }),
+            ),
+            (
+                "publish-release",
+                held(|h: &CodeHostWrites| h.publish_release("1".to_string())),
+            ),
+        ];
+        law(
+            &code_host,
+            code_host_calls,
+            CodeHostWrites::take_reports,
+            created,
+        );
     }
 
     /// The code host's new reads answer through the funnel, the one the

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The three write handles open, the tickets writes, the blueprint
+  writes and the code host writes, bound to the actor the host names,
+  and ask nothing of the site. Every write is still refused,
+  `Refused(Unsupported)`, recorded on the handle and with no request,
+  until its realm lands; `apply` still stops at its first part.
 - A graphql call names its persisted operation under the key the host's
   gate reads: the bytes it hands the `http` import parse to exactly
   `{"operation": <name>, "variables": {}}`, the name of the document
