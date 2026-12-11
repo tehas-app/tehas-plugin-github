@@ -176,7 +176,7 @@ fn link_of<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
 /// spellings (`gh`'s `app/<slug>`, REST's `<slug>[bot]` and GraphQL's
 /// `<slug>`) become one, ASCII case folded, and a mark alone names
 /// nobody and stays whole.
-fn folded(login: &str) -> String {
+pub(crate) fn folded(login: &str) -> String {
     let bare = match login {
         "" | "[bot]" | "app/" => login,
         login => {
@@ -908,7 +908,7 @@ fn open_of(state: &str) -> Option<bool> {
 /// The mark a label spells: a word of the closed set, or the project's
 /// own name when it keeps the rule; a name that is no word and keeps no
 /// rule names no mark.
-fn mark_of(label: &str) -> Option<wit_site::Mark> {
+pub(crate) fn mark_of(label: &str) -> Option<wit_site::Mark> {
     crate::table::word(label).or_else(|| {
         crate::table::is_mark_name(label).then(|| wit_site::Mark::Project(label.to_string()))
     })
@@ -917,7 +917,7 @@ fn mark_of(label: &str) -> Option<wit_site::Mark> {
 /// The site's type of ticket: the four it spells, another type by the
 /// site's name when that keeps the rule, and the site's silence when it
 /// carries no mark.
-fn kind_of(name: &str) -> wit_site::Kind {
+pub(crate) fn kind_of(name: &str) -> wit_site::Kind {
     match name {
         "Feature" => wit_site::Kind::Feature,
         "Bug" => wit_site::Kind::Bug,
@@ -968,7 +968,7 @@ fn labels_of(conn: &Value) -> Read<Vec<(&str, Option<&str>)>> {
 /// The revision of a title and a body: the two sums joined by a colon,
 /// the title's with carriage returns and newlines dropped and the
 /// body's with carriage returns dropped (the factory's `text_revision`).
-fn revision_of(title: &str, body: &str) -> String {
+pub(crate) fn revision_of(title: &str, body: &str) -> String {
     let title = title.replace(['\r', '\n'], "");
     let body = body.replace('\r', "");
     format!(
@@ -1203,7 +1203,7 @@ fn merge_state_of(mergeable: Option<&str>, status: Option<&str>) -> wit::Mergeab
 
 /// The relation the site records with an item, its word read whole; any
 /// other word counts as none of these.
-fn relation_of(word: &str) -> wit::Relation {
+pub(crate) fn relation_of(word: &str) -> wit::Relation {
     match word {
         "OWNER" => wit::Relation::Owner,
         "MEMBER" => wit::Relation::Member,
@@ -1220,6 +1220,22 @@ fn relation_of(word: &str) -> wit::Relation {
 /// marks, the blueprints it says it closes, its size and the newest of
 /// its edits. `here` names the answered project, as in the digests.
 fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
+    pull_with(node, here, false)
+}
+
+/// A change of a Bodies document (`PullsListBodies`, `PullsByNumberBodies`
+/// and their viewer twins), read as [`pull_of`] reads it and its body
+/// beside it, without the change's own markers, as the factory reads a
+/// change's body (`markers::read` of the text as a text of the change).
+/// The document selects the body and the site's type of it is a string
+/// that is never null: a node without one is no answer of the document.
+fn pull_with_body(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
+    pull_with(node, here, true)
+}
+
+/// [`pull_of`] and [`pull_with_body`]: `bodies` says the document selects
+/// the body.
+fn pull_with(node: &Value, here: Option<u64>, bodies: bool) -> Read<wit_site::ChangeDigest> {
     let no = number_of(node)?;
     let title = text(node, "title")?.to_string();
     let link = link_of(node, "url")?.to_string();
@@ -1281,6 +1297,14 @@ fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
         _ => None,
     };
     let (edited, editor) = edited_of(node)?;
+    let body = match bodies {
+        false => None,
+        true => {
+            let raw = text(node, "body")?;
+            let item = no.parse::<u64>().ok();
+            Some(crate::reads_rest::read_markers_of(raw, item).0)
+        }
+    };
     Some(Ok(wit_site::ChangeDigest {
         no,
         title,
@@ -1305,7 +1329,7 @@ fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
         closes,
         says_closes: Vec::new(),
         size,
-        body: None,
+        body,
         created: from_iso(text(node, "createdAt")?)?,
         updated: from_iso(text(node, "updatedAt")?)?,
         edited,
@@ -2747,11 +2771,21 @@ fn changed_files_answer(body: &[u8]) -> Read<wit_site::WholeChangedFile> {
 /// none is made up. A change that cannot be read whole is no answer,
 /// fail closed.
 pub fn changes(body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
-    worded(changes_answer(body))
+    worded(changes_answer(body, pull_of))
 }
 
+/// The changes read of a Bodies document (`PullsListBodies`): as
+/// [`changes`], each change with its body ([`pull_with_body`]); a node
+/// without its body is `Unread(Malformed)`.
+pub fn changes_bodies(body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
+    worded(changes_answer(body, pull_with_body))
+}
+
+/// One change of a pulls answer, read by the document's own reader.
+type PullReader = fn(&Value, Option<u64>) -> Read<wit_site::ChangeDigest>;
+
 /// The changes answer read.
-fn changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeDigest> {
+fn changes_answer(body: &[u8], pull: PullReader) -> Read<wit_site::WholeChangeDigest> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     // The document selects the id: an answer without it is no answer.
@@ -2765,7 +2799,7 @@ fn changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeDigest> {
     let mut out = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for node in nodes {
-        let digest = take!(pull_of(node, here));
+        let digest = take!(pull(node, here));
         if !seen.insert(digest.no.clone()) {
             return Some(Err(Unread::Inconsistent));
         }
@@ -2794,7 +2828,15 @@ pub struct PullsPage {
 /// the nodes, each change must read whole and no number may be named
 /// twice, as the changes read holds them.
 pub fn pulls_page(body: &[u8]) -> Got<PullsPage> {
-    worded(pulls_page_answer(body))
+    worded(pulls_page_answer(body, pull_of))
+}
+
+/// The pulls page read of a Bodies document (`PullsListBodies`,
+/// `PullsListViewerBodies`): as [`pulls_page`], each change with its
+/// body ([`pull_with_body`]); a node without its body is
+/// `Unread(Malformed)`.
+pub fn pulls_page_bodies(body: &[u8]) -> Got<PullsPage> {
+    worded(pulls_page_answer(body, pull_with_body))
 }
 
 /// The database id of the account asking: None where the document asks
@@ -2808,7 +2850,7 @@ fn viewer_id(answer: &Value) -> Option<Option<u64>> {
 }
 
 /// The pulls page answer read.
-fn pulls_page_answer(body: &[u8]) -> Read<PullsPage> {
+fn pulls_page_answer(body: &[u8], pull: PullReader) -> Read<PullsPage> {
     let answer = data(body)?;
     let viewer = viewer_id(&answer)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
@@ -2827,7 +2869,7 @@ fn pulls_page_answer(body: &[u8]) -> Read<PullsPage> {
     let mut changes = Vec::with_capacity(nodes.len());
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for node in nodes {
-        let digest = take!(pull_of(node, here));
+        let digest = take!(pull(node, here));
         if !seen.insert(digest.no.clone()) {
             return Some(Err(Unread::Inconsistent));
         }
@@ -2847,6 +2889,25 @@ fn pulls_page_answer(body: &[u8]) -> Read<PullsPage> {
 /// scoped to an alias whose node is null is that number's word that the
 /// site holds no change there; any other error fails the read.
 pub fn pulls_by_number(body: &[u8]) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
+    pulls_by_number_with(body, pull_of)
+}
+
+/// The changes by number read of a Bodies document (`PullsByNumberBodies`,
+/// `PullsByNumberViewerBodies`): as [`pulls_by_number`], each change with
+/// its body ([`pull_with_body`]); a node without its body is that alias's
+/// `Unread(Malformed)`.
+pub fn pulls_by_number_bodies(
+    body: &[u8],
+) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
+    pulls_by_number_with(body, pull_with_body)
+}
+
+/// [`pulls_by_number`] and [`pulls_by_number_bodies`], each alias read by
+/// `pull`.
+fn pulls_by_number_with(
+    body: &[u8],
+    pull: PullReader,
+) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
     let answer: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
     let data = answer.get("data").filter(|d| !d.is_null());
     let viewer = data.and_then(viewer_id).ok_or(Unread::Malformed)?;
@@ -2857,7 +2918,7 @@ pub fn pulls_by_number(body: &[u8]) -> Got<(Option<u64>, Vec<Slot<wit_site::Chan
         .and_then(|r| r.get("databaseId"))
         .and_then(Value::as_u64)
         .ok_or(Unread::Malformed)?;
-    Ok((viewer, aliased(body, pull_of)?))
+    Ok((viewer, aliased(body, pull)?))
 }
 
 /// The first page of a change's files the board's files document
@@ -3063,3 +3124,166 @@ fn change_events_of(pull: &Value) -> Option<wit_site::TookChangeEvent> {
     }
     Some(wit_site::TookChangeEvent { items, more })
 }
+
+// The ticket and blueprint reads over the issue's REST read: what stands
+// beside a ticket (`IssueFirst`) and the body's last edit (`BodyEdit`),
+// the two questions the factory asks beside the REST read
+// (`ticket.rs`, `GitHub::ticket`; `port/blueprints.rs`, `edit_of`).
+
+/// What stands beside a ticket in the `IssueFirst` answer, each part
+/// whole: the ticket it is a part of, the closer its newest close names,
+/// what it waits on, its parts and the changes that name it.
+pub struct Beside {
+    /// The ticket it is a part of; None when it is a part of none.
+    pub parent: Option<wit::RefTicketKey>,
+    /// What the newest close names, read as for a closed ticket; None
+    /// where the answer holds no close or the close names nothing.
+    pub closer: Option<wit::Closer>,
+    /// What it waits on, whole.
+    pub blockers: wit_site::WholeBlocker,
+    /// Its parts, whole.
+    pub parts: wit_site::WholePart,
+    /// The changes that name it in their text, each once, in the site's
+    /// order.
+    pub mentioned_by: Vec<wit::RefChangeNo>,
+}
+
+/// The `IssueFirst` read: the number of the issue the site answered
+/// beside what stands beside it, or its own word. One page of each list
+/// is all the document holds: a list the page info or the count says
+/// runs past it is `Unread(Cut)`, a count that disagrees with the nodes
+/// `Unread(Inconsistent)`, and the parent key must be given.
+pub fn issue_first(body: &[u8]) -> Held<u64, Beside> {
+    issue_first_answer(body).ok_or(Unread::Malformed)
+}
+
+/// The `IssueFirst` answer read, the issue's number first.
+fn issue_first_answer(body: &[u8]) -> Option<(u64, Got<Beside>)> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
+    let issue = repository.get("issue").filter(|i| i.is_object())?;
+    let number = positive_number(issue)?;
+    Some((number, worded(beside_of(issue, here))))
+}
+
+/// What stands beside the one issue of an `IssueFirst` answer.
+fn beside_of(issue: &Value, here: Option<u64>) -> Read<Beside> {
+    let parent = match issue.get("parent") {
+        None => return None,
+        Some(Value::Null) => None,
+        Some(p) => Some(ref_ticket_of(p, here)?),
+    };
+    let closes = issue.get("closes").filter(|c| !c.is_null())?;
+    let nodes = closes.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > 1 {
+        return None;
+    }
+    let closer = match nodes.last() {
+        None => None,
+        Some(event) if event.is_object() => {
+            if text(event, "__typename")? != "ClosedEvent" {
+                return None;
+            }
+            closer_of(event, actor_of(event), here)?
+        }
+        Some(_) => return None,
+    };
+    let blockers = take!(blocked_by_of(issue, here));
+    let parts = take!(parts_of(
+        issue.get("subIssues").filter(|s| !s.is_null())?,
+        here
+    ));
+    let mentioned_by = take!(issue_mentions_of(
+        issue.get("mentions").filter(|m| !m.is_null())?,
+        here
+    ));
+    Some(Ok(Beside {
+        parent,
+        closer,
+        blockers,
+        parts,
+        mentioned_by,
+    }))
+}
+
+/// The changes a page of cross references names, as the factory reads
+/// them (`ticket.rs`, `mentions_from`): each source that is a pull
+/// request, here by its number or elsewhere by its names, once, in the
+/// order first met; a source of another kind is no change and is passed
+/// over. A page the info says more follows is `Unread(Cut)`, for the
+/// document asks one page; a count, where given, fewer than the nodes is
+/// `Unread(Inconsistent)`, more is `Unread(Cut)`.
+fn issue_mentions_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo>> {
+    let nodes = take!(last_page(conn, ONE_PAGE));
+    let mut out: Vec<wit::RefChangeNo> = Vec::new();
+    let mut seen: BTreeSet<(Option<String>, String)> = BTreeSet::new();
+    for node in &nodes {
+        if text(node, "__typename")? != "CrossReferencedEvent" {
+            return None;
+        }
+        let source = node.get("source").filter(|s| s.is_object())?;
+        if text(source, "__typename")? != "PullRequest" {
+            continue;
+        }
+        let number = number_of(source)?;
+        let (id, name) = repo_of(source)?;
+        let key = match here.is_some() && id == here {
+            true => (None, number),
+            false => (Some(name.to_string()), number),
+        };
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        out.push(match key {
+            (None, item) => wit::RefChangeNo::Here(item),
+            (Some(project), item) => {
+                wit::RefChangeNo::Elsewhere(wit::RefChangeNoElsewhere { project, item })
+            }
+        });
+    }
+    match conn.get("totalCount") {
+        None | Some(Value::Null) => {}
+        Some(total) => {
+            let total = total.as_u64()?;
+            let given = nodes.len() as u64;
+            if given < total {
+                return Some(Err(Unread::Cut));
+            }
+            if given > total {
+                return Some(Err(Unread::Inconsistent));
+            }
+        }
+    }
+    Some(Ok(out))
+}
+
+/// The `BodyEdit` read: when the body was last edited and by whom, both
+/// None when it never was. An editor the site no longer names is its
+/// ghost, as the factory reads it (`port/blueprints.rs`, `Edited::read`).
+pub fn body_edit(body: &[u8]) -> Got<(Option<i64>, Option<wit_site::Account>)> {
+    body_edit_answer(body).ok_or(Unread::Malformed)
+}
+
+/// The `BodyEdit` answer read.
+fn body_edit_answer(body: &[u8]) -> Option<(Option<i64>, Option<wit_site::Account>)> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let issue = repository.get("issue").filter(|i| i.is_object())?;
+    let at = match issue.get("lastEditedAt") {
+        None => return None,
+        Some(Value::Null) => return Some((None, None)),
+        Some(at) => from_iso(at.as_str()?)?,
+    };
+    let editor = match issue.get("editor") {
+        None => return None,
+        Some(Value::Null) => ghost(),
+        Some(editor) => account_of(editor)?,
+    };
+    Some((Some(at), Some(editor)))
+}
+
+/// Where the issue documents of one issue (`BodyEdit`, `IssueFirst`) ask
+/// it: a null there that a NOT_FOUND scoped to it vouches for is the
+/// site's word that it holds no such issue.
+pub const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
