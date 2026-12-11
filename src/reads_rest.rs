@@ -12,6 +12,12 @@ use crate::bindings::tehas::adapter::outcome as wit_out;
 use serde_json::Value;
 use tehas_ports::Unread;
 
+/// The reads of one repository and one issue (`src/reads_issue.rs`):
+/// declared here, beside the rest readers they read with, so the crate
+/// root keeps its own list.
+#[path = "reads_issue.rs"]
+pub mod issue;
+
 /// The notes read: GitHub's list of a ticket's comments, as the port's
 /// took of comments. `more` reads true when the answer's Link header
 /// names a next page. A body that is not a list of comments, or a
