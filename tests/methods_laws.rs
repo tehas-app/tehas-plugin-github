@@ -1,0 +1,480 @@
+//! The methods map held to the code (decision 1167): each served write
+//! method's entry in `src/routes.json` names exactly the routes its
+//! realm function sends, no more and no fewer. Each method is driven over
+//! a fake host through every path that sends a route (the read before,
+//! the write, a write that may have landed and its one settle read, a
+//! conditional write after its 422), and the routes it asked are held
+//! to its entry's operations.
+//!
+//! The reads are held to the map by tests/test_methods.py, which reads
+//! the served reads out of src/adapter_export.rs (`SERVED_READS`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use github_adapter::bindings::exports::tehas::adapter::site as wit;
+use github_adapter::bindings::tehas::adapter::outcome::{self as out, Sent as WorldSent, State};
+use github_adapter::routes::{self, Mapping};
+use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
+use github_adapter::writes_rest::Writer;
+use github_adapter::{
+    markers_edit, writes_blueprints, writes_change, writes_marks, writes_tickets,
+};
+use serde_json::Value;
+
+fn mapping() -> Mapping {
+    routes::load(include_str!("../src/routes.json")).expect("the committed mapping")
+}
+
+/// The committed methods map: each entry's operations.
+fn entries() -> BTreeMap<String, BTreeSet<String>> {
+    let v: Value = serde_json::from_str(include_str!("../src/routes.json")).expect("JSON");
+    v["methods"]
+        .as_object()
+        .expect("a methods map")
+        .iter()
+        .map(|(name, entry)| {
+            let ops = entry["operations"]
+                .as_array()
+                .expect("operations")
+                .iter()
+                .map(|o| o.as_str().expect("an operation").to_string())
+                .collect();
+            (name.clone(), ops)
+        })
+        .collect()
+}
+
+/// The routes a served write's code sends that its entry does not name,
+/// each with its reason. The two settle reads of a comment the brief of
+/// each realm asked (a note's and a change comment's, by one read of
+/// the issue's notes at the place the read before counted) are not in
+/// their entries: the table may change only the lines named for this
+/// part, so the host refuses that read for the method, and the write
+/// stays `sent: Maybe`, as in-tree leaves it. Named here so any other
+/// drift fails.
+const NOT_LISTED: [(&str, &str); 2] = [
+    ("ticket-writes.note", "tickets.notes"),
+    ("code-host-writes.comment_change", "tickets.notes"),
+];
+
+/// A recorded answer of `tests/recorded/<dir>/<name>`.
+fn recorded(dir: &str, name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/recorded")
+        .join(dir)
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+fn ok(status: u16, body: Vec<u8>) -> Result<Answer, Error> {
+    Ok(Answer {
+        status,
+        headers: Vec::new(),
+        body,
+    })
+}
+
+fn timeout() -> Result<Answer, Error> {
+    Err(Error::Timeout(WorldSent::Maybe))
+}
+
+/// A fake host keyed by operation: each request is named by the route
+/// of the mapping whose method and path template it carries, and each
+/// operation answers from its queue in turn, the last again past it.
+struct Fake {
+    routes: Vec<(String, String, String)>,
+    answers: BTreeMap<String, Vec<Result<Answer, Error>>>,
+    asked: Vec<String>,
+}
+
+impl Fake {
+    fn new(m: &Mapping) -> Self {
+        Fake {
+            routes: m
+                .routes
+                .iter()
+                .filter_map(|r| Some((r.method.clone()?, r.path.clone()?, r.operation.clone())))
+                .collect(),
+            answers: BTreeMap::new(),
+            asked: Vec::new(),
+        }
+    }
+
+    fn on(mut self, operation: &str, answer: Result<Answer, Error>) -> Self {
+        self.answers
+            .entry(operation.to_string())
+            .or_default()
+            .push(answer);
+        self
+    }
+}
+
+impl Transport for Fake {
+    fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
+        let Some((_, _, op)) = self
+            .routes
+            .iter()
+            .find(|(m, p, _)| *m == request.method && *p == request.path)
+        else {
+            return Err(Error::Refused(Rule::Route));
+        };
+        let op = op.clone();
+        self.asked.push(op.clone());
+        match self.answers.get_mut(&op) {
+            Some(list) if list.len() > 1 => list.remove(0),
+            Some(list) if !list.is_empty() => list[0].clone(),
+            _ => Err(Error::Refused(Rule::Route)),
+        }
+    }
+}
+
+/// `law` run over `fake` with a writer of `words` and `by`: the routes
+/// it asked.
+fn asked(
+    m: &Mapping,
+    fake: Fake,
+    by: Option<&wit::Actor>,
+    words: Vec<String>,
+    law: impl FnOnce(&mut Writer<'_, Fake>),
+) -> Vec<String> {
+    let mut fake = fake;
+    {
+        let mut w = Writer::new(&mut fake, Some(m), by, words);
+        law(&mut w);
+    }
+    fake.asked
+}
+
+fn strings(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| w.to_string()).collect()
+}
+
+/// Every served write method, each with the routes its code asked over
+/// every path that sends one.
+fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
+    let m = mapping();
+    let mut out: BTreeMap<&'static str, BTreeSet<String>> = BTreeMap::new();
+    let mut add = |name: &'static str, ops: Vec<String>| {
+        out.entry(name).or_default().extend(ops);
+    };
+    let issue_7 = || recorded("writes_tickets", "issue-7.json");
+    let seven = || wit::TicketKey::Number("7".to_string());
+
+    // The tickets: each read first, its write timing out, then settled.
+    let fake = || {
+        Fake::new(&m)
+            .on("issues.get", ok(200, issue_7()))
+            .on("issues.update", timeout())
+            .on("issues.comment", timeout())
+            .on("tickets.notes", ok(200, b"[]".to_vec()))
+    };
+    add(
+        "ticket-writes.close",
+        asked(&m, fake(), None, strings(&["7"]), |w| {
+            let _ = writes_tickets::close(w, &seven(), &wit::CloseReason::Done);
+        }),
+    );
+    add(
+        "ticket-writes.close_at",
+        asked(&m, fake(), None, strings(&["7"]), |w| {
+            let _ = writes_tickets::close_at(w, &seven(), &wit::CloseReason::NotPlanned);
+        }),
+    );
+    add(
+        "ticket-writes.note",
+        asked(&m, fake(), None, strings(&["7", "Note."]), |w| {
+            let _ = writes_tickets::note(w, &seven(), "Note.", &[]);
+        }),
+    );
+    let since = {
+        let v: Value = serde_json::from_slice(&issue_7()).expect("JSON");
+        let title = v["title"]
+            .as_str()
+            .expect("a title")
+            .replace(['\r', '\n'], "");
+        let body = v["body"].as_str().expect("a body").replace('\r', "");
+        format!(
+            "{}:{}",
+            tehas_core::sum::sha256_hex(title.as_bytes()),
+            tehas_core::sum::sha256_hex(body.as_bytes())
+        )
+    };
+    let no_edit = || wit::MarkerEdit {
+        set: Vec::new(),
+        drop: Vec::new(),
+    };
+    add(
+        "ticket-writes.edit",
+        asked(&m, fake(), None, strings(&["7", "New title"]), |w| {
+            let _ = writes_tickets::edit(w, &seven(), Some("New title"), None, &no_edit(), &since);
+        }),
+    );
+
+    // The marks.
+    let escalated = wit::Mark::State(State::Escalated);
+    let twenty = || wit::TicketKey::Number("20".to_string());
+    let marks = || {
+        Fake::new(&m)
+            .on("issue_labels.add", timeout())
+            .on("issue_labels.remove", timeout())
+            .on(
+                "issues.get",
+                ok(200, recorded("writes_marks", "issues-get-20.json")),
+            )
+            .on(
+                "labels.get",
+                ok(
+                    200,
+                    recorded("writes_marks", "labels-get-escalated-colour.json"),
+                ),
+            )
+            .on(
+                "labels.create",
+                ok(422, recorded("writes_marks", "labels-create-exists.json")),
+            )
+            .on("labels.update", ok(200, b"{}".to_vec()))
+            .on(
+                "pulls.get",
+                ok(200, recorded("writes_marks", "pulls-get-21-open.json")),
+            )
+    };
+    let mut words = writes_marks::mark_words(&escalated);
+    words.push("20".to_string());
+    add(
+        "ticket-writes.mark",
+        asked(&m, marks(), None, words.clone(), |w| {
+            let _ = writes_marks::mark(w, &twenty(), &escalated);
+        }),
+    );
+    add(
+        "ticket-writes.unmark",
+        asked(&m, marks(), None, words, |w| {
+            let _ = writes_marks::unmark(w, &twenty(), &escalated);
+        }),
+    );
+    let spec = wit::MarkSpec {
+        name: "area-ui".to_string(),
+        colour: Some("ff0000".to_string()),
+        about: Some("The UI".to_string()),
+    };
+    add(
+        "ticket-writes.ensure_mark",
+        asked(
+            &m,
+            marks(),
+            None,
+            strings(&["area-ui", "ff0000", "The UI"]),
+            |w| {
+                let _ = writes_marks::ensure_mark(w, &spec);
+            },
+        ),
+    );
+    add(
+        "ticket-writes.prepare_one",
+        asked(
+            &m,
+            marks(),
+            None,
+            writes_marks::mark_words(&escalated),
+            |w| {
+                let _ = writes_marks::prepare_one(w, &escalated);
+            },
+        ),
+    );
+    add(
+        "ticket-writes.prepare",
+        asked(&m, marks(), None, writes_marks::prepare_words(), |w| {
+            let _ = writes_marks::prepare(w);
+        }),
+    );
+    let area = wit::Mark::Project("area-ui".to_string());
+    add(
+        "code-host-writes.mark_change",
+        asked(&m, marks(), None, strings(&["area-ui", "21"]), |w| {
+            let _ = writes_marks::mark_change(w, &"21".to_string(), &area);
+        }),
+    );
+    let bug = wit::Mark::Project("bug".to_string());
+    add(
+        "code-host-writes.unmark_change",
+        asked(&m, marks(), None, strings(&["bug", "21"]), |w| {
+            let _ = writes_marks::unmark_change(w, &"21".to_string(), &bug);
+        }),
+    );
+
+    // The blueprints.
+    let blue = || {
+        Fake::new(&m)
+            .on(
+                "issues.create",
+                ok(201, recorded("writes_blueprints", "issue-created.json")),
+            )
+            .on(
+                "issues.get",
+                ok(200, recorded("writes_blueprints", "issue-7.json")),
+            )
+            .on("issues.update", timeout())
+            .on("issues.comment", timeout())
+            .on(
+                "comments.get",
+                ok(
+                    200,
+                    recorded("writes_blueprints", "comment-7-question.json"),
+                ),
+            )
+            .on("comments.update", timeout())
+    };
+    let new = wit::NewBlueprint {
+        title: "Plan".to_string(),
+        body: out::Body::Text("Body.".to_string()),
+        markers: Vec::new(),
+    };
+    add(
+        "blueprint-writes.open",
+        asked(&m, blue(), None, strings(&["Plan", "Body."]), |w| {
+            let _ = writes_blueprints::open_blueprint(w, &new);
+        }),
+    );
+    add(
+        "blueprint-writes.comment",
+        asked(&m, blue(), None, strings(&["7", "A comment."]), |w| {
+            let _ = writes_blueprints::comment(w, &"7".to_string(), "A comment.", &[]);
+        }),
+    );
+    let blue_since = {
+        let v: Value =
+            serde_json::from_slice(&recorded("writes_blueprints", "issue-7.json")).expect("JSON");
+        let title = v["title"]
+            .as_str()
+            .expect("a title")
+            .replace(['\r', '\n'], "");
+        let body = v["body"].as_str().unwrap_or_default().replace('\r', "");
+        format!(
+            "{}:{}",
+            tehas_core::sum::sha256_hex(title.as_bytes()),
+            tehas_core::sum::sha256_hex(body.as_bytes())
+        )
+    };
+    add(
+        "blueprint-writes.edit",
+        asked(&m, blue(), None, strings(&["7", "New title"]), |w| {
+            let _ = writes_blueprints::edit(
+                w,
+                &"7".to_string(),
+                Some("New title"),
+                None,
+                &no_edit(),
+                &blue_since,
+            );
+        }),
+    );
+    let ours = wit::Actor::Ours(out::Scope::Full);
+    let text = "Which defaults: the shipped ones.";
+    add(
+        "blueprint-writes.edit_comment",
+        asked(
+            &m,
+            blue(),
+            Some(&ours),
+            strings(&["2501230002", text]),
+            |w| {
+                let _ = writes_blueprints::edit_comment_switched(
+                    true,
+                    w,
+                    &"2501230002".to_string(),
+                    text,
+                    &no_edit(),
+                    &"2026-11-20T11:00:00Z".to_string(),
+                );
+            },
+        ),
+    );
+
+    // The changes.
+    let change = || {
+        Fake::new(&m)
+            .on(
+                "repos.get",
+                ok(200, recorded("writes_change", "repos-get-widget.json")),
+            )
+            .on(
+                "pulls.by_head",
+                ok(200, recorded("writes_change", "pulls-of-head-none.json")),
+            )
+            .on("pulls.create", timeout())
+            .on(
+                "pulls.get",
+                ok(200, recorded("writes_change", "pull-8-open.json")),
+            )
+            .on("issues.comment", timeout())
+            .on("tickets.notes", ok(200, b"[]".to_vec()))
+    };
+    let opened = wit::NewChange {
+        head: "topic".to_string(),
+        base: "main".to_string(),
+        title: "A change".to_string(),
+        body: out::Body::Text("Body.".to_string()),
+        draft: false,
+        closes: Vec::new(),
+    };
+    add(
+        "code-host-writes.open_change",
+        asked(
+            &m,
+            change(),
+            None,
+            strings(&["topic", "main", "A change", "Body."]),
+            |w| {
+                let _ = writes_change::open_change(w, &opened);
+            },
+        ),
+    );
+    add(
+        "code-host-writes.comment_change",
+        asked(&m, change(), None, strings(&["8", "A comment."]), |w| {
+            let _ = writes_change::comment_change(w, &"8".to_string(), "A comment.", &[]);
+        }),
+    );
+    out
+}
+
+/// Each served write method's entry names exactly the routes its code
+/// sends: none it never sends, and none it sends unnamed but the ones
+/// [`NOT_LISTED`] names; and every write entry of the map is driven
+/// here, so a write the map names and the code does not serve fails.
+#[test]
+fn each_write_entry_names_exactly_the_routes_its_code_sends() {
+    let entries = entries();
+    let sent = sent();
+    let writes: BTreeSet<&str> = entries
+        .keys()
+        .filter(|k| k.contains("-writes."))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(writes, sent.keys().copied().collect::<BTreeSet<_>>());
+    for (name, ops) in &sent {
+        let listed = &entries[*name];
+        let unlisted: BTreeSet<&str> = ops
+            .iter()
+            .filter(|o| !listed.contains(*o))
+            .map(String::as_str)
+            .collect();
+        let allowed: BTreeSet<&str> = NOT_LISTED
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, o)| *o)
+            .collect();
+        assert_eq!(
+            unlisted, allowed,
+            "{name}: sends routes its entry does not name"
+        );
+        let unsent: Vec<&String> = listed.iter().filter(|o| !ops.contains(*o)).collect();
+        assert!(
+            unsent.is_empty(),
+            "{name}: names routes its code never sends: {unsent:?}"
+        );
+    }
+    // The one render is the one the writes use.
+    assert!(markers_edit::render(&wit::Marker::HoldCleared).is_some());
+}
