@@ -1318,3 +1318,28 @@ fn a_note_settle_claims_only_an_app_accounts_comment() {
         assert_eq!(fake.operations(), [GET, COMMENT, NOTES], "{user}");
     }
 }
+/// An edit whose text differs from the stored body only by its carriage
+/// returns (the body's CRLF made LF) leaves the revision as it was, so it
+/// is no change: it answers the issue's link after the one read, with no
+/// PATCH, and so can never be answered done from an issue a PATCH that
+/// may have landed did not change.
+#[test]
+fn probe_a_cr_only_edit_that_did_not_land_is_not_done() {
+    let m = mapping();
+    let lf = BODY_7.replace("\r\n", "\n");
+    assert_ne!(lf, BODY_7);
+    assert_eq!(revision(TITLE_7, &lf), since_7());
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, BODY_7))
+        .on(GET, issue_7(TITLE_7, BODY_7))
+        .on(UPDATE, timeout());
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(&lf), &no_edit()),
+    );
+    let got = writes_tickets::edit(&mut w, &key("7"), None, Some(&lf), &no_edit(), &since_7());
+    assert_eq!(got, Ok(LINK_7.to_string()));
+    assert_eq!(fake.operations(), [GET], "a CR only edit was sent");
+}

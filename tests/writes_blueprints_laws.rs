@@ -699,6 +699,39 @@ fn an_edit_that_may_have_landed_settles_with_one_read() {
     }
 }
 
+/// A body that differs from the stored one only by its carriage returns
+/// (the CRLF of issue 7 made LF) leaves the revision as it was, so the
+/// edit is no change: the issue's link after the one read, with no
+/// PATCH, never done from an issue a PATCH that may have landed did not
+/// change.
+#[test]
+fn a_cr_only_blueprint_edit_is_not_sent() {
+    let m = mapping();
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    let stored = v["body"].as_str().expect("a body");
+    let lf = stored.replace("\r\n", "\n");
+    assert_ne!(lf, stored);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &sample("issue-7.json")),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lf]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lf),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7")
+    );
+    assert_eq!(methods(&fake), ["GET"], "a CR only edit was sent");
+}
+
 // ------------------------------------------------ (b) the comment edit
 
 const QUESTION_ID: &str = "2501230002";

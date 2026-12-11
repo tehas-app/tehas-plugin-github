@@ -387,9 +387,10 @@ pub fn comment<T: Transport>(
 /// nothing sent. The issue is read; at another revision it is
 /// `Conflict(Changed)` with no PATCH; a new body over a body that holds
 /// a marker is `Refused(Unsupported)`, since it would drop it; nothing
-/// given sends nothing. One PATCH of what is given; one that may have
-/// landed is settled by one read: at the revision sent it is done, still
-/// at `since` it was not sent, else `sent: Maybe`.
+/// given, or what leaves the revision as it is (a body that differs only
+/// by its carriage returns), sends nothing. One PATCH of what is given;
+/// one that may have landed is settled by one read: at the revision sent
+/// it is done, still at `since` it was not sent, else `sent: Maybe`.
 pub fn edit<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::BlueprintNo,
@@ -432,6 +433,12 @@ pub fn edit<T: Transport>(
         title.unwrap_or(now.title.as_deref().unwrap_or_default()),
         body.unwrap_or(&now.body),
     );
+    // What would leave the revision as it is, a body that differs only
+    // by its carriage returns among it, is no change: nothing is sent,
+    // so no settle can take an unchanged issue for the edit landed.
+    if sent == at {
+        return Ok(now.link);
+    }
     w.send_settled(
         &write,
         |_, _, b: &[u8]| {

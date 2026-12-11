@@ -186,9 +186,11 @@ pub fn note<T: Transport>(
 /// markers set and dropped by `markers`, where it still stands at
 /// `since` (writes.rs:208-273). The guards refuse before any request.
 /// The issue read and held to `since`; then one `PATCH` of what
-/// changes, its body [`edited`]; nothing that would not change is sent.
+/// changes, its body [`edited`]; nothing that would not change is sent,
+/// nor what would leave the revision at `since` (a body that differs
+/// only by its carriage returns).
 /// A marker edit without text keeps the item's own text through the
-/// same render (decision 1163; the cycle's last attempt).
+/// same render (the cycle's last attempt).
 /// A `PATCH` that may have landed is settled by one read: at the
 /// revision of what was sent it is done, still at `since` it was not
 /// sent, else it stays `sent: Maybe`.
@@ -229,7 +231,10 @@ pub fn edit<T: Transport>(
     if let Some((_, field)) = body {
         fields.push(("body", field));
     }
-    if fields.is_empty() {
+    // What would leave the revision at `since`, a body that differs only
+    // by its carriage returns among it, is no change: nothing is sent, so
+    // no settle can take an unchanged issue for the edit landed.
+    if fields.is_empty() || sent == *since {
         return Ok(now.link);
     }
     let write = Write {
