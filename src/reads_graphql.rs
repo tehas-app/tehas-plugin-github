@@ -1297,12 +1297,21 @@ fn pull_with(node: &Value, here: Option<u64>, bodies: bool) -> Read<wit_site::Ch
         _ => None,
     };
     let (edited, editor) = edited_of(node)?;
-    let body = match bodies {
-        false => None,
+    // The body, without this change's own markers, and the blueprints it
+    // says it closes, read from that text as the factory reads them
+    // (port/code_host.rs:686-690, change.rs:112-114). Without bodies,
+    // neither: no text was read.
+    let (body, says_closes) = match bodies {
+        false => (None, Vec::new()),
         true => {
             let raw = text(node, "body")?;
             let item = no.parse::<u64>().ok();
-            Some(crate::reads_rest::read_markers_of(raw, item).0)
+            let read = crate::reads_rest::read_markers_of(raw, item).0;
+            let says = crate::closing::says_closes(&read)
+                .into_iter()
+                .map(|n| wit::RefBlueprintNo::Here(n.to_string()))
+                .collect();
+            (Some(read), says)
         }
     };
     Some(Ok(wit_site::ChangeDigest {
@@ -1327,7 +1336,7 @@ fn pull_with(node: &Value, here: Option<u64>, bodies: bool) -> Read<wit_site::Ch
         ),
         marks,
         closes,
-        says_closes: Vec::new(),
+        says_closes,
         size,
         body,
         created: from_iso(text(node, "createdAt")?)?,

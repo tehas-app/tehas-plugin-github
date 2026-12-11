@@ -37,6 +37,7 @@ extern crate self as github_adapter;
 
 pub mod adapter_export;
 pub mod bindings;
+pub mod closing;
 pub mod corpus;
 pub mod reads_graphql;
 pub mod reads_rest;

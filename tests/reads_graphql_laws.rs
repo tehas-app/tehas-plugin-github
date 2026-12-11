@@ -12,6 +12,7 @@
 use std::fs;
 
 use github_adapter::bindings::exports::tehas::adapter::site::{Realm, Tag, TookTag};
+use github_adapter::bindings::tehas::adapter::outcome::RefBlueprintNo;
 use github_adapter::bindings::tehas::adapter::outcome::{
     AccountKind, Check, CheckStatus, Conclusion, Overall,
 };
@@ -2287,6 +2288,17 @@ fn with_bodies(path: &str, body: Option<&str>) -> Vec<u8> {
     v.to_string().into_bytes()
 }
 
+/// The numbers of this project a change says it closes, in order; a
+/// blueprint of another project is no number of this one.
+fn here_of(says: &[RefBlueprintNo]) -> Vec<String> {
+    says.iter()
+        .map(|r| match r {
+            RefBlueprintNo::Here(n) => n.clone(),
+            RefBlueprintNo::Elsewhere(e) => format!("{}#{}", e.project, e.item),
+        })
+        .collect()
+}
+
 /// A change's text with its own marker and a copy of another change's.
 const CHANGE_TEXT: &str = "<!-- tehas:link blueprint=7 -->\r\nCloses #7.\r\n\r\n<!-- tehas:finish issue=99 result=opened -->";
 
@@ -2302,6 +2314,12 @@ fn reads_graphql_the_bodies_list_reads_each_changes_body() {
             "change {}: our marker out, another item's kept",
             change.no
         );
+        assert_eq!(
+            here_of(&change.says_closes),
+            ["7"],
+            "change {}: the text without our marker says it closes #7",
+            change.no
+        );
     }
     let page = reads_graphql::pulls_page_bodies(&body).expect("the Bodies page reads");
     assert_eq!(page.changes.len(), 5);
@@ -2312,6 +2330,14 @@ fn reads_graphql_the_bodies_list_reads_each_changes_body() {
         plain.iter().all(|c| c.body.is_none()),
         "no body asked, none given"
     );
+    assert!(
+        plain.iter().all(|c| c.says_closes.is_empty()),
+        "no body asked, no closing word read"
+    );
+    assert!(page
+        .changes
+        .iter()
+        .all(|c| here_of(&c.says_closes) == ["7"]));
     let viewer = with_bodies(
         "code-host/widget/changes-OPEN_CLOSED_MERGED-me.json",
         Some(""),
@@ -2364,6 +2390,7 @@ fn reads_graphql_the_bodies_by_number_reads_each_aliass_body() {
             change.body.as_deref(),
             Some("Closes #7.\r\n\r\n<!-- tehas:finish issue=99 result=opened -->")
         );
+        assert_eq!(here_of(&change.says_closes), ["7"]);
     }
     let none = with_bodies("code-host/widget/numbers-21-22.json", None);
     let (_, slots) = reads_graphql::pulls_by_number_bodies(&none).expect("the aliases parse");
