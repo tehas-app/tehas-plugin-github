@@ -46,9 +46,11 @@
   to the factory's own account, by its id through `comments-by-id`,
   before it forwards the call; any other handle is `Forbidden` with
   nothing sent, and a comment whose author is missing or is no
-  program's account is `Forbidden` after its read. Its body goes
-  through the same render as a ticket's edit. One switch in the code
-  turns it back to `Refused(Unsupported)`.
+  program's account is `Forbidden` after its read. It holds the
+  comment to `since` by the sum of its body, the revision both comment
+  reads give, so a body changed since is `Conflict(Changed)` with no
+  `PATCH`. Its body goes through the same render as a ticket's edit.
+  One switch in the code turns it back to `Refused(Unsupported)`.
 - The change writes: an open reads the repository once, for the
   head's owner and the full name every pull request is held to, then
   the head's open pull requests; one already open is `Refused(Exists)`
@@ -88,8 +90,10 @@
   refuses another (decision 1155). Each served method's entry names
   every route its code sends and no other, a law driving each write
   method holds it so (decision 1167): a change opened names the
-  repository's read (decision 1185) and the comments by id name
-  `comments.get` (decision 1180).
+  repository's read (decision 1185), the comments by id name
+  `comments.get` (decision 1180), and a note and a comment on a change
+  name `tickets.notes`, the one read that settles either where it may
+  have landed.
 - The reads of one repository and one issue are served over GitHub's
   rest API, as the factory's port reads them: the facts, all six words,
   and the remote, the https clone link the answer gives, on the
