@@ -76,29 +76,33 @@ ORIGINS: dict[str, object] = {
 }
 CREDENTIALED = ["api"]
 
-# The port mapping the host's gate reads (spec 10.1): the factory's own
-# bytes, which no command writes or checks yet on either side, and
-# this repository carries them in src/, where the component compiles
-# them in; bin/build copies them to dist/routes.json in the package.
-# The one departure from the factory's bytes is the ruling of 2026-12-09
-# on tehas-factory#3326: on every persisted graphql route the variable
-# `name`, the repository's name, is an instance word beside `owner`, so
-# the host fills both from the instance. Every other variable of a
-# graphql route stays an argument word, as the factory's bytes have it,
-# which the host fills from the typed arguments of the port call in
-# flight; the component still gives no variable of its own. Nothing
-# else departs: no route, operation, path, origin or pool. The mapping
-# joins the factory's bytes again with the caller work
-# (tehas-factory#3325). The sha256 pins the mapping whole: a changed,
-# added or removed route, or a source word moved either way, fails
-# here, not first at the host's vetting.
+# The port mapping the host's gate reads (spec 10.1), which this
+# repository carries in src/, where the component compiles it in;
+# bin/build copies it to dist/routes.json in the package. It began as
+# the factory's own bytes, and the plugin's own table now departs from
+# them: it names its methods. The `methods` map gives each port method
+# the plugin serves, by the shim's entry name, its credential, the most
+# writes one call may make and every route it may send, and a write its
+# intent (tests/test_methods.py holds the map to the host's schema and
+# rules). The rest routes it adds read and write the instance's
+# repository alone, under /repos/{owner}/{repo}; no graphql route is
+# added, and src/operations.json stays the factory's corpus. On every
+# persisted graphql route the variable `name`, the repository's name,
+# is an instance word beside `owner`, so the host fills both from the
+# instance (the ruling of 2026-12-09 on tehas-factory#3326); every
+# other variable of a graphql route stays an argument word, which the
+# host fills from the typed arguments of the port call in flight. The
+# factory's copy of the table moves with these bytes. The sha256 pins
+# the mapping whole: a changed, added or removed route or method, or a
+# source word moved either way, fails here, not first at the host's
+# vetting.
 ROUTES = ROOT / "src" / "routes.json"
 # What each vendored crate under crates/ was copied from, as data beside
 # the crates it describes; bin/build copies it to dist/PROVENANCE.
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "658fff111cce58b4705e5a9e9e2c1a2590a1244d59d7e8fbc1a6ec2a50bd7f6c"
+ROUTES_SHA256 = "b43335f33e9dde0b0f7d0573ed691fba57e901b858b1690d0477f91f86bc4a27"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -228,12 +232,12 @@ class Data(unittest.TestCase):
     """The data the component and the package carry that is not built:
     the factory's mapping and the vendoring rows, tracked outside dist/."""
 
-    def test_the_mapping_is_the_factories_bytes_unchanged(self) -> None:
+    def test_the_mapping_is_the_one_pinned(self) -> None:
         data = ROUTES.read_bytes()
         self.assertEqual(
             hashlib.sha256(data).hexdigest(),
             ROUTES_SHA256,
-            "src/routes.json is not the factory's bytes, carried unchanged",
+            "src/routes.json is not the table pinned here",
         )
 
     def test_the_mapping_is_mapping_one_with_origins_and_routes(self) -> None:
@@ -248,7 +252,7 @@ class Data(unittest.TestCase):
         self.assertTrue(routes, "the mapping holds no routes")
 
     def test_owner_and_name_are_the_only_instance_words_of_a_persisted_route(self) -> None:
-        # The one ruled departure from the factory's bytes: on every
+        # The ruled departure of the graphql routes: on every
         # persisted graphql route `owner` and `name` are instance words
         # and every other variable is an argument word, filled by the
         # host from the port call in flight. The component refuses the
@@ -338,8 +342,8 @@ class Data(unittest.TestCase):
 
     def test_the_mapping_reaches_the_manifests_origins_at_their_hosts(self) -> None:
         # The manifest owns the origins: it is what the host's schema and
-        # the vetted entry read. The mapping is the factory's bytes,
-        # carried unchanged, so its copy of each id and host is tied to
+        # the vetted entry read. The mapping carries the factory's
+        # origins unchanged, so its copy of each id and host is tied to
         # the manifest here, whole.
         declared = read_object(MANIFEST)["origins"]
         assert isinstance(declared, dict)
