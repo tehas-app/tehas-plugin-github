@@ -1,0 +1,428 @@
+[
+ {
+  "source": "console/github/tests/ticket_writes.rs:792-822",
+  "body": "One page for every setting.\r\n\r\n- read them\r\n- save them",
+  "text": "A new text.",
+  "set": [],
+  "drop": [],
+  "want": "A new text."
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:824-842",
+  "body": "One page for every setting.\r\n\r\n- read them\r\n- save them",
+  "text": "New.",
+  "set": [],
+  "drop": [],
+  "want": "New."
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1025-1032",
+  "body": "Text.\n\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "blocked": [
+     "3"
+    ]
+   }
+  ],
+  "drop": [],
+  "want": null
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:965-978",
+  "body": "Fix it.\r\n\r\n",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "### The last attempt ran out of time\n\nThe last cycle on this text was stopped in develop: the developer ran past its time bound. Its work was not pushed, and the next cycle starts from a clean checkout.\n\nPlan a smaller change: finish one part well, or say in this issue what to leave out. This section is the factory's; edit or delete it as you like."
+    }
+   }
+  ],
+  "drop": [],
+  "want": "Fix it.\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\n### The last attempt ran out of time\n\nThe last cycle on this text was stopped in develop: the developer ran past its time bound. Its work was not pushed, and the next cycle starts from a clean checkout.\n\nPlan a smaller change: finish one part well, or say in this issue what to leave out. This section is the factory's; edit or delete it as you like.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:980-991",
+  "body": "Fix it.\r\n\r\n- one\r\n- two\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nOld note.\n<!-- /tehas:last-attempt -->\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "New note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": "Fix it.\r\n\r\n- one\r\n- two\n\n<!-- tehas:blocked by=3 -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNew note.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:590-615",
+  "body": "Fix it.",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "<!-- tehas:millwright issue=7 action=retry -->"
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:590-615",
+  "body": "Fix it.",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "a <!-- /tehas:last-attempt --> b"
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:590-615",
+  "body": "Fix it.",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "a <!--/TEHAS:last-attempt--> b"
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:653-671",
+  "body": "See `<!-- tehas:blocked by=3 -->` here.",
+  "text": "See <!-- tehas:blocked by=3 --> here.",
+  "set": [],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:653-671",
+  "body": "See `<!-- tehas:blocked by=3 -->` here.",
+  "text": "tehas:blocked by=3",
+  "set": [],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1118-1127",
+  "body": "One page for every setting.\r\n\r\n- read them\r\n- save them",
+  "text": null,
+  "set": [
+   {
+    "unknown": null
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1128-1129",
+  "body": "One page for every setting.\r\n\r\n- read them\r\n- save them",
+  "text": null,
+  "set": [
+   {
+    "blocked": []
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1130-1131",
+  "body": "One page for every setting.\r\n\r\n- read them\r\n- save them",
+  "text": "Text <!-- tehas:hold-cleared --> here",
+  "set": [],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1133-1136",
+  "body": "One page for every setting.\r\n\r\n- read them\r\n- save them",
+  "text": "tehas:blocked by=3",
+  "set": [],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1104-1116",
+  "body": "One page for every setting.\r\n\r\n- read them\r\n- save them",
+  "text": "> <!-- tehas:blocked by=3 -->",
+  "set": [],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1140-1150",
+  "body": "Text.",
+  "text": null,
+  "set": [
+   {
+    "question": {
+     "kind": "park",
+     "issue": "8",
+     "turn": 1
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "unsupported"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:906-915",
+  "body": "<!-- tehas:finish issue=7 result=opened -->\nOld text.\r\n\r\n<!-- tehas:blocked by=3 -->",
+  "text": "New text.",
+  "set": [],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "<!-- tehas:finish issue=7 result=opened -->\nNew text.\r\n\r\n<!-- tehas:blocked by=3 -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:916-921",
+  "body": "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.\r\n",
+  "text": null,
+  "set": [
+   {
+    "blocked": [
+     "5"
+    ]
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "Do it.\n\n<!-- tehas:blocked by=5 -->\nMore text.\r\n"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:922-927",
+  "body": "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore.\n\n<!-- tehas:hold-cleared -->\n",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore.\n\n<!-- tehas:hold-cleared -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:936-944",
+  "body": "A.\n<!-- tehas:blocked by=3 -->\nB.",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "A.\nB."
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:945-953",
+  "body": "A. <!-- tehas:blocked by=3 --> B.",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "A. B."
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:954-962",
+  "body": "A.\r\n\r\n<!-- tehas:hold-cleared -->",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "hold-cleared",
+    null
+   ]
+  ],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "A.\r\n"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:993-1013",
+  "body": "Text.\n\n<!-- tehas:blocked by=03 -->",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "Text.\n\n<!-- tehas:blocked by=03 -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:993-1013",
+  "body": "Text.\n\n<!-- tehas:nonsense -->",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "Text.\n\n<!-- tehas:nonsense -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:993-1013",
+  "body": "Text.\n\ntehas:blocked by=3",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "Text.\n\ntehas:blocked by=3\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:993-1013",
+  "body": "Split from #8.\n\n<!-- tehas:millwright issue=8 action=retry -->",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "Split from #8.\n\n<!-- tehas:millwright issue=8 action=retry -->\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:993-1013",
+  "body": "See `<!-- tehas:hold-cleared -->` in a code span.",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "See `<!-- tehas:hold-cleared -->` in a code span.\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1016-1024",
+  "body": "<!-- tehas:blocked by=3 -->\nText\n",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "hold-cleared",
+    null
+   ]
+  ],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": {
+   "unchanged": true
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:1061-1071",
+  "body": "Do `<!-- tehas:blocked by=3 -->` this.\n\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "blocked": [
+     "5"
+    ]
+   }
+  ],
+  "drop": [],
+  "want": {
+   "refused": "invalid"
+  },
+  "in_tree": "Do `<!-- tehas:blocked by=3 -->` this.\n\n<!-- tehas:blocked by=5 -->"
+ }
+]

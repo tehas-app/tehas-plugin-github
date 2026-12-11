@@ -1,0 +1,12 @@
+# The answers and cases the laws of tests/writes_tickets_laws.rs read: one
+# line each. A copy names the sample of the factory's in-tree adapter it
+# is, byte for byte (tehas-factory console/github/tests/samples/ticket-writes,
+# the answers its ticket writes' tests read). A file made from the
+# factory's tests says which, and by what rule.
+comment-posted.json: from the factory's ticket-writes/comment-posted.json: GitHub's answer to a note posted on issue 7, its REST id and its #issuecomment link; the settle's notes page is made from it at run time, two earlier comments with ids, links and bodies of their own and then this one with the body sent, as the factory's issue_7 rule sets fields of a sample
+issue-12.json: from the factory's ticket-writes/issue-12.json: issue 12, the answer of another number
+issue-7-closed.json: from the factory's ticket-writes/issue-7-closed.json: issue 7 closed at 2026-11-23T10:00:00Z
+issue-7.json: from the factory's ticket-writes/issue-7.json: issue 7 open, with two comments; the laws set its title and body by the factory's issue_7 rule (console/github/tests/ticket_writes.rs:711)
+markers-edit.json: made from the factory's tests: each case of markers::edit in console/github/tests/ticket_writes.rs and console/github/tests/marker_write.rs, named by file and lines, its stored body, text, marker edit and the bytes the factory asserts; a case whose stored body does not render back to its own bytes is refused here (decision 1146), the factory's bytes kept beside it as in_tree
+markers-write.json: made from the factory's tests: each case of markers::write in console/github/tests/marker_write.rs and of a note's body in console/github/tests/ticket_writes.rs, named by file and lines, its text, markers and the bytes or refusal the factory asserts
+pull-8.json: from the factory's ticket-writes/pull-8.json: number 8, a pull request, no ticket
