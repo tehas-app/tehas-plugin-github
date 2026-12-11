@@ -857,7 +857,7 @@ mod tests {
         Write {
             operation: "issue_labels.remove",
             arguments: vec![
-                ("number".to_string(), number.to_string()),
+                ("no".to_string(), number.to_string()),
                 ("name".to_string(), name.to_string()),
             ],
             body: None,
@@ -923,7 +923,7 @@ mod tests {
     fn note(pieces: Vec<Piece>) -> Write {
         Write {
             operation: "issues.comment",
-            arguments: vec![("number".to_string(), "7".to_string())],
+            arguments: vec![("no".to_string(), "7".to_string())],
             body: Some(vec![("body", Field::Text(pieces))]),
             trigger: None,
             taken: None,
