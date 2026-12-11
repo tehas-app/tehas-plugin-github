@@ -1,0 +1,318 @@
+[
+ {
+  "source": "markers.rs:382-391, a set marker in place of the one of its kind",
+  "body": "<!-- tehas:blocked by=3 -->\nWaiting on the schema change.",
+  "text": null,
+  "set": [
+   {
+    "blocked": [
+     "5"
+    ]
+   }
+  ],
+  "drop": [],
+  "want": "<!-- tehas:blocked by=5 -->\nWaiting on the schema change."
+ },
+ {
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line, the first line, the line end goes with it",
+  "body": "<!-- tehas:blocked by=3 -->\nWaiting on the schema change.",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": "Waiting on the schema change."
+ },
+ {
+  "source": "markers.rs:363-370, the stored text replaced where it stands once, every other byte kept",
+  "body": "<!-- tehas:blocked by=3 -->\nWaiting on the schema change.",
+  "text": "Waiting on review.",
+  "set": [],
+  "drop": [],
+  "want": "<!-- tehas:blocked by=3 -->\nWaiting on review."
+ },
+ {
+  "source": "markers.rs:428-443, a marker added after text: the white space at the end off, a blank line, the marker",
+  "body": "<!-- tehas:blocked by=3 -->\r\nWaiting on the schema change.\r\n",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": "<!-- tehas:blocked by=3 -->\r\nWaiting on the schema change.\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line, the first line, the line end goes with it",
+  "body": "<!-- tehas:blocked by=3 -->\r\nWaiting on the schema change.\r\n",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": "Waiting on the schema change.\r\n"
+ },
+ {
+  "source": "markers.rs:382-391, a set marker in place of the one of its kind",
+  "body": "Blocked until the schema change lands.\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "blocked": [
+     "5"
+    ]
+   }
+  ],
+  "drop": [],
+  "want": "Blocked until the schema change lands.\n<!-- tehas:blocked by=5 -->"
+ },
+ {
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on the last line, the line end before it goes with it",
+  "body": "Blocked until the schema change lands.\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": "Blocked until the schema change lands."
+ },
+ {
+  "source": "markers.rs:428-443, a marker added after a marker's line: the white space at the end off, one LF, the marker",
+  "body": "Blocked until the schema change lands.\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "drop": [],
+  "want": "Blocked until the schema change lands.\n<!-- tehas:blocked by=3 -->\n<!-- tehas:hold-cleared -->"
+ },
+ {
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line, no blank line before, its line end goes with it",
+  "body": "Blocked until the schema change lands.\r\n<!-- tehas:blocked by=3 -->\r\n",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": "Blocked until the schema change lands.\r\n"
+ },
+ {
+  "source": "markers.rs:363-370, the stored text replaced where it stands once, every other byte kept",
+  "body": "Blocked until the schema change lands.\r\n<!-- tehas:blocked by=3 -->\r\n",
+  "text": "Blocked until review.",
+  "set": [],
+  "drop": [],
+  "want": "Blocked until review.\r\n<!-- tehas:blocked by=3 -->\r\n"
+ },
+ {
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line, no blank line before, its line end goes with it",
+  "body": "Do it.\r\n<!-- tehas:blocked by=3 -->\r\nMore text.\r\n",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": "Do it.\r\nMore text.\r\n"
+ },
+ {
+  "source": "markers.rs:382-391, a set marker in place of the one of its kind",
+  "body": "Do it.\r\n<!-- tehas:blocked by=3 -->\r\nMore text.\r\n",
+  "text": null,
+  "set": [
+   {
+    "blocked": [
+     "5"
+    ]
+   }
+  ],
+  "drop": [],
+  "want": "Do it.\r\n<!-- tehas:blocked by=5 -->\r\nMore text.\r\n"
+ },
+ {
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line after a blank line (\\n\\r\\n), its line end goes with it",
+  "body": "Do it.\r\n\r\n<!-- tehas:blocked by=3 -->\n<!-- tehas:hold-cleared -->",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": "Do it.\r\n\r\n<!-- tehas:hold-cleared -->"
+ },
+ {
+  "source": "markers.rs:428-443, a marker added after a marker's line: the white space at the end off, one LF, the marker",
+  "body": "Do it.\r\n\r\n<!-- tehas:blocked by=3 -->\n",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": "Do it.\r\n\r\n<!-- tehas:blocked by=3 -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "markers.rs:497-511, take_out: a lone CR is no LF, so the marker shares its LF line; its words go, the CR stays",
+  "body": "Do it.\r<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": "Do it.\r"
+ },
+ {
+  "source": "markers.rs:382-391, a set marker in place of the one of its kind",
+  "body": "Do it.\r<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "blocked": [
+     "5"
+    ]
+   }
+  ],
+  "drop": [],
+  "want": "Do it.\r<!-- tehas:blocked by=5 -->"
+ },
+ {
+  "source": "markers.rs:428-443, a marker added after a marker's line: the white space at the end off, one LF, the marker",
+  "body": "Line one.\rLine two.\n\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "Note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": "Line one.\rLine two.\n\n<!-- tehas:blocked by=3 -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "markers.rs:382-391, a set marker in place of the one of its kind",
+  "body": "Fix it.\r\n\r\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\r\nOld note.\r\n<!-- /tehas:last-attempt -->\r\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "blocked": [
+     "5"
+    ]
+   }
+  ],
+  "drop": [],
+  "want": "Fix it.\r\n\r\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\r\nOld note.\r\n<!-- /tehas:last-attempt -->\r\n<!-- tehas:blocked by=5 -->"
+ },
+ {
+  "source": "markers.rs:393-397 and 428-443, a last attempt set: the old block taken out (497-531), the new one last",
+  "body": "Fix it.\r\n\r\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\r\nOld note.\r\n<!-- /tehas:last-attempt -->\r\n<!-- tehas:blocked by=3 -->",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "New note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": "Fix it.\r\n\r\n<!-- tehas:blocked by=3 -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNew note.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "markers.rs:393-397 and 428-443, a last attempt set: the old block taken out (497-531), the new one last",
+  "body": "Text.\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\r<!-- /tehas:last-attempt -->",
+  "text": null,
+  "set": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "New note."
+    }
+   }
+  ],
+  "drop": [],
+  "want": "Text.\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNew note.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line after a blank line (\\n\\r\\n), its line end goes with it and the blank line after it",
+  "body": "Do it.\r\n\r\n<!-- tehas:blocked by=3 -->\r\n\r\n<!-- tehas:hold-cleared -->",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": "Do it.\r\n\r\n<!-- tehas:hold-cleared -->"
+ },
+ {
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line after a blank line (\\n\\r\\n), its line end goes with it; the text read back then differs, markers.rs:459-475",
+  "body": "Do it.\r\n\r\n<!-- tehas:blocked by=3 -->\r\n\r\nMore.\r\n",
+  "text": null,
+  "set": [],
+  "drop": [
+   [
+    "blocked",
+    null
+   ]
+  ],
+  "want": {
+   "refused": "unsupported"
+  }
+ },
+ {
+  "source": "markers.rs:344-361, a text added after a leading marker at the body's end: a LF, the text",
+  "body": "<!-- tehas:millwright issue=7 action=retry -->",
+  "text": "Retry it.",
+  "set": [],
+  "drop": [],
+  "want": "<!-- tehas:millwright issue=7 action=retry -->\nRetry it."
+ },
+ {
+  "source": "markers.rs:344-361, a text added before a marker that does not lead: the text, a blank line",
+  "body": "<!-- tehas:blocked by=3 -->",
+  "text": "Do it.",
+  "set": [],
+  "drop": [],
+  "want": "Do it.\n\n<!-- tehas:blocked by=3 -->"
+ },
+ {
+  "source": "markers.rs:344-361, a text added on the line after a leading marker's CRLF: the text, a blank line",
+  "body": "<!-- tehas:millwright issue=7 action=retry -->\r\n<!-- tehas:blocked by=3 -->",
+  "text": "Do it.",
+  "set": [],
+  "drop": [],
+  "want": "<!-- tehas:millwright issue=7 action=retry -->\r\nDo it.\n\n<!-- tehas:blocked by=3 -->"
+ }
+]
