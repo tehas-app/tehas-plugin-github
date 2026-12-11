@@ -30,13 +30,10 @@
 //! and a settle read are compared with the call's words and the table's,
 //! never copied into a body or a path.
 
-use std::sync::OnceLock;
-
 use serde_json::Value;
 use tehas_ports::{Outcome, Refusal, Sent, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
-use crate::bindings::tehas::adapter::outcome::{Act, Choice, State};
 use crate::routes::{self, Call};
 use crate::table;
 use crate::transport::Transport;
@@ -60,137 +57,6 @@ const PULL: &str = "pulls.get";
 const HELD: u16 = 422;
 /// The status of a mark taken off that the ticket did not carry.
 const ABSENT: u16 = 404;
-
-/// Each mark of the closed set, with the colour and the text the
-/// factory's labels take, as the factory's host/labels.tsv gives them,
-/// in its order; the pause, which the file does not hold, takes none and
-/// is not prepared. The label names are src/table.rs's, never here.
-const CLOSED: [(wit_site::Mark, Option<(&str, &str)>); 20] = [
-    (
-        wit_site::Mark::Act(Act::Approve),
-        Some((
-            "0e8a16",
-            "Tehas: eligible for dispatch (apply by hand to authorize a cycle)",
-        )),
-    ),
-    (
-        wit_site::Mark::State(State::Running),
-        Some(("1d76db", "Tehas: a /work cycle owns this issue")),
-    ),
-    (
-        wit_site::Mark::State(State::AwaitingMerge),
-        Some(("fbca04", "Tehas: PR open, only the merge left to a human")),
-    ),
-    (
-        wit_site::Mark::State(State::Shipped),
-        Some((
-            "8250df",
-            "Tehas: closed by a merged pull request (given by the bot)",
-        )),
-    ),
-    (
-        wit_site::Mark::State(State::NeedsPerson),
-        Some((
-            "b60205",
-            "Cycle parked; the handoff comment says what to do",
-        )),
-    ),
-    (
-        wit_site::Mark::State(State::Question),
-        Some((
-            "5319e7",
-            "Tehas: a question on this issue waits for an answer",
-        )),
-    ),
-    (
-        wit_site::Mark::Act(Act::Plan),
-        Some((
-            "0e8a16",
-            "Tehas: start a planning session on this issue (apply by hand)",
-        )),
-    ),
-    (
-        wit_site::Mark::Act(Act::Refine),
-        Some((
-            "0e8a16",
-            "Tehas: plan this request into one issue sized for one cycle (apply by hand)",
-        )),
-    ),
-    (
-        wit_site::Mark::State(State::Planning),
-        Some(("1d76db", "Tehas: a planning turn is running for this issue")),
-    ),
-    (
-        wit_site::Mark::State(State::Replaced),
-        Some(("c5def5", "Tehas: replaced by the issue a refine filed")),
-    ),
-    (
-        wit_site::Mark::State(State::Refined),
-        Some(("c5def5", "Tehas: refined; later parts are planned by hand")),
-    ),
-    (
-        wit_site::Mark::State(State::Escalated),
-        Some((
-            "c5def5",
-            "Tehas: the millwright left this issue to a person",
-        )),
-    ),
-    (
-        wit_site::Mark::Choice(Choice::Lean),
-        Some((
-            "d4c5f9",
-            "Tehas: run this issue on the lean driver (apply by hand; tehas:ready still starts it)",
-        )),
-    ),
-    (
-        wit_site::Mark::Choice(Choice::Classic),
-        Some((
-            "d4c5f9",
-            "Tehas: run this issue on the classic driver where TEHAS_DRIVER=lean (apply by hand)",
-        )),
-    ),
-    (
-        wit_site::Mark::Act(Act::Block),
-        Some((
-            "e4e669",
-            "Tehas: started once every issue it names is closed",
-        )),
-    ),
-    (
-        wit_site::Mark::State(State::Refreshing),
-        Some((
-            "1d76db",
-            "Tehas: a cycle is refreshing this pull request; do not merge or push now",
-        )),
-    ),
-    (
-        wit_site::Mark::Epic,
-        Some((
-            "3e4b9e",
-            "Tehas: an epic; its parts are its sub-issues (added to a title that starts with Epic)",
-        )),
-    ),
-    (
-        wit_site::Mark::Act(Act::Finish),
-        Some((
-            "c5def5",
-            "Tehas: open the draft PR of a stopped cycle; a marked comment gives the reason",
-        )),
-    ),
-    (
-        wit_site::Mark::State(State::Proposal),
-        Some(("5319e7", "Tehas: filed by the factory, a proposal")),
-    ),
-    (wit_site::Mark::Act(Act::Pause), None),
-];
-
-/// The label of each mark of [`CLOSED`], in its order, as src/table.rs
-/// spells it: the table's words, held once for the process so a body
-/// can carry them as the code's own.
-fn closed_labels() -> &'static [String] {
-    static LABELS: OnceLock<Vec<String>> = OnceLock::new();
-    LABELS.get_or_init(|| CLOSED.iter().map(|(m, _)| table::mark_name(m)).collect())
-}
 
 /// A mark's label: a word of the table, or a project's own name, which
 /// the call gave.
@@ -219,22 +85,6 @@ impl Label {
     }
 }
 
-/// The label of a closed-set mark as a word of the table, with its place
-/// in [`CLOSED`]; None for a mark the table names nothing.
-fn table_label(mark: &wit_site::Mark) -> Option<(usize, &'static str)> {
-    if matches!(mark, wit_site::Mark::Project(_)) {
-        return None;
-    }
-    let name = table::mark_name(mark);
-    if name.is_empty() {
-        return None;
-    }
-    closed_labels()
-        .iter()
-        .position(|label| *label == name)
-        .map(|at| (at, closed_labels()[at].as_str()))
-}
-
 /// The label of a mark this realm writes, or `Refused(Invalid)` for one
 /// no label is: an unknown case, or a project's name outside the table's
 /// rule (the factory's port/mod.rs:75, `label_of`).
@@ -244,9 +94,7 @@ fn label_of(mark: &wit_site::Mark) -> Did<Label> {
             Ok(Label::Given(name.clone()))
         }
         wit_site::Mark::Project(_) => Err(invalid()),
-        other => table_label(other)
-            .map(|(_, word)| Label::Word(word))
-            .ok_or_else(invalid),
+        other => table::label(other).map(Label::Word).ok_or_else(invalid),
     }
 }
 
@@ -353,12 +201,13 @@ fn settle_mark<T: Transport>(
     }
 }
 
-/// `label` put on the issue `number`: one `POST`, settled by one read of
+/// `label` put on the issue `number`: one `POST`, its issue the route's
+/// `no`, which the host binds to the call's own, settled by one read of
 /// what carries it.
 fn add<T: Transport>(w: &mut Writer<'_, T>, on: On, number: &str, label: &Label) -> Did<()> {
     let write = Write {
         operation: ADD,
-        arguments: vec![("number".to_string(), number.to_string())],
+        arguments: vec![("no".to_string(), number.to_string())],
         body: Some(vec![("labels", label.field())]),
         trigger: None,
         taken: None,
@@ -378,7 +227,7 @@ fn remove<T: Transport>(w: &mut Writer<'_, T>, on: On, number: &str, label: &Lab
     let write = Write {
         operation: REMOVE,
         arguments: vec![
-            ("number".to_string(), number.to_string()),
+            ("no".to_string(), number.to_string()),
             ("name".to_string(), label.text().to_string()),
         ],
         body: None,
@@ -640,13 +489,14 @@ fn bring<T: Transport>(
     make_label(w, &make, true, true)
 }
 
-/// The label, colour and text of a factory mark, or `Refused(Invalid)`
-/// for a mark that is none: a project's own, or one the factory's file
-/// does not hold (the factory's writes.rs:85 to 93).
+/// The label, colour and text of a factory mark, as src/table.rs's
+/// label specs give them, or `Refused(Invalid)` for a mark that is none:
+/// a project's own, or one the factory's file does not hold (the
+/// factory's writes.rs:85 to 93).
 fn factory_spec(mark: &wit_site::Mark) -> Did<(&'static str, &'static str, &'static str)> {
-    let (at, label) = table_label(mark).ok_or_else(invalid)?;
-    let (colour, about) = CLOSED[at].1.ok_or_else(invalid)?;
-    Ok((label, colour, about))
+    let spec = table::spec(mark).ok_or_else(invalid)?;
+    let label = table::label(&spec.mark).ok_or_else(invalid)?;
+    Ok((label, spec.colour, spec.text))
 }
 
 /// `ticket_writes.prepare`: every mark of the factory made, or brought
@@ -656,8 +506,8 @@ pub fn prepare<T: Transport>(
     w: &mut Writer<'_, T>,
 ) -> Result<(), (Option<String>, tehas_ports::Outcome)> {
     let mut first = Ok(());
-    for (mark, _) in &CLOSED {
-        let Ok((label, colour, about)) = factory_spec(mark) else {
+    for spec in &table::LABEL_SPECS {
+        let Ok((label, colour, about)) = factory_spec(&spec.mark) else {
             continue;
         };
         let made = bring(w, label, colour, about);

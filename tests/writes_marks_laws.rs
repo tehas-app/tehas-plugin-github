@@ -56,17 +56,17 @@ const FROZEN: &str = r#"[
                  {"name": "repo", "ty": "text(100)", "source": "instance"},
                  {"name": "number", "ty": "number", "source": "argument"}]},
   {"operation": "issue_labels.add", "kind": "rest", "method": "POST",
-   "path": "/repos/{owner}/{repo}/issues/{number}/labels", "origin": "api",
+   "path": "/repos/{owner}/{repo}/issues/{no}/labels", "origin": "api",
    "pools": ["writes"], "credential": "factory",
    "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
                  {"name": "repo", "ty": "text(100)", "source": "instance"},
-                 {"name": "number", "ty": "number", "source": "argument"}]},
+                 {"name": "no", "ty": "number", "source": "intent"}]},
   {"operation": "issue_labels.remove", "kind": "rest", "method": "DELETE",
-   "path": "/repos/{owner}/{repo}/issues/{number}/labels/{name}", "origin": "api",
+   "path": "/repos/{owner}/{repo}/issues/{no}/labels/{name}", "origin": "api",
    "pools": ["writes"], "credential": "factory",
    "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
                  {"name": "repo", "ty": "text(100)", "source": "instance"},
-                 {"name": "number", "ty": "number", "source": "argument"},
+                 {"name": "no", "ty": "number", "source": "intent"},
                  {"name": "name", "ty": "label", "source": "argument"}]}
 ]"#;
 
@@ -444,7 +444,7 @@ fn a_mark_sends_one_post_of_its_label_to_the_calls_ticket() {
         assert_eq!(fake.operations(), ["issue_labels.add"], "{mark:?}");
         let sent = fake.of("issue_labels.add")[0];
         assert_eq!(sent.method, "POST");
-        assert_eq!(sent.args, [("number".to_string(), "20".to_string())]);
+        assert_eq!(sent.args, [("no".to_string(), "20".to_string())]);
         assert_eq!(
             body(sent),
             serde_json::json!({ "labels": [table::mark_name(&mark)] }),
@@ -610,7 +610,7 @@ fn taking_off_an_absent_mark_is_done() {
     assert_eq!(fake.operations(), ["issue_labels.remove"]);
     let sent = fake.of("issue_labels.remove")[0];
     assert_eq!(sent.method, "DELETE");
-    assert_eq!(arg(sent, "number"), Some("27"));
+    assert_eq!(arg(sent, "no"), Some("27"));
     assert_eq!(arg(sent, "name"), Some("tehas:running"));
     assert_eq!(sent.body, None);
 
@@ -1118,7 +1118,7 @@ fn a_mark_on_a_change_goes_to_its_issue_number_and_never_to_a_closed_one() {
     assert_eq!(got, Ok(()));
     assert_eq!(fake.operations(), ["pulls.get", "issue_labels.add"]);
     let sent = fake.of("issue_labels.add")[0];
-    assert_eq!(arg(sent, "number"), Some("21"));
+    assert_eq!(arg(sent, "no"), Some("21"));
     assert_eq!(body(sent), serde_json::json!({ "labels": ["tehas:ready"] }));
 
     // Carried already, in another case: done, nothing sent.
@@ -1183,7 +1183,7 @@ fn a_mark_comes_off_a_change_open_or_closed() {
         assert_eq!(got, Ok(()), "{removed:?}");
         assert_eq!(fake.operations(), ["pulls.get", "issue_labels.remove"]);
         let sent = fake.of("issue_labels.remove")[0];
-        assert_eq!(arg(sent, "number"), Some("21"));
+        assert_eq!(arg(sent, "no"), Some("21"));
         assert_eq!(arg(sent, "name"), Some("tehas:awaiting-merge"));
     }
 
