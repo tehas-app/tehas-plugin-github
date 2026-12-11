@@ -96,7 +96,7 @@ pub fn comment_change<T: Transport>(
     let pull = pull_before(w, &number)?;
     let write = Write {
         operation: COMMENT,
-        arguments: arguments(&number),
+        arguments: bound(&number),
         body: Some(vec![("body", Field::Given(body.to_string()))]),
         trigger: None,
         taken: None,
@@ -681,8 +681,16 @@ fn number_of(no: &str) -> Did<String> {
     canonical(no).map(str::to_string).ok_or_else(invalid)
 }
 
+/// The arguments of a read of the change `number`.
 fn arguments(number: &str) -> Vec<(String, String)> {
     vec![("number".to_string(), number.to_string())]
+}
+
+/// The arguments of a comment on the change `number`: the shared issue
+/// writes bind their issue as the intent's `no` (src/routes.json,
+/// decision 1155), which the host fills and holds to the call's own.
+fn bound(number: &str) -> Vec<(String, String)> {
+    vec![("no".to_string(), number.to_string())]
 }
 
 fn plain_call(arguments: Vec<(String, String)>) -> Call {
@@ -1013,36 +1021,9 @@ mod tests {
         })
     }
 
-    /// The committed mapping with the routes an open sends, as the
-    /// table's builder writes them (rc6-routes-frozen.md).
+    /// The committed mapping: it holds every route an open sends.
     fn mapping() -> routes::Mapping {
-        let mut m = routes::load(include_str!("routes.json")).expect("the committed mapping");
-        let frozen: Vec<routes::Route> = serde_json::from_str(
-            r#"[
-  {"operation": "repos.get", "kind": "rest", "method": "GET",
-   "path": "/repos/{owner}/{repo}", "origin": "api", "pools": ["calls"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"}]},
-  {"operation": "pulls.by_head", "kind": "rest", "method": "GET",
-   "path": "/repos/{owner}/{repo}/pulls", "origin": "api",
-   "keys": [["head", "text(295)"], ["state", "text(32)"], ["per_page", "number"]],
-   "pools": ["calls"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"}]},
-  {"operation": "pulls.create", "kind": "rest", "method": "POST",
-   "path": "/repos/{owner}/{repo}/pulls", "origin": "api", "pools": ["writes"],
-   "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"}]}
-]"#,
-        )
-        .expect("the frozen routes");
-        for route in frozen {
-            if m.route(&route.operation).is_none() {
-                m.routes.push(route);
-            }
-        }
-        m
+        routes::load(include_str!("routes.json")).expect("the committed mapping")
     }
 
     fn change() -> wit_site::NewChange {

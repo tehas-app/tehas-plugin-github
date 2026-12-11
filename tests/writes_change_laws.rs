@@ -20,7 +20,7 @@ use std::path::Path;
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as world;
 use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
-use github_adapter::routes::{self, Mapping, Route};
+use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Transport};
 use github_adapter::writes_change;
 use github_adapter::writes_rest::Writer;
@@ -29,56 +29,10 @@ use tehas_ports::{Outcome, Passing, Refusal, Sent, Unread};
 
 // ------------------------------------------------------------ the mapping
 
-/// The routes of the frozen names this realm sends
-/// (rc6-routes-frozen.md), field for field as the table's builder writes
-/// them: each a rest route on `api` with the factory's credential, under
-/// `/repos/{owner}/{repo}` with the instance's words. The laws add each
-/// only where the committed mapping does not hold it yet, so once the
-/// table lands they read the committed routes.
-const FROZEN: &str = r#"[
-  {"operation": "repos.get", "kind": "rest", "method": "GET",
-   "path": "/repos/{owner}/{repo}", "origin": "api",
-   "pools": ["calls"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"}]},
-  {"operation": "pulls.get", "kind": "rest", "method": "GET",
-   "path": "/repos/{owner}/{repo}/pulls/{number}", "origin": "api",
-   "pools": ["calls"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"},
-                 {"name": "number", "ty": "number", "source": "argument"}]},
-  {"operation": "pulls.by_head", "kind": "rest", "method": "GET",
-   "path": "/repos/{owner}/{repo}/pulls", "origin": "api",
-   "keys": [["head", "text(295)"], ["state", "text(32)"], ["per_page", "number"]],
-   "pools": ["calls"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"}]},
-  {"operation": "issues.comment", "kind": "rest", "method": "POST",
-   "path": "/repos/{owner}/{repo}/issues/{number}/comments", "origin": "api",
-   "pools": ["writes"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"},
-                 {"name": "number", "ty": "number", "source": "argument"}]},
-  {"operation": "pulls.create", "kind": "rest", "method": "POST",
-   "path": "/repos/{owner}/{repo}/pulls", "origin": "api",
-   "pools": ["writes"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"}]}
-]"#;
-
-/// The committed mapping, with each frozen route it does not hold yet.
-/// A frozen route the committed mapping holds is the one written here,
-/// field for field.
+/// The committed mapping (src/routes.json), which holds every route
+/// this realm sends; the laws read no copy of their own.
 fn mapping() -> Mapping {
-    let mut m = routes::load(include_str!("../src/routes.json")).expect("the committed mapping");
-    let frozen: Vec<Route> = serde_json::from_str(FROZEN).expect("the frozen routes");
-    for route in frozen {
-        match m.route(&route.operation) {
-            Some(committed) => assert_eq!(committed, &route, "{}", route.operation),
-            None => m.routes.push(route),
-        }
-    }
-    m
+    routes::load(include_str!("../src/routes.json")).expect("the committed mapping")
 }
 
 /// Every operation the realm may ask (law g): open_change's
@@ -942,7 +896,7 @@ fn a_comment_reads_the_change_then_posts_its_body_once() {
     assert_eq!(fake.operations(), ["pulls.get", "issues.comment"]);
     assert_eq!(fake.of("pulls.get")[0].args, pairs(&[("number", "8")]));
     let post = fake.of("issues.comment")[0];
-    assert_eq!(post.args, pairs(&[("number", "8")]));
+    assert_eq!(post.args, pairs(&[("no", "8")]));
     assert_eq!(
         json(post),
         serde_json::json!({ "body": "The refresh is done." })
