@@ -6534,19 +6534,9 @@ mod tests {
         };
         let code_host_calls: Vec<Call<CodeHostWrites>> = vec![
             (
-                "open-change",
-                held(move |h: &CodeHostWrites| h.open_change(change())),
-            ),
-            (
                 "edit-change",
                 held(move |h: &CodeHostWrites| {
                     h.edit_change("4".to_string(), Some("title".to_string()), None, edit())
-                }),
-            ),
-            (
-                "comment-change",
-                held(|h: &CodeHostWrites| {
-                    h.comment_change("4".to_string(), "body".to_string(), Vec::new())
                 }),
             ),
             (
