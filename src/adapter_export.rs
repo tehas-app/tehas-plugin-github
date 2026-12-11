@@ -1545,6 +1545,7 @@ trait Writes: Handle {
     /// written to the tally once. The one path a write is answered by.
     fn wrote<V>(
         &self,
+        method: &str,
         given: Vec<String>,
         write: impl FnOnce(&mut Writer<'_, Shell>) -> Did<V>,
     ) -> Answer<V> {
@@ -1553,11 +1554,13 @@ trait Writes: Handle {
     }
 
     /// [`Writes::wrote`] over `host` and `mapping`: the path production
-    /// walks with the shell and the laws drive with a counting fake.
+    /// walks with the shell and the laws drive with a counting fake. A
+    /// method the methods map does not name may make no write.
     fn wrote_by<T: Transport, V>(
         &self,
         host: &mut T,
         mapping: Option<&routes::Mapping>,
+        method: &str,
         given: Vec<String>,
         write: impl FnOnce(&mut Writer<'_, T>) -> Did<V>,
     ) -> Answer<V> {
