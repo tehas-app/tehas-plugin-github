@@ -351,10 +351,9 @@
   served set refuses, and a served read whose answer does not decode
   fails closed rather than guessing. The laws of the closed state are
   gone with the state.
-- The build notes no longer say the mark's name and the marker's text
-  answer the empty word: `mark_name` reads the closed set from the
-  committed word table (`src/table.rs`), and only `marker_text`
-  answers the empty word.
+- The build notes no longer say the mark's name answers the empty
+  word: `mark_name` reads the closed set from the committed word table
+  (`src/table.rs`).
 - The build notes name the factory change that froze the adapter world,
   tehas-app/tehas-factory#4527, as the source of `wit/`. Notes only.
 - The world's doc lines now read in the world's own words: `wit/` is
