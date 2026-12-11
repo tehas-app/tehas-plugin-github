@@ -3593,6 +3593,7 @@
       "credential": "factory",
       "writes": 1,
       "operations": [
+        "repos.get",
         "pulls.by_head",
         "pulls.create"
       ],

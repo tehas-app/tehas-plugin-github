@@ -172,9 +172,12 @@ LABELS = 19
 # a close, a note or an edit and to settle one (port/writes.rs,
 # read_first), the comment read before its edit (port/blueprint_writes.rs,
 # comment_before), the pull read before a change's mark or comment and to
-# settle one (port/code_host_writes.rs, pull_before), and the open pulls
-# of a head before a change is opened and to settle one
-# (port/code_host_writes/open.rs, pulls_of). A mark on a ticket reads
+# settle one (port/code_host_writes.rs, pull_before), the repository
+# before a change is opened, which names the head's owner and the full
+# name every pull request is held to (forge.rs:384-444, confirm_here;
+# decision 1185), and the open pulls of a head before a change is
+# opened and to settle one (port/code_host_writes/open.rs, pulls_of). A
+# mark on a ticket reads
 # nothing first, as in-tree (port/writes.rs:11 and :122-126), and the
 # issue settles it.
 WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
@@ -191,7 +194,7 @@ WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
     "blueprint-writes.edit": (1, ("issues.get", "issues.update")),
     "blueprint-writes.comment": (1, ("issues.get", "issues.comment")),
     "blueprint-writes.edit_comment": (1, ("comments.get", "comments.update")),
-    "code-host-writes.open_change": (1, ("pulls.by_head", "pulls.create")),
+    "code-host-writes.open_change": (1, ("repos.get", "pulls.by_head", "pulls.create")),
     "code-host-writes.mark_change": (1, ("pulls.get", "issue_labels.add")),
     "code-host-writes.unmark_change": (1, ("pulls.get", "issue_labels.remove")),
     "code-host-writes.comment_change": (1, ("pulls.get", "issues.comment")),

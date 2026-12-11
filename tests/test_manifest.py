@@ -98,7 +98,8 @@ CREDENTIALED = ["api"]
 # its issue's number by that name, and the host fills the path from the
 # call and refuses another (decision 1155). Each served read and write
 # names every route its code sends, and no other (decision 1167); the
-# comments by id read each comment by its REST number (decision 1180).
+# comments by id read each comment by its REST number (decision 1180),
+# and a change opened reads the repository first (decision 1185).
 # The factory's copy of the table moves with these bytes. The sha256 pins
 # the mapping whole: a changed, added or removed route or method, or a
 # source word moved either way, fails here, not first at the host's
@@ -109,7 +110,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "bab6ee2676653cd59f5b150057a91ac1562cff5e1d5dd5e4c590a0ee92092586"
+ROUTES_SHA256 = "437980f8c8db98ef8b1a6c7ac10dd00232a1c9ee55b9199042de9041d010e437"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
