@@ -587,12 +587,12 @@ fn taking_off_an_absent_mark_is_done() {
 fn ensure_mark_makes_the_label_or_puts_it_back_with_one_patch() {
     let m = mapping();
     let spec = wit::MarkSpec {
-        name: "area/ui".to_string(),
+        name: "area-ui".to_string(),
         colour: Some("ff0000".to_string()),
         about: Some("The user interface".to_string()),
     };
     let words = vec![
-        "area/ui".to_string(),
+        "area-ui".to_string(),
         "ff0000".to_string(),
         "The user interface".to_string(),
     ];
@@ -605,13 +605,9 @@ fn ensure_mark_makes_the_label_or_puts_it_back_with_one_patch() {
     assert_eq!(fake.operations(), ["labels.create"]);
     assert_eq!(
         body(fake.of("labels.create")[0]),
-        serde_json::json!({ "name": "area/ui", "color": "ff0000", "description": "The user interface" })
+        serde_json::json!({ "name": "area-ui", "color": "ff0000", "description": "The user interface" })
     );
 
-    let spec = wit::MarkSpec {
-        name: "area-ui".to_string(),
-        ..spec
-    };
     let words = vec![
         "area-ui".to_string(),
         "ff0000".to_string(),
@@ -668,6 +664,37 @@ fn ensure_mark_makes_the_label_or_puts_it_back_with_one_patch() {
         body(fake.of("labels.create")[0]),
         serde_json::json!({ "name": "area-ui" })
     );
+}
+
+/// A mark name the `label` path type refuses, one with a space, a dot
+/// or a slash, is `Refused(Invalid)` before `labels.create`, the same on
+/// every call: the put back of its 422 could never name it, so nothing
+/// is made that the method could not bring to its spec again.
+#[test]
+fn ensure_mark_of_a_name_the_label_path_refuses_sends_nothing() {
+    let m = mapping();
+    for name in ["needs review", "area/ui", "v1.0"] {
+        let spec = wit::MarkSpec {
+            name: name.to_string(),
+            colour: Some("ff0000".to_string()),
+            about: None,
+        };
+        let fake = Fake::new(&m)
+            .on("labels.create", answer(201, "labels-create-escalated.json"))
+            .on("labels.update", answer(200, "labels-create-escalated.json"));
+        let (got, fake) = run(
+            &m,
+            fake,
+            vec![name.to_string(), "ff0000".to_string()],
+            |w| writes_marks::ensure_mark(w, &spec),
+        );
+        assert_eq!(got, Err(invalid()), "{name}");
+        assert!(
+            fake.operations().is_empty(),
+            "{name}: {:?}",
+            fake.operations()
+        );
+    }
 }
 
 // ------------------------------------------------- (e) the marks prepared

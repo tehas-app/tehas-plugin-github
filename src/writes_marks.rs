@@ -461,12 +461,16 @@ fn make_label<T: Transport>(
 
 /// `ticket_writes.ensure-mark`: the mark `spec` names made, or brought to
 /// its colour and text (the factory's writes.rs:101 to 120, `gh label
-/// create --force`). Every word is the call's. The method reads nothing,
-/// so a write that may have landed stays `sent: Maybe`.
+/// create --force`). Every word is the call's. A name the `label` path
+/// type refuses (a space, a dot or a slash) is `Refused(Invalid)` before
+/// any request, since the put back of its 422 could never name it. The
+/// method reads nothing, so a write that may have landed stays
+/// `sent: Maybe`.
 pub fn ensure_mark<T: Transport>(w: &mut Writer<'_, T>, spec: &wit_site::MarkSpec) -> Did<()> {
     if !table::is_mark_name(&spec.name) {
         return Err(invalid());
     }
+    path_value("label", &spec.name)?;
     let make = Make {
         name: Words::Given(&spec.name),
         colour: spec.colour.as_deref().map(Words::Given),
