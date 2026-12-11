@@ -956,10 +956,12 @@ mod proofs {
     /// of up to three writes, each any write of `WRITE_SET` or one
     /// operation that is no write. This is the rule the writer of every
     /// write call asks before each write (`writes_rest::Writer`).
+    /// The unwind bound is one more than the longest write name (19 bytes),
+    /// so every name comparison unwinds in full.
     #[kani::proof]
     #[kani::stub(std::fmt::format, no_message)]
     #[kani::stub(core::slice::memchr::memchr, first_byte)]
-    #[kani::unwind(16)]
+    #[kani::unwind(20)]
     fn the_write_cap_counts_every_write_and_refuses_the_unlisted() {
         const UNLISTED: &str = "labels.delete";
         let most: u32 = kani::any();
