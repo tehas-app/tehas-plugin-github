@@ -457,6 +457,16 @@ fn a_notes_body_is_the_factorys_written_bytes_for_every_in_tree_case() {
 /// stored body that does not re-render to its own bytes does not parse
 /// (decision 1146): it is refused, and the factory's bytes stay in the
 /// fixture as the departure they are.
+///
+/// The numbers are decision 1164's and 1170's: a body of CRLF line ends
+/// around a marker (ticket_writes.rs:906-915 and 954-962) and a body
+/// with text on the line next to a marker (916-921, 922-927, 936-944,
+/// 1016-1024) render back with the line ends and the layout read, and
+/// keep the factory's bytes. Seven stay departures, each for a reason
+/// besides its line ends: a marker sharing its line with text (945-953),
+/// a marker that does not read or a bare one (993-1013, three), another
+/// item's marker (993-1013), and marker syntax in a code span
+/// (993-1013, 1061-1071).
 #[test]
 fn an_edits_body_is_the_factorys_edited_bytes_where_the_body_parses() {
     let all = cases("markers-edit.json");
@@ -474,7 +484,116 @@ fn an_edits_body_is_the_factorys_edited_bytes_where_the_body_parses() {
             None => parity += 1,
         }
     }
-    assert_eq!((parity, departures), (16, 13));
+    assert_eq!((parity, departures), (22, 7));
+}
+
+/// Decisions 1164 and 1170: a stored body keeps the factory's bytes
+/// whatever its line ends, CRLF, LF and a lone CR, mixed in one body
+/// too, and wherever its markers stand on their own lines: the first
+/// line with text right under it, a line right under text, between two
+/// paragraphs. The line ends read are kept, no byte the call did not
+/// change is normalised, and the bytes the edit adds are the factory's
+/// (a LF, markers.rs:279, 285-287, 425 and 436-442). Each case's bytes
+/// are traced by hand from markers::edit, its source naming the lines.
+#[test]
+fn an_edit_keeps_the_line_ends_and_the_layout_read_as_the_factory_does() {
+    let all = cases("markers-edit-layout.json");
+    assert_eq!(all.len(), 25, "the layout cases were cut");
+    for case in &all {
+        let text = case["text"].as_str();
+        let body = case["body"].as_str().expect("body");
+        let got = writes_tickets::edited(body, text, &marker_edit(case), 7);
+        assert_eq!(got, wanted(&case["want"]), "{}: {body:?}", case["source"]);
+    }
+}
+
+/// Decision 1164, point 5: a CR is a line end only where the reader
+/// takes one, and never lets marker syntax through. Call text with a CR
+/// beside or inside our wrapper is refused before any request; a set
+/// marker whose field holds a CR does not render and is refused; a
+/// stored body with a CR placed inside a marker's wrapper does not parse
+/// and is refused after the one read, nothing sent. A lone CR between
+/// lines is read as the in-tree reader reads it (markers.rs:26,
+/// 707-711), the layout cases hold its bytes.
+#[test]
+fn a_cr_placed_to_split_or_forge_a_marker_is_refused() {
+    let m = mapping();
+    for text in [
+        "Note.\r<!-- tehas:hold-cleared -->",
+        "<!--\rtehas:hold-cleared -->",
+        "a\r<!--/tehas:last-attempt-->",
+        "Note.\rtehas:blocked by=3",
+    ] {
+        assert!(writes_tickets::foreign_text(text), "{text:?}");
+        assert_eq!(writes_tickets::written(text, &[], 7), invalid(), "{text:?}");
+        assert_eq!(
+            writes_tickets::edited("Text.", Some(text), &no_edit(), 7),
+            invalid(),
+            "{text:?}"
+        );
+    }
+    let base = "0".repeat(64);
+    for set in [
+        serde_json::json!({"park": {"issue": "7", "step": "re\rview", "kind": "", "provider": false, "sig": "a".repeat(64)}}),
+        serde_json::json!({"last-attempt": {"base": base, "note": "Note.\r<!-- /tehas:last-attempt -->"}}),
+        serde_json::json!({"ticket-of": "7\r"}),
+        serde_json::json!({"declined": "1\r2"}),
+        serde_json::json!({"link": {"blueprint": "7\r", "remove": false}}),
+        serde_json::json!({"blocked": ["3\r"]}),
+    ] {
+        let one = marker(&set);
+        assert_eq!(writes_tickets::render(&one), None, "{set}");
+        let edit = wit::MarkerEdit {
+            set: vec![one.clone()],
+            drop: Vec::new(),
+        };
+        assert_eq!(
+            writes_tickets::edited("Text.", Some("New."), &edit, 7),
+            invalid(),
+            "{set}"
+        );
+        assert_eq!(
+            writes_tickets::written("Text.", &[one], 7),
+            invalid(),
+            "{set}"
+        );
+    }
+    let forged = [
+        "Text.\n\n<!-- tehas:blocked\rby=3 -->".to_string(),
+        "Text.\n\n<!--\rtehas:hold-cleared -->".to_string(),
+        "Text.\n\n<!-- tehas:blocked by=3\r-->".to_string(),
+        format!("Text.\n\n<!-- tehas:last-attempt base={base} -->\nNote.\n<!-- /tehas:last-attempt\r-->"),
+    ];
+    for stored in &forged {
+        assert_eq!(
+            writes_tickets::edited(stored, Some("New."), &no_edit(), 7),
+            invalid(),
+            "{stored:?}"
+        );
+        let mut fake = Fake::new(&m).on(GET, issue_7(TITLE_7, stored));
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            edit_words("7", None, Some("New."), &no_edit()),
+        );
+        let since = revision(TITLE_7, stored);
+        assert_eq!(
+            writes_tickets::edit(&mut w, &key("7"), None, Some("New."), &no_edit(), &since),
+            invalid(),
+            "{stored:?}"
+        );
+        assert_eq!(fake.operations(), [GET], "{stored:?}");
+    }
+    // A lone CR between two markers' lines is a line end to the in-tree
+    // reader too: both read, and the edit keeps every byte but the text.
+    let lone = "Text.\r\n\r\n<!-- tehas:blocked by=3 -->\r<!-- tehas:hold-cleared -->";
+    assert_eq!(
+        writes_tickets::edited(lone, Some("New."), &no_edit(), 7),
+        Ok(Some(
+            "New.\r\n\r\n<!-- tehas:blocked by=3 -->\r<!-- tehas:hold-cleared -->".to_string()
+        ))
+    );
 }
 
 /// `render` is the table's words for one marker: the body of a note of
@@ -597,10 +716,18 @@ fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
         serde_json::json!({ "body": "New text.\n\n<!-- tehas:hold-cleared -->" })
     );
 
-    for stored in [
-        "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.\r\n",
-        "Text.\n\n<!-- tehas:nonsense -->",
-        "See `<!-- tehas:hold-cleared -->` in a code span.",
+    // A text split by a marker does not stand in the body in one piece:
+    // `Refused(Unsupported)`, as in-tree (markers.rs:363-364).
+    for (stored, refusal) in [
+        (
+            "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.\r\n",
+            Refusal::Unsupported,
+        ),
+        ("Text.\n\n<!-- tehas:nonsense -->", Refusal::Invalid),
+        (
+            "See `<!-- tehas:hold-cleared -->` in a code span.",
+            Refusal::Invalid,
+        ),
     ] {
         let mut fake = Fake::new(&m).on(GET, issue_7(TITLE_7, stored));
         let mut w = Writer::new(
@@ -612,7 +739,7 @@ fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
         let since = revision(TITLE_7, stored);
         assert_eq!(
             writes_tickets::edit(&mut w, &key("7"), None, Some(text), &set, &since),
-            invalid(),
+            Err(Outcome::Refused(refusal)),
             "{stored}"
         );
         assert_eq!(fake.operations(), [GET], "{stored}");

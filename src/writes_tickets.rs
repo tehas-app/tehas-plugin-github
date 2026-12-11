@@ -17,13 +17,15 @@
 //!   comment's REST id and its `#issuecomment` link.
 //! - An edit reads the issue first and holds it to `since`, then one
 //!   `PATCH` of what changes. Its body is re-rendered, never copied:
-//!   the stored body is parsed into its text and typed markers, the
-//!   markers are changed as the marker edit says, and the body is
-//!   rendered again from them and the call's text ([`edited`]). A
-//!   stored body that does not render back to its own bytes does not
-//!   parse, and is `Refused(Invalid)` with nothing sent. A marker edit
-//!   without text would carry the item's own text, which the writer
-//!   cannot carry yet: it is `Refused(Unsupported)` before any request.
+//!   the stored body is parsed into its typed layout, its text, each
+//!   marker typed on its own lines and each line end as the reader reads
+//!   it, LF, CRLF or a lone CR; the text and markers are changed as the
+//!   call says, and the body is rendered again from the layout, byte
+//!   equal to in-tree's ([`edited`], decisions 1164 and 1170). A stored
+//!   body that does not render back to its own bytes does not parse,
+//!   and is `Refused(Invalid)` with nothing sent. A marker edit without
+//!   text would carry the item's own text, which the writer cannot carry
+//!   yet: it is `Refused(Unsupported)` before any request.
 //! - A text of the call that holds marker syntax, a title, a note's
 //!   body, a block's note, is `Refused(Invalid)` before any request
 //!   ([`foreign_text`]).
@@ -209,7 +211,7 @@ pub fn edit<T: Transport>(
         None => return Err(malformed()),
     }
     let body = match text.is_some() || changes_markers {
-        true => edit_parts(&now.body, text, markers, item)?,
+        true => edit_body(&now.body, text, markers, item)?,
         false => None,
     };
     let title = title.filter(|t| Some(*t) != now.title.as_deref());
@@ -217,18 +219,16 @@ pub fn edit<T: Transport>(
     if let Some(t) = title {
         fields.push(("title", Field::Given(t.to_string())));
     }
-    if let Some(b) = &body {
-        fields.push(("body", b.field()));
+    let sent = revision_of(
+        title.or(now.title.as_deref()).unwrap_or_default(),
+        body.as_ref().map_or(now.body.as_str(), |(b, _)| b.as_str()),
+    );
+    if let Some((_, field)) = body {
+        fields.push(("body", field));
     }
     if fields.is_empty() {
         return Ok(now.link);
     }
-    let sent = revision_of(
-        title.or(now.title.as_deref()).unwrap_or_default(),
-        &body
-            .as_ref()
-            .map_or_else(|| now.body.clone(), Composed::bytes),
-    );
     let write = Write {
         operation: UPDATE,
         arguments: arguments(&number),
@@ -293,24 +293,45 @@ pub fn written(text: &str, markers: &[wit_site::Marker], item: u64) -> Did<Strin
     compose_checked(Part::Call(text.to_string()), &called(markers), item).map(|c| c.bytes())
 }
 
-/// The body an edit leaves under decision 1146: `body` parsed into its
-/// text and typed markers, the markers changed as `edit` says
-/// (markers.rs:373-409: a dropped one taken off, a set one in place of
-/// the one of its kind and key, a last attempt's block last, a new one
-/// where [`written`] puts its kind), and the body rendered again from
-/// them and `text`, or the stored text when none is given. None when the
-/// body would not change. `Refused(Invalid)`: a body that does not
-/// render back to its own bytes (it does not parse), and what
-/// [`written`] refuses; `Refused(Unsupported)`: a marker set of another
-/// item, a second marker that would be the first line.
+/// The body an edit leaves (decisions 1146, 1164 and 1170), byte equal
+/// to the factory's `markers::edit` for the same inputs: `body` parsed
+/// into its typed layout (its text, each marker typed on its own lines,
+/// each line end LF, CRLF or a lone CR as the reader reads it), the text
+/// and markers changed as `text` and `edit` say (markers.rs:315-479), and
+/// the body rendered again from the layout. The line ends read are kept;
+/// a line end the edit adds is a LF, as in-tree adds it. None when the
+/// body would not change. `Refused(Invalid)`: a body that does not parse
+/// (a marker sharing its line with text, a marker that does not read or
+/// is of another item, marker syntax in the text, in code too), what
+/// [`written`] refuses, and a result with more of our wrappers than its
+/// markers; `Refused(Unsupported)`: a marker set of another item, a
+/// second marker that would be the first line, a text to replace that
+/// does not stand in the body in one piece, a result that does not read
+/// back as asked.
 pub fn edited(
     body: &str,
     text: Option<&str>,
     edit: &wit_site::MarkerEdit,
     item: u64,
 ) -> Did<Option<String>> {
+    edit_body(body, text, edit, item).map(|b| b.map(|(bytes, _)| bytes))
+}
+
+/// [`edited`] with the field that sends it: the one render of an edited
+/// body, for any item whose stored body carries markers, a ticket's and
+/// a comment's alike. `item` is the item the markers are read on: the
+/// ticket's number, or for a comment the blueprint it stands on. None
+/// when the body would not change; else its bytes, the sum the settle
+/// compares, and its field of the call's words, the code's words and the
+/// item's own bytes.
+pub fn edit_body(
+    body: &str,
+    text: Option<&str>,
+    edit: &wit_site::MarkerEdit,
+    item: u64,
+) -> Did<Option<(String, Field)>> {
     guard_edit(text, edit)?;
-    edit_parts(body, text, edit, item).map(|b| b.map(|c| c.bytes()))
+    edit_parts(body, text, edit, item).map(|b| b.map(|c| (c.bytes(), c.field())))
 }
 
 /// The guards of an edit before any request (writes.rs:217-220): each
@@ -343,6 +364,18 @@ impl Part {
         }
     }
 
+    /// The bytes `a..b` of this part, from where it came from.
+    fn cut(&self, a: usize, b: usize) -> Part {
+        match self {
+            Part::Call(s) => Part::Call(s[a..b].to_string()),
+            Part::Site(s) => Part::Site(s[a..b].to_string()),
+            Part::Word(w) => {
+                let w: &'static str = w;
+                Part::Word(&w[a..b])
+            }
+        }
+    }
+
     fn piece(&self) -> Piece {
         match self {
             Part::Call(s) | Part::Site(s) => Piece::Given(s.clone()),
@@ -358,6 +391,31 @@ struct Composed(Vec<Part>);
 impl Composed {
     fn bytes(&self) -> String {
         self.0.iter().map(Part::text).collect()
+    }
+
+    /// The bytes `s..e` of the body, each part cut where it crosses an
+    /// end and keeping where it came from.
+    fn slice(&self, s: usize, e: usize) -> Composed {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for p in &self.0 {
+            let len = p.text().len();
+            let (a, b) = (s.max(at), e.min(at + len));
+            if a < b {
+                out.push(p.cut(a - at, b - at));
+            }
+            at += len;
+        }
+        Composed(out)
+    }
+
+    /// The bytes `s..e` of the body replaced by `with`.
+    fn splice(&mut self, s: usize, e: usize, with: Vec<Part>) {
+        let end = self.bytes().len();
+        let mut parts = self.slice(0, s).0;
+        parts.extend(with);
+        parts.extend(self.slice(e, end).0);
+        self.0 = parts;
     }
 
     fn field(&self) -> Field {
@@ -463,63 +521,236 @@ fn compose_placed(text: Part, placed: &[Placed]) -> Did<Composed> {
     Ok(composed)
 }
 
-/// [`edited`] over parts, past its guards: the stored body parsed, the
-/// markers changed, the body composed again; None when it would not
-/// change.
+/// A line end as the reader takes one (markers.rs:26, 703-717): a LF, a
+/// CRLF or a lone CR. A typed word, never a byte copied from the site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Eol {
+    Lf,
+    CrLf,
+    Cr,
+}
+
+impl Eol {
+    fn word(self) -> &'static str {
+        match self {
+            Eol::Lf => "\n",
+            Eol::CrLf => "\r\n",
+            Eol::Cr => "\r",
+        }
+    }
+}
+
+/// The lines of `body` as the reader splits them: where each starts,
+/// where its text ends, and its line end, none on the last line.
+fn lines_of(body: &str) -> Vec<(usize, usize, Option<Eol>)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < body.len() {
+        let (end, eol) = match body[start..].find(['\n', '\r']) {
+            None => (body.len(), None),
+            Some(i) if body[start + i..].starts_with("\r\n") => (start + i, Some(Eol::CrLf)),
+            Some(i) if body.as_bytes()[start + i] == b'\r' => (start + i, Some(Eol::Cr)),
+            Some(i) => (start + i, Some(Eol::Lf)),
+        };
+        out.push((start, end, eol));
+        start = end + eol.map_or(0, |e| e.word().len());
+    }
+    out
+}
+
+/// The words of a marker on its lines: a block's open line, its note
+/// and its close line joined by the two line ends read, every other
+/// marker its one line (the table's words, [`table_words`]).
+fn words_on(m: &wit_site::Marker, inner: Option<(Eol, Eol)>) -> Option<String> {
+    let words = table_words(m)?;
+    match (m, inner) {
+        (wit_site::Marker::LastAttempt(l), Some((open, close))) => {
+            let (first, _) = words.split_once('\n')?;
+            let (_, last) = words.rsplit_once('\n')?;
+            Some(format!(
+                "{first}{}{}{}{last}",
+                open.word(),
+                l.note,
+                close.word()
+            ))
+        }
+        (wit_site::Marker::LastAttempt(_), None) => None,
+        _ => Some(words),
+    }
+}
+
+/// A stored body parsed (decisions 1146, 1164 and 1170): its text as the
+/// reader reads it, each marker typed with the bytes of the body it
+/// stands on, and the body rendered again from its typed layout: each
+/// line the item's own text or a marker rendered from its typed value,
+/// each line end a typed word. Every marker stands alone on its lines,
+/// the line before and after it text, blank or none, whatever their line
+/// ends. `Refused(Invalid)`: a text that holds marker syntax (in a code
+/// span, a quote, bare), a marker that does not read or is of another
+/// item, a marker that shares its line with text, and a body the layout
+/// does not render back to byte for byte.
+struct Parsed {
+    stored: String,
+    slots: Vec<Slot>,
+    rope: Composed,
+}
+
+/// A marker of a body being edited: the marker, the bytes it stands on,
+/// and whether it is still there (markers.rs:484).
+type Slot = (wit_site::Marker, Part, (usize, usize), bool);
+
+fn parse(body: &str, item: u64) -> Did<Parsed> {
+    let (stored, read) = crate::reads_rest::read_markers(body);
+    if foreign_text(&stored) {
+        return Err(invalid());
+    }
+    for m in &read {
+        if render(m).is_none() || of_another(m, item) {
+            return Err(invalid());
+        }
+    }
+    let lines = lines_of(body);
+    let mut marks = read.into_iter();
+    let mut slots = Vec::new();
+    let mut parts = Vec::new();
+    let mut i = 0;
+    while let Some(&(start, end, eol)) = lines.get(i) {
+        let line = &body[start..end];
+        if wrappers(line) == 0 {
+            parts.push(Part::Site(line.to_string()));
+            parts.extend(eol.map(|e| Part::Word(e.word())));
+            i += 1;
+            continue;
+        }
+        let m = marks.next().ok_or_else(invalid)?;
+        // A block runs from its open line to its close line, the first
+        // after it, its note between (src/reads_rest.rs:769-788).
+        let (last, inner) = match &m {
+            wit_site::Marker::LastAttempt(_) => {
+                let close = table_words(&m)
+                    .and_then(|w| w.rsplit_once('\n').map(|(_, c)| c.to_string()))
+                    .ok_or_else(invalid)?;
+                let j = (i + 2..lines.len())
+                    .find(|j| body[lines[*j].0..lines[*j].1] == close)
+                    .ok_or_else(invalid)?;
+                let open = eol.ok_or_else(invalid)?;
+                let shut = lines[j - 1].2.ok_or_else(invalid)?;
+                (j, Some((open, shut)))
+            }
+            _ => (i, None),
+        };
+        let (_, stop, after) = lines[last];
+        let words = words_on(&m, inner).ok_or_else(invalid)?;
+        if body[start..stop] != words {
+            return Err(invalid());
+        }
+        let next = stop + after.map_or(0, |e| e.word().len());
+        let span = match inner {
+            Some(_) => (start, next),
+            None => (start, stop),
+        };
+        parts.push(Part::Site(words.clone()));
+        parts.extend(after.map(|e| Part::Word(e.word())));
+        slots.push((m, Part::Site(words), span, true));
+        i = last + 1;
+    }
+    let rope = Composed(parts);
+    if marks.next().is_some() || rope.bytes() != body {
+        return Err(invalid());
+    }
+    Ok(Parsed {
+        stored,
+        slots,
+        rope,
+    })
+}
+
+/// [`edited`] over parts, past its guards: the factory's `markers::edit`
+/// (markers.rs:315-479) over the parsed layout, step for step, so the
+/// body it leaves is byte equal to in-tree's: the text replaced where it
+/// stands once, a dropped marker taken out with its line, a set one in
+/// place of its kind's or added where [`written`] puts its kind, the
+/// line ends read kept and the line ends added a LF, as in-tree adds
+/// them. The parts it leaves are the call's words, the code's words,
+/// the item's own text and markers rendered from their typed values;
+/// None when the body would not change.
 fn edit_parts(
     body: &str,
     text: Option<&str>,
     edit: &wit_site::MarkerEdit,
     item: u64,
 ) -> Did<Option<Composed>> {
-    let (stored, read) = crate::reads_rest::read_markers(body);
-    if foreign_text(&stored) {
-        return Err(invalid());
-    }
-    let mut slots: Vec<(Placed, bool)> = Vec::new();
-    for m in read {
-        let words = render(&m).ok_or_else(invalid)?;
-        if of_another(&m, item) {
-            return Err(invalid());
+    let unsupported = || Outcome::Refused(Refusal::Unsupported);
+    let Parsed {
+        stored,
+        mut slots,
+        rope,
+    } = parse(body, item)?;
+    let mut cuts: Vec<(usize, usize, Vec<Part>)> = Vec::new();
+    let mut lead: Option<Placed> = None;
+    let mut tail: Vec<Placed> = Vec::new();
+    match text {
+        Some(t) if stored.is_empty() => {
+            if !t.is_empty() {
+                let at = match slots.first() {
+                    Some((m, _, (0, e), _)) if leads(m) => {
+                        body[*e..].find('\n').map_or(body.len(), |i| e + i + 1)
+                    }
+                    _ => 0,
+                };
+                let call = Part::Call(t.to_string());
+                let insert = match at == body.len() {
+                    true if !body.ends_with('\n') && !body.is_empty() => {
+                        vec![Part::Word("\n"), call]
+                    }
+                    true => vec![call],
+                    false => vec![call, Part::Word("\n\n")],
+                };
+                cuts.push((at, at, insert));
+            }
         }
-        slots.push(((m, Part::Site(words)), true));
-    }
-    let placed: Vec<Placed> = slots.iter().map(|(p, _)| p.clone()).collect();
-    let again = compose_placed(Part::Site(stored.clone()), &placed)?;
-    if again.bytes() != body {
-        return Err(invalid());
+        Some(t) => {
+            let s = once(body, &stored).ok_or_else(unsupported)?;
+            let e = s + stored.len();
+            if slots.iter().any(|(_, _, (a, b), _)| s < *b && *a < e) {
+                return Err(unsupported());
+            }
+            cuts.push((s, e, vec![Part::Call(t.to_string())]));
+        }
+        None => {}
     }
     for (kind, key) in &edit.drop {
-        for ((m, _), live) in slots.iter_mut() {
+        for (m, _, span, live) in slots.iter_mut() {
             if *live && same_kind(m, kind) && key_of(m) == *key {
+                cuts.push(take_out(body, *span));
                 *live = false;
             }
         }
     }
-    let mut lead: Option<Placed> = None;
-    let mut tail: Vec<Placed> = Vec::new();
     for set in &edit.set {
         let words = Part::Call(rendered(set)?);
         if of_another(set, item) {
-            return Err(Outcome::Refused(Refusal::Unsupported));
+            return Err(unsupported());
         }
-        let old = slots
-            .iter_mut()
-            .find(|((m, _), live)| *live && kind_of(m) == kind_of(set) && key_of(m) == key_of(set));
+        let old = slots.iter_mut().find(|(m, _, _, live)| {
+            *live && kind_of(m) == kind_of(set) && key_of(m) == key_of(set)
+        });
         match old {
-            Some(((m, _), _)) if table_words(m) == table_words(set) => {}
-            Some(((m, w), _)) if !matches!(set, wit_site::Marker::LastAttempt(_)) => {
+            Some((m, _, _, _)) if table_words(m) == table_words(set) => {}
+            Some((m, w, (s, e), _)) if !matches!(set, wit_site::Marker::LastAttempt(_)) => {
+                cuts.push((*s, *e, vec![words.clone()]));
                 *m = set.clone();
                 *w = words;
             }
             old => {
-                if let Some((_, live)) = old {
+                if let Some((_, _, span, live)) = old {
+                    cuts.push(take_out(body, *span));
                     *live = false;
                 }
                 if leads(set) {
-                    let led = slots.iter().any(|((m, _), live)| *live && leads(m));
+                    let led = slots.iter().any(|(m, _, _, live)| *live && leads(m));
                     if led || lead.is_some() {
-                        return Err(Outcome::Refused(Refusal::Unsupported));
+                        return Err(unsupported());
                     }
                     lead = Some((set.clone(), words));
                 } else {
@@ -528,20 +759,155 @@ fn edit_parts(
             }
         }
     }
-    let want: Vec<Placed> = lead
-        .into_iter()
-        .chain(slots.into_iter().filter(|(_, live)| *live).map(|(p, _)| p))
-        .chain(tail)
+    // The cuts from the end of the body back, none over another.
+    cuts.sort_by_key(|c| std::cmp::Reverse(c.0));
+    if cuts.windows(2).any(|w| w[1].1 > w[0].0) {
+        return Err(unsupported());
+    }
+    let mut out = rope;
+    for (s, e, with) in cuts {
+        out.splice(s, e, with);
+    }
+    if text == Some("") {
+        let (s, e) = kept_range(&out.bytes());
+        out = out.slice(s, e);
+    }
+    if let Some((_, words)) = &lead {
+        let mut led = vec![words.clone()];
+        if !out.bytes().is_empty() {
+            led.push(Part::Word("\n"));
+        }
+        out.splice(0, 0, led);
+    }
+    if !tail.is_empty() {
+        let now = out.bytes();
+        out = out.slice(0, now.trim_end().len());
+        let now = out.bytes();
+        let last = now.rsplit('\n').next().unwrap_or_default();
+        let after_marker = !last.is_empty()
+            && crate::reads_rest::read_markers(last).0.trim().is_empty()
+            || last.trim_end_matches('\r') == CLOSE;
+        let end = now.len();
+        let mut added = Vec::new();
+        match (now.is_empty(), after_marker) {
+            (true, _) => {}
+            (false, true) => added.push(Part::Word("\n")),
+            (false, false) => added.push(Part::Word("\n\n")),
+        }
+        for (i, (_, words)) in tail.iter().enumerate() {
+            if i > 0 {
+                added.push(Part::Word("\n"));
+            }
+            added.push(words.clone());
+        }
+        out.splice(end, end, added);
+    }
+    let bytes = out.bytes();
+    if bytes == body {
+        return Ok(None);
+    }
+    let want: Vec<wit_site::Marker> = lead
+        .iter()
+        .map(|(m, _)| m.clone())
+        .chain(
+            slots
+                .into_iter()
+                .filter(|(.., live)| *live)
+                .map(|(m, ..)| m),
+        )
+        .chain(tail.into_iter().map(|(m, _)| m))
         .collect();
-    let text = match text {
-        Some(t) => Part::Call(t.to_string()),
-        // The stored text, its white space at the end taken off where a
-        // marker goes after it (markers.rs:428-431).
-        None if want.iter().any(|(m, _)| !leads(m)) => Part::Site(stored.trim_end().to_string()),
-        None => Part::Site(stored),
+    let (after_text, after) = crate::reads_rest::read_markers(&bytes);
+    let wanted = match text {
+        Some(t) if !after.is_empty() && kept(t) != t => return Err(invalid()),
+        Some(t) => t.to_string(),
+        None => stored,
     };
-    let out = compose_placed(text, &want)?;
-    Ok((out.bytes() != body).then_some(out))
+    let same = after.len() == want.len()
+        && after
+            .iter()
+            .zip(&want)
+            .all(|(b, m)| render(b).is_some() && table_words(b) == table_words(m));
+    if !same || words_of(&after_text) != words_of(&wanted) {
+        return Err(unsupported());
+    }
+    let blocks = want
+        .iter()
+        .filter(|m| matches!(m, wit_site::Marker::LastAttempt(_)))
+        .count();
+    if wrappers(&bytes) != want.len() + blocks {
+        return Err(invalid());
+    }
+    Ok(Some(out))
+}
+
+/// The close line of a block, the one row of host/markers.tsv with a
+/// close (markers.rs:433-435).
+const CLOSE: &str = "<!-- /tehas:last-attempt -->";
+
+/// Where `what` stands in `body`, when it stands there exactly once
+/// (markers.rs:486-491).
+fn once(body: &str, what: &str) -> Option<usize> {
+    let mut at = body.match_indices(what).map(|(i, _)| i);
+    let first = at.next()?;
+    at.next().is_none().then_some(first)
+}
+
+/// The bytes to take out of `body` with the marker at `span`
+/// (markers.rs:493-532): its line, with its line end, when it stands
+/// alone on it, and one blank line more where taking it out would leave
+/// two together; else its words and the one space beside them. The
+/// lines here are split at a LF, as in-tree splits them.
+fn take_out(body: &str, (s, e): (usize, usize)) -> (usize, usize, Vec<Part>) {
+    let core = body[..e].strip_suffix('\n').unwrap_or(&body[..e]);
+    let core = core.strip_suffix('\r').unwrap_or(core).len().max(s);
+    let start = body[..s].rfind('\n').map_or(0, |i| i + 1);
+    let end = body[core..].find('\n').map_or(body.len(), |i| core + i);
+    let alone = body[start..s].trim().is_empty() && body[core..end].trim().is_empty();
+    if !alone {
+        let space = |b: u8| b == b' ' || b == b'\t';
+        let before = s > 0 && space(body.as_bytes()[s - 1]);
+        let after = body.as_bytes().get(core).copied().is_some_and(space);
+        return match (before, after) {
+            (_, true) => (s, core + 1, Vec::new()),
+            (true, false) => (s - 1, core, Vec::new()),
+            (false, false) => (s, core, Vec::new()),
+        };
+    }
+    if end == body.len() {
+        // The last line: the line end before it goes with it.
+        let head = &body[..start];
+        let head = head.strip_suffix('\n').unwrap_or(head);
+        let head = head.strip_suffix('\r').unwrap_or(head);
+        return (head.len(), end, Vec::new());
+    }
+    let mut end = end + 1;
+    let blank_before =
+        start == 0 || body[..start].ends_with("\n\n") || body[..start].ends_with("\n\r\n");
+    let next = &body[end..];
+    if blank_before {
+        if next.starts_with("\r\n") {
+            end += 2;
+        } else if next.starts_with('\n') {
+            end += 1;
+        }
+    }
+    (start, end, Vec::new())
+}
+
+/// A text's words line by line, each run of spaces and tabs one space:
+/// what an edit's text is held to read back as (markers.rs:459-472).
+fn words_of(s: &str) -> String {
+    kept(s)
+        .lines()
+        .map(|l| {
+            l.split([' ', '\t'])
+                .filter(|w| !w.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The words of a marker the table writes, `Refused(Invalid)` for one
@@ -731,13 +1097,19 @@ fn wrappers(text: &str) -> usize {
 /// without the white space at its end and the blank lines at its start
 /// (markers.rs:684-692).
 fn kept(text: &str) -> &str {
+    let (s, e) = kept_range(text);
+    &text[s..e]
+}
+
+/// Where [`kept`] stands in `text`.
+fn kept_range(text: &str) -> (usize, usize) {
     let text = text.trim_end();
     let blank = text
         .split_inclusive('\n')
         .take_while(|l| l.trim().is_empty())
         .map(str::len)
         .sum::<usize>();
-    &text[blank..]
+    (blank, text.len())
 }
 
 // ------------------------------------------------------------ the issue

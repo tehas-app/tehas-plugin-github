@@ -212,10 +212,7 @@
   "text": "New text.",
   "set": [],
   "drop": [],
-  "want": {
-   "refused": "invalid"
-  },
-  "in_tree": "<!-- tehas:finish issue=7 result=opened -->\nNew text.\r\n\r\n<!-- tehas:blocked by=3 -->"
+  "want": "<!-- tehas:finish issue=7 result=opened -->\nNew text.\r\n\r\n<!-- tehas:blocked by=3 -->"
  },
  {
   "source": "console/github/tests/ticket_writes.rs:916-921",
@@ -229,10 +226,7 @@
    }
   ],
   "drop": [],
-  "want": {
-   "refused": "invalid"
-  },
-  "in_tree": "Do it.\n\n<!-- tehas:blocked by=5 -->\nMore text.\r\n"
+  "want": "Do it.\n\n<!-- tehas:blocked by=5 -->\nMore text.\r\n"
  },
  {
   "source": "console/github/tests/ticket_writes.rs:922-927",
@@ -247,10 +241,7 @@
    }
   ],
   "drop": [],
-  "want": {
-   "refused": "invalid"
-  },
-  "in_tree": "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore.\n\n<!-- tehas:hold-cleared -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+  "want": "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore.\n\n<!-- tehas:hold-cleared -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
  },
  {
   "source": "console/github/tests/ticket_writes.rs:936-944",
@@ -263,10 +254,7 @@
     null
    ]
   ],
-  "want": {
-   "refused": "invalid"
-  },
-  "in_tree": "A.\nB."
+  "want": "A.\nB."
  },
  {
   "source": "console/github/tests/ticket_writes.rs:945-953",
@@ -295,10 +283,7 @@
     null
    ]
   ],
-  "want": {
-   "refused": "invalid"
-  },
-  "in_tree": "A.\r\n"
+  "want": "A.\r\n"
  },
  {
   "source": "console/github/tests/ticket_writes.rs:993-1013",
@@ -401,12 +386,7 @@
     null
    ]
   ],
-  "want": {
-   "refused": "invalid"
-  },
-  "in_tree": {
-   "unchanged": true
-  }
+  "want": null
  },
  {
   "source": "console/github/tests/ticket_writes.rs:1061-1071",
