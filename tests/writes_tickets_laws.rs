@@ -22,7 +22,7 @@ use std::path::Path;
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as out;
 use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
-use github_adapter::routes::{self, Mapping, Route};
+use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
 use github_adapter::writes_rest::Writer;
 use github_adapter::writes_tickets;
@@ -31,45 +31,10 @@ use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
 
 // ------------------------------------------------------------ the mapping
 
-/// The routes of the frozen names this realm sends
-/// (rc6-routes-frozen.md), as the table's builder writes them: each a
-/// rest route on `api` with the factory's credential, under
-/// `/repos/{owner}/{repo}` with the instance's words, the issue's
-/// `number` an argument. The committed mapping holds `tickets.notes`
-/// already; the laws add each other route only where the committed
-/// mapping does not hold it yet, so once the table lands they read the
-/// committed routes.
-const FROZEN: &str = r#"[
-  {"operation": "issues.get", "kind": "rest", "method": "GET",
-   "path": "/repos/{owner}/{repo}/issues/{number}", "origin": "api",
-   "pools": ["calls"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"},
-                 {"name": "number", "ty": "number", "source": "argument"}]},
-  {"operation": "issues.update", "kind": "rest", "method": "PATCH",
-   "path": "/repos/{owner}/{repo}/issues/{number}", "origin": "api",
-   "pools": ["writes"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"},
-                 {"name": "number", "ty": "number", "source": "argument"}]},
-  {"operation": "issues.comment", "kind": "rest", "method": "POST",
-   "path": "/repos/{owner}/{repo}/issues/{number}/comments", "origin": "api",
-   "pools": ["writes"], "credential": "factory",
-   "variables": [{"name": "owner", "ty": "text(100)", "source": "instance"},
-                 {"name": "repo", "ty": "text(100)", "source": "instance"},
-                 {"name": "number", "ty": "number", "source": "argument"}]}
-]"#;
-
-/// The committed mapping, with each frozen route it does not hold yet.
+/// The committed mapping (src/routes.json), which holds every route
+/// this realm sends; the laws read no copy of their own.
 fn mapping() -> Mapping {
-    let mut m = routes::load(include_str!("../src/routes.json")).expect("the committed mapping");
-    let frozen: Vec<Route> = serde_json::from_str(FROZEN).expect("the frozen routes");
-    for route in frozen {
-        if m.route(&route.operation).is_none() {
-            m.routes.push(route);
-        }
-    }
-    m
+    routes::load(include_str!("../src/routes.json")).expect("the committed mapping")
 }
 
 const GET: &str = "issues.get";
