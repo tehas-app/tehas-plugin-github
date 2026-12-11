@@ -25,7 +25,7 @@ use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
 use github_adapter::writes_rest::Writer;
-use github_adapter::writes_tickets;
+use github_adapter::{markers_edit, writes_tickets};
 use serde_json::Value;
 use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
 
@@ -196,7 +196,7 @@ fn close_words(k: &str) -> Vec<String> {
 /// export adds at landing (decision 1146; the hook of the shared patch).
 fn note_words(k: &str, body: &str, markers: &[wit::Marker]) -> Vec<String> {
     let mut given = vec![k.to_string(), body.to_string()];
-    given.extend(writes_tickets::marker_words(markers));
+    given.extend(markers_edit::marker_words(markers));
     given
 }
 
@@ -210,7 +210,7 @@ fn edit_words(
 ) -> Vec<String> {
     let mut given: Vec<String> = title.into_iter().chain(text).map(str::to_string).collect();
     given.push(k.to_string());
-    given.extend(writes_tickets::marker_words(&edit.set));
+    given.extend(markers_edit::marker_words(&edit.set));
     given
 }
 
@@ -409,7 +409,7 @@ fn a_notes_body_is_the_factorys_written_bytes_for_every_in_tree_case() {
     assert!(all.len() > 80, "the fixtures were cut");
     for case in &all {
         let text = case["text"].as_str().expect("text");
-        let got = writes_tickets::written(text, &markers(&case["markers"]), 7);
+        let got = markers_edit::written(text, &markers(&case["markers"]), 7);
         let want = wanted(&case["want"]).map(|b| b.expect("bytes"));
         assert_eq!(got, want, "{}", case["source"]);
     }
@@ -439,7 +439,7 @@ fn an_edits_body_is_the_factorys_edited_bytes_where_the_body_parses() {
     for case in &all {
         let text = case["text"].as_str();
         let body = case["body"].as_str().expect("body");
-        let got = writes_tickets::edited(body, text, &marker_edit(case), 7);
+        let got = markers_edit::edited(body, text, &marker_edit(case), 7);
         assert_eq!(got, wanted(&case["want"]), "{}", case["source"]);
         match case.get("in_tree") {
             Some(_) => {
@@ -467,7 +467,7 @@ fn an_edit_keeps_the_line_ends_and_the_layout_read_as_the_factory_does() {
     for case in &all {
         let text = case["text"].as_str();
         let body = case["body"].as_str().expect("body");
-        let got = writes_tickets::edited(body, text, &marker_edit(case), 7);
+        let got = markers_edit::edited(body, text, &marker_edit(case), 7);
         assert_eq!(got, wanted(&case["want"]), "{}: {body:?}", case["source"]);
     }
 }
@@ -489,10 +489,10 @@ fn a_cr_placed_to_split_or_forge_a_marker_is_refused() {
         "a\r<!--/tehas:last-attempt-->",
         "Note.\rtehas:blocked by=3",
     ] {
-        assert!(writes_tickets::foreign_text(text), "{text:?}");
-        assert_eq!(writes_tickets::written(text, &[], 7), invalid(), "{text:?}");
+        assert!(markers_edit::foreign_text(text), "{text:?}");
+        assert_eq!(markers_edit::written(text, &[], 7), invalid(), "{text:?}");
         assert_eq!(
-            writes_tickets::edited("Text.", Some(text), &no_edit(), 7),
+            markers_edit::edited("Text.", Some(text), &no_edit(), 7),
             invalid(),
             "{text:?}"
         );
@@ -507,18 +507,18 @@ fn a_cr_placed_to_split_or_forge_a_marker_is_refused() {
         serde_json::json!({"blocked": ["3\r"]}),
     ] {
         let one = marker(&set);
-        assert_eq!(writes_tickets::render(&one), None, "{set}");
+        assert_eq!(markers_edit::render(&one), None, "{set}");
         let edit = wit::MarkerEdit {
             set: vec![one.clone()],
             drop: Vec::new(),
         };
         assert_eq!(
-            writes_tickets::edited("Text.", Some("New."), &edit, 7),
+            markers_edit::edited("Text.", Some("New."), &edit, 7),
             invalid(),
             "{set}"
         );
         assert_eq!(
-            writes_tickets::written("Text.", &[one], 7),
+            markers_edit::written("Text.", &[one], 7),
             invalid(),
             "{set}"
         );
@@ -531,7 +531,7 @@ fn a_cr_placed_to_split_or_forge_a_marker_is_refused() {
     ];
     for stored in &forged {
         assert_eq!(
-            writes_tickets::edited(stored, Some("New."), &no_edit(), 7),
+            markers_edit::edited(stored, Some("New."), &no_edit(), 7),
             invalid(),
             "{stored:?}"
         );
@@ -554,7 +554,7 @@ fn a_cr_placed_to_split_or_forge_a_marker_is_refused() {
     // reader too: both read, and the edit keeps every byte but the text.
     let lone = "Text.\r\n\r\n<!-- tehas:blocked by=3 -->\r<!-- tehas:hold-cleared -->";
     assert_eq!(
-        writes_tickets::edited(lone, Some("New."), &no_edit(), 7),
+        markers_edit::edited(lone, Some("New."), &no_edit(), 7),
         Ok(Some(
             "New.\r\n\r\n<!-- tehas:blocked by=3 -->\r<!-- tehas:hold-cleared -->".to_string()
         ))
@@ -568,13 +568,13 @@ fn a_cr_placed_to_split_or_forge_a_marker_is_refused() {
 fn render_is_the_one_markers_body_and_the_words_the_export_adds() {
     for case in cases("markers-write.json") {
         for m in markers(&case["markers"]) {
-            match writes_tickets::written("", std::slice::from_ref(&m), 7) {
+            match markers_edit::written("", std::slice::from_ref(&m), 7) {
                 Ok(body) => {
-                    assert_eq!(writes_tickets::render(&m), Some(body.clone()));
-                    assert_eq!(writes_tickets::marker_words(&[m]), vec![body]);
+                    assert_eq!(markers_edit::render_words(&m), Some(body.clone()));
+                    assert_eq!(markers_edit::marker_words(&[m]), vec![body]);
                 }
                 Err(_) => assert!(
-                    writes_tickets::render(&m).is_none()
+                    markers_edit::render(&m).is_none()
                         || matches!(m, wit::Marker::Millwright(_) | wit::Marker::Park(_)),
                     "{}",
                     case["source"]
@@ -597,7 +597,7 @@ fn a_notes_marker_bytes_are_the_calls_by_the_hook_and_refused_without_it() {
         marker(&serde_json::json!({"question": {"kind": "park", "issue": "7", "turn": 1}})),
     ];
     let text = "Tehas cycle stopped.";
-    let want = writes_tickets::written(text, &given, 7).expect("written");
+    let want = markers_edit::written(text, &given, 7).expect("written");
     let m = mapping();
 
     let mut fake = Fake::new(&m)
@@ -644,7 +644,7 @@ fn a_marker_edit_without_text_keeps_the_items_own_text_for_its_own_update() {
         (&drop, "Old text.\n"),
     ] {
         assert_eq!(
-            writes_tickets::edited(stored, None, edit, 7),
+            markers_edit::edited(stored, None, edit, 7),
             Ok(Some(want.to_string()))
         );
         let mut fake = Fake::new(&m)
@@ -675,7 +675,7 @@ fn a_marker_edit_without_text_keeps_the_items_own_text_for_its_own_update() {
         writes_tickets::edit(&mut w, &key("7"), None, None, &set, &since_7()),
         Ok(LINK_7.to_string())
     );
-    let want = writes_tickets::edited(BODY_7, None, &set, 7)
+    let want = markers_edit::edited(BODY_7, None, &set, 7)
         .expect("edited")
         .expect("a change");
     assert_eq!(fake.body_of(UPDATE), serde_json::json!({ "body": want }));
@@ -794,7 +794,7 @@ fn call_text_holding_marker_syntax_is_refused_before_any_request() {
         "a <!--/TEHAS:last-attempt--> b",
     ];
     for text in foreign {
-        assert!(writes_tickets::foreign_text(text), "{text}");
+        assert!(markers_edit::foreign_text(text), "{text}");
         let mut fake = Fake::new(&m).on(GET, answer(200, "issue-7.json"));
         let mut w = Writer::new(&mut fake, Some(&m), None, note_words("7", text, &[]));
         assert_eq!(
@@ -821,7 +821,7 @@ fn call_text_holding_marker_syntax_is_refused_before_any_request() {
         "<!-- pi-rukas:handoff issue=7 cap=budget -->\nTehas cycle stopped.",
         "Type `tehas:park` to see the words.",
     ] {
-        assert!(!writes_tickets::foreign_text(text), "{text}");
+        assert!(!markers_edit::foreign_text(text), "{text}");
     }
 }
 
@@ -1250,7 +1250,7 @@ fn a_note_timeout_is_settled_by_one_read_and_never_resent() {
     let m = mapping();
     let q = marker(&serde_json::json!({"question": {"kind": "park", "issue": "7", "turn": 1}}));
     let text = "Tehas cycle stopped.";
-    let sent = writes_tickets::written(text, std::slice::from_ref(&q), 7).expect("written");
+    let sent = markers_edit::written(text, std::slice::from_ref(&q), 7).expect("written");
     for (notes, want) in [
         (notes_with(Some(&sent)), Ok("2507654321".to_string())),
         (notes_with(None), Err(maybe(Passing::Timeout))),

@@ -1588,7 +1588,7 @@ fn key_word(key: &wit_site::TicketKey) -> String {
 /// The render a call's markers give their words by: a pure function of
 /// each typed marker (decision 1146), the one render of the factory's
 /// markers table the realms write by.
-const MARKER_RENDER: crate::writes_rest::Render = writes_tickets::render;
+const MARKER_RENDER: crate::writes_rest::Render = crate::markers_edit::render_words;
 
 /// The words of a call with its typed markers: the call's own, then each
 /// marker's bytes as [`MARKER_RENDER`] writes them.

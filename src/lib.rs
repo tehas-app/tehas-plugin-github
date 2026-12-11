@@ -39,6 +39,7 @@ pub mod adapter_export;
 pub mod bindings;
 pub mod closing;
 pub mod corpus;
+pub mod markers_edit;
 pub mod reads_graphql;
 pub mod reads_rest;
 pub mod routes;

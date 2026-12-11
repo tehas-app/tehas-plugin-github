@@ -17,10 +17,12 @@ use std::sync::{Mutex, Once};
 use github_adapter::adapter_export::BlueprintWrites;
 use github_adapter::bindings::exports::tehas::adapter::site::GuestBlueprintWrites;
 use github_adapter::bindings::tehas::adapter::outcome as wo;
+use github_adapter::markers_edit;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Transport};
-use github_adapter::writes_blueprints::{self as wb, Piece};
+use github_adapter::writes_blueprints::{self as wb};
 use github_adapter::writes_rest::Writer;
+use github_adapter::writes_rest::{Field, Piece};
 use serde_json::Value;
 use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
 
@@ -1117,13 +1119,16 @@ fn the_rendered_body_is_byte_equal_to_the_in_tree_edit() {
                 })
                 .collect(),
         };
-        let got = wb::edit_body(
+        let item: u64 = case["item"]
+            .as_str()
+            .and_then(|i| i.parse().ok())
+            .expect("item");
+        let got = markers_edit::edited(
             case["body"].as_str().expect("body"),
-            case["item"].as_str().expect("item"),
-            case["text"].as_str().expect("text"),
+            Some(case["text"].as_str().expect("text")),
             &edit,
+            item,
         );
-        let got = got.map(|p| p.map(|p| wb::joined(&p)));
         let want = case["want"].as_str().map(str::to_string);
         assert_eq!(got, Ok(want), "{}", case["from"]);
     }
@@ -1212,7 +1217,7 @@ fn each_marker_renders_its_table_row() {
         ),
     ];
     for (m, want) in cases {
-        let got = wb::render(&m).map(|r| r.as_str().to_string());
+        let got = markers_edit::render(&m).map(|r| r.as_str().to_string());
         assert_eq!(got.as_deref(), Some(want.as_str()), "{m:?}");
     }
     // A marker that is not writable renders nothing (in-tree
@@ -1232,27 +1237,36 @@ fn each_marker_renders_its_table_row() {
             note: "<!-- /tehas:last-attempt -->".into(),
         }),
     ] {
-        assert!(wb::render(&m).is_none(), "{m:?}");
+        assert!(markers_edit::render(&m).is_none(), "{m:?}");
     }
 }
 
 /// Decision 1146: a site body that does not parse into typed markers,
 /// the item's text and line ends (a marker that shares a line, one that
-/// does not read, another item's marker, a text split by a marker) is
-/// `Refused(Invalid)`, with no PATCH.
+/// does not read, another item's marker) is `Refused(Invalid)`, with no
+/// PATCH. A text split by a marker parses under the one layout
+/// (decision 1170) but does not stand in the body in one piece:
+/// `Refused(Unsupported)`, as in-tree (markers.rs:363-364), with no
+/// PATCH.
 #[test]
 fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
     let m = mapping();
     let by = ours();
-    for body in [
-        "A. <!-- tehas:blocked by=3 --> B.",
-        "Text.\n\n<!-- tehas:blocked by=03 -->",
-        "Text.\n\n<!-- tehas:nonsense -->",
-        "Split.\n\n<!-- tehas:millwright issue=8 action=retry -->",
-        "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.",
+    for (body, refusal) in [
+        ("A. <!-- tehas:blocked by=3 --> B.", Refusal::Invalid),
+        ("Text.\n\n<!-- tehas:blocked by=03 -->", Refusal::Invalid),
+        ("Text.\n\n<!-- tehas:nonsense -->", Refusal::Invalid),
+        (
+            "Split.\n\n<!-- tehas:millwright issue=8 action=retry -->",
+            Refusal::Invalid,
+        ),
+        (
+            "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.",
+            Refusal::Unsupported,
+        ),
     ] {
-        let got = wb::edit_body(body, "7", "x", &none());
-        assert_eq!(got, invalid(), "{body:?}");
+        let got = markers_edit::edited(body, Some("x"), &none(), 7);
+        assert_eq!(got, Err(Outcome::Refused(refusal)), "{body:?}");
         let read = with("comment-7-question.json", &[("body", body.into())]);
         let mut fake = host(vec![ok(200, &read)]);
         let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
@@ -1264,7 +1278,7 @@ fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
             &none(),
             &QUESTION_AT.to_string(),
         );
-        assert_eq!(got, invalid(), "{body:?}");
+        assert_eq!(got, Err(Outcome::Refused(refusal)), "{body:?}");
         assert_eq!(methods(&fake), ["GET"], "{body:?}");
     }
 }
@@ -1285,17 +1299,20 @@ fn the_items_own_text_reaches_no_body() {
         drop: vec![(wo::MarkerKind::HoldCleared, None)],
     };
     for text in ["New.", ""] {
-        let pieces = wb::edit_body(&body, "7", text, &edit)
+        let (bytes, field) = markers_edit::edit_body(&body, Some(text), &edit, 7)
             .expect("edited")
             .expect("changed");
+        let Field::Text(pieces) = field else {
+            panic!("a text field")
+        };
         for p in &pieces {
             match p {
-                Piece::Given(t) => assert_eq!(t, text),
-                Piece::Word(w) => assert!(matches!(*w, "\n" | "\r\n"), "{w:?}"),
-                Piece::Marker(r) => assert!(!r.as_str().contains(old)),
+                Piece::Given(t) => assert!(!t.contains(old), "{t:?}"),
+                Piece::Word(w) => assert!(!w.contains(old), "{w:?}"),
+                Piece::Kept(k) => assert!(!k.contains(old), "{k:?}"),
             }
         }
-        assert!(!wb::joined(&pieces).contains(old), "{text:?}");
+        assert!(!bytes.contains(old), "{text:?}");
     }
 }
 
@@ -1305,15 +1322,15 @@ fn the_items_own_text_reaches_no_body() {
 #[test]
 fn call_text_with_marker_syntax_is_refused_as_in_tree() {
     for marked in MARKED {
-        assert!(wb::foreign_text(marked), "{marked}");
+        assert!(markers_edit::foreign_text(marked), "{marked}");
         assert_eq!(
-            wb::edit_body("Old.", "7", marked, &none()),
+            markers_edit::edited("Old.", Some(marked), &none(), 7),
             invalid(),
             "{marked}"
         );
     }
     for plain in ["", "Plain words.", "<!-- a comment -->", "tehas is a word"] {
-        assert!(!wb::foreign_text(plain), "{plain}");
+        assert!(!markers_edit::foreign_text(plain), "{plain}");
     }
 }
 

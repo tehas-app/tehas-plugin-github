@@ -64,10 +64,6 @@ pub enum Piece {
     /// same item by the pair's argument of each, and that read's `body`
     /// holds it whole.
     Kept(String),
-    /// A marker's words, made by the one pure render from its typed
-    /// value (`writes_blueprints::render`, decision 1146): the type has
-    /// no other maker, so no byte read from the site is one.
-    Marker(crate::writes_blueprints::Rendered),
 }
 
 /// The reads whose stored body a write may keep a piece of, each with
@@ -409,7 +405,6 @@ fn body_of(fields: &[(&'static str, Field)], given: &[String], stored: &[&str]) 
                         Piece::Kept(bytes) if stored.iter().any(|b| b.contains(bytes.as_str())) => {
                             text.push_str(bytes)
                         }
-                        Piece::Marker(words) => text.push_str(words.as_str()),
                         Piece::Given(_) | Piece::Kept(_) => return None,
                     }
                 }
@@ -827,39 +822,6 @@ mod tests {
                 "state": "closed",
                 "draft": true,
             })
-        );
-    }
-
-    /// A rendered marker joins a text as its words, beside the call's
-    /// words and the code's own.
-    #[test]
-    fn a_rendered_marker_joins_a_text() {
-        let m = mapping();
-        let mut fake = host(vec![status(201, "{}")]);
-        let mut w = Writer::new(&mut fake, Some(&m), None, given());
-        let marker = crate::writes_blueprints::render(&wit_site::Marker::HoldCleared)
-            .expect("a writable marker");
-        let write = Write {
-            operation: "labels.create",
-            arguments: Vec::new(),
-            body: Some(vec![(
-                "name",
-                Field::Text(vec![
-                    Piece::Given("needs-work".to_string()),
-                    Piece::Word("\n\n"),
-                    Piece::Marker(marker),
-                ]),
-            )]),
-            trigger: None,
-            taken: None,
-        };
-        assert!(w.send(&write, landed).is_ok());
-        let body: serde_json::Value =
-            serde_json::from_slice(fake.asked[0].body.as_deref().unwrap_or_default())
-                .expect("json");
-        assert_eq!(
-            body,
-            serde_json::json!({ "name": "needs-work\n\n<!-- tehas:hold-cleared -->" })
         );
     }
 
