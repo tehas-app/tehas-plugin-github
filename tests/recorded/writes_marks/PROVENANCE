@@ -1,0 +1,16 @@
+# The answers the laws of tests/writes_marks_laws.rs read: one line each.
+# A copy names the recording of the factory's recorded set it is, byte
+# for byte (tehas-factory console/github/tests/recorded, the revision the
+# top PROVENANCE names; each is the same file there today). A file made
+# by hand says why no recording serves.
+issue-labels-add-20.json: made by hand: GitHub's answer to labels added to issue 20, the labels it then carries; the factory's set holds no answer of the add, since its writer read none
+issue-labels-remove-absent-27.json: from the factory's issue-27/unmark.answer.json: GitHub's 404 to a label taken off an issue that does not carry it
+issues-get-20.json: from the factory's issue-20/issue.json: issue 20 carrying tehas:shipped, the settle read of a mark
+labels-create-escalated.json: made by hand: GitHub's answer to tehas:millwright-escalated made, its colour and text those of host/labels.tsv; the factory's set holds no answer of a label made
+labels-create-exists.json: made by hand: GitHub's 422 to a label made whose name the repository holds already, in any case; the factory's writer read gh's exit and kept no answer
+labels-get-escalated-case.json: made by hand: tehas:millwright-escalated held as Tehas:Millwright-Escalated, in another case; the factory's prepare-one/other-case holds it as a graphql node, not the rest answer
+labels-get-escalated-colour.json: made by hand: tehas:millwright-escalated held with another colour and no text; the factory's prepare-one/wrong-colour holds it as a graphql node, not the rest answer
+labels-get-escalated.json: made by hand: tehas:millwright-escalated held as host/labels.tsv gives it; the factory's prepare-one/right holds it as a graphql node, not the rest answer
+labels-get-missing.json: made by hand: GitHub's 404 to a label the repository does not hold; the factory's prepare-one/missing holds a graphql null, not the rest answer
+pulls-get-21-closed.json: made by hand: pull request 21 closed, carrying tehas:awaiting-merge in another case; the factory's set holds pull 21 as graphql answers only
+pulls-get-21-open.json: made by hand: pull request 21 open, carrying bug; the factory's set holds pull 21 as graphql answers only
