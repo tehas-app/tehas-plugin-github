@@ -98,10 +98,11 @@ reads the released copy by its vetted hash alone.
    allows `log` and `blobs` and never owes them, and nothing here logs
    or reads a blob yet, so the component imports neither.
 
-5. The mapping is never written here: it is the factory's bytes,
-   carried unchanged, and the factory has no command that writes or
-   checks it yet. Its bytes live in `src/routes.json`, where the
-   component compiles them in, and the manifest test pins their sha256.
+5. The mapping is not built: it is the plugin's own table, tracked in
+   `src/routes.json`, where the component compiles it in, and the
+   manifest test pins its sha256. It began as the factory's bytes and
+   departs from them where it names its methods, and the factory's copy
+   moves with it.
    In the package they sit at `dist/routes.json`, where the factory's
    check reads them.
 
@@ -256,14 +257,14 @@ link rule and opens nothing, answered because the component knows no
 owner or name to build the site's page from.
 
 The three write realms, the tickets writes, the blueprint writes and
-the code host writes, wait for their work: none opens, and every
-method that answers an outcome asks the one funnel and is
-`Refused(Unsupported)`, the code host's `download`, `archive` and
-`remote` among them. A step stops at its first part and a proposal at
-its branch, with that refusal, so a write never reads as done. The
-site's `meter` has no row; `mark_name` answers the closed set from the
-committed word table (`src/table.rs`), and only `marker_text` answers
-the empty word. The `blobs` import is not used.
+the code host writes, open and serve the writes the methods map lists,
+each call held to its method's count of writes. A write the component
+does not serve in this release answers `Refused(Unsupported)` with no
+request; `tests/replay/NOT_SERVED.md` names each one. The site's
+`meter` has no row; `mark_name` answers the closed set from the
+committed word table (`src/table.rs`), and `marker_text` answers the
+words the component writes for a marker, the empty word only for one
+the table cannot write. The `blobs` import is not used.
 
 ## The proofs
 
@@ -319,7 +320,8 @@ that builds a request and one for a builder that refuses.
 
 Each harness proves its property for every input within a bound, and
 its doc comment says the bound: ASCII texts of a few bytes for the
-value checks, up to three writes for the write cap. A failed proof
+value checks, up to three writes for the write cap, each any write of
+the mapping or one operation that is no write. A failed proof
 prints the input that breaks it.
 
 ## The recordings and the replay law

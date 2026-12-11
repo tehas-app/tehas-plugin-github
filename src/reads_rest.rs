@@ -10,7 +10,13 @@
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use serde_json::Value;
-use tehas_ports::Unread;
+use tehas_ports::{Outcome, Refusal, Unread};
+
+/// The reads of one repository and one issue (`src/reads_issue.rs`):
+/// declared here, beside the rest readers they read with, so the crate
+/// root keeps its own list.
+#[path = "reads_issue.rs"]
+pub mod issue;
 
 /// The notes read: GitHub's list of a ticket's comments, as the port's
 /// took of comments. `more` reads true when the answer's Link header
@@ -53,6 +59,241 @@ pub fn releases(
     Ok(taken)
 }
 
+/// One page of a blueprint's comments, read as the factory's blueprint
+/// port reads it (`port/blueprints.rs`, `read_comments`): each comment's
+/// id its REST number, its text read through the marker reading as a text
+/// of the blueprint, its revision the sum of its raw text, markers in, and
+/// its link the comment's own on that issue. Beside them, whether a
+/// comment of the page was touched (its `updated_at` moved from its
+/// `created_at`, or its text may name an approval, which an edit in the
+/// second it was written leaves unmoved): who edited such a comment is no
+/// word of this answer, so none is told here, and the caller decides
+/// what a touched page answers. `next` reads true when the Link header
+/// names a next page.
+pub struct IssueComments {
+    /// The comments of the page, in the site's order, each unedited as
+    /// far as this answer tells.
+    pub comments: Vec<wit_site::Comment>,
+    /// A comment of the page was touched.
+    pub touched: bool,
+    /// The Link header names a next page.
+    pub next: bool,
+}
+
+/// The comments page of blueprint `no` (`tickets.notes`), as
+/// [`IssueComments`] says. A body that is not a list of comments, or a
+/// comment of a field that does not read, is `Unread(Malformed)`; a
+/// comment whose link is not one on issue `no`, or whose number or time
+/// does not rise from the one before it, is `Unread(Inconsistent)`.
+pub fn issue_comments(
+    no: u64,
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<IssueComments, Unread> {
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
+    let mut read = Vec::with_capacity(items.len());
+    for item in items {
+        read.push(issue_comment(no, item).ok_or(Unread::Malformed)?);
+    }
+    let mut before: Option<(u64, i64)> = None;
+    let mut touched = false;
+    let mut comments = Vec::with_capacity(read.len());
+    for (number, on_issue, moved, comment) in read {
+        if !on_issue || before.is_some_and(|(n, at)| number <= n || comment.created < at) {
+            return Err(Unread::Inconsistent);
+        }
+        before = Some((number, comment.created));
+        touched |= moved;
+        comments.push(comment);
+    }
+    Ok(IssueComments {
+        comments,
+        touched,
+        next: has_next(headers),
+    })
+}
+
+/// One comment of a blueprint's page: its REST number, whether its link
+/// is its own on issue `no`, whether it was touched, and the comment;
+/// None when a field every comment has does not read.
+fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, wit_site::Comment)> {
+    let number = v.get("id").and_then(Value::as_u64).filter(|i| *i > 0)?;
+    let link = text(v.get("html_url"))?;
+    let on_issue = link.starts_with("https://github.com/")
+        && link.ends_with(&format!("/issues/{no}#issuecomment-{number}"));
+    let link = Some(link).filter(|u| web_link(u))?;
+    let author = match v.get("user") {
+        None | Some(Value::Null) => None,
+        Some(user) => rest_account(user)?,
+    };
+    let created = epoch(text(v.get("created_at"))?)?;
+    let updated = epoch(text(v.get("updated_at"))?)?;
+    let raw = match v.get("body") {
+        None | Some(Value::Null) => "",
+        Some(body) => body.as_str()?,
+    };
+    let touched = updated != created || may_name_approval(raw, no);
+    let (body, markers) = read_markers_of(raw, Some(no));
+    Some((
+        number,
+        on_issue,
+        touched,
+        wit_site::Comment {
+            id: number.to_string(),
+            author,
+            editor: None,
+            created,
+            edited: None,
+            body,
+            markers,
+            revision: text_sum(raw),
+            raw: Some(raw.to_owned()),
+            link: link.to_owned(),
+        },
+    ))
+}
+
+/// One comment read by its REST number `n` (`comments.get`), for
+/// `blueprints.comments-by-id`: the comment as the blueprint's comments
+/// read gives it ([`issue_comments`]), held to the comment asked. Its
+/// `id` must be `n`; its API link names the repository the instance's
+/// route answered from, `https://api.github.com/repos/{owner}/{repo}`,
+/// and its issue link and its page are of an issue of that same
+/// repository. `Unread(Malformed)`: an answer that does not parse, or a
+/// field every comment has that does not read; `Unread(Inconsistent)`:
+/// another number, or a link of another repository or issue; `NotFound`:
+/// a comment on a pull request, which is no blueprint's;
+/// `Refused(Unsupported)`: a comment that was touched, whose editor no
+/// word of the answer names, as the blueprint's comments read refuses it.
+pub fn comment_by_id(n: u64, body: &[u8]) -> Result<wit_site::Comment, Outcome> {
+    let malformed = Outcome::Unread(Unread::Malformed);
+    let inconsistent = Outcome::Unread(Unread::Inconsistent);
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
+    if !v.is_object() {
+        return Err(malformed);
+    }
+    match v.get("id").map(Value::as_u64) {
+        Some(Some(id)) if id == n => {}
+        Some(Some(_)) => return Err(inconsistent),
+        _ => return Err(malformed),
+    }
+    let api = text(v.get("url"))
+        .and_then(|u| u.strip_prefix("https://api.github.com/repos/"))
+        .and_then(|u| u.strip_suffix(&format!("/issues/comments/{n}")))
+        .and_then(|r| r.split_once('/'))
+        .filter(|(o, r)| segment(o) && segment(r))
+        .ok_or_else(|| inconsistent.clone())?;
+    let (owner, repo) = api;
+    let html = text(v.get("html_url")).ok_or_else(|| malformed.clone())?;
+    let page = html
+        .strip_suffix(&format!("#issuecomment-{n}"))
+        .and_then(|p| p.strip_prefix(&format!("https://github.com/{owner}/{repo}/")))
+        .ok_or_else(|| inconsistent.clone())?;
+    let (kind, no) = page.split_once('/').ok_or_else(|| inconsistent.clone())?;
+    let no = no
+        .parse::<u64>()
+        .ok()
+        .filter(|x| *x > 0 && x.to_string() == no)
+        .ok_or_else(|| inconsistent.clone())?;
+    match kind {
+        "issues" => {}
+        "pull" => return Err(Outcome::NotFound),
+        _ => return Err(inconsistent),
+    }
+    let issue = format!("https://api.github.com/repos/{owner}/{repo}/issues/{no}");
+    if text(v.get("issue_url")) != Some(issue.as_str()) {
+        return Err(inconsistent);
+    }
+    let (_, on_issue, touched, comment) = issue_comment(no, &v).ok_or(malformed)?;
+    if !on_issue {
+        return Err(inconsistent);
+    }
+    if touched {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    Ok(comment)
+}
+
+/// An owner or a repository's name as GitHub's links carry it: no
+/// slash, no dot segment, nothing empty. The one check of the crate;
+/// the blueprints realm takes it too.
+pub(crate) fn segment(v: &str) -> bool {
+    !v.is_empty()
+        && v != "."
+        && v != ".."
+        && v.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+/// The sum of a text as the factory sums a comment's or a body's raw
+/// text: the sha256 of it with carriage returns dropped
+/// (`approval::body_sum`).
+pub(crate) fn text_sum(raw: &str) -> String {
+    tehas_core::sum::sha256_hex(raw.replace('\r', "").as_bytes())
+}
+
+/// Whether a comment could name the approval of issue `no`, for any sum,
+/// as the factory asks it (`port/blueprints.rs`, `may_name_approval`, over
+/// `approval::names_approval`): its whole text the one line
+/// `Start #<no> on <word>`, a period after it or none, the two words in
+/// any case, at most three spaces before it and only spaces or tabs
+/// between the words.
+fn may_name_approval(raw: &str, no: u64) -> bool {
+    let body = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let mut lines = body
+        .split('\n')
+        .map(|l| l.trim_end_matches([' ', '\t', '\r']))
+        .filter(|l| !l.is_empty());
+    let (Some(line), None) = (lines.next(), lines.next()) else {
+        return false;
+    };
+    let text = line.trim_start_matches(' ');
+    if line.len() - text.len() > 3 || text.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let words: Vec<&str> = text.split([' ', '\t']).filter(|w| !w.is_empty()).collect();
+    let tag = format!("#{no}");
+    matches!(
+        words.as_slice(),
+        [start, t, on, _] if start.eq_ignore_ascii_case("start")
+            && *t == tag
+            && on.eq_ignore_ascii_case("on")
+    )
+}
+
+/// The account of a REST `user`, as the factory reads one
+/// (`tickets.rs`, `account`): the code host's, its login folded, its id
+/// the user's number and its kind the user's type, a Bot another
+/// program's, a User a person, anything else the site not saying.
+/// `Some(None)` where it names nobody (an empty or absent login); None
+/// where a field it gives does not read.
+pub(crate) fn rest_account(user: &Value) -> Option<Option<wit_site::Account>> {
+    let u = user.as_object()?;
+    let login = match u.get("login") {
+        None | Some(Value::Null) => return Some(None),
+        Some(login) => login.as_str()?,
+    };
+    if login.is_empty() {
+        return Some(None);
+    }
+    let kind = match u.get("type").and_then(Value::as_str) {
+        Some("Bot") => wit_out::AccountKind::Bot,
+        Some("User") => wit_out::AccountKind::Person,
+        _ => wit_out::AccountKind::Unknown,
+    };
+    let id = match u.get("id") {
+        None | Some(Value::Null) => None,
+        Some(id) => Some(id.as_u64()?.to_string()),
+    };
+    Some(Some(wit_site::Account {
+        realm: wit_site::Realm::CodeHost,
+        login: crate::reads_graphql::folded(login),
+        id,
+        kind,
+    }))
+}
+
 /// The body as GitHub's list, None when it is not JSON or not an array.
 fn array(body: &[u8]) -> Option<Value> {
     let root = serde_json::from_slice::<Value>(body).ok()?;
@@ -92,17 +333,20 @@ pub(crate) fn web_link(link: &str) -> bool {
 }
 
 /// One comment of the page, None when a field the port's value needs
-/// does not read. The id is the comment's node id, or its number as
-/// text when the answer carries none. The author is None where the site
+/// does not read. The id is the comment's REST number, the `bigid`
+/// comments.get and comments.update take, as in-tree gave it; a comment
+/// with no number, or a number of 0, does not read. The author is None
+/// where the site
 /// names nobody: a deleted account's user is null. The revision is the
 /// comment's updated_at text. The body goes through the marker reading:
 /// `raw` holds it whole, `body` holds it without our markers, and
 /// `markers` holds what the reading found.
 fn comment(v: &Value) -> Option<wit_site::Comment> {
-    let id = text(v.get("node_id"))
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| v.get("id").and_then(Value::as_u64).map(|i| i.to_string()))?;
+    let id = v
+        .get("id")
+        .and_then(Value::as_u64)
+        .filter(|i| *i > 0)?
+        .to_string();
     let author = account(v.get("user"));
     let created = epoch(text(v.get("created_at"))?)?;
     let updated = text(v.get("updated_at"));
@@ -194,7 +438,7 @@ fn release(v: &Value) -> Option<wit_site::Release> {
 /// A time of GitHub's as the strict shape "YYYY-MM-DDTHH:MM:SSZ", each
 /// digit held, to seconds since the epoch. Anything else, a day the
 /// month does not hold among it, does not read.
-fn epoch(text: &str) -> Option<i64> {
+pub(crate) fn epoch(text: &str) -> Option<i64> {
     let b = text.as_bytes();
     if b.len() != 20
         || b[4] != b'-'
@@ -535,15 +779,121 @@ const ROWS: &[Row] = &[
 /// without the wrapped ones. Shared with the graphql readers, which
 /// read a comment edit's diff with the same one rule (R1).
 pub(crate) fn read_markers(body: &str) -> (String, Vec<wit_site::Marker>) {
+    read_markers_of(body, None)
+}
+
+/// The markers of `body` read as a text of the item numbered `item`, as
+/// the factory's `markers::read(body, Some(item))` reads them: another
+/// item's marker, one whose blueprint field names a blueprint other than
+/// `item`, is no marker of this text, read or unreadable, and its words
+/// stay in the text. With no item, every marker is the text's own, as
+/// [`read_markers`] reads them.
+pub(crate) fn read_markers_of(body: &str, item: Option<u64>) -> (String, Vec<wit_site::Marker>) {
     let lines = lines(body);
     let dead = dead(body, &lines);
-    let mut found = wrapped(body, &lines, &dead);
-    found.extend(bare(body, &lines, &dead, &found));
+    let mut found = wrapped(body, &lines, &dead, item);
+    found.extend(bare(body, &lines, &dead, &found, item));
     found.sort_by_key(|f| f.at);
     let spans: Vec<(usize, usize)> = found.iter().filter_map(|f| f.span).collect();
     let mut markers: Vec<wit_site::Marker> = found.into_iter().filter_map(|f| f.marker).collect();
     twice(&mut markers);
     (without(body, &lines, &spans), markers)
+}
+
+/// `body` with every character GitHub may not read as said blanked to a
+/// space, line ends kept: the one `live_text` of the crate (the factory's
+/// `markers::live_text`, console/github/src/markers.rs:533-569), which a
+/// change's closing lines are read through (src/writes_change.rs,
+/// `with_closes`). It is built on this reader's own reading of dead text,
+/// [`dead`]: every line of a block quote and the lines that lazily
+/// continue it, fenced and indented code with its fences, and what may
+/// sit inside a code span. The reader does not read HTML blocks, HTML
+/// comments, or a quote or a fence a list item holds, which the
+/// factory's block parser blanks too; for those the sign rule
+/// ([`signed`]) blanks at least what the factory's reading blanks.
+/// Blanking more only adds a closing line, which is harmless
+/// (open.rs:139-144); blanking less could drop one.
+pub(crate) fn live_text(body: &str) -> String {
+    let mut gone = dead(body, &lines(body));
+    gone.extend(signed(body));
+    body.char_indices()
+        .map(|(at, c)| {
+            if c != '\n' && gone.iter().any(|(s, e)| (*s..*e).contains(&at)) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// What of `body` the sign rule blanks, beside the reader's dead text
+/// (the factory's older line rules and its block parser,
+/// markers.rs:571-620; the reference of
+/// console/github/tests/live_text_union.rs:12-83). Each construct the
+/// factory blanks needs, in the line's own paragraph or before it, one
+/// of the characters this rule takes as a sign, so a line is left only
+/// where none can reach it. A line is blanked when:
+///
+/// - its indent holds a tab or is four spaces or more (indented code,
+///   or a list item's code);
+/// - its paragraph, the run of lines that are not blank about it, holds
+///   any of `` ` ``, `~`, `<`, `>`, `|`, `[`, `\`, a tab or a carriage
+///   return (a code span, a fence, HTML, a quote, a table, a link or an
+///   escape may hold it);
+/// - a paragraph before it holds any of `` ` ``, `~`, `<` or `>` (a
+///   fence, an HTML block or a nested quote may run on past a blank
+///   line).
+///
+/// A blank line says nothing, and its white space goes too.
+fn signed(body: &str) -> Vec<(usize, usize)> {
+    let lines = lf_lines(body);
+    let blank = |l: &(usize, usize, usize)| body[l.0..l.1].trim().is_empty();
+    let mut gone: Vec<(usize, usize)> = Vec::new();
+    let mut carried = false;
+    let mut i = 0;
+    while i < lines.len() {
+        if blank(&lines[i]) {
+            // A blank line says nothing: its white space goes too.
+            gone.push((lines[i].0, lines[i].2));
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < lines.len() && !blank(&lines[j]) {
+            j += 1;
+        }
+        let para = &body[lines[i].0..lines[j - 1].2];
+        let signed = para.contains(['`', '~', '<', '>', '|', '[', '\\', '\t', '\r']);
+        for l in &lines[i..j] {
+            let raw = &body[l.0..l.1];
+            let lead = &raw[..raw.len() - raw.trim_start().len()];
+            if carried || signed || lead.contains('\t') || lead.len() >= 4 {
+                gone.push((l.0, l.2));
+            }
+        }
+        carried = carried || para.contains(['`', '~', '<', '>']);
+        i = j;
+    }
+    gone
+}
+
+/// The lines of `body` split at LF alone: where each starts, where its
+/// text ends without the LF and a CR before it, and where the next
+/// starts (markers.rs:621-640).
+pub(crate) fn lf_lines(body: &str) -> Vec<(usize, usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < body.len() {
+        let next = body[start..]
+            .find('\n')
+            .map_or(body.len(), |i| start + i + 1);
+        let text = body[start..next].trim_end_matches('\n');
+        let text = text.strip_suffix('\r').unwrap_or(text);
+        out.push((start, start + text.len(), next));
+        start = next;
+    }
+    out
 }
 
 /// One line: where it starts, where its text ends, and where the next
@@ -721,7 +1071,7 @@ struct Found {
 
 /// Every wrapper of ours outside a quote and code, each read by its
 /// row: badly wrapped is `Unreadable` of the kind and never dropped.
-fn wrapped(body: &str, lines: &[Line], dead: &[(usize, usize)]) -> Vec<Found> {
+fn wrapped(body: &str, lines: &[Line], dead: &[(usize, usize)], item: Option<u64>) -> Vec<Found> {
     let mut out: Vec<Found> = Vec::new();
     let mut covered = 0;
     for (at, open) in body.match_indices("<!--") {
@@ -749,6 +1099,24 @@ fn wrapped(body: &str, lines: &[Line], dead: &[(usize, usize)]) -> Vec<Found> {
                 next: body.len(),
             });
         let close = after.find("-->").map(|i| at + open.len() + i + 3);
+        let fields = &rest[OURS.len() + word.len()..];
+        let fields = fields.split("-->").next().unwrap_or_default();
+        let fields = match close {
+            Some(_) => fields,
+            None => fields.lines().next().unwrap_or_default(),
+        };
+        if foreign(word, fields, item) {
+            // Another item's marker: no marker of this text, its words
+            // kept, and no bare marker looked for inside it.
+            covered = close.unwrap_or(line.end.max(at + open.len()));
+            out.push(Found {
+                at,
+                span: None,
+                shadow: (at, covered),
+                marker: None,
+            });
+            continue;
+        }
         let Some(end) = close else {
             // No close: the wrapper is reported, and its words stay.
             covered = line.end.max(at + open.len());
@@ -820,6 +1188,29 @@ fn unread(word: &str) -> wit_site::Marker {
 
 fn row_of(word: &str) -> Option<&'static Row> {
     ROWS.iter().find(|r| r.word.eq_ignore_ascii_case(word))
+}
+
+/// Whether the fields after a kind's word name another blueprint than
+/// `item`: a `name=value` of the row's blueprint field among the leading
+/// `name=value` words, the value a blueprint number. The 1.x word of the
+/// millwright goes by the millwright's row. The factory's `foreign`.
+fn foreign(word: &str, fields: &str, item: Option<u64>) -> bool {
+    let Some(item) = item else {
+        return false;
+    };
+    let row = row_of(word).or_else(|| {
+        word.eq_ignore_ascii_case(OLD_MILLWRIGHT)
+            .then(|| ROWS.iter().find(|r| r.kind == Kind::Millwright))
+            .flatten()
+    });
+    let Some(field) = row.and_then(|r| r.fields.iter().find(|f| f.rule == Rule::Blueprint)) else {
+        return false;
+    };
+    fields
+        .split_whitespace()
+        .take_while(|t| t.contains('='))
+        .filter_map(|t| t.strip_prefix(field.name)?.strip_prefix('='))
+        .any(|v| fits(&Rule::Blueprint, v) && v.parse::<u64>().is_ok_and(|n| n != item))
 }
 
 /// The values of a wrapped marker that is exactly its row's form, None
@@ -1007,7 +1398,13 @@ fn outer(inner: wit_out::MarkerInner) -> wit_site::Marker {
 /// Every bare marker: our word and a kind's, at the start of a line or
 /// after white space, one space, the row's first field and `=`, outside
 /// a quote, code and every wrapper. Its words stay in the text.
-fn bare(body: &str, lines: &[Line], dead: &[(usize, usize)], wrapped: &[Found]) -> Vec<Found> {
+fn bare(
+    body: &str,
+    lines: &[Line],
+    dead: &[(usize, usize)],
+    wrapped: &[Found],
+    item: Option<u64>,
+) -> Vec<Found> {
     let shadows: Vec<(usize, usize)> = wrapped.iter().map(|f| f.shadow).collect();
     let mut out = Vec::new();
     for l in lines {
@@ -1034,6 +1431,9 @@ fn bare(body: &str, lines: &[Line], dead: &[(usize, usize)], wrapped: &[Found]) 
             let Some((row, rest)) = named else {
                 continue;
             };
+            if foreign(row.word, rest, item) {
+                continue;
+            }
             let read = match row.close {
                 Some(_) => None,
                 None => values(row, rest).and_then(|v| build(row.kind, &v, None)),

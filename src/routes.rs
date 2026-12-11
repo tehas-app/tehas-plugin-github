@@ -6,10 +6,16 @@
 //! builds none in code. An operation the file does not list is
 //! `Refused(Unsupported)`.
 //!
-//! The file is never hand-written: it carries the factory's bytes with
-//! the one ruled departure (the repository `name` of every graphql
-//! route is an instance word beside `owner`), and the manifest test
-//! pins their sha256 and ties its origins to the manifest's. Each entry
+//! The file is the plugin's own table: it began as the factory's bytes,
+//! and departs from them where the plugin's table names its methods
+//! (its `methods` map and the rest routes they send) and where the
+//! repository `name` of every graphql route is an instance word beside
+//! `owner`. The manifest test pins its sha256 and ties its origins to
+//! the manifest's, and `tests/test_methods.py` holds its methods to the
+//! host's schema and rules. This module reads its routes, and of the
+//! `methods` map the most writes each method may make, which the export
+//! gives the writer of each write call as its cap ([`writes_over`]); the
+//! rest of the map is the host's to read. Each entry
 //! names the words the spec uses: operation, kind, method, path
 //! template, origin and pools, the typed value of every key, and the
 //! `when` of a conditional write's second step. The host fills
@@ -19,6 +25,8 @@
 //! call in flight. The adapter names none of a graphql route's
 //! variables, and the composites (`head`, the search string) are the
 //! host's to build.
+
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
@@ -94,18 +102,35 @@ pub struct Route {
     pub variables: Vec<Variable>,
 }
 
+/// One entry of the `methods` map as the component reads it: the most
+/// writes one call of the method may make, a conditional one counted.
+/// The entry's credential, routes and intent are the host's to read.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Method {
+    pub writes: u32,
+}
+
 /// The whole mapping.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Mapping {
     pub mapping: u32,
     pub origins: Vec<Origin>,
     pub routes: Vec<Route>,
+    /// The `methods` map, by the shim's entry name.
+    #[serde(default)]
+    pub methods: BTreeMap<String, Method>,
 }
 
 impl Mapping {
     /// The route of one operation.
     pub fn route(&self, operation: &str) -> Option<&Route> {
         self.routes.iter().find(|r| r.operation == operation)
+    }
+
+    /// The most writes one call of `method` may make, by its entry of the
+    /// `methods` map; None for a name the map does not hold.
+    pub fn writes_of(&self, method: &str) -> Option<u32> {
+        self.methods.get(method).map(|m| m.writes)
     }
 
     /// A query key of `operation` is listed, or refused before it reaches
@@ -326,10 +351,13 @@ impl Mapping {
 /// so the rule is proven for the mapping's shape without parsing the
 /// file inside a proof.
 ///
-/// No port call makes a write in 2.1 yet, so nothing but its test and
-/// its proof calls this today. It and [`Write`] stay because the cap is
-/// the core's own rule (10.3), which the write calls of the caller work
-/// (tehas-factory#3325) will ask, and its Kani proof holds the rule now.
+/// The cap is the core's own rule (10.3), and this is the one place it
+/// is decided: the writer of every write call
+/// (`writes_rest::Writer::send_settled`) asks it before each write, with
+/// the writes the call has made and the one it would make, against the
+/// most writes the method's entry of the `methods` map names, and a
+/// write that would go over is refused with nothing sent. Its Kani proof
+/// holds the rule for every write of the mapping.
 pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write]) -> Option<String> {
     for w in writes {
         if !is_write(&w.operation) {
@@ -345,17 +373,29 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
     None
 }
 
-/// The two writes of the committed mapping, each with whether it is
-/// conditional (its `when`): the one home of that list. The stand-in
+/// The writes of the committed mapping, in its order, each with whether
+/// it is conditional (its `when`): the one home of that list. The
+/// labels' create and its conditional update, then the rest writes of
+/// the issues, their comments, their labels and the pulls. The stand-in
 /// `a_write` of the proofs and the test
 /// `the_writes_are_the_routes_on_the_writes_pool` both read it, so the
 /// proof of the write cap holds for the writes the mapping has, and a
-/// rename in this list turns the test red. The mapping stays the only
-/// owner of the writes (R1): this list belongs to the test and proof
-/// code alone, and no build of the component sees it or the code that
-/// reads it.
+/// write added, removed or renamed turns the test red. The mapping stays
+/// the only owner of the writes (R1): this list belongs to the test and
+/// proof code alone, and no build of the component sees it or the code
+/// that reads it.
 #[cfg(any(test, kani))]
-const WRITE_SET: [(&str, bool); 2] = [("labels.create", false), ("labels.update", true)];
+const WRITE_SET: [(&str, bool); 9] = [
+    ("labels.create", false),
+    ("labels.update", true),
+    ("issues.create", false),
+    ("issues.update", false),
+    ("issues.comment", false),
+    ("comments.update", false),
+    ("issue_labels.add", false),
+    ("issue_labels.remove", false),
+    ("pulls.create", false),
+];
 
 // ------------------------------------------- the shell's one request builder
 
@@ -587,6 +627,136 @@ mod tests {
         assert_eq!(request.body.as_deref(), Some(&b"{}"[..]));
     }
 
+    /// A write's words cross in template order, its intent's word among
+    /// them: the host holds an intent variable to the call's own value
+    /// and refuses another, so the core gives the value it was asked
+    /// for and never chooses one. A write sends no trigger it does not
+    /// follow.
+    #[test]
+    fn a_writes_words_cross_in_template_order_its_intent_among_them() {
+        let m = committed();
+        let removed = request(
+            &m,
+            "issue_labels.remove",
+            &call(&[("name", "tehas:ready"), ("no", "7")], &[]),
+        )
+        .expect("a request");
+        assert_eq!(removed.method, "DELETE");
+        assert_eq!(
+            removed.path,
+            "/repos/{owner}/{repo}/issues/{no}/labels/{name}"
+        );
+        assert_eq!(removed.args, pairs(&[("no", "7"), ("name", "tehas:ready")]));
+        let edited = request(
+            &m,
+            "comments.update",
+            &Call {
+                arguments: pairs(&[("id", "4021")]),
+                query: Vec::new(),
+                variables: Vec::new(),
+                body: Some(b"{}".to_vec()),
+                trigger: None,
+            },
+        )
+        .expect("a request");
+        assert_eq!(edited.method, "PATCH");
+        assert_eq!(edited.path, "/repos/{owner}/{repo}/issues/comments/{id}");
+        assert_eq!(edited.args, pairs(&[("id", "4021")]));
+        let intent = m
+            .route("comments.update")
+            .and_then(|r| r.variables.iter().find(|v| v.name == "id"))
+            .map(|v| v.source.as_str());
+        assert_eq!(intent, Some("intent"));
+        assert!(request(&m, "comments.update", &call(&[], &[])).is_err());
+        assert!(request(
+            &m,
+            "issues.create",
+            &Call {
+                arguments: Vec::new(),
+                query: Vec::new(),
+                variables: Vec::new(),
+                body: Some(b"{}".to_vec()),
+                trigger: Some(("labels.create".to_string(), 422)),
+            },
+        )
+        .is_err());
+    }
+
+    /// The four write routes the tickets share with the blueprints and
+    /// the changes bind their issue as the shim's `no`, of the intent
+    /// (tehas-app/tehas-factory#4684): the host fills it from the call's own value and
+    /// refuses another. The core gives that value under `no`, so the
+    /// filled path is the bytes the frozen template of `{number}` made;
+    /// a word under the old name `number` builds nothing.
+    #[test]
+    fn the_shared_issue_writes_bind_no_of_the_intent() {
+        let m = committed();
+        let body = || Some(b"{}".to_vec());
+        for (operation, template, extra) in [
+            ("issues.update", "/repos/{owner}/{repo}/issues/{no}", None),
+            (
+                "issues.comment",
+                "/repos/{owner}/{repo}/issues/{no}/comments",
+                None,
+            ),
+            (
+                "issue_labels.add",
+                "/repos/{owner}/{repo}/issues/{no}/labels",
+                None,
+            ),
+            (
+                "issue_labels.remove",
+                "/repos/{owner}/{repo}/issues/{no}/labels/{name}",
+                Some(("name", "tehas:ready")),
+            ),
+        ] {
+            let route = m.route(operation).expect(operation);
+            let bound: Vec<(&str, &str, &str)> = route
+                .variables
+                .iter()
+                .filter(|v| v.source == "intent")
+                .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+                .collect();
+            assert_eq!(bound, [("no", "number", "intent")], "{operation}");
+            assert!(
+                route.variables.iter().all(|v| v.name != "number"),
+                "{operation}"
+            );
+            let given = |issue: (&str, &str)| Call {
+                arguments: std::iter::once(issue)
+                    .chain(extra)
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                query: Vec::new(),
+                variables: Vec::new(),
+                body: if operation == "issue_labels.remove" {
+                    None
+                } else {
+                    body()
+                },
+                trigger: None,
+            };
+            let sent = request(&m, operation, &given(("no", "7"))).expect(operation);
+            assert_eq!(sent.path, template, "{operation}");
+            assert_eq!(
+                sent.args.first(),
+                Some(&("no".to_string(), "7".to_string()))
+            );
+            // Filled with the same number, the path is the frozen one's.
+            let filled = sent.args.iter().fold(sent.path.clone(), |p, (k, v)| {
+                p.replace(&format!("{{{k}}}"), v)
+            });
+            let frozen = template
+                .replace("{no}", "7")
+                .replace("{name}", "tehas:ready");
+            assert_eq!(filled, frozen, "{operation}");
+            assert!(
+                request(&m, operation, &given(("number", "7"))).is_err(),
+                "{operation}: the old word builds a request"
+            );
+        }
+    }
+
     /// The words the host fills are never the caller's: an argument that
     /// names one builds nothing, and so does one that names no variable
     /// of the template.
@@ -635,15 +805,24 @@ mod tests {
             operation: operation.into(),
             conditional,
         };
-        let both: Vec<Write> = WRITE_SET
+        let every: Vec<Write> = WRITE_SET
             .iter()
             .map(|(operation, conditional)| Write {
                 operation: (*operation).into(),
                 conditional: *conditional,
             })
             .collect();
-        assert_eq!(writes_over(|op| m.is_write(op), 2, &both), None);
-        assert!(writes_over(|op| m.is_write(op), 1, &both).is_some());
+        let most = WRITE_SET.len() as u32;
+        assert_eq!(writes_over(|op| m.is_write(op), most, &every), None);
+        assert!(writes_over(|op| m.is_write(op), most.saturating_sub(1), &every).is_some());
+        // A write route is a rest route of a method other than GET, and
+        // every such route is a write: the host takes a rest route's
+        // class from its method (table.rs, `planned_of`), the mapping
+        // from its pool, and the two agree.
+        for r in m.routes.iter().filter(|r| r.kind == Kind::Rest) {
+            let changes = r.method.as_deref().is_some_and(|x| x != "GET");
+            assert_eq!(m.is_write(&r.operation), changes, "{}", r.operation);
+        }
         assert!(writes_over(|op| m.is_write(op), 9, &[write("tickets.notes", false)]).is_some());
         assert!(writes_over(|op| m.is_write(op), 9, &[write("labels.delete", false)]).is_some());
     }
@@ -764,7 +943,7 @@ mod proofs {
     /// The write operations of the mapping's shape: the stand-in for
     /// [`Mapping::is_write`] over the parsed mapping, which a proof cannot
     /// read from `routes.json` within any bound. It reads the names from
-    /// `WRITE_SET`, the one home of the two writes, which the test
+    /// `WRITE_SET`, the one home of the writes, which the test
     /// `the_writes_are_the_routes_on_the_writes_pool` ties to the
     /// committed mapping.
     fn a_write(operation: &str) -> bool {
@@ -774,22 +953,35 @@ mod proofs {
     /// The write cap: a call goes over exactly when it names an operation
     /// that is not a write, or makes more writes than the cap, a
     /// conditional second write counted like any. Every cap, every call
-    /// of up to three writes among the two writes and one other.
+    /// of up to three writes, each any write of `WRITE_SET` or one
+    /// operation that is no write. This is the rule the writer of every
+    /// write call asks before each write (`writes_rest::Writer`).
+    /// The unwind bound is one more than the longest write name (19 bytes),
+    /// so every name comparison unwinds in full.
     #[kani::proof]
     #[kani::stub(std::fmt::format, no_message)]
     #[kani::stub(core::slice::memchr::memchr, first_byte)]
-    #[kani::unwind(16)]
+    #[kani::unwind(20)]
     fn the_write_cap_counts_every_write_and_refuses_the_unlisted() {
+        const UNLISTED: &str = "labels.delete";
         let most: u32 = kani::any();
         let n: usize = kani::any_where(|n| *n <= 3);
         let mut writes = Vec::new();
+        let mut unlisted = false;
         for _ in 0..n {
+            let at: usize = kani::any_where(|i| *i <= WRITE_SET.len());
+            let operation = match WRITE_SET.get(at) {
+                Some((name, _)) => *name,
+                None => {
+                    unlisted = true;
+                    UNLISTED
+                }
+            };
             writes.push(Write {
-                operation: one_of(&["labels.create", "labels.update", "labels.delete"]),
+                operation: operation.to_string(),
                 conditional: kani::any(),
             });
         }
-        let unlisted = writes.iter().any(|w| w.operation == "labels.delete");
         let over = n as u64 > u64::from(most);
         assert!(writes_over(a_write, most, &writes).is_some() == (unlisted || over));
     }
@@ -840,6 +1032,7 @@ mod proofs {
                 credential: String::new(),
             }],
             routes: vec![route],
+            methods: BTreeMap::new(),
         }
     }
 

@@ -1,0 +1,27 @@
+# The answers the laws of tests/writes_change_laws.rs and the unit laws of
+# src/writes_change.rs read: one line each. A copy names the sample or
+# the recording of the factory it is, byte for byte (tehas-factory
+# console/github/tests/samples/open-change, samples/code-host-writes and
+# recorded/code-host, at tehas-app/tehas-factory main). A file made by
+# hand says what it was made from and why no sample serves.
+comment-8-created.json: from the factory's samples/code-host-writes/comment-8-created.json: GitHub's answer to a comment posted on pull request 8
+comment-8-other-project.json: from the factory's samples/code-host-writes/comment-8-other-project.json: a comment answered with the link of another repository's pull request 8
+notes-8-page-1.json: made by hand from comment-8-created.json: the first page of pull request 8's comments, the posted one third, where the read before counted two; the factory's comment is never settled, so its set holds no such page
+pull-41-created-other-head.json: from the factory's samples/open-change/pull-41-created-other-head.json: a pull request answered for another head
+pull-41-created-other-project.json: from the factory's samples/open-change/pull-41-created-other-project.json: a pull request answered for another repository
+pull-41-created-ready.json: from the factory's samples/open-change/pull-41-created-ready.json: a draft asked and answered ready
+pull-41-created.json: from the factory's samples/open-change/pull-41-created.json: GitHub's answer to pull request 41 opened as a draft
+pull-42-created-link-41.json: made by hand from pull-41-created.json: an answer whose number, 42, is not its link's, 41; the factory's samples hold no such answer
+pull-8-open.json: from the factory's samples/code-host-writes/pull-8-open.json: pull request 8, open, two comments on its conversation
+pull-8-other-project.json: from the factory's samples/code-host-writes/pull-8-other-project.json: pull request 8 of another repository, whole in itself
+pulls-create-422.json: made by hand: GitHub's 422 to a pull request whose head has one open already; the factory's writer read gh's exit and kept no answer
+pulls-of-head-41-by-a-person.json: from the factory's samples/open-change/pulls-of-head-41-by-a-person.json: the head's open pull request, opened by a person
+pulls-of-head-41-closed.json: made by hand from pulls-of-head-41.json: the head's pull request closed, as a read of closed pull requests would find it; the factory's samples hold none
+pulls-of-head-41-fork.json: made by hand from pulls-of-head-41.json: a pull request of a branch of the same name in another repository, a fork; the factory's samples hold none
+pulls-of-head-41-other-title.json: from the factory's samples/open-change/pulls-of-head-41-other-title.json: the head's open pull request with another title
+pulls-of-head-41.json: from the factory's samples/open-change/pulls-of-head-41.json: the head's one open pull request, the bot's draft
+pulls-of-head-none.json: from the factory's samples/open-change/pulls-of-head-none.json: no open pull request of the head
+pulls-of-head-other-head.json: from the factory's samples/open-change/pulls-of-head-other-head.json: an answer holding a pull request of another head
+pulls-of-head-two.json: from the factory's samples/open-change/pulls-of-head-two.json: two open pull requests of the head
+pulls-open-all.json: made by hand from pulls-of-head-41.json and pull-8-open.json: every open pull request, as GitHub answers when it does not take the head filter; the factory's samples hold none
+repos-get-widget.json: from the factory's recorded/code-host/widget/repo.json: the repository acme/widget, the same bytes as tests/recorded/code-host/widget/repo.json here

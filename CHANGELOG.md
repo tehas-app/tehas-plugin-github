@@ -2,6 +2,134 @@
 
 ## Unreleased
 
+- The writes are served (tehas-app/tehas-plugin-github#56). The three
+  write handles open bound to the actor the host names, and every write
+  leaves by one path, which holds it to the call's words: each body
+  value and each path value is one of them, whole, a word of the code's
+  own, a marker the one render makes of the call's typed markers, or
+  bytes kept from the item the call read, which reach only that item's
+  update; anything else is `Refused(Invalid)` before the send. The
+  rules every write keeps, stated once: a call text that holds our
+  marker syntax is `Refused(Invalid)` before any request; a failed read
+  before a write is its outcome, with nothing sent; a write is sent
+  once, and one that may have landed (a time limit, a server's error,
+  no answer after the send) is `sent: Maybe`, settled by exactly one
+  read where the method can tell, `sent: No` only where that read shows
+  nothing landed, and never sent again; a call makes at most the writes
+  its method's entry of the methods map names, a conditional one
+  counted, and a write past that is `Refused(Unsupported)` before it is
+  sent; the statuses besides a 2xx a write reads itself are a 422,
+  after which a label made is put back by one update and a change
+  opened is told apart by one read of its head, and a 404 on taking off
+  a mark, which is done.
+  What is not served is named in `tests/replay/NOT_SERVED.md`.
+- The marks writes: a mark put on and taken off a ticket or a change,
+  a mark made or put back, and the factory's marks prepared. A mark is
+  its label as the word table spells it, or a project's own name; a
+  ticket's mark reads nothing first, a change's reads its pull request
+  and goes to its number, a closed change takes none. Taking off an
+  absent mark is done. A mark made whose name the label path cannot
+  carry (a space, a dot or a slash) is `Refused(Invalid)` before any
+  request. The factory's label colours and texts live in
+  the word table, held to the factory's labels file, and prepare names
+  each label it may put back as a word of the call.
+- The tickets writes: a close reads the issue and sends one `PATCH` of
+  its state and reason, or nothing when it is closed already, and
+  answers its `closed_at`. A note sends one `POST`, its markers
+  rendered from the call's typed markers, and answers the comment's
+  REST id and link; one that may have landed is done where the one
+  read of the issue's comments finds the bytes sent at the place the
+  read before counted, written by an App account, and stays
+  `sent: Maybe` where another author wrote them. An edit holds the
+  issue to its revision and sends
+  one `PATCH` of what changes, its body rendered again from the parsed
+  layout and the call's text, byte equal to the factory's edit of the
+  same body: CRLF, a lone CR and text on the line before or after a
+  marker are kept as the factory keeps them. A marker edit without text
+  keeps the issue's own text and markers, which go back only to that
+  issue's update. A stored body that does not render back to its own
+  bytes is refused, never rewritten. An edit that changes only the
+  carriage returns of the body leaves the revision as it is, and sends
+  nothing.
+- The blueprint writes: a blueprint opened, a comment on one, and a
+  blueprint edited, as the in-tree adapter does them, each answer held
+  to its own repository and issue; an edit that changes only carriage
+  returns sends nothing. The comment edit is built behind one switch
+  and answers `Refused(Unsupported)` with no request in this release:
+  the reads refuse a comment edited since it was written, since who
+  edited it is no word of the rest answer, so a served edit would make
+  its own comment and its blueprint's comment page unreadable. It is
+  lifted with tehas-app/tehas-plugin-github#57, which serves the read
+  of a comment's editor. As built, it edits through a handle of `ours`
+  alone, holds the comment to `since` by the sum of its body, the
+  revision both comment reads give, and renders its body through the
+  same render as a ticket's edit; every refusal of its marker guard
+  comes before any request.
+- The change writes: an open reads the repository once, for the
+  head's owner and the full name every pull request is held to, then
+  the head's open pull requests; one already open is `Refused(Exists)`
+  with nothing sent. It sends one `POST` of the title, head, base,
+  draft and body, with a closing line per blueprint GitHub does not
+  already read as said; a 422 is `Refused(Exists)` where one read of
+  the head finds a change, else `Refused(Invalid)`. Every pull request
+  an answer holds must be of the head and the repository. A comment on
+  a change reads the pull request, sends one `POST`, and answers the
+  comment's REST id and link; markers are refused before any request.
+  One that may have landed is settled as a note is, by the bytes sent
+  and an App account's authorship.
+- One marker module renders, checks and lays out every body with
+  markers, and the tickets and blueprints writes call it; the live
+  text a change's closing lines are read through is the reader's.
+  `site.marker-text` answers the words the component writes for a
+  marker, the one render's bytes, and `""` for one the table cannot
+  write.
+- A comment read gives its REST number as its id, the number the
+  comment writes take; a node id given to a write is `NotFound` with
+  no request. The comments by id are served: one `comments.get` each,
+  in the order asked, each with its own answer, held to the comment
+  asked and to an issue of the repository its own API link names. One
+  call asks at most 100, one page of a blueprint's comments: past that,
+  each id answers `Refused(Invalid)` and nothing is asked.
+- The route table names its methods: a `methods` map gives each port
+  method the plugin serves, by the shim's entry name, the factory's
+  credential, the most writes one call may make, a conditional one
+  counted, which the component holds each call to as well, and every
+  route it may send, its reads before and after a
+  write included; a write method carries its intent. Thirteen rest
+  routes join the table, each under `/repos/{owner}/{repo}` of the
+  instance: six reads (`repos.get`, `issues.get`, `comments.get`,
+  `labels.get`, `pulls.get`, `pulls.by_head`) and seven writes
+  (`issues.create`, `issues.update`, `issues.comment`,
+  `comments.update`, `issue_labels.add`, `issue_labels.remove`,
+  `pulls.create`). A comment's edit binds the comment's id to the
+  call's intent, so the host sends it to that comment alone. No
+  graphql route is added and `operations.json` is unchanged: no route
+  is a mutation. The table departs from the factory's bytes here;
+  `tests/test_methods.py` holds the map to the host's schema and the
+  gate's rules. The write routes an issue shares with blueprints and
+  changes (an issue's update and comment, a label put on and taken off)
+  bind their issue as the call's own `no`, so the host fills it and
+  refuses another (tehas-app/tehas-factory#4684). Each served method's
+  entry names every route its code sends and no other, a law driving
+  each write method holds it so: a change opened names the
+  repository's read, the comments by id name `comments.get`, and a
+  note and a comment on a change
+  name `tickets.notes`, the one read that settles either where it may
+  have landed.
+- The reads of one repository and one issue are served over GitHub's
+  rest API, as the factory's port reads them: the facts, all six words,
+  and the remote, the https clone link the answer gives, on the
+  repository's read (`repos.get`); the blueprint (`issues.get`, the
+  body's last edit on `BodyEdit` where it changed, and the comments the
+  depth takes on `tickets.notes`), its comments (one page, `Unread(Cut)`
+  past it or past the bound), and the ticket at depth cut (`issues.get`
+  and `IssueFirst`). A pull request's number is `NotFound`; a window of
+  a ticket's history, and a comment edited since it was written, are
+  refused, `Refused(Unsupported)`. A ticket's 404 reads the repository
+  once, as the factory's does: `NotFound` where the repository answers,
+  `Forbidden` where it is absent too. The changes read serves bodies, on
+  the Bodies twin of each pulls document, each with the blueprints its
+  text says it closes, read by the factory's closing words.
 - A graphql call names its persisted operation under the key the host's
   gate reads: the bytes it hands the `http` import parse to exactly
   `{"operation": <name>, "variables": {}}`, the name of the document
@@ -223,10 +351,9 @@
   served set refuses, and a served read whose answer does not decode
   fails closed rather than guessing. The laws of the closed state are
   gone with the state.
-- The build notes no longer say the mark's name and the marker's text
-  answer the empty word: `mark_name` reads the closed set from the
-  committed word table (`src/table.rs`), and only `marker_text`
-  answers the empty word.
+- The build notes no longer say the mark's name answers the empty
+  word: `mark_name` reads the closed set from the committed word table
+  (`src/table.rs`).
 - The build notes name the factory change that froze the adapter world,
   tehas-app/tehas-factory#4527, as the source of `wit/`. Notes only.
 - The world's doc lines now read in the world's own words: `wit/` is

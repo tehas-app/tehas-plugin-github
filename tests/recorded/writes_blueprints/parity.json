@@ -1,0 +1,106 @@
+{
+ "cases": [
+  {
+   "from": "console/github/tests/blueprint_writes.rs:1350 a_comments_edit_reads_it_then_sends_its_body_on_standard_input_keeping_its_marker",
+   "body": "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones or the site's?",
+   "item": "7",
+   "text": "Which defaults: the shipped ones.",
+   "set": [],
+   "drop": [],
+   "want": "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones."
+  },
+  {
+   "from": "console/github/tests/blueprint_writes.rs:1574 a_comments_edit_with_nothing_to_change_reads_and_writes_nothing",
+   "body": "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones or the site's?",
+   "item": "7",
+   "text": "Which defaults: the shipped ones or the site's?",
+   "set": [],
+   "drop": [],
+   "want": null
+  },
+  {
+   "from": "console/github/tests/ticket_writes.rs:907 an_edit_keeps_every_other_byte_and_every_marker_it_is_not_told_to_change_where_it_was, its first case",
+   "body": "<!-- tehas:finish issue=7 result=opened -->\nOld text.\r\n\r\n<!-- tehas:blocked by=3 -->",
+   "item": "7",
+   "text": "New text.",
+   "set": [],
+   "drop": [],
+   "want": "<!-- tehas:finish issue=7 result=opened -->\nNew text.\r\n\r\n<!-- tehas:blocked by=3 -->"
+  },
+  {
+   "from": "console/github/tests/ticket_writes.rs:931 a_marker_dropped_takes_its_line_or_its_words_and_one_space, its third case",
+   "body": "A.\r\n\r\n<!-- tehas:hold-cleared -->",
+   "item": "7",
+   "text": "A.",
+   "set": [],
+   "drop": [
+    [
+     "hold-cleared",
+     null
+    ]
+   ],
+   "want": "A.\r\n"
+  },
+  {
+   "from": "console/github/tests/ticket_writes.rs:966 a_last_attempts_edit_writes_the_bytes_1x_wrote",
+   "body": "Fix it.\r\n\r\n",
+   "item": "7",
+   "text": "Fix it.",
+   "set": [
+    {
+     "last-attempt": {
+      "base": "0000000000000000000000000000000000000000000000000000000000000000",
+      "note": "### The last attempt ran out of time\n\nThe last cycle on this text was stopped in develop: the developer ran past its time bound. Its work was not pushed, and the next cycle starts from a clean checkout.\n\nPlan a smaller change: finish one part well, or say in this issue what to leave out. This section is the factory's; edit or delete it as you like."
+     }
+    }
+   ],
+   "drop": [],
+   "want": "Fix it.\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\n### The last attempt ran out of time\n\nThe last cycle on this text was stopped in develop: the developer ran past its time bound. Its work was not pushed, and the next cycle starts from a clean checkout.\n\nPlan a smaller change: finish one part well, or say in this issue what to leave out. This section is the factory's; edit or delete it as you like.\n<!-- /tehas:last-attempt -->"
+  },
+  {
+   "from": "console/github/tests/ticket_writes.rs:981 a_last_attempt_set_goes_at_the_end_in_place_of_an_older_one_and_keeps_the_text",
+   "body": "Fix it.\r\n\r\n- one\r\n- two\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nOld note.\n<!-- /tehas:last-attempt -->\n<!-- tehas:blocked by=3 -->",
+   "item": "7",
+   "text": "Fix it.\r\n\r\n- one\r\n- two",
+   "set": [
+    {
+     "last-attempt": {
+      "base": "0000000000000000000000000000000000000000000000000000000000000000",
+      "note": "New note."
+     }
+    }
+   ],
+   "drop": [],
+   "want": "Fix it.\r\n\r\n- one\r\n- two\n\n<!-- tehas:blocked by=3 -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNew note.\n<!-- /tehas:last-attempt -->"
+  },
+  {
+   "from": "console/github/tests/ticket_writes.rs:1016 an_edit_that_changes_nothing_sends_no_patch, its first case",
+   "body": "<!-- tehas:blocked by=3 -->\nText\n",
+   "item": "7",
+   "text": "Text",
+   "set": [],
+   "drop": [
+    [
+     "hold-cleared",
+     null
+    ]
+   ],
+   "want": null
+  },
+  {
+   "from": "console/github/tests/ticket_writes.rs:1016 an_edit_that_changes_nothing_sends_no_patch, its second case",
+   "body": "Text.\n\n<!-- tehas:blocked by=3 -->",
+   "item": "7",
+   "text": "Text.",
+   "set": [
+    {
+     "blocked": [
+      "3"
+     ]
+    }
+   ],
+   "drop": [],
+   "want": null
+  }
+ ]
+}

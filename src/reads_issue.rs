@@ -1,0 +1,889 @@
+//! The reads of one repository and one issue over GitHub's rest API: the
+//! code host's facts and git remote (`repos.get`), a blueprint and a
+//! ticket (`issues.get`, with the questions the factory asks beside it),
+//! and a blueprint's comments (`issues.get`, then `tickets.notes`). Each
+//! read names the operations it asks by their names in the route table,
+//! never a path, and hands them to an [`Ask`]: the export's handle in the
+//! component, a fake keyed by operation name in the laws. The readers of
+//! the answers are pure, and nothing here is made up: a field every
+//! answer has that does not read is `Unread(Malformed)`, an answer of
+//! another item or one that disagrees with itself is
+//! `Unread(Inconsistent)`, and a part of a read this component cannot
+//! ask whole is the ports' `Refused(Unsupported)`, never a guess.
+//!
+//! The parity reference is the factory's built-in adapter: its
+//! `port/code_host.rs` (`read_facts`), `port/code_host/remote.rs`,
+//! `port/blueprints.rs` (`blueprint`, `comments`, `issue_of`,
+//! `last_comments`, `whole_comments`, `comments_from`) and `ticket.rs`
+//! (`GitHub::ticket`), each cited where its rule is kept.
+
+use serde_json::Value;
+use tehas_ports::{Outcome, Refusal, Unread};
+
+use crate::bindings::exports::tehas::adapter::site as wit_site;
+use crate::bindings::tehas::adapter::outcome as wit_out;
+use crate::reads_graphql;
+use crate::reads_rest;
+use crate::routes::{self, Call};
+
+/// The repository's rest read.
+pub const REPOS_GET: &str = "repos.get";
+
+/// The issue's rest read.
+pub const ISSUES_GET: &str = "issues.get";
+
+/// A page of the issue's comments, the rest read the notes read serves.
+pub const NOTES: &str = "tickets.notes";
+
+/// The body's last edit, one persisted question.
+pub const BODY_EDIT: &str = "BodyEdit";
+
+/// What stands beside a ticket, one persisted question.
+pub const ISSUE_FIRST: &str = "IssueFirst";
+
+/// The read of one comment by its REST number.
+pub const COMMENT_GET: &str = "comments.get";
+
+/// The comments a page of GitHub's rest list holds at most.
+const PER_PAGE: usize = 100;
+
+/// The most pages of comments one read turns, the factory's bound
+/// (`port/blueprints.rs`, `COMMENT_PAGES_MAX`).
+const COMMENT_PAGES_MAX: usize = 100;
+
+/// How much of a text depth cut keeps, in characters (`ticket.rs`,
+/// `CUT_TEXT`).
+const CUT_TEXT: usize = 200;
+
+/// A 2xx answer of the site: its headers and its body.
+pub struct Answered {
+    /// The headers on the host's allow-list.
+    pub headers: Vec<(String, String)>,
+    /// The body.
+    pub body: Vec<u8>,
+}
+
+/// The one way the reads here ask the site: an operation of the route
+/// table by its name, with the call's words, answered by its 2xx answer
+/// or by the outcome the status or the host's error reads as (a 404 or a
+/// 410 the ports' `NotFound`, by the status table).
+pub trait Ask {
+    /// Ask `operation` once with `call`.
+    fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome>;
+}
+
+impl<F: FnMut(&str, Call) -> Result<Answered, Outcome>> Ask for F {
+    fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome> {
+        self(operation, call)
+    }
+}
+
+/// An unread answer as the ports' outcome.
+fn unread(word: Unread) -> Outcome {
+    Outcome::Unread(word)
+}
+
+/// The words of a call that asks one issue by number, and maybe a page
+/// of its comments: the number under the routes' `number` and the query
+/// pairs given.
+fn issue_call(number: u64, query: Vec<(String, String)>) -> Call {
+    Call {
+        arguments: vec![("number".to_string(), number.to_string())],
+        query,
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The words of a persisted question: none. The host fills every
+/// variable of a persisted operation, the owner and the name from the
+/// instance and the number from the port call in flight.
+fn question() -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The number a read asks by, checked before any request by the routes'
+/// own `number` rule: a number that breaks it is `Refused(Invalid)`.
+fn asked_number(word: &str) -> Result<u64, Outcome> {
+    match (routes::check_value("number", word), word.parse::<u64>()) {
+        (Ok(()), Ok(number)) if number > 0 => Ok(number),
+        _ => Err(Outcome::Refused(Refusal::Invalid)),
+    }
+}
+
+/// The number a ticket key asks by: a key that is no number cannot be
+/// asked by number, `Refused(Unsupported)`.
+fn ticket_number(key: &wit_site::TicketKey) -> Result<u64, Outcome> {
+    match key {
+        wit_site::TicketKey::Number(word) => asked_number(word),
+        wit_site::TicketKey::Key(_) => Err(Outcome::Refused(Refusal::Unsupported)),
+    }
+}
+
+// The facts and the remote.
+
+/// The facts read: the repository's rest read, every field the world's
+/// record names read from it. See [`read_facts`].
+pub fn facts<A: Ask>(host: &mut A) -> Result<wit_site::Facts, Outcome> {
+    let answer = host.ask(REPOS_GET, question())?;
+    read_facts(&answer.body).map_err(unread)
+}
+
+/// The facts of the repository's rest read, as the factory reads them
+/// (`port/code_host.rs`, `read_facts`): the id the repository's own
+/// number, the one a rename and a move keep and the pin of a write handle
+/// holds (shim.rs, `confirm`), which is the same number the graphql
+/// documents answer as the repository's `databaseId`; the name the site's
+/// `full_name`, folded as the world asks; public where it is not private;
+/// the tracker on where it has issues; archived; and the default branch.
+/// A field every repository has that does not read is `Unread(Malformed)`.
+/// An answer whose `full_name` is not its own owner and name, or whose
+/// page is not that name's on github.com, is of no one repository:
+/// `Unread(Inconsistent)`.
+pub fn read_facts(body: &[u8]) -> Result<wit_site::Facts, Unread> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
+    let read = repository_of(&v).ok_or(Unread::Malformed)?;
+    if !read.whole {
+        return Err(Unread::Inconsistent);
+    }
+    Ok(read.facts)
+}
+
+/// The repository an answer names, read.
+struct Repository<'a> {
+    facts: wit_site::Facts,
+    /// The site's own spelling of `owner/name`.
+    full_name: &'a str,
+    /// The answer agrees with itself: `full_name` is its owner and name,
+    /// and its page that name's on github.com.
+    whole: bool,
+}
+
+/// The repository of a rest answer, None where a field does not read.
+fn repository_of(v: &Value) -> Option<Repository<'_>> {
+    let flag = |k: &str| v.get(k).and_then(Value::as_bool);
+    let text = |k: &str| v.get(k).and_then(Value::as_str);
+    let id = v.get("id").and_then(Value::as_u64).filter(|id| *id > 0)?;
+    let full_name = text("full_name").filter(|n| !n.is_empty())?;
+    let name = text("name").filter(|n| !n.is_empty())?;
+    let owner = v
+        .get("owner")
+        .and_then(|o| o.get("login"))
+        .and_then(Value::as_str)
+        .filter(|o| !o.is_empty())?;
+    let page = text("html_url")?;
+    let default_branch = text("default_branch").filter(|b| !b.is_empty())?;
+    let facts = wit_site::Facts {
+        id: Some(id.to_string()),
+        name: full_name.to_ascii_lowercase(),
+        public: !flag("private")?,
+        tracker_on: flag("has_issues")?,
+        archived: flag("archived")?,
+        default_branch: default_branch.to_string(),
+    };
+    let whole = full_name.eq_ignore_ascii_case(&format!("{owner}/{name}"))
+        && page.eq_ignore_ascii_case(&format!("https://github.com/{full_name}"));
+    Some(Repository {
+        facts,
+        full_name,
+        whole,
+    })
+}
+
+/// The remote read: the repository's rest read, and its https clone
+/// link as the site gives it. See [`read_remote`]. Both accesses read the
+/// one link: the remote carries no credential, in its text or beside it,
+/// and git authenticates a push through the credential its host gives it,
+/// as the factory's remote does (`port/code_host/remote.rs`).
+pub fn remote<A: Ask>(host: &mut A, _access: wit_site::Access) -> Result<String, Outcome> {
+    let answer = host.ask(REPOS_GET, question())?;
+    read_remote(&answer.body)
+}
+
+/// The https clone link of the repository's rest read, read from the
+/// answer and never built from words: `clone_url`, which must be
+/// `https://github.com/<full_name>.git` of the answer's own name. A link
+/// that names a user or a password, a port, or anything but that path is
+/// `Unread(Malformed)`; one of another name is `Unread(Inconsistent)`; a
+/// host other than github.com is a site this component does not serve,
+/// `Refused(Unsupported)`. An answer whose facts do not read reads as
+/// [`read_facts`] says.
+pub fn read_remote(body: &[u8]) -> Result<String, Outcome> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| unread(Unread::Malformed))?;
+    let read = repository_of(&v).ok_or(unread(Unread::Malformed))?;
+    if !read.whole {
+        return Err(unread(Unread::Inconsistent));
+    }
+    let link = v
+        .get("clone_url")
+        .and_then(Value::as_str)
+        .ok_or(unread(Unread::Malformed))?;
+    let rest = strip_folded(link, "https://").ok_or(unread(Unread::Malformed))?;
+    let (host, path) = rest.split_once('/').ok_or(unread(Unread::Malformed))?;
+    if host.is_empty()
+        || host.contains(['@', ':'])
+        || !reads_rest::web_link(link)
+        || link.contains(['?', '#'])
+    {
+        return Err(unread(Unread::Malformed));
+    }
+    if !host.eq_ignore_ascii_case("github.com") {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    if !path.eq_ignore_ascii_case(&format!("{}.git", read.full_name)) {
+        return Err(unread(Unread::Inconsistent));
+    }
+    Ok(link.to_string())
+}
+
+/// `text` after `prefix`, the prefix's ASCII case folded.
+fn strip_folded<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &text[prefix.len()..])
+}
+
+// The issue.
+
+/// One issue of the rest read, as the blueprint and the ticket read it.
+pub struct Issue {
+    /// Its number.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its body as the site holds it, markers in; empty for a null body.
+    pub raw: String,
+    /// The answer has a body, null or not.
+    pub body_given: bool,
+    /// It is open.
+    pub open: bool,
+    /// Why it closed, the site's word, where it is closed.
+    pub reason: Option<String>,
+    /// When it closed, where it is closed.
+    pub closed: Option<i64>,
+    /// Who opened it; None where the site names nobody.
+    pub author: Option<wit_site::Account>,
+    /// How its author stands to the project, where the site says.
+    pub relation: Option<wit_out::Relation>,
+    /// When it was opened.
+    pub created: i64,
+    /// When the site last saw it change.
+    pub updated: i64,
+    /// The site's count of its comments.
+    pub comments: usize,
+    /// Its labels: each name, and the node id where the answer gives one.
+    pub labels: Vec<(String, Option<String>)>,
+    /// The accounts it is assigned to.
+    pub assignees: Vec<wit_site::Account>,
+    /// The site's type of it, by name, where it has one.
+    pub kind: Option<String>,
+    /// Its milestone: number, title, open, due.
+    pub milestone: Option<wit_out::TargetName>,
+    /// Where a person opens it.
+    pub link: String,
+}
+
+impl Issue {
+    /// Its `updated_at` moved from its `created_at`: its body may have
+    /// been edited since it was opened (`port/blueprints.rs`, `Stamp`).
+    fn touched(&self) -> bool {
+        self.updated != self.created
+    }
+}
+
+/// The issue of the rest read of issue `number`, as the factory reads it
+/// (`port/blueprint_writes.rs`, `read_issue`; `port/blueprints.rs`,
+/// `issue_of`): a pull request, which GitHub answers at an issue's path
+/// too, is no issue, `NotFound`; an answer of another number, or whose
+/// link is not the issue's own page on github.com, is
+/// `Unread(Inconsistent)`; a field every issue has that does not read is
+/// `Unread(Malformed)`.
+pub fn read_issue(number: u64, body: &[u8]) -> Result<Issue, Outcome> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| unread(Unread::Malformed))?;
+    if !v.is_object() {
+        return Err(unread(Unread::Malformed));
+    }
+    if v.get("pull_request").is_some_and(|p| !p.is_null()) {
+        return Err(Outcome::NotFound);
+    }
+    let issue = issue_of(&v).ok_or(unread(Unread::Malformed))?;
+    let own = format!("/issues/{number}");
+    if issue.number != number
+        || !issue.link.starts_with("https://github.com/")
+        || !issue.link.ends_with(&own)
+    {
+        return Err(unread(Unread::Inconsistent));
+    }
+    Ok(issue)
+}
+
+/// The issue of a rest answer, None where a field does not read.
+fn issue_of(v: &Value) -> Option<Issue> {
+    let text = |k: &str| v.get(k).and_then(Value::as_str);
+    let number = v.get("number").and_then(Value::as_u64).filter(|n| *n > 0)?;
+    let link = text("html_url").filter(|l| reads_rest::web_link(l))?;
+    let body_given = v.get("body").is_some();
+    let raw = match v.get("body") {
+        None | Some(Value::Null) => String::new(),
+        Some(body) => body.as_str()?.to_string(),
+    };
+    let open = match text("state")? {
+        "open" => true,
+        "closed" => false,
+        _ => return None,
+    };
+    let closed = match v.get("closed_at") {
+        None | Some(Value::Null) => None,
+        Some(at) => Some(reads_rest::epoch(at.as_str()?)?),
+    };
+    let author = match v.get("user") {
+        None | Some(Value::Null) => None,
+        Some(user) => reads_rest::rest_account(user)?,
+    };
+    let labels = match v.get("labels") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(labels) => labels
+            .as_array()?
+            .iter()
+            .map(|label| {
+                let name = label.get("name")?.as_str()?.to_string();
+                let id = match label.get("node_id") {
+                    None | Some(Value::Null) => None,
+                    Some(id) => Some(id.as_str().filter(|i| !i.is_empty())?.to_string()),
+                };
+                Some((name, id))
+            })
+            .collect::<Option<Vec<_>>>()?,
+    };
+    let assignees = match v.get("assignees") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(list) => list
+            .as_array()?
+            .iter()
+            .map(reads_rest::rest_account)
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect(),
+    };
+    let kind = match v.get("type") {
+        None | Some(Value::Null) => None,
+        Some(t) => Some(t.get("name")?.as_str()?.to_string()),
+    };
+    let milestone = match v.get("milestone") {
+        None | Some(Value::Null) => None,
+        Some(m) => Some(milestone_of(m)?),
+    };
+    Some(Issue {
+        number,
+        title: text("title")?.to_string(),
+        raw,
+        body_given,
+        open,
+        reason: text("state_reason").map(str::to_string),
+        closed,
+        author,
+        relation: text("author_association").map(relation_of),
+        created: reads_rest::epoch(text("created_at")?)?,
+        updated: reads_rest::epoch(text("updated_at")?)?,
+        comments: usize::try_from(v.get("comments")?.as_u64()?).ok()?,
+        labels,
+        assignees,
+        kind,
+        milestone,
+        link: link.to_string(),
+    })
+}
+
+/// A milestone of the rest read, in the ports' target words: its number
+/// is the id, its title the site's, open from its state and due from its
+/// date where the answer gives them.
+fn milestone_of(m: &Value) -> Option<wit_out::TargetName> {
+    let open = match m.get("state") {
+        None | Some(Value::Null) => None,
+        Some(state) => match state.as_str()? {
+            "open" => Some(true),
+            "closed" => Some(false),
+            _ => return None,
+        },
+    };
+    let due = match m.get("due_on") {
+        None | Some(Value::Null) => None,
+        Some(at) => Some(reads_rest::epoch(at.as_str()?)?),
+    };
+    Some(wit_out::TargetName {
+        id: m
+            .get("number")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)?
+            .to_string(),
+        title: m.get("title")?.as_str()?.to_string(),
+        open,
+        due,
+    })
+}
+
+/// How an author stands to the project, from GitHub's
+/// `author_association`, as the factory reads it
+/// (`port/code_host/change.rs`, `relation`).
+fn relation_of(word: &str) -> wit_out::Relation {
+    match word {
+        "OWNER" => wit_out::Relation::Owner,
+        "MEMBER" => wit_out::Relation::Member,
+        "COLLABORATOR" => wit_out::Relation::Collaborator,
+        "CONTRIBUTOR" | "FIRST_TIME_CONTRIBUTOR" | "FIRST_TIMER" | "NONE" | "MANNEQUIN" => {
+            wit_out::Relation::Outside
+        }
+        _ => wit_out::Relation::Unknown,
+    }
+}
+
+/// The issue `number`, asked once and read.
+fn ask_issue<A: Ask>(host: &mut A, number: u64) -> Result<Issue, Outcome> {
+    let answer = host.ask(ISSUES_GET, issue_call(number, Vec::new()))?;
+    read_issue(number, &answer.body)
+}
+
+/// The outcome of a ticket's read that failed, judged for absence, as the
+/// factory judges it (console/github/src/tickets.rs:213-247, `visible_or`
+/// and `repository_seen`; tehas-app/tehas-factory#4083): GitHub answers
+/// 404 to a credential that cannot see the repository, and that refusal
+/// is no answer that the issue is gone. One read of the repository tells
+/// them apart: where it answers, the 404 is the issue's own, `NotFound`;
+/// where it is absent too, the read was refused, `Forbidden`; a read that
+/// could not be had passes its own failure on. Every other failure is
+/// passed on as it came, with nothing asked.
+fn visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
+    if why != Outcome::NotFound {
+        return why;
+    }
+    match host.ask(REPOS_GET, question()) {
+        Ok(_) => Outcome::NotFound,
+        Err(Outcome::NotFound) => Outcome::Forbidden,
+        Err(other) => other,
+    }
+}
+
+/// A persisted question of one issue, asked once: the site's word that
+/// it holds no such issue is `NotFound`, any other answer read by `read`.
+fn ask_question<A: Ask, V>(
+    host: &mut A,
+    operation: &str,
+    read: fn(&[u8]) -> Result<V, Unread>,
+) -> Result<V, Outcome> {
+    let answer = host.ask(operation, question())?;
+    if reads_graphql::holds_none(&answer.body, reads_graphql::ASKED_ISSUE) {
+        return Err(Outcome::NotFound);
+    }
+    read(&answer.body).map_err(unread)
+}
+
+/// A read made once more when it comes out `Unread(Inconsistent)`: the
+/// issue changed under it (`port/blueprints.rs`, `twice`).
+fn twice<A: Ask, T>(
+    host: &mut A,
+    mut read: impl FnMut(&mut A) -> Result<T, Outcome>,
+) -> Result<T, Outcome> {
+    match read(host) {
+        Err(Outcome::Unread(Unread::Inconsistent)) => read(host),
+        other => other,
+    }
+}
+
+// The blueprint and its comments.
+
+/// The blueprint read, as the factory's (`port/blueprints.rs`,
+/// `blueprint`): the issue's rest read; where the issue changed since it
+/// was opened, the body's last edit (`BodyEdit`), unedited otherwise;
+/// then the pages of its comments the depth takes (`tickets.notes`),
+/// none at depth cut of no notes, where `more` is the issue's own count's.
+/// A read of comments that comes out `Unread(Inconsistent)` is made once
+/// more, whole. The comments are read as [`comments`] reads them.
+pub fn blueprint<A: Ask>(
+    host: &mut A,
+    no: &str,
+    depth: &wit_site::Depth,
+) -> Result<wit_site::Blueprint, Outcome> {
+    let number = asked_number(no)?;
+    let notes = match depth {
+        wit_site::Depth::Cut(cut) => Some(u32::from(cut.notes)),
+        wit_site::Depth::Last(last) => Some(last.notes),
+        wit_site::Depth::All => None,
+    };
+    let read = |host: &mut A| -> Result<wit_site::Blueprint, Outcome> {
+        let issue = ask_issue(host, number)?;
+        let (edited, editor) = match issue.touched() {
+            true => ask_question(host, BODY_EDIT, reads_graphql::body_edit)?,
+            false => (None, None),
+        };
+        let comments = match notes {
+            Some(n) => last_comments(host, &issue, n as usize)?,
+            None => wit_site::TookComment {
+                items: whole_comments(host, &issue, tehas_ports::ALL_MAX.get() as usize)?,
+                more: false,
+            },
+        };
+        Ok(blueprint_of(issue, edited, editor, comments, depth))
+    };
+    match notes {
+        Some(0) => read(host),
+        _ => twice(host, read),
+    }
+}
+
+/// The blueprint of an issue read, its edit and its comments: the body
+/// through the marker reading as a text of the blueprint, the raw text
+/// where the answer has a body, the revision of the title and the raw
+/// body (`port/blueprint_writes.rs`, `revision`), and at depth cut each
+/// comment's text cut.
+fn blueprint_of(
+    issue: Issue,
+    edited: Option<i64>,
+    editor: Option<wit_site::Account>,
+    mut comments: wit_site::TookComment,
+    depth: &wit_site::Depth,
+) -> wit_site::Blueprint {
+    if matches!(depth, wit_site::Depth::Cut(_)) {
+        for comment in &mut comments.items {
+            comment.body = comment.body.chars().take(CUT_TEXT).collect();
+        }
+    }
+    let (body, markers) = reads_rest::read_markers_of(&issue.raw, Some(issue.number));
+    wit_site::Blueprint {
+        no: issue.number.to_string(),
+        revision: reads_graphql::revision_of(&issue.title, &issue.raw),
+        title: issue.title,
+        body,
+        raw: issue.body_given.then_some(issue.raw),
+        open: issue.open,
+        author: issue.author,
+        author_relation: issue.relation,
+        editor,
+        created: issue.created,
+        edited,
+        markers,
+        comments,
+        link: issue.link,
+    }
+}
+
+/// The comments read: the issue's rest read, so a pull request's number
+/// is `NotFound` and a count past `bound` is `Unread(Cut)` with no page
+/// read (`port/blueprints.rs`, `comments`, `whole_comments`); then one
+/// page of its comments (`tickets.notes`), `bound` a page, never more
+/// than GitHub's hundred. A Link that names a next page is `Unread(Cut)`:
+/// one page of a longer list is never the whole list, and more comments
+/// than `bound` is `Unread(Cut)`. Each comment is read as
+/// [`reads_rest::issue_comments`] reads it; a page with a comment that
+/// was touched is `Refused(Unsupported)`: who edited it, which an answer
+/// or a marker counts from, is no word of the rest answer, and the
+/// question that asks it (`CommentEdits`) takes the comments' node ids,
+/// which no word of the port call in flight carries for the host to fill.
+pub fn comments<A: Ask>(
+    host: &mut A,
+    no: &str,
+    bound: u32,
+) -> Result<wit_site::WholeComment, Outcome> {
+    let number = asked_number(no)?;
+    let bound = bound as usize;
+    twice(host, |host| {
+        let issue = ask_issue(host, number)?;
+        if issue.comments > bound {
+            return Err(unread(Unread::Cut));
+        }
+        let size = bound.clamp(1, PER_PAGE);
+        let page = notes_page(host, number, size, 1)?;
+        if page.next || page.comments.len() > bound {
+            return Err(unread(Unread::Cut));
+        }
+        if page.comments.len() > size {
+            return Err(unread(Unread::Inconsistent));
+        }
+        Ok(page.comments)
+    })
+}
+
+/// `blueprints.comments-by-id`: each comment read by its REST number,
+/// one `comments.get` each, in the order asked, each with its own
+/// answer ([`reads_rest::comment_by_id`]): an id that is no REST number
+/// (a decimal of at most 20 digits, no leading zero, never 0; a node id
+/// among them) is `NotFound` with no request, as the comment writes take
+/// it; the site's failure is that comment's outcome. No id is skipped.
+/// One call asks at most [`PER_PAGE`] ids, what one page of the
+/// blueprint's comments holds: past that, each id answers
+/// `Refused(Invalid)` and no request is made.
+pub fn comments_by_id<A: Ask>(
+    host: &mut A,
+    ids: &[String],
+) -> Vec<(String, Result<wit_site::Comment, Outcome>)> {
+    if ids.len() > PER_PAGE {
+        return ids
+            .iter()
+            .map(|id| (id.clone(), Err(Outcome::Refused(Refusal::Invalid))))
+            .collect();
+    }
+    ids.iter()
+        .map(|id| (id.clone(), comment_by_id(host, id)))
+        .collect()
+}
+
+/// One comment of [`comments_by_id`].
+fn comment_by_id<A: Ask>(host: &mut A, id: &str) -> Result<wit_site::Comment, Outcome> {
+    if !crate::markers_edit::number(id, 20) {
+        return Err(Outcome::NotFound);
+    }
+    let n = id.parse::<u64>().map_err(|_| Outcome::NotFound)?;
+    let call = Call {
+        arguments: vec![("id".to_string(), id.to_string())],
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    };
+    let answer = host.ask(COMMENT_GET, call)?;
+    reads_rest::comment_by_id(n, &answer.body)
+}
+
+/// One page of issue `number`'s comments, `size` a page, page `page`
+/// (1 the oldest), read as [`reads_rest::issue_comments`] reads it; a
+/// page with a touched comment is `Refused(Unsupported)`, as
+/// [`comments`] says.
+fn notes_page<A: Ask>(
+    host: &mut A,
+    number: u64,
+    size: usize,
+    page: usize,
+) -> Result<reads_rest::IssueComments, Outcome> {
+    let query = vec![
+        ("per_page".to_string(), size.to_string()),
+        ("page".to_string(), page.to_string()),
+    ];
+    let answer = host.ask(NOTES, issue_call(number, query))?;
+    let read = reads_rest::issue_comments(number, &answer.headers, &answer.body).map_err(unread)?;
+    if read.touched {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    Ok(read)
+}
+
+/// The newest `n` of the issue's comments, oldest first, with `more`
+/// when it holds more than `n`, as the factory reads them
+/// (`port/blueprints.rs`, `last_comments`): at `n` 0 no page is read and
+/// `more` is the count's; else the issue's count says which page to
+/// start on, and where the pages from there hold fewer than `n`, the
+/// count ran past the list and the read starts again from the first page.
+fn last_comments<A: Ask>(
+    host: &mut A,
+    issue: &Issue,
+    n: usize,
+) -> Result<wit_site::TookComment, Outcome> {
+    if n == 0 {
+        return Ok(wit_site::TookComment {
+            items: Vec::new(),
+            more: issue.comments > 0,
+        });
+    }
+    let first = issue.comments.saturating_sub(n) / PER_PAGE + 1;
+    let mut read = comments_from(host, issue, first, None)?;
+    let mut before = (first - 1) * PER_PAGE;
+    if first > 1 && read.len() < n {
+        read = comments_from(host, issue, 1, None)?;
+        before = 0;
+    }
+    let more = before + read.len() > n;
+    let items = read.split_off(read.len().saturating_sub(n));
+    Ok(wit_site::TookComment { items, more })
+}
+
+/// Every one of the issue's comments, or `Unread(Cut)` past `bound`, with
+/// no page read when the issue's own count is past it
+/// (`port/blueprints.rs`, `whole_comments`).
+fn whole_comments<A: Ask>(
+    host: &mut A,
+    issue: &Issue,
+    bound: usize,
+) -> Result<Vec<wit_site::Comment>, Outcome> {
+    if issue.comments > bound {
+        return Err(unread(Unread::Cut));
+    }
+    comments_from(host, issue, 1, Some(bound))
+}
+
+/// The issue's comments on page `first` and every page after it, until a
+/// page holds fewer than a full page, as the factory reads them
+/// (`port/blueprints.rs`, `comments_from`): more than `bound`, or more
+/// than [`COMMENT_PAGES_MAX`] pages, is `Unread(Cut)`; each comment once,
+/// its number and time rising from the one before, or the read is
+/// `Unread(Inconsistent)`; and over more than one page the issue is read
+/// again after the last and must still hold the count and the time it
+/// was read with.
+fn comments_from<A: Ask>(
+    host: &mut A,
+    issue: &Issue,
+    first: usize,
+    bound: Option<usize>,
+) -> Result<Vec<wit_site::Comment>, Outcome> {
+    let last = issue.comments.saturating_sub(1) / PER_PAGE + 1;
+    if last.saturating_sub(first) + 1 > COMMENT_PAGES_MAX {
+        return Err(unread(Unread::Cut));
+    }
+    let mut all: Vec<wit_site::Comment> = Vec::new();
+    let mut before: Option<(u64, i64)> = None;
+    let mut pages = 0;
+    loop {
+        if pages == COMMENT_PAGES_MAX {
+            return Err(unread(Unread::Cut));
+        }
+        let page = notes_page(host, issue.number, PER_PAGE, first + pages)?;
+        pages += 1;
+        let full = page.comments.len() == PER_PAGE;
+        if page.comments.len() > PER_PAGE {
+            return Err(unread(Unread::Inconsistent));
+        }
+        for comment in page.comments {
+            let id = comment
+                .id
+                .parse::<u64>()
+                .map_err(|_| unread(Unread::Inconsistent))?;
+            if before.is_some_and(|(i, at)| id <= i || comment.created < at) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            before = Some((id, comment.created));
+            all.push(comment);
+        }
+        if bound.is_some_and(|b| all.len() > b) {
+            return Err(unread(Unread::Cut));
+        }
+        if !full {
+            break;
+        }
+    }
+    if pages > 1 {
+        let again = ask_issue(host, issue.number)?;
+        if again.comments != issue.comments || again.updated != issue.updated {
+            return Err(unread(Unread::Inconsistent));
+        }
+    }
+    Ok(all)
+}
+
+// The ticket.
+
+/// The ticket read, as the factory's (`ticket.rs`, `GitHub::ticket`):
+/// the issue's rest read for its digest, text, assignees and close, and
+/// one question (`IssueFirst`) for what stands beside them: its parent,
+/// the closer of its newest close, what it waits on, its parts and the
+/// changes that name it, each whole in that one answer.
+///
+/// The history is the window the depth gives, or `history` where given
+/// (wit/adapter.wit, `tickets.ticket` and `depth`): depth cut gives none,
+/// "a ticket's is empty, with `more`", which is what the factory answers
+/// with no window (`ticket.rs`: `cut.more = true`). A window of history,
+/// depth last or all or `history` given, asks the history's pages, which
+/// this read does not ask yet: `Refused(Unsupported)`, before any request.
+/// At depth cut the text is cut to the factory's bound.
+pub fn ticket<A: Ask>(
+    host: &mut A,
+    key: &wit_site::TicketKey,
+    depth: &wit_site::Depth,
+    history: Option<&wit_site::Window>,
+) -> Result<wit_site::Ticket, Outcome> {
+    let number = ticket_number(key)?;
+    let window = history.is_some() || !matches!(depth, wit_site::Depth::Cut(_));
+    if window {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    let answer = host
+        .ask(ISSUES_GET, issue_call(number, Vec::new()))
+        .map_err(|why| visible_or(host, why))?;
+    let issue = read_issue(number, &answer.body)?;
+    let (answered, beside) = ask_question(host, ISSUE_FIRST, reads_graphql::issue_first)?;
+    if answered != number {
+        return Err(unread(Unread::Inconsistent));
+    }
+    let beside = beside.map_err(unread)?;
+    Ok(ticket_of(issue, beside, depth))
+}
+
+/// The ticket of an issue read and what stands beside it.
+fn ticket_of(
+    issue: Issue,
+    beside: reads_graphql::Beside,
+    depth: &wit_site::Depth,
+) -> wit_site::Ticket {
+    let state = match issue.open {
+        true => wit_out::TicketState::Open,
+        false => wit_out::TicketState::Closed(match issue.reason.as_deref() {
+            // No original of a duplicate is asked: it reads as the
+            // digest's (`ticket.rs`, `reason`).
+            Some("not_planned" | "duplicate") => wit_out::CloseReason::NotPlanned,
+            _ => wit_out::CloseReason::Done,
+        }),
+    };
+    let mut marks = Vec::new();
+    let mut labels = Vec::new();
+    let mut marks_held = Vec::new();
+    for (name, id) in &issue.labels {
+        labels.push(name.clone());
+        if let Some(mark) = reads_graphql::mark_of(name) {
+            if let Some(id) = id {
+                marks_held.push(wit_site::MarkHeld {
+                    mark: mark.clone(),
+                    id: id.clone(),
+                });
+            }
+            marks.push(mark);
+        }
+    }
+    let digest = wit_site::TicketDigest {
+        key: wit_site::TicketKey::Number(issue.number.to_string()),
+        title: issue.title.clone(),
+        state,
+        kind: issue.kind.as_deref().map(reads_graphql::kind_of),
+        priority: wit_site::Priority::Normal,
+        marks,
+        labels,
+        marks_held,
+        target: issue.milestone.clone(),
+        author: issue.author.clone(),
+        parent: beside.parent,
+        stable_id: None,
+        url: Some(issue.link.clone()),
+        parent_stable_id: None,
+        created: issue.created,
+        updated: issue.updated,
+        revision: reads_graphql::revision_of(&issue.title, &issue.raw),
+        link: issue.link.clone(),
+    };
+    let (text, markers) = reads_rest::read_markers_of(&issue.raw, Some(issue.number));
+    let text = match depth {
+        wit_site::Depth::Cut(_) => text.chars().take(CUT_TEXT).collect(),
+        _ => text,
+    };
+    wit_site::Ticket {
+        digest,
+        text,
+        raw: Some(issue.raw),
+        closed: issue.closed,
+        closer: match issue.open {
+            true => None,
+            false => beside.closer,
+        },
+        parts: beside.parts,
+        blockers: beside.blockers,
+        assignees: issue.assignees,
+        markers,
+        mentioned_by: beside.mentioned_by,
+        history: wit_site::TookTicketEvent {
+            items: Vec::new(),
+            more: true,
+        },
+    }
+}

@@ -1,0 +1,11 @@
+# The answers and cases the laws of tests/writes_blueprints_laws.rs read:
+# one line each. A copy names the in-tree adapter's file it is, byte for
+# byte, at the factory revision the top PROVENANCE names
+# (tehas-factory console/github/tests/samples/blueprint-writes). A file
+# made here says where its words came from.
+comment-7-question.json: from the factory's samples/blueprint-writes/comment-7-question.json: the question comment of issue 7, its marker in, written by the factory's bot
+comment-created.json: from the factory's samples/blueprint-writes/comment-created.json: GitHub's answer to a comment posted on issue 7
+issue-7.json: from the factory's samples/blueprint-writes/issue-7.json: issue 7 as its read before an edit or a comment answers it
+issue-created.json: from the factory's samples/blueprint-writes/issue-created.json: GitHub's answer to issue 42 opened
+pull-8.json: from the factory's samples/blueprint-writes/pull-8.json: pull request 8 read as an issue, which is no blueprint
+parity.json: made here: the in-tree fixtures of markers::edit, each case's inputs and expected bytes copied from the factory test it names (console/github/tests/blueprint_writes.rs and ticket_writes.rs), the expected None where the in-tree edit sends nothing

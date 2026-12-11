@@ -14,6 +14,13 @@
 //! send their `http.request`s through the shell; the readers of their
 //! answers, and the rest of the port's answers, join the same way.
 //!
+//! The writes (tehas-app/tehas-plugin-github#56) leave through one
+//! module, `writes_rest`, which sends each write once and builds its
+//! body only from the call's words; the export calls one function of a
+//! realm module for each write method (`writes_marks`, `writes_tickets`,
+//! `writes_blueprints`, `writes_change`). The one marker render the
+//! tickets and blueprints realms write by is `markers_edit`.
+//!
 //! No library crate depends on this one: a program's wiring does.
 
 // No crate-wide prohibition of unsafe code: the two wit-bindgen macro
@@ -30,7 +37,9 @@ extern crate self as github_adapter;
 
 pub mod adapter_export;
 pub mod bindings;
+pub mod closing;
 pub mod corpus;
+pub mod markers_edit;
 pub mod reads_graphql;
 pub mod reads_rest;
 pub mod routes;
@@ -38,3 +47,8 @@ pub mod status;
 pub mod table;
 pub mod transport;
 pub mod wit_shell;
+pub mod writes_blueprints;
+pub mod writes_change;
+pub mod writes_marks;
+pub mod writes_rest;
+pub mod writes_tickets;

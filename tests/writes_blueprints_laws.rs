@@ -1,0 +1,1702 @@
+//! The blueprint writes' laws (tehas-app/tehas-plugin-github#56): each
+//! write of `writes_blueprints` driven through a [`Writer`] over a
+//! counting fake host, at the interface, against the in-tree adapter's
+//! behaviour (the factory's console/github/src/port/blueprint_writes.rs
+//! and console/github/src/markers.rs, cited at each law).
+//!
+//! The mapping the laws load is `tests/recorded/writes_blueprints/routes.json`:
+//! the seven routes these writes and their reads name, as the route
+//! table's own work names them, beside the committed origins. The
+//! answers are the in-tree adapter's samples, byte for byte; the parity
+//! cases are its fixtures, inputs and expected bytes
+//! (`tests/recorded/writes_blueprints/PROVENANCE`).
+
+use std::ptr::NonNull;
+use std::sync::{Mutex, Once};
+
+use github_adapter::adapter_export::BlueprintWrites;
+use github_adapter::bindings::exports::tehas::adapter::site::GuestBlueprintWrites;
+use github_adapter::bindings::tehas::adapter::outcome as wo;
+use github_adapter::markers_edit;
+use github_adapter::routes::{self, Mapping};
+use github_adapter::transport::{Answer, Error, Outbound, Transport};
+use github_adapter::writes_blueprints::{self as wb};
+use github_adapter::writes_rest::Writer;
+use github_adapter::writes_rest::{Field, Piece};
+use serde_json::Value;
+use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
+
+// ------------------------------------------------------------ the fakes
+
+/// A counting fake host: every request it is asked, and its replies in
+/// turn, the last one again past them.
+struct Counting {
+    asked: Vec<Outbound>,
+    replies: Vec<Result<Answer, Error>>,
+}
+
+impl Transport for Counting {
+    fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
+        self.asked.push(request.clone());
+        match self.replies.len() {
+            0 => Ok(status(599, "")),
+            1 => self.replies[0].clone(),
+            _ => self.replies.remove(0),
+        }
+    }
+}
+
+fn host(replies: Vec<Result<Answer, Error>>) -> Counting {
+    Counting {
+        asked: Vec::new(),
+        replies,
+    }
+}
+
+fn status(code: u16, body: &str) -> Answer {
+    Answer {
+        status: code,
+        headers: Vec::new(),
+        body: body.as_bytes().to_vec(),
+    }
+}
+
+fn ok(code: u16, body: &str) -> Result<Answer, Error> {
+    Ok(status(code, body))
+}
+
+fn timeout() -> Result<Answer, Error> {
+    Err(Error::Timeout(wo::Sent::Maybe))
+}
+
+fn mapping() -> Mapping {
+    routes::load(include_str!("../src/routes.json")).expect("the committed mapping")
+}
+
+fn sample(name: &str) -> String {
+    let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/recorded/writes_blueprints")
+        .join(name);
+    std::fs::read_to_string(at).expect("a sample")
+}
+
+/// `sample` with its fields set.
+fn with(name: &str, fields: &[(&str, Value)]) -> String {
+    let mut v: Value = serde_json::from_str(&sample(name)).expect("json");
+    for (k, x) in fields {
+        v[*k] = x.clone();
+    }
+    v.to_string()
+}
+
+fn ours() -> wo::Actor {
+    wo::Actor::Ours(wo::Scope::Full)
+}
+
+/// The factory's account id the in-tree samples carry
+/// (comment-7-question.json, its user).
+const BOT: u64 = 100001;
+
+/// A comment's revision as both comment reads give it
+/// (src/reads_rest.rs, `text_sum`): the sha256 of its body, carriage
+/// returns dropped.
+fn sum_of(body: &str) -> String {
+    tehas_core::sum::sha256_hex(body.replace('\r', "").as_bytes())
+}
+
+/// The revision of the question comment with no marker
+/// ([`plain_question`]).
+fn question_at() -> String {
+    sum_of("Which defaults: the shipped ones or the site's?")
+}
+
+/// The revision of the question comment as recorded, its marker in.
+fn marked_at() -> String {
+    let v: Value = serde_json::from_str(&sample("comment-7-question.json")).expect("json");
+    sum_of(v["body"].as_str().expect("a body"))
+}
+
+/// The body sent by request `i`, as JSON.
+fn sent(fake: &Counting, i: usize) -> Value {
+    serde_json::from_slice(fake.asked[i].body.as_deref().expect("a body")).expect("json")
+}
+
+fn methods(fake: &Counting) -> Vec<String> {
+    fake.asked.iter().map(|o| o.method.clone()).collect()
+}
+
+/// The revision of a title and a body, as the plugin's reads give it
+/// (src/reads_graphql.rs `revision_of`, the factory's `text_revision`).
+fn revision_of(title: &str, body: &str) -> String {
+    let title = title.replace(['\r', '\n'], "");
+    let body = body.replace('\r', "");
+    format!(
+        "{}:{}",
+        tehas_core::sum::sha256_hex(title.as_bytes()),
+        tehas_core::sum::sha256_hex(body.as_bytes())
+    )
+}
+
+fn issue_7_revision() -> String {
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    revision_of(
+        v["title"].as_str().unwrap_or_default(),
+        v["body"].as_str().unwrap_or_default(),
+    )
+}
+
+fn new_blueprint(title: &str, body: &str) -> wo::NewBlueprint {
+    wo::NewBlueprint {
+        title: title.to_string(),
+        body: wo::Body::Text(body.to_string()),
+        markers: Vec::new(),
+    }
+}
+
+fn none() -> wo::MarkerEdit {
+    wo::MarkerEdit {
+        set: Vec::new(),
+        drop: Vec::new(),
+    }
+}
+
+fn question(blueprint: &str, turn: u32) -> wo::Marker {
+    wo::Marker::Question(wo::MarkerQuestion {
+        kind: wo::QuestionKind::Plan,
+        blueprint: blueprint.to_string(),
+        turn,
+    })
+}
+
+/// A project's own marker of the kind `name`, with no key or field.
+fn project(name: &str) -> wo::Marker {
+    wo::Marker::Project(wo::MarkerProject {
+        name: name.to_string(),
+        key: None,
+        fields: Vec::new(),
+    })
+}
+
+fn invalid<V>() -> Result<V, Outcome> {
+    Err(Outcome::Refused(Refusal::Invalid))
+}
+
+fn unsupported<V>() -> Result<V, Outcome> {
+    Err(Outcome::Refused(Refusal::Unsupported))
+}
+
+fn maybe(why: Passing) -> Outcome {
+    Outcome::Unavailable {
+        why,
+        sent: Sent::Maybe,
+    }
+}
+
+/// Texts holding our marker syntax, as the in-tree laws hold them
+/// (blueprint_writes.rs:618 and :1549; markers.rs:254 `foreign_text`):
+/// a wrapped marker, a closing wrapper, another case and white space,
+/// and a bare marker.
+const MARKED: &[&str] = &[
+    "Text <!-- tehas:hold-cleared --> here",
+    "a closing <!-- /tehas:last-attempt -->",
+    "<!--  TEHAS:anything -->",
+    "Text.\n\ntehas:blocked by=3",
+];
+
+// ------------------------------------------------- (a) open, (e) marks
+
+/// in-tree :28-42: one POST of the title and the body, and the new
+/// issue's number and link.
+#[test]
+fn an_open_makes_one_post_of_its_title_and_body() {
+    let m = mapping();
+    let mut fake = host(vec![ok(201, &sample("issue-created.json"))]);
+    let by = ours();
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        Some(&by),
+        vec!["The body.".into(), "A title".into()],
+    );
+    let got = wb::open_blueprint(&mut w, &new_blueprint("A title", "The body.")).expect("opened");
+    assert_eq!(got.id, "42");
+    assert_eq!(got.link, "https://github.com/acme/widget/issues/42");
+    assert_eq!(methods(&fake), ["POST"]);
+    assert_eq!(fake.asked[0].path, "/repos/{owner}/{repo}/issues");
+    assert_eq!(
+        sent(&fake, 0),
+        serde_json::json!({"title": "A title", "body": "The body."})
+    );
+}
+
+/// in-tree :30-36 and :618: markers given at open are `Unsupported`, a
+/// summed body and a marked title or body `Invalid`, each with nothing
+/// sent.
+#[test]
+fn an_open_with_markers_a_summed_body_or_marked_text_sends_nothing() {
+    let m = mapping();
+    let mut with_marker = new_blueprint("t", "b");
+    with_marker.markers = vec![wo::Marker::HoldCleared];
+    let summed = wo::NewBlueprint {
+        title: "t".into(),
+        body: wo::Body::Summed(wo::Sum {
+            sha256: "a".repeat(64),
+            len: "1".into(),
+        }),
+        markers: Vec::new(),
+    };
+    let mut cases = vec![(with_marker, unsupported()), (summed, invalid())];
+    for marked in MARKED {
+        cases.push((new_blueprint("t", marked), invalid()));
+        cases.push((new_blueprint(marked, "b"), invalid()));
+    }
+    for (new, want) in cases {
+        let mut fake = host(vec![ok(201, &sample("issue-created.json"))]);
+        let given = vec![new.title.clone(), "t".into(), "b".into()];
+        let mut w = Writer::new(&mut fake, Some(&m), None, given);
+        let got = wb::open_blueprint(&mut w, &new).map(|_| ());
+        assert_eq!(got, want, "{:?}", new.title);
+        assert!(fake.asked.is_empty(), "{:?}: sent", new.title);
+    }
+}
+
+/// in-tree :337-374 (`read_issue`) and :806: an answer whose link names
+/// another repository than its own repository field is
+/// `Unread(Inconsistent)`; a link of another number too; an answer that
+/// does not read is `Unread(Malformed)`.
+#[test]
+fn an_open_answered_from_another_repository_is_inconsistent() {
+    let m = mapping();
+    for (answer, want) in [
+        (
+            with(
+                "issue-created.json",
+                &[(
+                    "html_url",
+                    "https://github.com/other/widget/issues/42".into(),
+                )],
+            ),
+            Unread::Inconsistent,
+        ),
+        (
+            with(
+                "issue-created.json",
+                &[(
+                    "repository_url",
+                    "https://api.github.com/repos/other/widget".into(),
+                )],
+            ),
+            Unread::Inconsistent,
+        ),
+        (
+            with(
+                "issue-created.json",
+                &[(
+                    "html_url",
+                    "https://github.com/acme/widget/issues/43".into(),
+                )],
+            ),
+            Unread::Inconsistent,
+        ),
+        ("{".to_string(), Unread::Malformed),
+        (
+            with("issue-created.json", &[("number", Value::Null)]),
+            Unread::Malformed,
+        ),
+    ] {
+        let mut fake = host(vec![ok(201, &answer)]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["t".into(), "b".into()]);
+        let got = wb::open_blueprint(&mut w, &new_blueprint("t", "b")).map(|_| ());
+        assert_eq!(got, Err(Outcome::Unread(want)), "{answer}");
+        assert_eq!(fake.asked.len(), 1);
+    }
+}
+
+/// in-tree :1023: an open that may have landed stays `sent: Maybe`, and
+/// nothing reads or sends after it.
+#[test]
+fn an_open_that_may_have_landed_stays_maybe_and_is_never_resent() {
+    let m = mapping();
+    for (reply, why) in [
+        (timeout(), Passing::Timeout),
+        (ok(502, ""), Passing::Server),
+    ] {
+        let mut fake = host(vec![reply]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["t".into(), "b".into()]);
+        let got = wb::open_blueprint(&mut w, &new_blueprint("t", "b")).map(|_| ());
+        assert_eq!(got, Err(maybe(why)));
+        assert_eq!(methods(&fake), ["POST"]);
+    }
+}
+
+// -------------------------------------------------------- (c) comment
+
+fn comment_writer<'a>(fake: &'a mut Counting, m: &'a Mapping, body: &str) -> Writer<'a, Counting> {
+    Writer::new(fake, Some(m), None, vec!["7".into(), body.into()])
+}
+
+/// in-tree :120-135: the issue read first, then one POST of the body;
+/// the answer is the comment's id and its link on that issue.
+#[test]
+fn a_comment_reads_the_issue_then_posts_its_body() {
+    let m = mapping();
+    let body = "The plan is ready for review.";
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        ok(201, &sample("comment-created.json")),
+    ]);
+    let mut w = comment_writer(&mut fake, &m, body);
+    let got = wb::comment(&mut w, &"7".to_string(), body, &[]).expect("posted");
+    assert_eq!(got.id, "2501234567");
+    assert_eq!(
+        got.link,
+        "https://github.com/acme/widget/issues/7#issuecomment-2501234567"
+    );
+    assert_eq!(methods(&fake), ["GET", "POST"]);
+    assert_eq!(
+        fake.asked[1].path,
+        "/repos/{owner}/{repo}/issues/{no}/comments"
+    );
+    assert_eq!(fake.asked[1].args, [("no".to_string(), "7".to_string())]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({"body": body}));
+}
+
+/// in-tree :126-129, :538 and :806: markers on a comment are
+/// `Unsupported`, a marked body `Invalid`, both with nothing sent; a
+/// pull request's number is `NotFound` after the read alone; a
+/// comment's link on another issue or repository is
+/// `Unread(Inconsistent)`.
+#[test]
+fn a_comment_with_markers_marked_text_or_on_a_pull_request_posts_nothing() {
+    let m = mapping();
+    let mut fake = host(vec![ok(200, &sample("issue-7.json"))]);
+    let mut w = comment_writer(&mut fake, &m, "b");
+    assert_eq!(
+        wb::comment(&mut w, &"7".to_string(), "b", &[wo::Marker::HoldCleared]).map(|_| ()),
+        unsupported()
+    );
+    for marked in MARKED {
+        let mut w = comment_writer(&mut fake, &m, marked);
+        assert_eq!(
+            wb::comment(&mut w, &"7".to_string(), marked, &[]).map(|_| ()),
+            invalid(),
+            "{marked}"
+        );
+    }
+    assert!(fake.asked.is_empty());
+
+    let mut fake = host(vec![ok(200, &sample("pull-8.json"))]);
+    let mut w = Writer::new(&mut fake, Some(&m), None, vec!["8".into(), "b".into()]);
+    assert_eq!(
+        wb::comment(&mut w, &"8".to_string(), "b", &[]).map(|_| ()),
+        Err(Outcome::NotFound)
+    );
+    assert_eq!(methods(&fake), ["GET"]);
+
+    for link in [
+        "https://github.com/other/widget/issues/7#issuecomment-2501234567",
+        "https://github.com/acme/widget/issues/8#issuecomment-2501234567",
+    ] {
+        let mut fake = host(vec![
+            ok(200, &sample("issue-7.json")),
+            ok(
+                201,
+                &with("comment-created.json", &[("html_url", link.into())]),
+            ),
+        ]);
+        let mut w = comment_writer(&mut fake, &m, "b");
+        assert_eq!(
+            wb::comment(&mut w, &"7".to_string(), "b", &[]).map(|_| ()),
+            Err(Outcome::Unread(Unread::Inconsistent)),
+            "{link}"
+        );
+    }
+}
+
+/// The common rules' send once: a comment that may have landed is
+/// settled by exactly one read of its issue and never sent again. The
+/// issue still as the read before found it (its update time and its
+/// count of comments) is `sent: No`; anything else stays `sent: Maybe`,
+/// as in-tree :1023 leaves every such comment, since no read gives the
+/// comment's id.
+#[test]
+fn a_comment_that_may_have_landed_settles_with_one_read_and_is_never_resent() {
+    let m = mapping();
+    let before = sample("issue-7.json");
+    let moved = with(
+        "issue-7.json",
+        &[
+            ("comments", 3.into()),
+            ("updated_at", "2026-11-23T10:05:00Z".into()),
+        ],
+    );
+    for (reply, again, want) in [
+        (
+            timeout(),
+            ok(200, &before),
+            Outcome::Unavailable {
+                why: Passing::Timeout,
+                sent: Sent::No,
+            },
+        ),
+        (ok(500, ""), ok(200, &moved), maybe(Passing::Server)),
+        (timeout(), ok(500, ""), maybe(Passing::Timeout)),
+    ] {
+        let mut fake = host(vec![ok(200, &before), reply, again]);
+        let mut w = comment_writer(&mut fake, &m, "b");
+        let got = wb::comment(&mut w, &"7".to_string(), "b", &[]).map(|_| ());
+        assert_eq!(got, Err(want.clone()), "{want:?}");
+        assert_eq!(
+            methods(&fake),
+            ["GET", "POST", "GET"],
+            "{want:?}: one post, one read"
+        );
+    }
+}
+
+/// in-tree :467: a read before the write that fails is its outcome,
+/// `sent: No`, with no write.
+#[test]
+fn the_read_before_a_comment_or_an_edit_fails_with_no_write() {
+    let m = mapping();
+    for (reply, want) in [
+        (
+            ok(503, ""),
+            Outcome::Unavailable {
+                why: Passing::Server,
+                sent: Sent::No,
+            },
+        ),
+        (ok(404, ""), Outcome::NotFound),
+    ] {
+        let mut fake = host(vec![reply.clone()]);
+        let mut w = comment_writer(&mut fake, &m, "b");
+        let got = wb::comment(&mut w, &"7".to_string(), "b", &[]).map(|_| ());
+        assert_eq!(got, Err(want.clone()));
+        assert_eq!(methods(&fake), ["GET"]);
+
+        let mut fake = host(vec![reply]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["b".into(), "7".into()]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some("b"),
+            &none(),
+            &issue_7_revision(),
+        )
+        .map(|_| ());
+        assert_eq!(got, Err(want));
+        assert_eq!(methods(&fake), ["GET"]);
+    }
+}
+
+// ----------------------------------------------------------- (b) edit
+
+fn edit_writer<'a>(fake: &'a mut Counting, m: &'a Mapping, words: &[&str]) -> Writer<'a, Counting> {
+    let mut given: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+    given.push("7".into());
+    Writer::new(fake, Some(m), None, given)
+}
+
+/// in-tree :52-95: the issue read, its revision held to `since`, then
+/// one PATCH of what is given, and the issue's link.
+#[test]
+fn an_edit_reads_the_issue_then_patches_only_what_it_is_given() {
+    let m = mapping();
+    for (title, body, want) in [
+        (
+            Some("New title"),
+            Some("New body."),
+            serde_json::json!({"title": "New title", "body": "New body."}),
+        ),
+        (
+            None,
+            Some("New body."),
+            serde_json::json!({"body": "New body."}),
+        ),
+        (
+            Some("New title"),
+            None,
+            serde_json::json!({"title": "New title"}),
+        ),
+    ] {
+        let words: Vec<&str> = title.into_iter().chain(body).collect();
+        let mut fake = host(vec![
+            ok(200, &sample("issue-7.json")),
+            ok(200, &sample("issue-7.json")),
+        ]);
+        let mut w = edit_writer(&mut fake, &m, &words);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            title,
+            body,
+            &none(),
+            &issue_7_revision(),
+        )
+        .expect("edited");
+        assert_eq!(got, "https://github.com/acme/widget/issues/7");
+        assert_eq!(methods(&fake), ["GET", "PATCH"]);
+        assert_eq!(fake.asked[1].path, "/repos/{owner}/{repo}/issues/{no}");
+        assert_eq!(fake.asked[1].args, [("no".to_string(), "7".to_string())]);
+        assert_eq!(sent(&fake, 1), want);
+    }
+    // Nothing given: the read alone (in-tree :85-87 and :605).
+    let mut fake = host(vec![ok(200, &sample("issue-7.json"))]);
+    let mut w = edit_writer(&mut fake, &m, &[]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        None,
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7")
+    );
+    assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// Law (b), in-tree :68-71 and :435: an edit of an issue no longer at
+/// `since` is `Conflict(Changed)`, with no PATCH.
+#[test]
+fn an_edit_at_a_stale_revision_is_a_conflict_with_no_patch() {
+    let m = mapping();
+    for since in ["stale".to_string(), revision_of("Another title", "x")] {
+        let mut fake = host(vec![ok(200, &sample("issue-7.json"))]);
+        let mut w = edit_writer(&mut fake, &m, &["New body."]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some("New body."),
+            &none(),
+            &since,
+        );
+        assert_eq!(got, Err(Outcome::Conflict(Lost::Changed)));
+        assert_eq!(methods(&fake), ["GET"]);
+    }
+}
+
+/// in-tree :60-64, :72-77, :548, :558 and :587: a marker edit is
+/// `Unsupported` and a marked text `Invalid`, with nothing sent; a new
+/// body over a site body that holds a marker is `Unsupported` after the
+/// read alone, and a title alone is made; a pull request is `NotFound`.
+#[test]
+fn an_edit_with_markers_or_over_a_marked_body_sends_no_patch() {
+    let m = mapping();
+    let set = wo::MarkerEdit {
+        set: vec![wo::Marker::HoldCleared],
+        drop: Vec::new(),
+    };
+    let drop = wo::MarkerEdit {
+        set: Vec::new(),
+        drop: vec![(wo::MarkerKind::Blocked, None)],
+    };
+    let mut fake = host(vec![ok(200, &sample("issue-7.json"))]);
+    for edit in [set, drop] {
+        let mut w = edit_writer(&mut fake, &m, &["b"]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some("b"),
+            &edit,
+            &issue_7_revision(),
+        );
+        assert_eq!(got, unsupported());
+    }
+    for marked in MARKED {
+        let mut w = edit_writer(&mut fake, &m, &[marked]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some(marked),
+            &none(),
+            &issue_7_revision(),
+        );
+        assert_eq!(got, invalid(), "{marked}");
+        let mut w = edit_writer(&mut fake, &m, &[marked]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            Some(marked),
+            None,
+            &none(),
+            &issue_7_revision(),
+        );
+        assert_eq!(got, invalid(), "{marked}");
+    }
+    assert!(fake.asked.is_empty());
+
+    let marked_body = "One page.\n\n<!-- tehas:blocked by=3 -->";
+    let read = with("issue-7.json", &[("body", marked_body.into())]);
+    let at = revision_of("Plan: the widget's settings page", marked_body);
+    let mut fake = host(vec![ok(200, &read), ok(200, &read)]);
+    let mut w = edit_writer(&mut fake, &m, &["b"]);
+    let got = wb::edit(&mut w, &"7".to_string(), None, Some("b"), &none(), &at);
+    assert_eq!(got, unsupported());
+    assert_eq!(methods(&fake), ["GET"]);
+    let mut w = edit_writer(&mut fake, &m, &["t"]);
+    let got = wb::edit(&mut w, &"7".to_string(), Some("t"), None, &none(), &at);
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "GET", "PATCH"]);
+    assert_eq!(sent(&fake, 2), serde_json::json!({"title": "t"}));
+
+    let mut fake = host(vec![ok(200, &sample("pull-8.json"))]);
+    let mut w = Writer::new(&mut fake, Some(&m), None, vec!["b".into(), "8".into()]);
+    let got = wb::edit(
+        &mut w,
+        &"8".to_string(),
+        None,
+        Some("b"),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(got, Err(Outcome::NotFound));
+    assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// in-tree :98-113 and :973: an edit that may have landed is settled by
+/// one read and never sent again: at the revision of what was sent it is
+/// done, still at `since` it was not sent, else `sent: Maybe`.
+#[test]
+fn an_edit_that_may_have_landed_settles_with_one_read() {
+    let m = mapping();
+    let landed = with("issue-7.json", &[("body", "New body.".into())]);
+    let other = with("issue-7.json", &[("body", "Another's.".into())]);
+    for (again, want) in [
+        (
+            ok(200, &landed),
+            Ok("https://github.com/acme/widget/issues/7".to_string()),
+        ),
+        (
+            ok(200, &sample("issue-7.json")),
+            Err(Outcome::Unavailable {
+                why: Passing::Timeout,
+                sent: Sent::No,
+            }),
+        ),
+        (ok(200, &other), Err(maybe(Passing::Timeout))),
+        (ok(503, ""), Err(maybe(Passing::Timeout))),
+    ] {
+        let mut fake = host(vec![ok(200, &sample("issue-7.json")), timeout(), again]);
+        let mut w = edit_writer(&mut fake, &m, &["New body."]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some("New body."),
+            &none(),
+            &issue_7_revision(),
+        );
+        assert_eq!(got, want);
+        assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+    }
+}
+
+/// A body that differs from the stored one only by its carriage returns
+/// (the CRLF of issue 7 made LF) leaves the revision as it was, so the
+/// edit is no change: the issue's link after the one read, with no
+/// PATCH, never done from an issue a PATCH that may have landed did not
+/// change.
+#[test]
+fn a_cr_only_blueprint_edit_is_not_sent() {
+    let m = mapping();
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    let stored = v["body"].as_str().expect("a body");
+    let lf = stored.replace("\r\n", "\n");
+    assert_ne!(lf, stored);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &sample("issue-7.json")),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lf]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lf),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7")
+    );
+    assert_eq!(methods(&fake), ["GET"], "a CR only edit was sent");
+}
+
+// ------------------------------------------------ (b) the comment edit
+
+const QUESTION_ID: &str = "2501230002";
+
+fn comment_edit_writer<'a>(
+    fake: &'a mut Counting,
+    m: &'a Mapping,
+    by: &'a wo::Actor,
+    body: &str,
+) -> Writer<'a, Counting> {
+    Writer::new(
+        fake,
+        Some(m),
+        Some(by),
+        vec![QUESTION_ID.into(), body.into()],
+    )
+}
+
+/// The question comment with no marker: its body the plain text.
+fn plain_question() -> String {
+    with(
+        "comment-7-question.json",
+        &[(
+            "body",
+            "Which defaults: the shipped ones or the site's?".into(),
+        )],
+    )
+}
+
+/// in-tree :178-230, the world's `edit-comment`: through a handle of
+/// any actor but `ours`, every comment is `Forbidden` with nothing sent;
+/// through ours, a handle that cannot tell the factory's account id
+/// (`edit_comment_as` given none), or a comment another account wrote, is
+/// `Forbidden` after the read alone.
+#[test]
+fn only_our_own_comment_is_edited_and_only_through_ours() {
+    let m = mapping();
+    for by in [
+        wo::Actor::Operator,
+        wo::Actor::Given("k".into()),
+        wo::Actor::Person("k".into()),
+    ] {
+        let mut fake = host(vec![ok(200, &plain_question())]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_as(
+            &mut w,
+            Some(BOT),
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &question_at(),
+        );
+        assert_eq!(got, Err(Outcome::Forbidden), "{by:?}");
+        assert!(fake.asked.is_empty(), "{by:?}");
+    }
+    let by = ours();
+    let mut fake = host(vec![ok(200, &plain_question())]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+    let got = wb::edit_comment_as(
+        &mut w,
+        None,
+        &QUESTION_ID.to_string(),
+        "x",
+        &none(),
+        &question_at(),
+    );
+    assert_eq!(got, Err(Outcome::Forbidden));
+    assert_eq!(methods(&fake), ["GET"]);
+    // The switch off: no comment edit is served and nothing is asked,
+    // through any handle.
+    for by in [ours(), wo::Actor::Operator] {
+        let mut fake = host(vec![ok(200, &plain_question())]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_switched(
+            false,
+            &mut w,
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &question_at(),
+        );
+        assert_eq!(got, unsupported(), "{by:?}");
+        assert!(fake.asked.is_empty(), "{by:?}");
+    }
+    for user in [
+        serde_json::json!({"login": "someone", "id": 5, "type": "User"}),
+        serde_json::json!({"login": "tehas-bot[bot]", "id": BOT, "type": "User"}),
+        serde_json::json!({"login": "other[bot]", "id": 7, "type": "Bot"}),
+        Value::Null,
+    ] {
+        let read = with("comment-7-question.json", &[("user", user.clone())]);
+        let mut fake = host(vec![ok(200, &read)]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_as(
+            &mut w,
+            Some(BOT),
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &question_at(),
+        );
+        assert_eq!(got, Err(Outcome::Forbidden), "{user}");
+        assert_eq!(methods(&fake), ["GET"], "{user}");
+    }
+}
+
+/// Law (b), in-tree :198-200 and :1379: a comment no longer at `since`
+/// is `Conflict(Changed)` with no PATCH; an id that names no comment is
+/// `NotFound` with no request (in-tree :400-410).
+#[test]
+fn a_comment_edit_at_a_stale_revision_is_a_conflict_with_no_patch() {
+    let m = mapping();
+    let by = ours();
+    let mut fake = host(vec![ok(200, &plain_question())]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        "x",
+        &none(),
+        &"2026-11-19T00:00:00Z".to_string(),
+    );
+    assert_eq!(got, Err(Outcome::Conflict(Lost::Changed)));
+    assert_eq!(methods(&fake), ["GET"]);
+
+    for id in ["", "0", "IC_kwDOAbCdEf6VFm0002", "-1", "12a"] {
+        let mut fake = host(vec![ok(200, &plain_question())]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_as(
+            &mut w,
+            Some(BOT),
+            &id.to_string(),
+            "x",
+            &none(),
+            &question_at(),
+        );
+        assert_eq!(got, Err(Outcome::NotFound), "{id:?}");
+        assert!(fake.asked.is_empty(), "{id:?}");
+    }
+}
+
+/// The revision the comment edit takes is the one both comment reads
+/// give (in-tree bw.rs:305-309): the sum of the comment's body. A
+/// revision read through `blueprints.comments` or through
+/// `comments-by-id`, passed as `since`, edits the comment with one
+/// PATCH; a body changed since that read is `Conflict(Changed)` with no
+/// PATCH, whatever its update time says.
+#[test]
+fn a_revision_either_comment_read_gives_is_the_one_the_comment_edit_takes() {
+    let m = mapping();
+    let by = ours();
+    let read = sample("comment-7-question.json");
+    let n: u64 = QUESTION_ID.parse().expect("a number");
+    let by_id = github_adapter::reads_rest::comment_by_id(n, read.as_bytes())
+        .expect("the comment by id")
+        .revision;
+    let page = github_adapter::reads_rest::issue_comments(7, &[], format!("[{read}]").as_bytes())
+        .expect("the blueprint's comments");
+    assert_eq!(page.comments.len(), 1);
+    let listed = page.comments[0].revision.clone();
+    assert_eq!(by_id, listed);
+    let text = "Which defaults: the shipped ones.";
+    let want =
+        "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones.";
+    for since in [&by_id, &listed] {
+        let mut fake = host(vec![
+            ok(200, &read),
+            ok(
+                200,
+                &with("comment-7-question.json", &[("body", want.into())]),
+            ),
+        ]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+        let got =
+            wb::edit_comment_switched(true, &mut w, &QUESTION_ID.to_string(), text, &none(), since);
+        assert_eq!(
+            got.as_deref(),
+            Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+        );
+        assert_eq!(methods(&fake), ["GET", "PATCH"]);
+        assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+
+        // The body changed since the read, its update time the same.
+        let changed = with("comment-7-question.json", &[("body", "Another's.".into())]);
+        let mut fake = host(vec![ok(200, &changed)]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+        let got =
+            wb::edit_comment_switched(true, &mut w, &QUESTION_ID.to_string(), text, &none(), since);
+        assert_eq!(got, Err(Outcome::Conflict(Lost::Changed)));
+        assert_eq!(methods(&fake), ["GET"]);
+    }
+}
+
+/// in-tree :185-188 and :1549, condition 3: a body holding our marker
+/// syntax, or a marker set that cannot be written, is `Invalid` before
+/// any request.
+#[test]
+fn a_comment_edit_with_marked_text_is_refused_before_any_request() {
+    let m = mapping();
+    let by = ours();
+    let unwritable = wo::MarkerEdit {
+        set: vec![wo::Marker::Unknown],
+        drop: Vec::new(),
+    };
+    let mut cases: Vec<(&str, wo::MarkerEdit)> = MARKED.iter().map(|t| (*t, none())).collect();
+    cases.push((
+        "<!-- tehas:question kind=plan issue=7 turn=2 -->\nAgain?",
+        none(),
+    ));
+    cases.push(("b", unwritable));
+    for (body, edit) in cases {
+        let mut fake = host(vec![ok(200, &plain_question())]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, body);
+        let got = wb::edit_comment_as(
+            &mut w,
+            Some(BOT),
+            &QUESTION_ID.to_string(),
+            body,
+            &edit,
+            &question_at(),
+        );
+        assert_eq!(got, invalid(), "{body}");
+        assert!(fake.asked.is_empty(), "{body}");
+    }
+}
+
+/// Every refusal of the marker guard is kept before the comment's read:
+/// a marker set the guard answers `Refused(Unsupported)`, a project's
+/// own marker, is that refusal with no request, as a marker set it
+/// answers `Refused(Invalid)` is.
+#[test]
+fn a_comment_edit_the_guard_refuses_unsupported_asks_nothing() {
+    let m = mapping();
+    let by = ours();
+    let project = wo::MarkerEdit {
+        set: vec![project("x")],
+        drop: Vec::new(),
+    };
+    let mut fake = host(vec![ok(200, &plain_question())]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, "b");
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        "b",
+        &project,
+        &question_at(),
+    );
+    assert_eq!(got, unsupported());
+    assert!(fake.asked.is_empty(), "{:?}", methods(&fake));
+}
+
+/// in-tree :201-211 and :1350: our comment, at `since`, read then one
+/// PATCH of the new body, and the comment's link; a body that would not
+/// change sends nothing (in-tree :1574).
+#[test]
+fn our_comment_is_read_then_patched_once() {
+    let m = mapping();
+    let by = ours();
+    let text = "Which defaults: the shipped ones.";
+    let mut fake = host(vec![
+        ok(200, &plain_question()),
+        ok(
+            200,
+            &with("comment-7-question.json", &[("body", text.into())]),
+        ),
+    ]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &question_at(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        fake.asked[1].path,
+        "/repos/{owner}/{repo}/issues/comments/{id}"
+    );
+    assert_eq!(
+        fake.asked[1].args,
+        [("id".to_string(), QUESTION_ID.to_string())]
+    );
+    assert_eq!(sent(&fake, 1), serde_json::json!({"body": text}));
+
+    let same = "Which defaults: the shipped ones or the site's?";
+    let mut fake = host(vec![ok(200, &plain_question())]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, same);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        same,
+        &none(),
+        &question_at(),
+    );
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// The built `edit-comment`, the switch on: the author is held to an App
+/// account, since no word of the call gives the factory's own id.
+/// Through any handle but `ours` it is `Forbidden` with nothing sent;
+/// through ours the comment is read once (`comments.get`), and one whose
+/// author is missing or is no App account (a person's) is `Forbidden`
+/// with no PATCH; the factory's comment is edited by one PATCH of the
+/// body the one render makes, its marker kept; one that may have landed
+/// is settled by one read. The switch, `EDIT_COMMENT_SERVED`, is off in
+/// this release (tehas-app/tehas-plugin-github#57): the method answers
+/// `Refused(Unsupported)` with no request, and NOT_SERVED.md names it
+/// exactly when it is off.
+#[test]
+fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
+    let m = mapping();
+    for by in [
+        wo::Actor::Operator,
+        wo::Actor::Given("k".into()),
+        wo::Actor::Person("k".into()),
+    ] {
+        let mut fake = host(vec![ok(200, &plain_question())]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_switched(
+            true,
+            &mut w,
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &question_at(),
+        );
+        assert_eq!(got, Err(Outcome::Forbidden), "{by:?}");
+        assert!(fake.asked.is_empty(), "{by:?}");
+    }
+    let by = ours();
+    let person = serde_json::json!({"login": "octo-dev", "id": 5001, "type": "User"});
+    for read in [
+        with("comment-7-question.json", &[("user", person)]),
+        with("comment-7-question.json", &[("user", Value::Null)]),
+    ] {
+        let mut fake = host(vec![ok(200, &read)]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_switched(
+            true,
+            &mut w,
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &question_at(),
+        );
+        assert_eq!(got, Err(Outcome::Forbidden));
+        assert_eq!(methods(&fake), ["GET"]);
+    }
+    let text = "Which defaults: the shipped ones.";
+    let want =
+        "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones.";
+    assert_eq!(
+        markers_edit::edited(
+            serde_json::from_str::<Value>(&sample("comment-7-question.json")).expect("json")
+                ["body"]
+                .as_str()
+                .expect("a body"),
+            Some(text),
+            &none(),
+            7
+        ),
+        Ok(Some(want.to_string()))
+    );
+    let mut fake = host(vec![
+        ok(200, &sample("comment-7-question.json")),
+        ok(
+            200,
+            &with("comment-7-question.json", &[("body", want.into())]),
+        ),
+    ]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment(
+        &mut w,
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &marked_at(),
+    );
+    if wb::EDIT_COMMENT_SERVED {
+        assert_eq!(
+            got.as_deref(),
+            Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+        );
+        assert_eq!(methods(&fake), ["GET", "PATCH"]);
+        assert_eq!(
+            fake.asked[1].path,
+            "/repos/{owner}/{repo}/issues/comments/{id}"
+        );
+        assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+    } else {
+        assert_eq!(got, unsupported());
+        assert!(fake.asked.is_empty());
+    }
+    // A PATCH that may have landed is settled by one read: the body
+    // sent read back is done.
+    let mut fake = host(vec![
+        ok(200, &sample("comment-7-question.json")),
+        timeout(),
+        ok(
+            200,
+            &with("comment-7-question.json", &[("body", want.into())]),
+        ),
+    ]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_switched(
+        true,
+        &mut w,
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &marked_at(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+
+    // The switch and NOT_SERVED.md agree.
+    let not_served = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/replay/NOT_SERVED.md"),
+    )
+    .expect("NOT_SERVED.md");
+    let row = not_served
+        .lines()
+        .any(|l| l.starts_with("| blueprint_writes.edit-comment |"));
+    assert_eq!(row, !wb::EDIT_COMMENT_SERVED);
+}
+
+/// The question comment, its marker in, edited (in-tree :1350): the body
+/// [`wb::edit_body`] makes is the in-tree bytes (the parity law's first
+/// case), its marker a rendered piece, and the one PATCH carries those
+/// bytes.
+#[test]
+fn a_comment_edit_keeping_its_marker_sends_only_through_a_rendered_piece() {
+    let m = mapping();
+    let by = ours();
+    let text = "Which defaults: the shipped ones.";
+    let read = sample("comment-7-question.json");
+    let want =
+        "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones.";
+    let mut fake = host(vec![
+        ok(200, &read),
+        ok(
+            200,
+            &with("comment-7-question.json", &[("body", want.into())]),
+        ),
+    ]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &marked_at(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+}
+
+/// in-tree :213, :216-230 and :1623: a comment edit that may have landed
+/// is settled by one read, never sent again: the body sent read back is
+/// done, the comment still at `since` was not sent, else `sent: Maybe`;
+/// a comment deleted between the read and the PATCH is `Conflict(Gone)`.
+#[test]
+fn a_comment_edit_that_may_have_landed_settles_with_one_read() {
+    let m = mapping();
+    let by = ours();
+    let text = "New words.";
+    let landed = with(
+        "comment-7-question.json",
+        &[
+            ("body", text.into()),
+            ("updated_at", "2026-11-23T00:00:00Z".into()),
+        ],
+    );
+    let other = with(
+        "comment-7-question.json",
+        &[
+            ("body", "Another's.".into()),
+            ("updated_at", "2026-11-23T00:00:00Z".into()),
+        ],
+    );
+    for (again, want) in [
+        (
+            ok(200, &landed),
+            Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002".to_string()),
+        ),
+        (
+            ok(200, &plain_question()),
+            Err(Outcome::Unavailable {
+                why: Passing::Server,
+                sent: Sent::No,
+            }),
+        ),
+        (ok(200, &other), Err(maybe(Passing::Server))),
+    ] {
+        let mut fake = host(vec![ok(200, &plain_question()), ok(502, ""), again]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+        let got = wb::edit_comment_as(
+            &mut w,
+            Some(BOT),
+            &QUESTION_ID.to_string(),
+            text,
+            &none(),
+            &question_at(),
+        );
+        assert_eq!(got, want);
+        assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+    }
+    let mut fake = host(vec![ok(200, &plain_question()), ok(404, "")]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &question_at(),
+    );
+    assert_eq!(got, Err(Outcome::Conflict(Lost::Gone)));
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+}
+
+/// in-tree :1517 (`comment_issue`, :466-484): a comment on a pull request
+/// is `NotFound`, another comment or another repository's
+/// `Unread(Inconsistent)`, each with no PATCH.
+#[test]
+fn a_comment_of_a_pull_request_or_another_comment_is_not_edited() {
+    let m = mapping();
+    let by = ours();
+    for (fields, want) in [
+        (
+            vec![(
+                "html_url",
+                Value::from("https://github.com/acme/widget/pull/7#issuecomment-2501230002"),
+            )],
+            Outcome::NotFound,
+        ),
+        (
+            vec![("id", Value::from(2501230003u64))],
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (
+            vec![(
+                "url",
+                Value::from("https://api.github.com/repos/other/widget/issues/comments/2501230002"),
+            )],
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+    ] {
+        let mut read: Value = serde_json::from_str(&plain_question()).expect("json");
+        for (k, v) in &fields {
+            read[*k] = v.clone();
+        }
+        let mut fake = host(vec![ok(200, &read.to_string())]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_as(
+            &mut w,
+            Some(BOT),
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &question_at(),
+        );
+        assert_eq!(got, Err(want), "{fields:?}");
+        assert_eq!(methods(&fake), ["GET"]);
+    }
+}
+
+// ---------------------------------------------------- the marker laws
+
+/// The parity cases of tests/recorded/writes_blueprints/parity.json.
+fn parity_cases() -> Vec<Value> {
+    let v: Value = serde_json::from_str(&sample("parity.json")).expect("json");
+    v["cases"].as_array().expect("cases").clone()
+}
+
+fn marker_of(v: &Value) -> wo::Marker {
+    let (kind, x) = v
+        .as_object()
+        .and_then(|o| o.iter().next())
+        .expect("one kind");
+    match kind.as_str() {
+        "last-attempt" => wo::Marker::LastAttempt(wo::LastAttemptMarker {
+            base: x["base"].as_str().unwrap_or_default().into(),
+            note: x["note"].as_str().unwrap_or_default().into(),
+        }),
+        "blocked" => wo::Marker::Blocked(wo::MarkerBlocked {
+            by: x
+                .as_array()
+                .unwrap_or(&Vec::new())
+                .iter()
+                .map(|n| {
+                    wo::RefTicketKey::Here(wo::TicketKey::Number(
+                        n.as_str().unwrap_or_default().into(),
+                    ))
+                })
+                .collect(),
+        }),
+        other => panic!("no parity kind {other}"),
+    }
+}
+
+fn kind_of(word: &str) -> wo::MarkerKind {
+    match word {
+        "hold-cleared" => wo::MarkerKind::HoldCleared,
+        "blocked" => wo::MarkerKind::Blocked,
+        other => panic!("no parity kind {other}"),
+    }
+}
+
+/// Condition 1, the parity law: over the in-tree fixtures, the body the
+/// plugin renders from the read's typed markers, the call's text and its
+/// marker edit is byte equal to what in-tree `markers::edit` makes of
+/// the same inputs (None where it sends nothing).
+#[test]
+fn the_rendered_body_is_byte_equal_to_the_in_tree_edit() {
+    let cases = parity_cases();
+    assert!(cases.len() >= 8);
+    for case in cases {
+        let edit = wo::MarkerEdit {
+            set: case["set"]
+                .as_array()
+                .expect("set")
+                .iter()
+                .map(marker_of)
+                .collect(),
+            drop: case["drop"]
+                .as_array()
+                .expect("drop")
+                .iter()
+                .map(|d| {
+                    (
+                        kind_of(d[0].as_str().expect("kind")),
+                        d[1].as_str().map(str::to_string),
+                    )
+                })
+                .collect(),
+        };
+        let item: u64 = case["item"]
+            .as_str()
+            .and_then(|i| i.parse().ok())
+            .expect("item");
+        let got = markers_edit::edited(
+            case["body"].as_str().expect("body"),
+            Some(case["text"].as_str().expect("text")),
+            &edit,
+            item,
+        );
+        let want = case["want"].as_str().map(str::to_string);
+        assert_eq!(got, Ok(want), "{}", case["from"]);
+    }
+}
+
+/// One marker of each kind the table writes, with its row's words
+/// (host/markers.tsv, table.rs:136-163), optional fields left out with
+/// their space.
+fn written_markers() -> Vec<(wo::Marker, String)> {
+    let sha = "ab".repeat(32);
+    vec![
+        (
+            question("7", 1),
+            "<!-- tehas:question kind=plan issue=7 turn=1 -->".into(),
+        ),
+        (
+            wo::Marker::Blocked(wo::MarkerBlocked {
+                by: vec![
+                    wo::RefTicketKey::Here(wo::TicketKey::Number("3".into())),
+                    wo::RefTicketKey::Here(wo::TicketKey::Number("12".into())),
+                ],
+            }),
+            "<!-- tehas:blocked by=3,12 -->".into(),
+        ),
+        (
+            wo::Marker::HoldCleared,
+            "<!-- tehas:hold-cleared -->".into(),
+        ),
+        (
+            wo::Marker::Park(wo::ParkMarker {
+                blueprint: "7".into(),
+                step: "develop".into(),
+                kind: "time".into(),
+                provider: true,
+                sig: sha.clone(),
+            }),
+            format!("<!-- tehas:park issue=7 step=develop kind=time provider=1 sig={sha} -->"),
+        ),
+        (
+            wo::Marker::Finish(wo::FinishMarker {
+                blueprint: "7".into(),
+                result: wo::FinishResult::Opened,
+                by_poll: false,
+            }),
+            "<!-- tehas:finish issue=7 result=opened -->".into(),
+        ),
+        (
+            wo::Marker::Finish(wo::FinishMarker {
+                blueprint: "7".into(),
+                result: wo::FinishResult::Stopped,
+                by_poll: true,
+            }),
+            "<!-- tehas:finish issue=7 result=stopped by=poll -->".into(),
+        ),
+        (
+            wo::Marker::LastAttempt(wo::LastAttemptMarker {
+                base: sha.clone(),
+                note: "Note.".into(),
+            }),
+            format!("<!-- tehas:last-attempt base={sha} -->\nNote.\n<!-- /tehas:last-attempt -->"),
+        ),
+        (
+            wo::Marker::Millwright(wo::MillwrightMarker {
+                blueprint: "7".into(),
+                action: wo::MillwrightAction::Retry,
+            }),
+            "<!-- tehas:millwright issue=7 action=retry -->".into(),
+        ),
+        (
+            wo::Marker::TicketOf(wo::RefTicketKey::Here(wo::TicketKey::Key("ABC-12".into()))),
+            "<!-- tehas:ticket-of ticket=ABC-12 -->".into(),
+        ),
+        (
+            wo::Marker::Link(wo::MarkerLink {
+                blueprint: "9".into(),
+                remove: true,
+            }),
+            "<!-- tehas:link blueprint=9 remove=1 -->".into(),
+        ),
+        (
+            wo::Marker::Declined(wo::MarkerDeclined {
+                question: "2501230002".into(),
+            }),
+            "<!-- tehas:declined question=2501230002 -->".into(),
+        ),
+    ]
+}
+
+/// Markers the table cannot write (in-tree marker.rs:461 `writable`).
+fn unwritten_markers() -> Vec<wo::Marker> {
+    let sha = "ab".repeat(32);
+    vec![
+        question("07", 1),
+        question("0", 1),
+        question("7", 0),
+        wo::Marker::Blocked(wo::MarkerBlocked { by: Vec::new() }),
+        wo::Marker::Unknown,
+        wo::Marker::LastAttempt(wo::LastAttemptMarker {
+            base: "x".into(),
+            note: "n".into(),
+        }),
+        wo::Marker::LastAttempt(wo::LastAttemptMarker {
+            base: sha.clone(),
+            note: "<!-- /tehas:last-attempt -->".into(),
+        }),
+        // Writable field by field, but its words do not read back as
+        // itself: the reader takes a lone CR before the close line off
+        // the note (src/reads_rest.rs), so the one render refuses it.
+        wo::Marker::LastAttempt(wo::LastAttemptMarker {
+            base: sha.clone(),
+            note: "Note.\r".into(),
+        }),
+    ]
+}
+
+/// Condition 1, the render: each marker's words are its row of the
+/// in-tree table (host/markers.tsv, table.rs:136-163), optional fields
+/// left out with their space.
+#[test]
+fn each_marker_renders_its_table_row() {
+    for (m, want) in written_markers() {
+        let got = markers_edit::render(&m).map(|r| r.as_str().to_string());
+        assert_eq!(got.as_deref(), Some(want.as_str()), "{m:?}");
+    }
+    // A marker that is not writable renders nothing.
+    for m in unwritten_markers() {
+        assert!(markers_edit::render(&m).is_none(), "{m:?}");
+    }
+}
+
+/// `site.marker-text` answers the words the component writes for each
+/// marker kind it writes, the one render's bytes, and `""` for a marker
+/// the table cannot write, a project's own among them (wit/adapter.wit,
+/// `marker-text`).
+#[test]
+fn the_marker_text_is_the_words_the_component_writes() {
+    use github_adapter::adapter_export::Site;
+    use github_adapter::bindings::exports::tehas::adapter::site::Guest;
+    for (m, want) in written_markers() {
+        assert_eq!(<Site as Guest>::marker_text(m.clone()), want, "{m:?}");
+    }
+    let mut unwritten = unwritten_markers();
+    unwritten.push(project("needs-work"));
+    for m in unwritten {
+        assert_eq!(<Site as Guest>::marker_text(m.clone()), "", "{m:?}");
+    }
+}
+
+/// A site body that does not parse into typed markers,
+/// the item's text and line ends (a marker that shares a line, one that
+/// does not read, another item's marker) is `Refused(Invalid)`, with no
+/// PATCH. A text split by a marker parses under the one layout
+/// but does not stand in the body in one piece:
+/// `Refused(Unsupported)`, as in-tree (markers.rs:363-364), with no
+/// PATCH.
+#[test]
+fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
+    let m = mapping();
+    let by = ours();
+    for (body, refusal) in [
+        ("A. <!-- tehas:blocked by=3 --> B.", Refusal::Invalid),
+        ("Text.\n\n<!-- tehas:blocked by=03 -->", Refusal::Invalid),
+        ("Text.\n\n<!-- tehas:nonsense -->", Refusal::Invalid),
+        (
+            "Split.\n\n<!-- tehas:millwright issue=8 action=retry -->",
+            Refusal::Invalid,
+        ),
+        (
+            "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.",
+            Refusal::Unsupported,
+        ),
+    ] {
+        let got = markers_edit::edited(body, Some("x"), &none(), 7);
+        assert_eq!(got, Err(Outcome::Refused(refusal)), "{body:?}");
+        let read = with("comment-7-question.json", &[("body", body.into())]);
+        let mut fake = host(vec![ok(200, &read)]);
+        let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+        let got = wb::edit_comment_as(
+            &mut w,
+            Some(BOT),
+            &QUESTION_ID.to_string(),
+            "x",
+            &none(),
+            &sum_of(body),
+        );
+        assert_eq!(got, Err(Outcome::Refused(refusal)), "{body:?}");
+        assert_eq!(methods(&fake), ["GET"], "{body:?}");
+    }
+}
+
+/// The item's own text is never carried:
+/// the body an edit leaves is pieces of the call's text, line ends and
+/// typed markers alone, and the item's old text is in none of them. A
+/// marker edit always comes with its text here: `edit-comment` takes a
+/// body, and the blueprint `edit` refuses every marker edit.
+#[test]
+fn the_items_own_text_reaches_no_body() {
+    let old = "OLD-TEXT-SENTINEL";
+    let body = format!(
+        "<!-- tehas:question kind=plan issue=7 turn=1 -->\n{old}\n\n<!-- tehas:hold-cleared -->"
+    );
+    let edit = wo::MarkerEdit {
+        set: vec![question("7", 2)],
+        drop: vec![(wo::MarkerKind::HoldCleared, None)],
+    };
+    for text in ["New.", ""] {
+        let (bytes, field) = markers_edit::edit_body(&body, Some(text), &edit, 7)
+            .expect("edited")
+            .expect("changed");
+        let Field::Text(pieces) = field else {
+            panic!("a text field")
+        };
+        for p in &pieces {
+            match p {
+                Piece::Given(t) => assert!(!t.contains(old), "{t:?}"),
+                Piece::Word(w) => assert!(!w.contains(old), "{w:?}"),
+                Piece::Kept(k) => assert!(!k.contains(old), "{k:?}"),
+            }
+        }
+        assert!(!bytes.contains(old), "{text:?}");
+    }
+}
+
+/// Condition 3, law (e): a marker of ours in the call's text is
+/// `Refused(Invalid)` whatever the write, as in-tree `foreign_text`
+/// finds one; a text with none is no marker.
+#[test]
+fn call_text_with_marker_syntax_is_refused_as_in_tree() {
+    for marked in MARKED {
+        assert!(markers_edit::foreign_text(marked), "{marked}");
+        assert_eq!(
+            markers_edit::edited("Old.", Some(marked), &none(), 7),
+            invalid(),
+            "{marked}"
+        );
+    }
+    for plain in ["", "Plain words.", "<!-- a comment -->", "tehas is a word"] {
+        assert!(!markers_edit::foreign_text(plain), "{plain}");
+    }
+}
+
+// --------------------------------------------------------- (d) close
+
+static TABLE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+unsafe extern "C" fn resource_new(val: *mut u8) -> i32 {
+    let mut table = TABLE.lock().unwrap_or_else(|p| p.into_inner());
+    table.push(val as usize);
+    table.len() as i32
+}
+
+unsafe extern "C" fn resource_rep(handle: i32) -> *mut u8 {
+    let table = TABLE.lock().unwrap_or_else(|p| p.into_inner());
+    table[handle as usize - 1] as *mut u8
+}
+
+unsafe extern "C" fn resource_drop(_handle: i32) {}
+
+/// The world's resource answers for a native linkage, as
+/// tests/writes_open.rs installs them.
+fn install_resolver() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: the three functions answer exactly the three canonical
+        // resource intrinsics the bindings ask for a guest handle, and
+        // the table lives as long as the process.
+        unsafe {
+            wit_bindgen::rt::register_import_resolver(|module, name| {
+                if !module.starts_with("[export]") {
+                    return None;
+                }
+                let f: unsafe extern "C" fn(*mut u8) -> i32 = resource_new;
+                let r: unsafe extern "C" fn(i32) -> *mut u8 = resource_rep;
+                let d: unsafe extern "C" fn(i32) = resource_drop;
+                match name {
+                    n if n.starts_with("[resource-new]") => NonNull::new(f as *mut ()),
+                    n if n.starts_with("[resource-rep]") => NonNull::new(r as *mut ()),
+                    n if n.starts_with("[resource-drop]") => NonNull::new(d as *mut ()),
+                    _ => None,
+                }
+            });
+        }
+    });
+}
+
+/// Law (d), in-tree :233-235: close answers `Refused(Unsupported)`; it
+/// calls no realm function and makes no request (a request on a native
+/// linkage would reach no host and fail otherwise).
+#[test]
+fn close_is_refused_unsupported_with_no_request() {
+    install_resolver();
+    let handle =
+        <BlueprintWrites as GuestBlueprintWrites>::open(ours(), String::new()).expect("opened");
+    let writes: &BlueprintWrites = handle.get();
+    for done in [true, false] {
+        let got = GuestBlueprintWrites::close(writes, "7".into(), done);
+        assert!(
+            matches!(got, Err(wo::Outcome::Refused(wo::Refusal::Unsupported))),
+            "{got:?}"
+        );
+    }
+    std::mem::forget(handle);
+}

@@ -12,6 +12,7 @@
 use std::fs;
 
 use github_adapter::bindings::exports::tehas::adapter::site::{Realm, Tag, TookTag};
+use github_adapter::bindings::tehas::adapter::outcome::RefBlueprintNo;
 use github_adapter::bindings::tehas::adapter::outcome::{
     AccountKind, Check, CheckStatus, Conclusion, Overall,
 };
@@ -2223,4 +2224,186 @@ fn reads_graphql_a_search_page_past_its_raw_page_reads_malformed() {
             .len(),
         1
     );
+}
+
+// The pulls decoders of the Bodies documents (`PullsListBodies`,
+// `PullsListViewerBodies`, `PullsByNumberBodies`,
+// `PullsByNumberViewerBodies`): the change's body is read, without the
+// change's own markers. The answers are the recorded answers of the
+// documents without bodies, each node given the body the Bodies document
+// selects, composed here: no Bodies answer is recorded.
+
+/// A recorded pulls answer whose every change carries `body`, the
+/// Bodies document's shape, or none where `body` is None: the list's
+/// nodes, or the aliases of the by number document.
+fn with_bodies(path: &str, body: Option<&str>) -> Vec<u8> {
+    let mut v: serde_json::Value = serde_json::from_slice(&recorded(path)).expect("JSON");
+    // The numbers recordings name each alias by its number (`n21`); the
+    // document's own aliases are `s0` to `s9`, in the order asked.
+    let renamed: Option<serde_json::Map<String, serde_json::Value>> = v["data"]["repository"]
+        .as_object()
+        .filter(|r| {
+            r.keys()
+                .any(|k| k.starts_with('n') && k[1..].parse::<u64>().is_ok())
+        })
+        .map(|r| {
+            let mut out = serde_json::Map::new();
+            let mut k = 0;
+            for (key, node) in r {
+                if key.starts_with('n') && key[1..].parse::<u64>().is_ok() {
+                    out.insert(format!("s{k}"), node.clone());
+                    k += 1;
+                } else {
+                    out.insert(key.clone(), node.clone());
+                }
+            }
+            out
+        });
+    if let Some(renamed) = renamed {
+        v["data"]["repository"] = renamed.into();
+    }
+    let repository = &mut v["data"]["repository"];
+    let mut nodes: Vec<&mut serde_json::Value> = Vec::new();
+    if let Some(list) = repository
+        .get_mut("pullRequests")
+        .and_then(|p| p.get_mut("nodes"))
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        nodes.extend(list.iter_mut());
+    } else if let Some(map) = repository.as_object_mut() {
+        nodes.extend(
+            map.iter_mut()
+                .filter(|(k, n)| k.starts_with('s') && n.is_object())
+                .map(|(_, n)| n),
+        );
+    }
+    for node in nodes {
+        match body {
+            Some(text) => node["body"] = text.into(),
+            None => {
+                node.as_object_mut().expect("a node").remove("body");
+            }
+        }
+    }
+    v.to_string().into_bytes()
+}
+
+/// The numbers of this project a change says it closes, in order; a
+/// blueprint of another project is no number of this one.
+fn here_of(says: &[RefBlueprintNo]) -> Vec<String> {
+    says.iter()
+        .map(|r| match r {
+            RefBlueprintNo::Here(n) => n.clone(),
+            RefBlueprintNo::Elsewhere(e) => format!("{}#{}", e.project, e.item),
+        })
+        .collect()
+}
+
+/// A change's text with its own marker and a copy of another change's.
+const CHANGE_TEXT: &str = "<!-- tehas:link blueprint=7 -->\r\nCloses #7.\r\n\r\n<!-- tehas:finish issue=99 result=opened -->";
+
+#[test]
+fn reads_graphql_the_bodies_list_reads_each_changes_body() {
+    let body = with_bodies("code-host/widget/changes-OPEN.json", Some(CHANGE_TEXT));
+    let changes = reads_graphql::changes_bodies(&body).expect("the Bodies list reads");
+    assert_eq!(changes.len(), 5);
+    for change in &changes {
+        assert_eq!(
+            change.body.as_deref(),
+            Some("Closes #7.\r\n\r\n<!-- tehas:finish issue=99 result=opened -->"),
+            "change {}: our marker out, another item's kept",
+            change.no
+        );
+        assert_eq!(
+            here_of(&change.says_closes),
+            ["7"],
+            "change {}: the text without our marker says it closes #7",
+            change.no
+        );
+    }
+    let page = reads_graphql::pulls_page_bodies(&body).expect("the Bodies page reads");
+    assert_eq!(page.changes.len(), 5);
+    assert!(page.changes.iter().all(|c| c.body.is_some()));
+    let plain = reads_graphql::changes(&recorded("code-host/widget/changes-OPEN.json"))
+        .expect("the plain list reads");
+    assert!(
+        plain.iter().all(|c| c.body.is_none()),
+        "no body asked, none given"
+    );
+    assert!(
+        plain.iter().all(|c| c.says_closes.is_empty()),
+        "no body asked, no closing word read"
+    );
+    assert!(page
+        .changes
+        .iter()
+        .all(|c| here_of(&c.says_closes) == ["7"]));
+    let viewer = with_bodies(
+        "code-host/widget/changes-OPEN_CLOSED_MERGED-me.json",
+        Some(""),
+    );
+    let page = reads_graphql::pulls_page_bodies(&viewer).expect("the viewer's Bodies page");
+    assert!(page.viewer.is_some());
+    assert!(page.changes.iter().all(|c| c.body.as_deref() == Some("")));
+}
+
+#[test]
+fn reads_graphql_a_bodies_answer_without_a_body_is_malformed() {
+    use tehas_ports::Unread;
+    let none = with_bodies("code-host/widget/changes-OPEN.json", None);
+    assert!(matches!(
+        reads_graphql::changes_bodies(&none),
+        Err(Unread::Malformed)
+    ));
+    assert!(matches!(
+        reads_graphql::pulls_page_bodies(&none),
+        Err(Unread::Malformed)
+    ));
+    let mut null: serde_json::Value = serde_json::from_slice(&with_bodies(
+        "code-host/widget/changes-OPEN.json",
+        Some("x"),
+    ))
+    .expect("JSON");
+    null["data"]["repository"]["pullRequests"]["nodes"][0]["body"] = serde_json::Value::Null;
+    assert!(matches!(
+        reads_graphql::changes_bodies(null.to_string().as_bytes()),
+        Err(Unread::Malformed)
+    ));
+}
+
+#[test]
+fn reads_graphql_the_bodies_by_number_reads_each_aliass_body() {
+    use reads_graphql::Slot;
+    use tehas_ports::Unread;
+    let body = with_bodies("code-host/widget/numbers-21-22.json", Some(CHANGE_TEXT));
+    let (_, slots) = reads_graphql::pulls_by_number_bodies(&body).expect("the Bodies aliases");
+    let slots: Vec<_> = slots
+        .iter()
+        .filter(|s| !matches!(s, Slot::Absent))
+        .collect();
+    assert_eq!(slots.len(), 2);
+    for slot in &slots {
+        let Slot::Node(_, Ok(change)) = slot else {
+            panic!("each alias reads");
+        };
+        assert_eq!(
+            change.body.as_deref(),
+            Some("Closes #7.\r\n\r\n<!-- tehas:finish issue=99 result=opened -->")
+        );
+        assert_eq!(here_of(&change.says_closes), ["7"]);
+    }
+    let none = with_bodies("code-host/widget/numbers-21-22.json", None);
+    let (_, slots) = reads_graphql::pulls_by_number_bodies(&none).expect("the aliases parse");
+    for slot in slots.iter().filter(|s| !matches!(s, Slot::Absent)) {
+        assert!(
+            matches!(slot, Slot::Node(_, Err(Unread::Malformed))),
+            "a node without its body is that alias's Malformed"
+        );
+    }
+    let plain = with_bodies("code-host/widget/numbers-21-22.json", None);
+    let (_, plain) = reads_graphql::pulls_by_number(&plain).expect("the plain aliases");
+    assert!(plain
+        .iter()
+        .filter(|s| !matches!(s, Slot::Absent))
+        .all(|s| matches!(s, Slot::Node(_, Ok(c)) if c.body.is_none())));
 }

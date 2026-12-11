@@ -1,0 +1,1051 @@
+[
+ {
+  "source": "console/github/tests/marker_write.rs:379-387",
+  "text": "<!-- pi-rukas:handoff issue=7 cap=x -->\nTehas cycle stopped.\n\nReply in a comment with the word of one of these:\n\n- retry: Retry with the issue and all its comments. A new cycle starts over in a new workspace, given what allowed accounts wrote on this issue and on its pull requests.\n- retry-text: Retry with the issue text only. A new cycle starts over in a new workspace, given the title and body and nothing else.\n- park: Leave it parked. Nothing more happens until someone answers.\n\nOnly an answer from an account that may authorise work counts.",
+  "markers": [
+   {
+    "park": {
+     "issue": "7",
+     "step": "review",
+     "kind": "",
+     "provider": false,
+     "sig": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   {
+    "question": {
+     "kind": "park",
+     "issue": "7",
+     "turn": 1
+    }
+   }
+  ],
+  "want": "<!-- pi-rukas:handoff issue=7 cap=x -->\nTehas cycle stopped.\n\nReply in a comment with the word of one of these:\n\n- retry: Retry with the issue and all its comments. A new cycle starts over in a new workspace, given what allowed accounts wrote on this issue and on its pull requests.\n- retry-text: Retry with the issue text only. A new cycle starts over in a new workspace, given the title and body and nothing else.\n- park: Leave it parked. Nothing more happens until someone answers.\n\nOnly an answer from an account that may authorise work counts.\n\n<!-- tehas:park issue=7 step=review kind= provider=0 sig=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->\n<!-- tehas:question kind=park issue=7 turn=1 -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:388-390",
+  "text": "Tehas cycle stopped.\n\nReply in a comment with the word of one of these:\n\n- retry: Retry with the issue and all its comments. A new cycle starts over in a new workspace, given what allowed accounts wrote on this issue and on its pull requests.\n- retry-text: Retry with the issue text only. A new cycle starts over in a new workspace, given the title and body and nothing else.\n- park: Leave it parked. Nothing more happens until someone answers.\n\nOnly an answer from an account that may authorise work counts.",
+  "markers": [
+   {
+    "park": {
+     "issue": "7",
+     "step": "review",
+     "kind": "",
+     "provider": false,
+     "sig": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   {
+    "question": {
+     "kind": "park",
+     "issue": "7",
+     "turn": 1
+    }
+   }
+  ],
+  "want": "Tehas cycle stopped.\n\nReply in a comment with the word of one of these:\n\n- retry: Retry with the issue and all its comments. A new cycle starts over in a new workspace, given what allowed accounts wrote on this issue and on its pull requests.\n- retry-text: Retry with the issue text only. A new cycle starts over in a new workspace, given the title and body and nothing else.\n- park: Leave it parked. Nothing more happens until someone answers.\n\nOnly an answer from an account that may authorise work counts.\n\n<!-- tehas:park issue=7 step=review kind= provider=0 sig=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->\n<!-- tehas:question kind=park issue=7 turn=1 -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:280-294",
+  "text": "<!-- pi-rukas:handoff issue=7 cap=x -->\nTehas cycle stopped.\n\nReply in a comment with the word of one of these:\n\n- retry: Retry with the issue and all its comments. A new cycle starts over in a new workspace, given what allowed accounts wrote on this issue and on its pull requests.\n- retry-text: Retry with the issue text only. A new cycle starts over in a new workspace, given the title and body and nothing else.\n- park: Leave it parked. Nothing more happens until someone answers.\n\nOnly an answer from an account that may authorise work counts.",
+  "markers": [
+   {
+    "park": {
+     "issue": "7",
+     "step": "review",
+     "kind": "",
+     "provider": false,
+     "sig": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   },
+   {
+    "question": {
+     "kind": "park",
+     "issue": "7",
+     "turn": 1
+    }
+   }
+  ],
+  "want": "<!-- pi-rukas:handoff issue=7 cap=x -->\nTehas cycle stopped.\n\nReply in a comment with the word of one of these:\n\n- retry: Retry with the issue and all its comments. A new cycle starts over in a new workspace, given what allowed accounts wrote on this issue and on its pull requests.\n- retry-text: Retry with the issue text only. A new cycle starts over in a new workspace, given the title and body and nothing else.\n- park: Leave it parked. Nothing more happens until someone answers.\n\nOnly an answer from an account that may authorise work counts.\n\n<!-- tehas:park issue=7 step=review kind= provider=0 sig=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->\n<!-- tehas:question kind=park issue=7 turn=1 -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:401-408",
+  "text": "Which?\n\nReply in a comment with the number of one of these, or answer in your own words:\n\n1. Update this issue\n2. End this planning session: the session ends, and nothing more is planned.\n\nOnly an answer from an account that may authorise work counts.",
+  "markers": [
+   {
+    "question": {
+     "kind": "plan",
+     "issue": "7",
+     "turn": 2
+    }
+   }
+  ],
+  "want": "Which?\n\nReply in a comment with the number of one of these, or answer in your own words:\n\n1. Update this issue\n2. End this planning session: the session ends, and nothing more is planned.\n\nOnly an answer from an account that may authorise work counts.\n\n<!-- tehas:question kind=plan issue=7 turn=2 -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:409-419",
+  "text": "Fix it.",
+  "markers": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "### The last attempt ran out of time\n\nThe last cycle on this text was stopped in develop: the developer ran past its time bound. Its work was not pushed, and the next cycle starts from a clean checkout.\n\nPlan a smaller change: finish one part well, or say in this issue what to leave out. This section is the factory's; edit or delete it as you like."
+    }
+   }
+  ],
+  "want": "Fix it.\n\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\n### The last attempt ran out of time\n\nThe last cycle on this text was stopped in develop: the developer ran past its time bound. Its work was not pushed, and the next cycle starts from a clean checkout.\n\nPlan a smaller change: finish one part well, or say in this issue what to leave out. This section is the factory's; edit or delete it as you like.\n<!-- /tehas:last-attempt -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:470-475",
+  "text": "Tehas took `tehas:finish` off this issue and opened a draft pull request from what its stopped cycle left, as alice asked: https://github.com/acme/widget/pull/9\n\nIts gate did not pass. The checks and the review decide on it as on any other pull request.",
+  "markers": [
+   {
+    "finish": {
+     "issue": "7",
+     "result": "opened",
+     "by_poll": false
+    }
+   }
+  ],
+  "want": "<!-- tehas:finish issue=7 result=opened -->\nTehas took `tehas:finish` off this issue and opened a draft pull request from what its stopped cycle left, as alice asked: https://github.com/acme/widget/pull/9\n\nIts gate did not pass. The checks and the review decide on it as on any other pull request."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:476-481",
+  "text": "The last cycle of this issue stopped because its push failed. Tehas finished it from the kept workspace on its own and opened a draft pull request: https://github.com/acme/widget/pull/90\n\nIts gate did not pass. The checks and the review decide on it as on any other pull request.",
+  "markers": [
+   {
+    "finish": {
+     "issue": "7",
+     "result": "opened",
+     "by_poll": true
+    }
+   }
+  ],
+  "want": "<!-- tehas:finish issue=7 result=opened by=poll -->\nThe last cycle of this issue stopped because its push failed. Tehas finished it from the kept workspace on its own and opened a draft pull request: https://github.com/acme/widget/pull/90\n\nIts gate did not pass. The checks and the review decide on it as on any other pull request."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:482-489",
+  "text": "Tehas took `tehas:finish` off this issue and finished nothing: no reason. To ask again, write a new comment that starts with `<!-- tehas:millwright issue=7 action=finish -->` and apply `tehas:finish`.",
+  "markers": [
+   {
+    "finish": {
+     "issue": "7",
+     "result": "refused",
+     "by_poll": false
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:493-511",
+  "text": "Adopt all, as in #12.",
+  "markers": [
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "retry"
+    }
+   }
+  ],
+  "want": "<!-- tehas:millwright issue=7 action=retry -->\nAdopt all, as in #12."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:493-511",
+  "text": "Adopt all, as in #12.",
+  "markers": [
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "change"
+    }
+   }
+  ],
+  "want": "<!-- tehas:millwright issue=7 action=change -->\nAdopt all, as in #12."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:493-511",
+  "text": "Adopt all, as in #12.",
+  "markers": [
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "answer"
+    }
+   }
+  ],
+  "want": "<!-- tehas:millwright issue=7 action=answer -->\nAdopt all, as in #12."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:493-511",
+  "text": "Adopt all, as in #12.",
+  "markers": [
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "finish"
+    }
+   }
+  ],
+  "want": "<!-- tehas:millwright issue=7 action=finish -->\nAdopt all, as in #12."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:493-511",
+  "text": "Adopt all, as in #12.",
+  "markers": [
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "person"
+    }
+   }
+  ],
+  "want": "<!-- tehas:millwright issue=7 action=person -->\nAdopt all, as in #12."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:493-511",
+  "text": "Adopt all, as in #12.",
+  "markers": [
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "ask"
+    }
+   }
+  ],
+  "want": "<!-- tehas:millwright issue=7 action=ask -->\nAdopt all, as in #12."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:515-527",
+  "text": "Blocked by #12 and #34.",
+  "markers": [
+   {
+    "blocked": [
+     "12",
+     "34"
+    ]
+   }
+  ],
+  "want": "Blocked by #12 and #34.\n\n<!-- tehas:blocked by=12,34 -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:530-537",
+  "text": "Every issue the `tehas:blocked` marker names is closed, so the hold has cleared. Tehas takes `tehas:blocked` off when the cycle starts. Leave it on until then: it is what asks for the start when `tehas:ready` is not on.",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": "Every issue the `tehas:blocked` marker names is closed, so the hold has cleared. Tehas takes `tehas:blocked` off when the cycle starts. Leave it on until then: it is what asks for the start when `tehas:ready` is not on.\n\n<!-- tehas:hold-cleared -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:540-546",
+  "text": "For people.",
+  "markers": [
+   {
+    "ticket-of": "42"
+   }
+  ],
+  "want": "For people.\n\n<!-- tehas:ticket-of ticket=42 -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:547-556",
+  "text": "Link these.",
+  "markers": [
+   {
+    "link": {
+     "blueprint": "12",
+     "remove": true
+    }
+   }
+  ],
+  "want": "Link these.\n\n<!-- tehas:link blueprint=12 remove=1 -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:696-707",
+  "text": "Retry was asked for on another question.",
+  "markers": [
+   {
+    "declined": "4"
+   }
+  ],
+  "want": "Retry was asked for on another question.\n\n<!-- tehas:declined question=4 -->"
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:678-687",
+  "text": "<!-- pi-rukas:handoff issue=7 cap=budget -->\nTehas cycle stopped.",
+  "markers": [],
+  "want": "<!-- pi-rukas:handoff issue=7 cap=budget -->\nTehas cycle stopped."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:219-224",
+  "text": "",
+  "markers": [],
+  "want": ""
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:219-224",
+  "text": "Plain.\n",
+  "markers": [],
+  "want": "Plain.\n"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:219-224",
+  "text": "  Two\r\n\r\nlines \n\n",
+  "markers": [],
+  "want": "  Two\r\n\r\nlines \n\n"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:226-245",
+  "text": "Done.\n",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:243-244",
+  "text": "Done.\n",
+  "markers": [],
+  "want": "Done.\n"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:226-245",
+  "text": "\n\n  \nDone.",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:243-244",
+  "text": "\n\n  \nDone.",
+  "markers": [],
+  "want": "\n\n  \nDone."
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:226-245",
+  "text": "Done.  ",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:243-244",
+  "text": "Done.  ",
+  "markers": [],
+  "want": "Done.  "
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:226-245",
+  "text": "Done.\r\n\r\n",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:243-244",
+  "text": "Done.\r\n\r\n",
+  "markers": [],
+  "want": "Done.\r\n\r\n"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:226-245",
+  "text": " \n",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:243-244",
+  "text": " \n",
+  "markers": [],
+  "want": " \n"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:246-249",
+  "text": "  Indented.",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": "  Indented.\n\n<!-- tehas:hold-cleared -->"
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "Done.\n<!-- tehas:hold-cleared -->",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "Done.\n<!-- tehas:hold-cleared -->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:park issue=7 step= kind= provider=0 sig=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:park issue=7 step= kind= provider=0 sig=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:millwright issue=8 action=retry -->",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:millwright issue=8 action=retry -->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:blocked by=03 -->",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:blocked by=03 -->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:nonsense -->",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:nonsense -->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "a <!-- tehas:question kind=plan",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "a <!-- tehas:question kind=plan",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!--TEHAS:HOLD-CLEARED-->",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!--TEHAS:HOLD-CLEARED-->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:fixer issue=7 action=retry -->",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:fixer issue=7 action=retry -->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "tehas:blocked by=12",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "tehas:blocked by=12",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "Then tehas:park issue=7 step=x",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "Then tehas:park issue=7 step=x",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:252-279",
+  "text": "<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:285-286",
+  "text": "```\ncode",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:287",
+  "text": "~~~\ncode\n```",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:288-290",
+  "text": "Text.",
+  "markers": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "a"
+    }
+   },
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "b"
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:291-294",
+  "text": "Text.",
+  "markers": [
+   {
+    "park": {
+     "issue": "8",
+     "step": "x",
+     "kind": "",
+     "provider": false,
+     "sig": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:295-296",
+  "text": "Text.",
+  "markers": [
+   {
+    "millwright": {
+     "issue": "8",
+     "action": "retry"
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:297-302",
+  "text": "Text.",
+  "markers": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "a\n<!-- /tehas:last-attempt -->\nb"
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:303-310",
+  "text": "Text.",
+  "markers": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "a <!-- tehas:hold-cleared --> b"
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:559-566",
+  "text": "````\nx\n```",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:576-582",
+  "text": "```\nx\n```rust",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:636-643",
+  "text": "```\nx\n    ```",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:658-666",
+  "text": "See `<!-- tehas:millwright issue=7 action=finish -->` here",
+  "markers": [],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/ticket_writes.rs:668-676",
+  "text": "> <!-- tehas:blocked by=3 -->",
+  "markers": [
+   {
+    "question": {
+     "kind": "park",
+     "issue": "7",
+     "turn": 1
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:590-605",
+  "text": "Fix it.",
+  "markers": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "<!-- tehas:millwright issue=7 action=retry -->"
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:590-605",
+  "text": "Fix it.",
+  "markers": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "a <!-- /tehas:last-attempt --> b"
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:590-605",
+  "text": "Fix it.",
+  "markers": [
+   {
+    "last-attempt": {
+     "base": "0000000000000000000000000000000000000000000000000000000000000000",
+     "note": "a <!--/TEHAS:last-attempt--> b"
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:616-625",
+  "text": "a <!-- /tehas:last-attempt --> b",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:616-625",
+  "text": "<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->",
+  "markers": [
+   {
+    "hold-cleared": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "unknown": null
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "unreadable": "park"
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "bare": "blocked"
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "blocked": []
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "blocked": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "11",
+     "12",
+     "13",
+     "14",
+     "15",
+     "16",
+     "17",
+     "18",
+     "19",
+     "20",
+     "21"
+    ]
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "blocked": [
+     "1000000000"
+    ]
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "question": {
+     "kind": "unknown",
+     "issue": "7",
+     "turn": 1
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "ticket-of-elsewhere": "acme/other#3"
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:313-347",
+  "text": "Text.",
+  "markers": [
+   {
+    "link": {
+     "blueprint": "1000000000",
+     "remove": false
+    }
+   }
+  ],
+  "want": {
+   "refused": "invalid"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:348-356",
+  "text": "Text.",
+  "markers": [
+   {
+    "project": "acme-hold"
+   }
+  ],
+  "want": {
+   "refused": "unsupported"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:207-217",
+  "text": "Text.",
+  "markers": [
+   {
+    "finish": {
+     "issue": "7",
+     "result": "opened",
+     "by_poll": false
+    }
+   },
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "answer"
+    }
+   }
+  ],
+  "want": {
+   "refused": "unsupported"
+  }
+ },
+ {
+  "source": "console/github/tests/marker_write.rs:207-217",
+  "text": "Text.",
+  "markers": [
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "answer"
+    }
+   },
+   {
+    "millwright": {
+     "issue": "7",
+     "action": "answer"
+    }
+   }
+  ],
+  "want": {
+   "refused": "unsupported"
+  }
+ }
+]
