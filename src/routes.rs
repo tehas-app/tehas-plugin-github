@@ -6,10 +6,15 @@
 //! builds none in code. An operation the file does not list is
 //! `Refused(Unsupported)`.
 //!
-//! The file is never hand-written: it carries the factory's bytes with
-//! the one ruled departure (the repository `name` of every graphql
-//! route is an instance word beside `owner`), and the manifest test
-//! pins their sha256 and ties its origins to the manifest's. Each entry
+//! The file is the plugin's own table: it began as the factory's bytes,
+//! and departs from them where the plugin's table names its methods
+//! (its `methods` map and the rest routes they send) and where the
+//! repository `name` of every graphql route is an instance word beside
+//! `owner`. The manifest test pins its sha256 and ties its origins to
+//! the manifest's, and `tests/test_methods.py` holds its methods to the
+//! host's schema and rules. This module reads its routes; the `methods`
+//! map is the host's to read, and no build of the component reads it.
+//! Each entry
 //! names the words the spec uses: operation, kind, method, path
 //! template, origin and pools, the typed value of every key, and the
 //! `when` of a conditional write's second step. The host fills
@@ -345,17 +350,29 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
     None
 }
 
-/// The two writes of the committed mapping, each with whether it is
-/// conditional (its `when`): the one home of that list. The stand-in
+/// The writes of the committed mapping, in its order, each with whether
+/// it is conditional (its `when`): the one home of that list. The
+/// labels' create and its conditional update, then the rest writes of
+/// the issues, their comments, their labels and the pulls. The stand-in
 /// `a_write` of the proofs and the test
 /// `the_writes_are_the_routes_on_the_writes_pool` both read it, so the
 /// proof of the write cap holds for the writes the mapping has, and a
-/// rename in this list turns the test red. The mapping stays the only
-/// owner of the writes (R1): this list belongs to the test and proof
-/// code alone, and no build of the component sees it or the code that
-/// reads it.
+/// write added, removed or renamed turns the test red. The mapping stays
+/// the only owner of the writes (R1): this list belongs to the test and
+/// proof code alone, and no build of the component sees it or the code
+/// that reads it.
 #[cfg(any(test, kani))]
-const WRITE_SET: [(&str, bool); 2] = [("labels.create", false), ("labels.update", true)];
+const WRITE_SET: [(&str, bool); 9] = [
+    ("labels.create", false),
+    ("labels.update", true),
+    ("issues.create", false),
+    ("issues.update", false),
+    ("issues.comment", false),
+    ("comments.update", false),
+    ("issue_labels.add", false),
+    ("issue_labels.remove", false),
+    ("pulls.create", false),
+];
 
 // ------------------------------------------- the shell's one request builder
 
@@ -587,6 +604,64 @@ mod tests {
         assert_eq!(request.body.as_deref(), Some(&b"{}"[..]));
     }
 
+    /// A write's words cross in template order, its intent's word among
+    /// them: the host holds an intent variable to the call's own value
+    /// and refuses another, so the core gives the value it was asked
+    /// for and never chooses one. A write sends no trigger it does not
+    /// follow.
+    #[test]
+    fn a_writes_words_cross_in_template_order_its_intent_among_them() {
+        let m = committed();
+        let removed = request(
+            &m,
+            "issue_labels.remove",
+            &call(&[("name", "tehas:ready"), ("number", "7")], &[]),
+        )
+        .expect("a request");
+        assert_eq!(removed.method, "DELETE");
+        assert_eq!(
+            removed.path,
+            "/repos/{owner}/{repo}/issues/{number}/labels/{name}"
+        );
+        assert_eq!(
+            removed.args,
+            pairs(&[("number", "7"), ("name", "tehas:ready")])
+        );
+        let edited = request(
+            &m,
+            "comments.update",
+            &Call {
+                arguments: pairs(&[("id", "4021")]),
+                query: Vec::new(),
+                variables: Vec::new(),
+                body: Some(b"{}".to_vec()),
+                trigger: None,
+            },
+        )
+        .expect("a request");
+        assert_eq!(edited.method, "PATCH");
+        assert_eq!(edited.path, "/repos/{owner}/{repo}/issues/comments/{id}");
+        assert_eq!(edited.args, pairs(&[("id", "4021")]));
+        let intent = m
+            .route("comments.update")
+            .and_then(|r| r.variables.iter().find(|v| v.name == "id"))
+            .map(|v| v.source.as_str());
+        assert_eq!(intent, Some("intent"));
+        assert!(request(&m, "comments.update", &call(&[], &[])).is_err());
+        assert!(request(
+            &m,
+            "issues.create",
+            &Call {
+                arguments: Vec::new(),
+                query: Vec::new(),
+                variables: Vec::new(),
+                body: Some(b"{}".to_vec()),
+                trigger: Some(("labels.create".to_string(), 422)),
+            },
+        )
+        .is_err());
+    }
+
     /// The words the host fills are never the caller's: an argument that
     /// names one builds nothing, and so does one that names no variable
     /// of the template.
@@ -635,15 +710,24 @@ mod tests {
             operation: operation.into(),
             conditional,
         };
-        let both: Vec<Write> = WRITE_SET
+        let every: Vec<Write> = WRITE_SET
             .iter()
             .map(|(operation, conditional)| Write {
                 operation: (*operation).into(),
                 conditional: *conditional,
             })
             .collect();
-        assert_eq!(writes_over(|op| m.is_write(op), 2, &both), None);
-        assert!(writes_over(|op| m.is_write(op), 1, &both).is_some());
+        let most = WRITE_SET.len() as u32;
+        assert_eq!(writes_over(|op| m.is_write(op), most, &every), None);
+        assert!(writes_over(|op| m.is_write(op), most.saturating_sub(1), &every).is_some());
+        // A write route is a rest route of a method other than GET, and
+        // every such route is a write: the host takes a rest route's
+        // class from its method (table.rs, `planned_of`), the mapping
+        // from its pool, and the two agree.
+        for r in m.routes.iter().filter(|r| r.kind == Kind::Rest) {
+            let changes = r.method.as_deref().is_some_and(|x| x != "GET");
+            assert_eq!(m.is_write(&r.operation), changes, "{}", r.operation);
+        }
         assert!(writes_over(|op| m.is_write(op), 9, &[write("tickets.notes", false)]).is_some());
         assert!(writes_over(|op| m.is_write(op), 9, &[write("labels.delete", false)]).is_some());
     }
@@ -764,7 +848,7 @@ mod proofs {
     /// The write operations of the mapping's shape: the stand-in for
     /// [`Mapping::is_write`] over the parsed mapping, which a proof cannot
     /// read from `routes.json` within any bound. It reads the names from
-    /// `WRITE_SET`, the one home of the two writes, which the test
+    /// `WRITE_SET`, the one home of the writes, which the test
     /// `the_writes_are_the_routes_on_the_writes_pool` ties to the
     /// committed mapping.
     fn a_write(operation: &str) -> bool {
