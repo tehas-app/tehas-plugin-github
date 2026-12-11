@@ -1586,10 +1586,9 @@ fn key_word(key: &wit_site::TicketKey) -> String {
 }
 
 /// The render a call's markers give their words by: a pure function of
-/// each typed marker (decision 1146). No realm writes a marker yet, so it
-/// renders none, and a body that carries marker bytes is refused; the
-/// realm that writes markers gives its own render here.
-const MARKER_RENDER: crate::writes_rest::Render = crate::writes_rest::unrendered;
+/// each typed marker (decision 1146), the one render of the factory's
+/// markers table the realms write by.
+const MARKER_RENDER: crate::writes_rest::Render = writes_tickets::render;
 
 /// The words of a call with its typed markers: the call's own, then each
 /// marker's bytes as [`MARKER_RENDER`] writes them.
@@ -3542,8 +3541,9 @@ mod tests {
     }
 
     /// A call's markers join its words through the render, each marker
-    /// one word after the call's own; with the render the export holds
-    /// until a realm gives its own, they give none.
+    /// one word after the call's own; the export's render is the one
+    /// render of the markers table, and a marker it cannot write gives
+    /// none.
     #[test]
     fn a_calls_markers_join_its_words_through_the_render() {
         fn render(marker: &wit_site::Marker) -> Option<String> {
@@ -3557,7 +3557,12 @@ mod tests {
             marked_with(vec!["7".to_string()], &markers, render),
             ["7", "<!-- tehas:hold-cleared -->"]
         );
-        assert_eq!(marked(vec!["7".to_string()], &markers), ["7"]);
+        assert_eq!(
+            marked(vec!["7".to_string()], &markers),
+            ["7", "<!-- tehas:hold-cleared -->"]
+        );
+        let unwritable = [wit_site::Marker::Unknown];
+        assert_eq!(marked(vec!["7".to_string()], &unwritable), ["7"]);
         let edit = wit_site::MarkerEdit {
             set: vec![wit_site::Marker::HoldCleared],
             drop: Vec::new(),

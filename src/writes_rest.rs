@@ -58,7 +58,42 @@ pub enum Piece {
     Given(String),
     /// A word of the code's own.
     Word(&'static str),
+    /// Bytes the item's own stored body holds: the text a marker edit
+    /// keeps, a marker it keeps. It passes only where this call read that
+    /// item by the read [`KEPT`] pairs with the write's operation, the
+    /// same item by the pair's argument of each, and that read's `body`
+    /// holds it whole.
+    Kept(String),
 }
+
+/// The reads whose stored body a write may keep a piece of, each with
+/// the one write it may go to, and the argument that names the item in
+/// each: the same item, read then written in one call (decision 1146,
+/// condition 2). A read names an issue by its `number` and the shared
+/// issue writes bind it as `no` (src/routes.json, decision 1155); a
+/// comment is its `id` in both.
+const KEPT: [(&str, &str, &str, &str); 2] = [
+    ("issues.get", "number", "issues.update", "no"),
+    ("comments.get", "id", "comments.update", "id"),
+];
+
+/// Whether a read of `read` with `read_args` and the write `write` are
+/// of the same item by a pair of [`KEPT`]: each names the item by its one
+/// argument, and the two values are the same bytes.
+fn same_item(read: &str, read_args: &[(String, String)], write: &Write) -> bool {
+    KEPT.iter().any(|(r, r_arg, w, w_arg)| {
+        *r == read
+            && *w == write.operation
+            && matches!(
+                (read_args, write.arguments.as_slice()),
+                ([(a, x)], [(b, y)]) if a == r_arg && b == w_arg && x == y
+            )
+    })
+}
+
+/// One stored body this call read: the read's operation, its
+/// arguments, and its answer's `body`.
+type Stored = (String, Vec<(String, String)>, String);
 
 /// One value of a write's body.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,13 +135,6 @@ pub fn marker_words(markers: &[wit_site::Marker], render: Render) -> Vec<String>
             _ => None,
         })
         .collect()
-}
-
-/// The render of a write whose realm has given none yet: it writes no
-/// marker, so a call's markers give no word and a body that carries
-/// marker bytes is refused.
-pub fn unrendered(_: &wit_site::Marker) -> Option<String> {
-    None
 }
 
 /// One write: the mapping's operation, the caller's value of each of its
@@ -177,6 +205,9 @@ pub struct Writer<'a, T: Transport> {
     given: Vec<String>,
     asked: u32,
     unsettled: Option<Outcome>,
+    /// The stored body of each item this call read before a write: the
+    /// read's operation, its arguments, and its answer's `body`.
+    read: Vec<Stored>,
 }
 
 impl<'a, T: Transport> Writer<'a, T> {
@@ -196,6 +227,7 @@ impl<'a, T: Transport> Writer<'a, T> {
             given,
             asked: 0,
             unsettled: None,
+            read: Vec::new(),
         }
     }
 
@@ -220,7 +252,24 @@ impl<'a, T: Transport> Writer<'a, T> {
         let Some(mapping) = self.mapping else {
             return Err(Outcome::Refused(Refusal::Unsupported));
         };
-        read_once(self.host, mapping, operation, call, read)
+        let mut stored = None;
+        let got = read_once(
+            self.host,
+            mapping,
+            operation,
+            call,
+            |status, headers, body| {
+                stored = serde_json::from_slice::<serde_json::Value>(body)
+                    .ok()
+                    .and_then(|v| v.get("body").and_then(|b| b.as_str()).map(str::to_string));
+                read(status, headers, body)
+            },
+        );
+        if let (Ok(_), Some(stored)) = (&got, stored) {
+            self.read
+                .push((operation.to_string(), call.arguments.clone(), stored));
+        }
+        got
     }
 
     /// `write`, sent once, its 2xx (or the status it takes) read by
@@ -248,7 +297,8 @@ impl<'a, T: Transport> Writer<'a, T> {
         let Some(mapping) = self.mapping else {
             return Err(Outcome::Refused(Refusal::Unsupported));
         };
-        let request = outbound(mapping, write, &self.given).map_err(Outcome::Refused)?;
+        let request =
+            outbound(mapping, write, &self.given, &self.read).map_err(Outcome::Refused)?;
         self.asked = self.asked.saturating_add(1);
         let met = match self.host.request(&request) {
             Ok(answer) if write.taken == Some(answer.status) => {
@@ -296,6 +346,7 @@ fn outbound(
     mapping: &Mapping,
     write: &Write,
     given: &[String],
+    read: &[Stored],
 ) -> Result<transport::Outbound, Refusal> {
     let is_rest_write = mapping.route(write.operation).is_some_and(|route| {
         route.kind == Kind::Rest && route.method.as_deref().is_some_and(|m| m != "GET")
@@ -314,7 +365,14 @@ fn outbound(
     }
     let body = match &write.body {
         None => None,
-        Some(fields) => Some(body_of(fields, given).ok_or(Refusal::Invalid)?),
+        Some(fields) => {
+            let stored: Vec<&str> = read
+                .iter()
+                .filter(|(op, arguments, _)| same_item(op, arguments, write))
+                .map(|(_, _, body)| body.as_str())
+                .collect();
+            Some(body_of(fields, given, &stored).ok_or(Refusal::Invalid)?)
+        }
     };
     let call = Call {
         arguments: write.arguments.clone(),
@@ -327,8 +385,9 @@ fn outbound(
 }
 
 /// The body's bytes, a JSON object of `fields`, or None when a value is
-/// no word of `given` or a key is named twice.
-fn body_of(fields: &[(&'static str, Field)], given: &[String]) -> Option<Vec<u8>> {
+/// no word of `given`, a kept piece no body of `stored` holds, or a key
+/// is named twice.
+fn body_of(fields: &[(&'static str, Field)], given: &[String], stored: &[&str]) -> Option<Vec<u8>> {
     let of_the_call = |word: &String| given.iter().any(|g| g == word);
     let mut object = serde_json::Map::new();
     for (key, field) in fields {
@@ -343,7 +402,10 @@ fn body_of(fields: &[(&'static str, Field)], given: &[String]) -> Option<Vec<u8>
                     match piece {
                         Piece::Given(word) if of_the_call(word) => text.push_str(word),
                         Piece::Word(word) => text.push_str(word),
-                        Piece::Given(_) => return None,
+                        Piece::Kept(bytes) if stored.iter().any(|b| b.contains(bytes.as_str())) => {
+                            text.push_str(bytes)
+                        }
+                        Piece::Given(_) | Piece::Kept(_) => return None,
                     }
                 }
                 serde_json::Value::from(text)
@@ -827,6 +889,83 @@ mod tests {
             w.send(&create("needs-work"), landed),
             Err(Outcome::Unread(tehas_ports::Unread::Malformed))
         );
+    }
+
+    /// A kept piece passes only into the write its read pairs with, on
+    /// the same item, and only where that read's stored body holds it:
+    /// read from issue 7, it reaches issue 7's update and no other route
+    /// or item.
+    #[test]
+    fn a_kept_piece_reaches_only_the_same_items_paired_write() {
+        let issue = |n: &str| Call {
+            arguments: vec![("number".to_string(), n.to_string())],
+            ..notes()
+        };
+        // The committed table: issues.get names the issue `number`, and
+        // issues.update binds it as the intent's `no`.
+        let m = mapping();
+        let words = || {
+            let mut words = given();
+            words.extend(["7".to_string(), "8".to_string()]);
+            words
+        };
+        let write = |n: &str, kept: &str| Write {
+            operation: "issues.update",
+            arguments: vec![("no".to_string(), n.to_string())],
+            body: Some(vec![(
+                "body",
+                Field::Text(vec![Piece::Kept(kept.to_string())]),
+            )]),
+            trigger: None,
+            taken: None,
+        };
+        let stored = r#"{"number": 7, "body": "Old text.\n\n<!-- tehas:hold-cleared -->"}"#;
+        for (n, kept, sent) in [
+            ("7", "Old text.", true),
+            ("7", "<!-- tehas:hold-cleared -->", true),
+            ("7", "Text not stored.", false),
+            ("8", "Old text.", false),
+        ] {
+            let mut fake = host(vec![status(200, stored), status(200, "{}")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, words());
+            assert!(w.read("issues.get", &issue("7"), landed).is_ok());
+            let got = w.send(&write(n, kept), landed);
+            assert_eq!(got.is_ok(), sent, "{n} {kept}");
+            assert_eq!(fake.asked.len(), if sent { 2 } else { 1 }, "{n} {kept}");
+            if sent {
+                let body: serde_json::Value =
+                    serde_json::from_slice(fake.asked[1].body.as_deref().unwrap_or_default())
+                        .expect("a JSON body");
+                assert_eq!(body, serde_json::json!({ "body": kept }));
+            }
+        }
+        // Read by another route, the same item: not kept.
+        let mut fake = host(vec![status(200, stored), status(200, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, words());
+        assert!(w.read("tickets.notes", &issue("7"), landed).is_ok());
+        assert_eq!(
+            w.send(&write("7", "Old text."), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        // A write that names its issue by another argument than the
+        // pair's: not the same item, not kept.
+        let mut fake = host(vec![status(200, stored), status(200, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, words());
+        assert!(w.read("issues.get", &issue("7"), landed).is_ok());
+        let mut other = write("7", "Old text.");
+        other.arguments = vec![("number".to_string(), "7".to_string())];
+        assert_eq!(
+            w.send(&other, landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        // A kept piece with no read before it: refused.
+        let mut fake = host(vec![status(200, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, words());
+        assert_eq!(
+            w.send(&write("7", "Old text."), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert!(fake.asked.is_empty());
     }
 
     /// A read before a write asks one `GET` route, and a write route
