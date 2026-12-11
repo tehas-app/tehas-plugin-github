@@ -6,7 +6,14 @@
   writes and the code host writes, bound to the actor the host names,
   and ask nothing of the site. Every write is still refused,
   `Refused(Unsupported)`, recorded on the handle and with no request,
-  until its realm lands; `apply` still stops at its first part.
+  until its realm lands; `apply` still stops at its first part. The
+  one path a write will leave by holds it to the call's words: each
+  body value and each path value is one of them, whole, or the write is
+  refused, `Refused(Invalid)`, before the send. A call's typed markers
+  give words through a pure render of each marker, none until a realm
+  gives its render, and a mark gives the label the word table spells
+  it by. A write is sent once; one that may have landed is settled by
+  one read, never sent again.
 - The route table names its methods: a `methods` map gives each port
   method the plugin serves, by the shim's entry name, the factory's
   credential, the most writes one call may make, a conditional one
@@ -20,9 +27,10 @@
   `pulls.create`). A comment's edit binds the comment's id to the
   call's intent, so the host sends it to that comment alone. No
   graphql route is added and `operations.json` is unchanged: no route
-  is a mutation. The table departs from the factory's bytes here, and
-  the factory's copy moves with it; `tests/test_methods.py` holds the
-  map to the host's schema and the gate's rules.
+  is a mutation. The table departs from the factory's bytes here;
+  `tests/test_methods.py` holds the map to the host's schema and the
+  gate's rules. The writes it names are still refused until their
+  realm lands.
 - The reads of one repository and one issue are served over GitHub's
   rest API, as the factory's port reads them: the facts, all six words,
   and the remote, the https clone link the answer gives, on the
@@ -32,8 +40,11 @@
   past it or past the bound), and the ticket at depth cut (`issues.get`
   and `IssueFirst`). A pull request's number is `NotFound`; a window of
   a ticket's history, and a comment edited since it was written, are
-  refused, `Refused(Unsupported)`. The changes read serves bodies, on the
-  Bodies twin of each pulls document.
+  refused, `Refused(Unsupported)`. A ticket's 404 reads the repository
+  once, as the factory's does: `NotFound` where the repository answers,
+  `Forbidden` where it is absent too. The changes read serves bodies, on
+  the Bodies twin of each pulls document, each with the blueprints its
+  text says it closes, read by the factory's closing words.
 - A graphql call names its persisted operation under the key the host's
   gate reads: the bytes it hands the `http` import parse to exactly
   `{"operation": <name>, "variables": {}}`, the name of the document
