@@ -202,6 +202,18 @@ def methods_of(t: dict[str, object]) -> dict[str, dict[str, object]]:
     return methods
 
 
+def naming_of(methods: dict[str, dict[str, object]], operation: str) -> list[str]:
+    """The methods of `methods` that name `operation` among their routes."""
+    named = []
+    for name, m in methods.items():
+        operations = m.get("operations", [])
+        if not isinstance(operations, list):
+            raise AssertionError(f"{name}: no list of operations")
+        if operation in operations:
+            named.append(name)
+    return named
+
+
 def variables_of(route: dict[str, object]) -> list[dict[str, object]]:
     """The variables of `route`, each an object."""
     variables = route.get("variables", [])
@@ -304,7 +316,7 @@ class Intents(unittest.TestCase):
             if not write_route(route):
                 continue
             op = route.get("operation")
-            naming = [n for n, m in methods.items() if op in (m.get("operations") or [])]
+            naming = naming_of(methods, text(op))
             self.assertTrue(naming, f"{op}: a write no method names")
             for n in naming:
                 m = methods[n]
@@ -333,7 +345,7 @@ class Intents(unittest.TestCase):
         bound = 0
         for route in routes_of(t):
             op = route.get("operation")
-            naming = [n for n, m in methods.items() if op in (m.get("operations") or [])]
+            naming = naming_of(methods, text(op))
             for v in variables_of(route):
                 if v.get("source") != "intent":
                     continue
@@ -356,7 +368,7 @@ class Intents(unittest.TestCase):
             if not write_route(route):
                 continue
             op = text(route.get("operation"))
-            naming = [n for n, m in methods.items() if op in (m.get("operations") or [])]
+            naming = naming_of(methods, text(op))
             targets = {tuple(intent_of(n).items()) for n in naming}
             if op in UNBOUND:
                 self.assertGreater(len(targets), 1, f"{op}: one target, so it binds it")
