@@ -23,6 +23,17 @@
   is a mutation. The table departs from the factory's bytes here, and
   the factory's copy moves with it; `tests/test_methods.py` holds the
   map to the host's schema and the gate's rules.
+- The reads of one repository and one issue are served over GitHub's
+  rest API, as the factory's port reads them: the facts, all six words,
+  and the remote, the https clone link the answer gives, on the
+  repository's read (`repos.get`); the blueprint (`issues.get`, the
+  body's last edit on `BodyEdit` where it changed, and the comments the
+  depth takes on `tickets.notes`), its comments (one page, `Unread(Cut)`
+  past it or past the bound), and the ticket at depth cut (`issues.get`
+  and `IssueFirst`). A pull request's number is `NotFound`; a window of
+  a ticket's history, and a comment edited since it was written, are
+  refused, `Refused(Unsupported)`. The changes read serves bodies, on the
+  Bodies twin of each pulls document.
 - A graphql call names its persisted operation under the key the host's
   gate reads: the bytes it hands the `http` import parse to exactly
   `{"operation": <name>, "variables": {}}`, the name of the document

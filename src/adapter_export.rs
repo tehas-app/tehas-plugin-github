@@ -394,6 +394,73 @@ const SERVED_READS: &[ServedRead] = &[
         method: "activity",
         operation: "PullEvents",
     },
+    // The changes with their bodies, each on the Bodies twin of the
+    // document its filter reads on.
+    ServedRead {
+        port: "code_host",
+        method: "changes-bodies",
+        operation: "PullsListBodies",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-viewer-bodies",
+        operation: "PullsListViewerBodies",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-numbers-bodies",
+        operation: "PullsByNumberBodies",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-numbers-viewer-bodies",
+        operation: "PullsByNumberViewerBodies",
+    },
+    // The reads of one repository and one issue over the rest API
+    // (`reads_rest::issue`): the facts and the remote on the
+    // repository's read; the blueprint, its comments and the ticket on
+    // the issue's, each with the questions the factory asks beside it,
+    // named here by the port's own words for them.
+    ServedRead {
+        port: "code_host",
+        method: "facts",
+        operation: "repos.get",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "remote",
+        operation: "repos.get",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "blueprint",
+        operation: "issues.get",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "blueprint-edit",
+        operation: "BodyEdit",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "blueprint-notes",
+        operation: "tickets.notes",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "comments",
+        operation: "issues.get",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "ticket",
+        operation: "issues.get",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "ticket-beside",
+        operation: "IssueFirst",
+    },
 ];
 
 /// The operations that answer through the shell, made once from
@@ -585,6 +652,68 @@ fn ask_ports<T: Transport>(
     match routes::request(mapping, operation, call) {
         Ok(request) => send(host, &request, pool_of(mapping, operation)),
         Err(_) => Outcome::Refused(Refusal::Invalid),
+    }
+}
+
+/// The asker of the issue reads (`reads_rest::issue`) on one port: each
+/// operation a read names goes through the gates as the served read of
+/// that port that names it, and its request through the funnel's one
+/// path; a 2xx answer comes back whole for the read's own reader, and
+/// every other answer as the two tables read it. An operation the port
+/// does not serve is the ports' `Refused(Unsupported)`.
+struct IssueAsk {
+    port: &'static str,
+}
+
+impl crate::reads_rest::issue::Ask for IssueAsk {
+    fn ask(
+        &mut self,
+        operation: &str,
+        call: Call,
+    ) -> Result<crate::reads_rest::issue::Answered, Outcome> {
+        let Some(read) = SERVED_READS
+            .iter()
+            .find(|read| read.port == self.port && read.operation == operation)
+        else {
+            return Err(Outcome::Refused(Refusal::Unsupported));
+        };
+        match serving(self.port, read.method) {
+            Serving::Refused => Err(Outcome::Refused(Refusal::Unsupported)),
+            Serving::Ask { mapping, operation } => {
+                let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+                ask_answered(&mut shell, mapping, &operation, &call)
+            }
+        }
+    }
+}
+
+/// The request the mapping builds for `operation` from the caller's
+/// words, asked of `host` once, as [`ask_value`] asks it: a 2xx answer
+/// whole, its headers and its body, and every other answer as the two
+/// tables read it.
+fn ask_answered<T: Transport>(
+    host: &mut T,
+    mapping: &routes::Mapping,
+    operation: &str,
+    call: &Call,
+) -> Result<crate::reads_rest::issue::Answered, Outcome> {
+    match routes::request(mapping, operation, call) {
+        Ok(request) => match host.request(&request) {
+            Ok(answer) => match status::decode(
+                answer.status,
+                &answer.headers,
+                &answer.body,
+                pool_of(mapping, operation),
+            ) {
+                Some(outcome) => Err(outcome),
+                None => Ok(crate::reads_rest::issue::Answered {
+                    headers: answer.headers,
+                    body: answer.body,
+                }),
+            },
+            Err(error) => Err(transport::failure(error).outcome),
+        },
+        Err(_) => Err(Outcome::Refused(Refusal::Invalid)),
     }
 }
 
@@ -826,6 +955,32 @@ fn read_open_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site
 /// The reader of the changes read: the changes the filter took, whole.
 fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
     crate::reads_graphql::changes(body)
+}
+
+/// The reader of the changes read on the Bodies list, each change with its
+/// body.
+fn read_changes_bodies(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<wit_site::WholeChangeDigest> {
+    crate::reads_graphql::changes_bodies(body)
+}
+
+/// The reader of a changes read the component filters itself, on a Bodies
+/// list.
+fn read_pulls_page_bodies(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<crate::reads_graphql::PullsPage> {
+    crate::reads_graphql::pulls_page_bodies(body)
+}
+
+/// The reader of the changes by number, on a Bodies document.
+fn read_pulls_by_number_bodies(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
+    crate::reads_graphql::pulls_by_number_bodies(body)
 }
 
 /// The reader of a changes read the component filters itself: the page,
@@ -1662,8 +1817,9 @@ enum ChangesCarry {
 /// Whether `by` can express a change filter, decided before any request,
 /// as [`filter_carried`] decides a ticket filter: `Refused(Invalid)` for
 /// a mark of no word, the caller's own bad input; the ports'
-/// `Refused(Unsupported)` for bodies (no document selects a body) and
-/// more marks than the document carries. The changes read carries an
+/// `Refused(Unsupported)` for more marks than the document carries, and
+/// for bodies on the board's documents, which select none (the changes
+/// read asks bodies on the Bodies twin of its document). The changes read carries an
 /// author, closing blueprints, a merge or an update time and numbers,
 /// the component filtering on the fields its documents select
 /// ([`change_taken`]); the board's open changes carry none of them.
@@ -1679,9 +1835,9 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> R
         ChangesCarry::PullsList => (1, true),
         ChangesCarry::BoardPulls => (0, false),
     };
-    if filter.bodies
-        || filter.carrying.len() > marks
-        || (!filtered_here && (filtered_by_the_component(filter) || !filter.numbers.is_empty()))
+    if filter.carrying.len() > marks
+        || (!filtered_here
+            && (filter.bodies || filtered_by_the_component(filter) || !filter.numbers.is_empty()))
     {
         return Err(Refusal::Unsupported);
     }
@@ -1902,13 +2058,19 @@ impl wit_site::GuestTickets for Tickets {
         None
     }
 
+    /// The issue's rest read and the one question beside it
+    /// (`reads_rest::issue::ticket`), at depth cut with no window of
+    /// history; a window of history is the ports' `Refused(Unsupported)`
+    /// before any request.
     fn ticket(
         &self,
-        _key: wit_site::TicketKey,
-        _depth: wit_site::Depth,
-        _history: Option<wit_site::Window>,
+        key: wit_site::TicketKey,
+        depth: wit_site::Depth,
+        history: Option<wit_site::Window>,
     ) -> Answer<wit_site::Ticket> {
-        Err(self.answered("tickets", "ticket"))
+        let mut host = IssueAsk { port: "tickets" };
+        crate::reads_rest::issue::ticket(&mut host, &key, &depth, history.as_ref())
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     fn what_is(&self, _number: String) -> Answer<wit_site::Item> {
@@ -2204,18 +2366,15 @@ impl CodeHost {
             numbers.push(self.asked_number("code_host", Some(no))?);
         }
         let me = matches!(filter.author, Some(world::Author::Me));
-        let method = if me {
-            "changes-numbers-viewer"
-        } else {
-            "changes-numbers"
+        type ByNumber = (Option<u64>, Vec<Slot<wit_site::ChangeDigest>>);
+        let (method, read): (&str, Reader<ByNumber>) = match (me, filter.bodies) {
+            (false, false) => ("changes-numbers", read_pulls_by_number),
+            (true, false) => ("changes-numbers-viewer", read_pulls_by_number),
+            (false, true) => ("changes-numbers-bodies", read_pulls_by_number_bodies),
+            (true, true) => ("changes-numbers-viewer-bodies", read_pulls_by_number_bodies),
         };
-        let (viewer, slots) = self.read_asked(
-            "code_host",
-            method,
-            no_words(),
-            Some(NO_PROJECT),
-            read_pulls_by_number,
-        )?;
+        let (viewer, slots) =
+            self.read_asked("code_host", method, no_words(), Some(NO_PROJECT), read)?;
         let viewer = self.viewer_asked(me, viewer)?;
         let mut taken: Vec<wit_site::ChangeDigest> = Vec::new();
         for (index, slot) in slots.into_iter().enumerate() {
@@ -2263,11 +2422,13 @@ impl wit_site::GuestCodeHost for CodeHost {
         None
     }
 
-    /// Not served: the repository document selects the id and the name
-    /// alone, and the facts are six words, so no answer would be whole
-    /// (the factory's document change is named in `CHANGELOG.md`).
+    /// The repository's rest read, its six words whole
+    /// (`reads_rest::issue::facts`): the id the pin of a write handle
+    /// holds is the repository's own number.
     fn facts(&self) -> Answer<wit_site::Facts> {
-        Err(self.answered("code_host", "facts"))
+        let mut host = IssueAsk { port: "code_host" };
+        crate::reads_rest::issue::facts(&mut host)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// A served persisted read: the body names `Branch` and gives no
@@ -2343,15 +2504,25 @@ impl wit_site::GuestCodeHost for CodeHost {
             return self.changes_by_number(&filter, bound);
         }
         if !filtered_by_the_component(&filter) {
-            let changes = self.read_words("code_host", "changes", no_words(), read_changes)?;
+            let (method, read): (&str, Reader<wit_site::WholeChangeDigest>) = match filter.bodies {
+                true => ("changes-bodies", read_changes_bodies),
+                false => ("changes", read_changes),
+            };
+            let changes = self.read_words("code_host", method, no_words(), read)?;
             if !all_asked(&filter, &changes) {
                 return Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)));
             }
             return self.within("code_host", changes, bound);
         }
         let me = matches!(filter.author, Some(world::Author::Me));
-        let method = if me { "changes-viewer" } else { "changes" };
-        let page = self.read_words("code_host", method, no_words(), read_pulls_page)?;
+        let (method, read): (&str, Reader<crate::reads_graphql::PullsPage>) =
+            match (me, filter.bodies) {
+                (false, false) => ("changes", read_pulls_page),
+                (true, false) => ("changes-viewer", read_pulls_page),
+                (false, true) => ("changes-bodies", read_pulls_page_bodies),
+                (true, true) => ("changes-viewer-bodies", read_pulls_page_bodies),
+            };
+        let page = self.read_words("code_host", method, no_words(), read)?;
         if page.more {
             return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
         }
@@ -2560,8 +2731,13 @@ impl wit_site::GuestCodeHost for CodeHost {
         Err(self.answered("code_host", "archive"))
     }
 
-    fn remote(&self, _access: wit_site::Access) -> Answer<wit_site::GitRemote> {
-        Err(self.answered("code_host", "remote"))
+    /// The https clone link the repository's rest read gives
+    /// (`reads_rest::issue::remote`), with no credential in it or beside
+    /// it.
+    fn remote(&self, access: wit_site::Access) -> Answer<wit_site::GitRemote> {
+        let mut host = IssueAsk { port: "code_host" };
+        crate::reads_rest::issue::remote(&mut host, access)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 }
 
@@ -2756,12 +2932,17 @@ impl wit_site::GuestBlueprints for Blueprints {
         None
     }
 
+    /// The issue's rest read, its last edit where it changed, and the
+    /// pages of its comments the depth takes
+    /// (`reads_rest::issue::blueprint`).
     fn blueprint(
         &self,
-        _no: wit_site::BlueprintNo,
-        _depth: wit_site::Depth,
+        no: wit_site::BlueprintNo,
+        depth: wit_site::Depth,
     ) -> Answer<wit_site::Blueprint> {
-        Err(self.answered("blueprints", "blueprint"))
+        let mut host = IssueAsk { port: "blueprints" };
+        crate::reads_rest::issue::blueprint(&mut host, &no, &depth)
+            .map_err(|outcome| self.recorded("blueprints", outcome))
     }
 
     fn several(
@@ -2773,12 +2954,16 @@ impl wit_site::GuestBlueprints for Blueprints {
         Vec::new()
     }
 
+    /// The issue's rest read, then one page of its comments, whole or
+    /// `Unread(Cut)` (`reads_rest::issue::comments`).
     fn comments(
         &self,
-        _no: wit_site::BlueprintNo,
-        _bound: wit_site::Bound,
+        no: wit_site::BlueprintNo,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeComment> {
-        Err(self.answered("blueprints", "comments"))
+        let mut host = IssueAsk { port: "blueprints" };
+        crate::reads_rest::issue::comments(&mut host, &no, bound)
+            .map_err(|outcome| self.recorded("blueprints", outcome))
     }
 
     fn comments_by_id(
@@ -4807,7 +4992,7 @@ mod tests {
         let none = || answered(200, &[], b"{}");
         let (refusing, carried_here): (Vec<_>, Vec<_>) = change_filters_no_list_carries()
             .into_iter()
-            .partition(|(name, _)| matches!(*name, "two marks" | "bodies"));
+            .partition(|(name, _)| matches!(*name, "two marks"));
         for (name, filter) in carried_here {
             let (_, asked) = through(vec![none()], || CodeHost::default().changes(filter, 50));
             assert_eq!(asked.len(), 1, "changes of {name}");
@@ -5624,9 +5809,8 @@ mod tests {
     /// The reads the corpus holds no whole document for answer the ports'
     /// `Refused(Unsupported)` through their handles and ask no host: the
     /// checks at a commit (the one checks document asks a ref by name and
-    /// a check name it requires), the facts (the repository document
-    /// selects the id and the name alone) and the recent tags (the tags
-    /// document lists refs by name, not by time).
+    /// a check name it requires) and the recent tags (the tags document
+    /// lists refs by name, not by time).
     #[test]
     fn the_reads_of_no_whole_document_refuse_before_any_request() {
         let ok = || answered(200, &[], b"{}");
@@ -5635,9 +5819,6 @@ mod tests {
         });
         refused(&got.expect_err("refused"));
         assert!(asked.is_empty(), "checks asked the host");
-        let (got, asked) = through(vec![ok()], || CodeHost::default().facts());
-        refused(&got.expect_err("refused"));
-        assert!(asked.is_empty(), "facts asked the host");
         let (got, asked) = through(vec![ok()], || CodeHost::default().recent_tags(5));
         refused(&got.expect_err("refused"));
         assert!(asked.is_empty(), "recent-tags asked the host");
@@ -5811,6 +5992,28 @@ mod tests {
             ("code_host", "changes-numbers", "PullsByNumber"),
             ("code_host", "changes-numbers-viewer", "PullsByNumberViewer"),
             ("code_host", "activity", "PullEvents"),
+            // The changes with their bodies.
+            ("code_host", "changes-bodies", "PullsListBodies"),
+            (
+                "code_host",
+                "changes-viewer-bodies",
+                "PullsListViewerBodies",
+            ),
+            ("code_host", "changes-numbers-bodies", "PullsByNumberBodies"),
+            (
+                "code_host",
+                "changes-numbers-viewer-bodies",
+                "PullsByNumberViewerBodies",
+            ),
+            // The reads of one repository and one issue over rest.
+            ("code_host", "facts", "repos.get"),
+            ("code_host", "remote", "repos.get"),
+            ("blueprints", "blueprint", "issues.get"),
+            ("blueprints", "blueprint-edit", "BodyEdit"),
+            ("blueprints", "blueprint-notes", "tickets.notes"),
+            ("blueprints", "comments", "issues.get"),
+            ("tickets", "ticket", "issues.get"),
+            ("tickets", "ticket-beside", "IssueFirst"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
             .iter()
@@ -6438,7 +6641,6 @@ mod tests {
                 .archive(String::new(), String::new())
                 .expect_err("refused"),
         );
-        refused(&host.remote(wit_site::Access::Fetch).expect_err("refused"));
     }
 
     /// A step stops at its first part, in the world's order, with the
@@ -7110,6 +7312,65 @@ mod tests {
         assert_eq!(replay_history().len(), 1);
     }
 
+    /// Ticket 20 at depth cut: the issue's rest read (`issues.get`), then
+    /// what stands beside it (`IssueFirst`, the number, no cursor), each
+    /// its recorded exchange.
+    fn replay_ticket() -> Keys {
+        let (got, keys) = replayed(
+            "acme",
+            "widget",
+            serde_json::json!({ "number": 20 }),
+            || {
+                Tickets::default().ticket(
+                    wit_site::TicketKey::Number("20".to_string()),
+                    wit_site::Depth::Cut(world::DepthCut { notes: 0 }),
+                    None,
+                )
+            },
+        );
+        let got = got.expect("the ticket");
+        assert_eq!(got.digest.title, "Ship the importer");
+        assert_eq!(got.parts.len(), 3);
+        assert_eq!(got.blockers.len(), 1);
+        assert!(got.history.items.is_empty() && got.history.more);
+        keys
+    }
+
+    #[test]
+    fn the_ticket_read_replays_its_recorded_exchanges() {
+        assert_eq!(replay_ticket().len(), 1);
+    }
+
+    /// The facts, the remote and blueprint 7 at depth cut of no notes:
+    /// each the rest read its recorded exchange answers, no graphql.
+    #[test]
+    fn the_rest_reads_of_the_repository_and_the_issue_replay_their_exchanges() {
+        let (facts, keys) = replayed("acme", "widget", serde_json::json!({}), || {
+            CodeHost::default().facts()
+        });
+        let facts = facts.expect("the facts");
+        assert_eq!(facts.id.as_deref(), Some("7001"));
+        assert_eq!(facts.name, "acme/widget");
+        assert!(keys.is_empty());
+        let (remote, _) = replayed("acme", "widget", serde_json::json!({}), || {
+            CodeHost::default().remote(wit_site::Access::Fetch)
+        });
+        assert_eq!(
+            remote.expect("the remote"),
+            "https://github.com/acme/widget.git"
+        );
+        let (blueprint, keys) = replayed("acme", "widget", serde_json::json!({}), || {
+            Blueprints::default().blueprint(
+                "7".to_string(),
+                wit_site::Depth::Cut(world::DepthCut { notes: 0 }),
+            )
+        });
+        let blueprint = blueprint.expect("the blueprint");
+        assert_eq!(blueprint.title, "A plan");
+        assert!(blueprint.comments.more);
+        assert!(keys.is_empty());
+    }
+
     /// The list of every ticket (`IssueList`, no state, label, milestone
     /// or cursor): the recorded list, whole.
     fn replay_list() -> Keys {
@@ -7206,6 +7467,7 @@ mod tests {
         keys.extend(replay_board_files());
         keys.extend(replay_board_siblings());
         keys.extend(replay_board_more_pages());
+        keys.extend(replay_ticket());
         keys
     }
 
@@ -7719,14 +7981,12 @@ mod tests {
         let key = || wit_site::TicketKey::Key("ABC-1".to_string());
         let before: Vec<(&str, bool)> = vec![
             (
-                "code_host.changes with bodies",
+                "tickets.ticket with a window of history",
                 refused_unasked(|| {
-                    CodeHost::default().changes(
-                        wit_site::ChangeFilter {
-                            bodies: true,
-                            ..all()
-                        },
-                        100,
+                    Tickets::default().ticket(
+                        wit_site::TicketKey::Number("7".to_string()),
+                        wit_site::Depth::All,
+                        None,
                     )
                 }),
             ),
@@ -7938,6 +8198,9 @@ mod tests {
             "board.open-changes with files that run to a second page",
             // a_search_hit_with_a_parent_is_refused
             "tickets.recent and tickets.search with a hit that names a parent",
+            // comments_of_a_touched_page_are_refused_and_of_a_pull_request_not_found
+            // (tests/reads_issue_laws.rs)
+            "blueprints.comments and blueprints.blueprint with a comment edited since it was written",
         ];
         let rows = super::recorded_transport::refused_ask_rows();
         for (subject, refused) in &before {

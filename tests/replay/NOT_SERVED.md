@@ -18,14 +18,11 @@ the issue named in full by its repository and number.
 
 | subject | reason | issue |
 | --- | --- | --- |
-| code_host.facts | no document or route answers the facts whole: `Repository` selects the id and the name alone | tehas-app/tehas-factory#4601 |
 | code_host.checks | no document or route asks the checks at a commit: `BranchChecks` asks a ref by its name and requires a check name | tehas-app/tehas-factory#4602 |
 | code_host.branch-checks with no check name | `BranchChecks` requires a check name, so every check of a branch cannot be asked | tehas-app/tehas-factory#4602 |
 | tickets.history with a window of the last n | the last document stays unregistered until the factory change lands | tehas-app/tehas-factory#4540 |
 | code_host.activity with a window of the last n | the last document stays unregistered until the factory change lands | tehas-app/tehas-factory#4540 |
-| tickets.ticket | the issue documents (`IssueFirst`, `IssueFirstLast`, `IssueFirstWhole`) select no digest, text or assignees, and the mapping holds no route for the issue's own read, `GET /repos/{owner}/{repo}/issues/{number}`, so no ticket answers whole | tehas-app/tehas-factory#4603 |
-| blueprints.blueprint | the mapping holds no route for the issue's own read, `GET /repos/{owner}/{repo}/issues/{number}` | tehas-app/tehas-factory#4603 |
-| blueprints.several | the mapping holds no route for the issue's own read, `GET /repos/{owner}/{repo}/issues/{number}` | tehas-app/tehas-factory#4603 |
+| blueprints.several | no reader is registered: each number is a blueprint read of its own, and the batch is not wired to it | tehas-app/tehas-plugin-github#57 |
 | tickets.note-edits | `CommentsHistory` asks by a global id that names no repository and selects none of the comment's, so no answer can be held to the instance's project | tehas-app/tehas-factory#4604 |
 | blueprints.comment-edits | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | blueprints.comment-edits-of | as tickets.note-edits | tehas-app/tehas-factory#4604 |
@@ -59,8 +56,6 @@ the issue named in full by its repository and number.
 | code_host.delta | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
 | code_host.download | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
 | code_host.archive | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| code_host.remote | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
-| blueprints.comments | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
 | blueprints.comments-by-id | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
 | blueprints.attachments | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
 | blueprints.fetch | no reader is registered at rc.5 | tehas-app/tehas-plugin-github#57 |
@@ -85,7 +80,6 @@ cannot read whole. Each widens when a document carries what it refuses.
 
 | subject | reason | issue |
 | --- | --- | --- |
-| code_host.changes with bodies | no pulls document selects a change's body | tehas-app/tehas-plugin-github#57 |
 | code_host.changes carrying more than one mark | `PullsList` takes the labels of a change carrying any of several, where the filter means every one, so it carries one mark alone | tehas-app/tehas-plugin-github#57 |
 | code_host.changes with more than ten numbers | `PullsByNumber` and `PullsByNumberViewer` ask ten aliases, `s0` to `s9`, in one question | tehas-app/tehas-plugin-github#57 |
 | code_host.changes with an author, closing blueprints, a merge time or an update time, on a page that says more follows | the component filters such a list itself, from a whole page alone; the next page's cursor is no word the host fills, so a part of the list is never answered as the whole | tehas-app/tehas-plugin-github#57 |
@@ -104,6 +98,8 @@ cannot read whole. Each widens when a document carries what it refuses.
 | tickets.history with an `only` of a kind no item type gives, or of no kind | `IssueEvents` asks item types, and no item type gives the priority or the unknown; an empty `$types` cannot be told apart from every type | tehas-app/tehas-plugin-github#57 |
 | tickets.recent and tickets.search with a hit that names a parent | `SearchIssues` selects no repository of a hit, so a parent of this project cannot be told from one of another | tehas-app/tehas-plugin-github#57 |
 | tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number | the documents ask an issue by its number alone | tehas-app/tehas-plugin-github#57 |
+| tickets.ticket with a window of history | the ticket is read at depth cut alone, its history empty with more: the history's pages (`IssueFirstLast`, `IssueFirstWhole`) are not read beside it yet | tehas-app/tehas-plugin-github#57 |
+| blueprints.comments and blueprints.blueprint with a comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it (`CommentEdits`) takes the comments' node ids, which no word of the port call carries for the host to fill | tehas-app/tehas-plugin-github#57 |
 
 ## Samples
 
