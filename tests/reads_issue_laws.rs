@@ -950,6 +950,29 @@ fn recorded_question() -> Vec<u8> {
     serde_json::to_vec(&question_comment()).expect("JSON")
 }
 
+/// One call asks at most as many comments as one page of the
+/// blueprint's comments holds, 100: past that, each id asked answers
+/// `Refused(Invalid)` and no request is made; at 100 each is read.
+#[test]
+fn comments_by_id_refuses_more_ids_than_one_page_before_any_request() {
+    let ids: Vec<String> = (0..101).map(|_| "2501230002".to_string()).collect();
+    let mut host = Fake::default().with("comments.get", recorded_question());
+    let got = reads_issue::comments_by_id(&mut host, &ids);
+    assert_eq!(got.len(), 101);
+    for (id, answer) in &got {
+        assert_eq!(id, "2501230002");
+        assert_eq!(
+            answer.as_ref().err(),
+            Some(&Outcome::Refused(Refusal::Invalid))
+        );
+    }
+    assert!(host.asked.is_empty(), "{} asked", host.asked.len());
+    let mut host = Fake::default().with("comments.get", recorded_question());
+    let got = reads_issue::comments_by_id(&mut host, &ids[..100]);
+    assert!(got.iter().all(|(_, answer)| answer.is_ok()));
+    assert_eq!(host.asked.len(), 100);
+}
+
 /// Each answer is held to the comment asked: an id that is no REST
 /// number is `NotFound` with no request; an answer of another number,
 /// or whose links name another issue or repository than its own API

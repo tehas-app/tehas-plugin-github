@@ -616,10 +616,19 @@ pub fn comments<A: Ask>(
 /// (a decimal of at most 20 digits, no leading zero, never 0; a node id
 /// among them) is `NotFound` with no request, as the comment writes take
 /// it; the site's failure is that comment's outcome. No id is skipped.
+/// One call asks at most [`PER_PAGE`] ids, what one page of the
+/// blueprint's comments holds: past that, each id answers
+/// `Refused(Invalid)` and no request is made.
 pub fn comments_by_id<A: Ask>(
     host: &mut A,
     ids: &[String],
 ) -> Vec<(String, Result<wit_site::Comment, Outcome>)> {
+    if ids.len() > PER_PAGE {
+        return ids
+            .iter()
+            .map(|id| (id.clone(), Err(Outcome::Refused(Refusal::Invalid))))
+            .collect();
+    }
     ids.iter()
         .map(|id| (id.clone(), comment_by_id(host, id)))
         .collect()
