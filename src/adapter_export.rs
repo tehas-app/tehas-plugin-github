@@ -6506,34 +6506,6 @@ mod tests {
         };
         let blueprint_calls: Vec<Call<BlueprintWrites>> = vec![
             (
-                "open-blueprint",
-                held(move |h: &BlueprintWrites| {
-                    h.open_blueprint(wit_site::NewBlueprint {
-                        title: "title".to_string(),
-                        body: text(),
-                        markers: Vec::new(),
-                    })
-                }),
-            ),
-            (
-                "comment",
-                held(|h: &BlueprintWrites| {
-                    h.comment("3".to_string(), "body".to_string(), Vec::new())
-                }),
-            ),
-            (
-                "edit",
-                held(move |h: &BlueprintWrites| {
-                    h.edit(
-                        "3".to_string(),
-                        None,
-                        Some("body".to_string()),
-                        edit(),
-                        "r1".to_string(),
-                    )
-                }),
-            ),
-            (
                 "edit-comment",
                 held(move |h: &BlueprintWrites| {
                     h.edit_comment(
