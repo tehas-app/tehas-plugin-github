@@ -287,16 +287,15 @@ mod tests {
         assert_eq!(rows.len(), 19, "the factory's file holds nineteen labels");
         assert_eq!(LABEL_SPECS.len(), rows.len(), "a spec for each row");
         for (row, spec) in rows.iter().zip(LABEL_SPECS.iter()) {
-            let [name, colour, text, word] = row.as_slice() else {
-                panic!("{row:?} is not four columns");
-            };
-            assert_eq!(label(&spec.mark), Some(*name), "{row:?}");
-            assert_eq!(mark_name(&spec.mark), *name, "{row:?}");
-            assert_eq!(spec.colour, *colour, "{row:?}");
-            assert_eq!(spec.text, *text, "{row:?}");
-            assert_eq!(tsv_word(&spec.mark), *word, "{row:?}");
+            assert_eq!(row.len(), 4, "{row:?} is not four columns");
+            let (name, colour, text, word) = (row[0], row[1], row[2], row[3]);
+            assert_eq!(label(&spec.mark), Some(name), "{row:?}");
+            assert_eq!(mark_name(&spec.mark), name, "{row:?}");
+            assert_eq!(spec.colour, colour, "{row:?}");
+            assert_eq!(spec.text, text, "{row:?}");
+            assert_eq!(tsv_word(&spec.mark), word, "{row:?}");
             let found = spec_of(name);
-            assert_eq!(found.map(|s| (s.colour, s.text)), Some((*colour, *text)));
+            assert_eq!(found.map(|s| (s.colour, s.text)), Some((colour, text)));
         }
         for mark in [
             Mark::Act(Act::Pause),
