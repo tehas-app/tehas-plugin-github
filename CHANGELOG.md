@@ -2,28 +2,6 @@
 
 ## Unreleased
 
-- The releases singles, their files, the tarball and the board's work
-  item are served (tehas-app/tehas-plugin-github#57). The one release
-  of a tag reads the tag's rest document and is held to the tag asked
-  for: a document of another tag is `Refused(Inconsistent)`. The site's
-  latest release tells a site without a release (`None`, after the
-  repository's rest read says the site stands) from a site that is not
-  there (`Refused(NotFound)`). The releases page takes its first page
-  under the page cap and answers `more` from the link header. A
-  download reads the release, holds each file to its own words (its own
-  id, its own repository), answers the asset request of the named file
-  by link only, and carries no bytes itself; a second file of the same
-  name is `Refused(Inconsistent)`. A sink's size word is a decimal the
-  component checks whole, and one past the sink route's own byte limit
-  is `Refused(Invalid)` before any request; the gate holds the route's
-  limit too, and follows the site's redirect only to a host its grant
-  of the route table's origins holds. The tarball answers for a whole
-  object id, forty or sixty four lowercase hex bytes, the two formats a
-  site hands out, and a short commit id is `Refused(Invalid)` before
-  any request, wanting the whole of it. The board's work item is the ticket read, with
-  the queue page's own shape beside it: notes, history and changes
-  empty with `more`, and one blueprint of the ticket's own number.
-  What is not served is named in `tests/replay/NOT_SERVED.md`.
 - The writes are served (tehas-app/tehas-plugin-github#56). The three
   write handles open bound to the actor the host names, and every write
   leaves by one path, which holds it to the call's words: each body
@@ -490,6 +468,22 @@
   the document's ten aliases, a number word that is no number, and no
   numbers at all ask no host. `what-is` is the one question of the one
   number.
+- The web words answer (tehas-app/tehas-plugin-github#58). The site gains
+  one configuration: the host names the repository this copy serves, by
+  `configure-instance`, and from those words the component builds the
+  cite (the site's word for a ticket, a blueprint, a change or an
+  account, and the marker or the mark quoted from the word table), the
+  page of a cited item, the page that files a ticket with its title and
+  text filled in, the files a text links to on the site's own store, the
+  one the manifest grants, and the meter, which counts one call and one
+  point for each request the component makes, under the caller, port and
+  pool the host meters such calls by.
+  A naming the ports' rule does not hold as one repository names no
+  project and changes nothing, and the first naming that holds is the
+  one that holds. Until a naming arrives, every one of these answers as
+  unwired, as it did before: an empty cite, no link, no file named, the
+  reserved link on the page that would file a ticket, and a meter of no
+  rows.
 
 ## v1.0.0-rc.2 (2026-12-08)
 

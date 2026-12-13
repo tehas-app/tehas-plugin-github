@@ -20,13 +20,18 @@
 //! the owner and the name from the instance and the rest from the port
 //! call in flight.
 //!
-//! `cite`, `link` and `new_ticket_link` answer without asking the funnel:
-//! they build no request at all (they name a web address, not a call),
-//! and with no configuration to read them from they answer as unwired,
+//! `cite`, `link`, `new_ticket_link` and `attachments_in` answer without
+//! asking the funnel: they build no request at all (they name a web
+//! address, not a call), and they build it from the instance words the
+//! host names through `configure-instance` (the web words are
+//! `crate::web_words`). A host that names no instance, or names words
+//! that are no repository, keeps every one of them answering as unwired,
 //! never as a refusal: an empty cite and no link, which a reader holds as
-//! nothing to show, and for the new ticket link the reserved link
-//! `https://adapter.invalid/` (RFC 6761), which keeps the web link rule
-//! and opens nothing, and which a reader shows as no page.
+//! nothing to show, no file named in a text, and for the new ticket link
+//! the reserved link `https://adapter.invalid/` (RFC 6761), which keeps
+//! the web link rule and opens nothing, and which a reader shows as no
+//! page. The meter is the meter of an instance too: with no naming there
+//! is no instance to meter, and it answers no row.
 //!
 //! The send path is compiled and linked even while `readable` is empty:
 //! whether an operation asks it is a runtime lookup over the mapping, not
@@ -36,7 +41,7 @@
 //! keeps link-time folding off for this reason).
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use tehas_ports::{Outcome, Pool, Refusal, Unread};
@@ -65,6 +70,9 @@ pub struct Site;
 #[derive(Default)]
 pub struct Identity {
     reports: RefCell<Reports>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 /// The tickets realm's resource: tickets, notes, marks, deltas. The
@@ -73,6 +81,9 @@ pub struct Identity {
 #[derive(Default)]
 pub struct Tickets {
     reports: RefCell<Reports>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 /// The code host realm's resource: changes, checks, releases. The
@@ -81,6 +92,9 @@ pub struct Tickets {
 #[derive(Default)]
 pub struct CodeHost {
     reports: RefCell<Reports>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 /// The tickets realm's writes. The handle opens, bound to the actor the
@@ -93,6 +107,9 @@ pub struct CodeHost {
 pub struct TicketWrites {
     reports: RefCell<Reports>,
     by: Option<wit_site::Actor>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 /// The blueprints realm's reads. The handle opens; each read answers
@@ -100,6 +117,9 @@ pub struct TicketWrites {
 #[derive(Default)]
 pub struct Blueprints {
     reports: RefCell<Reports>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 /// The blueprints realm's writes (see [`TicketWrites`]).
@@ -107,6 +127,9 @@ pub struct Blueprints {
 pub struct BlueprintWrites {
     reports: RefCell<Reports>,
     by: Option<wit_site::Actor>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 /// The code host realm's writes (see [`TicketWrites`]).
@@ -114,6 +137,9 @@ pub struct BlueprintWrites {
 pub struct CodeHostWrites {
     reports: RefCell<Reports>,
     by: Option<wit_site::Actor>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 /// The joined reads. The handle opens; each read answers through the
@@ -121,6 +147,9 @@ pub struct CodeHostWrites {
 #[derive(Default)]
 pub struct Board {
     reports: RefCell<Reports>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 /// The one answerer of [`Transport`], held by the shell, named here as
@@ -130,21 +159,69 @@ type Ask = fn(&mut Gate, &Outbound) -> Result<transport::Answer, transport::Erro
 /// The registered answerer, as a [`Transport`]: what the funnel carries a
 /// request through, so the same [`ask`] runs over the shell in the
 /// component and over a fake host in the tests.
-struct Shell(Ask);
+///
+/// The shell also stands for the call the host made: the requests it
+/// carries are metered as its call, one call and one point apiece,
+/// under the caller the handle opened by, the port of the call and the
+/// pool the route names. This is the host's own count of its handles:
+/// the host meters a read handle's requests by the pool its routes name
+/// and a write handle's every request, its reads included, on the one
+/// writes line of the realm's port word the host itself spells ("tickets",
+/// "blueprints", "code-host"). A shell no handle's call stands behind
+/// (the test funnel of [`answer_ports`]) meters nothing.
+struct Shell {
+    ask: Ask,
+    meter: Option<Meter>,
+}
+
+/// The line of the meter the requests of one shell grow: the words the
+/// call is metered under.
+struct Meter {
+    /// The caller the handle opened by.
+    caller: String,
+    /// The port word of the call.
+    port: String,
+    /// The pool the route names.
+    pool: Pool,
+}
+
+/// The shell over the registered answerer, metering its requests under
+/// `meter`.
+fn shell(meter: Option<Meter>) -> Shell {
+    Shell {
+        ask: *SHELL.get_or_init(|| <Gate as Transport>::request),
+        meter,
+    }
+}
 
 impl Transport for Shell {
     fn request(&mut self, request: &Outbound) -> Result<transport::Answer, transport::Error> {
+        // One request the shell carries is one call and one point on
+        // its line: counted as it leaves, whatever the host answers.
+        if let Some(meter) = &self.meter {
+            METER.with(|rows| {
+                let line = (
+                    meter.caller.clone(),
+                    meter.port.clone(),
+                    pool_word(meter.pool).to_string(),
+                );
+                let mut rows = rows.borrow_mut();
+                let row = rows.entry(line).or_default();
+                row.0 = row.0.saturating_add(1);
+                row.1 = row.1.saturating_add(1);
+            });
+        }
         // The unit laws drive the handles themselves: there the shell
         // answers from the fake host the law sets for its thread, and
         // never reaches the world's import, which a native build lacks.
         #[cfg(test)]
         {
-            let _ = self.0;
+            let _ = self.ask;
             tests::faked(request)
         }
         #[cfg(not(test))]
         {
-            (self.0)(&mut Gate, request)
+            (self.ask)(&mut Gate, request)
         }
     }
 }
@@ -757,7 +834,7 @@ fn answer_ports(port: &str, method: &str) -> Outcome {
     match serving(port, method) {
         Serving::Refused => Outcome::Refused(Refusal::Unsupported),
         Serving::Ask { mapping, operation } => {
-            let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+            let mut shell = shell(None);
             ask_ports(&mut shell, mapping, &operation, &no_words())
         }
     }
@@ -809,6 +886,9 @@ fn ask_ports<T: Transport>(
 /// does not serve is the ports' `Refused(Unsupported)`.
 struct IssueAsk {
     port: &'static str,
+    /// The caller the handle opened by: the name these calls are
+    /// metered under.
+    caller: Option<wit_site::Caller>,
 }
 
 impl crate::reads_rest::issue::Ask for IssueAsk {
@@ -826,7 +906,11 @@ impl crate::reads_rest::issue::Ask for IssueAsk {
         match serving(self.port, read.method) {
             Serving::Refused => Err(Outcome::Refused(Refusal::Unsupported)),
             Serving::Ask { mapping, operation } => {
-                let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+                let mut shell = shell(Some(Meter {
+                    caller: self.caller.clone().unwrap_or_default(),
+                    port: self.port.to_string(),
+                    pool: pool_of(mapping, &operation),
+                }));
                 ask_answered(&mut shell, mapping, &operation, &call)
             }
         }
@@ -863,12 +947,12 @@ fn ask_answered<T: Transport>(
     }
 }
 
-/// The new ticket link the component answers: a reserved link (the
-/// `.invalid` name of RFC 6761) that keeps the world's web link rule
-/// (`https`, a host, no user, space or control character) and opens
-/// nothing. It is answered because the component knows no owner or name
-/// to build the site's page from: the host fills those into each request
-/// and never tells them.
+/// The new ticket link a component answers before the host has named the
+/// instance: a reserved link (the `.invalid` name of RFC 6761) that
+/// keeps the world's web link rule (`https`, a host, no user, space or
+/// control character) and opens nothing. It is answered because the
+/// component knows no owner or name to build the site's page from until
+/// `configure-instance` says them.
 const NO_TICKET_LINK: &str = "https://adapter.invalid/";
 
 /// Where an aliased batch document asks its keys: under the one project,
@@ -1367,6 +1451,12 @@ trait Handle {
     /// The handle's own tally.
     fn reports(&self) -> &RefCell<Reports>;
 
+    /// The caller name the handle was opened by, the name its calls are
+    /// metered under; None only for a handle no opening made.
+    fn caller(&self) -> Option<&wit_site::Caller> {
+        None
+    }
+
     /// The one place a call is written to the tally: the outcome it met
     /// grows its row, or makes one, and comes back in the world's
     /// words. Every outcome a handle records, met or refused, passes
@@ -1509,7 +1599,11 @@ trait Handle {
         match serving(port, method) {
             Serving::Refused => Err(self.recorded(port, Outcome::Refused(Refusal::Unsupported))),
             Serving::Ask { mapping, operation } => {
-                let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+                let mut shell = shell(Some(Meter {
+                    caller: self.caller().cloned().unwrap_or_default(),
+                    port: port.to_string(),
+                    pool: pool_of(mapping, &operation),
+                }));
                 match ask_value(&mut shell, mapping, &operation, &call, asked, read) {
                     Ok(value) => Ok(value),
                     Err(outcome) => Err(self.recorded(port, outcome)),
@@ -1627,7 +1721,11 @@ trait Handle {
         match serving(port, method) {
             Serving::Refused => self.recorded(port, Outcome::Refused(Refusal::Unsupported)),
             Serving::Ask { mapping, operation } => {
-                let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+                let mut shell = shell(Some(Meter {
+                    caller: self.caller().cloned().unwrap_or_default(),
+                    port: port.to_string(),
+                    pool: pool_of(mapping, &operation),
+                }));
                 self.answered_by(&mut shell, mapping, &operation, &call)
             }
         }
@@ -1648,6 +1746,10 @@ macro_rules! handles {
             impl Handle for $resource {
                 fn reports(&self) -> &RefCell<Reports> {
                     &self.reports
+                }
+
+                fn caller(&self) -> Option<&wit_site::Caller> {
+                    self.caller.as_ref()
                 }
             }
         )*
@@ -1672,6 +1774,11 @@ trait Writes: Handle {
     /// The port word of the resource's tally rows.
     const PORT: &'static str;
 
+    /// The port word the realm's calls are metered under: the port of
+    /// the realm its handle writes, whose writes the ports meter names
+    /// by the Writes pool.
+    const METER_PORT: &'static str;
+
     /// The actor the handle was opened by.
     fn by(&self) -> Option<&wit_site::Actor>;
 
@@ -1686,7 +1793,11 @@ trait Writes: Handle {
         given: Vec<String>,
         write: impl FnOnce(&mut Writer<'_, Shell>) -> Did<V>,
     ) -> Answer<V> {
-        let mut shell = Shell(*SHELL.get_or_init(|| <Gate as Transport>::request));
+        let mut shell = shell(Some(Meter {
+            caller: self.caller().cloned().unwrap_or_default(),
+            port: Self::METER_PORT.to_string(),
+            pool: Pool::Writes,
+        }));
         self.wrote_by(&mut shell, mapping(), method, given, write)
     }
 
@@ -1708,10 +1819,12 @@ trait Writes: Handle {
 }
 
 macro_rules! writes {
-    ($($resource:ty => $port:literal),* $(,)?) => {
+    ($($resource:ty => ($port:literal, $meter_port:literal)),* $(,)?) => {
         $(
             impl Writes for $resource {
                 const PORT: &'static str = $port;
+
+                const METER_PORT: &'static str = $meter_port;
 
                 fn by(&self) -> Option<&wit_site::Actor> {
                     self.by.as_ref()
@@ -1722,9 +1835,9 @@ macro_rules! writes {
 }
 
 writes!(
-    TicketWrites => "ticket_writes",
-    BlueprintWrites => "blueprint_writes",
-    CodeHostWrites => "code_host_writes",
+    TicketWrites => ("ticket_writes", "tickets"),
+    BlueprintWrites => ("blueprint_writes", "blueprints"),
+    CodeHostWrites => ("code_host_writes", "code_host"),
 );
 
 /// The word of a ticket key, the number or the key text as the call gave it.
@@ -1803,7 +1916,64 @@ fn send<T: Transport>(host: &mut T, request: &Outbound, pool: Pool) -> Outcome {
     }
 }
 
+// The instance words the host named, held once for the web words that
+// build from them, and the meter of this copy: calls and points by
+// caller, port and pool, since the component was made. The component
+// serves one instance on one thread and answers every call on it, so
+// both are held per thread: the unit laws, which run many at once on
+// many threads, each name an instance and meter calls of their own.
+
+/// One line of the meter: calls and points under the caller, port and
+/// pool words a call is made on.
+type MeterRows = BTreeMap<(String, String, String), (u32, u32)>;
+
+thread_local! {
+    /// The named instance, until a naming arrives.
+    static INSTANCE: RefCell<Option<crate::web_words::Instance>> = const { RefCell::new(None) };
+    /// The rows the shell grows as each request leaves.
+    static METER: RefCell<MeterRows> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// The instance words the web words build from, when the host has named
+/// a project this copy can hold: `None`, until a naming arrives, keeps
+/// every web word answering as unwired.
+fn instance() -> Option<crate::web_words::Instance> {
+    INSTANCE.with(|held| held.borrow().clone())
+}
+
+/// The word of a pool, as the mapping spells it: the meter holds the
+/// pool by word, and the row reads it back through `status::pool`.
+fn pool_word(pool: Pool) -> &'static str {
+    match pool {
+        Pool::Calls => "calls",
+        Pool::Priced => "priced",
+        Pool::Search => "search",
+        Pool::Writes => "writes",
+        Pool::Unknown => "unknown",
+        // The ports' enum may grow; a new word names no pool the
+        // budget rules read, as the two tables read it.
+        _ => "unknown",
+    }
+}
+
 impl wit_site::Guest for Site {
+    /// The host names the project this copy serves. Words the ports'
+    /// rule does not hold as one repository name no project, and change
+    /// nothing: every web word keeps answering unwired rather than
+    /// build a page of a project that cannot be. The first naming that
+    /// holds is the one that holds; a later one changes nothing.
+    fn configure_instance(words: wit_site::InstanceWords) {
+        let Some(held) = crate::web_words::Instance::held(&words) else {
+            return;
+        };
+        INSTANCE.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.is_none() {
+                *slot = Some(held);
+            }
+        });
+    }
+
     type Identity = Identity;
     type Tickets = Tickets;
     type CodeHost = CodeHost;
@@ -1827,9 +1997,34 @@ impl wit_site::Guest for Site {
         ]
     }
 
-    /// No call is made, so the meter has no row.
+    /// Calls and points by caller, port and pool, since the component
+    /// was made: the rows the shell grew as each request left, read in
+    /// the order its words name them. Without the naming there is no
+    /// instance to meter, and no row answers.
     fn meter() -> Vec<wit_site::MeterRow> {
-        Vec::new()
+        if instance().is_none() {
+            return Vec::new();
+        }
+        METER.with(|rows| {
+            rows.borrow()
+                .iter()
+                .map(
+                    |((caller, port, pool), (calls, points))| wit_site::MeterRow {
+                        caller: caller.clone(),
+                        port: port_word(port),
+                        pool: match status::pool(Some(pool)) {
+                            Pool::Calls => world::Pool::Calls,
+                            Pool::Priced => world::Pool::Priced,
+                            Pool::Search => world::Pool::Search,
+                            Pool::Writes => world::Pool::Writes,
+                            _ => world::Pool::Unknown,
+                        },
+                        calls: *calls,
+                        points: *points,
+                    },
+                )
+                .collect()
+        })
     }
 
     /// A mark of the closed set names the label of the word table, a
@@ -1853,8 +2048,11 @@ impl wit_site::GuestIdentity for Identity {
     /// and asks nothing of the site, no request and no made-up account
     /// (10.2). The reads on it answer through the funnel, and the gates
     /// keep the ports' `Refused(Unsupported)` over what is not served.
-    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Identity> {
-        Ok(wit_site::Identity::new(Identity::default()))
+    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Identity> {
+        Ok(wit_site::Identity::new(Identity {
+            caller: Some(caller),
+            ..Default::default()
+        }))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
@@ -2208,24 +2406,32 @@ impl wit_site::GuestTickets for Tickets {
     /// site (10.2). The reads on it answer through the funnel, and the
     /// gates keep the ports' `Refused(Unsupported)` over what is not
     /// served.
-    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Tickets> {
-        Ok(wit_site::Tickets::new(Tickets::default()))
+    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Tickets> {
+        Ok(wit_site::Tickets::new(Tickets {
+            caller: Some(caller),
+            ..Default::default()
+        }))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
         self.reports.borrow_mut().drain()
     }
 
-    /// Unwired: a cite is a web address built from configuration, not a
-    /// call, and with nothing configured the honest word is the empty one.
-    fn cite(&self, _what: wit_site::Cite) -> String {
-        String::new()
+    /// The word the site writes for the cited item, once the host has
+    /// named the project ([`crate::web_words::cite`]); while no
+    /// instance is named, a cite is a word of a site the component does
+    /// not know, and the honest word stays the empty one.
+    fn cite(&self, what: wit_site::Cite) -> String {
+        instance()
+            .map(|_| crate::web_words::cite(&what, MARKER_RENDER))
+            .unwrap_or_default()
     }
 
-    /// Unwired, like [`cite`](wit_site::GuestTickets::cite): no link,
-    /// which every reader holds as nothing to show.
-    fn link(&self, _what: wit_site::Cite) -> Option<wit_site::WebLink> {
-        None
+    /// The page GitHub shows the cited item on, of the named project,
+    /// as [`crate::web_words::link`] builds it; while no instance is
+    /// named, no link, which every reader holds as nothing to show.
+    fn link(&self, what: wit_site::Cite) -> Option<wit_site::WebLink> {
+        instance().and_then(|words| crate::web_words::link(&words, &what))
     }
 
     /// The issue's rest read and the one question beside it
@@ -2238,7 +2444,10 @@ impl wit_site::GuestTickets for Tickets {
         depth: wit_site::Depth,
         history: Option<wit_site::Window>,
     ) -> Answer<wit_site::Ticket> {
-        let mut host = IssueAsk { port: "tickets" };
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::ticket(&mut host, &key, &depth, history.as_ref())
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
@@ -2519,13 +2728,18 @@ impl wit_site::GuestTickets for Tickets {
         Err(self.answered("tickets", "delta"))
     }
 
-    /// Unwired, like [`cite`](wit_site::GuestTickets::cite): the
-    /// component knows no owner or name to build the site's page from,
-    /// and the world's web link has no failure, so it answers a reserved
-    /// link (RFC 6761) that keeps the web link rule and opens nothing
+    /// The page that files a ticket on the named project with the
+    /// title and the text filled in ([`crate::web_words::new_ticket_link`]).
+    /// While the host has named no instance, the component knows no
+    /// owner and no name to build the site's page from, and the world's
+    /// web link has no failure, so it answers a reserved link
+    /// (RFC 6761) that keeps the web link rule and opens nothing
     /// ([`NO_TICKET_LINK`]).
-    fn new_ticket_link(&self, _title: String, _text: String) -> wit_site::WebLink {
-        NO_TICKET_LINK.to_string()
+    fn new_ticket_link(&self, title: String, text: String) -> wit_site::WebLink {
+        instance().map_or_else(
+            || NO_TICKET_LINK.to_string(),
+            |words| crate::web_words::new_ticket_link(&words, &title, &text),
+        )
     }
 }
 
@@ -2601,29 +2815,38 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// site (10.2). The reads on it answer through the funnel, and the
     /// gates keep the ports' `Refused(Unsupported)` over what is not
     /// served.
-    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::CodeHost> {
-        Ok(wit_site::CodeHost::new(CodeHost::default()))
+    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::CodeHost> {
+        Ok(wit_site::CodeHost::new(CodeHost {
+            caller: Some(caller),
+            ..Default::default()
+        }))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
         self.reports.borrow_mut().drain()
     }
 
-    /// Unwired, as the tickets resource's `cite` is.
-    fn cite(&self, _what: wit_site::Cite) -> String {
-        String::new()
+    /// The site's word for the cited item, as the tickets resource's
+    /// `cite` answers it.
+    fn cite(&self, what: wit_site::Cite) -> String {
+        instance()
+            .map(|_| crate::web_words::cite(&what, MARKER_RENDER))
+            .unwrap_or_default()
     }
 
-    /// Unwired, as the tickets resource's `link` is.
-    fn link(&self, _what: wit_site::Cite) -> Option<wit_site::WebLink> {
-        None
+    /// The item's page, as the tickets resource's `link` answers it.
+    fn link(&self, what: wit_site::Cite) -> Option<wit_site::WebLink> {
+        instance().and_then(|words| crate::web_words::link(&words, &what))
     }
 
     /// The repository's rest read, its six words whole
     /// (`reads_rest::issue::facts`): the id the pin of a write handle
     /// holds is the repository's own number.
     fn facts(&self) -> Answer<wit_site::Facts> {
-        let mut host = IssueAsk { port: "code_host" };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::facts(&mut host)
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
@@ -2926,7 +3149,10 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// the latest read tells its two meanings apart by the one read of
     /// the repository, as the ticket's 404 does.
     fn latest_release(&self) -> Answer<Option<wit_site::Release>> {
-        let mut host = IssueAsk { port: "code_host" };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::latest_release(&mut host)
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
@@ -3045,7 +3271,10 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// (`reads_rest::issue::remote`), with no credential in it or beside
     /// it.
     fn remote(&self, access: wit_site::Access) -> Answer<wit_site::GitRemote> {
-        let mut host = IssueAsk { port: "code_host" };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::remote(&mut host, access)
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
@@ -3055,10 +3284,11 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// The tickets writes' handle opens, bound to the host's instance and the
     /// actor it names; the opening makes the handle and asks nothing of
     /// the site (10.2).
-    fn open(by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::TicketWrites> {
+    fn open(by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::TicketWrites> {
         Ok(wit_site::TicketWrites::new(TicketWrites {
             reports: RefCell::default(),
             by: Some(by),
+            caller: Some(caller),
         }))
     }
 
@@ -3243,22 +3473,28 @@ impl wit_site::GuestBlueprints for Blueprints {
     /// nothing of the site (10.2). The reads on it answer through the
     /// funnel, and the gates keep the ports' `Refused(Unsupported)`
     /// over what is not served.
-    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Blueprints> {
-        Ok(wit_site::Blueprints::new(Blueprints::default()))
+    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Blueprints> {
+        Ok(wit_site::Blueprints::new(Blueprints {
+            caller: Some(caller),
+            ..Default::default()
+        }))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
         self.reports.borrow_mut().drain()
     }
 
-    /// Unwired, as the tickets resource's `cite` is.
-    fn cite(&self, _what: wit_site::Cite) -> String {
-        String::new()
+    /// The site's word for the cited item, as the tickets resource's
+    /// `cite` answers it.
+    fn cite(&self, what: wit_site::Cite) -> String {
+        instance()
+            .map(|_| crate::web_words::cite(&what, MARKER_RENDER))
+            .unwrap_or_default()
     }
 
-    /// Unwired, as the tickets resource's `link` is.
-    fn link(&self, _what: wit_site::Cite) -> Option<wit_site::WebLink> {
-        None
+    /// The item's page, as the tickets resource's `link` answers it.
+    fn link(&self, what: wit_site::Cite) -> Option<wit_site::WebLink> {
+        instance().and_then(|words| crate::web_words::link(&words, &what))
     }
 
     /// The issue's rest read, its last edit where it changed, and the
@@ -3269,7 +3505,10 @@ impl wit_site::GuestBlueprints for Blueprints {
         no: wit_site::BlueprintNo,
         depth: wit_site::Depth,
     ) -> Answer<wit_site::Blueprint> {
-        let mut host = IssueAsk { port: "blueprints" };
+        let mut host = IssueAsk {
+            port: "blueprints",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::blueprint(&mut host, &no, &depth)
             .map_err(|outcome| self.recorded("blueprints", outcome))
     }
@@ -3290,7 +3529,10 @@ impl wit_site::GuestBlueprints for Blueprints {
         no: wit_site::BlueprintNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeComment> {
-        let mut host = IssueAsk { port: "blueprints" };
+        let mut host = IssueAsk {
+            port: "blueprints",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::comments(&mut host, &no, bound)
             .map_err(|outcome| self.recorded("blueprints", outcome))
     }
@@ -3303,7 +3545,10 @@ impl wit_site::GuestBlueprints for Blueprints {
         &self,
         ids: Vec<wit_site::CommentId>,
     ) -> Vec<(wit_site::CommentId, Answer<wit_site::Comment>)> {
-        let mut host = IssueAsk { port: "blueprints" };
+        let mut host = IssueAsk {
+            port: "blueprints",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::comments_by_id(&mut host, &ids)
             .into_iter()
             .map(|(id, got)| (id, got.map_err(|o| self.recorded("blueprints", o))))
@@ -3421,9 +3666,12 @@ impl wit_site::GuestBlueprints for Blueprints {
         Err(self.answered("blueprints", "attachments"))
     }
 
-    /// Unwired, as `cite` is: no request, and no attachment named.
-    fn attachments_in(&self, _text: String) -> Vec<wit_site::Attachment> {
-        Vec::new()
+    /// The files the text links to on the site's own store
+    /// ([`crate::web_words::attachments_in`]), once the host has named
+    /// the project; while none is named, the store is a word of a site
+    /// the component does not know, and no file is named. No request.
+    fn attachments_in(&self, text: String) -> Vec<wit_site::Attachment> {
+        instance().map_or_else(Vec::new, |_| crate::web_words::attachments_in(&text))
     }
 
     fn fetch(&self, _a: wit_site::AttachmentId, _limit: String) -> Answer<wit_site::Outbound> {
@@ -3450,10 +3698,11 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
     /// The blueprint writes' handle opens, bound to the host's instance and the
     /// actor it names; the opening makes the handle and asks nothing of
     /// the site (10.2).
-    fn open(by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::BlueprintWrites> {
+    fn open(by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::BlueprintWrites> {
         Ok(wit_site::BlueprintWrites::new(BlueprintWrites {
             reports: RefCell::default(),
             by: Some(by),
+            caller: Some(caller),
         }))
     }
 
@@ -3520,10 +3769,11 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     /// The code host writes' handle opens, bound to the host's instance and the
     /// actor it names; the opening makes the handle and asks nothing of
     /// the site (10.2).
-    fn open(by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::CodeHostWrites> {
+    fn open(by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::CodeHostWrites> {
         Ok(wit_site::CodeHostWrites::new(CodeHostWrites {
             reports: RefCell::default(),
             by: Some(by),
+            caller: Some(caller),
         }))
     }
 
@@ -3636,8 +3886,11 @@ impl wit_site::GuestBoard for Board {
     /// actor; the opening makes the handle and asks nothing of the site
     /// (10.2). The reads on it answer through the funnel, and the gates
     /// keep the ports' `Refused(Unsupported)` over what is not served.
-    fn open(_by: wit_site::Actor, _caller: wit_site::Caller) -> Answer<wit_site::Board> {
-        Ok(wit_site::Board::new(Board::default()))
+    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Board> {
+        Ok(wit_site::Board::new(Board {
+            caller: Some(caller),
+            ..Default::default()
+        }))
     }
 
     fn take_reports(&self) -> Vec<wit_site::Report> {
@@ -3683,7 +3936,10 @@ impl wit_site::GuestBoard for Board {
         ask: wit_site::BoardAsk,
     ) -> Answer<wit_site::WorkItem> {
         checked_on(self, "board", open_work_carried(&ask))?;
-        let mut host = IssueAsk { port: "board" };
+        let mut host = IssueAsk {
+            port: "board",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::work_item(&mut host, &key)
             .map_err(|outcome| self.recorded("board", outcome))
     }
@@ -7355,6 +7611,7 @@ mod tests {
         let handle = BlueprintWrites {
             reports: RefCell::default(),
             by: Some(wit_site::Actor::Given("someone".to_string())),
+            caller: None,
         };
         let created = Ok(Answer {
             status: 201,
@@ -7396,6 +7653,7 @@ mod tests {
         let handle = TicketWrites {
             reports: RefCell::default(),
             by: None,
+            caller: None,
         };
         let close = crate::writes_rest::Write {
             operation: "issues.update",
@@ -7436,6 +7694,7 @@ mod tests {
             by: Some(wit_site::Actor::Ours(
                 crate::bindings::tehas::adapter::outcome::Scope::Full,
             )),
+            caller: None,
         };
         let comment = Ok(Answer {
             status: 200,
@@ -7526,6 +7785,7 @@ mod tests {
         let tickets = TicketWrites {
             reports: RefCell::default(),
             by: by(),
+            caller: None,
         };
         let ticket_calls: Vec<Call<TicketWrites>> = vec![
             (
@@ -7611,6 +7871,7 @@ mod tests {
         let blueprints = BlueprintWrites {
             reports: RefCell::default(),
             by: by(),
+            caller: None,
         };
         let mut blueprint_calls: Vec<Call<BlueprintWrites>> = vec![(
             "close",
@@ -7642,6 +7903,7 @@ mod tests {
         let code_host = CodeHostWrites {
             reports: RefCell::default(),
             by: by(),
+            caller: None,
         };
         let code_host_calls: Vec<Call<CodeHostWrites>> = vec![
             (
@@ -8174,6 +8436,557 @@ mod tests {
                 Tickets::new_ticket_link(&Tickets::default(), title.to_string(), text.to_string());
             assert!(tehas_ports::WebLink::new(&link).is_ok(), "{link:?}");
             assert_eq!(link, "https://adapter.invalid/");
+        }
+    }
+
+    // ------------------------------------------- the instance's words
+    //
+    // The web words of the site build from the words the host names of
+    // the one project this copy serves. Until the host names them, every
+    // one of them answers as unwired: the empty word, no link, the
+    // reserved new ticket link, no file named in a text, and no row in
+    // the meter.
+
+    /// The words the host names of the project this copy serves.
+    fn name_the_instance() {
+        <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
+            owner: "acme".to_string(),
+            name: "widget".to_string(),
+        });
+    }
+
+    /// The ticket named by its number, as a body cites it.
+    fn ticket_cite(number: &str) -> wit_site::Cite {
+        wit_site::Cite::Ticket(world::RefTicketKey::Here(wit_site::TicketKey::Number(
+            number.to_string(),
+        )))
+    }
+
+    /// The ticket named by its key, as a body cites it.
+    fn ticket_key_cite(key: &str) -> wit_site::Cite {
+        wit_site::Cite::Ticket(world::RefTicketKey::Here(wit_site::TicketKey::Key(
+            key.to_string(),
+        )))
+    }
+
+    /// The ticket of another project, as a body cites it.
+    fn ticket_elsewhere_cite(project: &str, item: &str) -> wit_site::Cite {
+        wit_site::Cite::Ticket(world::RefTicketKey::Elsewhere(
+            world::RefTicketKeyElsewhere {
+                project: project.to_string(),
+                item: item.to_string(),
+            },
+        ))
+    }
+
+    /// The blueprint named by its number, as a body cites it.
+    fn blueprint_cite(number: &str) -> wit_site::Cite {
+        wit_site::Cite::Blueprint(world::RefBlueprintNo::Here(number.to_string()))
+    }
+
+    /// The blueprint of another project, as a body cites it.
+    fn blueprint_elsewhere_cite(project: &str, item: &str) -> wit_site::Cite {
+        wit_site::Cite::Blueprint(world::RefBlueprintNo::Elsewhere(
+            world::RefBlueprintNoElsewhere {
+                project: project.to_string(),
+                item: item.to_string(),
+            },
+        ))
+    }
+
+    /// The change named by its number, as a body cites it.
+    fn change_cite(number: &str) -> wit_site::Cite {
+        wit_site::Cite::Change(world::RefChangeNo::Here(number.to_string()))
+    }
+
+    /// The change of another project, as a body cites it.
+    fn change_elsewhere_cite(project: &str, item: &str) -> wit_site::Cite {
+        wit_site::Cite::Change(world::RefChangeNo::Elsewhere(world::RefChangeNoElsewhere {
+            project: project.to_string(),
+            item: item.to_string(),
+        }))
+    }
+
+    /// The account, as a body cites it.
+    fn account_cite(login: &str) -> wit_site::Cite {
+        wit_site::Cite::Account(login.to_string())
+    }
+
+    /// What each of the three handles that cites answers to `what`.
+    fn cited_by_each_handle(what: &wit_site::Cite) -> Vec<String> {
+        vec![
+            Tickets::cite(&Tickets::default(), what.clone()),
+            CodeHost::cite(&CodeHost::default(), what.clone()),
+            Blueprints::cite(&Blueprints::default(), what.clone()),
+        ]
+    }
+
+    /// What each of the three handles that links answers to `what`.
+    fn linked_by_each_handle(what: &wit_site::Cite) -> Vec<Option<String>> {
+        vec![
+            Tickets::link(&Tickets::default(), what.clone()),
+            CodeHost::link(&CodeHost::default(), what.clone()),
+            Blueprints::link(&Blueprints::default(), what.clone()),
+        ]
+    }
+
+    /// Once the host has named the project, a cite is the word GitHub
+    /// writes for the item: the number held by a sharp sign for an item
+    /// of this project, the project before the sharp sign for an item of
+    /// another, the at sign before an account, and the marker or the mark
+    /// quoted as code. A mark that is no word cites as nothing, and so
+    /// does a marker the table cannot write.
+    #[test]
+    fn naming_the_instance_makes_every_cite_answer_the_site_word() {
+        name_the_instance();
+        let cases = [
+            (ticket_cite("42"), "#42"),
+            (ticket_key_cite("TEH-11"), "#TEH-11"),
+            (ticket_elsewhere_cite("other/thang", "9"), "other/thang#9"),
+            (blueprint_cite("7"), "#7"),
+            (
+                blueprint_elsewhere_cite("other/thang", "5"),
+                "other/thang#5",
+            ),
+            (change_cite("8"), "#8"),
+            (change_elsewhere_cite("other/thang", "6"), "other/thang#6"),
+            (account_cite("octo"), "@octo"),
+        ];
+        for (what, want) in cases {
+            for got in cited_by_each_handle(&what) {
+                assert_eq!(got, want, "{what:?}");
+            }
+        }
+    }
+
+    /// A cited marker is the one render's words quoted as code, and a
+    /// cited mark is the word table's label quoted as code; a mark or a
+    /// marker the table cannot write quotes nothing.
+    #[test]
+    fn a_cited_marker_and_mark_are_the_quoted_table_words() {
+        name_the_instance();
+        use crate::bindings::tehas::adapter::outcome::{Act, State};
+        let cases = [
+            (
+                wit_site::Cite::Marker(wit_site::Marker::HoldCleared),
+                "`<!-- tehas:hold-cleared -->`",
+            ),
+            (wit_site::Cite::Marker(wit_site::Marker::Unknown), ""),
+            (
+                wit_site::Cite::Mark(wit_site::Mark::Act(Act::Approve)),
+                "`tehas:ready`",
+            ),
+            (
+                wit_site::Cite::Mark(wit_site::Mark::State(State::NeedsPerson)),
+                "`needs-human-attention`",
+            ),
+            (
+                wit_site::Cite::Mark(wit_site::Mark::Project("area/ui".to_string())),
+                "`area/ui`",
+            ),
+            (wit_site::Cite::Mark(wit_site::Mark::Act(Act::Unknown)), ""),
+            (
+                wit_site::Cite::Mark(wit_site::Mark::Project("bad*name".to_string())),
+                "",
+            ),
+        ];
+        for (what, want) in cases {
+            for got in cited_by_each_handle(&what) {
+                assert_eq!(got, want, "{what:?}");
+            }
+        }
+    }
+
+    /// Without the naming, every cite answers the empty word: the web
+    /// words of the site come from the instance and are never guessed.
+    #[test]
+    fn every_cite_answers_unwired_until_the_instance_is_named() {
+        for what in [
+            ticket_cite("42"),
+            ticket_key_cite("TEH-11"),
+            blueprint_cite("7"),
+            change_cite("8"),
+            account_cite("octo"),
+            wit_site::Cite::Marker(wit_site::Marker::HoldCleared),
+            wit_site::Cite::Mark(wit_site::Mark::Act(
+                crate::bindings::tehas::adapter::outcome::Act::Approve,
+            )),
+        ] {
+            for got in cited_by_each_handle(&what) {
+                assert_eq!(got, "", "{what:?}");
+            }
+        }
+    }
+
+    /// Once named, the link of an item of this project is its page on
+    /// the site: a ticket's and a blueprint's on the issues page of the
+    /// named project, a change's on its pull request page, each a web
+    /// link the world's rule holds whole. An item of another project, a
+    /// ticket no number, an account, a marker and a mark link nothing:
+    /// a page built from these words for another project could be
+    /// another project's page, a key has no page of its own, and a login
+    /// does not say whose page it is.
+    #[test]
+    fn naming_the_instance_opens_the_pages_of_its_items() {
+        name_the_instance();
+        let pages = [
+            (
+                ticket_cite("42"),
+                "https://github.com/acme/widget/issues/42",
+            ),
+            (
+                blueprint_cite("7"),
+                "https://github.com/acme/widget/issues/7",
+            ),
+            (change_cite("8"), "https://github.com/acme/widget/pull/8"),
+        ];
+        for (what, want) in pages {
+            for got in linked_by_each_handle(&what) {
+                let got = got.expect("a page");
+                assert!(tehas_ports::WebLink::new(&got).is_ok(), "{got:?}");
+                assert_eq!(got, want, "{what:?}");
+            }
+        }
+        for what in [
+            ticket_key_cite("TEH-11"),
+            ticket_elsewhere_cite("other/thang", "9"),
+            blueprint_elsewhere_cite("other/thang", "5"),
+            change_elsewhere_cite("other/thang", "6"),
+            account_cite("octo"),
+            wit_site::Cite::Marker(wit_site::Marker::HoldCleared),
+        ] {
+            for got in linked_by_each_handle(&what) {
+                assert!(got.is_none(), "{what:?}: {got:?}");
+            }
+        }
+    }
+
+    /// Without the naming, no link answers: the component knows no owner
+    /// and no name to build a page from.
+    #[test]
+    fn every_link_answers_unwired_until_the_instance_is_named() {
+        for what in [ticket_cite("42"), blueprint_cite("7"), change_cite("8")] {
+            for got in linked_by_each_handle(&what) {
+                assert!(got.is_none(), "{what:?}");
+            }
+        }
+    }
+
+    /// Once named, the new ticket link is the page that files a ticket
+    /// on the named project, with the title and the text filled in and
+    /// each held out of the query's shape. A link too long for a web
+    /// link leaves the text out, then the title, and never breaks the
+    /// rule.
+    #[test]
+    fn naming_the_instance_files_tickets_on_the_projects_page() {
+        name_the_instance();
+        let link =
+            Tickets::new_ticket_link(&Tickets::default(), "A b".to_string(), "c&d".to_string());
+        assert!(tehas_ports::WebLink::new(&link).is_ok(), "{link:?}");
+        assert_eq!(
+            link,
+            "https://github.com/acme/widget/issues/new?title=A%20b&body=c%26d"
+        );
+        let long = "x".repeat(9_000);
+        let link =
+            Tickets::new_ticket_link(&Tickets::default(), "keep me".to_string(), long.clone());
+        assert!(tehas_ports::WebLink::new(&link).is_ok(), "{link:?}");
+        assert_eq!(
+            link,
+            "https://github.com/acme/widget/issues/new?title=keep%20me"
+        );
+        let link = Tickets::new_ticket_link(&Tickets::default(), long.clone(), long);
+        assert!(tehas_ports::WebLink::new(&link).is_ok(), "{link:?}");
+        assert_eq!(link, "https://github.com/acme/widget/issues/new");
+    }
+
+    /// Once named, the files a text links to on the site's store answer
+    /// by the site's link shapes: a file link carries its name and an
+    /// image link carries none, each once in the order the text links
+    /// them, its id the link as it stands in the text. The store is the
+    /// site alone: a link of no store shape, and a link of a store the
+    /// manifest grants no origin, name no file.
+    #[test]
+    fn naming_the_instance_names_the_files_a_text_links_to() {
+        name_the_instance();
+        let text = "see https://github.com/acme/widget/files/12/report%20one.pdf, \
+                    https://github.com/acme/widget/assets/7/deadbeef, \
+                    https://github.com/user-attachments/files/3/log.txt, \
+                    https://user-images.githubusercontent.com/assets/7/deadbeef and \
+                    https://example.com/acme/widget/files/1/skip.png";
+        let got = Blueprints::attachments_in(&Blueprints::default(), text.to_string());
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert!(
+            got.iter()
+                .all(|a| !a.id.contains("user-images.githubusercontent.com")),
+            "a store the manifest grants no origin names no file: {got:?}"
+        );
+        assert_eq!(
+            got[0].id,
+            "https://github.com/acme/widget/files/12/report%20one.pdf"
+        );
+        assert_eq!(got[0].link, got[0].id);
+        assert_eq!(got[0].name.as_deref(), Some("report%20one.pdf"));
+        assert_eq!(
+            got[1].id,
+            "https://github.com/acme/widget/assets/7/deadbeef"
+        );
+        assert_eq!(got[1].name, None);
+        assert_eq!(
+            got[2].id,
+            "https://github.com/user-attachments/files/3/log.txt"
+        );
+        assert_eq!(got[2].name.as_deref(), Some("log.txt"));
+        assert!(got.iter().all(|a| a.size.is_none()));
+        let twice = format!("{text} and again {text}");
+        assert_eq!(
+            Blueprints::attachments_in(&Blueprints::default(), twice).len(),
+            3,
+            "each file once"
+        );
+    }
+
+    /// Without the naming, no file is named: the rule of the site's own
+    /// store is a word of the site, and the component knows no site.
+    #[test]
+    fn attachments_in_answer_unwired_until_the_instance_is_named() {
+        let text = "see https://github.com/acme/widget/files/12/report.pdf and \
+                    https://github.com/user-attachments/assets/7/deadbeef";
+        assert!(Blueprints::attachments_in(&Blueprints::default(), text.to_string()).is_empty());
+    }
+
+    /// Once named, the meter answers each request a handle made: one
+    /// call and one point apiece, held under the caller the handle
+    /// opened by, the port of the call and the pool the route names.
+    #[test]
+    fn naming_the_instance_makes_the_meter_count_each_request() {
+        name_the_instance();
+        let handle = Tickets {
+            reports: RefCell::default(),
+            caller: Some("cycle.report".to_string()),
+        };
+        let (got, asked) = through(
+            vec![Ok(Answer {
+                status: 200,
+                headers: Vec::new(),
+                body: b"[]".to_vec(),
+            })],
+            || {
+                handle.notes(
+                    wit_site::TicketKey::Number("12".to_string()),
+                    wit_site::Window::Whole(10),
+                )
+            },
+        );
+        got.expect("the notes read");
+        assert_eq!(asked.len(), 1);
+        let rows = <Site as wit_site::Guest>::meter();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].caller, "cycle.report");
+        assert_eq!(rows[0].port, world::PortName::Tickets);
+        assert_eq!(rows[0].pool, world::Pool::Calls);
+        assert_eq!(rows[0].calls, 1);
+        assert_eq!(rows[0].points, 1);
+        // A second call grows the one row of its kind, and a call of
+        // another handle under another caller makes its own row.
+        let other = Tickets {
+            reports: RefCell::default(),
+            caller: Some("dispatch.poll".to_string()),
+        };
+        let (got, _) = through(
+            vec![
+                Ok(Answer {
+                    status: 200,
+                    headers: Vec::new(),
+                    body: b"[]".to_vec(),
+                }),
+                Ok(Answer {
+                    status: 200,
+                    headers: Vec::new(),
+                    body: b"[]".to_vec(),
+                }),
+            ],
+            || {
+                handle
+                    .notes(
+                        wit_site::TicketKey::Number("12".to_string()),
+                        wit_site::Window::Whole(10),
+                    )
+                    .expect("the notes read");
+                other
+                    .notes(
+                        wit_site::TicketKey::Number("13".to_string()),
+                        wit_site::Window::Whole(10),
+                    )
+                    .expect("the notes read");
+                true
+            },
+        );
+        assert!(got);
+        let rows = <Site as wit_site::Guest>::meter();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let cycle = rows
+            .iter()
+            .find(|r| r.caller == "cycle.report")
+            .expect("the row");
+        assert_eq!(cycle.calls, 2);
+        assert_eq!(cycle.points, 2);
+        let poll = rows
+            .iter()
+            .find(|r| r.caller == "dispatch.poll")
+            .expect("the row");
+        assert_eq!(poll.calls, 1);
+    }
+
+    /// A write's calls are metered on the writes pool, under the port
+    /// of the realm its handle writes.
+    #[test]
+    fn a_named_instance_meters_writes_on_the_writes_pool() {
+        name_the_instance();
+        let handle = TicketWrites {
+            reports: RefCell::default(),
+            by: Some(wit_site::Actor::Given("someone".to_string())),
+            caller: Some("dispatch.poll".to_string()),
+        };
+        let created = Ok(Answer {
+            status: 201,
+            headers: Vec::new(),
+            body: b"{}".to_vec(),
+        });
+        let (got, asked) = through(vec![created], || {
+            handle.mark(
+                wit_site::TicketKey::Number("12".to_string()),
+                wit_site::Mark::Act(crate::bindings::tehas::adapter::outcome::Act::Approve),
+            )
+        });
+        got.expect("the mark");
+        assert_eq!(asked.len(), 1);
+        let rows = <Site as wit_site::Guest>::meter();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].caller, "dispatch.poll");
+        assert_eq!(rows[0].port, world::PortName::Tickets);
+        assert_eq!(rows[0].pool, world::Pool::Writes);
+        assert_eq!(rows[0].calls, 1);
+        assert_eq!(rows[0].points, 1);
+    }
+
+    /// A write handle's reads are metered on the handle's own writes
+    /// line, as the host counts them: the pull request the mark of a
+    /// change asks for first, and the mark itself, are one line of the
+    /// meter under the realm's port word the host spells the code host
+    /// by, two calls and two points, with no line of the read pools.
+    #[test]
+    fn a_write_handle_reads_on_its_own_writes_line() {
+        name_the_instance();
+        let handle = CodeHostWrites {
+            reports: RefCell::default(),
+            by: Some(wit_site::Actor::Given("someone".to_string())),
+            caller: Some("cycle.report".to_string()),
+        };
+        let pull = Ok(Answer {
+            status: 200,
+            headers: Vec::new(),
+            body: br#"{"number":7,"state":"open","labels":[{"name":"other"}]}"#.to_vec(),
+        });
+        let added = Ok(Answer {
+            status: 201,
+            headers: Vec::new(),
+            body: b"{}".to_vec(),
+        });
+        let (got, asked) = through(vec![pull, added], || {
+            handle.mark_change(
+                "7".to_string(),
+                wit_site::Mark::Act(crate::bindings::tehas::adapter::outcome::Act::Approve),
+            )
+        });
+        got.expect("the mark");
+        assert_eq!(asked.len(), 2, "the read and the mark, both on the line");
+        let rows = <Site as wit_site::Guest>::meter();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].caller, "cycle.report");
+        assert_eq!(rows[0].port, world::PortName::CodeHost);
+        assert_eq!(rows[0].pool, world::Pool::Writes);
+        assert_eq!(rows[0].calls, 2);
+        assert_eq!(rows[0].points, 2);
+    }
+
+    /// Without the naming, the meter answers no row: it is the meter of
+    /// an instance the host never named.
+    #[test]
+    fn the_meter_answers_unwired_until_the_instance_is_named() {
+        let handle = Tickets {
+            reports: RefCell::default(),
+            caller: Some("cycle.report".to_string()),
+        };
+        let (got, _) = through(
+            vec![Ok(Answer {
+                status: 200,
+                headers: Vec::new(),
+                body: b"[]".to_vec(),
+            })],
+            || {
+                handle.notes(
+                    wit_site::TicketKey::Number("12".to_string()),
+                    wit_site::Window::Whole(10),
+                )
+            },
+        );
+        got.expect("the notes read");
+        assert!(<Site as wit_site::Guest>::meter().is_empty());
+    }
+
+    /// The first naming holds: a later one changes no answer, and the
+    /// web words keep the project the component first heard.
+    #[test]
+    fn the_first_naming_of_the_instance_holds() {
+        name_the_instance();
+        <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
+            owner: "other".to_string(),
+            name: "thang".to_string(),
+        });
+        assert_eq!(Tickets::cite(&Tickets::default(), ticket_cite("42")), "#42");
+        let link = Tickets::link(&Tickets::default(), ticket_cite("42")).expect("a page");
+        assert_eq!(link, "https://github.com/acme/widget/issues/42");
+    }
+
+    /// Words that are no repository answer as no words: the component
+    /// builds no web word from a pair it cannot hold as one project, and
+    /// keeps every answer unwired rather than a page of a project that
+    /// cannot be.
+    #[test]
+    fn instance_words_that_are_no_repository_answer_as_unnamed() {
+        let cases = [
+            ("", "widget"),
+            ("acme", ""),
+            ("ac me", "widget"),
+            ("acme", "wi/dget"),
+            (".", "widget"),
+            ("acme", ".."),
+        ];
+        for (owner, name) in cases {
+            <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
+                owner: owner.to_string(),
+                name: name.to_string(),
+            });
+            assert!(
+                Tickets::cite(&Tickets::default(), ticket_cite("42")).is_empty(),
+                "{owner:?} {name:?}"
+            );
+            assert!(
+                Tickets::link(&Tickets::default(), ticket_cite("42")).is_none(),
+                "{owner:?} {name:?}"
+            );
+            let link =
+                Tickets::new_ticket_link(&Tickets::default(), "a".to_string(), "b".to_string());
+            assert_eq!(link, NO_TICKET_LINK, "{owner:?} {name:?}");
+            assert!(
+                Blueprints::attachments_in(
+                    &Blueprints::default(),
+                    "https://github.com/acme/widget/files/1/a.txt".to_string()
+                )
+                .is_empty(),
+                "{owner:?} {name:?}"
+            );
         }
     }
 
