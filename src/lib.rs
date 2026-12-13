@@ -46,6 +46,7 @@ pub mod routes;
 pub mod status;
 pub mod table;
 pub mod transport;
+pub mod web_words;
 pub mod wit_shell;
 pub mod writes_blueprints;
 pub mod writes_change;

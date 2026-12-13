@@ -451,6 +451,39 @@
   tests/replay/README.md says what the factory's replay law checks today
   (tehas-app/tehas-factory#4569) and what its port laws are to read
   later (tehas-app/tehas-factory#3326).
+- The what reads are served (tehas-app/tehas-plugin-github#57). What a
+  number names where tickets and changes share one number space, and
+  what each of several numbers names, answer on the factory's one
+  aliased question `Items`: the host fills each alias's number from the
+  numbers asked, alias the number beside its used word. Each asked
+  number answers the ticket or the change the site names at its alias,
+  the number word taken by its value; a number the site holds not, a
+  null its own NOT_FOUND scoped to the alias vouches for, is `NotFound`
+  for that number alone; a node of a type the ports carry not is that
+  number's `Unread(Inconsistent)` alone; and what names no one number
+  fails the read whole: a node naming another number than the one asked
+  at its alias, a node naming no number, an asked alias the answer
+  leaves out, an alias past the numbers asked, a null no error vouches
+  for, and any error that is no NOT_FOUND of an alias. More numbers than
+  the document's ten aliases, a number word that is no number, and no
+  numbers at all ask no host. `what-is` is the one question of the one
+  number.
+- The web words answer (tehas-app/tehas-plugin-github#58). The site gains
+  one configuration: the host names the repository this copy serves, by
+  `configure-instance`, and from those words the component builds the
+  cite (the site's word for a ticket, a blueprint, a change or an
+  account, and the marker or the mark quoted from the word table), the
+  page of a cited item, the page that files a ticket with its title and
+  text filled in, the files a text links to on the site's own store, the
+  one the manifest grants, and the meter, which counts one call and one
+  point for each request the component makes, under the caller, port and
+  pool the host meters such calls by.
+  A naming the ports' rule does not hold as one repository names no
+  project and changes nothing, and the first naming that holds is the
+  one that holds. Until a naming arrives, every one of these answers as
+  unwired, as it did before: an empty cite, no link, no file named, the
+  reserved link on the page that would file a ticket, and a meter of no
+  rows.
 
 ## v1.0.0-rc.2 (2026-12-08)
 
