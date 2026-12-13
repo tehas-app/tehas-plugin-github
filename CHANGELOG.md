@@ -13,9 +13,14 @@
   download reads the release, holds each file to its own words (its own
   id, its own repository), answers the asset request of the named file
   by link only, and carries no bytes itself; a second file of the same
-  name is `Refused(Inconsistent)`. The tarball answers for a full
-  forty character commit and a size the words carry, both checked
-  before any request. The board's work item is the ticket read, with
+  name is `Refused(Inconsistent)`. A sink's size word is a decimal the
+  component checks whole, and one past the sink route's own byte limit
+  is `Refused(Invalid)` before any request; the gate holds the route's
+  limit too, and follows the site's redirect only to a host its grant
+  of the route table's origins holds. The tarball answers for a whole
+  object id, forty or sixty four lowercase hex bytes, the two formats a
+  site hands out, and a short commit id is `Refused(Invalid)` before
+  any request, wanting the whole of it. The board's work item is the ticket read, with
   the queue page's own shape beside it: notes, history and changes
   empty with `more`, and one blueprint of the ticket's own number.
   What is not served is named in `tests/replay/NOT_SERVED.md`.

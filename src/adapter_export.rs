@@ -677,10 +677,12 @@ fn release_words(tag: &str) -> Call {
 }
 
 /// The caller's word of a sink read's limit: a decimal of at most
-/// nineteen digits, and never 0 — the caller asks for the bytes within
-/// a size, and a limit of none asks for none. What the route itself
-/// caps the request at is the route's word and the gate's (10.2).
-fn limit_word(limit: &str) -> Result<(), Refusal> {
+/// nineteen digits, never 0, and never more than the sink route's own
+/// byte limit — the caller asks for the bytes within a size, a limit
+/// of none asks for none, and bytes the route itself cannot carry are
+/// refused before any request (10.2). The gate holds the route's limit
+/// too; the component does not send past it.
+fn sink_limit(mapping: &routes::Mapping, operation: &str, limit: &str) -> Result<(), Refusal> {
     if limit.is_empty()
         || limit.len() > 19
         || !limit.bytes().all(|b| b.is_ascii_digit())
@@ -688,7 +690,33 @@ fn limit_word(limit: &str) -> Result<(), Refusal> {
     {
         return Err(Refusal::Invalid);
     }
+    if let Some(cap) = mapping
+        .route(operation)
+        .and_then(|route| route.limit.as_deref())
+    {
+        let asked = limit.parse::<u64>().map_err(|_| Refusal::Invalid)?;
+        let cap = cap.parse::<u64>().map_err(|_| Refusal::Invalid)?;
+        if asked > cap {
+            return Err(Refusal::Invalid);
+        }
+    }
     Ok(())
+}
+
+/// The whole word of a commit for the sink: forty or sixty four
+/// lowercase hex bytes, the two object formats a site hands out. A
+/// short id is no word of the call: it wants the whole of the id, and
+/// is the ports' `Refused(Invalid)` before any request.
+fn full_object_id(at: &str) -> Result<(), Refusal> {
+    let whole = at.len() == 40 || at.len() == 64;
+    let hex = at
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if whole && hex {
+        Ok(())
+    } else {
+        Err(Refusal::Invalid)
+    }
 }
 
 /// The page size the window asks for: the newest `last`, or the whole
@@ -2936,24 +2964,30 @@ impl wit_site::GuestCodeHost for CodeHost {
 
     /// A sink: the component answers the request that fetches the
     /// bytes and never holds them (10.2). Before any request: the
-    /// caller's limit must be a size, else the ports' `Refused(Invalid)`.
-    /// The release of the tag is read as the release read reads it and
-    /// held to the tag asked; the file named must be one of its assets,
-    /// each held to its own words by
-    /// [`crate::reads_rest::release_assets`], and no name may answer
-    /// twice — a file the release does not list is `NotFound`, a name
-    /// it lists twice is `Unread(Inconsistent)`, both recorded. The
-    /// request is then the asset's own rest read, built by the one
-    /// builder from the sink route with the asset's number as its only
-    /// word; the host sends it through the gate, follows the site's
-    /// redirect and streams the answer.
+    /// caller's limit must be a size within the sink route's own byte
+    /// limit, else the ports' `Refused(Invalid)`. The release of the
+    /// tag is read as the release read reads it and held to the tag
+    /// asked; the file named must be one of its assets, each held to
+    /// its own words by [`crate::reads_rest::release_assets`], and no
+    /// name may answer twice — a file the release does not list is
+    /// `NotFound`, a name it lists twice is `Unread(Inconsistent)`,
+    /// both recorded. The request is then the asset's own rest read,
+    /// built by the one builder from the sink route with the asset's
+    /// number as its only word; the host sends it through the gate,
+    /// follows the site's redirect and streams the answer, and the
+    /// gate follows a redirect only to a host its grant holds: the
+    /// host's own line `let origin = self.grant.origin_of(&next)?`
+    /// answers no such target, and the hop is refused, never sent.
     fn download(
         &self,
         tag: wit_site::TagName,
         file: wit_site::FileName,
         limit: String,
     ) -> Answer<wit_site::Outbound> {
-        checked_on(self, "code_host", limit_word(&limit))?;
+        let Serving::Ask { mapping, operation } = serving("code_host", "download-file") else {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        };
+        checked_on(self, "code_host", sink_limit(mapping, &operation, &limit))?;
         let (answered, assets) = self.read_words(
             "code_host",
             "download",
@@ -2968,9 +3002,6 @@ impl wit_site::GuestCodeHost for CodeHost {
         if hits.next().is_some() {
             return Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)));
         }
-        let Serving::Ask { mapping, operation } = serving("code_host", "download-file") else {
-            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
-        };
         let call = Call {
             arguments: vec![("asset".to_string(), asset.id.clone())],
             query: Vec::new(),
@@ -2983,19 +3014,21 @@ impl wit_site::GuestCodeHost for CodeHost {
     }
 
     /// A sink, like [`download`](wit_site::GuestCodeHost::download):
-    /// the commit must be a full sha as the mapping's own word holds
-    /// it, and the limit a size, both checked before any request, the
-    /// ports' `Refused(Invalid)`; nothing is asked of the site. The
-    /// answer is the source tarball of the commit at that commit, its
-    /// route's one word: the host sends it through the gate, follows
-    /// the site's redirect to the source host and streams the answer.
+    /// the commit must be a whole object id, forty or sixty four
+    /// lowercase hex bytes ([`full_object_id`]), and the limit a size
+    /// within the route's own cap ([`sink_limit`]), both checked before
+    /// any request, the ports' `Refused(Invalid)`; a short id is
+    /// refused there and wants the whole of it. Nothing is asked of the
+    /// site. The answer is the source tarball of the commit at that
+    /// commit, its route's one word: the host sends it through the
+    /// gate, follows the site's redirect to the source host only where
+    /// its grant holds that host and streams the answer.
     fn archive(&self, at: wit_site::CommitId, limit: String) -> Answer<wit_site::Outbound> {
         let Serving::Ask { mapping, operation } = serving("code_host", "archive") else {
             return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
         };
-        let check = routes::check_value("sha", at.as_str())
-            .map_err(|_| Refusal::Invalid)
-            .and_then(|()| limit_word(&limit));
+        let check =
+            full_object_id(at.as_str()).and_then(|()| sink_limit(mapping, &operation, &limit));
         checked_on(self, "code_host", check)?;
         let call = Call {
             arguments: vec![("ref".to_string(), at.to_string())],

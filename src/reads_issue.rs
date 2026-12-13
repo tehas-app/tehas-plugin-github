@@ -900,7 +900,7 @@ fn ticket_of(
 /// the repository (`repos.get`) tells them apart, as [`visible_or`]
 /// judges the issue's 404: where the repository answers, the release is
 /// simply absent, `Ok(None)`; where it is absent too, the site holds no
-/// such project, `NotFound`. Any other failure passes on as it came,
+/// such project, `NotFound`. Every other failure passes on as it came,
 /// with the repository not asked. The release, where answered, reads as
 /// [`reads_rest::release_one`] reads it.
 pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>, Outcome> {
