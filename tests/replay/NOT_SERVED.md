@@ -58,8 +58,6 @@ the issue named in full by its repository and number.
 | identity.is-organisation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | identity.assignable | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | identity.sign-in-link | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| tickets.what-is | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| tickets.what-are | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.recently-closed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.filed-by | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.find-marked | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |

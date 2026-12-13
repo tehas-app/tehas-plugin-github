@@ -1,1 +1,1 @@
-{"data":{"repository":{"n3":{"__typename":"Issue","number":3},"n6":{"__typename":"Issue","number":6}}},"errors":[{"type":"NOT_FOUND","path":["repository","n6"],"locations":[{"line":1,"column":1}],"message":"Could not resolve to an issue or pull request with the number of 6."}]}
+{"data":{"repository":{"s0":{"__typename":"Issue","number":3},"s1":{"__typename":"Issue","number":6}}},"errors":[{"type":"NOT_FOUND","path":["repository","s1"],"message":"Could not resolve to an issue or pull request with the number of 6."}]}

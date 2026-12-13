@@ -307,6 +307,20 @@ const SERVED_READS: &[ServedRead] = &[
         method: "several",
         operation: "IssuesWithClosers",
     },
+    // What a number names, and what each of several numbers names, in
+    // one aliased question of the document that shares the number space
+    // of issues and changes: the host fills each alias's number from the
+    // numbers asked.
+    ServedRead {
+        port: "tickets",
+        method: "what-is",
+        operation: "Items",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "what-are",
+        operation: "Items",
+    },
     // The blueprint realm: its search beside the tickets' own, and the
     // edits of its bodies on the aliased-body document. The edits of a
     // comment are not served: the comment-history document asks by a
@@ -959,6 +973,12 @@ fn read_as_blockers(
     body: &[u8],
 ) -> Got<Vec<Slot<wit_site::Blocker>>> {
     crate::reads_graphql::as_blockers(body)
+}
+
+/// The reader of the what read: each number the site names, as the item
+/// it stands for: a ticket or a change.
+fn read_what(_headers: &[(String, String)], body: &[u8]) -> Got<Vec<Slot<wit_site::Item>>> {
+    crate::reads_graphql::what(body)
 }
 
 /// The reader of the open changes read: the open changes, whole, in the
@@ -2106,13 +2126,40 @@ impl wit_site::GuestTickets for Tickets {
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
-    fn what_is(&self, _number: String) -> Answer<wit_site::Item> {
-        Err(self.answered("tickets", "what-is"))
+    /// A served persisted read: the body names `Items` and gives no
+    /// variable, the host filling each number of the aliased question
+    /// from the numbers asked, alias i the i-th number. The one question
+    /// of the number: the ticket or the change its number names, the
+    /// number word taken by its value ([`Handle::batch`], [`what`]).
+    ///
+    /// [`what`]: crate::reads_graphql::what
+    fn what_is(&self, number: String) -> Answer<wit_site::Item> {
+        let mut answers = self.batch(
+            "tickets",
+            "what-is",
+            &[number],
+            |number| Some(number.as_str()),
+            read_what,
+        )?;
+        answers.pop().map_or_else(
+            || Err(self.recorded("tickets", Outcome::Unread(Unread::Inconsistent))),
+            |(_, item)| item,
+        )
     }
 
-    fn what_are(&self, _numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Item>)> {
-        let _ = self.answered("tickets", "what-are");
-        Vec::new()
+    /// A served persisted read: as [`what_is`](wit_site::GuestTickets::what_is),
+    /// one aliased question of every number asked, each answered the item
+    /// named at its alias or the word for the one number it fails for
+    /// ([`Handle::batch`]).
+    fn what_are(&self, numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Item>)> {
+        let answers = self.batch(
+            "tickets",
+            "what-are",
+            &numbers,
+            |number| Some(number.as_str()),
+            read_what,
+        );
+        each_key(&numbers, answers)
     }
 
     fn list(
@@ -3697,6 +3744,11 @@ mod tests {
         "a_changes_answer_without_its_project_id_is_malformed",
         // A page that says more follow, no recording under this key.
         "a_time_filtered_changes_read_refuses_a_page_that_says_more_follow",
+        // The what read: no recording of the aliased question of items
+        // stands here yet, and its answer side cases hold what no
+        // recording gives.
+        "the_items_read_answers_what_each_number_names",
+        "the_items_read_asks_the_items_document_of_the_numbers_in_flight",
     ];
 
     /// A graphql request answered by the thread's fake host fails the law
@@ -5813,6 +5865,260 @@ mod tests {
         assert!(got.is_empty());
     }
 
+    /// The what read, on the one aliased question of the shared number
+    /// space: `what_are` asks the numbers it was given once each, alias i
+    /// the i-th number, and answers each of them the item the site names
+    /// at its alias: a ticket by its number, a change by its number, and
+    /// a number the site holds not, the null its own NOT_FOUND scoped to
+    /// the alias vouches for, `NotFound` for that number alone. A node of
+    /// a type the ports carry not is that number's `Unread(Inconsistent)`
+    /// alone. What names no one number fails the read: a node naming
+    /// another number than the one asked at its alias, a node naming no
+    /// number at all, an asked alias the answer leaves out, an alias past
+    /// the numbers asked, a null no error vouches for, an error that is
+    /// no NOT_FOUND, and a NOT_FOUND scoped inside a node, each
+    /// `Unread(Malformed)` for every number, as when the host fails.
+    /// `what_is` is the same question of the one number, a number word
+    /// taken by its value. More numbers than the document's ten aliases,
+    /// and a number word that is no number, ask no host.
+    #[test]
+    fn the_items_read_answers_what_each_number_names() {
+        let issue = |n: u64| format!(r#"{{"__typename":"Issue","number":{n}}}"#);
+        let pull = |n: u64| format!(r#"{{"__typename":"PullRequest","number":{n}}}"#);
+        let reply = |body: Vec<u8>| vec![answered(200, &[], &body)];
+        let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
+        let inconsistent = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Inconsistent,
+        )));
+        let malformed = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed,
+        )));
+        let both = aliased_answer(&[("s0", issue(7)), ("s1", pull(31))], "null");
+        let (got, asked) = through(reply(both.clone()), || {
+            Tickets::default().what_are(vec!["7".to_string(), "31".to_string()])
+        });
+        assert_eq!(asked.len(), 1);
+        assert_eq!(
+            batch_words(&got),
+            ["\"7\" ok".to_string(), "\"31\" ok".to_string()]
+        );
+        assert!(
+            matches!(
+                &got[0].1.as_ref().expect("the ticket"),
+                wit_site::Item::Ticket(wit_site::TicketKey::Number(n)) if n == "7"
+            ),
+            "{:?}",
+            got[0].1
+        );
+        assert!(
+            matches!(&got[1].1.as_ref().expect("the change"), wit_site::Item::Change(n) if n == "31"),
+            "{:?}",
+            got[1].1
+        );
+        // A null the site's own NOT_FOUND scopes to its alias is that
+        // number's NotFound alone; the rest answer.
+        let gone = aliased_answer(
+            &[("s0", issue(7)), ("s1", "null".to_string())],
+            &format!("[{}]", not_found_at("s1")),
+        );
+        let (got, _) = through(reply(gone), || {
+            Tickets::default().what_are(vec!["7".to_string(), "31".to_string()])
+        });
+        assert_eq!(
+            batch_words(&got),
+            ["\"7\" ok".to_string(), format!("\"31\" {not_found}")]
+        );
+        // A node of a type the ports carry not is its own entry's word.
+        let discussion = aliased_answer(
+            &[
+                ("s0", issue(7)),
+                (
+                    "s1",
+                    r#"{"__typename":"Discussion","number":31}"#.to_string(),
+                ),
+            ],
+            "null",
+        );
+        let (got, _) = through(reply(discussion), || {
+            Tickets::default().what_are(vec!["7".to_string(), "31".to_string()])
+        });
+        assert_eq!(
+            batch_words(&got),
+            ["\"7\" ok".to_string(), format!("\"31\" {inconsistent}")]
+        );
+        // What names no one number fails the read for every number.
+        let failing = [
+            // A node naming another number than the one asked at it.
+            aliased_answer(&[("s0", issue(7)), ("s1", pull(40))], "null"),
+            // A node naming no number at all.
+            aliased_answer(
+                &[
+                    ("s0", issue(7)),
+                    ("s1", r#"{"__typename":"PullRequest"}"#.to_string()),
+                ],
+                "null",
+            ),
+            // A null the site vouches for nowhere.
+            aliased_answer(&[("s0", issue(7)), ("s1", "null".to_string())], "null"),
+            // An error that is no NOT_FOUND.
+            aliased_answer(
+                &[("s0", issue(7)), ("s1", "null".to_string())],
+                r#"[{"type":"FORBIDDEN","path":["repository","s1"]}]"#,
+            ),
+            // A NOT_FOUND scoped inside a node: not the site's word that
+            // it holds the item not.
+            aliased_answer(
+                &[("s0", issue(7)), ("s1", "null".to_string())],
+                r#"[{"type":"NOT_FOUND","path":["repository","s1","number"]}]"#,
+            ),
+            // An alias past the numbers asked.
+            aliased_answer(
+                &[("s0", issue(7)), ("s1", pull(31)), ("s2", issue(5))],
+                "null",
+            ),
+        ];
+        for body in &failing {
+            let (got, _) = through(reply(body.clone()), || {
+                Tickets::default().what_are(vec!["7".to_string(), "31".to_string()])
+            });
+            assert_eq!(
+                batch_words(&got),
+                [format!("\"7\" {malformed}"), format!("\"31\" {malformed}")],
+                "{}",
+                String::from_utf8_lossy(body)
+            );
+        }
+        // An asked alias the answer leaves out fails the read too: the
+        // one alias of the question of two that the answer holds.
+        let (got, _) = through(reply(aliased_answer(&[("s0", issue(7))], "null")), || {
+            Tickets::default().what_are(vec!["7".to_string(), "31".to_string()])
+        });
+        assert_eq!(
+            batch_words(&got),
+            [format!("\"7\" {malformed}"), format!("\"31\" {malformed}")]
+        );
+        // `what_is` is the one question of the one number: the item it
+        // names, the site's vouched absence, and the number word taken
+        // by its value.
+        let one = aliased_answer(&[("s0", issue(7))], "null");
+        let (got, asked) = through(reply(one.clone()), || {
+            Tickets::default().what_is("7".to_string())
+        });
+        assert_eq!(asked.len(), 1);
+        let ticket = got.expect("the ticket");
+        assert!(
+            matches!(
+                &ticket,
+                wit_site::Item::Ticket(wit_site::TicketKey::Number(n)) if n == "7"
+            ),
+            "{ticket:?}"
+        );
+        let (got, _) = through(reply(one.clone()), || {
+            Tickets::default().what_is("07".to_string())
+        });
+        let ticket = got.expect("the ticket by its value");
+        assert!(
+            matches!(
+                &ticket,
+                wit_site::Item::Ticket(wit_site::TicketKey::Number(n)) if n == "7"
+            ),
+            "{ticket:?}"
+        );
+        let the_pull = aliased_answer(&[("s0", pull(31))], "null");
+        let (got, _) = through(reply(the_pull), || {
+            Tickets::default().what_is("31".to_string())
+        });
+        let change = got.expect("the change");
+        assert!(
+            matches!(&change, wit_site::Item::Change(n) if n == "31"),
+            "{change:?}"
+        );
+        let (got, _) = through(
+            reply(aliased_answer(
+                &[("s0", "null".to_string())],
+                &format!("[{}]", not_found_at("s0")),
+            )),
+            || Tickets::default().what_is("7".to_string()),
+        );
+        assert_eq!(
+            word(&got.expect_err("the site holds no such number")),
+            not_found
+        );
+        for body in &failing {
+            let (got, _) = through(reply(body.clone()), || {
+                Tickets::default().what_is("7".to_string())
+            });
+            assert_eq!(
+                word(&got.expect_err("the read fails whole")),
+                malformed,
+                "{}",
+                String::from_utf8_lossy(body)
+            );
+        }
+        // More than ten numbers, a number word that is no number, and no
+        // numbers at all ask no host.
+        let eleven: Vec<String> = (1..=11).map(|i| i.to_string()).collect();
+        let (got, asked) = through(reply(one.clone()), || Tickets::default().what_are(eleven));
+        assert!(asked.is_empty());
+        assert_eq!(got.len(), 11);
+        assert!(got
+            .iter()
+            .all(|(_, answer)| answer.as_ref().is_err_and(invalid)));
+        let (got, asked) = through(reply(one.clone()), || {
+            Tickets::default().what_are(vec!["7".to_string(), "x".to_string()])
+        });
+        assert!(asked.is_empty());
+        assert_eq!(got.len(), 2);
+        assert!(got
+            .iter()
+            .all(|(_, answer)| answer.as_ref().is_err_and(invalid)));
+        let (got, asked) = through(reply(one), || Tickets::default().what_are(Vec::new()));
+        assert!(asked.is_empty());
+        assert!(got.is_empty());
+    }
+
+    /// The what read asks the one persisted question: the body names
+    /// `Items` and gives no variable, and the host fills it as it fills
+    /// the changes by number: alias k the k-th number beside `usek` true,
+    /// every alias past them `0` beside false. The factory host checks
+    /// the request it sends and never the numbers an answer holds, so the
+    /// fill is held here, and the operation each read asks is the one
+    /// the registration names.
+    #[test]
+    fn the_items_read_asks_the_items_document_of_the_numbers_in_flight() {
+        let filled = super::recorded_transport::host_body(
+            "acme",
+            "widget",
+            "Items",
+            &by_number_words(&["21", "22"]),
+        );
+        let mut want = serde_json::json!({ "owner": "acme", "name": "widget" });
+        for k in 0..ALIASES {
+            let (n, used) = [(21, true), (22, true)]
+                .get(k)
+                .copied()
+                .unwrap_or((0, false));
+            want[format!("n{k}")] = n.into();
+            want[format!("use{k}")] = used.into();
+        }
+        assert_eq!(filled["variables"], want);
+        let issue = |n: u64| format!(r#"{{"__typename":"Issue","number":{n}}}"#);
+        let both = aliased_answer(&[("s0", issue(21)), ("s1", issue(22))], "null");
+        let (got, asked) = through(vec![answered(200, &[], &both)], || {
+            Tickets::default().what_are(vec!["21".to_string(), "22".to_string()])
+        });
+        assert_eq!(asked.len(), 1);
+        assert_eq!(operation_of(&asked[0]), "Items");
+        assert!(got.iter().all(|(_, answer)| answer.is_ok()));
+        let one = aliased_answer(&[("s0", issue(21))], "null");
+        let (got, asked) = through(vec![answered(200, &[], &one)], || {
+            Tickets::default().what_is("21".to_string())
+        });
+        assert_eq!(asked.len(), 1);
+        assert_eq!(operation_of(&asked[0]), "Items");
+        assert!(got.is_ok());
+    }
+
     /// The together read answers each number as `body-edits-of` does: a
     /// history longer than the bound, and one that does not read whole,
     /// are that number's own `Unread`, for the alias names the one number
@@ -6102,6 +6408,10 @@ mod tests {
             ("tickets", "count", "SearchCount"),
             ("tickets", "several-with-closers", "IssuesWithClosers"),
             ("tickets", "several", "IssuesWithClosers"),
+            // What a number names, and what each of several numbers
+            // names, the one aliased question of the shared number space.
+            ("tickets", "what-is", "Items"),
+            ("tickets", "what-are", "Items"),
             // The blueprint realm: its edits, beside the tickets' notes.
             ("blueprints", "search", "SearchIssues"),
             ("blueprints", "body-edits", "BodiesHistory"),
@@ -7114,7 +7424,7 @@ mod tests {
         );
         // A method the mapping does not serve yet answers through the
         // funnel too, and its refusal is a met outcome.
-        let _ = handle.what_is(String::new());
+        let _ = handle.targets(100);
         let rows = Tickets::take_reports(&handle);
         let got: Vec<(world::PortName, String, u32)> = rows
             .iter()

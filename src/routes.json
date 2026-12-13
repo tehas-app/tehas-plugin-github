@@ -3328,6 +3328,20 @@
         "IssuesWithClosers"
       ]
     },
+    "tickets.what_is": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "Items"
+      ]
+    },
+    "tickets.what_are": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "Items"
+      ]
+    },
     "blueprints.search": {
       "credential": "factory",
       "writes": 0,
