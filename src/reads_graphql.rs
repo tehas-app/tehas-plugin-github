@@ -1000,6 +1000,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
         None | Some(Value::Null) => None,
         Some(a) => Some(account_of(a)?),
     };
+    let author_relation = text(node, "authorAssociation").map(relation_of);
     let kind = match node.get("issueType") {
         None | Some(Value::Null) => None,
         Some(t) => Some(kind_of(text(t, "name")?)),
@@ -1039,6 +1040,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
         marks_held,
         target,
         author,
+        author_relation,
         parent,
         stable_id: None,
         url: Some(url.to_string()),

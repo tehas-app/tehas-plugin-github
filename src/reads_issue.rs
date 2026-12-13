@@ -856,6 +856,7 @@ fn ticket_of(
         marks_held,
         target: issue.milestone.clone(),
         author: issue.author.clone(),
+        author_relation: issue.relation,
         parent: beside.parent,
         stable_id: None,
         url: Some(issue.link.clone()),
