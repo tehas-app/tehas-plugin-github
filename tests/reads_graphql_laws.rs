@@ -2520,18 +2520,17 @@ fn reads_graphql_the_several_reads_answer_the_authors_standing() {
     assert_eq!(got.len(), 2);
     assert_eq!(relation_word(got[0].1.as_ref().expect("whole")), "member");
     assert_eq!(relation_word(got[1].1.as_ref().expect("whole")), "none");
-    let with = standing_node(948, Some("COLLABORATOR")).replace(
-        r#""OPEN""#,
-        r#""CLOSED""#,
-    );
+    let with = standing_node(948, Some("COLLABORATOR")).replace(r#""OPEN""#, r#""CLOSED""#);
     let with = with.replace(
         r#""parent":null,"authorAssociation":"COLLABORATOR""#,
         r#""parent":null,"closes":{"nodes":[]},"closedAt":"2026-11-27T08:12:00Z","subIssues":{"totalCount":0},"closedByPullRequestsReferences":{"totalCount":0,"nodes":[]},"authorAssociation":"COLLABORATOR""#,
     );
-    let body =
-        format!(r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{with}}}}}}}"#);
+    let body = format!(r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{with}}}}}}}"#);
     let got = present(reads_graphql::several_with_closers(body.as_bytes()).expect("the closers"));
-    assert_eq!(relation_word(&got[0].1.as_ref().expect("whole").digest), "collaborator");
+    assert_eq!(
+        relation_word(&got[0].1.as_ref().expect("whole").digest),
+        "collaborator"
+    );
 }
 
 /// The closed-since read answers the author's standing on the closed
@@ -2563,8 +2562,8 @@ fn reads_graphql_the_open_work_read_answers_the_authors_standing() {
         r#""author":null,"#,
         r#""author":null,"authorAssociation":"FIRST_TIMER","#,
     );
-    let got = reads_graphql::open_work(&work_body(&[member, silent, odd], 3, false))
-        .expect("the page");
+    let got =
+        reads_graphql::open_work(&work_body(&[member, silent, odd], 3, false)).expect("the page");
     assert_eq!(got.len(), 3);
     assert_eq!(
         relation_word(&got[0].1.as_ref().expect("whole").ticket.digest),
