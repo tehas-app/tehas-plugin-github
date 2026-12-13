@@ -163,8 +163,12 @@ type Ask = fn(&mut Gate, &Outbound) -> Result<transport::Answer, transport::Erro
 /// The shell also stands for the call the host made: the requests it
 /// carries are metered as its call, one call and one point apiece,
 /// under the caller the handle opened by, the port of the call and the
-/// pool the route names. A shell no handle's call stands behind (the
-/// test funnel of [`answer_ports`]) meters nothing.
+/// pool the route names. This is the host's own count of its handles:
+/// the host meters a read handle's requests by the pool its routes name
+/// and a write handle's every request, its reads included, on the one
+/// writes line of the realm's port word the host itself spells ("tickets",
+/// "blueprints", "code-host"). A shell no handle's call stands behind
+/// (the test funnel of [`answer_ports`]) meters nothing.
 struct Shell {
     ask: Ask,
     meter: Option<Meter>,
@@ -3387,8 +3391,7 @@ impl wit_site::GuestBlueprints for Blueprints {
     /// the project; while none is named, the store is a word of a site
     /// the component does not know, and no file is named. No request.
     fn attachments_in(&self, text: String) -> Vec<wit_site::Attachment> {
-        instance()
-            .map_or_else(Vec::new, |_| crate::web_words::attachments_in(&text))
+        instance().map_or_else(Vec::new, |_| crate::web_words::attachments_in(&text))
     }
 
     fn fetch(&self, _a: wit_site::AttachmentId, _limit: String) -> Answer<wit_site::Outbound> {
@@ -7538,12 +7541,10 @@ mod tests {
 
     /// The change of another project, as a body cites it.
     fn change_elsewhere_cite(project: &str, item: &str) -> wit_site::Cite {
-        wit_site::Cite::Change(world::RefChangeNo::Elsewhere(
-            world::RefChangeNoElsewhere {
-                project: project.to_string(),
-                item: item.to_string(),
-            },
-        ))
+        wit_site::Cite::Change(world::RefChangeNo::Elsewhere(world::RefChangeNoElsewhere {
+            project: project.to_string(),
+            item: item.to_string(),
+        }))
     }
 
     /// The account, as a body cites it.
@@ -7610,10 +7611,7 @@ mod tests {
                 wit_site::Cite::Marker(wit_site::Marker::HoldCleared),
                 "`<!-- tehas:hold-cleared -->`",
             ),
-            (
-                wit_site::Cite::Marker(wit_site::Marker::Unknown),
-                "",
-            ),
+            (wit_site::Cite::Marker(wit_site::Marker::Unknown), ""),
             (
                 wit_site::Cite::Mark(wit_site::Mark::Act(Act::Approve)),
                 "`tehas:ready`",
@@ -7626,10 +7624,7 @@ mod tests {
                 wit_site::Cite::Mark(wit_site::Mark::Project("area/ui".to_string())),
                 "`area/ui`",
             ),
-            (
-                wit_site::Cite::Mark(wit_site::Mark::Act(Act::Unknown)),
-                "",
-            ),
+            (wit_site::Cite::Mark(wit_site::Mark::Act(Act::Unknown)), ""),
             (
                 wit_site::Cite::Mark(wit_site::Mark::Project("bad*name".to_string())),
                 "",
@@ -7675,8 +7670,14 @@ mod tests {
     fn naming_the_instance_opens_the_pages_of_its_items() {
         name_the_instance();
         let pages = [
-            (ticket_cite("42"), "https://github.com/acme/widget/issues/42"),
-            (blueprint_cite("7"), "https://github.com/acme/widget/issues/7"),
+            (
+                ticket_cite("42"),
+                "https://github.com/acme/widget/issues/42",
+            ),
+            (
+                blueprint_cite("7"),
+                "https://github.com/acme/widget/issues/7",
+            ),
             (change_cite("8"), "https://github.com/acme/widget/pull/8"),
         ];
         for (what, want) in pages {
@@ -7719,11 +7720,8 @@ mod tests {
     #[test]
     fn naming_the_instance_files_tickets_on_the_projects_page() {
         name_the_instance();
-        let link = Tickets::new_ticket_link(
-            &Tickets::default(),
-            "A b".to_string(),
-            "c&d".to_string(),
-        );
+        let link =
+            Tickets::new_ticket_link(&Tickets::default(), "A b".to_string(), "c&d".to_string());
         assert!(tehas_ports::WebLink::new(&link).is_ok(), "{link:?}");
         assert_eq!(
             link,
@@ -7759,15 +7757,25 @@ mod tests {
         let got = Blueprints::attachments_in(&Blueprints::default(), text.to_string());
         assert_eq!(got.len(), 3, "{got:?}");
         assert!(
-            got.iter().all(|a| !a.id.contains("user-images.githubusercontent.com")),
+            got.iter()
+                .all(|a| !a.id.contains("user-images.githubusercontent.com")),
             "a store the manifest grants no origin names no file: {got:?}"
         );
-        assert_eq!(got[0].id, "https://github.com/acme/widget/files/12/report%20one.pdf");
+        assert_eq!(
+            got[0].id,
+            "https://github.com/acme/widget/files/12/report%20one.pdf"
+        );
         assert_eq!(got[0].link, got[0].id);
         assert_eq!(got[0].name.as_deref(), Some("report%20one.pdf"));
-        assert_eq!(got[1].id, "https://github.com/acme/widget/assets/7/deadbeef");
+        assert_eq!(
+            got[1].id,
+            "https://github.com/acme/widget/assets/7/deadbeef"
+        );
         assert_eq!(got[1].name, None);
-        assert_eq!(got[2].id, "https://github.com/user-attachments/files/3/log.txt");
+        assert_eq!(
+            got[2].id,
+            "https://github.com/user-attachments/files/3/log.txt"
+        );
         assert_eq!(got[2].name.as_deref(), Some("log.txt"));
         assert!(got.iter().all(|a| a.size.is_none()));
         let twice = format!("{text} and again {text}");
@@ -7803,7 +7811,12 @@ mod tests {
                 headers: Vec::new(),
                 body: b"[]".to_vec(),
             })],
-            || handle.notes(wit_site::TicketKey::Number("12".to_string()), wit_site::Window::Whole(10)),
+            || {
+                handle.notes(
+                    wit_site::TicketKey::Number("12".to_string()),
+                    wit_site::Window::Whole(10),
+                )
+            },
         );
         got.expect("the notes read");
         assert_eq!(asked.len(), 1);
@@ -7835,10 +7848,16 @@ mod tests {
             ],
             || {
                 handle
-                    .notes(wit_site::TicketKey::Number("12".to_string()), wit_site::Window::Whole(10))
+                    .notes(
+                        wit_site::TicketKey::Number("12".to_string()),
+                        wit_site::Window::Whole(10),
+                    )
                     .expect("the notes read");
                 other
-                    .notes(wit_site::TicketKey::Number("13".to_string()), wit_site::Window::Whole(10))
+                    .notes(
+                        wit_site::TicketKey::Number("13".to_string()),
+                        wit_site::Window::Whole(10),
+                    )
                     .expect("the notes read");
                 true
             },
@@ -7846,10 +7865,16 @@ mod tests {
         assert!(got);
         let rows = <Site as wit_site::Guest>::meter();
         assert_eq!(rows.len(), 2, "{rows:?}");
-        let cycle = rows.iter().find(|r| r.caller == "cycle.report").expect("the row");
+        let cycle = rows
+            .iter()
+            .find(|r| r.caller == "cycle.report")
+            .expect("the row");
         assert_eq!(cycle.calls, 2);
         assert_eq!(cycle.points, 2);
-        let poll = rows.iter().find(|r| r.caller == "dispatch.poll").expect("the row");
+        let poll = rows
+            .iter()
+            .find(|r| r.caller == "dispatch.poll")
+            .expect("the row");
         assert_eq!(poll.calls, 1);
     }
 
@@ -7939,7 +7964,12 @@ mod tests {
                 headers: Vec::new(),
                 body: b"[]".to_vec(),
             })],
-            || handle.notes(wit_site::TicketKey::Number("12".to_string()), wit_site::Window::Whole(10)),
+            || {
+                handle.notes(
+                    wit_site::TicketKey::Number("12".to_string()),
+                    wit_site::Window::Whole(10),
+                )
+            },
         );
         got.expect("the notes read");
         assert!(<Site as wit_site::Guest>::meter().is_empty());

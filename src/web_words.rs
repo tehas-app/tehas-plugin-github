@@ -6,7 +6,10 @@
 //! `console/github/src/port/mod.rs`, `cite` and `link`;
 //! `console/github/src/port/tickets.rs`, `new_ticket_link`;
 //! `console/github/src/attachments.rs`, `read` and `name_of`), held to
-//! the ports' web link rule.
+//! the ports' web link rule, with one exception the manifest writes:
+//! the in-tree adapter also reads the store of pasted images from the
+//! older site, and the manifest grants this component no origin there,
+//! so this copy names no file of that store.
 //!
 //! Pure: no request and no clock. Nothing here answers on its own: the
 //! export reads the instance words here and answers only once the host
@@ -125,36 +128,30 @@ pub fn new_ticket_link(instance: &Instance, title: &str, text: &str) -> wit_site
     let titled = format!("{page}?title={}", uri(title));
     WebLink::new(&full)
         .or_else(|_| WebLink::new(&titled))
-        .unwrap_or_else(|_| {
-            WebLink::new(&page).expect("the page of a held project is a web link")
-        })
+        .unwrap_or_else(|_| WebLink::new(&page).expect("the page of a held project is a web link"))
         .as_str()
         .to_string()
 }
 
-/// The hosts of the site's own file store: the one an upload's link
-/// stands on, and the one pasted images from the older site stand on.
-const STORES: [(&str, bool); 2] = [
-    ("https://github.com/", false),
-    ("https://user-images.githubusercontent.com/", true),
-];
+/// The host of the site's own file store, the one an upload's link
+/// stands on: the site alone, the origin the manifest grants. The store
+/// of pasted images from the older site stands under no origin the
+/// manifest grants, so no link of it names a file.
+const STORE: &str = "https://github.com/";
 
 /// The files `text` links to on the site's own store, in the order the
 /// text links them, each once: the id is the link as it stands in the
 /// text, and the name is the file name the link's last part spells,
-/// percent-escapes kept, where the store gives one. A pasted image
-/// stands on the store as an image and carries no name. A link of no
-/// store shape, or one too long for a `WebLink`, is no file.
+/// percent-escapes kept, where the store gives one. An asset link
+/// carries no name. A link of no store shape, of a store the manifest
+/// grants no origin, or one too long for a `WebLink`, is no file.
 pub fn attachments_in(text: &str) -> Vec<wit_site::Attachment> {
     let mut found: Vec<wit_site::Attachment> = Vec::new();
     for run in text.split(|c: char| c.is_whitespace() || "()<>[]{}\"'`,;|".contains(c)) {
-        let Some((rest, images)) = STORES
-            .iter()
-            .find_map(|(store, images)| run.strip_prefix(store).map(|rest| (rest, *images)))
-        else {
+        let Some(rest) = run.strip_prefix(STORE) else {
             continue;
         };
-        let Some(name) = shape(rest, images) else {
+        let Some(name) = shape(rest) else {
             continue;
         };
         if WebLink::new(run).is_err() || found.iter().any(|a| a.id == run) {
@@ -173,10 +170,7 @@ pub fn attachments_in(text: &str) -> Vec<wit_site::Attachment> {
 /// What the store makes of a link's path: None for a link of no store
 /// shape, the name of a file the store holds, or None where the store
 /// holds the file as an image alone.
-fn shape(rest: &str, images: bool) -> Option<Option<String>> {
-    if images {
-        return (!rest.is_empty()).then_some(None);
-    }
+fn shape(rest: &str) -> Option<Option<String>> {
     let parts: Vec<&str> = rest.split('/').collect();
     match parts.as_slice() {
         ["user-attachments", "assets", id] if !id.is_empty() => Some(None),
@@ -202,7 +196,7 @@ fn file(part: &str) -> Option<String> {
         && name != ".."
         && !name.to_ascii_lowercase().contains("%2f")
         && !name.contains('/'))
-        .then(|| name.to_string())
+    .then(|| name.to_string())
 }
 
 /// A run of digits with at least one: an upload's number, and an item's

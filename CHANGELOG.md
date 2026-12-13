@@ -457,9 +457,10 @@
   cite (the site's word for a ticket, a blueprint, a change or an
   account, and the marker or the mark quoted from the word table), the
   page of a cited item, the page that files a ticket with its title and
-  text filled in, the files a text links to on the site's own store, and
-  the meter, which counts one call and one point for each request the
-  component makes, under the caller, port and pool the call is made on.
+  text filled in, the files a text links to on the site's own store, the
+  one the manifest grants, and the meter, which counts one call and one
+  point for each request the component makes, under the caller, port and
+  pool the host meters such calls by.
   A naming the ports' rule does not hold as one repository names no
   project and changes nothing, and the first naming that holds is the
   one that holds. Until a naming arrives, every one of these answers as
