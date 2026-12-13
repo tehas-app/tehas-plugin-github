@@ -887,3 +887,386 @@ fn ticket_of(
         },
     }
 }
+
+// The change, whole, and its three lists.
+
+/// The pull request's rest read.
+pub const PULLS_GET: &str = "pulls.get";
+
+/// A page of the pull request's reviews.
+pub const PULL_REVIEWS: &str = "pulls.reviews";
+
+/// A page of the pull request's review comments.
+pub const PULL_NOTES: &str = "pulls.review_comments";
+
+/// A change's files, one page of the board document.
+pub const BOARD_FILES: &str = "BoardMoreFiles";
+
+/// What the pull request's rest read does not give, one persisted
+/// question beside the change read.
+pub const CHANGE_EDITS: &str = "ChangeEdits";
+
+/// The change `no`, read whole, and once more when the read comes out
+/// `Unread(Inconsistent)`: the pull request changed under it (`port/
+/// code_host/change.rs`, `change_whole`). No other failure is retried.
+pub fn change<A: Ask>(host: &mut A, no: &str, bound: u32) -> Result<wit_site::Change, Outcome> {
+    let number = asked_number(no)?;
+    twice(host, |host| change_once(host, number, bound as usize))
+}
+
+/// The most pages one of the three list reads turns, the factory's
+/// bound (`port/code_host/reviews.rs`, `PAGES_MAX`): a list still
+/// running at the bound is no answer, and the read is the cut.
+const LIST_PAGES_MAX: usize = 10;
+
+/// The most pages of review notes one change read turns, the factory's
+/// bound (`port/code_host/change.rs`, `NOTE_PAGES_MAX`).
+const NOTE_PAGES_MAX: usize = 30;
+
+/// The most files the site's files answer ever holds in reach of one
+/// read; past it the change is the cut (`port/code_host/change.rs`,
+/// `FILES_MAX`).
+const FILES_MAX: usize = 3000;
+
+/// The words of a call that asks one page of a numbered list: the page
+/// size and the page, both under the routes' `number` rule.
+fn page_query(page: usize) -> Vec<(String, String)> {
+    vec![
+        ("per_page".to_string(), PER_PAGE.to_string()),
+        ("page".to_string(), page.to_string()),
+    ]
+}
+
+/// The pull request of the change read, by its rest read: its digest
+/// with no marks and none of what only the question gives, and its
+/// stamp.
+fn ask_pull<A: Ask>(
+    host: &mut A,
+    number: u64,
+) -> Result<(reads_rest::Pull, reads_rest::Stamp), Outcome> {
+    let answer = host.ask(PULLS_GET, issue_call(number, Vec::new()))?;
+    reads_rest::pull_read(number, &answer.body)
+}
+
+/// The change read made once: the pull request, its counts as the
+/// bounds of every page, the conversation, the files, the reviews, the
+/// notes, the counts asked again when the read spread over pages, and
+/// the question last (`port/code_host/change.rs`, `change_once`).
+fn change_once<A: Ask>(
+    host: &mut A,
+    number: u64,
+    bound: usize,
+) -> Result<wit_site::Change, Outcome> {
+    let (pull, stamp) = ask_pull(host, number)?;
+    // The counts say the whole before any page is read: past the
+    // bound, or past what the site's files answer ever holds in reach
+    // of one read, is the cut, and no page is asked
+    // (`port/code_host/change.rs`, `change_once`).
+    if stamp.comments > bound || stamp.files > bound {
+        return Err(unread(Unread::Cut));
+    }
+    if stamp.files > FILES_MAX {
+        return Err(unread(Unread::Cut));
+    }
+    let mut spread = false;
+    // The conversation: count-driven pages, each holding exactly the
+    // number the count says it must, each comment once, its id rising
+    // and its time never falling from the one before
+    // (`port/code_host/change.rs`, `change_comments`). A comment whose
+    // `updated_at` moved is the read's refusal: who edited it is no
+    // word of this answer, and the question that asks it takes the
+    // comments' node ids, which no word of the port call in flight
+    // carries for the host to fill.
+    let mut comments: Vec<wit_site::Comment> = Vec::new();
+    let mut before: Option<(u64, i64)> = None;
+    let comment_pages = stamp.comments.div_ceil(PER_PAGE);
+    spread |= comment_pages > 1;
+    for page in 1..=comment_pages {
+        let held = (stamp.comments - (page - 1) * PER_PAGE).min(PER_PAGE);
+        let answer = host.ask(NOTES, issue_call(number, page_query(page)))?;
+        let read = reads_rest::change_comments_page(number, &answer.body).map_err(unread)?;
+        if read.comments.len() != held {
+            return Err(unread(Unread::Inconsistent));
+        }
+        if read.touched {
+            return Err(Outcome::Refused(Refusal::Unsupported));
+        }
+        for comment in read.comments {
+            let id = comment
+                .id
+                .parse::<u64>()
+                .map_err(|_| unread(Unread::Malformed))?;
+            if before.is_some_and(|(i, at)| id <= i || comment.created < at) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            before = Some((id, comment.created));
+            comments.push(comment);
+        }
+    }
+    // The files: one page of the board document, which must hold the
+    // count; the page that says more follows is the cut, for its next
+    // page asks its cursor, which is no word the host fills.
+    let answer = host.ask(BOARD_FILES, question())?;
+    let files = reads_graphql::changed_files(&answer.body).map_err(unread)?;
+    if files.len() != stamp.files {
+        return Err(unread(Unread::Inconsistent));
+    }
+    // The reviews the site gave, oldest first: pages to the first
+    // short one, each given review once, its id rising, the pending
+    // review left out with its notes; the read's text of each given
+    // review is its first note, as the factory keeps it
+    // (`port/code_host/change.rs`, `reviews`).
+    let mut reviews: Vec<(u64, wit_out::Review)> = Vec::new();
+    let mut review_pages = 0;
+    loop {
+        if review_pages > bound / PER_PAGE + 2 {
+            return Err(unread(Unread::Cut));
+        }
+        review_pages += 1;
+        let answer = host.ask(PULL_REVIEWS, issue_call(number, page_query(review_pages)))?;
+        let (rows, full) =
+            reads_rest::reviews_page(number, true, PER_PAGE, &answer.body).map_err(unread)?;
+        for row in rows {
+            if reviews.last().is_some_and(|(i, _)| row.id <= *i) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            let mut notes = Vec::new();
+            if !row.body.is_empty() {
+                notes.push(wit_out::ReviewNote {
+                    by: row.by.clone(),
+                    path: None,
+                    body: row.body.clone(),
+                });
+            }
+            reviews.push((
+                row.id,
+                wit_out::Review {
+                    by: row.by,
+                    verdict: row.verdict,
+                    at: row.at,
+                    notes,
+                },
+            ));
+            if reviews.len() > bound {
+                return Err(unread(Unread::Cut));
+            }
+        }
+        spread |= review_pages > 1;
+        if !full {
+            break;
+        }
+    }
+    // The notes reviewers left on the files, as many as the count
+    // says: each page holds the count's number, ids rising, each note
+    // joining the review it was left on; a note of a review the site
+    // did not give is left out with it
+    // (`port/code_host/change.rs`, `notes`).
+    let note_pages = stamp.notes.div_ceil(PER_PAGE);
+    if note_pages > NOTE_PAGES_MAX {
+        return Err(unread(Unread::Cut));
+    }
+    spread |= note_pages > 1;
+    let mut given: Vec<(u64, Option<u64>)> = Vec::new();
+    for page in 1..=note_pages {
+        let held = (stamp.notes - (page - 1) * PER_PAGE).min(PER_PAGE);
+        let answer = host.ask(PULL_NOTES, issue_call(number, page_query(page)))?;
+        let (rows, _) =
+            reads_rest::notes_page(number, true, PER_PAGE, &answer.body).map_err(unread)?;
+        if rows.len() != held {
+            return Err(unread(Unread::Inconsistent));
+        }
+        for row in rows {
+            if given.last().is_some_and(|(i, _)| row.id <= *i) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            given.push((row.id, row.review));
+            for (id, review) in reviews.iter_mut() {
+                if Some(*id) == row.review {
+                    review.notes.push(wit_out::ReviewNote {
+                        by: row.by.clone(),
+                        path: row.path.clone(),
+                        body: row.body.clone(),
+                    });
+                }
+            }
+        }
+    }
+    // Over more than one page the pull request is read again after
+    // the last, and its counts must be what they were: a count that
+    // moved while the pages were read is no whole read
+    // (`port/code_host/change.rs`, the spread re-read).
+    if spread {
+        let (_, again) = ask_pull(host, number)?;
+        if again != stamp {
+            return Err(unread(Unread::Inconsistent));
+        }
+    }
+    // The question, asked last so every part of the answer is of one
+    // moment: its head and time must still be the first read's
+    // (`port/code_host/change.rs`, the last question).
+    let answer = host.ask(CHANGE_EDITS, question())?;
+    let gives = reads_graphql::change_edits(&answer.body).map_err(unread)?;
+    if gives.no != number || gives.head != stamp.head || gives.updated != stamp.updated {
+        return Err(unread(Unread::Inconsistent));
+    }
+    // The marks are the labels the word table spells, the text is the
+    // body read of our markers as a text of this change, and the
+    // blueprints it says it closes are what that text names
+    // (`port/code_host/change.rs`, `change_once`).
+    let (body, _) = reads_rest::read_markers_of(&pull.raw, Some(number));
+    let says_closes = crate::closing::says_closes(&body)
+        .into_iter()
+        .map(|n| wit_out::RefBlueprintNo::Here(n.to_string()))
+        .collect();
+    let marks = pull
+        .labels
+        .iter()
+        .filter_map(|label| crate::reads_graphql::mark_of(label))
+        .collect();
+    let digest = wit_site::ChangeDigest {
+        marks,
+        from_fork: gives.from_fork,
+        merge_state: gives.merge_state,
+        closes: gives.closes,
+        says_closes,
+        body: Some(body.clone()),
+        edited: gives.edited,
+        editor: gives.editor,
+        ..pull.digest
+    };
+    Ok(wit_site::Change {
+        digest,
+        body,
+        files,
+        reviews: reviews.into_iter().map(|(_, review)| review).collect(),
+        comments,
+    })
+}
+
+/// The review bodies of pull request `no`, as the factory reads them
+/// (`port/code_host/reviews.rs`, `reviews_of`): pages of at most a
+/// hundred, to the first short page, no more than ten pages, their ids
+/// rising, each on this pull request; a pending review is left out,
+/// and more than `bound` given is `Unread(Cut)`. The text is kept as
+/// it was read: no reader of these judges an edit.
+pub fn reviews<A: Ask>(
+    host: &mut A,
+    no: &str,
+    bound: u32,
+) -> Result<wit_site::WholeChangeReview, Outcome> {
+    let number = asked_number(no)?;
+    let bound = bound as usize;
+    let mut all: Vec<wit_out::ChangeReview> = Vec::new();
+    let mut last: Option<u64> = None;
+    for page in 1..=LIST_PAGES_MAX {
+        let answer = host.ask(PULL_REVIEWS, issue_call(number, page_query(page)))?;
+        let (rows, full) =
+            reads_rest::reviews_page(number, false, PER_PAGE, &answer.body).map_err(unread)?;
+        for row in rows {
+            if last.is_some_and(|i| row.id <= i) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            last = Some(row.id);
+            all.push(wit_out::ChangeReview {
+                id: row.id.to_string(),
+                by: row.by,
+                at: row.at,
+                body: row.body,
+                link: row.link,
+            });
+            if all.len() > bound {
+                return Err(unread(Unread::Cut));
+            }
+        }
+        if !full {
+            return Ok(all);
+        }
+    }
+    // The tenth page was full: more follows, and a long list is never
+    // answered as the whole from the pages one read can take.
+    Err(unread(Unread::Cut))
+}
+
+/// The notes reviewers left on the files of pull request `no`, as the
+/// factory reads them (`port/code_host/reviews.rs`, `review_notes_of`):
+/// their ids rising, each on this pull request, its line the one it
+/// names or the one it stood on when it was written, its edit kept
+/// where its `updated_at` moved; a note of a review still pending
+/// stays, for it was written.
+pub fn review_comments<A: Ask>(
+    host: &mut A,
+    no: &str,
+    bound: u32,
+) -> Result<wit_site::WholeReviewComment, Outcome> {
+    let number = asked_number(no)?;
+    let bound = bound as usize;
+    let mut all: Vec<wit_out::ReviewComment> = Vec::new();
+    let mut last: Option<u64> = None;
+    for page in 1..=LIST_PAGES_MAX {
+        let answer = host.ask(PULL_NOTES, issue_call(number, page_query(page)))?;
+        let (rows, full) =
+            reads_rest::notes_page(number, false, PER_PAGE, &answer.body).map_err(unread)?;
+        for row in rows {
+            if last.is_some_and(|i| row.id <= i) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            last = Some(row.id);
+            all.push(wit_out::ReviewComment {
+                id: row.id.to_string(),
+                by: row.by,
+                at: row.at,
+                edited: row.edited,
+                body: row.body,
+                path: row.path,
+                line: row.line,
+                link: row.link,
+            });
+            if all.len() > bound {
+                return Err(unread(Unread::Cut));
+            }
+        }
+        if !full {
+            return Ok(all);
+        }
+    }
+    Err(unread(Unread::Cut))
+}
+
+/// The conversation of pull request `no`, as the factory reads it
+/// (`port/code_host/reviews.rs`, `conversation_of`): GitHub's
+/// issue-comment list of the same number, oldest first, its ids
+/// rising, each comment kept with its edit and its markers read out of
+/// its text, no editor named: the rest answer tells no one who edited.
+pub fn conversation<A: Ask>(
+    host: &mut A,
+    no: &str,
+    bound: u32,
+) -> Result<wit_site::WholeComment, Outcome> {
+    let number = asked_number(no)?;
+    let bound = bound as usize;
+    let mut all: Vec<wit_site::Comment> = Vec::new();
+    let mut last: Option<u64> = None;
+    for page in 1..=LIST_PAGES_MAX {
+        let answer = host.ask(NOTES, issue_call(number, page_query(page)))?;
+        let (rows, full) =
+            reads_rest::conversation_page(number, PER_PAGE, &answer.body).map_err(unread)?;
+        for comment in rows {
+            let id = comment
+                .id
+                .parse::<u64>()
+                .map_err(|_| unread(Unread::Malformed))?;
+            if last.is_some_and(|i| id <= i) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            last = Some(id);
+            all.push(comment);
+            if all.len() > bound {
+                return Err(unread(Unread::Cut));
+            }
+        }
+        if !full {
+            return Ok(all);
+        }
+    }
+    Err(unread(Unread::Cut))
+}

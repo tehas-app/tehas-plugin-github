@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The change's reads open their handles: the targets, the reviews,
+  the review notes, the conversation and the change whole answer. The
+  targets read the repository's milestones with both states asked for, so
+  a closed target answers with its counts. A change reads its pull,
+  its talk, its files, its reviews, its notes and the edit question
+  last, in the factory's order, and asks again when the pull moves
+  under it; talk written after it was posted is refused whole, as the
+  blueprints' comments are, and files that run to a second page are cut.
+  The three list reads answer whole pages, each comment and note with
+  its edit time kept and no editor named, which is what GitHub's rest
+  answers give. What is not served of them is named in
+  `tests/replay/NOT_SERVED.md` (tehas-app/tehas-plugin-github#57).
+
 - The writes are served (tehas-app/tehas-plugin-github#56). The three
   write handles open bound to the actor the host names, and every write
   leaves by one path, which holds it to the call's words: each body

@@ -62,6 +62,43 @@
       ]
     },
     {
+      "operation": "tickets.targets",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/milestones",
+      "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ],
+        [
+          "state",
+          "text(6)"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
       "operation": "code_host.releases",
       "kind": "rest",
       "method": "GET",
@@ -262,6 +299,82 @@
       "method": "GET",
       "path": "/repos/{owner}/{repo}/pulls/{number}",
       "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "pulls.reviews",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls/{number}/reviews",
+      "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "pulls.review_comments",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls/{number}/review-comments",
+      "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
       "pools": [
         "calls"
       ],
@@ -3202,6 +3315,13 @@
         "tickets.notes"
       ]
     },
+    "tickets.targets": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "tickets.targets"
+      ]
+    },
     "code-host.releases": {
       "credential": "factory",
       "writes": 0,
@@ -3425,6 +3545,39 @@
       "writes": 0,
       "operations": [
         "repos.get"
+      ]
+    },
+    "code-host.change": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "pulls.get",
+        "tickets.notes",
+        "pulls.reviews",
+        "pulls.review_comments",
+        "BoardMoreFiles",
+        "ChangeEdits"
+      ]
+    },
+    "code-host.reviews": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "pulls.reviews"
+      ]
+    },
+    "code-host.review_comments": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "pulls.review_comments"
+      ]
+    },
+    "code-host.conversation": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "tickets.notes"
       ]
     },
     "code-host.remote": {
