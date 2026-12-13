@@ -3321,3 +3321,111 @@ fn body_edit_answer(body: &[u8]) -> Option<(Option<i64>, Option<wit_site::Accoun
 /// it: a null there that a NOT_FOUND scoped to it vouches for is the
 /// site's word that it holds no such issue.
 pub const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
+
+// The change read's one question, and its files page.
+
+/// What the question beside a change read gives, which the pull
+/// request's rest read does not: its head and time again, whether its
+/// head is another project's, whether it can merge, the blueprints it
+/// says it closes, and the last edit of its title or body.
+pub(crate) struct ChangeGives {
+    /// The number the answer is of.
+    pub no: u64,
+    /// The commit at its head, as this answer gives it.
+    pub head: String,
+    /// When the site last saw it change, as this answer gives it.
+    pub updated: i64,
+    /// Its head is in another project.
+    pub from_fork: bool,
+    /// Whether it can merge now.
+    pub merge_state: wit::Mergeable,
+    /// The blueprints it says it closes, as the site records it.
+    pub closes: Vec<wit::RefBlueprintNo>,
+    /// When its title or body was last edited; None when unedited.
+    pub edited: Option<i64>,
+    /// The last account to edit them; None when unedited, or where the
+    /// site names nobody.
+    pub editor: Option<wit_site::Account>,
+}
+
+/// The answer of the change read's last question (`ChangeEdits`), as
+/// the factory reads it (`port/code_host/change.rs`, `ask_change`,
+/// `RepoNode::read`): the answer's pull request must be the one asked;
+/// its closing references must be whole on their one page, past which
+/// the read is `Unread(Cut)`; a closing reference of the answer's own
+/// repository is this project's, another's names its project; an
+/// edited pull request whose editor the site no longer names is the
+/// site's ghost, so an edited text never reads as unedited.
+pub(crate) fn change_edits(body: &[u8]) -> Got<ChangeGives> {
+    worded(change_edits_answer(body))
+}
+
+/// The question's answer read; see [`change_edits`].
+fn change_edits_answer(body: &[u8]) -> Read<ChangeGives> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    // The document selects the repository by its id: an answer without
+    // it is no answer, and it is the pin that tells a closing reference
+    // of this project from one of another.
+    let here = repository.get("databaseId").and_then(Value::as_u64)?;
+    let pull = repository.get("pullRequest").filter(|p| !p.is_null())?;
+    let no = pull.get("number").and_then(Value::as_u64)?;
+    let head = text(pull, "headRefOid")
+        .filter(|o| commit_ok(o))?
+        .to_string();
+    let updated = from_iso(text(pull, "updatedAt")?)?;
+    let from_fork = pull.get("isCrossRepository").and_then(Value::as_bool)?;
+    let merge_state = merge_state_of(
+        pull.get("mergeable").and_then(Value::as_str),
+        pull.get("mergeStateStatus").and_then(Value::as_str),
+    );
+    // The blueprints it says it closes, whole on their one page: past
+    // the page the read is cut, and a count that disagrees with the
+    // nodes while none follows is the one inconsistent word.
+    let closing = pull
+        .get("closingIssuesReferences")
+        .filter(|c| !c.is_null())?;
+    let nodes = take!(whole_nodes(closing, ONE_PAGE));
+    let closes = nodes
+        .iter()
+        .map(|node| {
+            let number = positive_number(node)?;
+            let other = node.get("repository").filter(|r| r.is_object())?;
+            Some(
+                if other.get("databaseId").and_then(Value::as_u64) == Some(here) {
+                    wit::RefBlueprintNo::Here(number.to_string())
+                } else {
+                    wit::RefBlueprintNo::Elsewhere(wit::RefBlueprintNoElsewhere {
+                        project: text(other, "nameWithOwner")?.to_string(),
+                        item: number.to_string(),
+                    })
+                },
+            )
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let edited = match pull.get("lastEditedAt") {
+        None | Some(Value::Null) => None,
+        Some(at) => Some(from_iso(at.as_str()?)?),
+    };
+    let editor = match pull.get("editor") {
+        None | Some(Value::Null) => None,
+        Some(editor) if editor.is_object() => Some(account_of(editor)?),
+        Some(_) => return None,
+    };
+    // A pull the site says was edited whose editor the site no longer
+    // names is the site's ghost: an edited text never reads as unedited.
+    let editor = match (edited, editor) {
+        (Some(_), None) => Some(ghost()),
+        (_, editor) => editor,
+    };
+    Some(Ok(ChangeGives {
+        no,
+        head,
+        updated,
+        from_fork,
+        merge_state,
+        closes,
+        edited,
+        editor,
+    }))
+}

@@ -555,3 +555,447 @@ fn reads_rest_issue_comments_of_another_issue_or_out_of_order_are_inconsistent()
         Err(Unread::Malformed)
     ));
 }
+
+// The targets read, and the page readers the change reads are made of.
+
+/// A milestone of GitHub's list, as the site answers it.
+fn milestone_json(over: &[(&str, serde_json::Value)]) -> serde_json::Value {
+    let mut m = serde_json::json!({
+        "number": 41,
+        "title": "Winter",
+        "due_on": "2026-12-24T00:00:00Z",
+        "created_at": "2026-11-01T09:00:00Z",
+        "state": "open",
+        "open_issues": 3,
+        "closed_issues": 7,
+    });
+    for (k, v) in over {
+        m[k] = v.clone();
+    }
+    m
+}
+
+/// The targets read: two milestones, the first open with a due date,
+/// the second closed with none; ids are the numbers, counts the site's,
+/// and a page whose Link names a next page is the cut.
+#[test]
+fn reads_rest_milestones_decode_whole() {
+    let body = serde_json::to_vec(&serde_json::json!([
+        milestone_json(&[]),
+        milestone_json(&[
+            ("number", serde_json::json!(42)),
+            ("due_on", serde_json::Value::Null),
+            ("state", serde_json::json!("closed")),
+            ("open_issues", serde_json::json!(0)),
+            ("closed_issues", serde_json::json!(11)),
+        ]),
+    ]))
+    .unwrap();
+    let read = reads_rest::milestones(&[], &body).expect("the list decodes");
+    assert_eq!(read.len(), 2);
+    let first = &read[0];
+    assert_eq!(first.id, "41");
+    assert_eq!(first.title, "Winter");
+    assert!(first.open);
+    assert_eq!(first.due, Some(1_798_070_400));
+    assert_eq!(first.created, 1_793_523_600);
+    assert_eq!((first.open_count, first.closed_count), (3, 7));
+    let second = &read[1];
+    assert_eq!(second.id, "42");
+    assert!(!second.open);
+    assert_eq!(second.due, None);
+    assert_eq!((second.open_count, second.closed_count), (0, 11));
+
+    let link = vec![("link".to_string(), "<https://api.github.com/repositories/1/milestones?per_page=100&page=2>; rel=\"next\", <https://api.github.com/repositories/1/milestones?per_page=100&page=9>; rel=\"last\"".to_string())];
+    assert_eq!(
+        reads_rest::milestones(&link, &body).err(),
+        Some(tehas_ports::Unread::Cut),
+        "one page of a longer list is never the whole list"
+    );
+}
+
+/// A milestone of a field it always has that does not read is no
+/// target, and a body that is not a list is no list.
+#[test]
+fn reads_rest_milestones_fail_closed() {
+    let body = serde_json::to_vec(&serde_json::json!([milestone_json(&[(
+        "state",
+        serde_json::json!("shut")
+    )])]))
+    .unwrap();
+    assert_eq!(
+        reads_rest::milestones(&[], &body).err(),
+        Some(tehas_ports::Unread::Malformed)
+    );
+    let body = serde_json::to_vec(&serde_json::json!([milestone_json(&[(
+        "created_at",
+        serde_json::Value::Null
+    )])]))
+    .unwrap();
+    assert_eq!(
+        reads_rest::milestones(&[], &body).err(),
+        Some(tehas_ports::Unread::Malformed)
+    );
+    let body = serde_json::to_vec(&serde_json::json!({"number": 1})).unwrap();
+    assert_eq!(
+        reads_rest::milestones(&[], &body).err(),
+        Some(tehas_ports::Unread::Malformed)
+    );
+}
+
+/// A pull request of the rest read, as the answer gives it.
+fn pull_json(over: &[(&str, serde_json::Value)]) -> serde_json::Value {
+    let mut v = serde_json::json!({
+        "number": 7,
+        "url": "https://api.github.com/repos/acme/widget/pulls/7",
+        "html_url": "https://github.com/acme/widget/pull/7",
+        "title": "Add the settings page",
+        "body": "Closes #5.\n<!-- tehas:finish issue=7 result=refused -->",
+        "state": "open",
+        "draft": false,
+        "merged": false,
+        "created_at": "2026-11-02T10:00:00Z",
+        "updated_at": "2026-11-03T11:00:00Z",
+        "merge_commit_sha": null,
+        "user": { "login": "Robin", "id": 5, "type": "User" },
+        "author_association": "MEMBER",
+        "head": { "ref": "feature/settings", "sha": "0123456789abcdef0123456789abcdef01234567" },
+        "base": { "ref": "main", "sha": "89abcdef0123456789abcdef0123456789abcdef" },
+        "labels": [{ "name": "tehas:running" }, { "name": "docs" }],
+        "comments": 2,
+        "review_comments": 1,
+        "additions": 30,
+        "deletions": 4,
+        "changed_files": 2,
+    });
+    for (k, value) in over {
+        v[k] = value.clone();
+    }
+    v
+}
+
+/// The pull request of its rest read: the digest the answer gives, its
+/// stamp the counts and the moment, and its labels the names. A merged
+/// pull answers its merge, its merger and its merge commit.
+#[test]
+fn reads_rest_pull_read_decodes_the_pull_and_its_stamp() {
+    let (pull, stamp) = reads_rest::pull_read(7, &serde_json::to_vec(&pull_json(&[])).unwrap())
+        .expect("the pull decodes");
+    let d = &pull.digest;
+    assert_eq!(d.no, "7");
+    assert_eq!(d.title, "Add the settings page");
+    assert!(
+        matches!(d.state, wit_out::ChangeState::Open),
+        "the pull is open"
+    );
+    assert_eq!(d.head, "feature/settings");
+    assert_eq!(d.head_commit, "0123456789abcdef0123456789abcdef01234567");
+    assert_eq!(d.base, "main");
+    assert_eq!(d.base_commit, "89abcdef0123456789abcdef0123456789abcdef");
+    assert!(!d.draft);
+    assert!(!d.from_fork);
+    assert_eq!(d.author.as_ref().expect("the author").login, "robin");
+    assert_eq!(d.author_relation, Some(wit_out::Relation::Member));
+    let size = d.size.expect("the answer gives the size");
+    assert_eq!((size.files, size.added, size.deleted), (2, 30, 4));
+    assert_eq!(d.created, 1_793_613_600);
+    assert_eq!(d.updated, 1_793_703_600);
+    assert_eq!(d.link, "https://github.com/acme/widget/pull/7");
+    assert_eq!(pull.labels, ["tehas:running", "docs"]);
+    assert_eq!(stamp.comments, 2);
+    assert_eq!(stamp.notes, 1);
+    assert_eq!(stamp.files, 2);
+    assert_eq!(stamp.updated, 1_793_703_600);
+    assert_eq!(stamp.head, "0123456789abcdef0123456789abcdef01234567");
+
+    let merged = pull_json(&[
+        ("state", serde_json::json!("closed")),
+        ("merged", serde_json::json!(true)),
+        ("merged_at", serde_json::json!("2026-11-04T12:00:00Z")),
+        (
+            "merged_by",
+            serde_json::json!({ "login": "Lee", "id": 9, "type": "Bot" }),
+        ),
+        (
+            "merge_commit_sha",
+            serde_json::json!("ffffffffffffffffffffffffffffffffffffffff"),
+        ),
+    ]);
+    let (pull, _) = reads_rest::pull_read(7, &serde_json::to_vec(&merged).unwrap())
+        .expect("the merged pull decodes");
+    match pull.digest.state {
+        wit_out::ChangeState::Merged(m) => {
+            assert_eq!(m.at, 1_793_793_600);
+            assert_eq!(m.by.as_ref().expect("the merger").login, "lee");
+            assert_eq!(
+                m.commit.as_deref(),
+                Some("ffffffffffffffffffffffffffffffffffffffff")
+            );
+        }
+        _ => panic!("a merged pull is no other state"),
+    }
+}
+
+/// An answer of another number, or whose page is not the pull's own
+/// beside its api link, is no pull; a field every pull has that does
+/// not read is malformed.
+#[test]
+fn reads_rest_pull_read_fails_closed() {
+    let body = serde_json::to_vec(&pull_json(&[("number", serde_json::json!(8))])).unwrap();
+    assert_eq!(
+        reads_rest::pull_read(7, &body).err(),
+        Some(tehas_ports::Outcome::Unread(
+            tehas_ports::Unread::Inconsistent
+        ))
+    );
+    let body = serde_json::to_vec(&pull_json(&[(
+        "html_url",
+        serde_json::json!("https://github.com/other/widget/pull/7"),
+    )]))
+    .unwrap();
+    assert_eq!(
+        reads_rest::pull_read(7, &body).err(),
+        Some(tehas_ports::Outcome::Unread(
+            tehas_ports::Unread::Inconsistent
+        ))
+    );
+    for missing in [
+        "title",
+        "draft",
+        "labels",
+        "comments",
+        "updated_at",
+        "created_at",
+    ] {
+        let mut v = pull_json(&[]);
+        v[missing] = serde_json::Value::Null;
+        let body = serde_json::to_vec(&v).unwrap();
+        assert!(
+            reads_rest::pull_read(7, &body).is_err(),
+            "a pull without its {missing} is no pull"
+        );
+    }
+    let mut v = pull_json(&[]);
+    v["head"]["sha"] = serde_json::json!("not-a-sha");
+    let body = serde_json::to_vec(&v).unwrap();
+    assert!(
+        reads_rest::pull_read(7, &body).is_err(),
+        "a head that is no commit is no pull"
+    );
+}
+
+/// The conversation page of a change: each comment on the pull page of
+/// its number, its text with our markers out and the markers beside it,
+/// and a page with a comment whose time moved says it was touched.
+#[test]
+fn reads_rest_change_comments_page_reads_the_change_talk() {
+    let page = serde_json::json!([
+        {
+            "id": 901,
+            "html_url": "https://github.com/acme/widget/pull/7#issuecomment-901",
+            "body": "Closes #5.\n<!-- tehas:finish issue=7 result=refused -->",
+            "created_at": "2026-11-20T10:00:00Z",
+            "updated_at": "2026-11-20T10:00:00Z",
+            "user": { "login": "Robin", "id": 5, "type": "User" },
+        },
+        {
+            "id": 902,
+            "html_url": "https://github.com/acme/widget/pull/7#issuecomment-902",
+            "body": "Shipped.",
+            "created_at": "2026-11-21T10:00:00Z",
+            "updated_at": "2026-11-21T11:00:00Z",
+            "user": null,
+        },
+    ]);
+    let read =
+        reads_rest::change_comments_page(7, &serde_json::to_vec(&page).unwrap()).expect("page");
+    assert_eq!(read.comments.len(), 2);
+    assert_eq!(read.comments[0].id, "901");
+    assert_eq!(read.comments[0].body, "Closes #5.");
+    assert_eq!(read.comments[0].markers.len(), 1);
+    assert_eq!(read.comments[0].edited, None);
+    assert!(
+        read.comments[1].author.is_none(),
+        "a deleted account names nobody"
+    );
+    assert!(read.touched, "the second comment's time moved");
+
+    let page = serde_json::json!([{
+        "id": 901,
+        "html_url": "https://github.com/acme/widget/issues/7#issuecomment-901",
+        "body": "x",
+        "created_at": "2026-11-20T10:00:00Z",
+        "updated_at": "2026-11-20T10:00:00Z",
+    }]);
+    assert_eq!(
+        reads_rest::change_comments_page(7, &serde_json::to_vec(&page).unwrap()).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "a change comment stands on the pull page, not the issue's"
+    );
+}
+
+/// A page of reviews: the pending review is left out, the verdicts read
+/// by the site's words, the link is its own on the pull page, and the
+/// page says whether it was as full as asked.
+#[test]
+fn reads_rest_reviews_page_reads_the_given_reviews() {
+    let page = serde_json::json!([
+        {
+            "id": 3001,
+            "state": "PENDING",
+            "body": null,
+            "submitted_at": null,
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#pullrequestreview-3001",
+            "user": { "login": "Robin", "id": 5, "type": "User" },
+        },
+        {
+            "id": 3002,
+            "state": "APPROVED",
+            "body": "Good.\n<!-- tehas:hold-cleared -->",
+            "submitted_at": "2026-11-20T10:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#pullrequestreview-3002",
+            "user": { "login": "Lee", "id": 9, "type": "User" },
+        },
+        {
+            "id": 3003,
+            "state": "CHANGES_REQUESTED",
+            "body": "No.",
+            "submitted_at": "2026-11-21T10:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#pullrequestreview-3003",
+            "user": { "login": "Robin", "id": 5, "type": "User" },
+        },
+    ]);
+    let body = serde_json::to_vec(&page).unwrap();
+    let (rows, full) = reads_rest::reviews_page(7, true, 100, &body).expect("the page reads");
+    assert!(!full, "two of a hundred is a short page");
+    assert_eq!(rows.len(), 2, "the pending review was given nothing");
+    assert_eq!(rows[0].id, 3002);
+    assert_eq!(rows[0].verdict, wit_out::Verdict::Approved);
+    assert_eq!(rows[0].by.as_ref().expect("the reviewer").login, "lee");
+    assert_eq!(rows[0].at, 1_795_168_800);
+    let (raw, _) = reads_rest::reviews_page(7, false, 100, &body).expect("the page reads");
+    assert_eq!(
+        raw[0].body, "Good.\n<!-- tehas:hold-cleared -->",
+        "as the site wrote it"
+    );
+    assert_eq!(
+        rows[0].body, "Good.",
+        "the markers are read out for the change"
+    );
+
+    let other = serde_json::json!([{
+        "id": 3004,
+        "state": "COMMENTED",
+        "body": "x",
+        "submitted_at": "2026-11-22T10:00:00Z",
+        "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/8",
+        "html_url": "https://github.com/acme/widget/pull/8#pullrequestreview-3004",
+    }]);
+    assert_eq!(
+        reads_rest::reviews_page(7, false, 100, &serde_json::to_vec(&other).unwrap()).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "a review of another pull is no review of this one"
+    );
+}
+
+/// A page of review comments: the file and the line the note names, its
+/// line the one it stood on where the file moved, its edited time where
+/// it was edited, and the review it is a note of.
+#[test]
+fn reads_rest_notes_page_reads_the_notes() {
+    let page = serde_json::json!([
+        {
+            "id": 5001,
+            "pull_request_review_id": 3002,
+            "path": "src/settings.rs",
+            "line": null,
+            "original_line": 42,
+            "body": "Rename this.",
+            "created_at": "2026-11-20T10:00:00Z",
+            "updated_at": "2026-11-21T10:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#discussion_r5001",
+            "user": { "login": "Lee", "id": 9, "type": "User" },
+        },
+    ]);
+    let (rows, full) =
+        reads_rest::notes_page(7, false, 100, &serde_json::to_vec(&page).unwrap()).expect("page");
+    assert!(!full);
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.id, 5001);
+    assert_eq!(row.review, Some(3002));
+    assert_eq!(row.path.as_deref(), Some("src/settings.rs"));
+    assert_eq!(row.line, Some(42), "the line it stood on when written");
+    assert_eq!(row.at, 1_795_168_800);
+    assert_eq!(row.edited, Some(1_795_255_200));
+    assert_eq!(row.by.as_ref().expect("the writer").login, "lee");
+
+    let bad = serde_json::json!([{
+        "id": 5002,
+        "path": "a.rs",
+        "body": "x",
+        "created_at": "2026-11-20T10:00:00Z",
+        "updated_at": "2026-11-20T10:00:00Z",
+        "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+        "html_url": "https://github.com/acme/widget/pull/7#discussion_r9",
+    }]);
+    assert_eq!(
+        reads_rest::notes_page(7, false, 100, &serde_json::to_vec(&bad).unwrap()).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "a note whose link is not its own discussion"
+    );
+}
+
+/// The conversation page holds both shapes the site gives a comment of
+/// a pull request: its own on the issue page and its own on the pull
+/// page, and a comment edited reads with its edited time and no editor,
+/// for no reader of these judges an edit.
+#[test]
+fn reads_rest_conversation_page_keeps_both_pages_and_the_edits() {
+    let page = serde_json::json!([
+        {
+            "id": 901,
+            "html_url": "https://github.com/acme/widget/issues/7#issuecomment-901",
+            "body": "First.",
+            "created_at": "2026-11-20T10:00:00Z",
+            "updated_at": "2026-11-20T10:00:00Z",
+            "user": { "login": "Robin", "id": 5, "type": "User" },
+        },
+        {
+            "id": 902,
+            "html_url": "https://github.com/acme/widget/pull/7#issuecomment-902",
+            "body": "Edited later.",
+            "created_at": "2026-11-21T10:00:00Z",
+            "updated_at": "2026-11-22T10:00:00Z",
+        },
+    ]);
+    let (comments, full) =
+        reads_rest::conversation_page(7, 100, &serde_json::to_vec(&page).unwrap()).expect("page");
+    assert!(!full);
+    assert_eq!(comments.len(), 2);
+    assert_eq!(comments[0].id, "901");
+    assert_eq!(comments[0].edited, None);
+    assert_eq!(comments[1].edited, Some(1_795_341_600));
+    assert!(
+        comments[1].editor.is_none(),
+        "the conversation names no editor"
+    );
+    assert_eq!(comments[1].raw.as_deref(), Some("Edited later."));
+
+    let wrong = serde_json::json!([{
+        "id": 901,
+        "html_url": "https://github.com/acme/widget/issues/9#issuecomment-901",
+        "body": "x",
+        "created_at": "2026-11-20T10:00:00Z",
+        "updated_at": "2026-11-20T10:00:00Z",
+    }]);
+    assert_eq!(
+        reads_rest::conversation_page(7, 100, &serde_json::to_vec(&wrong).unwrap()).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "a comment of another number is no comment of this conversation"
+    );
+}

@@ -1055,3 +1055,711 @@ fn comments_by_id_holds_each_answer_to_the_comment_asked() {
     assert!(got[1].1.is_ok());
     assert_eq!(host.operations(), ["comments.get", "comments.get"]);
 }
+
+// The change, whole, and its three lists.
+
+/// The head commit of the pull request the laws read.
+const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// The pull request's rest read, as the change read takes it: two
+/// conversation comments, one review comment and two files, at the
+/// moment `updated`.
+fn pull_body(over: &[(&str, serde_json::Value)]) -> Vec<u8> {
+    let mut v = serde_json::json!({
+        "number": 7,
+        "url": "https://api.github.com/repos/acme/widget/pulls/7",
+        "html_url": "https://github.com/acme/widget/pull/7",
+        "title": "Add the settings page",
+        "body": "Closes #5.\n<!-- tehas:finish issue=7 result=refused -->",
+        "state": "open",
+        "draft": false,
+        "merged": false,
+        "created_at": "2026-11-02T10:00:00Z",
+        "updated_at": "2026-11-03T11:00:00Z",
+        "merge_commit_sha": null,
+        "user": { "login": "Robin", "id": 5, "type": "User" },
+        "author_association": "MEMBER",
+        "head": { "ref": "feature/settings", "sha": HEAD },
+        "base": { "ref": "main", "sha": "89abcdef0123456789abcdef0123456789abcdef" },
+        "labels": [{ "name": "tehas:running" }],
+        "comments": 2,
+        "review_comments": 2,
+        "additions": 31,
+        "deletions": 4,
+        "changed_files": 2,
+    });
+    for (k, value) in over {
+        v[k] = value.clone();
+    }
+    serde_json::to_vec(&v).unwrap()
+}
+
+/// A page of the pull request's conversation comments: `count` of them,
+/// numbered from 901 and a minute apart, none of them touched.
+fn notes_body(count: usize, first_id: u64) -> Vec<u8> {
+    let mut items = Vec::new();
+    for n in 0..count {
+        let at = format!("2026-11-2{}T10:00:00Z", (n / 60) % 8);
+        items.push(serde_json::json!({
+            "id": first_id + n as u64,
+            "html_url": format!("https://github.com/acme/widget/pull/7#issuecomment-{}", first_id + n as u64),
+            "body": format!("Word {n}."),
+            "created_at": at,
+            "updated_at": at,
+            "user": { "login": "Robin", "id": 5, "type": "User" },
+        }));
+    }
+    serde_json::to_vec(&serde_json::Value::Array(items)).unwrap()
+}
+
+/// The page of the pull request's reviews: a pending review, an
+/// approval whose body carries our marker, and a comment-only review.
+fn reviews_body() -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!([
+        {
+            "id": 3001,
+            "state": "PENDING",
+            "body": null,
+            "submitted_at": null,
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#pullrequestreview-3001",
+            "user": { "login": "Robin", "id": 5, "type": "User" },
+        },
+        {
+            "id": 3002,
+            "state": "APPROVED",
+            "body": "Good.\n<!-- tehas:hold-cleared -->",
+            "submitted_at": "2026-11-20T10:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#pullrequestreview-3002",
+            "user": { "login": "Lee", "id": 9, "type": "User" },
+        },
+        {
+            "id": 3003,
+            "state": "COMMENTED",
+            "body": "Any notes?",
+            "submitted_at": "2026-11-21T10:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#pullrequestreview-3003",
+            "user": { "login": "Robin", "id": 5, "type": "User" },
+        },
+    ]))
+    .unwrap()
+}
+
+/// The page of the pull request's review comments: a note of the
+/// approval, and a note of the pending review, which is left out with it.
+fn review_notes_body() -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!([
+        {
+            "id": 5001,
+            "pull_request_review_id": 3002,
+            "path": "a.rs",
+            "line": 12,
+            "original_line": null,
+            "body": "Rename this.",
+            "created_at": "2026-11-20T10:00:00Z",
+            "updated_at": "2026-11-20T10:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#discussion_r5001",
+            "user": { "login": "Lee", "id": 9, "type": "User" },
+        },
+        {
+            "id": 5002,
+            "pull_request_review_id": 3001,
+            "path": "b.rs",
+            "line": null,
+            "original_line": null,
+            "body": "Note of a review never given.",
+            "created_at": "2026-11-20T11:00:00Z",
+            "updated_at": "2026-11-20T11:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#discussion_r5002",
+            "user": { "login": "Lee", "id": 9, "type": "User" },
+        },
+    ]))
+    .unwrap()
+}
+
+/// The files page of the board document, whole: two files, no next.
+fn files_body(total: u64, has_next: bool) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "data": { "repository": { "pullRequest": { "files": {
+            "totalCount": total,
+            "pageInfo": { "hasNextPage": has_next, "endCursor": null },
+            "nodes": [
+                { "path": "a.rs", "additions": 30, "deletions": 4 },
+                { "path": "b.rs", "additions": 1, "deletions": 0 },
+            ],
+        }}}}
+    }))
+    .unwrap()
+}
+
+/// The change's last question, answered at the moment the pull was read.
+fn edits_body(head: &str, updated: &str) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "data": { "repository": {
+            "databaseId": 123,
+            "pullRequest": {
+                "number": 7,
+                "headRefOid": head,
+                "updatedAt": updated,
+                "isCrossRepository": false,
+                "mergeable": "MERGEABLE",
+                "mergeStateStatus": "CLEAN",
+                "lastEditedAt": "2026-11-02T12:00:00Z",
+                "editor": { "__typename": "User", "login": "Robin", "databaseId": 5 },
+                "closingIssuesReferences": {
+                    "totalCount": 2,
+                    "nodes": [
+                        { "number": 5, "repository": { "databaseId": 123, "nameWithOwner": "acme/widget" } },
+                        { "number": 9, "repository": { "databaseId": 7, "nameWithOwner": "other/thing" } },
+                    ],
+                },
+            },
+        }}
+    }))
+    .unwrap()
+}
+
+/// The whole read, at rest: the requests in the factory's order, the
+/// digest beside what only the question gives, the reviews with their
+/// notes, and the comments and the files whole.
+#[test]
+fn a_change_is_read_whole_in_the_factorys_order() {
+    let mut host = Fake::default();
+    host.answer("pulls.get", Ok(answered(Vec::new(), pull_body(&[]))));
+    host.answer(
+        "tickets.notes",
+        Ok(answered(Vec::new(), notes_body(2, 901))),
+    );
+    host.answer(
+        "BoardMoreFiles",
+        Ok(answered(Vec::new(), files_body(2, false))),
+    );
+    host.answer("pulls.reviews", Ok(answered(Vec::new(), reviews_body())));
+    host.answer(
+        "pulls.review_comments",
+        Ok(answered(Vec::new(), review_notes_body())),
+    );
+    host.answer(
+        "ChangeEdits",
+        Ok(answered(
+            Vec::new(),
+            edits_body(HEAD, "2026-11-03T11:00:00Z"),
+        )),
+    );
+    let change = reads_issue::change(&mut host, "7", 100).expect("the change reads whole");
+    assert_eq!(
+        host.operations(),
+        [
+            "pulls.get",
+            "tickets.notes",
+            "BoardMoreFiles",
+            "pulls.reviews",
+            "pulls.review_comments",
+            "ChangeEdits",
+        ],
+        "the question is asked last, so every part is of one moment"
+    );
+    let d = &change.digest;
+    assert_eq!(d.no, "7");
+    assert_eq!(d.title, "Add the settings page");
+    assert_eq!(d.marks.len(), 1, "the label that is a mark");
+    let size = d.size.expect("the answer gives the size");
+    assert_eq!((size.files, size.added, size.deleted), (2, 31, 4));
+    assert!(!d.from_fork);
+    assert!(
+        matches!(d.merge_state, wit_out::Mergeable::Yes),
+        "the question says it can merge"
+    );
+    assert_eq!(d.edited, Some(1_793_620_800));
+    assert_eq!(d.editor.as_ref().expect("the editor").login, "robin");
+    assert!(
+        matches!(
+            &d.closes[..],
+            [wit_out::RefBlueprintNo::Here(a), wit_out::RefBlueprintNo::Elsewhere(w)]
+                if a == "5" && w.project == "other/thing" && w.item == "9"
+        ),
+        "the blueprint of this project first, the other project's after"
+    );
+    match &d.says_closes[..] {
+        [wit_out::RefBlueprintNo::Here(n)] => assert_eq!(n, "5", "the text's own closing word"),
+        other => panic!("says closes is {other:?}"),
+    }
+    assert_eq!(change.body, "Closes #5.");
+    assert_eq!(change.files.len(), 2);
+    assert_eq!(change.comments.len(), 2);
+    assert_eq!(
+        change.reviews.len(),
+        2,
+        "the pending review was given nothing"
+    );
+    assert_eq!(change.reviews[0].notes.len(), 2, "its text and its note");
+    assert_eq!(change.reviews[0].notes[0].body, "Good.");
+    assert_eq!(change.reviews[0].notes[1].path.as_deref(), Some("a.rs"));
+    assert_eq!(
+        change.reviews[1].notes.len(),
+        1,
+        "its own text is its one note; the note of the pending review is left out with it"
+    );
+    assert_eq!(change.reviews[1].notes[0].body, "Any notes?");
+    assert_eq!(
+        change.reviews[1].notes[0].path, None,
+        "its text is a note of the whole change"
+    );
+    // The question's words came with nothing of the call's own.
+    for (op, arguments, query) in &host.asked {
+        if op == "BoardMoreFiles" || op == "ChangeEdits" {
+            assert!(
+                arguments.is_empty() && query.is_empty(),
+                "{op}: a persisted question gives no word"
+            );
+        }
+    }
+}
+
+/// More than the bound, or more files than the site ever lists, is the
+/// cut before any page is read.
+#[test]
+fn a_change_past_the_bound_or_the_sites_files_bound_is_cut_alone() {
+    let mut host = Fake::default();
+    host.answer(
+        "pulls.get",
+        Ok(answered(
+            Vec::new(),
+            pull_body(&[("comments", serde_json::json!(5))]),
+        )),
+    );
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 3).err(),
+        Some(Outcome::Unread(Unread::Cut)),
+        "more comments than the bound"
+    );
+    assert_eq!(host.operations(), ["pulls.get"], "no page after the count");
+
+    let mut host = Fake::default();
+    host.answer(
+        "pulls.get",
+        Ok(answered(
+            Vec::new(),
+            pull_body(&[("changed_files", serde_json::json!(3001))]),
+        )),
+    );
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 4000).err(),
+        Some(Outcome::Unread(Unread::Cut)),
+        "more files than the site lists"
+    );
+    assert_eq!(host.operations(), ["pulls.get"]);
+}
+
+/// The files run to a second page the host cannot ask: the read is the
+/// cut, and it does not answer half the files as the whole.
+#[test]
+fn a_change_with_files_running_to_a_second_page_is_cut() {
+    let mut host = Fake::default();
+    host.answer("pulls.get", Ok(answered(Vec::new(), pull_body(&[]))));
+    host.answer(
+        "tickets.notes",
+        Ok(answered(Vec::new(), notes_body(2, 901))),
+    );
+    host.answer(
+        "BoardMoreFiles",
+        Ok(answered(Vec::new(), files_body(3, true))),
+    );
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Cut))
+    );
+    assert_eq!(
+        host.operations(),
+        ["pulls.get", "tickets.notes", "BoardMoreFiles"],
+        "the read stops at the files it cannot complete"
+    );
+}
+
+/// A conversation comment edited since it was written is the refusal:
+/// who edited it is no word of the rest answer, and the question that
+/// asks it takes the comments' node ids, which the host cannot fill.
+#[test]
+fn a_change_with_an_edited_conversation_comment_is_refused() {
+    let mut host = Fake::default();
+    host.answer(
+        "pulls.get",
+        Ok(answered(
+            Vec::new(),
+            pull_body(&[("comments", serde_json::json!(1))]),
+        )),
+    );
+    let page = serde_json::to_vec(&serde_json::json!([{
+        "id": 901,
+        "html_url": "https://github.com/acme/widget/pull/7#issuecomment-901",
+        "body": "Edited.",
+        "created_at": "2026-11-20T10:00:00Z",
+        "updated_at": "2026-11-21T10:00:00Z",
+        "user": { "login": "Robin", "id": 5, "type": "User" },
+    }]))
+    .unwrap();
+    host.answer("tickets.notes", Ok(answered(Vec::new(), page)));
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 100).err(),
+        Some(Outcome::Refused(Refusal::Unsupported)),
+        "an edited comment is refused, as the blueprints' comments are"
+    );
+    assert_eq!(
+        host.operations(),
+        ["pulls.get", "tickets.notes"],
+        "the read stops at the page it cannot answer whole"
+    );
+}
+
+/// The last question's head and time must be the first read's: an
+/// answer that disagrees is the pull request changed under the read,
+/// once more, and no other failure is retried.
+#[test]
+fn a_change_whose_last_question_disagrees_is_made_once_more() {
+    let mut host = Fake::default();
+    host.answer("pulls.get", Ok(answered(Vec::new(), pull_body(&[]))));
+    host.answer(
+        "tickets.notes",
+        Ok(answered(Vec::new(), notes_body(2, 901))),
+    );
+    host.answer(
+        "BoardMoreFiles",
+        Ok(answered(Vec::new(), files_body(2, false))),
+    );
+    host.answer("pulls.reviews", Ok(answered(Vec::new(), reviews_body())));
+    host.answer(
+        "pulls.review_comments",
+        Ok(answered(Vec::new(), review_notes_body())),
+    );
+    host.answer(
+        "ChangeEdits",
+        Ok(answered(
+            Vec::new(),
+            edits_body(
+                "ffffffffffffffffffffffffffffffffffffffff",
+                "2026-11-03T11:00:00Z",
+            ),
+        )),
+    );
+    host.answer(
+        "ChangeEdits",
+        Ok(answered(
+            Vec::new(),
+            edits_body(HEAD, "2026-11-03T11:00:00Z"),
+        )),
+    );
+    reads_issue::change(&mut host, "7", 100).expect("the second read is whole");
+    assert_eq!(
+        host.operations(),
+        [
+            "pulls.get",
+            "tickets.notes",
+            "BoardMoreFiles",
+            "pulls.reviews",
+            "pulls.review_comments",
+            "ChangeEdits",
+            "pulls.get",
+            "tickets.notes",
+            "BoardMoreFiles",
+            "pulls.reviews",
+            "pulls.review_comments",
+            "ChangeEdits",
+        ],
+        "the whole read, once more"
+    );
+}
+
+/// A page that does not hold what the count says is no page: the read
+/// is the one inconsistent word, retried once, and the answer stands.
+#[test]
+fn a_change_whose_pages_do_not_hold_the_count_is_inconsistent() {
+    let mut host = Fake::default();
+    host.answer("pulls.get", Ok(answered(Vec::new(), pull_body(&[]))));
+    // The count says two comments; the page holds one.
+    host.answer(
+        "tickets.notes",
+        Ok(answered(Vec::new(), notes_body(1, 901))),
+    );
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Inconsistent))
+    );
+    assert_eq!(
+        host.operations(),
+        ["pulls.get", "tickets.notes", "pulls.get", "tickets.notes",],
+        "made once more, and no further"
+    );
+}
+
+/// Over more than one page the pull request is read again after the
+/// last, and its counts must be what they were: a count that moved
+/// while the pages were read is no whole read.
+#[test]
+fn a_change_spread_over_pages_demands_the_same_counts() {
+    let mut host = Fake::default();
+    let first = {
+        let mut items = Vec::new();
+        for n in 0..100 {
+            let at = "2026-11-20T10:00:00Z";
+            items.push(serde_json::json!({
+                "id": 901 + n,
+                "html_url": format!("https://github.com/acme/widget/pull/7#issuecomment-{}", 901 + n),
+                "body": "x",
+                "created_at": at,
+                "updated_at": at,
+            }));
+        }
+        serde_json::to_vec(&serde_json::Value::Array(items)).unwrap()
+    };
+    let second = notes_body(1, 1001);
+    let queue = std::collections::VecDeque::from([
+        Ok(answered(Vec::new(), first.clone())),
+        Ok(answered(Vec::new(), second.clone())),
+        Ok(answered(Vec::new(), first)),
+        Ok(answered(Vec::new(), second)),
+    ]);
+    host.answers.insert("tickets.notes".to_string(), queue);
+    host.answers.insert("pulls.get".to_string(), {
+        let mut both = std::collections::VecDeque::new();
+        both.push_back(Ok(answered(
+            Vec::new(),
+            pull_body(&[("comments", serde_json::json!(101))]),
+        )));
+        both.push_back(Ok(answered(
+            Vec::new(),
+            pull_body(&[("comments", serde_json::json!(102))]),
+        )));
+        both.push_back(Ok(answered(
+            Vec::new(),
+            pull_body(&[("comments", serde_json::json!(101))]),
+        )));
+        both.push_back(Ok(answered(
+            Vec::new(),
+            pull_body(&[("comments", serde_json::json!(102))]),
+        )));
+        both
+    });
+    // The rest of the read answers whole.
+    host.answer(
+        "BoardMoreFiles",
+        Ok(answered(Vec::new(), files_body(2, false))),
+    );
+    host.answer("pulls.reviews", Ok(answered(Vec::new(), reviews_body())));
+    host.answers.insert("pulls.review_comments".to_string(), {
+        let mut q = std::collections::VecDeque::new();
+        for _ in 0..4 {
+            q.push_back(Ok(answered(Vec::new(), review_notes_body())));
+        }
+        q
+    });
+    host.answers.insert("pulls.reviews".to_string(), {
+        let mut q = std::collections::VecDeque::new();
+        for _ in 0..2 {
+            q.push_back(Ok(answered(Vec::new(), reviews_body())));
+        }
+        q
+    });
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 500).err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "the counts moved while the pages were read"
+    );
+}
+
+/// A number that breaks the mapping's rule is refused before any ask.
+#[test]
+fn a_change_number_that_breaks_the_rule_is_refused_before_any_ask() {
+    for bad in ["0", "seven", ""] {
+        let mut host = Fake::default();
+        assert_eq!(
+            reads_issue::change(&mut host, bad, 10).err(),
+            Some(Outcome::Refused(Refusal::Invalid)),
+            "{bad:?} is no number"
+        );
+        assert!(host.asked.is_empty(), "{bad:?}: a request was made");
+        assert_eq!(
+            reads_issue::reviews(&mut host, bad, 10).err(),
+            Some(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(
+            reads_issue::review_comments(&mut host, bad, 10).err(),
+            Some(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(
+            reads_issue::conversation(&mut host, bad, 10).err(),
+            Some(Outcome::Refused(Refusal::Invalid))
+        );
+        assert!(host.asked.is_empty(), "{bad:?}: a request was made");
+    }
+}
+
+/// The three list reads page to the first short page and hold their
+/// words whole: the pending review left out, the notes kept with their
+/// edit, the conversation kept with its edit and no editor.
+#[test]
+fn the_list_reads_page_to_the_first_short_page() {
+    let mut host = Fake::default();
+    host.answer("pulls.reviews", Ok(answered(Vec::new(), reviews_body())));
+    let reviews = reads_issue::reviews(&mut host, "7", 100).expect("the reviews read whole");
+    assert_eq!(reviews.len(), 2);
+    assert_eq!(reviews[0].id, "3002");
+    assert_eq!(reviews[0].by.as_ref().expect("who submitted").login, "lee");
+    assert_eq!(
+        reviews[0].link,
+        "https://github.com/acme/widget/pull/7#pullrequestreview-3002"
+    );
+    assert_eq!(
+        reviews[0].body, "Good.\n<!-- tehas:hold-cleared -->",
+        "as the site wrote it"
+    );
+    assert_eq!(reviews[1].id, "3003", "the commenting review is kept too");
+    assert_eq!(
+        host.operations(),
+        ["pulls.reviews"],
+        "one short page is the whole list"
+    );
+
+    let mut host = Fake::default();
+    host.answer(
+        "pulls.review_comments",
+        Ok(answered(Vec::new(), review_notes_body())),
+    );
+    let notes = reads_issue::review_comments(&mut host, "7", 100).expect("the notes read whole");
+    assert_eq!(
+        notes.len(),
+        2,
+        "a note of a pending review stays: it was written"
+    );
+    assert_eq!(notes[0].id, "5001");
+    assert_eq!(notes[0].line, Some(12));
+    assert_eq!(notes[0].edited, None);
+    assert_eq!(notes[1].id, "5002");
+
+    let mut host = Fake::default();
+    host.answer(
+        "tickets.notes",
+        Ok(answered(Vec::new(), notes_body(2, 901))),
+    );
+    let talk = reads_issue::conversation(&mut host, "7", 100).expect("the talk reads whole");
+    assert_eq!(talk.len(), 2);
+    assert_eq!(talk[0].id, "901");
+    assert_eq!(talk[0].edited, None);
+    assert_eq!(host.operations(), ["tickets.notes"]);
+}
+
+/// More than the bound is the cut, and more than ten pages is the cut
+/// too: a long list is never answered as the whole from its first pages.
+#[test]
+fn the_list_reads_cut_past_the_bound_and_past_ten_pages() {
+    let mut host = Fake::default();
+    host.answer("pulls.reviews", Ok(answered(Vec::new(), reviews_body())));
+    assert_eq!(
+        reads_issue::reviews(&mut host, "7", 1).err(),
+        Some(Outcome::Unread(Unread::Cut))
+    );
+
+    let full = |kind: &str, ids: std::ops::Range<u64>| -> Vec<u8> {
+        let items: Vec<serde_json::Value> = ids
+            .map(|id| match kind {
+                "reviews" => serde_json::json!({
+                    "id": id,
+                    "state": "APPROVED",
+                    "body": "ok",
+                    "submitted_at": "2026-11-20T10:00:00Z",
+                    "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+                    "html_url": format!("https://github.com/acme/widget/pull/7#pullrequestreview-{id}"),
+                    "user": { "login": "Lee", "id": 9, "type": "User" },
+                }),
+                "notes" => serde_json::json!({
+                    "id": id,
+                    "pull_request_review_id": null,
+                    "path": "a.rs",
+                    "line": 1,
+                    "body": "x",
+                    "created_at": "2026-11-20T10:00:00Z",
+                    "updated_at": "2026-11-20T10:00:00Z",
+                    "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+                    "html_url": format!("https://github.com/acme/widget/pull/7#discussion_r{id}"),
+                    "user": { "login": "Lee", "id": 9, "type": "User" },
+                }),
+                _ => serde_json::json!({
+                    "id": id,
+                    "html_url": format!("https://github.com/acme/widget/issues/7#issuecomment-{id}"),
+                    "body": "x",
+                    "created_at": "2026-11-20T10:00:00Z",
+                    "updated_at": "2026-11-20T10:00:00Z",
+                    "user": { "login": "Lee", "id": 9, "type": "User" },
+                }),
+            })
+            .collect();
+        serde_json::to_vec(&serde_json::Value::Array(items)).unwrap()
+    };
+    let mut host = Fake::default();
+    host.answers.insert("pulls.reviews".to_string(), {
+        let mut q = std::collections::VecDeque::new();
+        for page in 0..11u64 {
+            q.push_back(Ok(answered(
+                Vec::new(),
+                full("reviews", 4000 + page * 100..4100 + page * 100),
+            )));
+        }
+        q
+    });
+    assert_eq!(
+        reads_issue::reviews(&mut host, "7", 2000).err(),
+        Some(Outcome::Unread(Unread::Cut)),
+        "ten full pages is the bound of one read"
+    );
+    let mut host = Fake::default();
+    host.answers.insert("tickets.notes".to_string(), {
+        let mut q = std::collections::VecDeque::new();
+        for page in 0..11u64 {
+            q.push_back(Ok(answered(
+                Vec::new(),
+                full("talk", 7000 + page * 100..7100 + page * 100),
+            )));
+        }
+        q
+    });
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 2000).err(),
+        Some(Outcome::Unread(Unread::Cut))
+    );
+}
+
+/// A list whose ids do not rise is the one inconsistent word: the page
+/// of the site that repeats or falls is no list.
+#[test]
+fn a_list_whose_ids_fall_is_inconsistent() {
+    let mut host = Fake::default();
+    let out_of_order = serde_json::to_vec(&serde_json::json!([
+        {
+            "id": 3002,
+            "state": "APPROVED",
+            "body": "ok",
+            "submitted_at": "2026-11-20T10:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#pullrequestreview-3002",
+            "user": { "login": "Lee", "id": 9, "type": "User" },
+        },
+        {
+            "id": 3002,
+            "state": "COMMENTED",
+            "body": "again",
+            "submitted_at": "2026-11-21T10:00:00Z",
+            "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+            "html_url": "https://github.com/acme/widget/pull/7#pullrequestreview-3002",
+            "user": { "login": "Lee", "id": 9, "type": "User" },
+        },
+    ]))
+    .unwrap();
+    host.answer("pulls.reviews", Ok(answered(Vec::new(), out_of_order)));
+    assert_eq!(
+        reads_issue::reviews(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Inconsistent))
+    );
+}
