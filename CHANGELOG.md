@@ -93,9 +93,10 @@
   and answers `Refused(Unsupported)` with no request in this release:
   the reads refuse a comment edited since it was written, since who
   edited it is no word of the rest answer, so a served edit would make
-  its own comment and its blueprint's comment page unreadable. It is
-  lifted with tehas-app/tehas-plugin-github#57, which serves the read
-  of a comment's editor. As built, it edits through a handle of `ours`
+  its own comment and its blueprint's comment page unreadable. It stays
+  refused behind its switch, and the read of a comment's editor is what a
+  later release must serve before it lifts. As built, it edits through a
+  handle of `ours`
   alone, holds the comment to `since` by the sum of its body, the
   revision both comment reads give, and renders its body through the
   same render as a ticket's edit; every refusal of its marker guard
