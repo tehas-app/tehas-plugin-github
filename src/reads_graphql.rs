@@ -2700,6 +2700,30 @@ pub fn as_blockers(body: &[u8]) -> Got<Vec<Slot<wit_site::Blocker>>> {
     })
 }
 
+/// What an aliased node of the shared number space names: the ticket or
+/// the change its number stands for, by the type the site gives it. None
+/// when the node names a type the ports carry not, which is no item of
+/// this read and fails its entry alone.
+fn what_of(node: &Value, number: &str) -> Option<wit_site::Item> {
+    match text(node, "__typename")? {
+        "Issue" => Some(wit_site::Item::Ticket(wit_site::TicketKey::Number(
+            number.to_string(),
+        ))),
+        "PullRequest" => Some(wit_site::Item::Change(number.to_string())),
+        _ => None,
+    }
+}
+
+/// The what read (`Items`): each alias's slot, a node read as the item
+/// its number names: a ticket or a change. A node of a type the ports
+/// carry not carries its word for that number alone; the batch holds each
+/// node to the number asked at its alias.
+pub fn what(body: &[u8]) -> Got<Vec<Slot<wit_site::Item>>> {
+    aliased(body, |node, _| {
+        let number = number_of(node)?;
+        Some(what_of(node, &number).ok_or(Unread::Inconsistent))
+    })
+}
 
 /// The open changes read (`BoardPulls`): the open changes of the one page,
 /// in the order of their numbers: the count its nodes, the page info
