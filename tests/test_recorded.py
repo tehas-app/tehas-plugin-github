@@ -1,7 +1,10 @@
 """The recordings under tests/recorded: GitHub's answers to the adapter's
-calls, moved from the factory byte for byte. `PROVENANCE` names the
-factory revision they came from, as data; `SHA256SUMS` holds each file's
-digest as copied, and the copy holds while every file matches its row.
+calls, moved from the factory byte for byte, save the what tree: the
+`recorded.repointed` row of `PROVENANCE` says how those answers were
+restated to the aliases of the component's own document. `PROVENANCE`
+names the factory revision they came from, as data; `SHA256SUMS` holds
+each file's digest as copied, and the copy holds while every file
+matches its row.
 The recordings `PROVENANCE` names as left out stay out: no file under
 tests/recorded, no row of `SHA256SUMS` and no exchange of the replay law
 names one.
