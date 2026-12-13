@@ -61,16 +61,11 @@ the issue named in full by its repository and number.
 | tickets.recently-closed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.filed-by | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.find-marked | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| tickets.targets | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.members | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.file | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.change | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.reviews | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.review-comments | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.conversation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.may-write | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.recent-releases | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.latest-release | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
@@ -121,6 +116,8 @@ cannot read whole. Each widens when a document carries what it refuses.
 | tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number | the documents ask an issue by its number alone | tehas-app/tehas-plugin-github#57 |
 | tickets.ticket with a window of history | the ticket is read at depth cut alone, its history empty with more: the history's pages (`IssueFirstLast`, `IssueFirstWhole`) are not read beside it yet | tehas-app/tehas-plugin-github#57 |
 | blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it (`CommentEdits`) takes the comments' node ids, which no word of the port call carries for the host to fill; a comment read by id answers `Refused(Unsupported)` alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
+| code_host.change with a conversation comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it takes the comments' node ids, which no word of the port call carries for the host to fill; the read is refused whole, as the blueprints' comments are | tehas-app/tehas-plugin-github#57 |
+| code_host.change with files that run to a second page | `BoardMoreFiles` asks the next page by its cursor, which is no word the host fills | tehas-app/tehas-plugin-github#57 |
 
 ## Samples
 

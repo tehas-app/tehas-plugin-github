@@ -95,6 +95,18 @@ READS: dict[str, tuple[str, ...]] = {
     "tickets.ticket": ("issues.get", "IssueFirst", "repos.get"),
     "blueprints.comments": ("issues.get", "tickets.notes"),
     "blueprints.comments_by_id": ("comments.get",),
+    "tickets.targets": ("tickets.targets",),
+    "code-host.change": (
+        "pulls.get",
+        "tickets.notes",
+        "pulls.reviews",
+        "pulls.review_comments",
+        "BoardMoreFiles",
+        "ChangeEdits",
+    ),
+    "code-host.reviews": ("pulls.reviews",),
+    "code-host.review_comments": ("pulls.review_comments",),
+    "code-host.conversation": ("tickets.notes",),
 }
 
 # The rows of SERVED_READS (src/adapter_export.rs), each `port.method`,
@@ -156,6 +168,23 @@ ENTRY_ROWS: dict[str, tuple[str, ...]] = {
     "tickets.ticket": ("tickets.ticket", "tickets.ticket-beside", "tickets.ticket-seen"),
     "blueprints.comments": ("blueprints.comments", "blueprints.blueprint-notes"),
     "blueprints.comments_by_id": ("blueprints.comments-by-id",),
+    "tickets.targets": ("tickets.targets",),
+    # The change read whole (`reads_rest::issue`'s `change`): the pull
+    # request, its pages of conversation comments, files, reviews and
+    # review comments, and the one question beside them, each on a row
+    # of its own; the three list reads of the code host ask their one
+    # page route alone.
+    "code-host.change": (
+        "code_host.change",
+        "code_host.change-comments",
+        "code_host.change-files",
+        "code_host.change-reviews",
+        "code_host.change-notes",
+        "code_host.change-edits",
+    ),
+    "code-host.reviews": ("code_host.reviews",),
+    "code-host.review_comments": ("code_host.review-comments",),
+    "code-host.conversation": ("code_host.conversation",),
 }
 
 EXPORT = ROOT / "src" / "adapter_export.rs"

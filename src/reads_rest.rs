@@ -1538,3 +1538,589 @@ fn without(body: &str, lines: &[Line], spans: &[(usize, usize)]) -> String {
         .sum::<usize>();
     text[blank..].to_string()
 }
+
+// The targets read, and the reads one change is made of.
+
+/// The targets read: GitHub's list of the project's milestones, as the
+/// port's whole target: its id the milestone's number, its title the
+/// milestone's, its due time the milestone's date where it has one, its
+/// counts the milestone's own open and closed issues, and its open word
+/// the milestone's state. A body that is not a list of milestones, or a
+/// milestone of a field that does not read, is `Unread(Malformed)`; a
+/// page whose Link header names a next page is `Unread(Cut)`, for one
+/// page of a longer list is never the whole list.
+pub fn milestones(
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<wit_site::WholeTarget, Unread> {
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
+    let mut taken = Vec::with_capacity(items.len());
+    for item in items {
+        taken.push(milestone(item).ok_or(Unread::Malformed)?);
+    }
+    if has_next(headers) {
+        return Err(Unread::Cut);
+    }
+    Ok(taken)
+}
+
+/// One milestone of the list, None when a field the port's value needs
+/// does not read. Its id is the milestone's number, its open word the
+/// state (`open` or `closed`), its counts the site's own, and its due
+/// time where the milestone has a date (`null` reads as none).
+fn milestone(v: &Value) -> Option<wit_site::Target> {
+    let number = v.get("number").and_then(Value::as_u64).filter(|n| *n > 0)?;
+    let title = text(v.get("title"))?.to_owned();
+    let due = match text(v.get("due_on")) {
+        None | Some("") => None,
+        Some(at) => Some(epoch(at)?),
+    };
+    let created = epoch(text(v.get("created_at"))?)?;
+    let open = match text(v.get("state"))? {
+        "open" => true,
+        "closed" => false,
+        _ => return None,
+    };
+    let count = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+    };
+    Some(wit_site::Target {
+        id: number.to_string(),
+        title,
+        due,
+        created,
+        open,
+        open_count: count("open_issues")?,
+        closed_count: count("closed_issues")?,
+    })
+}
+
+/// What one pull request's rest read says of the lists a change read
+/// makes, and the moment its answer was taken: a comment, a review
+/// comment or a push moves one of these (`port/code_host/change.rs`,
+/// `Stamp`). Compared after a read of more than one page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    /// The site's count of the conversation comments.
+    pub comments: usize,
+    /// The site's count of the review comments.
+    pub notes: usize,
+    /// The site's count of the files.
+    pub files: usize,
+    /// When the site last saw the pull request change.
+    pub updated: i64,
+    /// The commit at its head.
+    pub head: String,
+}
+
+/// The pull request of its rest read: its digest with no marks and
+/// none of what only the question gives, its label names, and its body
+/// as GitHub keeps it, our markers in.
+pub struct Pull {
+    /// The digest, whole but for the marks, the blueprints it says it
+    /// closes, and what the question beside the read gives.
+    pub digest: wit_site::ChangeDigest,
+    /// Its label names, as the site spells them.
+    pub labels: Vec<String>,
+    /// The body as GitHub keeps it.
+    pub raw: String,
+}
+
+/// The pull request `no` of its rest read (`pulls.get`), as the factory
+/// reads it (`port/code_host/change.rs`, `read_pull`): an answer of
+/// another number, or whose page is not the pull's own on github.com
+/// beside its api link of the same repository, is `Unread(Inconsistent)`;
+/// a field every pull request has that does not read is
+/// `Unread(Malformed)`. A merged pull answers its merge time, its merger
+/// and its merge commit; a closed one its close time.
+pub fn pull_read(no: u64, body: &[u8]) -> Result<(Pull, Stamp), Outcome> {
+    let malformed = Outcome::Unread(Unread::Malformed);
+    let inconsistent = Outcome::Unread(Unread::Inconsistent);
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
+    if !v.is_object() {
+        return Err(malformed);
+    }
+    if v.get("number").and_then(Value::as_u64) != Some(no) {
+        return Err(inconsistent);
+    }
+    let api = text(v.get("url"))
+        .and_then(|u| u.strip_prefix("https://api.github.com/repos/"))
+        .and_then(|u| u.strip_suffix(&format!("/pulls/{no}")))
+        .and_then(|r| r.split_once('/'))
+        .filter(|(o, r)| segment(o) && segment(r))
+        .ok_or_else(|| inconsistent.clone())?;
+    let (owner, repo) = api;
+    let page = format!("https://github.com/{owner}/{repo}/pull/{no}");
+    let link = text(v.get("html_url")).ok_or_else(|| malformed.clone())?;
+    if !link.eq_ignore_ascii_case(&page) || !web_link(link) {
+        return Err(inconsistent);
+    }
+    let (pull, stamp) = pull_of(no, &v, link).ok_or(malformed)?;
+    Ok((pull, stamp))
+}
+
+/// The pull request of its own answer, once the answer has been held to
+/// the number asked and its page held to its api link's repository;
+/// None where a field every pull request has does not read.
+fn pull_of(no: u64, v: &Value, link: &str) -> Option<(Pull, Stamp)> {
+    let side = |k: &str| -> Option<(String, String)> {
+        let side = v.get(k)?.as_object()?;
+        let branch = text(side.get("ref"))?.to_owned();
+        let commit = text(side.get("sha"))?.to_owned();
+        if crate::routes::check_value("ref", &branch).is_err()
+            || crate::routes::check_value("sha", &commit).is_err()
+        {
+            return None;
+        }
+        Some((branch, commit))
+    };
+    let (head, head_commit) = side("head")?;
+    let (base, base_commit) = side("base")?;
+    let state = match (
+        text(v.get("state"))?,
+        v.get("merged").and_then(Value::as_bool),
+    ) {
+        ("open", _) => wit_out::ChangeState::Open,
+        ("closed", Some(true)) => {
+            let merged_by = match v.get("merged_by") {
+                None | Some(Value::Null) => None,
+                Some(user) => rest_account(user)?,
+            };
+            let commit = match v.get("merge_commit_sha") {
+                None | Some(Value::Null) => None,
+                Some(sha) => Some(
+                    sha.as_str()
+                        .filter(|s| crate::routes::check_value("sha", s).is_ok())?
+                        .to_owned(),
+                ),
+            };
+            wit_out::ChangeState::Merged(wit_out::ChangeStateMerged {
+                at: epoch(text(v.get("merged_at"))?)?,
+                by: merged_by,
+                commit,
+            })
+        }
+        ("closed", Some(false)) => wit_out::ChangeState::Closed(wit_out::ChangeStateClosed {
+            at: epoch(text(v.get("closed_at"))?)?,
+        }),
+        _ => return None,
+    };
+    let author = match v.get("user") {
+        None | Some(Value::Null) => None,
+        Some(user) => rest_account(user)?,
+    };
+    let author_relation = text(v.get("author_association")).map(crate::reads_graphql::relation_of);
+    let draft = v.get("draft").and_then(Value::as_bool)?;
+    let size = match (
+        v.get("changed_files").and_then(Value::as_u64),
+        v.get("additions").and_then(Value::as_u64),
+        v.get("deletions").and_then(Value::as_u64),
+    ) {
+        (Some(files), Some(added), Some(deleted)) => Some(wit_out::Size {
+            files: u32::try_from(files).ok()?,
+            added: u32::try_from(added).ok()?,
+            deleted: u32::try_from(deleted).ok()?,
+        }),
+        _ => None,
+    };
+    let labels = v
+        .get("labels")?
+        .as_array()?
+        .iter()
+        .map(|label| Some(text(label.get("name"))?.to_owned()))
+        .collect::<Option<Vec<_>>>()?;
+    let count = |k: &str| {
+        v.get(k)
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok())
+    };
+    let stamp = Stamp {
+        comments: count("comments")?,
+        notes: count("review_comments")?,
+        files: count("changed_files")?,
+        updated: epoch(text(v.get("updated_at"))?)?,
+        head: head_commit.clone(),
+    };
+    let digest = wit_site::ChangeDigest {
+        no: no.to_string(),
+        title: text(v.get("title"))?.to_owned(),
+        state,
+        head,
+        head_commit,
+        base,
+        base_commit,
+        author,
+        author_relation,
+        from_fork: false,
+        draft,
+        merge_state: wit_out::Mergeable::Unknown,
+        marks: Vec::new(),
+        closes: Vec::new(),
+        says_closes: Vec::new(),
+        size,
+        body: None,
+        created: epoch(text(v.get("created_at"))?)?,
+        updated: stamp.updated,
+        edited: None,
+        editor: None,
+        link: link.to_owned(),
+    };
+    Some((
+        Pull {
+            digest,
+            labels,
+            raw: text(v.get("body")).unwrap_or_default().to_owned(),
+        },
+        stamp,
+    ))
+}
+
+/// One page of a pull request's conversation comments, read as the
+/// change read reads them (`port/code_host/change.rs`,
+/// `read_comments`): each comment's id its REST number, its text read
+/// through the marker reading as a text of the change, its revision the
+/// sum of its raw text, markers in, and its link its own on that pull
+/// request's page. Beside them, whether a comment of the page was
+/// touched (its `updated_at` moved from its `created_at`): who edited
+/// such a comment is no word of this answer, and the question that asks
+/// it takes the comments' node ids, which no word of the port call in
+/// flight carries for the host to fill, so the caller decides what a
+/// touched page answers.
+pub struct ChangeComments {
+    /// The comments of the page, in the site's order.
+    pub comments: Vec<wit_site::Comment>,
+    /// A comment of the page was touched.
+    pub touched: bool,
+}
+
+/// The conversation page of pull request `no` (`tickets.notes`), as
+/// [`ChangeComments`] says. A body that is not a list of comments, or a
+/// comment of a field that does not read, is `Unread(Malformed)`; a
+/// comment whose link is not one on pull request `no` is
+/// `Unread(Inconsistent)`.
+pub fn change_comments_page(no: u64, body: &[u8]) -> Result<ChangeComments, Unread> {
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
+    let mut comments = Vec::with_capacity(items.len());
+    let mut touched = false;
+    for item in items {
+        let number = item
+            .get("id")
+            .and_then(Value::as_u64)
+            .filter(|i| *i > 0)
+            .ok_or(Unread::Malformed)?;
+        let link = text(item.get("html_url")).ok_or(Unread::Malformed)?;
+        if !page_link(link, &format!("/pull/{no}#issuecomment-{number}")) {
+            return Err(Unread::Inconsistent);
+        }
+        let created = epoch(text(item.get("created_at")).ok_or(Unread::Malformed)?)
+            .ok_or(Unread::Malformed)?;
+        let updated = epoch(text(item.get("updated_at")).ok_or(Unread::Malformed)?)
+            .ok_or(Unread::Malformed)?;
+        let raw = text(item.get("body")).unwrap_or_default();
+        let author = match item.get("user") {
+            None | Some(Value::Null) => None,
+            Some(user) => rest_account(user).ok_or(Unread::Malformed)?,
+        };
+        let (body_text, markers) = read_markers_of(raw, Some(no));
+        comments.push(wit_site::Comment {
+            id: number.to_string(),
+            author,
+            editor: None,
+            created,
+            edited: None,
+            body: body_text,
+            markers,
+            revision: text_sum(raw),
+            raw: Some(raw.to_owned()),
+            link: link.to_owned(),
+        });
+        touched |= updated != created;
+    }
+    Ok(ChangeComments { comments, touched })
+}
+
+/// One review of a page, as both review reads want it: its id for the
+/// order and for the notes' question, its submitter, its time, its
+/// verdict, its body and its link.
+pub struct ReviewRow {
+    /// The review's REST number.
+    pub id: u64,
+    /// Who submitted it; None where the site names nobody.
+    pub by: Option<wit_site::Account>,
+    /// When it was submitted.
+    pub at: i64,
+    /// What it says.
+    pub verdict: wit_out::Verdict,
+    /// Its text: as the site wrote it, or with our markers read out
+    /// where the caller asked for the reading.
+    pub body: String,
+    /// Where a person opens it.
+    pub link: String,
+}
+
+/// A page of pull request `no`'s reviews (`pulls.reviews`), as the
+/// factory reads them (`port/code_host/reviews.rs`, `reviews_of`, and
+/// `port/code_host/change.rs`, `reviews`): a review still pending, and
+/// one with no submitted time, is no review given and is left out; each
+/// of the rest has a positive id, a link that is its own on that pull
+/// request's page beside the api link of the same repository's pull,
+/// and a body; `stripped` says the body goes through the marker reading
+/// as a text of the change. A field a given review has that does not
+/// read is `Unread(Malformed)`; a link that names another pull request
+/// than `no` of its own repository, `Unread(Inconsistent)`.
+pub fn reviews_page(
+    no: u64,
+    stripped: bool,
+    first: usize,
+    body: &[u8],
+) -> Result<(Vec<ReviewRow>, bool), Unread> {
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
+    let full = items.len() >= first;
+    let mut rows = Vec::with_capacity(items.len());
+    for item in items {
+        let submitted = text(item.get("submitted_at")).unwrap_or_default();
+        if submitted.is_empty() || text(item.get("state")) == Some("PENDING") {
+            continue;
+        }
+        let id = item
+            .get("id")
+            .and_then(Value::as_u64)
+            .filter(|i| *i > 0)
+            .ok_or(Unread::Malformed)?;
+        let url = text(item.get("pull_request_url")).ok_or(Unread::Malformed)?;
+        let html = text(item.get("html_url")).ok_or(Unread::Malformed)?;
+        let tail = format!("#pullrequestreview-{id}");
+        if !pull_pair(url, html, no, &tail) {
+            return Err(Unread::Inconsistent);
+        }
+        let at = epoch(submitted).ok_or(Unread::Malformed)?;
+        let by = match item.get("user") {
+            None | Some(Value::Null) => None,
+            Some(user) => rest_account(user).ok_or(Unread::Malformed)?,
+        };
+        let raw = text(item.get("body")).unwrap_or_default();
+        let body_text = match stripped {
+            true => read_markers_of(raw, Some(no)).0,
+            false => raw.to_owned(),
+        };
+        let verdict = match text(item.get("state")) {
+            Some("APPROVED") => wit_out::Verdict::Approved,
+            Some("CHANGES_REQUESTED") => wit_out::Verdict::ChangesAsked,
+            Some("COMMENTED") => wit_out::Verdict::Commented,
+            _ => wit_out::Verdict::Unknown,
+        };
+        rows.push(ReviewRow {
+            id,
+            by,
+            at,
+            verdict,
+            body: body_text,
+            link: html.to_owned(),
+        });
+    }
+    Ok((rows, full))
+}
+
+/// One review comment of a page, as both note reads want it: its id for
+/// the order, the review it belongs to where the site names one, its
+/// writer, its times, its text, the file and line it names, and its
+/// link.
+pub struct NoteRow {
+    /// The comment's REST number.
+    pub id: u64,
+    /// The review it is a note of, where the site says one.
+    pub review: Option<u64>,
+    /// Who wrote it; None where the site names nobody.
+    pub by: Option<wit_site::Account>,
+    /// When it was written.
+    pub at: i64,
+    /// When it was last edited; None when unedited.
+    pub edited: Option<i64>,
+    /// Its text: as the site wrote it, or with our markers read out
+    /// where the caller asked for the reading.
+    pub body: String,
+    /// The file it is on, where the site says one.
+    pub path: Option<String>,
+    /// The line it names: where the file moved since, the line the
+    /// comment stood on when it was written.
+    pub line: Option<u32>,
+    /// Where a person opens it.
+    pub link: String,
+}
+
+/// A page of pull request `no`'s review comments (`pulls.review_comments`),
+/// as the factory reads them (`port/code_host/reviews.rs`,
+/// `review_notes_of`, and `port/code_host/change.rs`, `notes`): each has
+/// a positive id, a link that is its own on that pull request's page
+/// beside the api link of the same repository's pull; its line is the
+/// line it names, or the one it stood on when it was written where the
+/// file moved since; `stripped` says the body goes through the marker
+/// reading as a text of the change. A field a comment has that does not
+/// read is `Unread(Malformed)`; a link that names another pull request
+/// than `no` of its own repository, `Unread(Inconsistent)`.
+pub fn notes_page(
+    no: u64,
+    stripped: bool,
+    first: usize,
+    body: &[u8],
+) -> Result<(Vec<NoteRow>, bool), Unread> {
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
+    let full = items.len() >= first;
+    let mut rows = Vec::with_capacity(items.len());
+    for item in items {
+        let id = item
+            .get("id")
+            .and_then(Value::as_u64)
+            .filter(|i| *i > 0)
+            .ok_or(Unread::Malformed)?;
+        let url = text(item.get("pull_request_url")).ok_or(Unread::Malformed)?;
+        let html = text(item.get("html_url")).ok_or(Unread::Malformed)?;
+        let tail = format!("#discussion_r{id}");
+        if !pull_pair(url, html, no, &tail) {
+            return Err(Unread::Inconsistent);
+        }
+        let at = epoch(text(item.get("created_at")).ok_or(Unread::Malformed)?)
+            .ok_or(Unread::Malformed)?;
+        let updated = epoch(text(item.get("updated_at")).ok_or(Unread::Malformed)?)
+            .ok_or(Unread::Malformed)?;
+        let by = match item.get("user") {
+            None | Some(Value::Null) => None,
+            Some(user) => rest_account(user).ok_or(Unread::Malformed)?,
+        };
+        let raw = text(item.get("body")).unwrap_or_default();
+        let body_text = match stripped {
+            true => read_markers_of(raw, Some(no)).0,
+            false => raw.to_owned(),
+        };
+        let path = match item.get("path") {
+            None | Some(Value::Null) => None,
+            Some(p) => Some(
+                p.as_str()
+                    .filter(|p| !p.is_empty())
+                    .ok_or(Unread::Malformed)?
+                    .to_owned(),
+            ),
+        };
+        let line = item
+            .get("line")
+            .and_then(Value::as_u64)
+            .or_else(|| item.get("original_line").and_then(Value::as_u64))
+            .and_then(|l| u32::try_from(l).ok());
+        let review = item.get("pull_request_review_id").and_then(Value::as_u64);
+        rows.push(NoteRow {
+            id,
+            review,
+            by,
+            at,
+            edited: (updated != at).then_some(updated),
+            body: body_text,
+            path,
+            line,
+            link: html.to_owned(),
+        });
+    }
+    Ok((rows, full))
+}
+
+/// A page of the conversation of pull request `no` (`tickets.notes`),
+/// as the factory reads it (`port/code_host/reviews.rs`,
+/// `conversation_of`): GitHub's issue-comment list of the same number,
+/// each comment's id its REST number, its text read through the marker
+/// reading and its markers beside it, its revision the sum of its raw
+/// text, its edited time where its `updated_at` moved, its raw text,
+/// and its link its own on that pull request's page. No edit history is
+/// asked: no reader of these judges an edit, and who edited a comment
+/// is no word the conversation tells. A body that is not a list of
+/// comments, or a comment of a field that does not read, is
+/// `Unread(Malformed)`; a comment whose link is neither its own on the
+/// issue nor its own on the pull request page of number `no`,
+/// `Unread(Inconsistent)`.
+pub fn conversation_page(
+    no: u64,
+    first: usize,
+    body: &[u8],
+) -> Result<(Vec<wit_site::Comment>, bool), Unread> {
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
+    let full = items.len() >= first;
+    let mut comments = Vec::with_capacity(items.len());
+    for item in items {
+        let number = item
+            .get("id")
+            .and_then(Value::as_u64)
+            .filter(|i| *i > 0)
+            .ok_or(Unread::Malformed)?;
+        let link = text(item.get("html_url")).ok_or(Unread::Malformed)?;
+        let on_issue = page_link(link, &format!("/issues/{no}#issuecomment-{number}"));
+        let on_pull_page = page_link(link, &format!("/pull/{no}#issuecomment-{number}"));
+        if !(on_issue || on_pull_page) {
+            return Err(Unread::Inconsistent);
+        }
+        let created = epoch(text(item.get("created_at")).ok_or(Unread::Malformed)?)
+            .ok_or(Unread::Malformed)?;
+        let updated = epoch(text(item.get("updated_at")).ok_or(Unread::Malformed)?)
+            .ok_or(Unread::Malformed)?;
+        let author = match item.get("user") {
+            None | Some(Value::Null) => None,
+            Some(user) => rest_account(user).ok_or(Unread::Malformed)?,
+        };
+        let raw = text(item.get("body")).unwrap_or_default();
+        let (body_text, markers) = read_markers_of(raw, None);
+        comments.push(wit_site::Comment {
+            id: number.to_string(),
+            author,
+            editor: None,
+            created,
+            edited: (updated != created).then_some(updated),
+            body: body_text,
+            markers,
+            revision: text_sum(raw),
+            raw: Some(raw.to_owned()),
+            link: link.to_owned(),
+        });
+    }
+    Ok((comments, full))
+}
+
+/// Whether a link is a page of the site's own project: it rides
+/// `https://github.com/{owner}/{repo}/` with segment-true names, and it
+/// ends with the given tail, compared with the ASCII case folded.
+fn page_link(link: &str, tail: &str) -> bool {
+    let low = link.to_ascii_lowercase();
+    if !low.starts_with("https://github.com/") || !low.ends_with(tail) || !web_link(link) {
+        return false;
+    }
+    let rest = &link["https://github.com/".len()..link.len() - tail.len()];
+    match rest.split_once('/') {
+        Some((owner, name)) => segment(owner) && segment(name),
+        None => false,
+    }
+}
+
+/// Whether a review's or a review comment's pair of links names one
+/// repository and the pull request `no` of it: its api link that
+/// repository's pull of `no` and its page that repository's pull page of
+/// `no` with the tail the item's kind gives. A hostile or shifted answer
+/// that names another pull request is no item of this read.
+fn pull_pair(url: &str, html: &str, no: u64, tail: &str) -> bool {
+    let Some(repo) = url
+        .strip_prefix("https://api.github.com/repos/")
+        .and_then(|u| u.strip_suffix(&format!("/pulls/{no}")))
+    else {
+        return false;
+    };
+    let Some((owner, name)) = repo.split_once('/') else {
+        return false;
+    };
+    if !segment(owner) || !segment(name) {
+        return false;
+    }
+    let page = format!("https://github.com/{owner}/{name}/pull/{no}{tail}");
+    html.eq_ignore_ascii_case(&page) && web_link(html)
+}

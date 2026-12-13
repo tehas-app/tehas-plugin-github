@@ -567,6 +567,61 @@ const SERVED_READS: &[ServedRead] = &[
         method: "ticket-seen",
         operation: "repos.get",
     },
+    // The targets, on GitHub's milestone list, and the change whole:
+    // the pull request's rest read, its pages of conversation comments,
+    // files, reviews and review comments, and its one question beside
+    // them, each part named by a row of its own as the blueprint's edit
+    // and notes are; the three list reads, on their one page each.
+    ServedRead {
+        port: "tickets",
+        method: "targets",
+        operation: "tickets.targets",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "change",
+        operation: "pulls.get",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "change-comments",
+        operation: "tickets.notes",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "change-files",
+        operation: "BoardMoreFiles",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "change-reviews",
+        operation: "pulls.reviews",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "change-notes",
+        operation: "pulls.review_comments",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "change-edits",
+        operation: "ChangeEdits",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "reviews",
+        operation: "pulls.reviews",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "review-comments",
+        operation: "pulls.review_comments",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "conversation",
+        operation: "tickets.notes",
+    },
 ];
 
 /// The operations that answer through the shell, made once from
@@ -673,6 +728,22 @@ fn releases_words(bound: wit_site::Bound) -> Call {
     Call {
         arguments: Vec::new(),
         query: first_page(bound),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The caller's words of the targets read: the size of the list and the
+/// first page under the route's listed keys, beside the state word that
+/// takes open and closed milestones alike; the route holds no template
+/// variable of the caller's.
+fn targets_words(bound: wit_site::Bound) -> Call {
+    let mut query = first_page(bound);
+    query.push(("state".to_string(), "all".to_string()));
+    Call {
+        arguments: Vec::new(),
+        query,
         variables: Vec::new(),
         body: None,
         trigger: None,
@@ -2584,8 +2655,20 @@ impl wit_site::GuestTickets for Tickets {
         self.within("tickets", marks, bound)
     }
 
-    fn targets(&self, _bound: wit_site::Bound) -> Answer<wit_site::WholeTarget> {
-        Err(self.answered("tickets", "targets"))
+    /// A served read: the caller's words are the size of the list and
+    /// the first page under the route's listed keys, beside the state
+    /// word that takes open and closed milestones alike; the 2xx answer
+    /// reads into the ports' whole of targets, and every other arm
+    /// reads by the two tables. One page: a Link that names a next
+    /// page, or more targets than the bound, is `Unread(Cut)`.
+    fn targets(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeTarget> {
+        let targets = self.read_words(
+            "tickets",
+            "targets",
+            targets_words(bound),
+            crate::reads_rest::milestones,
+        )?;
+        self.within("tickets", targets, bound)
     }
 
     fn members(
@@ -2839,8 +2922,21 @@ impl wit_site::GuestCodeHost for CodeHost {
         self.within("code_host", taken, bound)
     }
 
-    fn change(&self, _no: wit_site::ChangeNo, _bound: wit_site::Bound) -> Answer<wit_site::Change> {
-        Err(self.answered("code_host", "change"))
+    /// The pull request's rest read, its pages of conversation
+    /// comments, files, reviews and review comments, and the one
+    /// question beside them, each list whole up to the bound or
+    /// `Unread(Cut)` (`reads_rest::issue::change`, the factory's
+    /// `port/code_host/change.rs`); the number is checked before any
+    /// request, a read that comes out `Unread(Inconsistent)` is made
+    /// once more, and a conversation comment edited since it was
+    /// written is refused as the blueprints' comments are.
+    fn change(&self, no: wit_site::ChangeNo, bound: wit_site::Bound) -> Answer<wit_site::Change> {
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_rest::issue::change(&mut host, &no, bound)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// The files a change changes, whole: the number is checked before
@@ -2883,28 +2979,52 @@ impl wit_site::GuestCodeHost for CodeHost {
         Ok(wit_site::TookChangeEvent { items, more: false })
     }
 
+    /// The review bodies, oldest first, their ids rising, the pending
+    /// review left out, whole up to the bound or `Unread(Cut)`
+    /// (`reads_rest::issue::reviews`, the factory's
+    /// `port/code_host/reviews.rs`).
     fn reviews(
         &self,
-        _no: wit_site::ChangeNo,
-        _bound: wit_site::Bound,
+        no: wit_site::ChangeNo,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeReview> {
-        Err(self.answered("code_host", "reviews"))
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_rest::issue::reviews(&mut host, &no, bound)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
+    /// The notes reviewers left on the files, whole up to the bound or
+    /// `Unread(Cut)` (`reads_rest::issue::review_comments`).
     fn review_comments(
         &self,
-        _no: wit_site::ChangeNo,
-        _bound: wit_site::Bound,
+        no: wit_site::ChangeNo,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeReviewComment> {
-        Err(self.answered("code_host", "review-comments"))
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_rest::issue::review_comments(&mut host, &no, bound)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
+    /// The conversation of the change: the issue-comment list of the
+    /// same number, whole up to the bound or `Unread(Cut)`
+    /// (`reads_rest::issue::conversation`).
     fn conversation(
         &self,
-        _no: wit_site::ChangeNo,
-        _bound: wit_site::Bound,
+        no: wit_site::ChangeNo,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeComment> {
-        Err(self.answered("code_host", "conversation"))
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_rest::issue::conversation(&mut host, &no, bound)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     fn may_write(&self, _who: wit_site::Login) -> Answer<bool> {
@@ -6706,6 +6826,17 @@ mod tests {
             ("tickets", "ticket-beside", "IssueFirst"),
             ("blueprints", "comments-by-id", "comments.get"),
             ("tickets", "ticket-seen", "repos.get"),
+            // The targets, and the change whole and its three lists.
+            ("tickets", "targets", "tickets.targets"),
+            ("code_host", "change", "pulls.get"),
+            ("code_host", "change-comments", "tickets.notes"),
+            ("code_host", "change-files", "BoardMoreFiles"),
+            ("code_host", "change-reviews", "pulls.reviews"),
+            ("code_host", "change-notes", "pulls.review_comments"),
+            ("code_host", "change-edits", "ChangeEdits"),
+            ("code_host", "reviews", "pulls.reviews"),
+            ("code_host", "review-comments", "pulls.review_comments"),
+            ("code_host", "conversation", "tickets.notes"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
             .iter()
@@ -7680,7 +7811,7 @@ mod tests {
         );
         // A method the mapping does not serve yet answers through the
         // funnel too, and its refusal is a met outcome.
-        let _ = handle.targets(100);
+        let _ = handle.members("the target".into(), 100);
         let rows = Tickets::take_reports(&handle);
         let got: Vec<(world::PortName, String, u32)> = rows
             .iter()
@@ -9466,6 +9597,11 @@ mod tests {
             // and comments_by_id_holds_each_answer_to_the_comment_asked
             // (tests/reads_issue_laws.rs)
             "blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment edited since it was written",
+            // a_change_with_an_edited_conversation_comment_is_refused
+            // and a_change_with_files_running_to_a_second_page_is_cut
+            // (tests/reads_issue_laws.rs)
+            "code_host.change with a conversation comment edited since it was written",
+            "code_host.change with files that run to a second page",
         ];
         let rows = super::recorded_transport::refused_ask_rows();
         for (subject, refused) in &before {
