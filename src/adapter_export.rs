@@ -5966,11 +5966,12 @@ mod tests {
     }
 
     /// The file of a release, a sink: the limit word is checked before
-    /// any request, the release of the tag is read and held, and the
-    /// file named must be one of its assets. A name the release does
-    /// not list is `NotFound`, recorded; the answer is the asset's own
-    /// rest read through the sink route, its number the one word, and
-    /// no bytes are asked of the site by the component.
+    /// any request, a size past the route's own cap refused there, the
+    /// release of the tag is read and held, and the file named must be
+    /// one of its assets. A name the release does not list is
+    /// `NotFound`, recorded; the answer is the asset's own rest read
+    /// through the sink route, its number the one word, and no bytes
+    /// are asked of the site by the component.
     #[test]
     fn the_download_answers_the_asset_request_of_the_named_file() {
         let release = recording("releases/fixture/release-v1.1.0.json");
@@ -6014,7 +6015,26 @@ mod tests {
             unread_as(&got.expect_err("another tag"), Unread::Inconsistent),
             "the release answered is held to the tag asked"
         );
-        for limit in ["", "abc", "0", "00", "1 024", "-1", &"1".repeat(20)] {
+        let (got, _) = through(vec![answered(200, &[], &release)], || {
+            CodeHost::default().download(
+                "v1.1.0".to_string(),
+                "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+                "1073741824".to_string(),
+            )
+        });
+        got.expect("the file request at the route's own cap");
+        for limit in [
+            "",
+            "abc",
+            "0",
+            "00",
+            "1 024",
+            "-1",
+            &"1".repeat(20),
+            "1073741825",
+            "10737418240",
+            &"9".repeat(19),
+        ] {
             let (got, asked) = through(Vec::new(), || {
                 CodeHost::default().download(
                     "v1.1.0".to_string(),
@@ -6039,9 +6059,11 @@ mod tests {
     }
 
     /// The source archive at a commit, a sink like the file: the commit
-    /// must be a full sha as the mapping's own word holds it and the
-    /// limit a size, both before any request; the answer is the
-    /// tarball's request at that commit, asked by nothing.
+    /// must be a whole object id, forty or sixty four lowercase hex
+    /// bytes, the two formats a site hands out, and the limit a size
+    /// within the route's own cap, both before any request; a short id
+    /// is refused before any request and wants the whole id. The answer
+    /// is the tarball's request at that commit, asked by nothing.
     #[test]
     fn the_archive_answers_the_tarball_of_the_commit() {
         let at = "0123456789abcdef0123456789abcdef01234567".to_string();
@@ -6054,6 +6076,13 @@ mod tests {
         assert_eq!(got.path, "/repos/{owner}/{repo}/tarball/{ref}");
         assert_eq!(got.args, vec![("ref".to_string(), at.clone())]);
         assert!(asked.is_empty(), "the component asks nothing for the sink");
+        let whole = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string();
+        let (got, asked) = through(Vec::new(), || {
+            CodeHost::default().archive(whole.clone(), "1048576".to_string())
+        });
+        let got = got.expect("the tarball request at a sixty four byte object");
+        assert_eq!(got.args, vec![("ref".to_string(), whole.clone())]);
+        assert!(asked.is_empty(), "the component asks nothing for the sink");
         let invalid = |outcome: wit_site::Outcome| {
             matches!(
                 outcome,
@@ -6065,18 +6094,27 @@ mod tests {
         for at in [
             "",
             "dead",
+            "01234567",
+            "deadbeefdeadbeef",
             &"0".repeat(39),
             &"0".repeat(41),
+            &"0".repeat(63),
+            &"0".repeat(65),
             &"A".repeat(40),
+            &"A".repeat(64),
             &"g".repeat(40),
+            &"g".repeat(64),
         ] {
             let (got, asked) = through(Vec::new(), || {
                 CodeHost::default().archive(at.to_string(), "1048576".to_string())
             });
-            assert!(invalid(got.unwrap_err()), "{at:?} is no full sha");
+            assert!(
+                invalid(got.unwrap_err()),
+                "{at:?} is no whole object id: the short id wants the whole of it"
+            );
             assert!(asked.is_empty());
         }
-        for limit in ["", "0", "one"] {
+        for limit in ["", "0", "one", "1073741825", "10737418240", &"9".repeat(19)] {
             let (got, asked) = through(Vec::new(), || {
                 CodeHost::default().archive(at.clone(), limit.to_string())
             });
