@@ -80,16 +80,16 @@ class Provenance(unittest.TestCase):
 
 
 class Shape(unittest.TestCase):
-    """The copy reads as the factory's schema describes it: corpus 1 and
+    """The copy reads as the factory's schema describes it: corpus 2 and
     operations, each a name, a type, a sha256 and a text, with nothing
     else held and nothing missing."""
 
     def setUp(self) -> None:
         self.list = json.loads(SOURCE.read_text(encoding="utf-8"))
 
-    def test_the_list_holds_corpus_one_and_operations(self) -> None:
+    def test_the_list_holds_corpus_two_and_operations(self) -> None:
         self.assertEqual(set(self.list), {"corpus", "operations"})
-        self.assertEqual(self.list["corpus"], 1)
+        self.assertEqual(self.list["corpus"], 2)
         self.assertTrue(self.list["operations"], "operations hold none")
 
     def test_each_operation_is_a_query_with_a_sha_that_recomputes(self) -> None:
@@ -107,6 +107,65 @@ class Shape(unittest.TestCase):
     def test_no_name_stands_twice(self) -> None:
         names = [op["name"] for op in self.list["operations"]]
         self.assertEqual(len(names), len(set(names)), "a name stands twice")
+
+
+class Standing(unittest.TestCase):
+    """The factory's standing ask travels with the copy: every document
+    that fills a ticket digest asks who the author is to the site, in the
+    shape the factory's corpus holds it, and no other document asks it
+    save the pull documents that always did."""
+
+    # The documents whose answers fill a ticket digest: the issues list,
+    # the closed reads, the search pages, and the open work board with
+    # its windowed variants.
+    DIGEST_FILLING = {
+        "IssueList",
+        "ClosedMarked",
+        "ClosedSince",
+        "IssuesWithClosers",
+        "SearchIssues",
+        "SearchIssuesPage",
+        "OpenWork",
+        "OpenWorkChanges",
+        "OpenWorkEvents",
+        "OpenWorkEventsChanges",
+    }
+    # The pull documents: the only others that ask the standing word.
+    PULLS = {
+        "PullsByNumber",
+        "PullsByNumberBodies",
+        "PullsByNumberViewer",
+        "PullsByNumberViewerBodies",
+        "PullsList",
+        "PullsListBodies",
+        "PullsListViewer",
+        "PullsListViewerBodies",
+    }
+
+    # The standing ask of the factory's shape: the author with its
+    # typename and login, the database id on both the user arm and the
+    # bot arm, and the association word directly after the author node.
+    ASK = re.compile(
+        r"author\s*\{\s*__typename\s+login\s+\.\.\.on\s+User\s*\{\s*"
+        r"databaseId\s*\}\s+\.\.\.on\s+Bot\s*\{\s*databaseId\s*\}\s*\}\s*"
+        r"authorAssociation"
+    )
+
+    def setUp(self) -> None:
+        ops = json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]
+        self.by_name = {op["name"]: op["text"] for op in ops}
+
+    def test_every_digest_filling_document_asks_the_standing_word(self) -> None:
+        missing = sorted(
+            n
+            for n in self.DIGEST_FILLING
+            if not (n in self.by_name and self.ASK.search(self.by_name[n]))
+        )
+        self.assertEqual(missing, [], f"digest documents without the standing ask: {missing}")
+
+    def test_only_the_digest_documents_and_the_pulls_ask_it(self) -> None:
+        asking = {n for n, t in self.by_name.items() if "authorAssociation" in t}
+        self.assertEqual(asking, self.DIGEST_FILLING | self.PULLS, "the asking set moved")
 
 
 class Routes(unittest.TestCase):

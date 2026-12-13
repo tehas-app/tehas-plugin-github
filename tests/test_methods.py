@@ -38,7 +38,7 @@ SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
 SCHEMA_SHA256 = "45327d27133b45369cadd8591873260cfee6fb018dfd75b3322f3542762a9460"
 # The persisted operations stay the factory's corpus, byte for byte: the
 # table adds no graphql route, and every write goes over REST.
-OPERATIONS_SHA256 = "0ecdefaa550c2ca78d05ac19d4fa2621fbf0247f233821c5d8acb05e3f1e9ede"
+OPERATIONS_SHA256 = "d39eb7f537d310a5abd53d00891317313e2f8e28a1b14d5d33dfa70a8a0a50d9"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names
