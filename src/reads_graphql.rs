@@ -2700,6 +2700,7 @@ pub fn as_blockers(body: &[u8]) -> Got<Vec<Slot<wit_site::Blocker>>> {
     })
 }
 
+
 /// The open changes read (`BoardPulls`): the open changes of the one page,
 /// in the order of their numbers: the count its nodes, the page info
 /// saying nothing follows, and every digest read whole beside its marks,
