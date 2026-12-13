@@ -555,3 +555,135 @@ fn reads_rest_issue_comments_of_another_issue_or_out_of_order_are_inconsistent()
         Err(Unread::Malformed)
     ));
 }
+
+// The releases singles and the file of a release.
+
+/// The single release of the fixture answers whole: its id the rest
+/// number, its tag, title and times, its two files by name and size as
+/// the rest words them, its link the tag's page on github.com.
+#[test]
+fn reads_rest_release_one_recording_decodes() {
+    let body = recorded("releases/fixture/release-v1.1.0.json");
+    let got = reads_rest::release_one(&[], &body).expect("the release answers");
+    assert_eq!(got.id, "459501096");
+    assert_eq!(got.tag, "v1.1.0");
+    assert_eq!(got.title, "v1.1.0");
+    assert!(!got.draft && !got.prerelease);
+    assert_eq!(got.published, Some(1_795_702_193), "the published time of the answer");
+    assert_eq!(got.files.len(), 2);
+    assert_eq!(got.files[0].name, "tehas-v1.1.0-linux-x86_64.tar.gz");
+    assert_eq!(got.files[0].size, "232");
+    assert_eq!(got.files[1].name, "tehas-v1.1.0-linux-x86_64.tar.gz.sha256");
+    assert_eq!(got.files[1].size, "99");
+    assert_eq!(
+        got.link,
+        "https://github.com/tehas-app/tehas-rec-releases/releases/tag/v1.1.0"
+    );
+}
+
+/// A single release that is no release object, or misses a field the
+/// world's record needs, does not read: an array, a missing tag, and a
+/// draft with a published time are all `Unread(Malformed)`, never a
+/// value made up around the gap.
+#[test]
+fn reads_rest_release_one_refuses_answers_that_are_no_release() {
+    let body = recorded("releases/fixture/release-v1.1.0.json");
+    assert_eq!(
+        reads_rest::release_one(&[], b"[]").err(),
+        Some(tehas_ports::Unread::Malformed)
+    );
+    let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    v.as_object_mut().unwrap().remove("tag_name");
+    assert_eq!(
+        reads_rest::release_one(&[], &v.to_string().into_bytes()).err(),
+        Some(tehas_ports::Unread::Malformed)
+    );
+    let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    v["draft"] = serde_json::json!(true);
+    assert_eq!(
+        reads_rest::release_one(&[], &v.to_string().into_bytes()).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "a published answer is no draft"
+    );
+}
+
+/// A first page of the releases list reads as the port's took: `more`
+/// reads exactly from the Link header, and a page that says more
+/// follow is an answer, not a cut — unlike the whole releases read,
+/// which cuts on the same header.
+#[test]
+fn reads_rest_recent_releases_answers_more_from_the_link() {
+    let body = recorded("releases/fixture/releases-1.json");
+    let got = reads_rest::recent_releases(&[], &body).expect("the page answers");
+    assert_eq!(got.items.len(), 3);
+    assert!(!got.more);
+    let next = vec![(
+        "link".to_string(),
+        "<https://api.github.com/x?page=2>; rel=\"next\"".to_string(),
+    )];
+    let got = reads_rest::recent_releases(&next, &body).expect("a page that says more");
+    assert!(got.more, "the Link header names a next page");
+    assert_eq!(
+        reads_rest::recent_releases(&[], b"{}").err(),
+        Some(tehas_ports::Unread::Malformed),
+        "the list answer is a list"
+    );
+}
+
+/// The files of a release, as far as the download read holds them: the
+/// tag beside each file's number and name, every asset's API link the
+/// asset's own on the answering repository with its own number. A link
+/// of another asset is `Unread(Inconsistent)`, an asset that misses a
+/// field or a release that is no object `Unread(Malformed)`, and a name
+/// the release gives twice is `Unread(Inconsistent)` — it answers no
+/// fetch of that name.
+#[test]
+fn reads_rest_release_assets_hold_each_file_to_its_own_words() {
+    let body = recorded("releases/fixture/release-v1.1.0.json");
+    let (tag, assets) = reads_rest::release_assets(&[], &body).expect("the files answer");
+    assert_eq!(tag, "v1.1.0");
+    assert_eq!(assets.len(), 2);
+    assert_eq!(assets[0].id, "796197977");
+    assert_eq!(assets[0].name, "tehas-v1.1.0-linux-x86_64.tar.gz");
+    assert_eq!(assets[1].id, "796197974");
+
+    let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    v["assets"][0]["url"] = serde_json::json!(
+        "https://api.github.com/repos/tehas-app/tehas-rec-releases/releases/assets/796197974"
+    );
+    assert_eq!(
+        reads_rest::release_assets(&[], &v.to_string().into_bytes()).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "an asset cannot answer under another asset's number"
+    );
+
+    let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    v["assets"][1]["url"] = serde_json::json!(
+        "https://api.github.com/repos/elsewhere/other/releases/assets/796197974"
+    );
+    assert_eq!(
+        reads_rest::release_assets(&[], &v.to_string().into_bytes()).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "the link of another repository is no own link"
+    );
+
+    let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    v["assets"][1].as_object_mut().unwrap().remove("url");
+    assert_eq!(
+        reads_rest::release_assets(&[], &v.to_string().into_bytes()).err(),
+        Some(tehas_ports::Unread::Malformed)
+    );
+
+    let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    v["assets"][1]["name"] = v["assets"][0]["name"].clone();
+    assert_eq!(
+        reads_rest::release_assets(&[], &v.to_string().into_bytes()).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "a file named twice answers no fetch of that name"
+    );
+
+    assert_eq!(
+        reads_rest::release_assets(&[], b"[]").err(),
+        Some(tehas_ports::Unread::Malformed)
+    );
+}

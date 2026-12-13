@@ -95,6 +95,16 @@ READS: dict[str, tuple[str, ...]] = {
     "tickets.ticket": ("issues.get", "IssueFirst", "repos.get"),
     "blueprints.comments": ("issues.get", "tickets.notes"),
     "blueprints.comments_by_id": ("comments.get",),
+    # The releases singles, the file and the tarball the sink answers,
+    # and the board's work item, which is the ticket read under the
+    # board's name: the issue, the question beside it, the body's edit
+    # where the issue changed, and the repository once on a 404.
+    "code-host.release": ("code_host.release",),
+    "code-host.latest_release": ("code_host.latest_release", "repos.get"),
+    "code-host.recent_releases": ("code_host.recent_releases",),
+    "code-host.download": ("code_host.release", "code_host.release_file"),
+    "code-host.archive": ("code_host.source_archive",),
+    "board.work_item": ("issues.get", "IssueFirst", "BodyEdit", "repos.get"),
 }
 
 # The rows of SERVED_READS (src/adapter_export.rs), each `port.method`,
@@ -156,6 +166,17 @@ ENTRY_ROWS: dict[str, tuple[str, ...]] = {
     "tickets.ticket": ("tickets.ticket", "tickets.ticket-beside", "tickets.ticket-seen"),
     "blueprints.comments": ("blueprints.comments", "blueprints.blueprint-notes"),
     "blueprints.comments_by_id": ("blueprints.comments-by-id",),
+    "code-host.release": ("code_host.release",),
+    "code-host.latest_release": ("code_host.latest-release", "code_host.latest-release-seen"),
+    "code-host.recent_releases": ("code_host.recent-releases",),
+    "code-host.download": ("code_host.download", "code_host.download-file"),
+    "code-host.archive": ("code_host.archive",),
+    "board.work_item": (
+        "board.work-item",
+        "board.work-item-beside",
+        "board.work-item-edit",
+        "board.work-item-seen",
+    ),
 }
 
 EXPORT = ROOT / "src" / "adapter_export.rs"

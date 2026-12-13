@@ -3733,6 +3733,9 @@ mod tests {
         "a_single_read_of_a_project_the_site_holds_not_is_not_found",
         "a_whole_list_past_its_bound_is_cut",
         "a_window_whole_answers_within_its_bound_or_is_cut",
+        // A touched issue, its body's last edit beside it: no recording
+        // of the board's own reads of issue 7 exists.
+        "a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it",
         "branch_checks_of_no_check_name_is_refused_before_any_request",
         "closed_since_keeps_the_tickets_closed_since_not_those_touched_since",
         "the_together_read_fails_only_where_no_one_number_is_named",
@@ -5636,6 +5639,321 @@ mod tests {
         assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
     }
 
+    /// The release of a tag: the caller's word is the tag, the one
+    /// template variable the route asks, and the release answered is
+    /// held to it. The release of another tag disagrees with the asking,
+    /// `Unread(Inconsistent)`, recorded; the release asked answers whole,
+    /// its files read with it.
+    #[test]
+    fn the_release_single_answers_the_tag_asked_and_is_held_to_it() {
+        let release = recording("releases/fixture/release-v1.1.0.json");
+        let (got, asked) = through(vec![answered(200, &[], &release)], || {
+            CodeHost::default().release("v1.1.0".to_string())
+        });
+        let got = got.expect("the release of the tag");
+        assert_eq!(got.tag, "v1.1.0");
+        assert_eq!(got.files.len(), 2);
+        assert!(!got.draft);
+        assert!(got.published.is_some());
+        assert_eq!(asked.len(), 1, "one rest read answers the single");
+        assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/tags/{tag}");
+        assert_eq!(
+            asked[0].args,
+            vec![("tag".to_string(), "v1.1.0".to_string())]
+        );
+        assert!(asked[0].query.is_empty(), "the route lists no keys");
+        let (got, _) = through(vec![answered(200, &[], &release)], || {
+            CodeHost::default().release("v9.9.9".to_string())
+        });
+        assert!(
+            unread_as(&got.expect_err("another tag"), Unread::Inconsistent),
+            "a release of another tag disagrees with the asking"
+        );
+    }
+
+    /// The site's latest release: the read carries no word of its own.
+    /// A 404 of the latest read tells its two meanings apart by the one
+    /// read of the repository: where the repository answers, the site
+    /// has no release to mark and the answer is none; where it is
+    /// absent too, the site holds no such project, `NotFound`.
+    #[test]
+    fn the_latest_release_tells_a_site_with_none_from_a_site_not_there() {
+        let latest = recording("releases/fixture/latest.json");
+        let repo = recording("reads_issue/repos-get-widget.json");
+        let (got, asked) = through(vec![answered(200, &[], &latest)], || {
+            CodeHost::default().latest_release()
+        });
+        assert_eq!(got.expect("the latest").expect("some").tag, "v1.1.0");
+        assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/latest");
+        assert!(asked[0].args.is_empty() && asked[0].query.is_empty());
+        let (got, asked) = through(
+            vec![status(404), answered(200, &[], &repo)],
+            || CodeHost::default().latest_release(),
+        );
+        assert!(
+            got.expect("no latest").is_none(),
+            "a site with none answers none"
+        );
+        assert_eq!(asked.len(), 2, "the repository read tells the absence");
+        assert_eq!(asked[1].path, "/repos/{owner}/{repo}");
+        let (got, asked) = through(vec![status(404), status(404)], || {
+            CodeHost::default().latest_release()
+        });
+        assert_eq!(word(&got.unwrap_err()), word(&crate::bindings::outcome_to_world(Outcome::NotFound)));
+        assert_eq!(asked.len(), 2);
+        let (got, asked) = through(vec![status(403)], || CodeHost::default().latest_release());
+        assert!(got.is_err(), "a refusal passes on with the repository not asked");
+        assert_eq!(asked.len(), 1);
+    }
+
+    /// The first page of the releases: the caller's word is the size of
+    /// the page and the first page under the route's listed keys, the
+    /// size capped at the hundred GitHub answers. `more` reads exactly
+    /// from the Link header; a page holding more items than the size
+    /// asked is no answer the page gives, the ports'
+    /// `Unread(Malformed)`, recorded; a `first` of 0 asks none and says
+    /// the site holds more where the page it read held an item.
+    #[test]
+    fn the_recent_releases_take_their_first_and_answer_more_from_the_link() {
+        let (got, asked) = through(vec![answered(200, &[], THREE_RELEASES)], || {
+            CodeHost::default().recent_releases(5)
+        });
+        let took = got.expect("the first five");
+        assert_eq!(took.items.len(), 3);
+        assert!(!took.more, "no Link header names a next page");
+        assert_eq!(asked[0].query[0], ("per_page".to_string(), "5".to_string()));
+        assert_eq!(asked[0].query[1], ("page".to_string(), "1".to_string()));
+        let (got, _) = through(vec![answered(200, &[NEXT], THREE_RELEASES)], || {
+            CodeHost::default().recent_releases(500)
+        });
+        let took = got.expect("a page that says more");
+        assert!(took.more, "the Link header names a next page");
+        let (got, _) = through(vec![answered(200, &[], THREE_RELEASES)], || {
+            CodeHost::default().recent_releases(2)
+        });
+        assert!(
+            unread_as(&got.expect_err("more than asked"), Unread::Malformed),
+            "three items on a page of two is no answer the page gives"
+        );
+        let one = {
+            let mut page: Vec<serde_json::Value> =
+                serde_json::from_slice(THREE_RELEASES).expect("the list answer");
+            page.truncate(1);
+            serde_json::to_vec(&page).expect("a page of one")
+        };
+        let (got, asked) = through(vec![answered(200, &[], &one)], || {
+            CodeHost::default().recent_releases(0)
+        });
+        let took = got.expect("none of none");
+        assert!(took.items.is_empty() && took.more, "the site holds more than none");
+        assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
+    }
+
+    /// The file of a release, a sink: the limit word is checked before
+    /// any request, the release of the tag is read and held, and the
+    /// file named must be one of its assets. A name the release does
+    /// not list is `NotFound`, recorded; the answer is the asset's own
+    /// rest read through the sink route, its number the one word, and
+    /// no bytes are asked of the site by the component.
+    #[test]
+    fn the_download_answers_the_asset_request_of_the_named_file() {
+        let release = recording("releases/fixture/release-v1.1.0.json");
+        let (got, asked) = through(vec![answered(200, &[], &release)], || {
+            CodeHost::default().download(
+                "v1.1.0".to_string(),
+                "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+                "1048576".to_string(),
+            )
+        });
+        let got = got.expect("the file request");
+        assert_eq!(got.origin, "api");
+        assert_eq!(got.method, "GET");
+        assert_eq!(
+            got.path,
+            "/repos/{owner}/{repo}/releases/assets/{asset}"
+        );
+        assert_eq!(got.args, vec![("asset".to_string(), "796197977".to_string())]);
+        assert_eq!(asked.len(), 1, "the component asks the release alone");
+        assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/tags/{tag}");
+        let (got, _) = through(vec![answered(200, &[], &release)], || {
+            CodeHost::default().download(
+                "v1.1.0".to_string(),
+                "no-such-file.tar.gz".to_string(),
+                "1048576".to_string(),
+            )
+        });
+        assert_eq!(
+            word(&got.unwrap_err()),
+            word(&crate::bindings::outcome_to_world(Outcome::NotFound)),
+            "a name the release does not list is no file of it"
+        );
+        let (got, _) = through(vec![answered(200, &[], &release)], || {
+            CodeHost::default().download(
+                "v9.9.9".to_string(),
+                "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+                "1048576".to_string(),
+            )
+        });
+        assert!(
+            unread_as(&got.expect_err("another tag"), Unread::Inconsistent),
+            "the release answered is held to the tag asked"
+        );
+        for limit in ["", "abc", "0", "00", "1 024", "-1", &"1".repeat(20)] {
+            let (got, asked) = through(Vec::new(), || {
+                CodeHost::default().download(
+                    "v1.1.0".to_string(),
+                    "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+                    limit.to_string(),
+                )
+            });
+            assert!(
+                matches!(
+                    got.unwrap_err(),
+                    wit_site::Outcome::Refused(
+                        crate::bindings::tehas::adapter::outcome::Refusal::Invalid
+                    )
+                ),
+                "{limit:?} is no size"
+            );
+            assert!(asked.is_empty(), "{limit:?}: a size checked after a request");
+        }
+    }
+
+    /// The source archive at a commit, a sink like the file: the commit
+    /// must be a full sha as the mapping's own word holds it and the
+    /// limit a size, both before any request; the answer is the
+    /// tarball's request at that commit, asked by nothing.
+    #[test]
+    fn the_archive_answers_the_tarball_of_the_commit() {
+        let at = "0123456789abcdef0123456789abcdef01234567".to_string();
+        let (got, asked) = through(Vec::new(), || {
+            CodeHost::default().archive(at.clone(), "1048576".to_string())
+        });
+        let got = got.expect("the tarball request");
+        assert_eq!(got.origin, "api");
+        assert_eq!(got.method, "GET");
+        assert_eq!(got.path, "/repos/{owner}/{repo}/tarball/{ref}");
+        assert_eq!(got.args, vec![("ref".to_string(), at.clone())]);
+        assert!(asked.is_empty(), "the component asks nothing for the sink");
+        let invalid = |outcome: wit_site::Outcome| {
+            matches!(
+                outcome,
+                wit_site::Outcome::Refused(
+                    crate::bindings::tehas::adapter::outcome::Refusal::Invalid
+                )
+            )
+        };
+        for at in ["", "dead", &"0".repeat(39), &"0".repeat(41), &"A".repeat(40), &"g".repeat(40)] {
+            let (got, asked) = through(Vec::new(), || {
+                CodeHost::default().archive(at.to_string(), "1048576".to_string())
+            });
+            assert!(invalid(got.unwrap_err()), "{at:?} is no full sha");
+            assert!(asked.is_empty());
+        }
+        for limit in ["", "0", "one"] {
+            let (got, asked) = through(Vec::new(), || {
+                CodeHost::default().archive(at.clone(), limit.to_string())
+            });
+            assert!(invalid(got.unwrap_err()), "{limit:?} is no size");
+            assert!(asked.is_empty());
+        }
+    }
+
+    /// The board's work item of one ticket: the queue page's own guard
+    /// stands (an ask past the cut of no note, no history and no closing
+    /// change, and a key that is no number, are refused before any
+    /// request); the read is the ticket read's own and answers the queue
+    /// page's shape beside it: the ticket cut with its history empty
+    /// with more, its notes empty with more, one blueprint of the
+    /// ticket's own number with the issue's comments count for its
+    /// `more`, and no closing change. A touched issue asks the body's
+    /// last edit beside it.
+    #[test]
+    fn a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it() {
+        let issue =
+            include_bytes!("../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+        let touched =
+            include_bytes!("../tests/recorded/reads_issue/issues-get-7-touched.json").to_vec();
+        let edit = include_bytes!("../tests/recorded/reads_issue/body-edit-7.json").to_vec();
+        let beside = || {
+            br#"{"data":{"repository":{"databaseId":7001,"issue":{"number":7,"parent":null,"closes":{"nodes":[]},"blockedBy":{"totalCount":0,"nodes":[]},"subIssues":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]},"mentions":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec()
+        };
+        let ask = || board_ask(any_filter());
+        let key = || wit_site::TicketKey::Number("7".to_string());
+        let (got, asked) = through(
+            vec![answered(200, &[], &issue), answered(200, &[], &beside())],
+            || Board::default().work_item(key(), ask()),
+        );
+        let got = got.expect("the work item");
+        assert_eq!(got.ticket.digest.title, "A plan");
+        assert!(
+            matches!(
+                &got.ticket.digest.key,
+                wit_site::TicketKey::Number(n) if n == "7"
+            ),
+            "{:?}",
+            got.ticket.digest.key
+        );
+        assert!(got.ticket.history.items.is_empty() && got.ticket.history.more);
+        assert!(got.notes.items.is_empty() && got.notes.more);
+        assert!(got.changes.items.is_empty() && got.changes.more);
+        assert_eq!(got.blueprints.len(), 1, "the item carries its own blueprint");
+        assert_eq!(got.blueprints[0].no, "7");
+        assert!(got.blueprints[0].open);
+        assert!(
+            got.blueprints[0].comments.items.is_empty() && got.blueprints[0].comments.more,
+            "the issue counts two comments, none read at the cut"
+        );
+        assert_eq!(got.blueprints[0].edited, None, "the issue was never touched");
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0].path, "/repos/{owner}/{repo}/issues/{number}");
+        assert_eq!(asked[0].args, vec![("number".to_string(), "7".to_string())]);
+        assert_eq!(asked[1].path, "/graphql", "the question beside the ticket");
+        let (got, asked) = through(
+            vec![
+                answered(200, &[], &touched),
+                answered(200, &[], &beside()),
+                answered(200, &[], &edit),
+            ],
+            || Board::default().work_item(key(), ask()),
+        );
+        let got = got.expect("the touched work item");
+        assert!(got.blueprints[0].edited.is_some(), "the body was edited");
+        assert_eq!(got.blueprints[0].editor.as_ref().expect("the editor").login, "octo-dev");
+        assert_eq!(asked.len(), 3, "the edit is asked beside a touched issue");
+        assert_eq!(asked[2].path, "/graphql");
+        assert!(
+            refused_unasked(|| Board::default().work_item(
+                wit_site::TicketKey::Key("ABC-1".to_string()),
+                ask()
+            )),
+            "a key that is no number cannot be asked by number"
+        );
+        for widen in [
+            wit_site::BoardAsk {
+                depth: world::Depth::All,
+                ..board_ask(any_filter())
+            },
+            wit_site::BoardAsk {
+                history: Some(wit_site::Window::Whole(100)),
+                ..board_ask(any_filter())
+            },
+            wit_site::BoardAsk {
+                changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(10))),
+                ..board_ask(any_filter())
+            },
+            wit_site::BoardAsk {
+                control: Some(wit_site::TicketKey::Number("1".to_string())),
+                ..board_ask(any_filter())
+            },
+        ] {
+            assert!(
+                refused_unasked(|| Board::default().work_item(key(), widen)),
+                "the queue page reads none of these"
+            );
+        }
+    }
+
     /// A method answers `Unread(Cut)` past its bound: a list the one
     /// answer gives whole but longer than the caller takes is cut, never
     /// handed over longer than the bound. And a search answer of more
@@ -6456,6 +6774,19 @@ mod tests {
             ("tickets", "ticket-beside", "IssueFirst"),
             ("blueprints", "comments-by-id", "comments.get"),
             ("tickets", "ticket-seen", "repos.get"),
+            // The releases singles, the file and the tarball the sinks
+            // answer, and the board's work item under the board's name.
+            ("code_host", "release", "code_host.release"),
+            ("code_host", "latest-release", "code_host.latest_release"),
+            ("code_host", "latest-release-seen", "repos.get"),
+            ("code_host", "recent-releases", "code_host.recent_releases"),
+            ("code_host", "download", "code_host.release"),
+            ("code_host", "download-file", "code_host.release_file"),
+            ("code_host", "archive", "code_host.source_archive"),
+            ("board", "work-item", "issues.get"),
+            ("board", "work-item-beside", "IssueFirst"),
+            ("board", "work-item-edit", "BodyEdit"),
+            ("board", "work-item-seen", "repos.get"),
         ];
         let got: Vec<(&str, &str, &str)> = SERVED_READS
             .iter()
@@ -6548,9 +6879,8 @@ mod tests {
         refused(&answer("code_host", "compare"));
         refused(&answer("tickets", "members"));
         // Routes the mapping holds that this round does not register:
-        // the sink reads ride an origin of their own, and the writes
-        // wait for their realm to open at all.
-        refused(&answer("code_host", "download"));
+        // the attachments' sinks ride an origin of their own, and the
+        // writes wait for their realm to open at all.
         refused(&answer("code_host", "release_download"));
         refused(&answer("labels", "create"));
         refused(&answer("labels", "update"));
@@ -7091,20 +7421,29 @@ mod tests {
         );
     }
 
-    /// The code host's new reads answer through the funnel, the one the
-    /// mapping names among them: naming a route is not serving it.
+    /// The reads with no reader and no route answer the ports'
+    /// `Refused(Unsupported)`, recorded, with nothing asked: the changes
+    /// and their comments a cursor resumes after, the tickets closed
+    /// since a time and a target's tickets, whose lists read no blocker,
+    /// part or mention beside them.
     #[test]
-    fn the_code_hosts_new_reads_refuse() {
-        let host = CodeHost::default();
+    fn the_reads_without_a_reader_refuse() {
+        let code = CodeHost::default();
         refused(
-            &host
-                .download(String::new(), String::new(), String::new())
-                .expect_err("refused"),
+            &code
+                .delta(None, 5)
+                .expect_err("no document answers the changes a cursor resumes after"),
+        );
+        let board = Board::default();
+        refused(
+            &board
+                .closed_work(board_ask(any_filter()), 0, 5)
+                .expect_err("no document answers the closed queue whole"),
         );
         refused(
-            &host
-                .archive(String::new(), String::new())
-                .expect_err("refused"),
+            &board
+                .target_work(board_ask(any_filter()), "3".to_string(), 5)
+                .expect_err("no document answers a target's queue whole"),
         );
     }
 
@@ -8587,6 +8926,46 @@ mod tests {
                 ]
                 .into_iter()
                 .all(|ask| refused_unasked(|| Board::default().open_work(ask, 50))),
+            ),
+            (
+                "board.work-item with notes, a history, a history by kind, the closing changes or a control ticket, and by a key that is no number",
+                [
+                    wit_site::BoardAsk {
+                        depth: world::Depth::All,
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        history: Some(wit_site::Window::Whole(100)),
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        history_by_kind: vec![(
+                            wit_site::HappenedKind::Marked,
+                            wit_site::Window::Whole(50),
+                        )],
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(10))),
+                        ..board_ask(any_filter())
+                    },
+                    wit_site::BoardAsk {
+                        control: Some(wit_site::TicketKey::Number("1".to_string())),
+                        ..board_ask(any_filter())
+                    },
+                ]
+                .into_iter()
+                .all(|ask| {
+                    refused_unasked(|| {
+                        Board::default().work_item(
+                            wit_site::TicketKey::Number("7".to_string()),
+                            ask,
+                        )
+                    })
+                })
+                    && refused_unasked(|| {
+                        Board::default().work_item(key(), board_ask(any_filter()))
+                    }),
             ),
             (
                 "tickets.list with any of several marks, a kind or more than one mark",

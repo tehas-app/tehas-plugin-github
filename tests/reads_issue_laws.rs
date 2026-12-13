@@ -1055,3 +1055,130 @@ fn comments_by_id_holds_each_answer_to_the_comment_asked() {
     assert!(got[1].1.is_ok());
     assert_eq!(host.operations(), ["comments.get", "comments.get"]);
 }
+
+// The site's latest release.
+
+/// A release answer of the latest read, whole and minimal.
+fn latest_body(tag: &str) -> Vec<u8> {
+    format!(
+        r#"{{"id":1,"tag_name":"{tag}","name":null,"draft":false,"prerelease":false,"published_at":"2026-11-26T14:09:53Z","body":null,"assets":[],"html_url":"https://github.com/acme/widget/releases/tag/{tag}"}}"#
+    )
+    .into_bytes()
+}
+
+/// The site's latest release: a 2xx answers it; the 404 of the latest
+/// read tells its two meanings apart by the one read of the repository
+/// — where the repository answers, the site has no release to mark,
+/// `Ok(None)`; where it is absent too, the site holds no such project,
+/// `NotFound`, as the ticket's 404 is judged; any other failure passes
+/// on with the repository not asked.
+#[test]
+fn the_latest_release_tells_a_site_with_none_from_a_site_not_there() {
+    let repo = recorded("repos-get-widget.json");
+    let mut fake = Fake::default().with(reads_issue::LATEST_RELEASE, latest_body("v2.0.0"));
+    let got = reads_issue::latest_release(&mut fake).expect("the latest answers");
+    assert_eq!(got.expect("some").tag, "v2.0.0");
+    assert_eq!(fake.operations(), ["code_host.latest_release"]);
+
+    let mut fake = Fake::default();
+    fake.answer(reads_issue::LATEST_RELEASE, Err(Outcome::NotFound));
+    fake.answer(reads_issue::REPOS_GET, Ok(answered(Vec::new(), repo.clone())));
+    assert!(
+        reads_issue::latest_release(&mut fake)
+            .expect("no latest")
+            .is_none(),
+        "a repository with no release to mark answers none"
+    );
+    assert_eq!(
+        fake.operations(),
+        ["code_host.latest_release", "repos.get"],
+        "the repository read tells the absence"
+    );
+
+    let mut fake = Fake::default();
+    fake.answer(reads_issue::LATEST_RELEASE, Err(Outcome::NotFound));
+    fake.answer(reads_issue::REPOS_GET, Err(Outcome::NotFound));
+    assert_eq!(
+        reads_issue::latest_release(&mut fake).unwrap_err(),
+        Outcome::NotFound,
+        "no repository at all is the site without the project"
+    );
+
+    let mut fake = Fake::default();
+    fake.answer(
+        reads_issue::LATEST_RELEASE,
+        Err(Outcome::Unread(Unread::Malformed)),
+    );
+    assert_eq!(
+        reads_issue::latest_release(&mut fake).unwrap_err(),
+        Outcome::Unread(Unread::Malformed)
+    );
+    assert_eq!(
+        fake.operations(),
+        ["code_host.latest_release"],
+        "a failure that is not the site's absence asks nothing more"
+    );
+}
+
+// The board's work item.
+
+/// The one question's answer of issue `n`, holding nothing beside it.
+fn beside_body(n: u64) -> Vec<u8> {
+    format!(
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":{n},"parent":null,"closes":{{"nodes":[]}},"blockedBy":{{"totalCount":0,"nodes":[]}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}},"mentions":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}}}}}}}}}}"#
+    )
+    .into_bytes()
+}
+
+/// The work item judges the issue's 404 as the ticket does, answers
+/// none of what the queue page does not read, and holds the question's
+/// answer to the number asked: a repository the site holds not is
+/// `Forbidden` with the read refused; an `IssueFirst` of another number
+/// is `Unread(Inconsistent)`; a pull request is `NotFound`; a key that
+/// is no number refuses with no request.
+#[test]
+fn a_work_item_judges_absence_holds_nothing_more_and_keeps_its_number() {
+    let repo = recorded("repos-get-widget.json");
+    let mut fake = Fake::default();
+    fake.answer("issues.get", Err(Outcome::NotFound));
+    fake.answer("repos.get", Ok(answered(Vec::new(), repo.clone())));
+    let key = wit::TicketKey::Number("7".to_string());
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &key).unwrap_err(),
+        Outcome::NotFound,
+        "the repository answers, so the issue's own absence is the word"
+    );
+    let mut fake = Fake::default();
+    fake.answer("issues.get", Err(Outcome::NotFound));
+    fake.answer("repos.get", Err(Outcome::NotFound));
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &key).unwrap_err(),
+        Outcome::Forbidden,
+        "the read was refused, as the repository is absent too"
+    );
+
+    let mut fake = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("IssueFirst", beside_body(21));
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &key).unwrap_err(),
+        Outcome::Unread(Unread::Inconsistent),
+        "the question answered another issue"
+    );
+    assert_eq!(fake.operations(), ["issues.get", "IssueFirst"]);
+
+    let mut fake = Fake::default().with("issues.get", recorded("issues-get-30-pull.json"));
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &wit::TicketKey::Number("30".to_string())).unwrap_err(),
+        Outcome::NotFound,
+        "a pull request is no ticket of the board"
+    );
+    assert_eq!(fake.operations(), ["issues.get"], "the question is not asked");
+
+    let mut fake = Fake::default();
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &wit::TicketKey::Key("ABC-1".to_string())).unwrap_err(),
+        Outcome::Refused(Refusal::Unsupported)
+    );
+    assert!(fake.asked.is_empty(), "a key of no number asks nothing");
+}
