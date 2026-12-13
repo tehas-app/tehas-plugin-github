@@ -12,7 +12,7 @@
 //! in the shape of the factory's `api/adapter-operations.schema.json`,
 //! compiled in from `src/operations.json`, a byte copy of the factory's
 //! corpus recorded by sha256 and its source under `tests/operations`. The
-//! list validates at the first read: corpus 1, one query per entry, a
+//! list validates at the first read: corpus 2, one query per entry, a
 //! name the schema's pattern takes, and a sha256 that recomputes from the
 //! text. A list that fails any of this is held as no list at all, and
 //! every graphql read then builds nothing, fail closed: a document
@@ -70,7 +70,7 @@ fn hex64(sha: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The persisted list, validated once: corpus 1, at least one operation,
+/// The persisted list, validated once: corpus 2, at least one operation,
 /// each a query under a name the pattern takes, each sha256 recomputed
 /// from its own text, and no name twice. None is the refusal: a list
 /// that does not read, or fails any check, serves no document, and every
@@ -81,7 +81,7 @@ pub fn persisted() -> Option<&'static [Operation]> {
     LIST_ONCE
         .get_or_init(|| {
             let file: File = serde_json::from_str(LIST).ok()?;
-            if file.corpus != 1 || file.operations.is_empty() {
+            if file.corpus != 2 || file.operations.is_empty() {
                 return None;
             }
             let mut by_name: BTreeMap<String, Operation> = BTreeMap::new();
