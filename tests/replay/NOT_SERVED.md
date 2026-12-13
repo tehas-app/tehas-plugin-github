@@ -67,20 +67,14 @@ the issue named in full by its repository and number.
 | code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.file | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.may-write | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.recent-releases | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.latest-release | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.release | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.download | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.archive | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| code_host.delta | no document of the persisted corpus lists the changes and their comments changed since a cursor oldest first, and the rest lists carry no such filter over changes: `PullsList` sorts by update but holds no since, and the issue comments' `since` names no change, so no request answers the page a cursor resumes after | tehas-app/tehas-plugin-github#57 |
 | blueprints.attachments | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | blueprints.fetch | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | blueprints.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | blueprints.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| board.work-item | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| board.closed-work | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| board.target-work | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| board.closed-work | `ClosedSince` selects no blocker, no part and no mention, so an item of the closed list cannot answer its parts and blockers whole, which every per-item read owes; the question that fills them (`IssueFirst`) asks one issue by a number the list reads, which no word of the port call carries for the host to fill | tehas-app/tehas-plugin-github#57 |
+| board.target-work | as board.closed-work: `IssueList` reads a target's tickets with no blocker, part or mention selected, and no document beside it names the tickets its own answer found | tehas-app/tehas-plugin-github#57 |
 | tickets.cite, code_host.cite, blueprints.cite | answered unwired, an empty cite: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
 | tickets.link, code_host.link, blueprints.link | answered unwired, no link: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
 | tickets.new-ticket-link | answered unwired, the reserved link `https://adapter.invalid/` | tehas-app/tehas-plugin-github#58 |
@@ -107,6 +101,7 @@ cannot read whole. Each widens when a document carries what it refuses.
 | board.open-changes with files that run to a second page | `BoardMoreFiles` asks the next page by its cursor, which is no word the host fills | tehas-app/tehas-plugin-github#57 |
 | board.open-work with a mark, a kind or a target | `OpenWork` carries no mark, kind or target | tehas-app/tehas-plugin-github#57 |
 | board.open-work with notes, a history, a history by kind, the closing changes or a control ticket | `OpenWork` reads each open ticket cut, with no note, no history, no closing change and no control ticket beside them | tehas-app/tehas-plugin-github#57 |
+| board.work-item with notes, a history, a history by kind, the closing changes or a control ticket, and by a key that is no number | the read answers the queue page's own shape: each item cut, with no note, no history and no closing change, the same guard as board.open-work; a key that is no number cannot be asked by number | tehas-app/tehas-plugin-github#57 |
 | tickets.list with any of several marks, a kind or more than one mark | `IssueList` takes the labels of a ticket carrying any of several, so it carries one mark of every one alone, and no kind | tehas-app/tehas-plugin-github#57 |
 | tickets.recent with any of several marks, a kind or a target | the search query of `SearchIssues` carries open or closed and every mark, and no kind, target or any of several marks | tehas-app/tehas-plugin-github#57 |
 | tickets.count with any of several marks, a kind or a target | the search query of `SearchCount` carries open or closed and every mark, and no kind, target or any of several marks | tehas-app/tehas-plugin-github#57 |

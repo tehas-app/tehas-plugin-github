@@ -3305,6 +3305,152 @@
           "source": "argument"
         }
       ]
+    },
+    {
+      "operation": "code_host.release",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/releases/tags/{tag}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "tag",
+          "ty": "tag",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "code_host.latest_release",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/releases/latest",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
+      "operation": "code_host.recent_releases",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/releases",
+      "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
+      "operation": "code_host.release_file",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/releases/assets/{asset}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "asset",
+          "ty": "bigid",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "code_host.source_archive",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/tarball/{ref}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "ref",
+          "ty": "text(64)",
+          "source": "argument"
+        }
+      ]
     }
   ],
   "methods": {
@@ -3800,6 +3946,53 @@
       "intent": {
         "no": "number"
       }
+    },
+    "code-host.release": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "code_host.release"
+      ]
+    },
+    "code-host.latest_release": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "code_host.latest_release",
+        "repos.get"
+      ]
+    },
+    "code-host.recent_releases": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "code_host.recent_releases"
+      ]
+    },
+    "code-host.download": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "code_host.release",
+        "code_host.release_file"
+      ]
+    },
+    "code-host.archive": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "code_host.source_archive"
+      ]
+    },
+    "board.work_item": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "issues.get",
+        "IssueFirst",
+        "BodyEdit",
+        "repos.get"
+      ]
     }
   }
 }
