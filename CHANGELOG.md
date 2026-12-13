@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- The releases singles, their files, the tarball and the board's work
+  item are served (tehas-app/tehas-plugin-github#57). The one release
+  of a tag reads the tag's rest document and is held to the tag asked
+  for: a document of another tag is `Refused(Inconsistent)`. The site's
+  latest release tells a site without a release (`None`, after the
+  repository's rest read says the site stands) from a site that is not
+  there (`Refused(NotFound)`). The releases page takes its first page
+  under the page cap and answers `more` from the link header. A
+  download reads the release, holds each file to its own words (its own
+  id, its own repository), answers the asset request of the named file
+  by link only, and carries no bytes itself; a second file of the same
+  name is `Refused(Inconsistent)`. A sink's size word is a decimal the
+  component checks whole, and one past the sink route's own byte limit
+  is `Refused(Invalid)` before any request; the gate holds the route's
+  limit too, and follows the site's redirect only to a host its grant
+  of the route table's origins holds. The tarball answers for a whole
+  object id, forty or sixty four lowercase hex bytes, the two formats a
+  site hands out, and a short commit id is `Refused(Invalid)` before
+  any request, wanting the whole of it. The board's work item is the ticket read, with
+  the queue page's own shape beside it: notes, history and changes
+  empty with `more`, and one blueprint of the ticket's own number.
+  What is not served is named in `tests/replay/NOT_SERVED.md`.
 - The writes are served (tehas-app/tehas-plugin-github#56). The three
   write handles open bound to the actor the host names, and every write
   leaves by one path, which holds it to the call's words: each body
