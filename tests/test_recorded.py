@@ -127,6 +127,43 @@ class TheRecordings(unittest.TestCase):
             data = (RECORDED / name).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(), digest, f"{name}: changed")
 
+    def test_the_what_recordings_answer_the_items_shape(self) -> None:
+        # The what tree answers the document the component can ask:
+        # the one aliased question whose number words the host fills,
+        # alias s0 the first number asked, s9 the tenth at most. The
+        # factory's own document aliases by number and is not in the
+        # frozen corpus, so a recording naming a number alias answers
+        # a question no route here can ask, and the suite would be
+        # dishonest about what it holds. Each answer's aliases, and
+        # each error path that names an alias beside the repository,
+        # are therefore words of the ten.
+        for _, name in rows():
+            if not name.startswith("what/"):
+                continue
+            data: object = json.loads((RECORDED / name).read_text(encoding="utf-8"))
+            self.assertIsInstance(data, dict, f"{name}: not an object")
+            assert isinstance(data, dict)
+            body = data.get("data")
+            if isinstance(body, dict):
+                repository = body.get("repository")
+                if isinstance(repository, dict):
+                    self.assertTrue(repository, f"{name}: the question asked no alias")
+                    for alias in repository:
+                        self.assertIsNotNone(
+                            re.fullmatch(r"s[0-9]", alias),
+                            f"{name}: {alias} is no alias of the ten",
+                        )
+            errors = data.get("errors")
+            if isinstance(errors, list):
+                for error in errors:
+                    assert isinstance(error, dict)
+                    path = error.get("path")
+                    if isinstance(path, list) and len(path) > 1 and path[:1] == ["repository"]:
+                        self.assertIsNotNone(
+                            re.fullmatch(r"s[0-9]", str(path[1])),
+                            f"{name}: {path} names no alias of the ten",
+                        )
+
     def test_no_reason_file_of_the_gh_runner_moved(self) -> None:
         # A `.fail` held gh's words and exit codes, never GitHub's answer:
         # the old path's, deleted with it, not a recording of the new one.
