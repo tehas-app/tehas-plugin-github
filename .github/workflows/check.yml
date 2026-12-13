@@ -197,15 +197,23 @@ jobs:
           persist-credentials: false
       - name: Kani at the pinned version
         run: |
-          cargo install --locked kani-verifier --version "$KANI_VERSION"
+          # Kani and its bundle go under $RUNNER_TEMP, never the runner's
+          # own ~/.cargo/bin or ~/.kani, which other repositories' proofs
+          # use at their own pin. Every Kani call goes through KANI_BIN.
+          cargo install --locked --root "$RUNNER_TEMP/kani-bin" kani-verifier --version "$KANI_VERSION"
+          echo "KANI_BIN=$RUNNER_TEMP/kani-bin/bin/cargo-kani" >>"$GITHUB_ENV"
+          export KANI_BIN="$RUNNER_TEMP/kani-bin/bin/cargo-kani"
+          # KANI_HOME is where kani-verifier keeps its bundle folder.
+          echo "KANI_HOME=$RUNNER_TEMP/kani-home" >>"$GITHUB_ENV"
+          export KANI_HOME="$RUNNER_TEMP/kani-home"
           bundle=$RUNNER_TEMP/kani-$KANI_VERSION.tar.gz
           curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
             "https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
           echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
-          cargo kani setup --use-local-bundle "$bundle"
-          cargo kani --version
+          "$KANI_BIN" kani setup --use-local-bundle "$bundle"
+          "$KANI_BIN" kani --version
       - name: the locked crates, fetched before the offline proofs
         run: cargo fetch --locked
       - name: the proofs, offline
         # -j needs terse output.
-        run: CARGO_NET_OFFLINE=true cargo kani -Z stubbing -j 2 --output-format terse
+        run: CARGO_NET_OFFLINE=true "$KANI_BIN" kani -Z stubbing -j 2 --output-format terse
