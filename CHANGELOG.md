@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.0-rc.1 (2026-12-13)
 
 - The change's reads open their handles: the targets, the reviews,
   the review notes, the conversation and the change whole answer. The
