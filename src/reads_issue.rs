@@ -44,6 +44,9 @@ pub const ISSUE_FIRST: &str = "IssueFirst";
 /// The read of one comment by its REST number.
 pub const COMMENT_GET: &str = "comments.get";
 
+/// The rest read of the site's latest release.
+pub const LATEST_RELEASE: &str = "code_host.latest_release";
+
 /// The comments a page of GitHub's rest list holds at most.
 const PER_PAGE: usize = 100;
 
@@ -530,7 +533,7 @@ pub fn blueprint<A: Ask>(
                 more: false,
             },
         };
-        Ok(blueprint_of(issue, edited, editor, comments, depth))
+        Ok(blueprint_of(&issue, edited, editor, comments, depth))
     };
     match notes {
         Some(0) => read(host),
@@ -544,7 +547,7 @@ pub fn blueprint<A: Ask>(
 /// body (`port/blueprint_writes.rs`, `revision`), and at depth cut each
 /// comment's text cut.
 fn blueprint_of(
-    issue: Issue,
+    issue: &Issue,
     edited: Option<i64>,
     editor: Option<wit_site::Account>,
     mut comments: wit_site::TookComment,
@@ -559,18 +562,18 @@ fn blueprint_of(
     wit_site::Blueprint {
         no: issue.number.to_string(),
         revision: reads_graphql::revision_of(&issue.title, &issue.raw),
-        title: issue.title,
+        title: issue.title.clone(),
         body,
-        raw: issue.body_given.then_some(issue.raw),
+        raw: issue.body_given.then_some(issue.raw.clone()),
         open: issue.open,
-        author: issue.author,
+        author: issue.author.clone(),
         author_relation: issue.relation,
         editor,
         created: issue.created,
         edited,
         markers,
         comments,
-        link: issue.link,
+        link: issue.link.clone(),
     }
 }
 
@@ -809,12 +812,12 @@ pub fn ticket<A: Ask>(
         return Err(unread(Unread::Inconsistent));
     }
     let beside = beside.map_err(unread)?;
-    Ok(ticket_of(issue, beside, depth))
+    Ok(ticket_of(&issue, beside, depth))
 }
 
 /// The ticket of an issue read and what stands beside it.
 fn ticket_of(
-    issue: Issue,
+    issue: &Issue,
     beside: reads_graphql::Beside,
     depth: &wit_site::Depth,
 ) -> wit_site::Ticket {
@@ -853,6 +856,7 @@ fn ticket_of(
         marks_held,
         target: issue.milestone.clone(),
         author: issue.author.clone(),
+        author_relation: issue.relation,
         parent: beside.parent,
         stable_id: None,
         url: Some(issue.link.clone()),
@@ -870,7 +874,7 @@ fn ticket_of(
     wit_site::Ticket {
         digest,
         text,
-        raw: Some(issue.raw),
+        raw: Some(issue.raw.clone()),
         closed: issue.closed,
         closer: match issue.open {
             true => None,
@@ -878,7 +882,7 @@ fn ticket_of(
         },
         parts: beside.parts,
         blockers: beside.blockers,
-        assignees: issue.assignees,
+        assignees: issue.assignees.clone(),
         markers,
         mentioned_by: beside.mentioned_by,
         history: wit_site::TookTicketEvent {
@@ -1269,4 +1273,91 @@ pub fn conversation<A: Ask>(
         }
     }
     Err(unread(Unread::Cut))
+}
+
+// The site's latest release.
+
+/// The site's latest release, as the rest read of the latest release
+/// answers it, or none where the site has no release to mark: GitHub
+/// answers 404 both to a project with no published release and to a
+/// project the credential cannot see or that is gone, and one read of
+/// the repository (`repos.get`) tells them apart, as [`visible_or`]
+/// judges the issue's 404: where the repository answers, the release is
+/// simply absent, `Ok(None)`; where it is absent too, the site holds no
+/// such project, `NotFound`. Every other failure passes on as it came,
+/// with the repository not asked. The release, where answered, reads as
+/// [`reads_rest::release_one`] reads it.
+pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>, Outcome> {
+    match host.ask(LATEST_RELEASE, question()) {
+        Ok(answer) => reads_rest::release_one(&answer.headers, &answer.body)
+            .map(Some)
+            .map_err(unread),
+        Err(Outcome::NotFound) => match host.ask(REPOS_GET, question()) {
+            Ok(_) => Ok(None),
+            Err(Outcome::NotFound) => Err(Outcome::NotFound),
+            Err(other) => Err(other),
+        },
+        Err(other) => Err(other),
+    }
+}
+
+// The board's work item.
+
+/// The board's work item of one ticket, as the queue page reads each of
+/// its items (`reads_graphql::open_work`) and the ticket read reads the
+/// ticket: the issue's rest read, its 404 judged for absence by the one
+/// repository read ([`visible_or`]); the one question (`IssueFirst`) for
+/// what stands beside the ticket, its answer held to the number asked;
+/// and where the issue changed since it was opened, the body's last
+/// edit (`BodyEdit`), unedited otherwise. The ask's shape is the export's
+/// to keep ([`crate::adapter_export`]'s guard of the board reads): this
+/// read answers the queue page's own shape, the ticket cut, its notes
+/// empty with more, one blueprint of the ticket's own number with the
+/// issue's comments count for its `more`, and no closing change, the
+/// same words the queue page answers. A key that is no number cannot be
+/// asked by number, `Refused(Unsupported)`; an issue that is a pull
+/// request, `NotFound`; an answer of another number, or a body that does
+/// not read, the ports' own words, as [`ticket`] reads them.
+pub fn work_item<A: Ask>(
+    host: &mut A,
+    key: &wit_site::TicketKey,
+) -> Result<wit_site::WorkItem, Outcome> {
+    let number = ticket_number(key)?;
+    let answer = host
+        .ask(ISSUES_GET, issue_call(number, Vec::new()))
+        .map_err(|why| visible_or(host, why))?;
+    let issue = read_issue(number, &answer.body)?;
+    let (answered, beside) = ask_question(host, ISSUE_FIRST, reads_graphql::issue_first)?;
+    if answered != number {
+        return Err(unread(Unread::Inconsistent));
+    }
+    let beside = beside.map_err(unread)?;
+    let (edited, editor) = match issue.touched() {
+        true => ask_question(host, BODY_EDIT, reads_graphql::body_edit)?,
+        false => (None, None),
+    };
+    let depth = wit_site::Depth::Cut(wit_out::DepthCut { notes: 0 });
+    let blueprint = blueprint_of(
+        &issue,
+        edited,
+        editor,
+        wit_site::TookComment {
+            items: Vec::new(),
+            more: issue.comments > 0,
+        },
+        &depth,
+    );
+    let ticket = ticket_of(&issue, beside, &depth);
+    Ok(wit_site::WorkItem {
+        ticket,
+        notes: wit_site::TookComment {
+            items: Vec::new(),
+            more: true,
+        },
+        blueprints: vec![blueprint],
+        changes: wit_out::TookChangeDigest {
+            items: Vec::new(),
+            more: true,
+        },
+    })
 }

@@ -1763,3 +1763,238 @@ fn a_list_whose_ids_fall_is_inconsistent() {
         Some(Outcome::Unread(Unread::Inconsistent))
     );
 }
+
+// The site's latest release.
+
+/// A release answer of the latest read, whole and minimal.
+fn latest_body(tag: &str) -> Vec<u8> {
+    format!(
+        r#"{{"id":1,"tag_name":"{tag}","name":null,"draft":false,"prerelease":false,"published_at":"2026-11-26T14:09:53Z","body":null,"assets":[],"html_url":"https://github.com/acme/widget/releases/tag/{tag}"}}"#
+    )
+    .into_bytes()
+}
+
+/// The site's latest release: a 2xx answers it; the 404 of the latest
+/// read tells its two meanings apart by the one read of the repository
+/// — where the repository answers, the site has no release to mark,
+/// `Ok(None)`; where it is absent too, the site holds no such project,
+/// `NotFound`, as the ticket's 404 is judged; any other failure passes
+/// on with the repository not asked.
+#[test]
+fn the_latest_release_tells_a_site_with_none_from_a_site_not_there() {
+    let repo = recorded("repos-get-widget.json");
+    let mut fake = Fake::default().with(reads_issue::LATEST_RELEASE, latest_body("v2.0.0"));
+    let got = reads_issue::latest_release(&mut fake).expect("the latest answers");
+    assert_eq!(got.expect("some").tag, "v2.0.0");
+    assert_eq!(fake.operations(), ["code_host.latest_release"]);
+
+    let mut fake = Fake::default();
+    fake.answer(reads_issue::LATEST_RELEASE, Err(Outcome::NotFound));
+    fake.answer(
+        reads_issue::REPOS_GET,
+        Ok(answered(Vec::new(), repo.clone())),
+    );
+    assert!(
+        reads_issue::latest_release(&mut fake)
+            .expect("no latest")
+            .is_none(),
+        "a repository with no release to mark answers none"
+    );
+    assert_eq!(
+        fake.operations(),
+        ["code_host.latest_release", "repos.get"],
+        "the repository read tells the absence"
+    );
+
+    let mut fake = Fake::default();
+    fake.answer(reads_issue::LATEST_RELEASE, Err(Outcome::NotFound));
+    fake.answer(reads_issue::REPOS_GET, Err(Outcome::NotFound));
+    assert_eq!(
+        reads_issue::latest_release(&mut fake).unwrap_err(),
+        Outcome::NotFound,
+        "no repository at all is the site without the project"
+    );
+
+    let mut fake = Fake::default();
+    fake.answer(
+        reads_issue::LATEST_RELEASE,
+        Err(Outcome::Unread(Unread::Malformed)),
+    );
+    assert_eq!(
+        reads_issue::latest_release(&mut fake).unwrap_err(),
+        Outcome::Unread(Unread::Malformed)
+    );
+    assert_eq!(
+        fake.operations(),
+        ["code_host.latest_release"],
+        "a failure that is not the site's absence asks nothing more"
+    );
+}
+
+// The board's work item.
+
+/// The one question's answer of issue `n`, holding nothing beside it.
+fn beside_body(n: u64) -> Vec<u8> {
+    format!(
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":{n},"parent":null,"closes":{{"nodes":[]}},"blockedBy":{{"totalCount":0,"nodes":[]}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}},"mentions":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}}}}}}}}}}"#
+    )
+    .into_bytes()
+}
+
+/// The work item judges the issue's 404 as the ticket does, answers
+/// none of what the queue page does not read, and holds the question's
+/// answer to the number asked: a repository the site holds not is
+/// `Forbidden` with the read refused; an `IssueFirst` of another number
+/// is `Unread(Inconsistent)`; a pull request is `NotFound`; a key that
+/// is no number refuses with no request.
+#[test]
+fn a_work_item_judges_absence_holds_nothing_more_and_keeps_its_number() {
+    let repo = recorded("repos-get-widget.json");
+    let mut fake = Fake::default();
+    fake.answer("issues.get", Err(Outcome::NotFound));
+    fake.answer("repos.get", Ok(answered(Vec::new(), repo.clone())));
+    let key = wit::TicketKey::Number("7".to_string());
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &key).unwrap_err(),
+        Outcome::NotFound,
+        "the repository answers, so the issue's own absence is the word"
+    );
+    let mut fake = Fake::default();
+    fake.answer("issues.get", Err(Outcome::NotFound));
+    fake.answer("repos.get", Err(Outcome::NotFound));
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &key).unwrap_err(),
+        Outcome::Forbidden,
+        "the read was refused, as the repository is absent too"
+    );
+
+    let mut fake = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("IssueFirst", beside_body(21));
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &key).unwrap_err(),
+        Outcome::Unread(Unread::Inconsistent),
+        "the question answered another issue"
+    );
+    assert_eq!(fake.operations(), ["issues.get", "IssueFirst"]);
+
+    let mut fake = Fake::default().with("issues.get", recorded("issues-get-30-pull.json"));
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &wit::TicketKey::Number("30".to_string())).unwrap_err(),
+        Outcome::NotFound,
+        "a pull request is no ticket of the board"
+    );
+    assert_eq!(
+        fake.operations(),
+        ["issues.get"],
+        "the question is not asked"
+    );
+
+    let mut fake = Fake::default();
+    assert_eq!(
+        reads_issue::work_item(&mut fake, &wit::TicketKey::Key("ABC-1".to_string())).unwrap_err(),
+        Outcome::Refused(Refusal::Unsupported)
+    );
+    assert!(fake.asked.is_empty(), "a key of no number asks nothing");
+}
+
+// The author's standing beside the ticket digest: how the author of a
+// ticket stands to the project, as the site records it with the item,
+// carried from the answer's `author_association` word onto the digest
+// the served reads answer.
+
+/// A whole digest's author standing, held by its debug text.
+fn standing(digest: &wit::TicketDigest) -> String {
+    format!("{:?}", digest.author_relation)
+}
+
+/// The ticket read answers the author's standing from the word the
+/// answer gives: the recording's own word on the digest, none where the
+/// answer gives none, unknown where the word is none of the site's, and
+/// never outside by default.
+#[test]
+fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
+    let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("IssueFirst", beside_body(7));
+    let t = reads_issue::ticket(
+        &mut host,
+        &wit::TicketKey::Number("7".to_string()),
+        &depth,
+        None,
+    )
+    .expect("the ticket");
+    assert_eq!(
+        standing(&t.digest),
+        format!("{:?}", Some(wit_out::Relation::Collaborator)),
+        "the recording names the author a collaborator"
+    );
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-20.json"))
+        .with("IssueFirst", beside_body(20));
+    let t = reads_issue::ticket(
+        &mut host,
+        &wit::TicketKey::Number("20".to_string()),
+        &depth,
+        None,
+    )
+    .expect("the ticket");
+    assert_eq!(
+        standing(&t.digest),
+        format!("{:?}", Some(wit_out::Relation::Member)),
+        "the recording names the author a member"
+    );
+    let mut silent = json("issues-get-20.json");
+    silent
+        .as_object_mut()
+        .expect("an object")
+        .remove("author_association");
+    let mut host = Fake::default()
+        .with("issues.get", silent.to_string().into_bytes())
+        .with("IssueFirst", beside_body(20));
+    let t = reads_issue::ticket(
+        &mut host,
+        &wit::TicketKey::Number("20".to_string()),
+        &depth,
+        None,
+    )
+    .expect("the ticket");
+    assert_eq!(
+        standing(&t.digest),
+        format!("{:?}", None::<wit_out::Relation>),
+        "no word of the site is no standing, not outside"
+    );
+    let mut odd = json("issues-get-20.json");
+    odd["author_association"] = "SURPRISED".into();
+    let mut host = Fake::default()
+        .with("issues.get", odd.to_string().into_bytes())
+        .with("IssueFirst", beside_body(20));
+    let t = reads_issue::ticket(
+        &mut host,
+        &wit::TicketKey::Number("20".to_string()),
+        &depth,
+        None,
+    )
+    .expect("the ticket");
+    assert_eq!(
+        standing(&t.digest),
+        format!("{:?}", Some(wit_out::Relation::Unknown)),
+        "a word this copy does not know is none of these, fail closed"
+    );
+}
+
+/// The board's work item carries the author's standing beside its ticket
+/// digest too: the same issue read answers both.
+#[test]
+fn the_work_item_digest_carries_the_authors_standing() {
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("IssueFirst", beside_body(7));
+    let item = reads_issue::work_item(&mut host, &wit::TicketKey::Number("7".to_string()))
+        .expect("the item");
+    assert_eq!(
+        standing(&item.ticket.digest),
+        format!("{:?}", Some(wit_out::Relation::Collaborator))
+    );
+}

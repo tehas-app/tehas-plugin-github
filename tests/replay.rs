@@ -111,7 +111,10 @@ fn every_recorded_exchange_replays_through_the_transport() {
                 "{}: a graphql answer holds its data",
                 x.recording
             );
-        } else if matches!(x.operation.as_str(), "repos.get" | "issues.get") {
+        } else if matches!(
+            x.operation.as_str(),
+            "repos.get" | "issues.get" | "code_host.release" | "code_host.latest_release"
+        ) {
             assert!(
                 body.is_object(),
                 "{}: a read of one item answers its object",
