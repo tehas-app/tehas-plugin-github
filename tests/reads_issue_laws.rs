@@ -1189,3 +1189,104 @@ fn a_work_item_judges_absence_holds_nothing_more_and_keeps_its_number() {
     );
     assert!(fake.asked.is_empty(), "a key of no number asks nothing");
 }
+
+// The author's standing beside the ticket digest: how the author of a
+// ticket stands to the project, as the site records it with the item,
+// carried from the answer's `author_association` word onto the digest
+// the served reads answer.
+
+/// A whole digest's author standing, held by its debug text.
+fn standing(digest: &wit::TicketDigest) -> String {
+    format!("{:?}", digest.author_relation)
+}
+
+/// The ticket read answers the author's standing from the word the
+/// answer gives: the recording's own word on the digest, none where the
+/// answer gives none, unknown where the word is none of the site's, and
+/// never outside by default.
+#[test]
+fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
+    let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("IssueFirst", beside_body(7));
+    let t = reads_issue::ticket(
+        &mut host,
+        &wit::TicketKey::Number("7".to_string()),
+        &depth,
+        None,
+    )
+    .expect("the ticket");
+    assert_eq!(
+        standing(&t.digest),
+        format!("{:?}", Some(wit_out::Relation::Collaborator)),
+        "the recording names the author a collaborator"
+    );
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-20.json"))
+        .with("IssueFirst", beside_body(20));
+    let t = reads_issue::ticket(
+        &mut host,
+        &wit::TicketKey::Number("20".to_string()),
+        &depth,
+        None,
+    )
+    .expect("the ticket");
+    assert_eq!(
+        standing(&t.digest),
+        format!("{:?}", Some(wit_out::Relation::Member)),
+        "the recording names the author a member"
+    );
+    let mut silent = json("issues-get-20.json");
+    silent
+        .as_object_mut()
+        .expect("an object")
+        .remove("author_association");
+    let mut host = Fake::default()
+        .with("issues.get", silent.to_string().into_bytes())
+        .with("IssueFirst", beside_body(20));
+    let t = reads_issue::ticket(
+        &mut host,
+        &wit::TicketKey::Number("20".to_string()),
+        &depth,
+        None,
+    )
+    .expect("the ticket");
+    assert_eq!(
+        standing(&t.digest),
+        format!("{:?}", None::<wit_out::Relation>),
+        "no word of the site is no standing, not outside"
+    );
+    let mut odd = json("issues-get-20.json");
+    odd["author_association"] = "SURPRISED".into();
+    let mut host = Fake::default()
+        .with("issues.get", odd.to_string().into_bytes())
+        .with("IssueFirst", beside_body(20));
+    let t = reads_issue::ticket(
+        &mut host,
+        &wit::TicketKey::Number("20".to_string()),
+        &depth,
+        None,
+    )
+    .expect("the ticket");
+    assert_eq!(
+        standing(&t.digest),
+        format!("{:?}", Some(wit_out::Relation::Unknown)),
+        "a word this copy does not know is none of these, fail closed"
+    );
+}
+
+/// The board's work item carries the author's standing beside its ticket
+/// digest too: the same issue read answers both.
+#[test]
+fn the_work_item_digest_carries_the_authors_standing() {
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("IssueFirst", beside_body(7));
+    let item = reads_issue::work_item(&mut host, &wit::TicketKey::Number("7".to_string()))
+        .expect("the item");
+    assert_eq!(
+        standing(&item.ticket.digest),
+        format!("{:?}", Some(wit_out::Relation::Collaborator))
+    );
+}

@@ -2407,3 +2407,175 @@ fn reads_graphql_the_bodies_by_number_reads_each_aliass_body() {
         .filter(|s| !matches!(s, Slot::Absent))
         .all(|s| matches!(s, Slot::Node(_, Ok(c)) if c.body.is_none())));
 }
+
+// The author's standing beside the ticket digest: how the author of a
+// ticket stands to the project, as the site records it with the item.
+// An answer that names the association answers the matching relation;
+// an answer that does not answer none, never outside; a word this copy
+// does not know answers unknown, which counts as none of these.
+
+/// The digest's author standing, as one word for the laws: `owner`,
+/// `member`, `collaborator`, `outside`, `unknown`, or `none` where the
+/// site does not say.
+fn relation_word(digest: &site::TicketDigest) -> String {
+    let word = match &digest.author_relation {
+        None => "none",
+        Some(outcome::Relation::Owner) => "owner",
+        Some(outcome::Relation::Member) => "member",
+        Some(outcome::Relation::Collaborator) => "collaborator",
+        Some(outcome::Relation::Outside) => "outside",
+        Some(outcome::Relation::Unknown) => "unknown",
+    };
+    word.to_string()
+}
+
+/// One issue node of the search and list shapes, its author left
+/// nameless, standing `association` to the project where the answer
+/// names one (composed from those documents' selection shape).
+fn standing_node(number: u64, association: Option<&str>) -> String {
+    let word = association
+        .map(|w| format!(r#","authorAssociation":"{w}""#))
+        .unwrap_or_default();
+    format!(
+        r#"{{"number":{number},"title":"t","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/{number}","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null{word}}}"#
+    )
+}
+
+/// One SearchIssues answer of the given nodes.
+fn search_standing_body(nodes: &[String]) -> Vec<u8> {
+    format!(
+        r#"{{"data":{{"search":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}"#,
+        nodes.join(",")
+    )
+    .into_bytes()
+}
+
+/// One IssueList answer of the given nodes.
+fn list_standing_body(nodes: &[String]) -> Vec<u8> {
+    format!(
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issues":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{}]}}}}}}}}"#,
+        nodes.join(",")
+    )
+    .into_bytes()
+}
+
+/// The recent and the search reads answer the author's standing from the
+/// word the answer names, and answer none where it names none (composed
+/// from the SearchIssues document's shape).
+#[test]
+fn reads_graphql_the_recent_read_answers_the_authors_standing() {
+    let nodes = [
+        standing_node(20, Some("MEMBER")),
+        standing_node(21, None),
+        standing_node(22, Some("FIRST_TIMER")),
+    ];
+    let took = reads_graphql::recent(&search_standing_body(&nodes)).expect("the page");
+    assert_eq!(took.items.len(), 3);
+    assert_eq!(relation_word(&took.items[0]), "member");
+    assert_eq!(
+        relation_word(&took.items[1]),
+        "none",
+        "no word of the site is no standing, not outside"
+    );
+    assert_eq!(
+        relation_word(&took.items[2]),
+        "unknown",
+        "a word this copy does not know is none of these, fail closed"
+    );
+}
+
+/// The list read answers the author's standing the same way (composed
+/// from the IssueList document's shape).
+#[test]
+fn reads_graphql_the_list_read_answers_the_authors_standing() {
+    let nodes = [
+        standing_node(30, Some("OWNER")),
+        standing_node(31, None),
+        standing_node(32, Some("FIRST_TIMER")),
+    ];
+    let digests = reads_graphql::list(&list_standing_body(&nodes)).expect("the whole list");
+    assert_eq!(relation_word(&digests[0]), "owner");
+    assert_eq!(relation_word(&digests[1]), "none");
+    assert_eq!(relation_word(&digests[2]), "unknown");
+}
+
+/// The several reads answer the author's standing on every digest they
+/// serve: the plain one, and the one beside the closers (composed from
+/// the IssuesWithClosers document's shape).
+#[test]
+fn reads_graphql_the_several_reads_answer_the_authors_standing() {
+    let marked = standing_node(947, Some("MEMBER")).replace("\"OPEN\"", "\"CLOSED\"");
+    let marked = marked.replace(
+        r#""parent":null,"authorAssociation":"MEMBER""#,
+        r#""parent":null,"closes":{"nodes":[]},"authorAssociation":"MEMBER""#,
+    );
+    let silent = standing_node(951, None).replace(
+        r#""parent":null}"#,
+        r#""parent":null,"closes":{"nodes":[]}}"#,
+    );
+    let body = format!(
+        r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{marked},"s2":{silent}}}}}}}"#
+    );
+    let got = present(reads_graphql::several(body.as_bytes()).expect("the digests"));
+    assert_eq!(got.len(), 2);
+    assert_eq!(relation_word(got[0].1.as_ref().expect("whole")), "member");
+    assert_eq!(relation_word(got[1].1.as_ref().expect("whole")), "none");
+    let with = standing_node(948, Some("COLLABORATOR")).replace(
+        r#""OPEN""#,
+        r#""CLOSED""#,
+    );
+    let with = with.replace(
+        r#""parent":null,"authorAssociation":"COLLABORATOR""#,
+        r#""parent":null,"closes":{"nodes":[]},"closedAt":"2026-11-27T08:12:00Z","subIssues":{"totalCount":0},"closedByPullRequestsReferences":{"totalCount":0,"nodes":[]},"authorAssociation":"COLLABORATOR""#,
+    );
+    let body =
+        format!(r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{with}}}}}}}"#);
+    let got = present(reads_graphql::several_with_closers(body.as_bytes()).expect("the closers"));
+    assert_eq!(relation_word(&got[0].1.as_ref().expect("whole").digest), "collaborator");
+}
+
+/// The closed-since read answers the author's standing on the closed
+/// ticket's digest (composed from the ClosedSince document's shape).
+#[test]
+fn reads_graphql_the_closed_since_read_answers_the_authors_standing() {
+    let node = r#"{"number":61,"title":"r","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"https://github.com/acme/widget/issues/61","createdAt":"2026-11-27T08:07:49Z","updatedAt":"2026-11-27T08:12:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"closedAt":"2026-11-27T08:12:00Z","closes":{"nodes":[]},"subIssues":{"totalCount":0},"closedByPullRequestsReferences":{"totalCount":0,"nodes":[]},"authorAssociation":"COLLABORATOR"}"#;
+    let closed = reads_graphql::closed_since(&closed_body(&[node], false)).expect("the window");
+    assert_eq!(relation_word(&closed[0].digest), "collaborator");
+    let silent = node.replace(r#","authorAssociation":"COLLABORATOR"}"#, "}");
+    let closed = reads_graphql::closed_since(&closed_body(&[&silent], false)).expect("the window");
+    assert_eq!(
+        relation_word(&closed[0].digest),
+        "none",
+        "no word of the site is no standing"
+    );
+}
+
+/// The queue page answers the author's standing on each work item's
+/// digest (composed from the OpenWork document's shape).
+#[test]
+fn reads_graphql_the_open_work_read_answers_the_authors_standing() {
+    let member = work_node(7).replace(
+        r#""author":null,"#,
+        r#""author":null,"authorAssociation":"MEMBER","#,
+    );
+    let silent = work_node(8);
+    let odd = work_node(9).replace(
+        r#""author":null,"#,
+        r#""author":null,"authorAssociation":"FIRST_TIMER","#,
+    );
+    let got = reads_graphql::open_work(&work_body(&[member, silent, odd], 3, false))
+        .expect("the page");
+    assert_eq!(got.len(), 3);
+    assert_eq!(
+        relation_word(&got[0].1.as_ref().expect("whole").ticket.digest),
+        "member"
+    );
+    assert_eq!(
+        relation_word(&got[1].1.as_ref().expect("whole").ticket.digest),
+        "none"
+    );
+    assert_eq!(
+        relation_word(&got[2].1.as_ref().expect("whole").ticket.digest),
+        "unknown"
+    );
+}
