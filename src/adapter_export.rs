@@ -490,6 +490,67 @@ const SERVED_READS: &[ServedRead] = &[
         method: "ticket-seen",
         operation: "repos.get",
     },
+    // The releases singles: the one release of a tag, the site's latest,
+    // and a first page of the list.
+    ServedRead {
+        port: "code_host",
+        method: "release",
+        operation: "code_host.release",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "latest-release",
+        operation: "code_host.latest_release",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "latest-release-seen",
+        operation: "repos.get",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "recent-releases",
+        operation: "code_host.recent_releases",
+    },
+    // The file of a release, which the release read names and the sink
+    // fetches, and the source archive at a commit.
+    ServedRead {
+        port: "code_host",
+        method: "download",
+        operation: "code_host.release",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "download-file",
+        operation: "code_host.release_file",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "archive",
+        operation: "code_host.source_archive",
+    },
+    // The board's work item of one ticket: the ticket read's own, the
+    // board's name for them.
+    ServedRead {
+        port: "board",
+        method: "work-item",
+        operation: "issues.get",
+    },
+    ServedRead {
+        port: "board",
+        method: "work-item-beside",
+        operation: "IssueFirst",
+    },
+    ServedRead {
+        port: "board",
+        method: "work-item-edit",
+        operation: "BodyEdit",
+    },
+    ServedRead {
+        port: "board",
+        method: "work-item-seen",
+        operation: "repos.get",
+    },
 ];
 
 /// The operations that answer through the shell, made once from
@@ -600,6 +661,34 @@ fn releases_words(bound: wit_site::Bound) -> Call {
         body: None,
         trigger: None,
     }
+}
+
+/// The caller's words of the rest read of the one release of a tag: the
+/// tag, the one template variable the route asks of the caller; the
+/// route lists no keys.
+fn release_words(tag: &str) -> Call {
+    Call {
+        arguments: vec![("tag".to_string(), tag.to_string())],
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The caller's word of a sink read's limit: a decimal of at most
+/// nineteen digits, and never 0 — the caller asks for the bytes within
+/// a size, and a limit of none asks for none. What the route itself
+/// caps the request at is the route's word and the gate's (10.2).
+fn limit_word(limit: &str) -> Result<(), Refusal> {
+    if limit.is_empty()
+        || limit.len() > 19
+        || !limit.bytes().all(|b| b.is_ascii_digit())
+        || limit.bytes().all(|b| b == b'0')
+    {
+        return Err(Refusal::Invalid);
+    }
+    Ok(())
 }
 
 /// The page size the window asks for: the newest `last`, or the whole
@@ -2771,16 +2860,58 @@ impl wit_site::GuestCodeHost for CodeHost {
         self.within("code_host", releases, bound)
     }
 
-    fn recent_releases(&self, _first: u32) -> Answer<wit_site::TookRelease> {
-        Err(self.answered("code_host", "recent-releases"))
+    /// A served read: the caller's word is the size of the page under
+    /// the route's listed keys, the first page of the list; the 2xx
+    /// answer reads into the port's took of releases, `more` exactly
+    /// where the Link header names a next page. A page holding more
+    /// items than the size asked is no answer the page gives, the
+    /// ports' `Unread(Malformed)`, recorded. A `first` of 0 asks none:
+    /// the answer holds none and says the site holds more where the
+    /// page it read held an item or a next page said so.
+    fn recent_releases(&self, first: u32) -> Answer<wit_site::TookRelease> {
+        let size = first.clamp(1, PAGE_SIZE_MAX);
+        let call = Call {
+            arguments: Vec::new(),
+            query: first_page(first),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        let took = self.read_words("code_host", "recent-releases", call, crate::reads_rest::recent_releases)?;
+        self.at_most("code_host", took.items.len(), size)?;
+        if first == 0 {
+            return Ok(wit_site::TookRelease {
+                items: Vec::new(),
+                more: took.more || !took.items.is_empty(),
+            });
+        }
+        Ok(took)
     }
 
+    /// The site's latest release, or none where the site has none to
+    /// mark ([`crate::reads_rest::issue::latest_release`]): the 404 of
+    /// the latest read tells its two meanings apart by the one read of
+    /// the repository, as the ticket's 404 does.
     fn latest_release(&self) -> Answer<Option<wit_site::Release>> {
-        Err(self.answered("code_host", "latest-release"))
+        let mut host = IssueAsk { port: "code_host" };
+        crate::reads_rest::issue::latest_release(&mut host)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
-    fn release(&self, _tag: wit_site::TagName) -> Answer<wit_site::Release> {
-        Err(self.answered("code_host", "release"))
+    /// A served read: the caller's word is the tag, the one template
+    /// variable the route asks; the 2xx answer reads into the release
+    /// whole, and the release answered is held to the tag asked — the
+    /// release of another tag disagrees with the asking,
+    /// `Unread(Inconsistent)`, as a keyed read holds its item.
+    fn release(&self, tag: wit_site::TagName) -> Answer<wit_site::Release> {
+        let got = self.read_words(
+            "code_host",
+            "release",
+            release_words(tag.as_str()),
+            crate::reads_rest::release_one,
+        )?;
+        self.held_to("code_host", tag.as_str(), got.tag.as_str())?;
+        Ok(got)
     }
 
     fn changed(
@@ -2798,17 +2929,78 @@ impl wit_site::GuestCodeHost for CodeHost {
         Err(self.answered("code_host", "delta"))
     }
 
+    /// A sink: the component answers the request that fetches the
+    /// bytes and never holds them (10.2). Before any request: the
+    /// caller's limit must be a size, else the ports' `Refused(Invalid)`.
+    /// The release of the tag is read as the release read reads it and
+    /// held to the tag asked; the file named must be one of its assets,
+    /// each held to its own words by
+    /// [`crate::reads_rest::release_assets`], and no name may answer
+    /// twice — a file the release does not list is `NotFound`, a name
+    /// it lists twice is `Unread(Inconsistent)`, both recorded. The
+    /// request is then the asset's own rest read, built by the one
+    /// builder from the sink route with the asset's number as its only
+    /// word; the host sends it through the gate, follows the site's
+    /// redirect and streams the answer.
     fn download(
         &self,
-        _tag: wit_site::TagName,
-        _file: wit_site::FileName,
-        _limit: String,
+        tag: wit_site::TagName,
+        file: wit_site::FileName,
+        limit: String,
     ) -> Answer<wit_site::Outbound> {
-        Err(self.answered("code_host", "download"))
+        checked_on(self, "code_host", limit_word(&limit))?;
+        let (answered, assets) = self.read_words(
+            "code_host",
+            "download",
+            release_words(tag.as_str()),
+            crate::reads_rest::release_assets,
+        )?;
+        self.held_to("code_host", tag.as_str(), answered.as_str())?;
+        let mut hits = assets.iter().filter(|asset| asset.name == file.as_str());
+        let Some(asset) = hits.next() else {
+            return Err(self.recorded("code_host", Outcome::NotFound));
+        };
+        if hits.next().is_some() {
+            return Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)));
+        }
+        let Serving::Ask { mapping, operation } = serving("code_host", "download-file") else {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let call = Call {
+            arguments: vec![("asset".to_string(), asset.id.clone())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        routes::request(&mapping, &operation, &call)
+            .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
     }
 
-    fn archive(&self, _at: wit_site::CommitId, _limit: String) -> Answer<wit_site::Outbound> {
-        Err(self.answered("code_host", "archive"))
+    /// A sink, like [`download`](wit_site::GuestCodeHost::download):
+    /// the commit must be a full sha as the mapping's own word holds
+    /// it, and the limit a size, both checked before any request, the
+    /// ports' `Refused(Invalid)`; nothing is asked of the site. The
+    /// answer is the source tarball of the commit at that commit, its
+    /// route's one word: the host sends it through the gate, follows
+    /// the site's redirect to the source host and streams the answer.
+    fn archive(&self, at: wit_site::CommitId, limit: String) -> Answer<wit_site::Outbound> {
+        let Serving::Ask { mapping, operation } = serving("code_host", "archive") else {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let check = routes::check_value("sha", at.as_str())
+            .map_err(|_| Refusal::Invalid)
+            .and_then(|()| limit_word(&limit));
+        checked_on(self, "code_host", check)?;
+        let call = Call {
+            arguments: vec![("ref".to_string(), at.to_string())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        routes::request(&mapping, &operation, &call)
+            .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
     }
 
     /// The https clone link the repository's rest read gives
@@ -3439,12 +3631,23 @@ impl wit_site::GuestBoard for Board {
         })
     }
 
+    /// The one ticket of the queue, held by the queue page's own guard:
+    /// the page reads each item cut, with no note, no history and no
+    /// closing change, so an ask that names one is refused before any
+    /// request ([`open_work_carried`]), and a key that is no number is
+    /// refused with it. The read is the ticket read's own, under the
+    /// board's name
+    /// ([`crate::reads_rest::issue::work_item`]), answering the queue
+    /// page's shape beside the ticket.
     fn work_item(
         &self,
-        _key: wit_site::TicketKey,
-        _ask: wit_site::BoardAsk,
+        key: wit_site::TicketKey,
+        ask: wit_site::BoardAsk,
     ) -> Answer<wit_site::WorkItem> {
-        Err(self.answered("board", "work-item"))
+        checked_on(self, "board", open_work_carried(&ask))?;
+        let mut host = IssueAsk { port: "board" };
+        crate::reads_rest::issue::work_item(&mut host, &key)
+            .map_err(|outcome| self.recorded("board", outcome))
     }
 
     fn closed_work(

@@ -59,6 +59,117 @@ pub fn releases(
     Ok(taken)
 }
 
+/// The release of the rest read of the one release of a tag, or of the
+/// rest read of the site's latest: the release whole as [`release`]
+/// reads it, or `Unread(Malformed)` where the answer is no object or a
+/// field the world's record needs does not read. The tag of the answer
+/// is held to the tag asked by the caller, which knows what it asked and
+/// is not carried in this answer's words.
+pub fn release_one(_headers: &[(String, String)], body: &[u8]) -> Result<wit_site::Release, Unread> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
+    if !v.is_object() {
+        return Err(Unread::Malformed);
+    }
+    release(&v).ok_or(Unread::Malformed)
+}
+
+/// One page of the releases list read as the port's took of releases:
+/// the releases of the page whole, and `more` exactly where the Link
+/// header names a next page. Unlike [`releases`] a page that says more
+/// follow is an answer and not a cut: the port's took carries `more`,
+/// and the caller holds the page to the `first` it asked. A body that
+/// is not a list of releases, or a release of a field that does not
+/// read, is `Unread(Malformed)`.
+pub fn recent_releases(
+    headers: &[(String, String)],
+    body: &[u8],
+) -> Result<wit_site::TookRelease, Unread> {
+    let root = array(body).ok_or(Unread::Malformed)?;
+    let items = root.as_array().ok_or(Unread::Malformed)?;
+    let mut taken = Vec::with_capacity(items.len());
+    for item in items {
+        taken.push(release(item).ok_or(Unread::Malformed)?);
+    }
+    Ok(wit_site::TookRelease {
+        items: taken,
+        more: has_next(headers),
+    })
+}
+
+/// One file of a release, as far as the download read holds it: its
+/// rest number, the `bigid` the asset's rest read takes, and its name.
+pub struct ReleaseAsset {
+    /// The asset's REST number.
+    pub id: String,
+    /// Its name, as the release lists it.
+    pub name: String,
+}
+
+/// The tag and the files of the release a rest read answered, for
+/// `code_host.download`: the release whole as [`release`] reads it and
+/// its assets each held to its own words. Each asset gives a number of
+/// its own, a `bigid` the asset's rest read takes and never 0, a name,
+/// and the API link of that same asset on the repository the answer
+/// came from, `https://api.github.com/repos/{owner}/{repo}/releases/assets/{id}`,
+/// the `{id}` its own number: a release or an asset of a field that
+/// does not read is `Unread(Malformed)`, an asset whose link is no
+/// such link, or names another number than its own, is
+/// `Unread(Inconsistent)` — a word of another asset never answers for
+/// the one asked. The names must not repeat: GitHub gives the files of
+/// a release one name each, and an answer that names one file twice
+/// answers no fetch of that name.
+pub fn release_assets(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Result<(String, Vec<ReleaseAsset>), Unread> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
+    if !v.is_object() {
+        return Err(Unread::Malformed);
+    }
+    let rel = release(&v).ok_or(Unread::Malformed)?;
+    // The repository the answer itself came from, read from the release's
+    // own page on github.com: an asset's API link names it too, and the
+    // two must name the same one.
+    let site = match rel
+        .link
+        .strip_prefix("https://github.com/")
+        .map(|p| p.split('/').take(2).collect::<Vec<_>>())
+        .as_deref()
+    {
+        Some([owner, repo]) if segment(owner) && segment(repo) => (*owner, *repo),
+        _ => return Err(Unread::Inconsistent),
+    };
+    let assets = v.get("assets").and_then(Value::as_array).ok_or(Unread::Malformed)?;
+    let mut read = Vec::with_capacity(assets.len());
+    for a in assets {
+        let id = a
+            .get("id")
+            .and_then(Value::as_u64)
+            .filter(|i| *i > 0)
+            .ok_or(Unread::Malformed)?;
+        let name = text(a.get("name")).filter(|n| !n.is_empty()).ok_or(Unread::Malformed)?;
+        let link = text(a.get("url")).ok_or(Unread::Malformed)?;
+        let own = link
+            .strip_prefix("https://api.github.com/repos/")
+            .and_then(|rest| rest.strip_suffix(&format!("/releases/assets/{id}")))
+            .and_then(|names| names.split_once('/'))
+            .filter(|(owner, repo)| *owner == site.0 && *repo == site.1);
+        if own.is_none() {
+            return Err(Unread::Inconsistent);
+        }
+        read.push(ReleaseAsset {
+            id: id.to_string(),
+            name: name.to_owned(),
+        });
+    }
+    if read.iter().enumerate().any(|(i, a)| {
+        read[i + 1..].iter().any(|b| b.name == a.name)
+    }) {
+        return Err(Unread::Inconsistent);
+    }
+    Ok((rel.tag, read))
+}
+
 /// One page of a blueprint's comments, read as the factory's blueprint
 /// port reads it (`port/blueprints.rs`, `read_comments`): each comment's
 /// id its REST number, its text read through the marker reading as a text
