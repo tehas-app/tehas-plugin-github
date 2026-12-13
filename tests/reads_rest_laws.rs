@@ -569,7 +569,11 @@ fn reads_rest_release_one_recording_decodes() {
     assert_eq!(got.tag, "v1.1.0");
     assert_eq!(got.title, "v1.1.0");
     assert!(!got.draft && !got.prerelease);
-    assert_eq!(got.published, Some(1_795_702_193), "the published time of the answer");
+    assert_eq!(
+        got.published,
+        Some(1_795_702_193),
+        "the published time of the answer"
+    );
     assert_eq!(got.files.len(), 2);
     assert_eq!(got.files[0].name, "tehas-v1.1.0-linux-x86_64.tar.gz");
     assert_eq!(got.files[0].size, "232");
@@ -658,9 +662,8 @@ fn reads_rest_release_assets_hold_each_file_to_its_own_words() {
     );
 
     let mut v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    v["assets"][1]["url"] = serde_json::json!(
-        "https://api.github.com/repos/elsewhere/other/releases/assets/796197974"
-    );
+    v["assets"][1]["url"] =
+        serde_json::json!("https://api.github.com/repos/elsewhere/other/releases/assets/796197974");
     assert_eq!(
         reads_rest::release_assets(&[], &v.to_string().into_bytes()).err(),
         Some(tehas_ports::Unread::Inconsistent),

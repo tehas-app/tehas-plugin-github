@@ -2877,7 +2877,12 @@ impl wit_site::GuestCodeHost for CodeHost {
             body: None,
             trigger: None,
         };
-        let took = self.read_words("code_host", "recent-releases", call, crate::reads_rest::recent_releases)?;
+        let took = self.read_words(
+            "code_host",
+            "recent-releases",
+            call,
+            crate::reads_rest::recent_releases,
+        )?;
         self.at_most("code_host", took.items.len(), size)?;
         if first == 0 {
             return Ok(wit_site::TookRelease {
@@ -2973,7 +2978,7 @@ impl wit_site::GuestCodeHost for CodeHost {
             body: None,
             trigger: None,
         };
-        routes::request(&mapping, &operation, &call)
+        routes::request(mapping, &operation, &call)
             .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
     }
 
@@ -2999,7 +3004,7 @@ impl wit_site::GuestCodeHost for CodeHost {
             body: None,
             trigger: None,
         };
-        routes::request(&mapping, &operation, &call)
+        routes::request(mapping, &operation, &call)
             .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
     }
 
@@ -5889,10 +5894,9 @@ mod tests {
         assert_eq!(got.expect("the latest").expect("some").tag, "v1.1.0");
         assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/latest");
         assert!(asked[0].args.is_empty() && asked[0].query.is_empty());
-        let (got, asked) = through(
-            vec![status(404), answered(200, &[], &repo)],
-            || CodeHost::default().latest_release(),
-        );
+        let (got, asked) = through(vec![status(404), answered(200, &[], &repo)], || {
+            CodeHost::default().latest_release()
+        });
         assert!(
             got.expect("no latest").is_none(),
             "a site with none answers none"
@@ -5902,10 +5906,16 @@ mod tests {
         let (got, asked) = through(vec![status(404), status(404)], || {
             CodeHost::default().latest_release()
         });
-        assert_eq!(word(&got.unwrap_err()), word(&crate::bindings::outcome_to_world(Outcome::NotFound)));
+        assert_eq!(
+            word(&got.unwrap_err()),
+            word(&crate::bindings::outcome_to_world(Outcome::NotFound))
+        );
         assert_eq!(asked.len(), 2);
         let (got, asked) = through(vec![status(403)], || CodeHost::default().latest_release());
-        assert!(got.is_err(), "a refusal passes on with the repository not asked");
+        assert!(
+            got.is_err(),
+            "a refusal passes on with the repository not asked"
+        );
         assert_eq!(asked.len(), 1);
     }
 
@@ -5948,7 +5958,10 @@ mod tests {
             CodeHost::default().recent_releases(0)
         });
         let took = got.expect("none of none");
-        assert!(took.items.is_empty() && took.more, "the site holds more than none");
+        assert!(
+            took.items.is_empty() && took.more,
+            "the site holds more than none"
+        );
         assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
     }
 
@@ -5971,11 +5984,11 @@ mod tests {
         let got = got.expect("the file request");
         assert_eq!(got.origin, "api");
         assert_eq!(got.method, "GET");
+        assert_eq!(got.path, "/repos/{owner}/{repo}/releases/assets/{asset}");
         assert_eq!(
-            got.path,
-            "/repos/{owner}/{repo}/releases/assets/{asset}"
+            got.args,
+            vec![("asset".to_string(), "796197977".to_string())]
         );
-        assert_eq!(got.args, vec![("asset".to_string(), "796197977".to_string())]);
         assert_eq!(asked.len(), 1, "the component asks the release alone");
         assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/tags/{tag}");
         let (got, _) = through(vec![answered(200, &[], &release)], || {
@@ -6018,7 +6031,10 @@ mod tests {
                 ),
                 "{limit:?} is no size"
             );
-            assert!(asked.is_empty(), "{limit:?}: a size checked after a request");
+            assert!(
+                asked.is_empty(),
+                "{limit:?}: a size checked after a request"
+            );
         }
     }
 
@@ -6046,7 +6062,14 @@ mod tests {
                 )
             )
         };
-        for at in ["", "dead", &"0".repeat(39), &"0".repeat(41), &"A".repeat(40), &"g".repeat(40)] {
+        for at in [
+            "",
+            "dead",
+            &"0".repeat(39),
+            &"0".repeat(41),
+            &"A".repeat(40),
+            &"g".repeat(40),
+        ] {
             let (got, asked) = through(Vec::new(), || {
                 CodeHost::default().archive(at.to_string(), "1048576".to_string())
             });
@@ -6073,8 +6096,7 @@ mod tests {
     /// last edit beside it.
     #[test]
     fn a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it() {
-        let issue =
-            include_bytes!("../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+        let issue = include_bytes!("../tests/recorded/reads_issue/issues-get-7.json").to_vec();
         let touched =
             include_bytes!("../tests/recorded/reads_issue/issues-get-7-touched.json").to_vec();
         let edit = include_bytes!("../tests/recorded/reads_issue/body-edit-7.json").to_vec();
@@ -6100,14 +6122,21 @@ mod tests {
         assert!(got.ticket.history.items.is_empty() && got.ticket.history.more);
         assert!(got.notes.items.is_empty() && got.notes.more);
         assert!(got.changes.items.is_empty() && got.changes.more);
-        assert_eq!(got.blueprints.len(), 1, "the item carries its own blueprint");
+        assert_eq!(
+            got.blueprints.len(),
+            1,
+            "the item carries its own blueprint"
+        );
         assert_eq!(got.blueprints[0].no, "7");
         assert!(got.blueprints[0].open);
         assert!(
             got.blueprints[0].comments.items.is_empty() && got.blueprints[0].comments.more,
             "the issue counts two comments, none read at the cut"
         );
-        assert_eq!(got.blueprints[0].edited, None, "the issue was never touched");
+        assert_eq!(
+            got.blueprints[0].edited, None,
+            "the issue was never touched"
+        );
         assert_eq!(asked.len(), 2);
         assert_eq!(asked[0].path, "/repos/{owner}/{repo}/issues/{number}");
         assert_eq!(asked[0].args, vec![("number".to_string(), "7".to_string())]);
@@ -6122,14 +6151,16 @@ mod tests {
         );
         let got = got.expect("the touched work item");
         assert!(got.blueprints[0].edited.is_some(), "the body was edited");
-        assert_eq!(got.blueprints[0].editor.as_ref().expect("the editor").login, "octo-dev");
+        assert_eq!(
+            got.blueprints[0].editor.as_ref().expect("the editor").login,
+            "octo-dev"
+        );
         assert_eq!(asked.len(), 3, "the edit is asked beside a touched issue");
         assert_eq!(asked[2].path, "/graphql");
         assert!(
-            refused_unasked(|| Board::default().work_item(
-                wit_site::TicketKey::Key("ABC-1".to_string()),
-                ask()
-            )),
+            refused_unasked(
+                || Board::default().work_item(wit_site::TicketKey::Key("ABC-1".to_string()), ask())
+            ),
             "a key that is no number cannot be asked by number"
         );
         for widen in [

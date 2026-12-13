@@ -65,7 +65,10 @@ pub fn releases(
 /// field the world's record needs does not read. The tag of the answer
 /// is held to the tag asked by the caller, which knows what it asked and
 /// is not carried in this answer's words.
-pub fn release_one(_headers: &[(String, String)], body: &[u8]) -> Result<wit_site::Release, Unread> {
+pub fn release_one(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Result<wit_site::Release, Unread> {
     let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
     if !v.is_object() {
         return Err(Unread::Malformed);
@@ -139,7 +142,10 @@ pub fn release_assets(
         Some([owner, repo]) if segment(owner) && segment(repo) => (*owner, *repo),
         _ => return Err(Unread::Inconsistent),
     };
-    let assets = v.get("assets").and_then(Value::as_array).ok_or(Unread::Malformed)?;
+    let assets = v
+        .get("assets")
+        .and_then(Value::as_array)
+        .ok_or(Unread::Malformed)?;
     let mut read = Vec::with_capacity(assets.len());
     for a in assets {
         let id = a
@@ -147,7 +153,9 @@ pub fn release_assets(
             .and_then(Value::as_u64)
             .filter(|i| *i > 0)
             .ok_or(Unread::Malformed)?;
-        let name = text(a.get("name")).filter(|n| !n.is_empty()).ok_or(Unread::Malformed)?;
+        let name = text(a.get("name"))
+            .filter(|n| !n.is_empty())
+            .ok_or(Unread::Malformed)?;
         let link = text(a.get("url")).ok_or(Unread::Malformed)?;
         let own = link
             .strip_prefix("https://api.github.com/repos/")
@@ -162,9 +170,11 @@ pub fn release_assets(
             name: name.to_owned(),
         });
     }
-    if read.iter().enumerate().any(|(i, a)| {
-        read[i + 1..].iter().any(|b| b.name == a.name)
-    }) {
+    if read
+        .iter()
+        .enumerate()
+        .any(|(i, a)| read[i + 1..].iter().any(|b| b.name == a.name))
+    {
         return Err(Unread::Inconsistent);
     }
     Ok((rel.tag, read))

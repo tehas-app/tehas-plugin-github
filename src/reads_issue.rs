@@ -903,9 +903,7 @@ fn ticket_of(
 /// such project, `NotFound`. Any other failure passes on as it came,
 /// with the repository not asked. The release, where answered, reads as
 /// [`reads_rest::release_one`] reads it.
-pub fn latest_release<A: Ask>(
-    host: &mut A,
-) -> Result<Option<wit_site::Release>, Outcome> {
+pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>, Outcome> {
     match host.ask(LATEST_RELEASE, question()) {
         Ok(answer) => reads_rest::release_one(&answer.headers, &answer.body)
             .map(Some)

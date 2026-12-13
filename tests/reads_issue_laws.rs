@@ -1082,7 +1082,10 @@ fn the_latest_release_tells_a_site_with_none_from_a_site_not_there() {
 
     let mut fake = Fake::default();
     fake.answer(reads_issue::LATEST_RELEASE, Err(Outcome::NotFound));
-    fake.answer(reads_issue::REPOS_GET, Ok(answered(Vec::new(), repo.clone())));
+    fake.answer(
+        reads_issue::REPOS_GET,
+        Ok(answered(Vec::new(), repo.clone())),
+    );
     assert!(
         reads_issue::latest_release(&mut fake)
             .expect("no latest")
@@ -1173,7 +1176,11 @@ fn a_work_item_judges_absence_holds_nothing_more_and_keeps_its_number() {
         Outcome::NotFound,
         "a pull request is no ticket of the board"
     );
-    assert_eq!(fake.operations(), ["issues.get"], "the question is not asked");
+    assert_eq!(
+        fake.operations(),
+        ["issues.get"],
+        "the question is not asked"
+    );
 
     let mut fake = Fake::default();
     assert_eq!(
