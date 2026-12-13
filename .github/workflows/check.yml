@@ -184,7 +184,7 @@ jobs:
     # rust-toolchain.toml pins.
     if: github.event_name == 'push'
     needs: [architecture, types, plugin, package]
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, kani]
     timeout-minutes: 90
     env:
       KANI_VERSION: 0.68.0
