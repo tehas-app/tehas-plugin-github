@@ -2931,7 +2931,10 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// once more, and a conversation comment edited since it was
     /// written is refused as the blueprints' comments are.
     fn change(&self, no: wit_site::ChangeNo, bound: wit_site::Bound) -> Answer<wit_site::Change> {
-        let mut host = IssueAsk { port: "code_host" };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::change(&mut host, &no, bound)
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
@@ -2985,7 +2988,10 @@ impl wit_site::GuestCodeHost for CodeHost {
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeReview> {
-        let mut host = IssueAsk { port: "code_host" };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::reviews(&mut host, &no, bound)
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
@@ -2997,7 +3003,10 @@ impl wit_site::GuestCodeHost for CodeHost {
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeReviewComment> {
-        let mut host = IssueAsk { port: "code_host" };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::review_comments(&mut host, &no, bound)
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
@@ -3010,7 +3019,10 @@ impl wit_site::GuestCodeHost for CodeHost {
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeComment> {
-        let mut host = IssueAsk { port: "code_host" };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
         crate::reads_rest::issue::conversation(&mut host, &no, bound)
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
