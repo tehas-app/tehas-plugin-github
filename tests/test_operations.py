@@ -80,16 +80,16 @@ class Provenance(unittest.TestCase):
 
 
 class Shape(unittest.TestCase):
-    """The copy reads as the factory's schema describes it: corpus 1 and
+    """The copy reads as the factory's schema describes it: corpus 2 and
     operations, each a name, a type, a sha256 and a text, with nothing
     else held and nothing missing."""
 
     def setUp(self) -> None:
         self.list = json.loads(SOURCE.read_text(encoding="utf-8"))
 
-    def test_the_list_holds_corpus_one_and_operations(self) -> None:
+    def test_the_list_holds_corpus_two_and_operations(self) -> None:
         self.assertEqual(set(self.list), {"corpus", "operations"})
-        self.assertEqual(self.list["corpus"], 1)
+        self.assertEqual(self.list["corpus"], 2)
         self.assertTrue(self.list["operations"], "operations hold none")
 
     def test_each_operation_is_a_query_with_a_sha_that_recomputes(self) -> None:
