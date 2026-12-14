@@ -615,8 +615,9 @@ impl Handle {
     /// A pinned handle's first write asks the project's id, one read, and
     /// goes on only where it is the pinned one; where it is not, the write
     /// is `Unread(Inconsistent)` and nothing is sent, and the next write
-    /// asks again. A failed question is its own outcome.
-    fn confirm_pin(&mut self) -> Got<()> {
+    /// asks again. A failed question is its own outcome. A push remote
+    /// asks it too.
+    pub(crate) fn confirm_pin(&mut self) -> Got<()> {
         let Some(pin) = self.pin.clone() else {
             return Ok(());
         };
@@ -1295,6 +1296,7 @@ pub(crate) fn digest(s: &State, item: &ItemRec, need_ids: bool) -> Got<Option<Ti
         marks_held,
         target,
         author: item.author.clone(),
+        author_relation: s.relation_of(item.author.as_ref()),
         parent_stable_id,
         created: item.created,
         updated: item.updated,

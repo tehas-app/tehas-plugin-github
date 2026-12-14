@@ -1002,6 +1002,18 @@ interface outcome {
     to: string,
   }
 
+  /// What the host says of the one project this component serves. The
+  /// component builds its web words from these: the cite of an item, its
+  /// page, the page that files a ticket, the files a text links to on the
+  /// site's own store, and the meter. It holds them as the host gives
+  /// them, and reads no word of its own into one.
+  record instance-words {
+    /// The repository's owner, as the host spells it.
+    owner: string,
+    /// The repository's name, as the host spells it.
+    name: string,
+  }
+
   /// What a number names where tickets, blueprints and changes share one
   /// number space (a code host's own tracker). A caller asks; it never guesses.
   variant item {
@@ -1373,18 +1385,6 @@ interface outcome {
     no(not-mergeable),
     /// The site has not worked it out yet, a conflict among it.
     unknown,
-  }
-
-  /// What the host says of the one project this component serves. The
-  /// component builds its web words from these: the cite of an item, its
-  /// page, the page that files a ticket, the files a text links to on the
-  /// site's own store, and the meter. It holds them as the host gives
-  /// them, and reads no word of its own into one.
-  record instance-words {
-    /// The repository's owner, as the host spells it.
-    owner: string,
-    /// The repository's name, as the host spells it.
-    name: string,
   }
 
   /// One line of the meter.
@@ -3251,6 +3251,9 @@ interface site {
   /// window last of n, the open changes past n make the item `unread` of
   /// `cut`;
   /// the merged and closed ones are the newest that fit in n, with `more`.
+  /// An item past a window the ask names is `unread` of `cut` whether or not
+  /// it reads; an item within every window that does not read is `unread` of
+  /// `malformed`.
   resource board {
     /// The joined reads. A site that serves all three ports answers it with
     /// one question and owns its cost; a site that does not answers
