@@ -1,0 +1,9 @@
+{
+  "name": "tickets.closed_since",
+  "reads": [
+    "ClosedSince"
+  ],
+  "entry_rows": [
+    "tickets.closed-since"
+  ]
+}

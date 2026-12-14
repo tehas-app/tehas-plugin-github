@@ -26,6 +26,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from typing import Any
 
 from jsonschema import Draft202012Validator
 
@@ -48,76 +49,22 @@ OPERATIONS_SHA256 = "d39eb7f537d310a5abd53d00891317313e2f8e28a1b14d5d33dfa70a8a0
 # read that asks a question beside its own names the question's route
 # too (ENTRY_ROWS below says which rows each entry's code asks). The
 # last five are the reads the table adds over REST.
-READS: dict[str, tuple[str, ...]] = {
-    "tickets.notes": ("tickets.notes",),
-    "code-host.releases": ("code_host.releases",),
-    "identity.me": ("Viewer",),
-    "code-host.branch": ("Branch",),
-    "code-host.resolve_tag": ("OneTag",),
-    "code-host.tags": ("Tags",),
-    "code-host.branch_checks": ("BranchChecks",),
-    "tickets.history": ("IssueEvents",),
-    "tickets.blockers": ("IssueBlockers",),
-    "tickets.parts": ("IssueParts",),
-    "tickets.recent": ("SearchIssues",),
-    "tickets.search": ("SearchIssues",),
-    "tickets.closed_since": ("ClosedSince",),
-    "tickets.kinds": ("IssueTypes",),
-    "tickets.marks": ("LabelsWithIds",),
-    "tickets.list": ("IssueList",),
-    "tickets.count": ("SearchCount",),
-    "tickets.several_with_closers": ("IssuesWithClosers",),
-    "tickets.several": ("IssuesWithClosers",),
-    "tickets.what_is": ("Items",),
-    "tickets.what_are": ("Items",),
-    "blueprints.search": ("SearchIssues",),
-    "blueprints.body_edits": ("BodiesHistory",),
-    "blueprints.body_edits_of": ("BodiesHistory",),
-    "blueprints.body_edits_together": ("BodiesHistory",),
-    "code-host.changed_files": ("BoardMoreFiles",),
-    "board.open_work": ("OpenWork",),
-    "board.as_blockers": ("ItemsWithState",),
-    "board.open_changes": ("BoardPulls", "BoardPullsFiles"),
-    "code-host.changes": (
-        "PullsList",
-        "PullsListViewer",
-        "PullsByNumber",
-        "PullsByNumberViewer",
-        "PullsListBodies",
-        "PullsListViewerBodies",
-        "PullsByNumberBodies",
-        "PullsByNumberViewerBodies",
-    ),
-    "code-host.activity": ("PullEvents",),
-    "code-host.facts": ("repos.get",),
-    "code-host.remote": ("repos.get",),
-    "blueprints.blueprint": ("issues.get", "BodyEdit", "tickets.notes"),
-    "tickets.ticket": ("issues.get", "IssueFirst", "repos.get"),
-    "blueprints.comments": ("issues.get", "tickets.notes"),
-    "blueprints.comments_by_id": ("comments.get",),
-    "tickets.targets": ("tickets.targets",),
-    "code-host.change": (
-        "pulls.get",
-        "tickets.notes",
-        "pulls.reviews",
-        "pulls.review_comments",
-        "BoardMoreFiles",
-        "ChangeEdits",
-    ),
-    "code-host.reviews": ("pulls.reviews",),
-    "code-host.review_comments": ("pulls.review_comments",),
-    "code-host.conversation": ("tickets.notes",),
-    # The releases singles, the file and the tarball the sink answers,
-    # and the board's work item, which is the ticket read under the
-    # board's name: the issue, the question beside it, the body's edit
-    # where the issue changed, and the repository once on a 404.
-    "code-host.release": ("code_host.release",),
-    "code-host.latest_release": ("code_host.latest_release", "repos.get"),
-    "code-host.recent_releases": ("code_host.recent_releases",),
-    "code-host.download": ("code_host.release", "code_host.release_file"),
-    "code-host.archive": ("code_host.source_archive",),
-    "board.work_item": ("issues.get", "IssueFirst", "BodyEdit", "repos.get"),
-}
+# The expectations of each method, one hand-written file per method in
+# tests/methods/<method>.json, kept apart from the specs src/registry/
+# writes the table from, so these laws stay a second statement of it.
+METHODS = ROOT / "tests" / "methods"
+
+
+def _expectations() -> list[dict[str, Any]]:
+    files = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(METHODS.glob("*.json"))]
+    for p, f in zip(sorted(METHODS.glob("*.json")), files):
+        assert f["name"] == p.stem, f"{p}: names {f['name']!r}"
+    return files
+
+
+EXPECTED = _expectations()
+
+READS: dict[str, tuple[str, ...]] = {f["name"]: tuple(f["reads"]) for f in EXPECTED if "reads" in f}
 
 # The rows of SERVED_READS (src/adapter_export.rs), each `port.method`,
 # that the code of each entry asks: the gate of the export lets a port
@@ -132,80 +79,7 @@ READS: dict[str, tuple[str, ...]] = {
 # and their Bodies twins), and the board's open changes ask the files'
 # document where the files are asked.
 ENTRY_ROWS: dict[str, tuple[str, ...]] = {
-    "tickets.notes": ("tickets.notes",),
-    "code-host.releases": ("code_host.releases",),
-    "identity.me": ("identity.me",),
-    "code-host.branch": ("code_host.branch",),
-    "code-host.resolve_tag": ("code_host.resolve-tag",),
-    "code-host.tags": ("code_host.tags",),
-    "code-host.branch_checks": ("code_host.branch-checks",),
-    "tickets.history": ("tickets.history",),
-    "tickets.blockers": ("tickets.blockers",),
-    "tickets.parts": ("tickets.parts",),
-    "tickets.recent": ("tickets.recent",),
-    "tickets.search": ("tickets.search",),
-    "tickets.closed_since": ("tickets.closed-since",),
-    "tickets.kinds": ("tickets.kinds",),
-    "tickets.marks": ("tickets.marks",),
-    "tickets.list": ("tickets.list",),
-    "tickets.count": ("tickets.count",),
-    "tickets.several_with_closers": ("tickets.several-with-closers",),
-    "tickets.several": ("tickets.several",),
-    "tickets.what_is": ("tickets.what-is",),
-    "tickets.what_are": ("tickets.what-are",),
-    "blueprints.search": ("blueprints.search",),
-    "blueprints.body_edits": ("blueprints.body-edits",),
-    "blueprints.body_edits_of": ("blueprints.body-edits-of",),
-    "blueprints.body_edits_together": ("blueprints.body-edits-together",),
-    "code-host.changed_files": ("code_host.changed-files",),
-    "board.open_work": ("board.open-work",),
-    "board.as_blockers": ("board.as-blockers",),
-    "board.open_changes": ("board.open-changes", "board.open-changes-files"),
-    "code-host.changes": (
-        "code_host.changes",
-        "code_host.changes-viewer",
-        "code_host.changes-numbers",
-        "code_host.changes-numbers-viewer",
-        "code_host.changes-bodies",
-        "code_host.changes-viewer-bodies",
-        "code_host.changes-numbers-bodies",
-        "code_host.changes-numbers-viewer-bodies",
-    ),
-    "code-host.activity": ("code_host.activity",),
-    "code-host.facts": ("code_host.facts",),
-    "code-host.remote": ("code_host.remote",),
-    "blueprints.blueprint": ("blueprints.blueprint", "blueprints.blueprint-edit", "blueprints.blueprint-notes"),
-    "tickets.ticket": ("tickets.ticket", "tickets.ticket-beside", "tickets.ticket-seen"),
-    "blueprints.comments": ("blueprints.comments", "blueprints.blueprint-notes"),
-    "blueprints.comments_by_id": ("blueprints.comments-by-id",),
-    "tickets.targets": ("tickets.targets",),
-    # The change read whole (`reads_rest::issue`'s `change`): the pull
-    # request, its pages of conversation comments, files, reviews and
-    # review comments, and the one question beside them, each on a row
-    # of its own; the three list reads of the code host ask their one
-    # page route alone.
-    "code-host.change": (
-        "code_host.change",
-        "code_host.change-comments",
-        "code_host.change-files",
-        "code_host.change-reviews",
-        "code_host.change-notes",
-        "code_host.change-edits",
-    ),
-    "code-host.reviews": ("code_host.reviews",),
-    "code-host.review_comments": ("code_host.review-comments",),
-    "code-host.conversation": ("code_host.conversation",),
-    "code-host.release": ("code_host.release",),
-    "code-host.latest_release": ("code_host.latest-release", "code_host.latest-release-seen"),
-    "code-host.recent_releases": ("code_host.recent-releases",),
-    "code-host.download": ("code_host.download", "code_host.download-file"),
-    "code-host.archive": ("code_host.archive",),
-    "board.work_item": (
-        "board.work-item",
-        "board.work-item-beside",
-        "board.work-item-edit",
-        "board.work-item-seen",
-    ),
+    f["name"]: tuple(f["entry_rows"]) for f in EXPECTED if "entry_rows" in f
 }
 
 EXPORT = ROOT / "src" / "adapter_export.rs"
@@ -237,23 +111,12 @@ LABELS = 19
 # nothing first, as in-tree (port/writes.rs:11 and :122-126), and the
 # issue settles it.
 WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
-    "ticket-writes.mark": (1, ("issue_labels.add", "issues.get")),
-    "ticket-writes.unmark": (1, ("issue_labels.remove", "issues.get")),
-    "ticket-writes.ensure_mark": (2, ("labels.create", "labels.update")),
-    "ticket-writes.prepare": (2 * LABELS, ("labels.get", "labels.create", "labels.update")),
-    "ticket-writes.prepare_one": (2, ("labels.get", "labels.create", "labels.update")),
-    "ticket-writes.close": (1, ("issues.get", "issues.update")),
-    "ticket-writes.close_at": (1, ("issues.get", "issues.update")),
-    "ticket-writes.note": (1, ("issues.get", "issues.comment", "tickets.notes")),
-    "ticket-writes.edit": (1, ("issues.get", "issues.update")),
-    "blueprint-writes.open": (1, ("issues.create",)),
-    "blueprint-writes.edit": (1, ("issues.get", "issues.update")),
-    "blueprint-writes.comment": (1, ("issues.get", "issues.comment")),
-    "blueprint-writes.edit_comment": (1, ("comments.get", "comments.update")),
-    "code-host-writes.open_change": (1, ("repos.get", "pulls.by_head", "pulls.create")),
-    "code-host-writes.mark_change": (1, ("pulls.get", "issue_labels.add")),
-    "code-host-writes.unmark_change": (1, ("pulls.get", "issue_labels.remove")),
-    "code-host-writes.comment_change": (1, ("pulls.get", "issues.comment", "tickets.notes")),
+    f["name"]: (
+        f["writes"]["most_per_label"] * LABELS if "most_per_label" in f["writes"] else f["writes"]["most"],
+        tuple(f["writes"]["operations"]),
+    )
+    for f in EXPECTED
+    if "writes" in f
 }
 
 # The values the shim gives each write entry, by name: what the host
@@ -262,23 +125,7 @@ WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
 # `no` (`Entry::issue`, tehas-app/tehas-factory#4684); a blueprint and
 # a change name theirs `no`, and a comment its id `id`.
 SHIM_VALUES: dict[str, tuple[str, ...]] = {
-    "ticket-writes.mark": ("key", "no"),
-    "ticket-writes.unmark": ("key", "no"),
-    "ticket-writes.ensure_mark": (),
-    "ticket-writes.prepare": (),
-    "ticket-writes.prepare_one": (),
-    "ticket-writes.close": ("key", "no"),
-    "ticket-writes.close_at": ("key", "no"),
-    "ticket-writes.note": ("key", "no", "body"),
-    "ticket-writes.edit": ("key", "no", "title", "text"),
-    "blueprint-writes.open": (),
-    "blueprint-writes.edit": ("no", "title", "body"),
-    "blueprint-writes.comment": ("no", "body"),
-    "blueprint-writes.edit_comment": ("id", "body"),
-    "code-host-writes.open_change": (),
-    "code-host-writes.mark_change": ("no",),
-    "code-host-writes.unmark_change": ("no",),
-    "code-host-writes.comment_change": ("no", "body"),
+    f["name"]: tuple(f["shim_values"]) for f in EXPECTED if "shim_values" in f
 }
 
 # The value of each write that names what it writes to, and its type:

@@ -1,0 +1,11 @@
+{
+  "name": "board.open_changes",
+  "reads": [
+    "BoardPulls",
+    "BoardPullsFiles"
+  ],
+  "entry_rows": [
+    "board.open-changes",
+    "board.open-changes-files"
+  ]
+}

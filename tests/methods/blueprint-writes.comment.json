@@ -1,0 +1,14 @@
+{
+  "name": "blueprint-writes.comment",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.get",
+      "issues.comment"
+    ]
+  },
+  "shim_values": [
+    "no",
+    "body"
+  ]
+}

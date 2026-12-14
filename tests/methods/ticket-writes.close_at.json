@@ -1,0 +1,14 @@
+{
+  "name": "ticket-writes.close_at",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.get",
+      "issues.update"
+    ]
+  },
+  "shim_values": [
+    "key",
+    "no"
+  ]
+}

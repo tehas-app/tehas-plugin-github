@@ -1,0 +1,9 @@
+{
+  "name": "tickets.list",
+  "reads": [
+    "IssueList"
+  ],
+  "entry_rows": [
+    "tickets.list"
+  ]
+}

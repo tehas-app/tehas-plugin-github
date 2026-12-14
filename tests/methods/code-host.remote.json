@@ -1,0 +1,9 @@
+{
+  "name": "code-host.remote",
+  "reads": [
+    "repos.get"
+  ],
+  "entry_rows": [
+    "code_host.remote"
+  ]
+}

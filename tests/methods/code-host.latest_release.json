@@ -1,0 +1,11 @@
+{
+  "name": "code-host.latest_release",
+  "reads": [
+    "code_host.latest_release",
+    "repos.get"
+  ],
+  "entry_rows": [
+    "code_host.latest-release",
+    "code_host.latest-release-seen"
+  ]
+}

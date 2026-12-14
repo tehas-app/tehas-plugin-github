@@ -1,0 +1,11 @@
+{
+  "name": "code-host.download",
+  "reads": [
+    "code_host.release",
+    "code_host.release_file"
+  ],
+  "entry_rows": [
+    "code_host.download",
+    "code_host.download-file"
+  ]
+}

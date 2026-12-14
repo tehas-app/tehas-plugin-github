@@ -1,0 +1,9 @@
+{
+  "name": "code-host.facts",
+  "reads": [
+    "repos.get"
+  ],
+  "entry_rows": [
+    "code_host.facts"
+  ]
+}

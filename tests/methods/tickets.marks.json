@@ -1,0 +1,9 @@
+{
+  "name": "tickets.marks",
+  "reads": [
+    "LabelsWithIds"
+  ],
+  "entry_rows": [
+    "tickets.marks"
+  ]
+}

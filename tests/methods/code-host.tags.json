@@ -1,0 +1,9 @@
+{
+  "name": "code-host.tags",
+  "reads": [
+    "Tags"
+  ],
+  "entry_rows": [
+    "code_host.tags"
+  ]
+}

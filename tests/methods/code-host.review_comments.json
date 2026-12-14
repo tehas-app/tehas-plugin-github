@@ -1,0 +1,9 @@
+{
+  "name": "code-host.review_comments",
+  "reads": [
+    "pulls.review_comments"
+  ],
+  "entry_rows": [
+    "code_host.review-comments"
+  ]
+}
