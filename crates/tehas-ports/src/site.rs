@@ -17,6 +17,16 @@ use crate::{
 /// longer has, or a given token past its time, is `SignedOut`, and a write
 /// handle asked as `Anonymous` is `Forbidden`.
 pub trait Site: Send + Sync {
+    /// The words of the one project this copy serves, named by the host
+    /// before the first handle opens. A host that names none keeps every
+    /// web word of the site answering unwired: an empty cite, no link,
+    /// the reserved new ticket link, no file named in a text, and no row
+    /// in the meter. A host names the project once; what it names a
+    /// second time changes nothing, and the words are held as it gives
+    /// them.
+    fn configure_instance(&self, words: &InstanceWords) {
+        let _ = words;
+    }
     /// The realms this site serves: a code host serves all three where
     /// issues and tickets come from its own tracker.
     fn realms(&self) -> &[Realm];
@@ -36,22 +46,33 @@ pub trait Site: Send + Sync {
     fn identity(&self, by: &Actor, caller: Caller) -> Got<Box<dyn Identity + Send>>;
     /// The joined reads. A site that serves all three ports answers it with
     /// one question and owns its cost; a site that does not answers
-    /// `Refused(Unsupported)`.
+    /// `refused` of `unsupported`.
     fn board(&self, by: &Actor, caller: Caller) -> Got<Box<dyn Board + Send>>;
     /// Calls and points by caller, port and pool, since the site was made.
     fn meter(&self) -> Vec<MeterRow>;
     /// A mark as this site spells it, for terminal, log and MCP text: no
     /// handle and no request, so a caller never writes the site's word
-    /// itself. Every mark names a word but `Mark::Unknown`, and any word
+    /// itself. Every mark names a word but an unknown one, and any word
     /// this copy does not know, which name as `""`: they are never written.
-    /// In a body, `Cite::Mark` names it as the site shows it there.
+    /// In a body, a cite of a mark names it as the site shows it there.
     fn mark_name(&self, mark: &Mark) -> String;
     /// The text a person types to make a marker on this site, for
     /// terminal, log and MCP text: no handle and no request, so a caller
-    /// never writes the marker's syntax itself. Not quoted, unlike
-    /// `Cite::Marker` in a body. A marker that is not `Marker::writable`
-    /// names as `""`. The default names every marker `""`: an implementer
-    /// that writes no marker leaves it.
+    /// never writes the marker's syntax itself. Not quoted, unlike a cite
+    /// of a marker in a body. An unknown, unreadable or bare marker, or one
+    /// the adapter's table cannot write, names as `""`, and is never asked.
+    /// The table cannot write: a `question` of an unknown kind; a number
+    /// over 9 digits as a question's blueprint or turn, a ticket a block
+    /// names, or the blueprint of a `park`, `finish`, `millwright` or
+    /// `link`; a `declined` question id other than `0` that is not 1 to 19
+    /// ASCII digits with no leading zero; a block of other than 1 to 20
+    /// tickets named by number; a `ticket-of` or block that names a
+    /// ticket of another project; or a project's own marker, which keeps
+    /// the port's rule but which the table has no row for: it names as
+    /// `""`, and a component without a text for it answers a write of one
+    /// `refused` of `unsupported`. A `ticket-of` takes any ticket key of
+    /// this project. A component that writes no marker
+    /// answers an empty text for each.
     fn marker_text(&self, marker: &Marker) -> String {
         let _ = marker;
         String::new()
@@ -107,12 +128,28 @@ impl<T: Site + ?Sized> Site for Arc<T> {
     fn marker_text(&self, marker: &Marker) -> String {
         (**self).marker_text(marker)
     }
+    fn configure_instance(&self, words: &InstanceWords) {
+        (**self).configure_instance(words)
+    }
     fn until(&self, until: At) -> Arc<dyn Site> {
         (**self).until(until)
     }
 }
 
-/// One line of the meter. `Serialize` only: `Caller` is a `&'static str`.
+/// What the host says of the one project this component serves. The
+/// component builds its web words from these: the cite of an item, its
+/// page, the page that files a ticket, the files a text links to on the
+/// site's own store, and the meter. It holds them as the host gives
+/// them, and reads no word of its own into one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+pub struct InstanceWords {
+    /// The repository's owner, as the host spells it.
+    pub owner: String,
+    /// The repository's name, as the host spells it.
+    pub name: String,
+}
+
+/// One line of the meter.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub struct MeterRow {
