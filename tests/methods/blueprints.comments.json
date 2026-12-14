@@ -1,0 +1,11 @@
+{
+  "name": "blueprints.comments",
+  "reads": [
+    "issues.get",
+    "tickets.notes"
+  ],
+  "entry_rows": [
+    "blueprints.comments",
+    "blueprints.blueprint-notes"
+  ]
+}

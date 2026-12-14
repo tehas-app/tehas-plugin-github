@@ -1,0 +1,13 @@
+{
+  "name": "code-host-writes.mark_change",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "pulls.get",
+      "issue_labels.add"
+    ]
+  },
+  "shim_values": [
+    "no"
+  ]
+}

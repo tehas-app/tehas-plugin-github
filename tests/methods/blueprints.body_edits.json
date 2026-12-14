@@ -1,0 +1,9 @@
+{
+  "name": "blueprints.body_edits",
+  "reads": [
+    "BodiesHistory"
+  ],
+  "entry_rows": [
+    "blueprints.body-edits"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "tickets.several",
+  "reads": [
+    "IssuesWithClosers"
+  ],
+  "entry_rows": [
+    "tickets.several"
+  ]
+}

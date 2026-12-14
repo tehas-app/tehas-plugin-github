@@ -1,0 +1,9 @@
+{
+  "name": "tickets.recent",
+  "reads": [
+    "SearchIssues"
+  ],
+  "entry_rows": [
+    "tickets.recent"
+  ]
+}

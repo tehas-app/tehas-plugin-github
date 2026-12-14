@@ -1,0 +1,15 @@
+{
+  "name": "board.work_item",
+  "reads": [
+    "issues.get",
+    "IssueFirst",
+    "BodyEdit",
+    "repos.get"
+  ],
+  "entry_rows": [
+    "board.work-item",
+    "board.work-item-beside",
+    "board.work-item-edit",
+    "board.work-item-seen"
+  ]
+}

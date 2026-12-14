@@ -1,0 +1,15 @@
+{
+  "name": "code-host.release",
+  "reads": [
+    "code_host.release"
+  ],
+  "reads_comment": [
+    "The releases singles, the file and the tarball the sink answers,",
+    "and the board's work item, which is the ticket read under the",
+    "board's name: the issue, the question beside it, the body's edit",
+    "where the issue changed, and the repository once on a 404."
+  ],
+  "entry_rows": [
+    "code_host.release"
+  ]
+}

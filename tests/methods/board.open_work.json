@@ -1,0 +1,9 @@
+{
+  "name": "board.open_work",
+  "reads": [
+    "OpenWork"
+  ],
+  "entry_rows": [
+    "board.open-work"
+  ]
+}

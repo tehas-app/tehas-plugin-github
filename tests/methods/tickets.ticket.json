@@ -1,0 +1,13 @@
+{
+  "name": "tickets.ticket",
+  "reads": [
+    "issues.get",
+    "IssueFirst",
+    "repos.get"
+  ],
+  "entry_rows": [
+    "tickets.ticket",
+    "tickets.ticket-beside",
+    "tickets.ticket-seen"
+  ]
+}

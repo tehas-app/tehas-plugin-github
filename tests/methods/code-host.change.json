@@ -1,0 +1,26 @@
+{
+  "name": "code-host.change",
+  "reads": [
+    "pulls.get",
+    "tickets.notes",
+    "pulls.reviews",
+    "pulls.review_comments",
+    "BoardMoreFiles",
+    "ChangeEdits"
+  ],
+  "entry_rows": [
+    "code_host.change",
+    "code_host.change-comments",
+    "code_host.change-files",
+    "code_host.change-reviews",
+    "code_host.change-notes",
+    "code_host.change-edits"
+  ],
+  "entry_rows_comment": [
+    "The change read whole (`reads_rest::issue`'s `change`): the pull",
+    "request, its pages of conversation comments, files, reviews and",
+    "review comments, and the one question beside them, each on a row",
+    "of its own; the three list reads of the code host ask their one",
+    "page route alone."
+  ]
+}

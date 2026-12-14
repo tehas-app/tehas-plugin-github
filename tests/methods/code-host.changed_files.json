@@ -1,0 +1,9 @@
+{
+  "name": "code-host.changed_files",
+  "reads": [
+    "BoardMoreFiles"
+  ],
+  "entry_rows": [
+    "code_host.changed-files"
+  ]
+}

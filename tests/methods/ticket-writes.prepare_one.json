@@ -1,0 +1,12 @@
+{
+  "name": "ticket-writes.prepare_one",
+  "writes": {
+    "most": 2,
+    "operations": [
+      "labels.get",
+      "labels.create",
+      "labels.update"
+    ]
+  },
+  "shim_values": []
+}

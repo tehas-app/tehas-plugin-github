@@ -1,0 +1,9 @@
+{
+  "name": "code-host.branch_checks",
+  "reads": [
+    "BranchChecks"
+  ],
+  "entry_rows": [
+    "code_host.branch-checks"
+  ]
+}

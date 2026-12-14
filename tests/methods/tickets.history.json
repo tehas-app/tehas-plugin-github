@@ -1,0 +1,9 @@
+{
+  "name": "tickets.history",
+  "reads": [
+    "IssueEvents"
+  ],
+  "entry_rows": [
+    "tickets.history"
+  ]
+}

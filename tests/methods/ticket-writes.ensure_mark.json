@@ -1,0 +1,11 @@
+{
+  "name": "ticket-writes.ensure_mark",
+  "writes": {
+    "most": 2,
+    "operations": [
+      "labels.create",
+      "labels.update"
+    ]
+  },
+  "shim_values": []
+}

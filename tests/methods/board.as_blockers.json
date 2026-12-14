@@ -1,0 +1,9 @@
+{
+  "name": "board.as_blockers",
+  "reads": [
+    "ItemsWithState"
+  ],
+  "entry_rows": [
+    "board.as-blockers"
+  ]
+}

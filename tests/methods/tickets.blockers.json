@@ -1,0 +1,9 @@
+{
+  "name": "tickets.blockers",
+  "reads": [
+    "IssueBlockers"
+  ],
+  "entry_rows": [
+    "tickets.blockers"
+  ]
+}

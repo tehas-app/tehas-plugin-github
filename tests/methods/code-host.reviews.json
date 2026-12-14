@@ -1,0 +1,9 @@
+{
+  "name": "code-host.reviews",
+  "reads": [
+    "pulls.reviews"
+  ],
+  "entry_rows": [
+    "code_host.reviews"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "name": "blueprint-writes.edit",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.get",
+      "issues.update"
+    ]
+  },
+  "shim_values": [
+    "no",
+    "title",
+    "body"
+  ]
+}

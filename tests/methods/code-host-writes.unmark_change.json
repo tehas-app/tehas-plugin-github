@@ -1,0 +1,13 @@
+{
+  "name": "code-host-writes.unmark_change",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "pulls.get",
+      "issue_labels.remove"
+    ]
+  },
+  "shim_values": [
+    "no"
+  ]
+}
