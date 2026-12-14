@@ -1,0 +1,23 @@
+{
+  "name": "code-host.changed_files",
+  "order": 270,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "BoardMoreFiles"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "changed-files",
+      "operation": "BoardMoreFiles",
+      "order": 260,
+      "comment": [
+        "The board's files, which the code host answers through the board",
+        "document that names one change's files."
+      ]
+    }
+  ]
+}

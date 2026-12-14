@@ -1,0 +1,15 @@
+{
+  "name": "ticket-writes.unmark",
+  "order": 440,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issue_labels.remove",
+      "issues.get"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

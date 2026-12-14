@@ -1,0 +1,32 @@
+{
+  "operation": "code_host.release_file",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/releases/assets/{asset}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "asset",
+      "ty": "bigid",
+      "source": "argument"
+    }
+  ],
+  "order": 830
+}

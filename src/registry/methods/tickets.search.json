@@ -1,0 +1,19 @@
+{
+  "name": "tickets.search",
+  "order": 130,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "SearchIssues"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "search",
+      "operation": "SearchIssues",
+      "order": 120
+    }
+  ]
+}

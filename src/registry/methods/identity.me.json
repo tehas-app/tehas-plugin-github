@@ -1,0 +1,19 @@
+{
+  "name": "identity.me",
+  "order": 40,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "Viewer"
+    ]
+  },
+  "served": [
+    {
+      "port": "identity",
+      "method": "me",
+      "operation": "Viewer",
+      "order": 30
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "name": "code-host.change",
+  "order": 340,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "pulls.get",
+      "tickets.notes",
+      "pulls.reviews",
+      "pulls.review_comments",
+      "BoardMoreFiles",
+      "ChangeEdits"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "change",
+      "operation": "pulls.get",
+      "order": 510
+    },
+    {
+      "port": "code_host",
+      "method": "change-comments",
+      "operation": "tickets.notes",
+      "order": 520
+    },
+    {
+      "port": "code_host",
+      "method": "change-files",
+      "operation": "BoardMoreFiles",
+      "order": 530
+    },
+    {
+      "port": "code_host",
+      "method": "change-reviews",
+      "operation": "pulls.reviews",
+      "order": 540
+    },
+    {
+      "port": "code_host",
+      "method": "change-notes",
+      "operation": "pulls.review_comments",
+      "order": 550
+    },
+    {
+      "port": "code_host",
+      "method": "change-edits",
+      "operation": "ChangeEdits",
+      "order": 560
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "name": "tickets.ticket",
+  "order": 400,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "issues.get",
+      "IssueFirst",
+      "repos.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "ticket",
+      "operation": "issues.get",
+      "order": 460
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-beside",
+      "operation": "IssueFirst",
+      "order": 470
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-seen",
+      "operation": "repos.get",
+      "order": 490,
+      "comment": [
+        "The one read of the repository a ticket's 404 takes, to tell the",
+        "issue's absence from a refused read (tehas-app/tehas-factory#4083)."
+      ]
+    }
+  ]
+}

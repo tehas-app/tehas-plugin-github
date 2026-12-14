@@ -1,0 +1,33 @@
+{
+  "name": "blueprints.blueprint",
+  "order": 390,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "issues.get",
+      "BodyEdit",
+      "tickets.notes"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "blueprint",
+      "operation": "issues.get",
+      "order": 420
+    },
+    {
+      "port": "blueprints",
+      "method": "blueprint-edit",
+      "operation": "BodyEdit",
+      "order": 430
+    },
+    {
+      "port": "blueprints",
+      "method": "blueprint-notes",
+      "operation": "tickets.notes",
+      "order": 440
+    }
+  ]
+}

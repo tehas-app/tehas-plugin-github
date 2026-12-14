@@ -1,0 +1,19 @@
+{
+  "name": "code-host.branch",
+  "order": 50,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "Branch"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "branch",
+      "operation": "Branch",
+      "order": 40
+    }
+  ]
+}

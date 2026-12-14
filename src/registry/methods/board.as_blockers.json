@@ -1,0 +1,19 @@
+{
+  "name": "board.as_blockers",
+  "order": 290,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "ItemsWithState"
+    ]
+  },
+  "served": [
+    {
+      "port": "board",
+      "method": "as-blockers",
+      "operation": "ItemsWithState",
+      "order": 280
+    }
+  ]
+}

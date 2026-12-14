@@ -1,0 +1,34 @@
+{
+  "operation": "code_host.recent_releases",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/releases",
+  "origin": "api",
+  "keys": [
+    [
+      "per_page",
+      "number"
+    ],
+    [
+      "page",
+      "number"
+    ]
+  ],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    }
+  ],
+  "order": 820
+}

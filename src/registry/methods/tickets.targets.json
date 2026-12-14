@@ -1,0 +1,26 @@
+{
+  "name": "tickets.targets",
+  "order": 20,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "tickets.targets"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "targets",
+      "operation": "tickets.targets",
+      "order": 500,
+      "comment": [
+        "The targets, on GitHub's milestone list, and the change whole:",
+        "the pull request's rest read, its pages of conversation comments,",
+        "files, reviews and review comments, and its one question beside",
+        "them, each part named by a row of its own as the blueprint's edit",
+        "and notes are; the three list reads, on their one page each."
+      ]
+    }
+  ]
+}

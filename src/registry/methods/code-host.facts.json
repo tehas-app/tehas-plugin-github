@@ -1,0 +1,26 @@
+{
+  "name": "code-host.facts",
+  "order": 330,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "repos.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "facts",
+      "operation": "repos.get",
+      "order": 400,
+      "comment": [
+        "The reads of one repository and one issue over the rest API",
+        "(`reads_rest::issue`): the facts and the remote on the",
+        "repository's read; the blueprint, its comments and the ticket on",
+        "the issue's, each with the questions the factory asks beside it,",
+        "named here by the port's own words for them."
+      ]
+    }
+  ]
+}

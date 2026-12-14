@@ -1,0 +1,25 @@
+{
+  "name": "tickets.what_is",
+  "order": 210,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "Items"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "what-is",
+      "operation": "Items",
+      "order": 200,
+      "comment": [
+        "What a number names, and what each of several numbers names, in",
+        "one aliased question of the document that shares the number space",
+        "of issues and changes: the host fills each alias's number from the",
+        "numbers asked."
+      ]
+    }
+  ]
+}

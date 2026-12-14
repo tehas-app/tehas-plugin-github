@@ -1,0 +1,15 @@
+{
+  "name": "blueprint-writes.edit_comment",
+  "order": 550,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "comments.get",
+      "comments.update"
+    ],
+    "intent": {
+      "id": "bigid"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "ticket-writes.ensure_mark",
+  "order": 450,
+  "entry": {
+    "credential": "factory",
+    "writes": 2,
+    "operations": [
+      "labels.create",
+      "labels.update"
+    ],
+    "intent": {}
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "code-host.tags",
+  "order": 70,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "Tags"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "tags",
+      "operation": "Tags",
+      "order": 60
+    }
+  ]
+}

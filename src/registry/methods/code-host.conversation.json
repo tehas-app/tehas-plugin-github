@@ -1,0 +1,19 @@
+{
+  "name": "code-host.conversation",
+  "order": 370,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "tickets.notes"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "conversation",
+      "operation": "tickets.notes",
+      "order": 590
+    }
+  ]
+}

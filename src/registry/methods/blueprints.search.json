@@ -1,0 +1,27 @@
+{
+  "name": "blueprints.search",
+  "order": 230,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "SearchIssues"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "search",
+      "operation": "SearchIssues",
+      "order": 220,
+      "comment": [
+        "The blueprint realm: its search beside the tickets' own, and the",
+        "edits of its bodies on the aliased-body document. The edits of a",
+        "comment are not served: the comment-history document asks by a",
+        "global id that names no repository, and selects none of the",
+        "comment's, so no answer could be held to the instance's project",
+        "(the factory's document change is named in `CHANGELOG.md`)."
+      ]
+    }
+  ]
+}

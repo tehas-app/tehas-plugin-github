@@ -1,0 +1,19 @@
+{
+  "name": "tickets.notes",
+  "order": 10,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "tickets.notes"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "notes",
+      "operation": "tickets.notes",
+      "order": 10
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "code-host.branch_checks",
+  "order": 80,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "BranchChecks"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "branch-checks",
+      "operation": "BranchChecks",
+      "order": 70
+    }
+  ]
+}

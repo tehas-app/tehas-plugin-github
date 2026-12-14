@@ -281,6 +281,7 @@ struct ServedRead {
 /// graphql reads answer through the persisted operations: the request
 /// names its document and gives its typed variables, never the text.
 const SERVED_READS: &[ServedRead] = &[
+    // @registry:begin served-reads: tools/registry.py writes it from src/registry/methods
     ServedRead {
         port: "tickets",
         method: "notes",
@@ -683,6 +684,7 @@ const SERVED_READS: &[ServedRead] = &[
         method: "work-item-seen",
         operation: "repos.get",
     },
+    // @registry:end served-reads
 ];
 
 /// The operations that answer through the shell, made once from

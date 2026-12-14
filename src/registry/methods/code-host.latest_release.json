@@ -1,0 +1,26 @@
+{
+  "name": "code-host.latest_release",
+  "order": 610,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "code_host.latest_release",
+      "repos.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "latest-release",
+      "operation": "code_host.latest_release",
+      "order": 610
+    },
+    {
+      "port": "code_host",
+      "method": "latest-release-seen",
+      "operation": "repos.get",
+      "order": 620
+    }
+  ]
+}

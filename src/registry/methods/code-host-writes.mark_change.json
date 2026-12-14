@@ -1,0 +1,15 @@
+{
+  "name": "code-host-writes.mark_change",
+  "order": 570,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "pulls.get",
+      "issue_labels.add"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

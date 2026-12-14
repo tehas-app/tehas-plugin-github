@@ -1,0 +1,39 @@
+{
+  "operation": "pulls.reviews",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/pulls/{number}/reviews",
+  "origin": "api",
+  "keys": [
+    [
+      "per_page",
+      "number"
+    ],
+    [
+      "page",
+      "number"
+    ]
+  ],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "number",
+      "ty": "number",
+      "source": "argument"
+    }
+  ],
+  "order": 110
+}

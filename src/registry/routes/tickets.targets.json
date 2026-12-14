@@ -1,0 +1,38 @@
+{
+  "operation": "tickets.targets",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/milestones",
+  "origin": "api",
+  "keys": [
+    [
+      "per_page",
+      "number"
+    ],
+    [
+      "page",
+      "number"
+    ],
+    [
+      "state",
+      "text(6)"
+    ]
+  ],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    }
+  ],
+  "order": 20
+}

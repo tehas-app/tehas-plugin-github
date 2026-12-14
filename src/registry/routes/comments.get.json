@@ -1,0 +1,29 @@
+{
+  "operation": "comments.get",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "id",
+      "ty": "bigid",
+      "source": "argument"
+    }
+  ],
+  "order": 80
+}

@@ -1,0 +1,19 @@
+{
+  "name": "tickets.blockers",
+  "order": 100,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "IssueBlockers"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "blockers",
+      "operation": "IssueBlockers",
+      "order": 90
+    }
+  ]
+}
