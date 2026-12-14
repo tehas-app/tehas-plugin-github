@@ -4414,6 +4414,7 @@ mod tests {
             carrying_any: Vec::new(),
             kind: None,
             target: None,
+            blocker: None, part: None, mention: None,
         }
     }
 
@@ -4450,6 +4451,7 @@ mod tests {
             carrying_any,
             kind,
             target,
+            blocker: None, part: None, mention: None,
         }
     }
 
