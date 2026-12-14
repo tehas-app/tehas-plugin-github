@@ -1,0 +1,19 @@
+{
+  "name": "tickets.kinds",
+  "order": 150,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "IssueTypes"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "kinds",
+      "operation": "IssueTypes",
+      "order": 140
+    }
+  ]
+}

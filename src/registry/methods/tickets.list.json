@@ -1,0 +1,19 @@
+{
+  "name": "tickets.list",
+  "order": 170,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "IssueList"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "list",
+      "operation": "IssueList",
+      "order": 160
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "tickets.recent",
+  "order": 120,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "SearchIssues"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "recent",
+      "operation": "SearchIssues",
+      "order": 110
+    }
+  ]
+}

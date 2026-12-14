@@ -1,0 +1,34 @@
+{
+  "operation": "PullEvents",
+  "kind": "graphql",
+  "method": "POST",
+  "path": "/graphql",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "number",
+      "ty": "number",
+      "source": "argument"
+    },
+    {
+      "name": "cursor",
+      "ty": "text(255)?",
+      "source": "argument"
+    }
+  ],
+  "order": 620
+}

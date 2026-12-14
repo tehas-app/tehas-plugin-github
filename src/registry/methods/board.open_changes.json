@@ -1,0 +1,30 @@
+{
+  "name": "board.open_changes",
+  "order": 300,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "BoardPulls",
+      "BoardPullsFiles"
+    ]
+  },
+  "served": [
+    {
+      "port": "board",
+      "method": "open-changes",
+      "operation": "BoardPulls",
+      "order": 290
+    },
+    {
+      "port": "board",
+      "method": "open-changes-files",
+      "operation": "BoardPullsFiles",
+      "order": 300,
+      "comment": [
+        "The board's open changes with each change's first page of files,",
+        "the document the factory's board reads them on."
+      ]
+    }
+  ]
+}

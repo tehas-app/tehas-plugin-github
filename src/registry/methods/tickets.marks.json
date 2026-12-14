@@ -1,0 +1,19 @@
+{
+  "name": "tickets.marks",
+  "order": 160,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "LabelsWithIds"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "marks",
+      "operation": "LabelsWithIds",
+      "order": 150
+    }
+  ]
+}

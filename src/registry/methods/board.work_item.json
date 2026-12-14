@@ -1,0 +1,44 @@
+{
+  "name": "board.work_item",
+  "order": 650,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "issues.get",
+      "IssueFirst",
+      "BodyEdit",
+      "repos.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "board",
+      "method": "work-item",
+      "operation": "issues.get",
+      "order": 670,
+      "comment": [
+        "The board's work item of one ticket: the ticket read's own, the",
+        "board's name for them."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "work-item-beside",
+      "operation": "IssueFirst",
+      "order": 680
+    },
+    {
+      "port": "board",
+      "method": "work-item-edit",
+      "operation": "BodyEdit",
+      "order": 690
+    },
+    {
+      "port": "board",
+      "method": "work-item-seen",
+      "operation": "repos.get",
+      "order": 700
+    }
+  ]
+}

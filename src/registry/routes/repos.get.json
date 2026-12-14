@@ -1,0 +1,24 @@
+{
+  "operation": "repos.get",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    }
+  ],
+  "order": 60
+}

@@ -1,0 +1,44 @@
+{
+  "operation": "IssueList",
+  "kind": "graphql",
+  "method": "POST",
+  "path": "/graphql",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "cursor",
+      "ty": "text(255)?",
+      "source": "argument"
+    },
+    {
+      "name": "states",
+      "ty": "list(text(32))?",
+      "source": "argument"
+    },
+    {
+      "name": "labels",
+      "ty": "list(text(255))?",
+      "source": "argument"
+    },
+    {
+      "name": "milestone",
+      "ty": "text(255)?",
+      "source": "argument"
+    }
+  ],
+  "order": 460
+}

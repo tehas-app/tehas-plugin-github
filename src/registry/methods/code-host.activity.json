@@ -1,0 +1,19 @@
+{
+  "name": "code-host.activity",
+  "order": 320,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "PullEvents"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "activity",
+      "operation": "PullEvents",
+      "order": 350
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "operation": "SearchCount",
+  "kind": "graphql",
+  "method": "POST",
+  "path": "/graphql",
+  "origin": "api",
+  "pools": [
+    "search"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "q",
+      "ty": "text(255)",
+      "source": "argument"
+    }
+  ],
+  "order": 730
+}

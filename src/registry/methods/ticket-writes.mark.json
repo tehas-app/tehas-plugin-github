@@ -1,0 +1,15 @@
+{
+  "name": "ticket-writes.mark",
+  "order": 430,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issue_labels.add",
+      "issues.get"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "code-host.remote",
+  "order": 380,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "repos.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "remote",
+      "operation": "repos.get",
+      "order": 410
+    }
+  ]
+}

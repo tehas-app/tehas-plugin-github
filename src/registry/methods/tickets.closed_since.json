@@ -1,0 +1,19 @@
+{
+  "name": "tickets.closed_since",
+  "order": 140,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "ClosedSince"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "closed-since",
+      "operation": "ClosedSince",
+      "order": 130
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "mapping": 1,
+  "origins": [
+    {
+      "id": "api",
+      "host": "api.github.com",
+      "credential": "factory"
+    },
+    {
+      "id": "web",
+      "host": "github.com",
+      "credential": "person"
+    },
+    {
+      "id": "objects",
+      "host": "objects.githubusercontent.com",
+      "credential": "none"
+    },
+    {
+      "id": "assets",
+      "host": "release-assets.githubusercontent.com",
+      "credential": "none"
+    }
+  ]
+}

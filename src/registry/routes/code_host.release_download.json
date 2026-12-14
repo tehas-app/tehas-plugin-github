@@ -1,0 +1,22 @@
+{
+  "operation": "code_host.release_download",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/assets/{name}",
+  "origin": "assets",
+  "pools": [
+    "calls"
+  ],
+  "credential": "none",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "name",
+      "ty": "text(255)",
+      "source": "argument"
+    }
+  ],
+  "order": 790
+}

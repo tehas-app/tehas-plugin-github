@@ -1,0 +1,16 @@
+{
+  "name": "code-host-writes.comment_change",
+  "order": 590,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "pulls.get",
+      "issues.comment",
+      "tickets.notes"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

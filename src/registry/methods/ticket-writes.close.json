@@ -1,0 +1,15 @@
+{
+  "name": "ticket-writes.close",
+  "order": 480,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issues.get",
+      "issues.update"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

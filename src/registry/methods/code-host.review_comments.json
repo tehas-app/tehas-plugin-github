@@ -1,0 +1,19 @@
+{
+  "name": "code-host.review_comments",
+  "order": 360,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "pulls.review_comments"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "review-comments",
+      "operation": "pulls.review_comments",
+      "order": 580
+    }
+  ]
+}

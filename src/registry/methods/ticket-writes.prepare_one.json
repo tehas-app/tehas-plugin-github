@@ -1,0 +1,14 @@
+{
+  "name": "ticket-writes.prepare_one",
+  "order": 470,
+  "entry": {
+    "credential": "factory",
+    "writes": 2,
+    "operations": [
+      "labels.get",
+      "labels.create",
+      "labels.update"
+    ],
+    "intent": {}
+  }
+}

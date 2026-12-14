@@ -1,0 +1,16 @@
+{
+  "name": "ticket-writes.note",
+  "order": 500,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issues.get",
+      "issues.comment",
+      "tickets.notes"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "blueprints.body_edits_of",
+  "order": 250,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "BodiesHistory"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "body-edits-of",
+      "operation": "BodiesHistory",
+      "order": 240
+    }
+  ]
+}
