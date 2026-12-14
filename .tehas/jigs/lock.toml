@@ -1,0 +1,10 @@
+# Written by tehas-jig apply and new. Do not edit.
+
+[[output]]
+path = ".tehas/jigs/jigs.toml"
+kind = "region"
+jig = "jig"
+version = "1"
+spec = ".tehas/jigs/specs/jig"
+region = "jigs"
+sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
