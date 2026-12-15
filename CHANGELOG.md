@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The recorded operations follow the factory's current questions: the
+  plugin's pinned copy is the factory's corpus at the revision its copy pin
+  names, the operations now fifty nine with the two delta pulls documents
+  served, newest first and oldest first, each paginated by cursor over
+  the open, merged and closed work. The route table carries their rows,
+  each naming exactly the variables its own document declares, and the
+  manifest's table pin, the copy pin and the asking-set law follow the
+  same copy (tehas-app/tehas-plugin-github#83).
+
 - The change's reads open their handles: the targets, the reviews,
   the review notes, the conversation and the change whole answer. The
   targets read the repository's milestones with both states asked for, so
