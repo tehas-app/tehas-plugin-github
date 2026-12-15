@@ -1528,8 +1528,8 @@ impl Reports {
 }
 
 /// The world's port word of a funnel port name. The five ports of the
-/// world name themselves; a write resource is none of the five, and
-/// names as the one word the host holds as not known.
+/// world name themselves, and each write resource names the port of the
+/// realm it writes; no other word is one the host holds as known.
 fn port_word(port: &str) -> world::PortName {
     match port {
         "tickets" => world::PortName::Tickets,
@@ -1537,6 +1537,9 @@ fn port_word(port: &str) -> world::PortName {
         "code_host" => world::PortName::CodeHost,
         "identity" => world::PortName::Identity,
         "board" => world::PortName::Board,
+        "ticket_writes" => world::PortName::Tickets,
+        "blueprint_writes" => world::PortName::Blueprints,
+        "code_host_writes" => world::PortName::CodeHost,
         _ => world::PortName::Unknown,
     }
 }

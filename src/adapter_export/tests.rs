@@ -3538,8 +3538,10 @@
 
 
 
-    /// A step stops at its first part, in the world's order, with the
-    /// refusal, and nothing is done or posted.
+    /// A step that would ask more writes than the method entry carries
+    /// stops at its first part, in the world's order, with the refusal,
+    /// before any request: nothing is done, nothing is posted, and the
+    /// host is not asked.
     #[test]
     fn a_step_stops_at_its_first_part_refused() {
         let step =
@@ -3549,18 +3551,17 @@
                     markers: Vec::new(),
                     unmark,
                     mark,
-                    close: None,
+                    close: Some(wit_site::CloseReason::Done),
                 }
             };
+        // Four marks, the note and the close: six parts against the
+        // four writes the entry allows, whichever part comes first.
         let m = wit_site::Mark::Unknown;
+        let four = || vec![m.clone(), m.clone(), m.clone(), m.clone()];
         for (given, first) in [
-            (
-                step(Some(String::new()), vec![m.clone()], Vec::new()),
-                "Note",
-            ),
-            (step(None, vec![m.clone()], vec![m.clone()]), "Unmark"),
-            (step(None, Vec::new(), vec![m.clone()]), "Mark"),
-            (step(None, Vec::new(), Vec::new()), "Close"),
+            (step(Some(String::new()), four(), Vec::new()), "Note"),
+            (step(None, four(), Vec::new()), "Unmark"),
+            (step(None, Vec::new(), four()), "Mark"),
         ] {
             let writes = TicketWrites::default();
             let (applied, posted) = writes.apply(wit_site::TicketKey::Number(String::new()), given);
@@ -3888,8 +3889,8 @@
             "a second take read rows that were already taken"
         );
 
-        // A write resource is none of the world's five ports: its row
-        // names the one word the host holds as not known.
+        // A write resource's row names the port of the realm it writes:
+        // the tickets handle's tally is the tickets port's own word.
         let writes = TicketWrites::default();
         let _ = writes.mark(
             wit_site::TicketKey::Number(String::new()),
@@ -3897,7 +3898,7 @@
         );
         let rows = TicketWrites::take_reports(&writes);
         assert_eq!(rows.len(), 1, "{rows:?}");
-        assert_eq!(rows[0].port, world::PortName::Unknown);
+        assert_eq!(rows[0].port, world::PortName::Tickets);
         assert_eq!(rows[0].calls, 1);
     }
 
@@ -6217,7 +6218,7 @@
         Box::new(move |h| f(h).err())
     }
 
-    pub(crate) fn law<H: Handle>(
+    pub(crate) fn law<H: Writes>(
         handle: &H,
         calls: Vec<RefusedCall<H>>,
         take: impl Fn(&H) -> Vec<wit_site::Report>,
@@ -6231,7 +6232,8 @@
         }
         let rows = take(handle);
         assert_eq!(rows.len(), 1, "{rows:?}");
-        assert_eq!(rows[0].port, world::PortName::Unknown);
+        // A write resource's row names the port of the realm it writes.
+        assert_eq!(rows[0].port, port_word(H::PORT));
         refused(&rows[0].outcome);
         assert_eq!(rows[0].calls as usize, calls.len(), "{rows:?}");
     }
