@@ -3,8 +3,8 @@
 ## Unreleased
 
 - The recorded operations follow the factory's current questions: the
-  plugin's pinned copy is the factory's corpus at the revision the PM
-  named, the operations now fifty nine with the two delta pulls documents
+  plugin's pinned copy is the factory's corpus at the revision its copy pin
+  names, the operations now fifty nine with the two delta pulls documents
   served, newest first and oldest first, each paginated by cursor over
   the open, merged and closed work. The route table carries their rows,
   each naming exactly the variables its own document declares, and the
