@@ -996,6 +996,32 @@ fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
     assert_eq!(part, wit_site::ProposalPart::Branch);
     assert!(is_refused_invalid(&outcome), "{outcome:?}");
+    // The move's 422 is the same word with no race to tell apart: the
+    // commit made, the branch untouched, the refusal answered as the
+    // module rule names it, with no read of the ref after it.
+    let mut q = proposal();
+    same_shape(&mut q);
+    let mut fake =
+        standing(&m).instead("git.ref.update", raw(422, "{\"message\":\"Unprocessable Entity\"}"));
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &q));
+    assert_eq!(done, [wit_site::ProposalPart::Commit]);
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_refused_invalid(&outcome), "{outcome:?}");
+    assert_eq!(
+        fake.operations(),
+        [
+            "repos.get",
+            "pulls.by_head",
+            "git.ref.get",
+            "git.compare",
+            "git.blob",
+            "git.tree",
+            "git.commit",
+            "git.ref.update",
+        ],
+        "the refusal needs no read after it"
+    );
 }
 
 /// Files are read in pieces by sum from byte 0, the bytes joined are
@@ -1141,6 +1167,26 @@ fn a_write_past_the_cap_is_refused_before_the_send() {
     assert!(is_refused_unsupported(&outcome), "{outcome:?}");
     assert_eq!(fake.writes(), 3);
     assert!(!fake.operations().contains(&"git.ref"));
+    // Capped at four: the git part lands all four of its writes, and
+    // the change's open, the fifth of the call, is refused before the
+    // send: the entry names the writes of the whole call, not of one
+    // part of it.
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 4));
+    assert_eq!(
+        done,
+        [wit_site::ProposalPart::Commit, wit_site::ProposalPart::Branch]
+    );
+    assert_eq!(part, wit_site::ProposalPart::Change);
+    assert!(is_refused_unsupported(&outcome), "{outcome:?}");
+    assert_eq!(fake.writes(), 4);
+    assert!(!fake.operations().contains(&"pulls.create"));
+    // Capped at five: the whole call fits its entry, open included.
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one();
+    propose(&mut fake, &m, &given(&p), &p, &mut files, 5).expect("five covers the call");
+    assert_eq!(fake.writes(), 5);
 }
 
 /// Without the git routes — the committed mapping as the component

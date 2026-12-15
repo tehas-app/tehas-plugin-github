@@ -135,7 +135,7 @@ pub fn propose<T: Transport, F: Files>(
     if let Err(outcome) = held(p) {
         return Err(stopped(&[], BRANCH, outcome));
     }
-    let commit = {
+    let (commit, git_made) = {
         let mut bump = Bump::new(host, mapping, given, most);
         // The reads first: the repository, the branch's open changes,
         // the branch, and the commits past `base` when a `same-shape`
@@ -287,7 +287,16 @@ pub fn propose<T: Transport, F: Files>(
                     REF_MOVE,
                     &arguments,
                     Some(body),
-                    move |_, _, b| ref_of(b, &branch, &want),
+                    move |status, _, b| {
+                        if status == 422 {
+                            // The site will not take this request: the
+                            // race exception is the creation's alone,
+                            // so the move's 422 is a refusal, read as
+                            // the module rule names it.
+                            return Err(invalid());
+                        }
+                        ref_of(b, &branch, &want)
+                    },
                     move |bump| {
                         match bump.settle_read(REF_READ, &ref_call(&settle_branch), |_, _, b| {
                             ref_of(b, &settle_branch, &settle_want)
@@ -303,11 +312,13 @@ pub fn propose<T: Transport, F: Files>(
                 }
             }
         }
-        commit
+        (commit, bump.made.len() as u32)
     };
     // The change part: one open, its own reads, its closes lines, its
-    // settle (open_change, whole).
-    let mut w = Writer::new(host, Some(mapping), None, given.to_vec());
+    // settle (open_change, whole). The method's entry names the writes
+    // of the whole call, so the open holds to what the git part left.
+    let mut w = Writer::new(host, Some(mapping), None, given.to_vec())
+        .capped(most.saturating_sub(git_made));
     match writes_change::open_change(&mut w, &p.change) {
         Ok(change) => Ok(wit_site::Proposed {
             change,
