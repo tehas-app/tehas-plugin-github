@@ -30,6 +30,18 @@
 //! - A text of the call that holds marker syntax, a title, a note's
 //!   body, a block's note, is `Refused(Invalid)` before any request
 //!   ([`foreign_text`]).
+//! - A step applies its parts in the order the world gives: the note
+//!   when it has text or markers, each mark taken off, each put on, the
+//!   close; the first part that fails stops it, and the step says how
+//!   far it got and why. The most writes the method entry names is held
+//!   before the first send: a step that would ask past it answers its
+//!   refusal with nothing sent, and a cap that trips only after a write
+//!   has gone stops the step at a write that may have landed, never at
+//!   the refusal of one that sent nothing.
+//! - A ticket filed is one `POST` of `issues.create`: its text and
+//!   markers as `markers_edit::written_field` lays them, its marks as
+//!   the labels GitHub spells them, its type and its milestone as the
+//!   call gives them; its answer's number and link make its key.
 //! - A write that may have landed is settled by one read and never sent
 //!   again: the issue for a close and an edit, the issue's notes at the
 //!   place the read before counted for a note.
@@ -39,14 +51,16 @@
 //! host/markers.tsv.
 
 use serde_json::Value;
-use tehas_ports::{Lost, Outcome, Refusal, Unread};
+use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
+use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit;
 use crate::reads_graphql::revision_of;
 use crate::reads_rest::epoch;
 use crate::routes::{self, Call};
 use crate::transport::Transport;
+use crate::writes_marks::{mark, unmark};
 use crate::writes_rest::{self, unsent, Did, Field, Settled, Settler, Write, Writer};
 
 /// The read of one issue: before every write, and the settle of a close
@@ -56,6 +70,8 @@ const ISSUE: &str = "issues.get";
 const UPDATE: &str = "issues.update";
 /// The write of a comment on an issue.
 const COMMENT: &str = "issues.comment";
+/// The write of a new issue: the filing of a ticket.
+const CREATE: &str = "issues.create";
 /// The read of an issue's notes, the settle of a note.
 const NOTES: &str = "tickets.notes";
 /// The notes the settle of a note reads on one page.
@@ -256,6 +272,156 @@ pub fn edit<T: Transport>(
     w.send_settled(&write, read, settle)
 }
 
+/// How far a step got: the parts applied, in order, the part that
+/// stopped it with the outcome it met, and the note's answer when its
+/// part was done.
+pub type Applied = (
+    Vec<wit_site::StepPart>,
+    Option<(wit_site::StepPart, Outcome)>,
+    Option<wit_site::PostedCommentId>,
+);
+
+/// `ticket_writes.apply`: the step `step` applied to the ticket `key`,
+/// its parts in the order the world gives: the note when it has text or
+/// markers, each mark taken off, each put on, the close; the first part
+/// that fails stops the step, and the answer names the parts done, the
+/// part that stopped it and why, and the note's answer when its part was
+/// done (the industry's `apply`, crates/github-client/src/ports/
+/// ticket_writes.rs:695-770). The most writes `most`, what the method's
+/// entry of the methods map names, is held before the first request: a
+/// step that would ask past it answers its refusal with nothing sent and
+/// nothing done. A part refused on the cap after a write has already
+/// gone on this call stops the step at [`stop`], as a write that may
+/// have landed.
+pub fn apply<T: Transport>(
+    w: &mut Writer<'_, T>,
+    key: &wit_site::TicketKey,
+    step: &wit_site::Step,
+    most: u32,
+) -> Did<Applied> {
+    let has_note = step.note.is_some() || !step.markers.is_empty();
+    let planned = u32::try_from(
+        usize::from(has_note) + step.unmark.len() + step.mark.len() + usize::from(step.close.is_some()),
+    )
+    .unwrap_or(u32::MAX);
+    if planned > most {
+        // The count the entry carries, held before the first send: the
+        // whole step is refused, nothing of it goes.
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    let mut done: Vec<wit_site::StepPart> = Vec::new();
+    let mut posted = None;
+    if has_note {
+        let text = step.note.clone().unwrap_or_default();
+        match note(w, key, &text, &step.markers) {
+            Ok(p) => {
+                posted = Some(p);
+                done.push(wit_site::StepPart::Note);
+            }
+            Err(o) => return Ok((done, Some((wit_site::StepPart::Note, stop(w, o))), None)),
+        }
+    }
+    let parts = step
+        .unmark
+        .iter()
+        .map(|m| wit_site::StepPart::Unmark(m.clone()))
+        .chain(step.mark.iter().map(|m| wit_site::StepPart::Mark(m.clone())))
+        .chain(step.close.iter().map(|_| wit_site::StepPart::Close));
+    for part in parts {
+        let met = match &part {
+            wit_site::StepPart::Unmark(m) => unmark(w, key, m),
+            wit_site::StepPart::Mark(m) => mark(w, key, m),
+            wit_site::StepPart::Close => {
+                close(w, key, step.close.as_ref().unwrap_or(&wit_site::CloseReason::Done))
+            }
+            // The note was written above.
+            wit_site::StepPart::Note => Ok(()),
+        };
+        if let Err(o) = met {
+            return Ok((done, Some((part, stop(w, o))), posted));
+        }
+        done.push(part);
+    }
+    Ok((done, None, posted))
+}
+
+/// The outcome that stops a step at a part: a refusal of the cap met
+/// after this call has already sent a write names a write that may have
+/// landed, never the refusal of a write that sent nothing; any other
+/// failure is the part's answer as it is.
+fn stop<T: Transport>(w: &Writer<'_, T>, o: Outcome) -> Outcome {
+    match o {
+        Outcome::Refused(Refusal::Unsupported) if w.asked() > 0 => Outcome::Unavailable {
+            why: Passing::Unreachable,
+            sent: Sent::Maybe,
+        },
+        other => other,
+    }
+}
+
+/// `ticket_writes.file`: the ticket `new` filed, its text and markers as
+/// [`markers_edit::written_field`] writes them, its marks as labels, its
+/// type and its target, in one `POST` (the industry's `file_ticket`,
+/// crates/github-client/src/ports/edit_writes.rs:249-301). Before any
+/// request: a summed text, an empty title, a mark no label is and a kind
+/// this copy does not know are `Refused(Invalid)`; a target that is no
+/// milestone's number `NotFound`; an urgent priority and a parent
+/// `Refused(Unsupported)`, since GitHub files an issue with neither and
+/// this adapter writes no priority, and a part linked by a second write
+/// would leave a filed ticket without its parent when that write fails.
+/// The one `POST` sent once; one that may have landed stays
+/// `sent: Maybe`: no read of this method can find it. Once GitHub
+/// answers the new issue's number and its link is that issue's, the
+/// ticket stands and its key is the answer, whatever else the answer
+/// holds: a caller told otherwise might file it again. The marks, the
+/// target and the type are asked, not promised; what the answer does not
+/// show as asked is told no report, this port has no surface for one: a
+/// caller that needs them reads the ticket back or ensures them.
+pub fn file<T: Transport>(
+    w: &mut Writer<'_, T>,
+    new: &wit_site::NewTicket,
+) -> Did<wit_site::PostedTicketKey> {
+    let wit_out::Body::Text(text) = &new.text else {
+        return Err(invalid());
+    };
+    if new.title.trim().is_empty() {
+        return Err(invalid());
+    }
+    if new.priority != wit_site::Priority::Normal || new.parent.is_some() {
+        return writes_rest::unsupported();
+    }
+    let labels = new
+        .marks
+        .iter()
+        .map(label_word)
+        .collect::<Did<Vec<String>>>()?;
+    let kind = new.kind.as_ref().map(kind_field).transpose()?;
+    let target = new.target.as_deref().map(target_word).transpose()?;
+    // The markers of a ticket not yet filed have no item to name: they
+    // are held to the unnumbered item 0, where the in-tree adapter
+    // writes them beside no item at all (a marker naming another
+    // blueprint is refused here; the deviation is pinned by a law).
+    let (_bytes, body) = markers_edit::written_field(text, &new.markers, 0)?;
+    let mut fields = vec![("title", Field::Given(new.title.clone())), ("body", body)];
+    if !labels.is_empty() {
+        fields.push(("labels", Field::Givens(labels)));
+    }
+    if let Some(word) = target {
+        fields.push(("milestone", Field::Given(word.to_string())));
+    }
+    if let Some(field) = kind {
+        fields.push(("type", field));
+    }
+    let write = Write {
+        operation: CREATE,
+        arguments: Vec::new(),
+        body: Some(fields),
+        trigger: None,
+        taken: None,
+    };
+    w.send(&write, |_, _, b| filed_of(b))
+}
+
 // ------------------------------------------------------------ the issue
 
 /// An issue as a read or a write answers it (writes.rs:393-438).
@@ -408,4 +574,77 @@ fn invalid() -> Outcome {
 
 fn malformed() -> Outcome {
     Outcome::Unread(Unread::Malformed)
+}
+
+// ------------------------------------------------------------- the filing
+
+/// The label a filed ticket carries for `mark`: a word of the table, or
+/// a project's own name, which the call gave (the factory's
+/// port/mod.rs:75, `label_of`, over its one table). A mark no label is,
+/// an unknown case or a project's name outside the table's rule, is
+/// `Refused(Invalid)`; the words the export gives a write of a mark are
+/// the same table's (writes_marks::mark_words).
+fn label_word(mark: &wit_site::Mark) -> Did<String> {
+    match mark {
+        wit_site::Mark::Project(name) if crate::table::is_mark_name(name) => Ok(name.clone()),
+        wit_site::Mark::Project(_) => Err(invalid()),
+        other => crate::table::label(other).map(str::to_string).ok_or_else(invalid),
+    }
+}
+
+/// The body's field of a filed ticket's type, as the reads take it back
+/// (the industry's `kind_name`, crates/github-client/src/ports/
+/// link_writes.rs:237-246): the four words of the code's own, a
+/// project's own type by the name the call gave, and a kind this copy
+/// does not know `Refused(Invalid)`.
+fn kind_field(kind: &wit_site::Kind) -> Did<Field> {
+    match kind {
+        wit_site::Kind::Feature => Ok(Field::Word("Feature")),
+        wit_site::Kind::Bug => Ok(Field::Word("Bug")),
+        wit_site::Kind::Task => Ok(Field::Word("Task")),
+        wit_site::Kind::Epic => Ok(Field::Word("Epic")),
+        wit_site::Kind::Other(name) => Ok(Field::Given(name.clone())),
+        wit_site::Kind::Unknown => Err(invalid()),
+    }
+}
+
+/// The milestone's number a target's id is, as the reads make it, kept
+/// as the word the call gave it for the body to carry. Any other id
+/// names no target of this project: `NotFound` (the industry's
+/// `target_number`, crates/github-client/src/ports/link_writes.rs:250-259).
+fn target_word(id: &str) -> Did<&str> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Outcome::NotFound);
+    }
+    id.parse::<u64>()
+        .ok()
+        .filter(|n| *n > 0)
+        .map(|_| id)
+        .ok_or(Outcome::NotFound)
+}
+
+/// The answer to a filed issue: its number and its link, which must be
+/// that issue's own (the industry's `FiledKey` and `issue_link`,
+/// crates/github-client/src/ports/edit_writes.rs:189-202). An answer
+/// that does not parse or holds no number that reads is
+/// `Unread(Malformed)`; a link that is no web link, or not the issue's
+/// own page, `Unread(Inconsistent)`.
+fn filed_of(body: &[u8]) -> Did<wit_site::PostedTicketKey> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    let number = v
+        .get("number")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
+        .ok_or_else(malformed)?;
+    let link = v
+        .get("html_url")
+        .and_then(Value::as_str)
+        .ok_or_else(malformed)?;
+    if !crate::reads_rest::web_link(link) || !link.ends_with(&format!("/issues/{number}")) {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
+    Ok(wit_site::PostedTicketKey {
+        id: wit_site::TicketKey::Number(number.to_string()),
+        link: link.to_string(),
+    })
 }
