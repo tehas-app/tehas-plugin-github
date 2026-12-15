@@ -1,0 +1,1164 @@
+//! The laws of the code host realm's propose writes
+//! (`src/writes_propose.rs`): the files as blobs, the tree, the one
+//! commit, the branch, the change. Each exchange replays through a
+//! counting fake transport keyed by operation name, as the change laws
+//! do: the fake names each request by the route of the mapping whose
+//! method and path template it carries, answers it from that
+//! operation's queue of recorded answers, and keeps what it was asked;
+//! the files answer through the realm's `Files` seam by sum.
+//!
+//! The committed mapping holds no git route: the register work
+//! (tehas-app/tehas-factory#3325) adds them. These laws load the
+//! committed text and append the git rows that work adds — the rows
+//! only, on the same origin and credential as every api route — so the
+//! realm is driven over what the shipped mapping will hold, while one
+//! law (`without_the_git_routes_the_realm_fails_closed`) holds what the
+//! committed mapping itself answers today. The recordings are those of
+//! `tests/recorded/writes_propose`, each named in its PROVENANCE.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
+
+use github_adapter::bindings::exports::tehas::adapter::site as wit_site;
+use github_adapter::bindings::tehas::adapter::outcome as wit_out;
+use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
+use github_adapter::routes::{self, Mapping};
+use github_adapter::transport::{Answer, Error, Outbound, Transport};
+use github_adapter::writes_propose::{propose, Files};
+use github_adapter::writes_rest::Did;
+use serde_json::{json, Value};
+use tehas_ports::{Outcome, Refusal};
+
+// ------------------------------------------------------------ the mapping
+
+/// The git rows the register work adds: the same origin, credential and
+/// instance words as every api route of the committed text, the writes
+/// on the `writes` pool, the reads on `calls`.
+const GIT_ROWS: &str = r#"[
+ {"operation":"git.blob","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/blobs","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
+ {"operation":"git.tree","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/trees","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
+ {"operation":"git.commit","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/commits","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
+ {"operation":"git.ref","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/refs","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
+ {"operation":"git.ref.update","kind":"rest","method":"PATCH","path":"/repos/{owner}/{repo}/git/refs/{ref}","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"ref","source":"argument"}]},
+ {"operation":"git.ref.get","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/git/ref/{ref}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"ref","source":"argument"}]},
+ {"operation":"git.compare","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/compare/{range}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"range","ty":"text(512)","source":"argument"}]}
+]"#;
+
+/// The committed mapping with the git rows appended: what the shipped
+/// mapping will hold once the register work adds them.
+fn mapping() -> Mapping {
+    let mut committed: Value =
+        serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
+    let rows: Vec<Value> = serde_json::from_str(GIT_ROWS).expect("the git rows");
+    committed["routes"]
+        .as_array_mut()
+        .expect("routes")
+        .extend(rows);
+    routes::load(&committed.to_string()).expect("the mapping with the git rows loads")
+}
+
+/// The committed mapping alone, as the component reads it today.
+fn committed() -> Mapping {
+    routes::load(include_str!("../src/routes.json")).expect("the committed mapping")
+}
+
+/// Every operation the realm may ask (law g): the three of the change's
+/// open, and the git routes of the proposal.
+const OPERATIONS: [&str; 10] = [
+    "git.blob",
+    "git.commit",
+    "git.compare",
+    "git.ref",
+    "git.ref.get",
+    "git.ref.update",
+    "git.tree",
+    "pulls.by_head",
+    "pulls.create",
+    "repos.get",
+];
+
+// ------------------------------------------------------------- the words
+
+const BASE: &str = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4";
+const BLOB_SHA: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
+const TREE_SHA: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
+const COMMIT_SHA: &str = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
+/// The head commit the recorded pull request of the branch names.
+const HEAD_SHA: &str = "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7";
+const BRANCH: &str = "tehas/finish-7";
+const TITLE: &str = "Finish issue #7 from a stopped cycle";
+const MESSAGE: &str = "Propose finish 7";
+const PATH: &str = "src/widget.rs";
+const FILE_SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const FILE_BYTES: &[u8] = b"Widget.\n";
+const FILE_B64: &str = "V2lkZ2V0Lgo=";
+const NO_SUCH: &str = "{\"message\":\"Not Found\"}";
+
+/// The proposal the laws press.
+fn proposal() -> wit_site::Proposal {
+    wit_site::Proposal {
+        base: BASE.to_string(),
+        branch: BRANCH.to_string(),
+        files: vec![(PATH.to_string(), sum(FILE_SHA, FILE_BYTES.len()))],
+        message: MESSAGE.to_string(),
+        change: wit_site::NewChange {
+            head: BRANCH.to_string(),
+            base: "main".to_string(),
+            title: TITLE.to_string(),
+            body: wit_out::Body::Text("B".to_string()),
+            draft: true,
+            closes: Vec::new(),
+        },
+        takeover: wit_out::Takeover::Never,
+    }
+}
+
+fn same_shape(p: &mut wit_site::Proposal) {
+    p.takeover = wit_out::Takeover::SameShape(wit_out::TakeoverSameShape {
+        message: MESSAGE.to_string(),
+    });
+}
+
+fn sum(sha256: &str, len: usize) -> wit_out::Sum {
+    wit_out::Sum {
+        sha256: sha256.to_string(),
+        len: len.to_string(),
+    }
+}
+
+/// The words of the call, as the export collects them: the proposal's
+/// strings, whole, and each file path.
+fn given(p: &wit_site::Proposal) -> Vec<String> {
+    let mut words = vec![
+        p.base.clone(),
+        p.branch.clone(),
+        p.message.clone(),
+        p.change.head.clone(),
+        p.change.base.clone(),
+        p.change.title.clone(),
+    ];
+    for (path, _) in &p.files {
+        words.push(path.clone());
+    }
+    if let wit_out::Body::Text(body) = &p.change.body {
+        words.push(body.clone());
+    }
+    words
+}
+
+/// `given` without the words `gone` hold: the press of a call whose
+/// export gave too few words.
+fn minus(words: Vec<String>, gone: &[&str]) -> Vec<String> {
+    words
+        .into_iter()
+        .filter(|w| !gone.contains(&w.as_str()))
+        .collect()
+}
+
+// --------------------------------------------------------- the recordings
+
+/// The recorded answer `name` of `tests/recorded/writes_propose`.
+fn recorded(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/recorded/writes_propose")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// The recording `name`, mutated as JSON: the laws' answers no
+/// recording holds, made from one.
+fn edited(name: &str, mutate: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let mut v = serde_json::from_slice(&recorded(name)).expect("a recorded answer reads");
+    mutate(&mut v);
+    v.to_string().into_bytes()
+}
+
+/// The answer of `status` with the recording `name` as its body.
+fn answer(status: u16, name: &str) -> Result<Answer, Error> {
+    bytes(status, recorded(name))
+}
+
+/// The answer of `status` with `body`.
+fn bytes(status: u16, body: Vec<u8>) -> Result<Answer, Error> {
+    Ok(Answer {
+        status,
+        headers: Vec::new(),
+        body,
+    })
+}
+
+/// The answer of `status` with the text `body`.
+fn raw(status: u16, body: &str) -> Result<Answer, Error> {
+    bytes(status, body.as_bytes().to_vec())
+}
+
+/// A time limit after the request left: it may have landed.
+fn timeout() -> Result<Answer, Error> {
+    Err(Error::Timeout(WorldSent::Maybe))
+}
+
+// --------------------------------------------------------------- the fake
+
+/// One request the fake was asked: the operation it is, and the request.
+type Asked = (String, Outbound);
+
+/// The fake transport keyed by operation name: each operation answers
+/// from its own queue in turn, the last answer again past it; a request
+/// no queue holds is the host's refusal of a route it does not hold.
+struct Fake {
+    routes: Vec<(String, String, String)>,
+    answers: BTreeMap<String, VecDeque<Result<Answer, Error>>>,
+    asked: Vec<Asked>,
+}
+
+impl Fake {
+    fn new(m: &Mapping) -> Self {
+        let routes = m
+            .routes
+            .iter()
+            .filter_map(|r| {
+                Some((
+                    r.method.clone().unwrap_or_else(|| "GET".to_string()),
+                    r.path.clone()?,
+                    r.operation.clone(),
+                ))
+            })
+            .collect();
+        Self {
+            routes,
+            answers: BTreeMap::new(),
+            asked: Vec::new(),
+        }
+    }
+
+    /// The fake with `operation` answering `answer` next.
+    fn on(mut self, operation: &str, answer: Result<Answer, Error>) -> Self {
+        self.answers
+            .entry(operation.to_string())
+            .or_default()
+            .push_back(answer);
+        self
+    }
+
+    /// The fake with `operation` answering `answer` and nothing else:
+    /// the poisoned answer takes the place of what was set before.
+    fn instead(mut self, operation: &str, answer: Result<Answer, Error>) -> Self {
+        let queue = self.answers.entry(operation.to_string()).or_default();
+        queue.clear();
+        queue.push_back(answer);
+        self
+    }
+
+    /// The operations asked, in order.
+    fn operations(&self) -> Vec<&str> {
+        self.asked.iter().map(|(op, _)| op.as_str()).collect()
+    }
+
+    /// The requests of `operation`, in order.
+    fn of(&self, operation: &str) -> Vec<&Outbound> {
+        self.asked
+            .iter()
+            .filter(|(op, _)| op == operation)
+            .map(|(_, r)| r)
+            .collect()
+    }
+
+    /// How many writes were asked.
+    fn writes(&self) -> usize {
+        self.asked.iter().filter(|(_, r)| r.method != "GET").count()
+    }
+}
+
+impl Transport for Fake {
+    fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
+        let operation = self
+            .routes
+            .iter()
+            .find(|(method, path, _)| *method == request.method && *path == request.path)
+            .map(|(_, _, op)| op.clone())
+            .unwrap_or_else(|| format!("{} {}", request.method, request.path));
+        self.asked.push((operation.clone(), request.clone()));
+        let Some(answers) = self.answers.get_mut(&operation) else {
+            return Err(Error::Refused(github_adapter::transport::Rule::Route));
+        };
+        match answers.len() {
+            0 => Err(Error::Refused(github_adapter::transport::Rule::Route)),
+            1 => answers[0].clone(),
+            _ => answers.pop_front().expect("an answer"),
+        }
+    }
+}
+
+/// The fake files: the bytes each sum holds, and the asks by sum and
+/// place. The host checks the sum before it answers (wit/blobs.wit); a
+/// short answer is the law's own device for a file short of its sum.
+struct FakeFiles {
+    files: BTreeMap<String, Vec<u8>>,
+    asked: Vec<(String, u32, u32)>,
+}
+
+impl FakeFiles {
+    /// The files one proposal names: the laws' file, 8 bytes.
+    fn one() -> Self {
+        Self {
+            files: BTreeMap::from([(FILE_SHA.to_string(), FILE_BYTES.to_vec())]),
+            asked: Vec::new(),
+        }
+    }
+
+    /// The fake with the sum `sha` holding `bytes`.
+    fn with(mut self, sha: String, bytes: Vec<u8>) -> Self {
+        self.files.insert(sha, bytes);
+        self
+    }
+}
+
+impl Files for FakeFiles {
+    fn read(&mut self, file: &wit_out::Sum, at: u32, len: u32) -> Did<Vec<u8>> {
+        self.asked.push((file.sha256.clone(), at, len));
+        let Some(bytes) = self.files.get(&file.sha256) else {
+            return Err(Outcome::Refused(Refusal::Invalid));
+        };
+        let from = usize::try_from(at).unwrap_or(usize::MAX);
+        let to = bytes
+            .len()
+            .min(from.saturating_add(usize::try_from(len).unwrap_or(usize::MAX)));
+        Ok(if from < to {
+            bytes[from..to].to_vec()
+        } else {
+            Vec::new()
+        })
+    }
+}
+
+/// The proposal pressed over `fake` and `files`, uncapped.
+fn press(
+    m: &Mapping,
+    fake: &mut Fake,
+    files: &mut FakeFiles,
+    p: &wit_site::Proposal,
+) -> Result<wit_site::Proposed, wit_site::AppliedProposalPart> {
+    propose(fake, m, &given(p), p, files, u32::MAX)
+}
+
+// ----------------------------------------------------------------- helps
+
+/// The parts done, the part that stopped, and its outcome, read out of
+/// the answer.
+fn stopped(
+    got: Result<wit_site::Proposed, wit_site::AppliedProposalPart>,
+) -> (Vec<wit_site::ProposalPart>, wit_site::ProposalPart, wit_out::Outcome) {
+    let err = match got {
+        Ok(proposed) => panic!("the proposal answered {proposed:?}"),
+        Err(err) => err,
+    };
+    let (part, outcome) = err.stopped.expect("a part that stopped");
+    (err.done, part, outcome)
+}
+
+/// The world's outcome has no equality of its own (the bindings write
+/// it as data): each law reads the case it expects through one of
+/// these.
+fn is_refused_invalid(outcome: &wit_out::Outcome) -> bool {
+    matches!(outcome, wit_out::Outcome::Refused(wit_out::Refusal::Invalid))
+}
+
+fn is_refused_exists(outcome: &wit_out::Outcome) -> bool {
+    matches!(outcome, wit_out::Outcome::Refused(wit_out::Refusal::Exists))
+}
+
+fn is_refused_unsupported(outcome: &wit_out::Outcome) -> bool {
+    matches!(outcome, wit_out::Outcome::Refused(wit_out::Refusal::Unsupported))
+}
+
+fn is_unread_malformed(outcome: &wit_out::Outcome) -> bool {
+    matches!(outcome, wit_out::Outcome::Unread(wit_out::Unread::Malformed))
+}
+
+fn is_unread_inconsistent(outcome: &wit_out::Outcome) -> bool {
+    matches!(outcome, wit_out::Outcome::Unread(wit_out::Unread::Inconsistent))
+}
+
+fn is_maybe_timeout(outcome: &wit_out::Outcome) -> bool {
+    matches!(
+        outcome,
+        wit_out::Outcome::Unavailable(wit_out::OutcomeUnavailable {
+            why: wit_out::Passing::Timeout,
+            sent: wit_out::Sent::Maybe,
+        })
+    )
+}
+
+fn is_not_sent_timeout(outcome: &wit_out::Outcome) -> bool {
+    matches!(
+        outcome,
+        wit_out::Outcome::Unavailable(wit_out::OutcomeUnavailable {
+            why: wit_out::Passing::Timeout,
+            sent: wit_out::Sent::No,
+        })
+    )
+}
+
+/// The JSON body a request sent.
+fn body(request: &Outbound) -> Value {
+    serde_json::from_slice(request.body.as_deref().unwrap_or_default()).expect("a JSON body")
+}
+
+/// Every request the fake was asked is one of the realm's operations, a
+/// route of the mapping on the instance's repository with the factory's
+/// credential, on the api origin, with no word of the host's in it
+/// (law g).
+fn only_the_instances_routes(m: &Mapping, fake: &Fake) {
+    for (op, request) in &fake.asked {
+        assert!(OPERATIONS.contains(&op.as_str()), "asked {op}");
+        let route = m.route(op).expect("a route");
+        assert_eq!(route.credential, "factory", "{op}");
+        assert_eq!(request.origin, "api", "{op}");
+        assert!(
+            request.path == "/repos/{owner}/{repo}"
+                || request.path.starts_with("/repos/{owner}/{repo}/"),
+            "{op}: {}",
+            request.path
+        );
+        for (name, _) in &request.args {
+            assert!(name != "owner" && name != "repo", "{op}: {name}");
+        }
+    }
+}
+
+/// The fake of the clean reads: the repository, no open change, and the
+/// branch absent.
+fn clean(m: &Mapping) -> Fake {
+    Fake::new(m)
+        .on("repos.get", answer(200, "repos-get-widget.json"))
+        .on("pulls.by_head", raw(200, "[]"))
+        .on("git.ref.get", raw(404, NO_SUCH))
+}
+
+/// The fake of the clean writes over the absent branch.
+fn builds(m: &Mapping) -> Fake {
+    clean(m)
+        .on("git.blob", answer(201, "blob-created.json"))
+        .on("git.tree", answer(201, "tree-created.json"))
+        .on("git.commit", answer(201, "commit-created.json"))
+        .on("git.ref", answer(201, "ref-at-commit.json"))
+        .on("pulls.create", answer(201, "pull-41-created.json"))
+}
+
+/// The standing branch, at another commit than the proposal's.
+fn standing(m: &Mapping) -> Fake {
+    builds(m)
+        .instead("git.ref.get", answer(200, "ref-there.json"))
+        .on("git.compare", answer(200, "compare-one.json"))
+}
+
+// ------------------------------------------------------------------ laws
+
+/// The clean proposal: the reads first, then one blob of the file's
+/// sum with its bytes in base64, the tree over `base` with the file's
+/// entry, the one commit of the message and that base its one parent,
+/// the branch created at the commit, and one open of the change; the
+/// answer names the change and the head it opened at.
+#[test]
+fn the_proposal_uploads_builds_makes_places_and_opens() {
+    let m = mapping();
+    let p = proposal();
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one();
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("proposed");
+    assert_eq!(proposed.change.id, "41");
+    assert_eq!(proposed.change.link, "https://github.com/acme/widget/pull/41");
+    assert_eq!(proposed.head, COMMIT_SHA);
+    assert_eq!(
+        fake.operations(),
+        [
+            "repos.get",
+            "pulls.by_head",
+            "git.ref.get",
+            "git.blob",
+            "git.tree",
+            "git.commit",
+            "git.ref",
+            "repos.get",
+            "pulls.by_head",
+            "pulls.create",
+        ]
+    );
+    assert_eq!(fake.writes(), 5);
+    assert_eq!(files.asked, vec![(FILE_SHA.to_string(), 0, 8)]);
+    assert_eq!(
+        body(fake.of("git.blob")[0]),
+        json!({"content": FILE_B64, "encoding": "base64"})
+    );
+    assert_eq!(
+        body(fake.of("git.tree")[0]),
+        json!({"base_tree": BASE, "tree": [{"path": PATH, "mode": "100644", "type": "blob", "sha": BLOB_SHA}]})
+    );
+    assert_eq!(
+        body(fake.of("git.commit")[0]),
+        json!({"message": format!("{MESSAGE}\n"), "tree": TREE_SHA, "parents": [BASE]})
+    );
+    assert_eq!(
+        body(fake.of("git.ref")[0]),
+        json!({"ref": format!("refs/heads/{BRANCH}"), "sha": COMMIT_SHA})
+    );
+    assert_eq!(
+        body(fake.of("pulls.create")[0]),
+        json!({"title": TITLE, "head": BRANCH, "base": "main", "body": "B", "draft": true})
+    );
+    only_the_instances_routes(&m, &fake);
+}
+
+/// A press of a proposal already made: one open change of the branch
+/// answers the same change and the head the site holds it at, with
+/// nothing sent and no git request at all.
+#[test]
+fn a_change_already_open_answers_the_same_change_with_no_writes() {
+    let m = mapping();
+    let p = proposal();
+    let mut fake = Fake::new(&m)
+        .on("repos.get", answer(200, "repos-get-widget.json"))
+        .on("pulls.by_head", answer(200, "pulls-of-head-41.json"));
+    let mut files = FakeFiles::one();
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("the same change");
+    assert_eq!(proposed.change.id, "41");
+    assert_eq!(proposed.change.link, "https://github.com/acme/widget/pull/41");
+    assert_eq!(proposed.head, HEAD_SHA);
+    assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"]);
+    assert_eq!(fake.writes(), 0);
+    assert!(files.asked.is_empty(), "a file was read for nothing");
+}
+
+/// Two open changes of the branch answer `unread` of `inconsistent`:
+/// the realm does not choose one. Nothing is sent.
+#[test]
+fn two_open_changes_are_unread_inconsistent() {
+    let m = mapping();
+    let p = proposal();
+    // Two distinct pulls of the head: the recording holds one.
+    let list = serde_json::from_slice::<Value>(&recorded("pulls-of-head-41.json")).expect("json");
+    let one = list[0].clone();
+    let other = {
+        let mut o = one.clone();
+        o["number"] = json!(42);
+        o["html_url"] = json!("https://github.com/acme/widget/pull/42");
+        o
+    };
+    let both = json!([one, other]).to_string();
+    let mut fake = Fake::new(&m)
+        .on("repos.get", answer(200, "repos-get-widget.json"))
+        .on("pulls.by_head", raw(200, &both));
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert!(done.is_empty());
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_unread_inconsistent(&outcome), "{outcome:?}");
+    assert_eq!(fake.writes(), 0);
+}
+
+/// The inputs the port's rules hold before any request: an unknown
+/// takeover rule, a summed body, marker syntax, a head that is not the
+/// branch, names outside git's rules, a base that is no commit, paths
+/// that are no product files, sums that are no sums, a path named
+/// twice, one sum with two lengths — each answers `refused` of
+/// `invalid` at the branch with nothing asked and no file read.
+#[test]
+fn a_bad_input_is_refused_before_any_request() {
+    let m = mapping();
+    /// One twist of the proposal the law presses.
+    type Twist = fn(&mut wit_site::Proposal);
+    let cases: Vec<(&str, Twist)> = vec![
+        ("an unknown takeover rule", |p| {
+            p.takeover = wit_out::Takeover::Unknown;
+        }),
+        ("a summed body", |p| {
+            p.change.body = wit_out::Body::Summed(sum(FILE_SHA, 1));
+        }),
+        ("marker syntax in the title", |p| {
+            p.change.title = format!("{TITLE} <!-- tehas:x -->");
+        }),
+        ("marker syntax in the body", |p| {
+            p.change.body = wit_out::Body::Text("<!-- tehas:x -->".to_string());
+        }),
+        ("a head that is not the branch", |p| {
+            p.change.head = "tehas/other".to_string();
+        }),
+        ("an empty branch", |p| {
+            p.branch = String::new();
+        }),
+        ("a branch of two dots", |p| {
+            p.branch = "a..b".to_string();
+        }),
+        ("a branch with a tilde", |p| {
+            p.branch = "tehas~x".to_string();
+        }),
+        ("a base ref of a question mark", |p| {
+            p.change.base = "ma?in".to_string();
+        }),
+        ("a short base commit", |p| {
+            p.base = "abc".to_string();
+        }),
+        ("an upper-case base commit", |p| {
+            p.base = BASE.to_uppercase();
+        }),
+        ("an empty file path", |p| {
+            p.files[0].0 = String::new();
+        }),
+        ("an absolute file path", |p| {
+            p.files[0].0 = "/etc/x".to_string();
+        }),
+        ("a file path walking out", |p| {
+            p.files[0].0 = "a/../../b".to_string();
+        }),
+        ("a backslashed file path", |p| {
+            p.files[0].0 = "a\\b".to_string();
+        }),
+        ("one path named twice", |p| {
+            p.files.push((PATH.to_string(), sum(FILE_SHA, 8)));
+        }),
+        ("a short sum", |p| {
+            p.files[0].1.sha256 = "ab".to_string();
+        }),
+        ("an upper-case sum", |p| {
+            p.files[0].1.sha256 = FILE_SHA.to_uppercase();
+        }),
+        ("a length with a letter", |p| {
+            p.files[0].1.len = "8x".to_string();
+        }),
+        ("a negative length", |p| {
+            p.files[0].1.len = "-8".to_string();
+        }),
+        ("a signed length", |p| {
+            p.files[0].1.len = "+8".to_string();
+        }),
+        ("a length past 4 GiB", |p| {
+            p.files[0].1.len = "4294967296".to_string();
+        }),
+        ("one sum with two lengths", |p| {
+            p.files.push(("other.md".to_string(), sum(FILE_SHA, 9)));
+        }),
+    ];
+    for (what, twist) in cases {
+        let mut p = proposal();
+        twist(&mut p);
+        let mut fake = builds(&m);
+        let mut files = FakeFiles::one();
+        let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+        assert!(done.is_empty(), "{what}: named parts done");
+        assert_eq!(part, wit_site::ProposalPart::Branch, "{what}");
+        assert!(is_refused_invalid(&outcome), "{what}: {outcome:?}");
+        assert!(fake.asked.is_empty(), "{what}: {:?} asked", fake.operations());
+        assert!(files.asked.is_empty(), "{what}: a file was read");
+    }
+}
+
+/// `never` and `own-without-change` never move a standing branch, nor
+/// may they answer that they could tell it was theirs: the component
+/// knows no word of its own account. The commit was made; the branch
+/// stands where it was.
+#[test]
+fn a_standing_branch_is_never_moved_by_never_or_own_without_change() {
+    let m = mapping();
+    for takeover in [wit_out::Takeover::Never, wit_out::Takeover::OwnWithoutChange] {
+        let mut p = proposal();
+        p.takeover = takeover.clone();
+        let mut fake = standing(&m);
+        let mut files = FakeFiles::one();
+        let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+        assert_eq!(done, [wit_site::ProposalPart::Commit], "{takeover:?}");
+        assert_eq!(part, wit_site::ProposalPart::Branch, "{takeover:?}");
+        assert!(is_refused_exists(&outcome), "{takeover:?}: {outcome:?}");
+        assert_eq!(fake.writes(), 3, "{takeover:?}");
+        assert!(
+            !fake.operations().contains(&"git.ref.update")
+                && !fake.operations().contains(&"git.ref"),
+            "{takeover:?}: the branch was written"
+        );
+        assert!(
+            !fake.operations().contains(&"git.compare"),
+            "{takeover:?}: the compare was read for nothing"
+        );
+    }
+}
+
+/// `same-shape` moves the branch only for the one commit past `base`
+/// with one parent and the proposal's message (white space at the end
+/// aside): then the force move, then the change, at the new commit.
+/// Two commits, two parents, or another message is `refused` of
+/// `exists` with the commit made and the branch untouched.
+#[test]
+fn same_shape_moves_only_the_one_commit_the_proposal_made() {
+    let m = mapping();
+    let mut p = proposal();
+    same_shape(&mut p);
+    // The one commit: moved, and pressed on to the change.
+    let mut fake = standing(&m).on("git.ref.update", answer(200, "ref-at-commit.json"));
+    let mut files = FakeFiles::one();
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("moved and opened");
+    assert_eq!(proposed.head, COMMIT_SHA);
+    assert_eq!(
+        fake.operations(),
+        [
+            "repos.get",
+            "pulls.by_head",
+            "git.ref.get",
+            "git.compare",
+            "git.blob",
+            "git.tree",
+            "git.commit",
+            "git.ref.update",
+            "repos.get",
+            "pulls.by_head",
+            "pulls.create",
+        ]
+    );
+    assert_eq!(
+        body(fake.of("git.ref.update")[0]),
+        json!({"sha": COMMIT_SHA, "force": true})
+    );
+    assert_eq!(
+        fake.of("git.ref.update")[0].args,
+        vec![("ref".to_string(), format!("heads/{BRANCH}"))]
+    );
+    // No other shape moves it.
+    let no_moves: [(&str, Vec<u8>); 3] = [
+        (
+            "another message",
+            edited("compare-one.json", |v| {
+                v["commits"][0]["commit"]["message"] = json!("Someone else's work\n");
+            }),
+        ),
+        (
+            "two parents",
+            edited("compare-one.json", |v| {
+                v["commits"][0]["parents"]
+                    .as_array_mut()
+                    .expect("parents")
+                    .push(json!({"sha": "f6".repeat(20)}));
+            }),
+        ),
+        (
+            "two commits",
+            edited("compare-one.json", |v| {
+                v["commits"]
+                    .as_array_mut()
+                    .expect("commits")
+                    .push(json!({"sha": "9b".repeat(20), "parents": [], "commit": {}}));
+            }),
+        ),
+    ];
+    for (what, compare) in no_moves {
+        let mut fake = standing(&m).instead("git.compare", bytes(200, compare));
+        let mut files = FakeFiles::one();
+        let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+        assert_eq!(done, [wit_site::ProposalPart::Commit], "{what}");
+        assert_eq!(part, wit_site::ProposalPart::Branch, "{what}");
+        assert!(is_refused_exists(&outcome), "{what}: {outcome:?}");
+        assert!(
+            !fake.operations().contains(&"git.ref.update"),
+            "{what}: the branch was moved"
+        );
+    }
+}
+
+/// The branch already stands at this proposal's commit: no move is
+/// sent, and the change opens all the same at that commit.
+#[test]
+fn a_branch_at_this_proposals_commit_needs_no_move() {
+    let m = mapping();
+    let mut p = proposal();
+    same_shape(&mut p);
+    let mut fake = standing(&m).instead("git.ref.get", answer(200, "ref-at-commit.json"));
+    let mut files = FakeFiles::one();
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("opened at the standing commit");
+    assert_eq!(proposed.head, COMMIT_SHA);
+    assert!(
+        !fake.operations().contains(&"git.ref.update")
+            && !fake.operations().contains(&"git.ref"),
+        "the branch was written: {:?}",
+        fake.operations()
+    );
+}
+
+/// A write that may have landed stays `sent: Maybe`, is never sent
+/// again, and stops the call at its part; the parts already made are
+/// named done. Past it, nothing is asked.
+#[test]
+fn a_write_that_may_have_landed_stops_the_call_and_is_never_sent_again() {
+    let m = mapping();
+    let p = proposal();
+    for (failed, asked) in [("git.blob", 4), ("git.tree", 5), ("git.commit", 6)] {
+        let mut fake = builds(&m).instead(failed, timeout());
+        let mut files = FakeFiles::one();
+        let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+        assert!(done.is_empty(), "{failed}");
+        assert_eq!(part, wit_site::ProposalPart::Commit, "{failed}");
+        assert!(is_maybe_timeout(&outcome), "{failed}: {outcome:?}");
+        assert_eq!(fake.asked.len(), asked, "{failed}: {:?}", fake.operations());
+    }
+    // The branch: the commit was made.
+    let mut fake = builds(&m).instead("git.ref", timeout());
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert_eq!(done, [wit_site::ProposalPart::Commit]);
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_maybe_timeout(&outcome), "{outcome:?}");
+    assert_eq!(fake.asked.len(), 7, "past a Maybe nothing is asked");
+    // The change: the commit and the branch are made; the open's own
+    // one settle read finds no change of the head, and it stays Maybe.
+    let mut fake = builds(&m).instead("pulls.create", timeout());
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert_eq!(done, [wit_site::ProposalPart::Commit, wit_site::ProposalPart::Branch]);
+    assert_eq!(part, wit_site::ProposalPart::Change);
+    assert!(is_maybe_timeout(&outcome), "{outcome:?}");
+    assert_eq!(
+        fake.operations(),
+        [
+            "repos.get",
+            "pulls.by_head",
+            "git.ref.get",
+            "git.blob",
+            "git.tree",
+            "git.commit",
+            "git.ref",
+            "repos.get",
+            "pulls.by_head",
+            "pulls.create",
+            "pulls.by_head",
+        ]
+    );
+}
+
+/// A move that may have landed is settled by exactly one read of the
+/// ref: found at the new commit it is done and the change opens; found
+/// unmoved it stays `Maybe`; a ref gone says nothing was sent.
+#[test]
+fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
+    let m = mapping();
+    let mut p = proposal();
+    same_shape(&mut p);
+    // Done by the settle: the second read of the ref finds the move.
+    let mut fake = standing(&m)
+        .on("git.ref.get", answer(200, "ref-at-commit.json"))
+        .instead("git.ref.update", timeout());
+    let mut files = FakeFiles::one();
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("settled as moved");
+    assert_eq!(proposed.head, COMMIT_SHA);
+    assert_eq!(
+        fake.operations(),
+        [
+            "repos.get",
+            "pulls.by_head",
+            "git.ref.get",
+            "git.compare",
+            "git.blob",
+            "git.tree",
+            "git.commit",
+            "git.ref.update",
+            "git.ref.get",
+            "repos.get",
+            "pulls.by_head",
+            "pulls.create",
+        ]
+    );
+    // Found unmoved: the write stays Maybe, nothing after it is asked.
+    let mut fake = standing(&m).instead("git.ref.update", timeout());
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert_eq!(done, [wit_site::ProposalPart::Commit]);
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_maybe_timeout(&outcome), "{outcome:?}");
+    assert_eq!(fake.operations().len(), 9, "the settle read is the last ask");
+    assert_eq!(fake.of("git.ref.get").len(), 2, "exactly one settle read");
+    // A ref that is gone says nothing was sent.
+    let mut fake = standing(&m)
+        .on("git.ref.get", raw(404, NO_SUCH))
+        .instead("git.ref.update", timeout());
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert_eq!(done, [wit_site::ProposalPart::Commit]);
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_not_sent_timeout(&outcome), "{outcome:?}");
+    assert_eq!(fake.of("pulls.create").len(), 0, "no change follows a move that did not land");
+}
+
+/// An answer that does not hold its shape is the named unread, never a
+/// made-up value: an object with no sha, a sha that is no commit, a
+/// ref of another name, an answer that is no list, a branch created at
+/// another commit.
+#[test]
+fn an_answer_that_does_not_hold_is_unread() {
+    let m = mapping();
+    let p = proposal();
+    let cases = [
+        (
+            "a blob answer with no sha",
+            "git.blob",
+            raw(201, "{}"),
+            wit_site::ProposalPart::Commit,
+            vec![],
+            is_unread_malformed as fn(&wit_out::Outcome) -> bool,
+            4,
+        ),
+        (
+            "a commit answer of no commit",
+            "git.commit",
+            raw(201, "{\"sha\":\"xyz\"}"),
+            wit_site::ProposalPart::Commit,
+            vec![],
+            is_unread_malformed,
+            6,
+        ),
+        (
+            "the branch read of another name",
+            "git.ref.get",
+            answer(200, "ref-other-name.json"),
+            wit_site::ProposalPart::Branch,
+            vec![],
+            is_unread_inconsistent,
+            3,
+        ),
+        (
+            "a head answer that is no list",
+            "pulls.by_head",
+            raw(200, "{}"),
+            wit_site::ProposalPart::Branch,
+            vec![],
+            is_unread_malformed,
+            2,
+        ),
+        (
+            "the branch created at another commit",
+            "git.ref",
+            answer(201, "ref-there.json"),
+            wit_site::ProposalPart::Branch,
+            vec![wit_site::ProposalPart::Commit],
+            is_unread_inconsistent,
+            7,
+        ),
+    ];
+    for (what, operation, poisoned, part, done, holds, asked) in cases {
+        let mut fake = builds(&m).instead(operation, poisoned);
+        let mut files = FakeFiles::one();
+        let (got_done, got_part, got_outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+        assert_eq!(got_done, done, "{what}");
+        assert_eq!(got_part, part, "{what}");
+        assert!(holds(&got_outcome), "{what}: {got_outcome:?}");
+        assert_eq!(fake.asked.len(), asked, "{what}: {:?}", fake.operations());
+    }
+}
+
+/// A 422 the site gives a git write is the port's `refused` of
+/// `invalid`; the 422 of the branch's creation, GitHub's word for a ref
+/// that raced in, is told apart by one read of the ref: found, it is
+/// `exists`; gone, it stays `invalid`.
+#[test]
+fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
+    let m = mapping();
+    let p = proposal();
+    for operation in ["git.blob", "git.tree", "git.commit"] {
+        let mut fake = builds(&m).instead(operation, raw(422, "{\"message\":\"Unprocessable Entity\"}"));
+        let mut files = FakeFiles::one();
+        let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+        assert!(done.is_empty(), "{operation}");
+        assert_eq!(part, wit_site::ProposalPart::Commit, "{operation}");
+        assert!(is_refused_invalid(&outcome), "{operation}: {outcome:?}");
+    }
+    // A ref that raced in: the one read finds it, so it exists.
+    let mut fake = builds(&m)
+        .instead("git.ref", raw(422, "{\"message\":\"Reference already exists\"}"))
+        .on("git.ref.get", answer(200, "ref-there.json"));
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert_eq!(done, [wit_site::ProposalPart::Commit]);
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_refused_exists(&outcome), "{outcome:?}");
+    assert_eq!(
+        fake.operations(),
+        [
+            "repos.get",
+            "pulls.by_head",
+            "git.ref.get",
+            "git.blob",
+            "git.tree",
+            "git.commit",
+            "git.ref",
+            "git.ref.get",
+        ],
+        "one read of the ref tells the 422 apart"
+    );
+    // Still gone: it was no race.
+    let mut fake =
+        builds(&m).instead("git.ref", raw(422, "{\"message\":\"Unprocessable Entity\"}"));
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert_eq!(done, [wit_site::ProposalPart::Commit]);
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_refused_invalid(&outcome), "{outcome:?}");
+}
+
+/// Files are read in pieces by sum from byte 0, the bytes joined are
+/// what the blob carries; one sum of two paths uploads one blob; a sum
+/// of no bytes asks no read; a file short of its sum is the unread it
+/// is, and no blob goes of it.
+#[test]
+fn files_are_read_in_pieces_by_sum_and_one_sum_uploads_one_blob() {
+    let m = mapping();
+    // The piece at a time: two asks cover the sum, base64 of the join.
+    let big = vec![7u8; 1_500_000];
+    let big_sha = "1c".repeat(32);
+    let mut p = proposal();
+    p.files = vec![("big.bin".to_string(), sum(&big_sha, big.len()))];
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one().with(big_sha.clone(), big.clone());
+    press(&m, &mut fake, &mut files, &p).expect("the big file proposed");
+    assert_eq!(
+        files.asked,
+        vec![(big_sha.clone(), 0, 1 << 20), (big_sha, 1 << 20, 451_424)]
+    );
+    let content = body(fake.of("git.blob")[0])["content"]
+        .as_str()
+        .expect("the content")
+        .to_string();
+    assert_eq!(content.len(), big.len().div_ceil(3) * 4);
+    assert!(content.bytes().all(|b| b.is_ascii()), "base64 is ASCII");
+    // One sum, two paths: one blob, two entries of the same sha.
+    let mut p = proposal();
+    p.files.push(("README.md".to_string(), sum(FILE_SHA, 8)));
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one();
+    press(&m, &mut fake, &mut files, &p).expect("both paths");
+    assert_eq!(fake.of("git.blob").len(), 1, "one sum uploads one blob");
+    assert_eq!(files.asked.len(), 1, "one sum is read once");
+    let entries = body(fake.of("git.tree")[0])["tree"]
+        .as_array()
+        .expect("the tree")
+        .clone();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["path"], json!(PATH));
+    assert_eq!(entries[1]["path"], json!("README.md"));
+    assert_eq!(entries[0]["sha"], json!(BLOB_SHA));
+    assert_eq!(entries[1]["sha"], json!(BLOB_SHA));
+    // No bytes promised, no read asked: the empty file still uploads.
+    let empty_sha = "2d".repeat(32);
+    let mut p = proposal();
+    p.files = vec![("empty".to_string(), sum(&empty_sha, 0))];
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one().with(empty_sha, Vec::new());
+    press(&m, &mut fake, &mut files, &p).expect("the empty file proposed");
+    assert!(files.asked.is_empty(), "a sum of no bytes asks no read");
+    assert_eq!(body(fake.of("git.blob")[0])["content"], json!(""));
+    // Short of its sum: the answer cannot be read whole, and no blob
+    // is sent.
+    let short_sha = "3e".repeat(32);
+    let mut p = proposal();
+    p.files = vec![("short".to_string(), sum(&short_sha, 8))];
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one().with(short_sha.clone(), vec![7u8; 5]);
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert!(done.is_empty());
+    assert_eq!(part, wit_site::ProposalPart::Commit);
+    assert!(is_unread_malformed(&outcome), "{outcome:?}");
+    assert_eq!(
+        files.asked,
+        vec![(short_sha.clone(), 0, 8), (short_sha, 5, 3)]
+    );
+    assert!(
+        !fake.operations().contains(&"git.blob"),
+        "a short file was uploaded"
+    );
+}
+
+/// The body holds the call's words and the code's own, with the blobs'
+/// bytes and this call's own ids: a word the call did not give is
+/// `refused` of `invalid` before the send that would have carried it,
+/// with the writes before it made and none after.
+#[test]
+fn a_word_the_call_did_not_give_is_refused_before_the_send() {
+    let m = mapping();
+    for (gone, writes) in [
+        // The file path is held before its upload.
+        (vec![PATH], 0),
+        // The base joins the tree body, after the uploads.
+        (vec![BASE], 1),
+        // The message joins the commit body, after the tree.
+        (vec![MESSAGE], 2),
+        // The branch joins the branch body, after the commit.
+        (vec![BRANCH], 3),
+    ] {
+        let p = proposal();
+        let words = minus(given(&p), &gone);
+        let mut fake = builds(&m);
+        let mut files = FakeFiles::one();
+        let (done, part, outcome) = stopped(propose(&mut fake, &m, &words, &p, &mut files, u32::MAX));
+        assert!(is_refused_invalid(&outcome), "{gone:?}: {outcome:?}");
+        assert_eq!(fake.writes(), writes, "{gone:?}: {:?}", fake.operations());
+        if writes <= 2 {
+            assert!(done.is_empty(), "{gone:?}");
+            assert_eq!(part, wit_site::ProposalPart::Commit, "{gone:?}");
+        } else {
+            assert_eq!(done, [wit_site::ProposalPart::Commit], "{gone:?}");
+            assert_eq!(part, wit_site::ProposalPart::Branch, "{gone:?}");
+        }
+    }
+    // The move's path value is the branch under the code's own
+    // `heads/`: a call that gave no branch sends no move.
+    let mut p = proposal();
+    same_shape(&mut p);
+    let words = minus(given(&p), &[BRANCH]);
+    let mut fake = standing(&m);
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(propose(&mut fake, &m, &words, &p, &mut files, u32::MAX));
+    assert_eq!(done, [wit_site::ProposalPart::Commit]);
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_refused_invalid(&outcome), "{outcome:?}");
+    assert!(!fake.operations().contains(&"git.ref.update"));
+}
+
+/// A call makes at most the writes its method's entry names: the write
+/// that would go over is `refused` of `unsupported` with nothing sent
+/// past it, by the one rule of the cap.
+#[test]
+fn a_write_past_the_cap_is_refused_before_the_send() {
+    let m = mapping();
+    let p = proposal();
+    // Capped at one: the blob is sent, the tree would be the second.
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 1));
+    assert!(done.is_empty());
+    assert_eq!(part, wit_site::ProposalPart::Commit);
+    assert!(is_refused_unsupported(&outcome), "{outcome:?}");
+    assert_eq!(fake.writes(), 1);
+    // Capped at three: the commit is made; the branch would be the
+    // fourth write.
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 3));
+    assert_eq!(done, [wit_site::ProposalPart::Commit]);
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_refused_unsupported(&outcome), "{outcome:?}");
+    assert_eq!(fake.writes(), 3);
+    assert!(!fake.operations().contains(&"git.ref"));
+}
+
+/// Without the git routes — the committed mapping as the component
+/// reads it today, before the register work adds them — the proposal
+/// fails closed: the branch read names no route, and no write is sent.
+#[test]
+fn without_the_git_routes_the_realm_fails_closed() {
+    let m = committed();
+    let p = proposal();
+    let mut fake = Fake::new(&m)
+        .on("repos.get", answer(200, "repos-get-widget.json"))
+        .on("pulls.by_head", raw(200, "[]"));
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert!(done.is_empty());
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_refused_unsupported(&outcome), "{outcome:?}");
+    assert_eq!(fake.writes(), 0);
+    assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"]);
+    assert!(files.asked.is_empty());
+}
