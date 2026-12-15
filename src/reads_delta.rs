@@ -49,7 +49,7 @@ use crate::reads_rest::{
 use crate::routes::Call;
 use crate::web_words::Instance;
 
-/// The one cursor text this module writes and reads. Any other text is
+/// The one cursor text this module writes and reads. Other texts are
 /// refused: no older text reaches this module.
 const VERSION: &str = "v1";
 
