@@ -25,3 +25,16 @@ pulls-of-head-other-head.json: from the factory's samples/open-change/pulls-of-h
 pulls-of-head-two.json: from the factory's samples/open-change/pulls-of-head-two.json: two open pull requests of the head
 pulls-open-all.json: made by hand from pulls-of-head-41.json and pull-8-open.json: every open pull request, as GitHub answers when it does not take the head filter; the factory's samples hold none
 repos-get-widget.json: from the factory's recorded/code-host/widget/repo.json: the repository acme/widget, the same bytes as tests/recorded/code-host/widget/repo.json here
+git-ref-v1.json: made by hand: the tag ref v1 at pull request 8's head commit; GitHub's git/ref answer, which its sample set holds none of
+git-ref-v1-other.json: made by hand from git-ref-v1.json: the tag ref v1 at another commit, the head moved from under it; no sample holds one
+merge-8-done.json: made by hand: GitHub's answer to a merge asked, `merged` true at pull request 8's head commit; the factory's writer kept no answer
+merge-8-head-moved.json: made by hand: GitHub's 409 words to a merge whose head sha moved; the factory's writer kept no answer
+merge-8-refused.json: made by hand: GitHub's 2xx to a merge asked that says it did not merge; the factory's writer kept no answer
+pull-8-closed.json: made by hand from pull-8-open.json: pull request 8 closed; the factory's samples hold no closed pull request of 8
+pull-8-draft.json: made by hand from pull-8-open.json: pull request 8 as a draft; the factory's samples hold no draft pull request of 8
+pull-8-edited.json: made by hand from pull-8-open.json: pull request 8 with its title and body as the edit asks them
+pull-8-head-moved.json: made by hand from pull-8-open.json: pull request 8 with its head at another commit; the factory's samples hold none
+pull-8-mergeable-false.json: made by hand from pull-8-open.json: pull request 8 the site says it cannot merge; the factory's samples hold none
+pull-8-merged.json: made by hand from pull-8-open.json: pull request 8 merged, closed with `merged` true as GitHub's REST answers it
+refs-created-v1.json: made by hand: GitHub's answer to the tag ref v1 made at pull request 8's head commit; the factory's writer kept no answer
+refs-create-422.json: made by hand: GitHub's 422 words to a ref made at a commit it does not hold; the factory's writer kept no answer
