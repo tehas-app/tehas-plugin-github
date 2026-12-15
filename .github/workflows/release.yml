@@ -46,7 +46,9 @@ jobs:
     # are dealt over SHARDS jobs, shard N on the forge runner labelled
     # kani-shard-N: sorted, every SHARDS-th from index N-1, so each
     # harness runs in exactly one shard.
-    needs: kind
+    # Last, after every other job (std4 section 7): no proof time on a
+    # commit that fails the gate.
+    needs: [kind, gate]
     if: ${{ needs.kind.outputs.skip-proofs != 'true' }}
     runs-on: [self-hosted, "kani-shard-${{ matrix.shard }}"]
     timeout-minutes: 90
