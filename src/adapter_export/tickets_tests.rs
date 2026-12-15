@@ -37,6 +37,9 @@ use super::tests::served_of;
             ("tickets", "ticket-seen", "repos.get"),
             // The targets, and the change whole and its three lists.
             ("tickets", "targets", "tickets.targets"),
+            // What one account opened since a time, the rest list with
+            // the account's word as its creator.
+            ("tickets", "filed-by", "tickets.filed_by"),
         ];
         let got = served_of("tickets");
         assert_eq!(got, want);
