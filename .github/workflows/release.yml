@@ -1,5 +1,6 @@
 # The release workflow (plugin standard std4 section 3a): on a v* tag on
-# the protected main, it checks out the tagged commit, runs the one build
+# the protected main, or an alpha or a beta on v22_riphub, where 2.0 is
+# made, it runs the gate of check.yml on the tagged commit, then the one build
 # command bin/build offline with the pinned toolchain, attests the
 # package, and attaches it as the release's one asset,
 # <name>-<tag>.plugin.tgz. A tag with a hyphen (v1.0.0-rc.1) makes a
@@ -102,13 +103,22 @@ jobs:
           # -j needs terse output.
           CARGO_NET_OFFLINE=true "$KANI_BIN" kani -Z stubbing --exact "${filters[@]}" -j 2 --output-format terse
 
+  gate:
+    # The gate of every pull request, check.yml's jobs without its
+    # proofs, on the tagged commit: no release, an alpha included, goes
+    # out untested.
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+
   release:
-    # A final and a release candidate wait for the proofs to pass; an
-    # alpha or a beta, whose proofs job is skipped, does not. A failed
-    # kind job releases nothing.
-    needs: [kind, proofs]
+    # Every release waits for the gate. A final and a release candidate
+    # wait for the proofs to pass too; an alpha or a beta, whose proofs
+    # job is skipped, does not. A failed kind job releases nothing.
+    needs: [kind, gate, proofs]
     if: >-
       ${{ !cancelled() && needs.kind.result == 'success' &&
+      needs.gate.result == 'success' &&
       (needs.proofs.result == 'success' ||
       (needs.proofs.result == 'skipped' && needs.kind.outputs.skip-proofs == 'true')) }}
     # GitHub's hosted runner: the package is never built on a machine of
@@ -126,13 +136,21 @@ jobs:
           persist-credentials: false
           # The tag's commit is checked against main's history.
           fetch-depth: 0
-      - name: the tag names this commit, on main
+      - name: the tag names this commit, on main, or an alpha or a beta on v22_riphub
         env:
           TAG: ${{ github.ref_name }}
+          PRE: ${{ needs.kind.outputs.skip-proofs }}
         run: |
-          git fetch --no-tags origin main
+          git fetch --no-tags origin main v22_riphub
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
-          git merge-base --is-ancestor HEAD origin/main
+          # An rc and a final stand on main. An alpha or a beta of 2.0 may
+          # stand on v22_riphub, the branch it is made on.
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            [ "$PRE" = true ] && git merge-base --is-ancestor HEAD origin/v22_riphub || {
+              echo "$TAG is not on main, nor an alpha or a beta on v22_riphub" >&2
+              exit 1
+            }
+          fi
       - name: no release of this tag exists yet
         env:
           GH_TOKEN: ${{ github.token }}
