@@ -349,7 +349,7 @@ fn folded(
 /// alone, apart from a `pull_request` run, which tests its merge with
 /// the base. A run not yet started is the newest of its fold, so its
 /// own status (queued, so pending) decides; a start that is no time is
-/// `Unread(Malformed)`, as the run cannot be placed. Any other run, of
+/// `Unread(Malformed)`, as the run cannot be placed. Every other run, of
 /// another App or of a suite the workflow runs do not map, keeps 129's
 /// fold: by App, suite and name, the newest the highest id. That can
 /// make no false pass, and only that suite pays.
