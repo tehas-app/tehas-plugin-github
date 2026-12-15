@@ -3884,6 +3884,15 @@
         "no": "number"
       }
     },
+    "blueprints.several": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "issues.get",
+        "BodyEdit",
+        "tickets.notes"
+      ]
+    },
     "ticket-writes.close_at": {
       "credential": "factory",
       "writes": 1,
@@ -3894,6 +3903,14 @@
       "intent": {
         "no": "number"
       }
+    },
+    "blueprints.attachments": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "issues.get",
+        "BodyEdit"
+      ]
     },
     "ticket-writes.note": {
       "credential": "factory",

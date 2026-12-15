@@ -143,7 +143,8 @@ use wit_site::GuestBlueprints;
     #[test]
     fn the_served_reads_are_the_reads_the_component_answers() {
         let want: Vec<(&str, &str, &str)> = vec![
-            // The blueprint realm: its edits, beside the tickets' notes.
+            // The blueprint realm: its edits, beside the tickets' notes,
+            // its batch of single reads, and the blueprint's own files.
             ("blueprints", "search", "SearchIssues"),
             ("blueprints", "body-edits", "BodiesHistory"),
             ("blueprints", "body-edits-of", "BodiesHistory"),
@@ -153,6 +154,8 @@ use wit_site::GuestBlueprints;
             ("blueprints", "blueprint-notes", "tickets.notes"),
             ("blueprints", "comments", "issues.get"),
             ("blueprints", "comments-by-id", "comments.get"),
+            ("blueprints", "several", "issues.get"),
+            ("blueprints", "attachments", "issues.get"),
         ];
         let got = served_of("blueprints");
         assert_eq!(got, want);

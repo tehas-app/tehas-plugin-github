@@ -587,12 +587,28 @@ const SERVED_READS: &[ServedRead] = &[
         method: "comments-by-id",
         operation: "comments.get",
     },
+    // The batch of single reads the factory's port makes: one
+    // blueprint read a number, in the order asked, each number with
+    // its own answer.
+    ServedRead {
+        port: "blueprints",
+        method: "several",
+        operation: "issues.get",
+    },
     // The one read of the repository a ticket's 404 takes, to tell the
     // issue's absence from a refused read (tehas-app/tehas-factory#4083).
     ServedRead {
         port: "tickets",
         method: "ticket-seen",
         operation: "repos.get",
+    },
+    // The blueprint read at the depth of no notes; the body's files
+    // are read out of it by the site's rule for its links, with no
+    // request of their own.
+    ServedRead {
+        port: "blueprints",
+        method: "attachments",
+        operation: "issues.get",
     },
     // The targets, on GitHub's milestone list, and the change whole:
     // the pull request's rest read, its pages of conversation comments,
