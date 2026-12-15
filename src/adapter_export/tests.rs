@@ -207,7 +207,9 @@
             carrying_any: Vec::new(),
             kind: None,
             target: None,
-            blocker: None, part: None, mention: None,
+            blocker: None,
+            part: None,
+            mention: None,
         }
     }
 
@@ -244,7 +246,9 @@
             carrying_any,
             kind,
             target,
-            blocker: None, part: None, mention: None,
+            blocker: None,
+            part: None,
+            mention: None,
         }
     }
 
