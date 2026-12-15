@@ -43,6 +43,7 @@ pub mod markers_edit;
 pub mod reads_graphql;
 pub mod reads_rest;
 pub mod routes;
+pub mod site_words;
 pub mod status;
 pub mod table;
 pub mod transport;
