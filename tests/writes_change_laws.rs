@@ -1,5 +1,6 @@
 //! The laws of the code host realm's change writes
-//! (`src/writes_change.rs`): a change opened, and a comment on it. Each
+//! (`src/writes_change.rs`): a change opened, a comment on it, and the
+//! edit, the close, the merge and the tag. Each
 //! write is driven through the one [`Writer`] over a fake transport keyed
 //! by operation name: the fake names each request by the route of the
 //! mapping its method and path template are, answers it from that
@@ -10,9 +11,12 @@
 //! The parity reference is the factory's in-tree adapter:
 //! `console/github/src/port/code_host_writes/open.rs` (the whole file),
 //! `console/github/src/port/code_host_writes.rs` (`comment_change`,
-//! 102 to 123, and `pull_before`, 193 to 199), and its laws
+//! 102 to 123, and `pull_before`, 193 to 199), its laws
 //! `console/github/tests/open_change.rs`, whose closing line cases are
-//! copied here as data with their lines.
+//! copied here as data with their lines, and for the edit, the close,
+//! the merge and the tag the built-in adapter's
+//! `crates/github-client/src/ports/code_host_writes.rs` (`edit_of`,
+//! `close_of`, `merge_of` and `tag_of`).
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -25,7 +29,7 @@ use github_adapter::transport::{Answer, Error, Outbound, Transport};
 use github_adapter::writes_change;
 use github_adapter::writes_rest::Writer;
 use serde_json::Value;
-use tehas_ports::{Outcome, Passing, Refusal, Sent, Unread};
+use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
 
 // ------------------------------------------------------------ the mapping
 
@@ -37,12 +41,19 @@ fn mapping() -> Mapping {
 
 /// Every operation the realm may ask (law g): open_change's
 /// `repos.get`, `pulls.by_head` and `pulls.create`; comment_change's
-/// `pulls.get`, `issues.comment` and its settle's `tickets.notes`.
-const OPERATIONS: [&str; 6] = [
+/// `pulls.get`, `issues.comment` and its settle's `tickets.notes`; the
+/// edit and the close, whose read is `pulls.get` and whose write is
+/// `pulls.update`; the merge's `pulls.merge`; and the tag's
+/// `git.get_ref` and `git.create_ref`.
+const OPERATIONS: [&str; 10] = [
+    "git.create_ref",
+    "git.get_ref",
     "issues.comment",
     "pulls.by_head",
     "pulls.create",
     "pulls.get",
+    "pulls.merge",
+    "pulls.update",
     "repos.get",
     "tickets.notes",
 ];
@@ -275,6 +286,61 @@ fn comment(
         id: p.id,
         link: p.link,
     })
+}
+
+/// The head commit of `pull-8-open.json`, as the merge and the tag take it.
+const AT: &str = "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1";
+
+/// `edit_change` of `title` and `body` on change `no` over `fake`, with
+/// the words the export gives; `markers` as given.
+fn edit(
+    m: &Mapping,
+    fake: &mut Fake,
+    no: &str,
+    title: Option<&str>,
+    body: Option<&str>,
+    markers: &wit::MarkerEdit,
+) -> Result<String, Outcome> {
+    let mut given = vec![no.to_string()];
+    given.extend(title.iter().map(|t| t.to_string()));
+    given.extend(body.iter().map(|b| b.to_string()));
+    let mut w = Writer::new(fake, Some(m), None, given);
+    writes_change::edit_change(&mut w, &no.to_string(), title, body, markers)
+}
+
+/// `close_change` of `no` over `fake`, with the words the export gives.
+fn close(m: &Mapping, fake: &mut Fake, no: &str) -> Result<(), Outcome> {
+    let mut w = Writer::new(fake, Some(m), None, vec![no.to_string()]);
+    writes_change::close_change(&mut w, &no.to_string())
+}
+
+/// `merge` of `no` at `head` by `how` over `fake`, with the words the
+/// export gives.
+fn merge(
+    m: &Mapping,
+    fake: &mut Fake,
+    no: &str,
+    head: &str,
+    how: wit::MergeHow,
+) -> Result<(), Outcome> {
+    let mut w = Writer::new(
+        fake,
+        Some(m),
+        None,
+        vec![no.to_string(), head.to_string()],
+    );
+    writes_change::merge(&mut w, &no.to_string(), &head.to_string(), how)
+}
+
+/// `tag` of `name` at `at` over `fake`, with the words the export gives.
+fn tag(m: &Mapping, fake: &mut Fake, name: &str, at: &str) -> Result<(), Outcome> {
+    let mut w = Writer::new(
+        fake,
+        Some(m),
+        None,
+        vec![name.to_string(), at.to_string()],
+    );
+    writes_change::tag(&mut w, &name.to_string(), &at.to_string())
 }
 
 /// A fake that finds the repository and no open pull request of the
@@ -1089,6 +1155,534 @@ fn a_comment_settle_claims_only_an_app_accounts_comment() {
     }
 }
 
+// ------------------------------------------------------------- the edit
+
+/// The words a body carries that no marker edit asks.
+fn no_markers() -> wit::MarkerEdit {
+    wit::MarkerEdit {
+        set: Vec::new(),
+        drop: Vec::new(),
+    }
+}
+
+/// The title and body of `pull-8-edited.json`, the edit that applies.
+const NEW_TITLE: &str = "The settings page, in the new frame";
+const NEW_BODY: &str = "The settings page, in the new frame, with the plan's notes.\n\nCloses #7";
+
+/// An edit reads the change (`pulls.get`), then one `PATCH` of
+/// `pulls.update` carries what differs from what was read; the answer
+/// is held to what was sent, and its link answers (code_host_writes.rs
+/// 654-698, `edit_of`). What does not differ is not sent; nothing to
+/// send is done with the read link, with nothing asked after the read.
+#[test]
+fn an_edit_reads_the_change_then_patches_what_differs() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", answer(200, "pull-8-edited.json"));
+    let link = edit(&m, &mut fake, "8", Some(NEW_TITLE), Some(NEW_BODY), &no_markers())
+        .expect("edited");
+    assert_eq!(link, "https://github.com/acme/widget/pull/8");
+    assert_eq!(fake.operations(), ["pulls.get", "pulls.update"]);
+    let patch = fake.of("pulls.update")[0];
+    assert_eq!(patch.method, "PATCH");
+    assert_eq!(patch.path, "/repos/{owner}/{repo}/pulls/{no}");
+    assert_eq!(patch.args, pairs(&[("no", "8")]));
+    assert_eq!(
+        json(patch),
+        serde_json::json!({ "title": NEW_TITLE, "body": NEW_BODY })
+    );
+    only_the_instances_routes(&m, &fake);
+    // Nothing to send: the read link answers with no write.
+    let mut fake = Fake::new(&m).on("pulls.get", answer(200, "pull-8-open.json"));
+    let link = edit(
+        &m,
+        &mut fake,
+        "8",
+        Some("Settings page"),
+        Some("The settings page, as the plan says.\n\nCloses #7"),
+        &no_markers(),
+    )
+    .expect("nothing to edit");
+    assert_eq!(link, "https://github.com/acme/widget/pull/8");
+    assert_eq!(fake.operations(), ["pulls.get"]);
+    // Only what differs goes in the body.
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on(
+            "pulls.update",
+            bytes(
+                200,
+                edited(
+                    "pull-8-edited.json",
+                    &[(
+                        r#"The settings page, in the new frame, with the plan's notes.\n\nCloses #7"#,
+                        r#"The settings page, as the plan says.\n\nCloses #7"#,
+                    )],
+                ),
+            ),
+        );
+    edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()).expect("titled");
+    assert_eq!(
+        json(fake.of("pulls.update")[0]),
+        serde_json::json!({ "title": NEW_TITLE })
+    );
+}
+
+/// A marker edit is `Refused(Unsupported)`, a blank title and a body
+/// with marker syntax `Refused(Invalid)`, and a number that is no change
+/// number `Refused(Invalid)`, all before any request (edit_of:655-668).
+#[test]
+fn an_edit_refuses_markers_and_bad_words_before_any_request() {
+    let m = mapping();
+    let fake = || {
+        Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.update", answer(200, "pull-8-edited.json"))
+    };
+    let markers = wit::MarkerEdit {
+        set: vec![wit::Marker::HoldCleared],
+        drop: Vec::new(),
+    };
+    let mut f = fake();
+    assert_eq!(
+        edit(&m, &mut f, "8", Some("T"), None, &markers),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert!(f.asked.is_empty());
+    let mut f = fake();
+    assert_eq!(
+        edit(&m, &mut f, "8", None, None, &markers),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert!(f.asked.is_empty(), "a drop alone is no edit of words");
+    for title in ["", "   "] {
+        let mut f = fake();
+        assert_eq!(
+            edit(&m, &mut f, "8", Some(title), Some("Body."), &no_markers()),
+            Err(INVALID),
+            "{title:?}"
+        );
+        assert!(f.asked.is_empty(), "{title:?}");
+    }
+    for body in ["Done <!-- tehas:park issue=7 -->", "<!--tehas:hold-cleared-->"] {
+        let mut f = fake();
+        assert_eq!(
+            edit(&m, &mut f, "8", None, Some(body), &no_markers()),
+            Err(INVALID),
+            "{body}"
+        );
+        assert!(f.asked.is_empty(), "{body}");
+    }
+    for no in ["0", "08", "x", "", "-8"] {
+        let mut f = fake();
+        assert_eq!(
+            edit(&m, &mut f, no, Some("T"), None, &no_markers()),
+            Err(INVALID),
+            "{no}"
+        );
+        assert!(f.asked.is_empty(), "{no}");
+    }
+}
+
+/// A `PATCH` whose answer did not apply what was sent is `Forbidden`;
+/// one that may have landed is settled by exactly one read and never
+/// sent again: the change as sent is done, the change still as it was
+/// is `sent: No`, anything else stays `sent: Maybe` (edit_of:676-697).
+#[test]
+fn an_edit_answer_that_did_not_apply_is_forbidden_and_a_maybe_settles_once() {
+    let m = mapping();
+    // The answer came back as it was read: the edit did not apply.
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", answer(200, "pull-8-open.json"));
+    assert_eq!(
+        edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()),
+        Err(Outcome::Forbidden)
+    );
+    for (found, want) in [
+        (answer(200, "pull-8-edited.json"), Ok("https://github.com/acme/widget/pull/8".to_string())),
+        (answer(200, "pull-8-open.json"), Err(not_sent(Passing::Timeout))),
+        (raw(500, ""), Err(maybe(Passing::Timeout))),
+    ] {
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.get", found.clone())
+            .on("pulls.update", timeout());
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            vec!["8".to_string(), NEW_TITLE.to_string()],
+        );
+        let no = "8".to_string();
+        let got = writes_change::edit_change(&mut w, &no, Some(NEW_TITLE), None, &no_markers());
+        assert_eq!(got, want, "{found:?}");
+        assert_eq!(fake.writes(), 1, "{found:?}: sent again");
+        assert_eq!(fake.of("pulls.get").len(), 2, "{found:?}");
+        only_the_instances_routes(&m, &fake);
+    }
+}
+
+// ------------------------------------------------------------ the close
+
+/// A close reads the change: open is one `PATCH` of `pulls.update`
+/// setting the state `closed`, its answer and one settle read held to
+/// it; closed is done with nothing sent; merged is `Refused(Invalid)`
+/// (code_host_writes.rs:527-557, `close_of`).
+#[test]
+fn a_close_reads_the_change_then_patches_the_state_closed() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", answer(200, "pull-8-closed.json"));
+    close(&m, &mut fake, "8").expect("closed");
+    assert_eq!(fake.operations(), ["pulls.get", "pulls.update"]);
+    let patch = fake.of("pulls.update")[0];
+    assert_eq!(patch.method, "PATCH");
+    assert_eq!(patch.args, pairs(&[("no", "8")]));
+    assert_eq!(json(patch), serde_json::json!({ "state": "closed" }));
+    only_the_instances_routes(&m, &fake);
+    // Closed already: done with nothing sent.
+    let mut fake = Fake::new(&m).on("pulls.get", answer(200, "pull-8-closed.json"));
+    assert_eq!(close(&m, &mut fake, "8"), Ok(()));
+    assert_eq!(fake.writes(), 0);
+    // Merged: tehas-ports' fake, a merged change does not close.
+    let mut fake = Fake::new(&m).on("pulls.get", answer(200, "pull-8-merged.json"));
+    assert_eq!(close(&m, &mut fake, "8"), Err(INVALID));
+    assert_eq!(fake.writes(), 0);
+}
+
+/// A close whose answer is not closed is `Forbidden`; one that may have
+/// landed is settled by exactly one read and never sent again: closed
+/// is done, still open is `sent: No`, anything else stays `sent: Maybe`
+/// (close_of:544-556).
+#[test]
+fn a_close_answer_not_closed_is_forbidden_and_a_maybe_settles_once() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", answer(200, "pull-8-open.json"));
+    assert_eq!(close(&m, &mut fake, "8"), Err(Outcome::Forbidden));
+    for (found, want) in [
+        (answer(200, "pull-8-closed.json"), Ok(())),
+        (answer(200, "pull-8-open.json"), Err(not_sent(Passing::Timeout))),
+        (raw(500, ""), Err(maybe(Passing::Timeout))),
+    ] {
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.get", found.clone())
+            .on("pulls.update", timeout());
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["8".to_string()]);
+        let no = "8".to_string();
+        let got = writes_change::close_change(&mut w, &no);
+        assert_eq!(got, want, "{found:?}");
+        assert_eq!(fake.writes(), 1, "{found:?}: sent again");
+        assert_eq!(fake.of("pulls.get").len(), 2, "{found:?}");
+        only_the_instances_routes(&m, &fake);
+    }
+}
+
+// ------------------------------------------------------------ the merge
+
+/// A merge reads the change, then one `PUT` of `pulls.merge` gives the
+/// head and the way, and its `merged` true answers
+/// (code_host_writes.rs:739-806, `merge_of`).
+#[test]
+fn a_merge_reads_the_change_then_puts_the_head_and_the_way() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.merge", answer(200, "merge-8-done.json"));
+    merge(&m, &mut fake, "8", AT, wit::MergeHow::Squash).expect("merged");
+    assert_eq!(fake.operations(), ["pulls.get", "pulls.merge"]);
+    let put = fake.of("pulls.merge")[0];
+    assert_eq!(put.method, "PUT");
+    assert_eq!(put.path, "/repos/{owner}/{repo}/pulls/{no}/merge");
+    assert_eq!(put.args, pairs(&[("no", "8")]));
+    assert_eq!(
+        json(put),
+        serde_json::json!({ "sha": AT, "merge_method": "squash" })
+    );
+    only_the_instances_routes(&m, &fake);
+    for (how, word) in [
+        (wit::MergeHow::Merge, "merge"),
+        (wit::MergeHow::Rebase, "rebase"),
+    ] {
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.merge", answer(200, "merge-8-done.json"));
+        merge(&m, &mut fake, "8", AT, how).expect("merged");
+        assert_eq!(json(fake.of("pulls.merge")[0])["merge_method"], word);
+    }
+}
+
+/// The read before the `PUT` holds the race: merged at that head is a
+/// merge that landed; merged at another or closed is
+/// `Refused(NotMergeable)`; a head moved since is `Conflict(HeadMoved)`;
+/// a draft and a change the site will not merge are
+/// `Refused(NotMergeable)`; the site's default way and an unknown one
+/// are refused, the first `Unsupported` and the second `Invalid`; a
+/// head that is no commit word is `Refused(Invalid)`. None asks
+/// anything (merge_of:745-776; the wit: an unknown way never reaches a
+/// request).
+#[test]
+fn what_a_merge_refuses_before_asking_is_refused_by_the_read_or_the_words() {
+    let m = mapping();
+    let reading = |pull: &str| {
+        Fake::new(&m)
+            .on("pulls.get", answer(200, pull))
+            .on("pulls.merge", answer(200, "merge-8-done.json"))
+    };
+    let mut fake = reading("pull-8-merged.json");
+    assert_eq!(merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge), Ok(()));
+    assert_eq!(fake.writes(), 0, "a merge at the head is done with nothing sent");
+    let at_other = "b".repeat(40);
+    let mut fake = reading("pull-8-merged.json");
+    assert_eq!(
+        merge(&m, &mut fake, "8", &at_other, wit::MergeHow::Merge),
+        Err(Outcome::Refused(Refusal::NotMergeable))
+    );
+    assert_eq!(fake.operations(), ["pulls.get"], "the read alone");
+    let mut fake = reading("pull-8-closed.json");
+    assert_eq!(
+        merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge),
+        Err(Outcome::Refused(Refusal::NotMergeable))
+    );
+    assert_eq!(fake.operations(), ["pulls.get"], "the read alone");
+    let mut fake = reading("pull-8-head-moved.json");
+    assert_eq!(
+        merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge),
+        Err(Outcome::Conflict(Lost::HeadMoved)),
+        "the head moved since the call was made"
+    );
+    assert_eq!(fake.operations(), ["pulls.get"], "the read alone");
+    let mut fake = reading("pull-8-draft.json");
+    assert_eq!(
+        merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge),
+        Err(Outcome::Refused(Refusal::NotMergeable))
+    );
+    assert_eq!(fake.operations(), ["pulls.get"], "the read alone");
+    let mut fake = reading("pull-8-mergeable-false.json");
+    assert_eq!(
+        merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge),
+        Err(Outcome::Refused(Refusal::NotMergeable)),
+        "what GitHub answers 405 for, the read says before the send"
+    );
+    assert_eq!(fake.operations(), ["pulls.get"], "the read alone");
+    for (how, want) in [
+        (wit::MergeHow::Site, Outcome::Refused(Refusal::Unsupported)),
+        (wit::MergeHow::Unknown, INVALID),
+    ] {
+        let mut fake = reading("pull-8-open.json");
+        assert_eq!(merge(&m, &mut fake, "8", AT, how), Err(want), "{how:?}");
+        assert!(fake.asked.is_empty(), "{how:?}");
+    }
+    for head in ["a".repeat(39), "a".repeat(41), "z".repeat(40), String::new()] {
+        let mut fake = reading("pull-8-open.json");
+        assert_eq!(
+            merge(&m, &mut fake, "8", &head, wit::MergeHow::Merge),
+            Err(INVALID),
+            "{head:?}"
+        );
+        assert!(fake.asked.is_empty(), "{head:?}");
+    }
+}
+
+/// The `PUT` itself: a 409 is the race GitHub answers the same way the
+/// read did, `Conflict(HeadMoved)`; a 2xx that says it did not merge is
+/// `Refused(NotMergeable)`; one that may have landed is settled by
+/// exactly one read and never sent again (merge_of:782-805).
+#[test]
+fn a_merge_409_is_the_race_and_a_maybe_settles_by_one_read() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.merge", answer(409, "merge-8-head-moved.json"));
+    assert_eq!(
+        merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge),
+        Err(Outcome::Conflict(Lost::HeadMoved))
+    );
+    assert_eq!(fake.writes(), 1);
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.merge", answer(200, "merge-8-refused.json"));
+    assert_eq!(
+        merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge),
+        Err(Outcome::Refused(Refusal::NotMergeable))
+    );
+    // The settle read still open leaves the merge `sent: Maybe`: asked
+    // again on the same call, the one write is not sent a second time
+    // and the Maybe stands. (A settle read that itself failed is
+    // covered by the comment law's twin: there the read before the
+    // second send cannot stand either.)
+    for (found, want, retry) in [
+        (answer(200, "pull-8-merged.json"), Ok(()), false),
+        (answer(200, "pull-8-open.json"), Err(maybe(Passing::Timeout)), true),
+        (raw(500, ""), Err(maybe(Passing::Timeout)), false),
+    ] {
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.get", found.clone())
+            .on("pulls.merge", timeout());
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            vec!["8".to_string(), AT.to_string()],
+        );
+        let no = "8".to_string();
+        let head = AT.to_string();
+        let got = writes_change::merge(&mut w, &no, &head, wit::MergeHow::Merge);
+        assert_eq!(got, want, "{found:?}");
+        if retry {
+            let Err(stays) = &want else {
+                unreachable!("a retry case is a Maybe")
+            };
+            assert_eq!(
+                writes_change::merge(&mut w, &no, &head, wit::MergeHow::Merge),
+                Err(stays.clone()),
+                "{found:?}"
+            );
+        }
+        assert_eq!(fake.writes(), 1, "{found:?}: sent again");
+        only_the_instances_routes(&m, &fake);
+    }
+}
+
+// --------------------------------------------------------------- the tag
+
+/// A tag reads the tag: no ref is one `POST` of `git.create_ref` making
+/// `refs/tags/<name>` at the commit, whose answer is held to that commit
+/// (code_host_writes.rs:808-848, `tag_of`).
+#[test]
+fn a_tag_reads_the_tag_then_makes_the_ref() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("git.get_ref", raw(404, "{}"))
+        .on("git.create_ref", answer(201, "refs-created-v1.json"));
+    tag(&m, &mut fake, "v1", AT).expect("tagged");
+    assert_eq!(fake.operations(), ["git.get_ref", "git.create_ref"]);
+    let read = fake.of("git.get_ref")[0];
+    assert_eq!(read.path, "/repos/{owner}/{repo}/git/ref/tags/{name}");
+    assert_eq!(read.args, pairs(&[("name", "v1")]));
+    let post = fake.of("git.create_ref")[0];
+    assert_eq!(post.method, "POST");
+    assert_eq!(post.path, "/repos/{owner}/{repo}/git/refs");
+    assert!(post.args.is_empty());
+    assert_eq!(
+        json(post),
+        serde_json::json!({ "ref": "refs/tags/v1", "sha": AT })
+    );
+    only_the_instances_routes(&m, &fake);
+}
+
+/// The tag read first: the commit it names is done with nothing sent;
+/// another commit is `Conflict(Elsewhere)`; a ref of another name in
+/// the answer is `Unread(Inconsistent)`; a name that is no tag and a
+/// commit that is no word are `Refused(Invalid)` before any request
+/// (tag_of:810-830).
+#[test]
+fn a_tag_holds_its_ref_and_refuses_bad_words_before_asking() {
+    let m = mapping();
+    let mut fake = Fake::new(&m).on("git.get_ref", answer(200, "git-ref-v1.json"));
+    assert_eq!(tag(&m, &mut fake, "v1", AT), Ok(()));
+    assert_eq!(fake.writes(), 0);
+    let mut fake = Fake::new(&m).on("git.get_ref", answer(200, "git-ref-v1-other.json"));
+    assert_eq!(
+        tag(&m, &mut fake, "v1", AT),
+        Err(Outcome::Conflict(Lost::Elsewhere))
+    );
+    assert_eq!(fake.writes(), 0);
+    for name in ["a/b", "", "a b", "../x"] {
+        let mut fake = Fake::new(&m)
+            .on("git.get_ref", raw(404, "{}"))
+            .on("git.create_ref", answer(201, "refs-created-v1.json"));
+        assert_eq!(tag(&m, &mut fake, name, AT), Err(INVALID), "{name:?}");
+        assert!(fake.asked.is_empty(), "{name:?}");
+    }
+    for at in ["a".repeat(39), "a".repeat(41), "g".repeat(40)] {
+        let mut fake = Fake::new(&m)
+            .on("git.get_ref", raw(404, "{}"))
+            .on("git.create_ref", answer(201, "refs-created-v1.json"));
+        assert_eq!(tag(&m, &mut fake, "v1", &at), Err(INVALID), "{at}");
+        assert!(fake.asked.is_empty(), "{at}");
+    }
+}
+
+/// The `POST` itself: a 422 of GitHub's `Object does not exist` words is
+/// `NotFound`, its 422 of other words no ref made; an answer made at
+/// another commit is `Unread(Inconsistent)`; one that may have landed is
+/// settled by exactly one read of the tag and never sent again
+/// (tag_of:832-847).
+#[test]
+fn a_tag_422_of_no_object_is_not_found_and_a_maybe_settles_by_one_read() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("git.get_ref", raw(404, "{}"))
+        .on("git.create_ref", answer(422, "refs-create-422.json"));
+    assert_eq!(tag(&m, &mut fake, "v1", AT), Err(Outcome::NotFound));
+    assert_eq!(fake.writes(), 1);
+    let mut fake = Fake::new(&m)
+        .on("git.get_ref", raw(404, "{}"))
+        .on("git.create_ref", raw(422, r#"{"message":"Reference already exists"}"#));
+    assert_eq!(
+        tag(&m, &mut fake, "v1", AT),
+        Err(Outcome::Unread(Unread::Malformed))
+    );
+    let other = bytes(
+        201,
+        edited("refs-created-v1.json", &[(AT, &"b".repeat(40))]),
+    );
+    let mut fake = Fake::new(&m)
+        .on("git.get_ref", raw(404, "{}"))
+        .on("git.create_ref", other);
+    assert_eq!(
+        tag(&m, &mut fake, "v1", AT),
+        Err(Outcome::Unread(Unread::Inconsistent))
+    );
+    // A settle read still finding no ref leaves the tag `sent: Maybe`:
+    // asked again on the same call, the one `POST` is not sent a second
+    // time and the Maybe stands. (A settle read finding the ref at
+    // another commit is the same Maybe; its second read would speak
+    // over the standing one, as the comment law's twin holds.)
+    for (found, want, retry) in [
+        (answer(200, "git-ref-v1.json"), Ok(()), false),
+        (answer(200, "git-ref-v1-other.json"), Err(maybe(Passing::Timeout)), false),
+        (raw(404, "{}"), Err(maybe(Passing::Timeout)), true),
+    ] {
+        let mut fake = Fake::new(&m)
+            .on("git.get_ref", raw(404, "{}"))
+            .on("git.get_ref", found.clone())
+            .on("git.create_ref", timeout());
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            vec!["v1".to_string(), AT.to_string()],
+        );
+        let name = "v1".to_string();
+        let at = AT.to_string();
+        let got = writes_change::tag(&mut w, &name, &at);
+        assert_eq!(got, want, "{found:?}");
+        if retry {
+            let Err(stays) = &want else {
+                unreachable!("a retry case is a Maybe")
+            };
+            assert_eq!(
+                writes_change::tag(&mut w, &name, &at),
+                Err(stays.clone()),
+                "{found:?}"
+            );
+        }
+        assert_eq!(fake.writes(), 1, "{found:?}: sent again");
+        // The settle read, plus the one read the retried call makes
+        // before the standing Maybe stops its send.
+        assert_eq!(fake.of("git.get_ref").len(), 2 + usize::from(retry), "{found:?}");
+        only_the_instances_routes(&m, &fake);
+    }
+}
+
 // ------------------------------------------------------------- the routes
 
 /// (g) Every request of every path of both writes goes only to the
@@ -1138,6 +1732,38 @@ fn every_request_goes_only_to_the_instances_routes() {
         let _ = comment(&m, &mut fake, "8", "The refresh is done.", &[]);
         fakes.push(fake);
     }
+    for (title, body) in [(Some("A new title"), None), (None, Some("A new body."))] {
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.update", answer(200, "pull-8-edited.json"));
+        let _ = edit(
+            &m,
+            &mut fake,
+            "8",
+            title,
+            body,
+            &wit::MarkerEdit {
+                set: Vec::new(),
+                drop: Vec::new(),
+            },
+        );
+        fakes.push(fake);
+    }
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", answer(200, "pull-8-closed.json"));
+    let _ = close(&m, &mut fake, "8");
+    fakes.push(fake);
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.merge", answer(200, "merge-8-done.json"));
+    let _ = merge(&m, &mut fake, "8", AT, wit::MergeHow::Rebase);
+    fakes.push(fake);
+    let mut fake = Fake::new(&m)
+        .on("git.get_ref", raw(404, "{}"))
+        .on("git.create_ref", answer(201, "refs-created-v1.json"));
+    let _ = tag(&m, &mut fake, "v1", AT);
+    fakes.push(fake);
     let mut seen: Vec<&str> = Vec::new();
     for fake in &fakes {
         assert!(!fake.asked.is_empty());
