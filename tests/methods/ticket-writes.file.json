@@ -1,0 +1,10 @@
+{
+  "name": "ticket-writes.file",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.create"
+    ]
+  },
+  "shim_values": []
+}
