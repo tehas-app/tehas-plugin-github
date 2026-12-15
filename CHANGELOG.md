@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## v1.0.0 (2026-12-15)
+
+The first final release of the GitHub plugin. It fixes the package that
+tehas 2.1 carries. The code is the code of v1.0.0-rc.10.
+
+- You install nothing by hand. A release of tehas names the one release
+  of the plugin it carries, and checks its sha256 before it uses it.
+- Do not run a factory on it yet. In tehas 2.1 the path through this
+  plugin is off by default and still being built: a factory that uses it
+  finds no work (tehas-app/tehas-factory#5102,
+  tehas-app/tehas-factory#5103, tehas-app/tehas-factory#5104). Every
+  factory uses the GitHub code built into tehas.
+- A factory that runs on the plugin comes with tehas 2.2.
+- What the plugin does not serve is named in
+  `tests/replay/NOT_SERVED.md`.
+
+## v1.0.0-rc.3 to v1.0.0-rc.10 (2026-12-09 to 2026-12-15)
+
+- The recorded operations follow the factory's current questions: the
+  plugin's pinned copy is the factory's corpus at the revision its copy pin
+  names, the operations now fifty nine with the two delta pulls documents
+  served, newest first and oldest first, each paginated by cursor over
+  the open, merged and closed work. The route table carries their rows,
+  each naming exactly the variables its own document declares, and the
+  manifest's table pin, the copy pin and the asking-set law follow the
+  same copy (tehas-app/tehas-plugin-github#83).
+
 - The change's reads open their handles: the targets, the reviews,
   the review notes, the conversation and the change whole answer. The
   targets read the repository's milestones with both states asked for, so
