@@ -1,0 +1,15 @@
+# The answers the laws of tests/writes_propose_laws.rs read: one line
+# each. A file made by hand says what it was made from and why no
+# sample serves; the factory's samples hold no git object, git ref or
+# compare answers.
+blob-created.json: made by hand: GitHub's answer to a blob uploaded, its sha the laws' blob sha; the factory's samples hold no git object answers
+commit-created.json: made by hand: GitHub's answer to the proposal's one commit, its one parent the laws' base commit; the factory's samples hold no git object answers
+compare-one.json: made by hand: the branch ahead of the base by the one commit of the proposal's message and one parent; the factory's samples hold no compare answers
+pull-41-created.json: copied from tests/recorded/writes_change/pull-41-created.json: GitHub's answer to pull request 41 opened as a draft, of this branch
+pulls-of-head-41.json: copied from tests/recorded/writes_change/pulls-of-head-41.json: the branch's one open pull request, the bot's draft
+pulls-of-head-none.json: copied from tests/recorded/writes_change/pulls-of-head-none.json: no open pull request of the branch
+ref-at-commit.json: made by hand: the branch standing at the proposal's commit, the answer of its creation, and its answer once moved; the factory's samples hold no git ref answers
+ref-other-name.json: made by hand from ref-at-commit.json: an answer whose ref is another branch's name; the factory's samples hold none
+ref-there.json: made by hand from ref-at-commit.json: the branch standing at another commit; the factory's samples hold none
+repos-get-widget.json: copied from tests/recorded/writes_change/repos-get-widget.json: the repository acme/widget, the same answer the change laws read
+tree-created.json: made by hand: GitHub's answer to the tree built over the base; the factory's samples hold no git object answers
