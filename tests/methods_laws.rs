@@ -446,6 +446,62 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             let _ = writes_change::comment_change(w, &"8".to_string(), "A comment.", &[]);
         }),
     );
+    // The edit, the close, the merge and the tag: each read first (the
+    // tag's read answering no ref), its write timing out, the settle
+    // then settling or not on what the read gives again.
+    let writing = || {
+        Fake::new(&m)
+            .on(
+                "pulls.get",
+                ok(200, recorded("writes_change", "pull-8-open.json")),
+            )
+            .on("pulls.update", timeout())
+            .on("pulls.merge", timeout())
+            .on("git.get_ref", ok(404, b"{}".to_vec()))
+            .on("git.create_ref", timeout())
+    };
+    let at = "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1";
+    add(
+        "code-host-writes.edit_change",
+        asked(
+            &m,
+            writing(),
+            None,
+            strings(&["8", "A new title", "A new body."]),
+            |w| {
+                let _ = writes_change::edit_change(
+                    w,
+                    &"8".to_string(),
+                    Some("A new title"),
+                    Some("A new body."),
+                    &no_edit(),
+                );
+            },
+        ),
+    );
+    add(
+        "code-host-writes.close_change",
+        asked(&m, writing(), None, strings(&["8"]), |w| {
+            let _ = writes_change::close_change(w, &"8".to_string());
+        }),
+    );
+    add(
+        "code-host-writes.merge",
+        asked(&m, writing(), None, strings(&["8", at]), |w| {
+            let _ = writes_change::merge(
+                w,
+                &"8".to_string(),
+                &at.to_string(),
+                wit::MergeHow::Squash,
+            );
+        }),
+    );
+    add(
+        "code-host-writes.tag",
+        asked(&m, writing(), None, strings(&["v1", at]), |w| {
+            let _ = writes_change::tag(w, &"v1".to_string(), &at.to_string());
+        }),
+    );
     out
 }
 

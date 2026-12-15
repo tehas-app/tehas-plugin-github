@@ -3507,6 +3507,113 @@
           "source": "argument"
         }
       ]
+    },
+    {
+      "operation": "git.get_ref",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/git/ref/tags/{name}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "tag",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "pulls.update",
+      "kind": "rest",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}/pulls/{no}",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "no",
+          "ty": "number",
+          "source": "intent"
+        }
+      ]
+    },
+    {
+      "operation": "pulls.merge",
+      "kind": "rest",
+      "method": "PUT",
+      "path": "/repos/{owner}/{repo}/pulls/{no}/merge",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "no",
+          "ty": "number",
+          "source": "intent"
+        }
+      ]
+    },
+    {
+      "operation": "git.create_ref",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/git/refs",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
     }
   ],
   "methods": {
@@ -4049,6 +4156,48 @@
         "BodyEdit",
         "repos.get"
       ]
+    },
+    "code-host-writes.edit_change": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "pulls.get",
+        "pulls.update"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
+    "code-host-writes.close_change": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "pulls.get",
+        "pulls.update"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
+    "code-host-writes.merge": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "pulls.get",
+        "pulls.merge"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
+    "code-host-writes.tag": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "git.get_ref",
+        "git.create_ref"
+      ],
+      "intent": {}
     }
   }
 }
