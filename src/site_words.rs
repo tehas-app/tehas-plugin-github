@@ -213,7 +213,7 @@ pub fn item_at(address: &str, own: &str) -> Option<Named> {
 /// site prints it (the factory's `remote_repo`, remote.rs:40-62, with
 /// industry's five forms, `remote_repo_path`): white space around the
 /// remote trimmed, one trailing slash and one `.git` taken off, the
-/// case of the two words kept. Any other remote names nothing, and so
+/// case of the two words kept. No other remote names a project, nor
 /// does a remote whose path is more than `owner/name` or holds words the
 /// site's rule refuses.
 pub fn remote_project(remote: &str) -> Option<String> {
