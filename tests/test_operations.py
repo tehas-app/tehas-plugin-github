@@ -140,6 +140,8 @@ class Standing(unittest.TestCase):
         "PullsListBodies",
         "PullsListViewer",
         "PullsListViewerBodies",
+        "DeltaPulls",
+        "DeltaPullsOldest",
     }
 
     # The standing ask of the factory's shape: the author with its
