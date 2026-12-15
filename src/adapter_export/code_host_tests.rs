@@ -102,8 +102,8 @@ use wit_site::GuestCodeHost;
         word(&crate::bindings::outcome_to_world(Outcome::Unread(why)))
     }
 
-    fn as_refused(word: Refusal) -> String {
-        word(&crate::bindings::outcome_to_world(Outcome::Refused(word)))
+    fn as_refused(why: Refusal) -> String {
+        word(&crate::bindings::outcome_to_world(Outcome::Refused(why)))
     }
 
     fn as_forbidden() -> String {
@@ -133,11 +133,11 @@ use wit_site::GuestCodeHost;
         assert_eq!(
             words(&got),
             [
-                "build:Done(Passed)",
-                "test:Done(Failed)",
-                "build:Running",
-                "ci/legacy:Done(Failed)",
-                "overall:Fail",
+                "build:CheckStatus::Done(Conclusion::Passed)",
+                "test:CheckStatus::Done(Conclusion::Failed)",
+                "build:CheckStatus::Running",
+                "ci/legacy:CheckStatus::Done(Conclusion::Failed)",
+                "overall:Overall::Fail",
             ],
             "the fold holds each run, the status of the runs' name beside it"
         );
@@ -171,7 +171,11 @@ use wit_site::GuestCodeHost;
         let got = got.expect("the checks of one name");
         assert_eq!(
             words(&got),
-            ["build:Done(Passed)", "build:Running", "overall:Pending"],
+            [
+                "build:CheckStatus::Done(Conclusion::Passed)",
+                "build:CheckStatus::Running",
+                "overall:Overall::Pending",
+            ],
             "the lint context's failure is no word of build"
         );
         assert_eq!(
@@ -328,6 +332,13 @@ use wit_site::GuestCodeHost;
             ("code_host", "download", "code_host.release"),
             ("code_host", "download-file", "code_host.release_file"),
             ("code_host", "archive", "code_host.source_archive"),
+            // The checks of a commit over the rest API: the runs, the
+            // statuses, and the one read of the workflow runs that
+            // names the workflow and event of each suite of GitHub
+            // Actions, each on a row of its own.
+            ("code_host", "checks", "commits.check_runs"),
+            ("code_host", "checks-statuses", "commits.statuses"),
+            ("code_host", "checks-workflows", "actions.workflow_runs"),
         ];
         let got = served_of("code_host");
         assert_eq!(got, want);

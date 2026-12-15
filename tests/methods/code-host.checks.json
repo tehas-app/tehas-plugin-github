@@ -1,0 +1,13 @@
+{
+  "name": "code-host.checks",
+  "reads": [
+    "commits.check_runs",
+    "commits.statuses",
+    "actions.workflow_runs"
+  ],
+  "entry_rows": [
+    "code_host.checks",
+    "code_host.checks-statuses",
+    "code_host.checks-workflows"
+  ]
+}

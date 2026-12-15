@@ -43,7 +43,6 @@ the issue named in full by its repository and number.
 
 | subject | reason | issue |
 | --- | --- | --- |
-| code_host.checks | no document or route asks the checks at a commit: `BranchChecks` asks a ref by its name and requires a check name | tehas-app/tehas-factory#4602 |
 | code_host.branch-checks with no check name | `BranchChecks` requires a check name, so every check of a branch cannot be asked | tehas-app/tehas-factory#4602 |
 | tickets.history with a window of the last n | the last document stays unregistered until the factory change lands | tehas-app/tehas-factory#4540 |
 | code_host.activity with a window of the last n | the last document stays unregistered until the factory change lands | tehas-app/tehas-factory#4540 |
