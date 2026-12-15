@@ -51,5 +51,6 @@ pub mod wit_shell;
 pub mod writes_blueprints;
 pub mod writes_change;
 pub mod writes_marks;
+pub mod writes_propose;
 pub mod writes_rest;
 pub mod writes_tickets;
