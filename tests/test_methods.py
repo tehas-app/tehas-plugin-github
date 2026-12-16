@@ -574,13 +574,16 @@ class OnTheReach(unittest.TestCase):
                     f"{op}: stands under no root, names no row and rides no credential-free origin",
                 )
 
-    def test_no_rest_route_demands_a_value_from_the_caller(self) -> None:
+    def test_a_rest_read_holds_a_callers_word_never_a_write(self) -> None:
         # One word, one meaning: `instance` and `intent` the host fills,
-        # `adapter` the component names and the host holds to its type.
-        # The caller of the port call gives none of a rest route's
-        # path, and a value the host gives is never also demanded from
-        # a caller. src/routes.rs refuses the whole mapping at load
-        # when this breaks; this pins the committed bytes.
+        # `adapter` the component names and the host holds to its type,
+        # and `argument` the port call in flight gives. The caller's own
+        # word is a read's alone: the file read's path comes from the
+        # call, as the manager's approved row words it. A write holds
+        # none, and no locator's name is the caller's; a value the host
+        # gives is never also demanded from a caller. src/routes.rs
+        # refuses the whole mapping at load when this breaks; this pins
+        # the committed bytes.
         for route in routes_of(table()):
             if route.get("kind") != "rest":
                 continue
@@ -588,7 +591,13 @@ class OnTheReach(unittest.TestCase):
             writes = route.get("method") not in (None, "GET")
             for v in variables_of(route):
                 source, name = v.get("source"), v.get("name")
-                self.assertNotEqual(source, "argument", f"{op}: {name} is demanded of the caller")
+                if source == "argument":
+                    self.assertFalse(writes, f"{op}: {name} is demanded of a write's caller")
+                    self.assertNotIn(
+                        name,
+                        ("owner", "name", "repo", "org", "user", "account", "login"),
+                        f"{op}: {name} is a locator's name, no caller's word",
+                    )
                 if source == "instance":
                     self.assertIn(name, ("owner", "repo"), f"{op}: {name} names no instance word")
                 if source == "intent":

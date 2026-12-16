@@ -23,8 +23,11 @@
 //! Every variable says who gives its value, by one word with one
 //! meaning. `instance`: the host fills it from the instance, `owner`
 //! and `repo` on a rest route, `owner` and `name` on a persisted one,
-//! and the component never sends them. `argument`: the host fills it
-//! from the port call in flight, on a persisted route alone. `intent`:
+//! and the component never sends them. `argument`: a word of the port
+//! call in flight: on a persisted route the host fills it from the call,
+//! and on a rest read the component forwards the call's value of that
+//! name to the host, as the file read's path is the caller's own.
+//! `intent`:
 //! the host fills it from what the call intends, the number or id a
 //! write names what it writes to; the component gives the call's own
 //! value under that name and the host holds the route to it. `adapter`:
@@ -71,9 +74,10 @@ pub struct When {
 /// One variable of a document, or one key of a rest call: its name, its
 /// typed value, and where its value comes from. `instance` and `intent`
 /// are words the host fills, from the instance and from what the call
-/// intends; `argument` is a persisted variable the host fills from the
-/// typed arguments of the port call in flight; `adapter` is a value the
-/// component names, which the host holds to its declared type. One
+/// intends; `argument` is a variable of the port call in flight, the
+/// host filling a persisted one from its typed arguments and a rest
+/// read carrying the call's value under that name; `adapter` is a value
+/// the component names, which the host holds to its declared type. One
 /// word, one meaning, on every kind of route.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Variable {
@@ -398,8 +402,11 @@ impl Mapping {
     /// instance, `intent` is a write route's alone (what the call
     /// intends names what the write writes to), and every other variable
     /// is an `adapter` word the component names and the host holds to its
-    /// type. No rest route holds an `argument` word: the caller of the
-    /// port call gives none of a rest route's path, and a value the host
+    /// type. A read may hold an `argument` word: the value the port call
+    /// carries fills it, as the file read's path is the call's own word
+    /// (the manager's approved row words it `argument`). A write holds
+    /// none, and no locator's name is a caller's word: the caller of the
+    /// port call gives none of a write's path, and a value the host
     /// gives is never also demanded from a caller. false refuses the
     /// whole mapping at [`load`], fail closed.
     pub fn rest_words_are_the_adapters(&self) -> bool {
@@ -412,6 +419,7 @@ impl Mapping {
                     "instance" => matches!(v.name.as_str(), "owner" | "repo"),
                     "intent" => writes,
                     "adapter" => true,
+                    "argument" => !writes && !LOCATORS.contains(&v.name.as_str()),
                     _ => false,
                 })
             })
@@ -1319,16 +1327,18 @@ mod tests {
         }
     }
 
-    /// Fail closed, at load: a rest route that holds an `argument` word,
-    /// or a read that binds an intent, or an instance word beside `owner`
+    /// Fail closed, at load: a write that holds an `argument` word, or
+    /// a read that binds an intent, or an instance word beside `owner`
     /// and `repo`, refuses the whole mapping. The component then answers
-    /// every operation as not named, and no request is built of it.
+    /// every operation as not named, and no request is built of it. A
+    /// read's own `argument` word loads: the port call gives the value,
+    /// as the file read's path is the caller's own.
     #[test]
     fn a_rest_route_of_foreign_source_words_refuses_the_load() {
-        let text = |source: &str, instance_name: &str| {
+        let text = |method: &str, source: &str, instance_name: &str| {
             format!(
                 r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],
-                "routes":[{{"operation":"op","kind":"rest","method":"GET",
+                "routes":[{{"operation":"op","kind":"rest","method":"{method}",
                 "path":"/repos/{{owner}}/{{repo}}/x/{{n}}","origin":"api","pools":["calls"],
                 "credential":"factory","variables":[
                 {{"name":"owner","ty":"text(8)","source":"instance"}},
@@ -1336,16 +1346,27 @@ mod tests {
                 {{"name":"{instance_name}","ty":"number","source":"{source}"}}]}}]}}"#
             )
         };
-        assert!(load(&text("adapter", "n")).is_ok());
-        assert!(load(&text("argument", "n")).is_err());
+        assert!(load(&text("GET", "adapter", "n")).is_ok());
         assert!(
-            load(&text("intent", "n")).is_err(),
+            load(&text("GET", "argument", "n")).is_ok(),
+            "a read holds the call's own word"
+        );
+        assert!(
+            load(&text("POST", "argument", "n")).is_err(),
+            "a write demands a value of its caller"
+        );
+        assert!(
+            load(&text("GET", "argument", "login")).is_err(),
+            "a locator's name is no caller's word"
+        );
+        assert!(
+            load(&text("GET", "intent", "n")).is_err(),
             "a read binds an intent"
         );
         // A word of another name still loads: the check reads the
         // sources, and the request builder holds every template word to
         // a variable ({n} with no variable of its name builds nothing).
-        assert!(load(&text("adapter", "other")).is_ok());
+        assert!(load(&text("GET", "adapter", "other")).is_ok());
     }
 
     /// A persisted variable the component names is a plain value alone:
