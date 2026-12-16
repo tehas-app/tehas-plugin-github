@@ -17,7 +17,7 @@
 //! no query mark and no fragment mark, and of the route's own text
 //! bound; the revision a commit of the table's `sha` rule or a branch
 //! or a tag whose whole qualified ref keeps the table's `ref` rule; the
-//! limit a decimal size. Any of them otherwise is the ports'
+//! limit a decimal size. One of them otherwise is the ports'
 //! `Refused(Invalid)` with nothing asked, and every input is named by
 //! the call that carries it. Like the other readers this module builds
 //! no request and makes no effect: each read names its operation and
