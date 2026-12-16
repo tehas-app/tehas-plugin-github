@@ -2,10 +2,19 @@
 
 A byte copy of the host's route table schema,
 `api/adapter-routes.schema.json` from tehas-factory, as
-tehas-factory#4432 left it. `tests/test_methods.py` reads
-`src/routes.json` against it, so the table and its `methods` map are
-held to the host's own words here, not first at the host's vetting.
+tehas-factory#4432 left it, with one addition of our own taken ahead of
+the factory: a route variable says who gives its value with one word of
+a closed list that now holds `adapter` beside `instance`, `argument`
+and `intent`, and may carry `from`, the port call's word it takes, and
+`words`, the rows that turn the ports' words into the provider's. A
+variable's type may name `cursor`, the page mark's word. `tests/test_methods.py`
+reads `src/routes.json` against the copy, so the table and its `methods`
+map are held to the host's own words here, not first at the host's
+vetting. The manifest's `adapter.reach` says which routes may stand at
+all, and `tests/test_methods.py` reads the table's paths against it.
 
 The test pins the copy's sha256. Do not edit the copy. To take a newer
 one, copy the file again from tehas-factory, move the pin in
-`tests/test_methods.py`, and name the issue that changed it.
+`tests/test_methods.py`, and name the issue that changed it; when the
+factory's own copy carries the reach's variable words, take it in place
+of the addition above.

@@ -1,0 +1,19 @@
+{
+  "operation": "AccountById",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/user/{id}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "id",
+      "ty": "bigid",
+      "source": "adapter"
+    }
+  ],
+  "order": 850
+}

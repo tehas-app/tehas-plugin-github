@@ -22,7 +22,7 @@
     {
       "name": "id",
       "ty": "bigid",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 80

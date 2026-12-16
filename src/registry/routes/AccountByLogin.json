@@ -1,0 +1,19 @@
+{
+  "operation": "AccountByLogin",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/users/{who}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "who",
+      "ty": "login",
+      "source": "adapter"
+    }
+  ],
+  "order": 860
+}
