@@ -2578,3 +2578,118 @@ fn reads_graphql_the_open_work_read_answers_the_authors_standing() {
         "unknown"
     );
 }
+
+// The rate laws of the persisted path: the spent-budget word of a
+// whole answer's errors, read over recordings under
+// `tests/recorded/rate/graphql` and answered on the priced pool the
+// document pays from. Any other error body reads exactly as it does
+// today.
+
+/// The headers and the body of a recorded http answer: the header
+/// lines before the blank line, each split at its first colon, and the
+/// bytes past it.
+fn response(path: &str) -> (Vec<(String, String)>, Vec<u8>) {
+    let raw = fs::read(format!(
+        "{}/tests/recorded/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap_or_else(|e| panic!("the recording {path} is not there: {e}"));
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or_else(|| panic!("{path}: no header end"));
+    let head = String::from_utf8(raw[..split].to_vec()).expect("a recording is utf-8");
+    let headers = head
+        .lines()
+        .skip(1) // The status line carries no header.
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, value)| (name.trim().to_string(), value.trim().to_string()))
+        .collect();
+    (headers, raw[split + 4..].to_vec())
+}
+
+/// A persisted answer whose body says the spent-budget word answers
+/// the priced pool the document pays from, spent until the reset the
+/// same answer gave.
+#[test]
+fn reads_graphql_a_spent_budget_body_spends_the_priced_pool_until_the_reset() {
+    let (headers, body) = response("rate/graphql/limited-reset.answer");
+    assert_eq!(
+        reads_graphql::spent_budget(&headers, &body),
+        Some(tehas_ports::Outcome::Spent {
+            pool: tehas_ports::Pool::Priced,
+            until: tehas_ports::At::new(1797500000),
+        })
+    );
+}
+
+/// The same word on a batch answer spends the priced pool too: the
+/// reading is of the answer's errors as a whole, before any alias is
+/// read.
+#[test]
+fn reads_graphql_a_spent_budget_word_on_a_batch_spends_the_priced_pool() {
+    let (headers, body) = response("rate/graphql/limited-batch.answer");
+    assert_eq!(
+        reads_graphql::spent_budget(&headers, &body),
+        Some(tehas_ports::Outcome::Spent {
+            pool: tehas_ports::Pool::Priced,
+            until: tehas_ports::At::new(1797500000),
+        })
+    );
+}
+
+/// No clock in the reader: a spent-budget body whose answer named no
+/// reset guesses no time, and is the passing failure of a site that
+/// says nothing of when.
+#[test]
+fn reads_graphql_a_spent_budget_body_without_a_reset_guesses_no_time() {
+    let (headers, body) = response("rate/graphql/limited-no-reset.answer");
+    assert_eq!(
+        reads_graphql::spent_budget(&headers, &body),
+        Some(tehas_ports::Outcome::Unavailable {
+            why: tehas_ports::Passing::Server,
+            sent: tehas_ports::Sent::Maybe,
+        })
+    );
+}
+
+/// And a reset far past any now an hour could reach is carried whole:
+/// the component holds no clock, so the cap of an hour past now is the
+/// host's rule, and the reader carries only the time the answer gave.
+#[test]
+fn reads_graphql_a_far_reset_is_carried_whole_by_the_spent_budget_word() {
+    let (headers, body) = response("rate/graphql/limited-far-reset.answer");
+    assert_eq!(
+        reads_graphql::spent_budget(&headers, &body),
+        Some(tehas_ports::Outcome::Spent {
+            pool: tehas_ports::Pool::Priced,
+            until: tehas_ports::At::new(253402300800),
+        })
+    );
+}
+
+/// Any other error body reads exactly as it does today: a NOT_FOUND
+/// answer says no spent-budget word, its reader still refuses it as
+/// the word it always gave, and the spent-budget reading answers None
+/// for it.
+#[test]
+fn reads_graphql_a_foreign_error_body_reads_exactly_as_it_does_today() {
+    let (headers, body) = response("rate/graphql/foreign-error.answer");
+    assert_eq!(reads_graphql::spent_budget(&headers, &body), None);
+    assert!(reads_graphql::viewer(&recorded("rate/graphql/foreign-error.answer")).is_err());
+    assert!(reads_graphql::holds_none(
+        &body,
+        reads_graphql::Asked::Vouched(&["repository"])
+    ));
+}
+
+/// A whole 2xx answer reads its value even with a spent budget in its
+/// headers: the words of the errors are the whole answer's word of a
+/// limit, and the headers alone spend nothing a reader is told of.
+#[test]
+fn reads_graphql_a_whole_answer_with_a_spent_header_reads_its_value() {
+    let (headers, body) = response("rate/graphql/kept.answer");
+    assert_eq!(reads_graphql::spent_budget(&headers, &body), None);
+    let account = reads_graphql::viewer(&body).expect("the viewer reads");
+    assert_eq!(account.login, "tehas-ci");
+}

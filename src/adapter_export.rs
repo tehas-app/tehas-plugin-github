@@ -1082,8 +1082,9 @@ impl crate::reads_rest::issue::Ask for IssueAsk {
 
 /// The request the mapping builds for `operation` from the caller's
 /// words, asked of `host` once, as [`ask_value`] asks it: a 2xx answer
-/// whole, its headers and its body, and every other answer as the two
-/// tables read it.
+/// whole, its headers and its body, a persisted answer whose body says
+/// the budget spent as the priced pool spent ([`persisted_limit`]),
+/// and every other answer as the two tables read it.
 fn ask_answered<T: Transport>(
     host: &mut T,
     mapping: &routes::Mapping,
@@ -1099,15 +1100,35 @@ fn ask_answered<T: Transport>(
                 pool_of(mapping, operation),
             ) {
                 Some(outcome) => Err(outcome),
-                None => Ok(crate::reads_rest::issue::Answered {
-                    headers: answer.headers,
-                    body: answer.body,
-                }),
+                None => match persisted_limit(mapping, operation, &answer) {
+                    Some(spent) => Err(spent),
+                    None => Ok(crate::reads_rest::issue::Answered {
+                        headers: answer.headers,
+                        body: answer.body,
+                    }),
+                },
             },
             Err(error) => Err(transport::failure(error).outcome),
         },
         Err(_) => Err(Outcome::Refused(Refusal::Invalid)),
     }
+}
+
+/// The limit a persisted answer tells in its whole body: on a graphql
+/// route, the spent-budget word read by
+/// [`crate::reads_graphql::spent_budget`], the priced pool spent until
+/// the reset the same answer gave; None on a rest answer, whose
+/// limits the status table reads by its headers and its body alone,
+/// and on any answer whose errors say no such word.
+fn persisted_limit(
+    mapping: &routes::Mapping,
+    operation: &str,
+    answer: &transport::Answer,
+) -> Option<Outcome> {
+    mapping
+        .route(operation)
+        .filter(|route| route.kind == routes::Kind::Graphql)
+        .and_then(|_| crate::reads_graphql::spent_budget(&answer.headers, &answer.body))
 }
 
 /// The new ticket link a component answers before the host has named the
@@ -1512,7 +1533,9 @@ fn comment_edits_by_ids(
 /// mapping builds for `operation`, asked of `host` once; the failure
 /// arms read by the two tables as [`ask_ports`] reads them, and the 2xx
 /// arm reads by `read`, its unread word for a body that does not
-/// decode. Words the request cannot be built from answer
+/// decode, save a persisted answer whose body says the budget spent,
+/// which answers the priced pool spent ([`persisted_limit`]) before
+/// its reader reads. Words the request cannot be built from answer
 /// `Refused(Invalid)` and reach no host, as in [`ask_ports`]. A single
 /// keyed read names where it `asked` its one item: a 2xx answer that is
 /// the site's word that it holds nothing there
@@ -1535,12 +1558,16 @@ fn ask_value<T: Transport, V>(
                 pool_of(mapping, operation),
             ) {
                 Some(outcome) => Err(outcome),
-                None if asked
-                    .is_some_and(|asked| crate::reads_graphql::holds_none(&answer.body, asked)) =>
-                {
-                    Err(Outcome::NotFound)
-                }
-                None => read(&answer.headers, &answer.body).map_err(Outcome::Unread),
+                None => match persisted_limit(mapping, operation, &answer) {
+                    Some(spent) => Err(spent),
+                    None if asked.is_some_and(|asked| {
+                        crate::reads_graphql::holds_none(&answer.body, asked)
+                    }) =>
+                    {
+                        Err(Outcome::NotFound)
+                    }
+                    None => read(&answer.headers, &answer.body).map_err(Outcome::Unread),
+                },
             },
             Err(error) => Err(transport::failure(error).outcome),
         },

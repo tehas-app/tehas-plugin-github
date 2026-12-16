@@ -31,7 +31,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use tehas_ports::Unread;
+use tehas_ports::{Outcome, Pool, Unread};
 
 /// A reader's answer: the value, or the ports' unread word for why the
 /// answer is no value (`Cut`, `Inconsistent`, or `Malformed` for an
@@ -158,6 +158,35 @@ pub(crate) fn data(body: &[u8]) -> Option<Value> {
         return None;
     }
     answer.get("data").filter(|d| !d.is_null()).cloned()
+}
+
+/// The error type GitHub gives an answer whose budget is spent, the
+/// word the factory's graphql path matches on an answer's errors.
+const RATE_LIMITED: &str = "RATE_LIMITED";
+
+/// The outcome of a persisted answer whose body says the budget is
+/// spent: the priced pool the document pays from, spent until the
+/// reset the same answer gave, and the passing failure of a site that
+/// says nothing of when when it gave none, never a made-up time (the
+/// component holds no clock, and the hold of a far reset to the cap of
+/// an hour is the host's). None is an answer that says no such word,
+/// or one that is no object at all: it reads on by its reader, exactly
+/// as it reads today. The reading of the answer's own errors is this
+/// module's, the shape of a persisted answer being known here and
+/// nowhere else (R1); the time and its hold are the status table's one
+/// rule.
+pub fn spent_budget(headers: &[(String, String)], body: &[u8]) -> Option<Outcome> {
+    let answer: Value = serde_json::from_slice(body).ok()?;
+    let errors = answer.as_object()?.get("errors").and_then(Value::as_array)?;
+    errors
+        .iter()
+        .any(|error| text(error, "type") == Some(RATE_LIMITED))
+        .then(|| {
+            crate::status::spent_or_passing(
+                &crate::status::read_headers(headers),
+                Pool::Priced,
+            )
+        })
 }
 
 /// A text field of a node, None when it is absent or null.

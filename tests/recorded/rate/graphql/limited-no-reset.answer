@@ -1,0 +1,7 @@
+HTTP/2 200
+content-type: application/json
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 0
+x-ratelimit-resource: core
+
+{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded for installation ID 1."}]}
