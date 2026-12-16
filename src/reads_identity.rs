@@ -239,8 +239,8 @@ fn word_cap(word: &str) -> Option<wit_site::Standing> {
 /// when the two disagree the lower reading wins, and a word not of the
 /// four is no answer ([`word_cap`]). The legacy word is one of GitHub's
 /// four, which folds maintain into `write` and triage into `read`, so
-/// read alone it never answers `Maintain` or `Triage`. Any other
-/// `role_name`, a custom role or an empty one, is never above `Read`,
+/// read alone it never answers `Maintain` or `Triage`. Other
+/// `role_name`s, a custom role or an empty one, are never above `Read`,
 /// since the dispatcher lets no such account write: it is `Read` when
 /// the word shows any access, `None` when it says none, and no answer
 /// without a word or with a word not of the four.
