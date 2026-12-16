@@ -728,6 +728,11 @@ const SERVED_READS: &[ServedRead] = &[
         method: "work-item-seen",
         operation: "repos.get",
     },
+    ServedRead {
+        port: "tickets",
+        method: "filed-by",
+        operation: "tickets.filed_by",
+    },
     // @registry:end served-reads
 ];
 

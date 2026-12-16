@@ -3628,6 +3628,55 @@
           "source": "instance"
         }
       ]
+    },
+    {
+      "operation": "tickets.filed_by",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues",
+      "origin": "api",
+      "keys": [
+        [
+          "creator",
+          "number"
+        ],
+        [
+          "state",
+          "text(6)"
+        ],
+        [
+          "sort",
+          "text(7)"
+        ],
+        [
+          "direction",
+          "text(4)"
+        ],
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
     }
   ],
   "methods": {
@@ -4201,6 +4250,13 @@
         "commits.check_runs",
         "commits.statuses",
         "actions.workflow_runs"
+      ]
+    },
+    "tickets.filed_by": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "tickets.filed_by"
       ]
     }
   }
