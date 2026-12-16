@@ -699,13 +699,13 @@
         },
         {
           "name": "after",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "since",
           "ty": "datetime",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -732,13 +732,13 @@
         },
         {
           "name": "after",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "since",
           "ty": "datetime",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -930,8 +930,8 @@
         },
         {
           "name": "after",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "milestone",
@@ -963,8 +963,8 @@
         },
         {
           "name": "after",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "milestone",
@@ -4501,6 +4501,14 @@
         "PullsByNumberViewerBodies"
       ]
     },
+    "board.closed_work": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "BoardClosed",
+        "BoardClosedClosers"
+      ]
+    },
     "code-host.activity": {
       "credential": "factory",
       "writes": 0,
@@ -4513,6 +4521,14 @@
       "writes": 0,
       "operations": [
         "repos.get"
+      ]
+    },
+    "board.target_work": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "BoardTarget",
+        "BoardTargetClosers"
       ]
     },
     "code-host.change": {

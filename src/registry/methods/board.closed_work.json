@@ -1,0 +1,31 @@
+{
+  "name": "board.closed_work",
+  "order": 320,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "BoardClosed",
+      "BoardClosedClosers"
+    ]
+  },
+  "served": [
+    {
+      "port": "board",
+      "method": "closed-work",
+      "operation": "BoardClosed",
+      "order": 310,
+      "comment": [
+        "The board realm: the closed queue page and its closers twin,",
+        "the component naming the stamp and the page cursor, the host",
+        "filling the repository."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "closed-work-closers",
+      "operation": "BoardClosedClosers",
+      "order": 320
+    }
+  ]
+}

@@ -55,8 +55,6 @@ the issue named in full by its repository and number.
 | blueprints.fetch | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | blueprints.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | blueprints.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| board.closed-work | `ClosedSince` selects no blocker, no part and no mention, so an item of the closed list cannot answer its parts and blockers whole, which every per-item read owes; the question that fills them (`IssueFirst`) asks one issue by a number the list reads, which no word of the port call carries for the host to fill | tehas-app/tehas-plugin-github#57 |
-| board.target-work | as board.closed-work: `IssueList` reads a target's tickets with no blocker, part or mention selected, and no document beside it names the tickets its own answer found | tehas-app/tehas-plugin-github#57 |
 | tickets.cite, code_host.cite, blueprints.cite | answered unwired, an empty cite: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
 | tickets.link, code_host.link, blueprints.link | answered unwired, no link: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
 | tickets.new-ticket-link | answered unwired, the reserved link `https://adapter.invalid/` | tehas-app/tehas-plugin-github#58 |

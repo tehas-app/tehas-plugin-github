@@ -508,6 +508,14 @@ const SERVED_READS: &[ServedRead] = &[
         method: "open-changes-files",
         operation: "BoardPullsFiles",
     },
+    // The board realm: the closed queue page and its closers twin,
+    // the component naming the stamp and the page cursor, the host
+    // filling the repository.
+    ServedRead {
+        port: "board",
+        method: "closed-work",
+        operation: "BoardClosed",
+    },
     // The code host realm: the changes page and the change's timeline,
     // each on its persisted operation, the host filling every variable.
     // The changes read on the document of its filter: the list, the list
@@ -519,14 +527,32 @@ const SERVED_READS: &[ServedRead] = &[
         operation: "PullsList",
     },
     ServedRead {
+        port: "board",
+        method: "closed-work-closers",
+        operation: "BoardClosedClosers",
+    },
+    ServedRead {
         port: "code_host",
         method: "changes-viewer",
         operation: "PullsListViewer",
+    },
+    // The board realm: a target's tickets every state and the closers
+    // twin, the component naming the page cursor, the host filling
+    // the repository and the milestone of the call in flight.
+    ServedRead {
+        port: "board",
+        method: "target-work",
+        operation: "BoardTarget",
     },
     ServedRead {
         port: "code_host",
         method: "changes-numbers",
         operation: "PullsByNumber",
+    },
+    ServedRead {
+        port: "board",
+        method: "target-work-closers",
+        operation: "BoardTargetClosers",
     },
     ServedRead {
         port: "code_host",
