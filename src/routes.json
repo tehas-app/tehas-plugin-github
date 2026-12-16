@@ -626,6 +626,72 @@
       ]
     },
     {
+      "operation": "BoardClosed",
+      "kind": "graphql",
+      "method": "POST",
+      "path": "/graphql",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "after",
+          "ty": "text(255)?",
+          "source": "argument"
+        },
+        {
+          "name": "since",
+          "ty": "datetime",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "BoardClosedClosers",
+      "kind": "graphql",
+      "method": "POST",
+      "path": "/graphql",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "after",
+          "ty": "text(255)?",
+          "source": "argument"
+        },
+        {
+          "name": "since",
+          "ty": "datetime",
+          "source": "argument"
+        }
+      ]
+    },
+    {
       "operation": "BoardMoreFiles",
       "kind": "graphql",
       "method": "POST",
@@ -785,6 +851,72 @@
         },
         {
           "name": "head",
+          "ty": "text(255)?",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "BoardTarget",
+      "kind": "graphql",
+      "method": "POST",
+      "path": "/graphql",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "after",
+          "ty": "text(255)?",
+          "source": "argument"
+        },
+        {
+          "name": "milestone",
+          "ty": "text(255)?",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "BoardTargetClosers",
+      "kind": "graphql",
+      "method": "POST",
+      "path": "/graphql",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "after",
+          "ty": "text(255)?",
+          "source": "argument"
+        },
+        {
+          "name": "milestone",
           "ty": "text(255)?",
           "source": "argument"
         }
@@ -1008,34 +1140,6 @@
       ]
     },
     {
-      "operation": "ChangeComments",
-      "kind": "graphql",
-      "method": "POST",
-      "path": "/graphql",
-      "origin": "api",
-      "pools": [
-        "calls"
-      ],
-      "credential": "factory",
-      "variables": [
-        {
-          "name": "owner",
-          "ty": "text(255)",
-          "source": "instance"
-        },
-        {
-          "name": "name",
-          "ty": "text(255)",
-          "source": "instance"
-        },
-        {
-          "name": "ids",
-          "ty": "bigid",
-          "source": "argument"
-        }
-      ]
-    },
-    {
       "operation": "ChangeEdits",
       "kind": "graphql",
       "method": "POST",
@@ -1059,39 +1163,6 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
-        }
-      ]
-    },
-    {
-      "operation": "ChangeEditsComments",
-      "kind": "graphql",
-      "method": "POST",
-      "path": "/graphql",
-      "origin": "api",
-      "pools": [
-        "calls"
-      ],
-      "credential": "factory",
-      "variables": [
-        {
-          "name": "owner",
-          "ty": "text(255)",
-          "source": "instance"
-        },
-        {
-          "name": "name",
-          "ty": "text(255)",
-          "source": "instance"
-        },
-        {
-          "name": "number",
-          "ty": "number",
-          "source": "argument"
-        },
-        {
-          "name": "ids",
-          "ty": "bigid",
           "source": "argument"
         }
       ]
@@ -1176,68 +1247,7 @@
       ]
     },
     {
-      "operation": "CommentEdits",
-      "kind": "graphql",
-      "method": "POST",
-      "path": "/graphql",
-      "origin": "api",
-      "pools": [
-        "calls"
-      ],
-      "credential": "factory",
-      "variables": [
-        {
-          "name": "owner",
-          "ty": "text(255)",
-          "source": "instance"
-        },
-        {
-          "name": "name",
-          "ty": "text(255)",
-          "source": "instance"
-        },
-        {
-          "name": "ids",
-          "ty": "bigid",
-          "source": "argument"
-        }
-      ]
-    },
-    {
-      "operation": "CommentsHistory",
-      "kind": "graphql",
-      "method": "POST",
-      "path": "/graphql",
-      "origin": "api",
-      "pools": [
-        "calls"
-      ],
-      "credential": "factory",
-      "variables": [
-        {
-          "name": "owner",
-          "ty": "text(255)",
-          "source": "instance"
-        },
-        {
-          "name": "name",
-          "ty": "text(255)",
-          "source": "instance"
-        },
-        {
-          "name": "ids",
-          "ty": "bigid",
-          "source": "argument"
-        },
-        {
-          "name": "first",
-          "ty": "number",
-          "source": "argument"
-        }
-      ]
-    },
-    {
-      "operation": "DeltaPulls",
+      "operation": "DeltaIssues",
       "kind": "graphql",
       "method": "POST",
       "path": "/graphql",
@@ -1260,6 +1270,11 @@
         {
           "name": "cursor",
           "ty": "text(255)?",
+          "source": "argument"
+        },
+        {
+          "name": "since",
+          "ty": "datetime?",
           "source": "argument"
         }
       ]
@@ -1345,6 +1360,39 @@
     },
     {
       "operation": "IssueBlockers",
+      "kind": "graphql",
+      "method": "POST",
+      "path": "/graphql",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "argument"
+        },
+        {
+          "name": "cursor",
+          "ty": "text(255)?",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "IssueCommentEdits",
       "kind": "graphql",
       "method": "POST",
       "path": "/graphql",
@@ -3305,6 +3353,34 @@
         {
           "name": "after",
           "ty": "text(255)?",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "TagsByTime",
+      "kind": "graphql",
+      "method": "POST",
+      "path": "/graphql",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "first",
+          "ty": "number",
           "source": "argument"
         }
       ]
