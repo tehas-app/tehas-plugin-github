@@ -1,0 +1,21 @@
+# The answers the laws of tests/reads_identity_laws.rs read: one line
+# each. Every one is a copy of the recording of the factory's recorded
+# set of the identity port (tehas-factory console/github/tests/recorded/
+# identity, at revision 2519159652f89e8f80383be15cf693d374a31650, the
+# tag v2.1.0), byte for byte: the identity rows joined the factory's
+# recorded set after the revision the top PROVENANCE names, so this
+# directory names its own. A `.fail` of that set, a gh runner's words,
+# did not move: the fake answers those cases with the ports' outcome.
+assignee-alice.json: from the factory's identity/assignee-alice.json: the assignee check's answer for alice
+login-alice.json: from the factory's identity/login-alice.json: the account read of the login alice
+login-mirror.json: from the factory's identity/login-mirror.json: the account read of the login mirror, answering the bot mirror[bot] instead
+login-tehas-app.json: from the factory's identity/login-tehas-app.json: the account read of the login tehas-app, an organisation
+permission-Bob.json: from the factory's identity/permission-Bob.json: the permission answer of Bob, base role write with its agreeing word
+permission-grace.json: from the factory's identity/permission-grace.json: the permission answer naming the account 111, beside the id 110 the read asked
+permission-peggy.json: from the factory's identity/permission-peggy.json: the permission answer of peggy, a custom role beside the word write
+user-101.json: from the factory's identity/user-101.json: the account read of alice
+user-102.json: from the factory's identity/user-102.json: the account read of Bob
+user-108.json: from the factory's identity/user-108.json: the account read of an organisation
+user-110.json: from the factory's identity/user-110.json: the account read of grace
+user-124.json: from the factory's identity/user-124.json: the account read of peggy
+user-900.json: from the factory's identity/user-900.json: the account read of an App's bot
