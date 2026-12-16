@@ -1,0 +1,29 @@
+{
+  "operation": "pulls.merge",
+  "kind": "rest",
+  "method": "PUT",
+  "path": "/repos/{owner}/{repo}/pulls/{no}/merge",
+  "origin": "api",
+  "pools": [
+    "writes"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "no",
+      "ty": "number",
+      "source": "intent"
+    }
+  ],
+  "order": 860
+}

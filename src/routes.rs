@@ -495,7 +495,8 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
 /// The writes of the committed mapping, in its order, each with whether
 /// it is conditional (its `when`): the one home of that list. The
 /// labels' create and its conditional update, then the rest writes of
-/// the issues, their comments, their labels and the pulls. The stand-in
+/// the issues, their comments, their labels, the pulls and the refs.
+/// The stand-in
 /// `a_write` of the proofs and the test
 /// `the_writes_are_the_routes_on_the_writes_pool` both read it, so the
 /// proof of the write cap holds for the writes the mapping has, and a
@@ -504,7 +505,7 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
 /// proof code alone, and no build of the component sees it or the code
 /// that reads it.
 #[cfg(any(test, kani))]
-const WRITE_SET: [(&str, bool); 9] = [
+const WRITE_SET: [(&str, bool); 12] = [
     ("labels.create", false),
     ("labels.update", true),
     ("issues.create", false),
@@ -514,6 +515,9 @@ const WRITE_SET: [(&str, bool); 9] = [
     ("issue_labels.add", false),
     ("issue_labels.remove", false),
     ("pulls.create", false),
+    ("pulls.update", false),
+    ("pulls.merge", false),
+    ("git.create_ref", false),
 ];
 
 // ------------------------------------------- the shell's one request builder

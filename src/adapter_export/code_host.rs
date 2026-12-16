@@ -322,11 +322,35 @@ impl wit_site::GuestCodeHost for CodeHost {
         Err(self.answered("code_host", "may-write"))
     }
 
-    /// Not served: the one checks document asks a ref by its name and
-    /// requires a check name, so neither a commit nor every check can be
-    /// asked (the factory's document change is named in `CHANGELOG.md`).
-    fn checks(&self, _at: wit_site::CommitId, _name: Option<String>) -> Answer<wit_site::Checks> {
-        Err(self.answered("code_host", "checks"))
+    /// The checks of a commit, whole, as the checks reader reads them
+    /// over the rest API (`reads_checks::checks`, the factory's
+    /// `port/code_host/checks.rs` `checks_of`): the commit's check runs
+    /// (`filter=all`, every run on the commit, `check_name` where the
+    /// read asks one name) folded to the newest of each fold beside the
+    /// newest state of each status context, whole up to the ports'
+    /// bound or `Unread(Cut)`; the workflows and events of a held run of
+    /// GitHub Actions come from one paged read of the commit's workflow
+    /// runs, whose refusal is the ports' `Forbidden`. Before any
+    /// request: the commit held to the table's own `sha` rule and an
+    /// asked name to the word's length its route lists, the ports'
+    /// `Refused(Invalid)`, recorded. Every failure of the read is
+    /// recorded as the port records them, through the same asker the
+    /// other rest readers ride.
+    fn checks(&self, at: wit_site::CommitId, name: Option<String>) -> Answer<wit_site::Checks> {
+        let check = routes::check_value("sha", at.as_str())
+            .map_err(|_| Refusal::Invalid)
+            .and_then(|()| match name.as_deref() {
+                None => Ok(()),
+                Some(name) => routes::check_value("text(255)", name)
+                    .map_err(|_| Refusal::Invalid),
+            });
+        checked_on(self, "code_host", check)?;
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_checks::checks(&mut host, at.as_str(), name.as_deref())
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// A served persisted read: the body names `BranchChecks` and gives

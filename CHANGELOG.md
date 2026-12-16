@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.1 (2026-12-16)
+
+The first alpha of the plugin line for the 2.2 cores. It serves the
+port methods landed for them and still refuses the rest, named in the
+not served list. Do not run a factory on it yet.
+
 - The App setup documentation moved here from the factory, where the
   GitHub calls ran before this plugin served the port. `docs/app-setup.md`
   says how a person creates the GitHub App, what its permissions are,

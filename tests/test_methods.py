@@ -472,7 +472,7 @@ class Intents(unittest.TestCase):
                 assert isinstance(intent, dict)
                 self.assertEqual(intent.get("no"), "number", f"{op}: {n} gives no `no` of type number")
                 self.assertIn("no", SHIM_VALUES.get(n, ()), f"{op}: {n}'s entry gives no `no`")
-        self.assertEqual(named, 11, "the shared issue writes are not named by their eleven methods")
+        self.assertEqual(named, 15, "the shared issue writes are not named by their fifteen methods")
 
 
 class NoMutation(unittest.TestCase):
