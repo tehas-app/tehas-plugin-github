@@ -3509,6 +3509,34 @@
       ]
     },
     {
+      "operation": "git.get_ref",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/git/ref/tags/{name}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "tag",
+          "source": "argument"
+        }
+      ]
+    },
+    {
       "operation": "commits.check_runs",
       "kind": "rest",
       "method": "GET",
@@ -3555,23 +3583,13 @@
       ]
     },
     {
-      "operation": "commits.statuses",
+      "operation": "pulls.update",
       "kind": "rest",
-      "method": "GET",
-      "path": "/repos/{owner}/{repo}/commits/{sha}/status",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}/pulls/{no}",
       "origin": "api",
-      "keys": [
-        [
-          "per_page",
-          "number"
-        ],
-        [
-          "page",
-          "number"
-        ]
-      ],
       "pools": [
-        "calls"
+        "writes"
       ],
       "credential": "factory",
       "variables": [
@@ -3586,46 +3604,9 @@
           "source": "instance"
         },
         {
-          "name": "sha",
-          "ty": "sha",
-          "source": "argument"
-        }
-      ]
-    },
-    {
-      "operation": "actions.workflow_runs",
-      "kind": "rest",
-      "method": "GET",
-      "path": "/repos/{owner}/{repo}/actions/runs",
-      "origin": "api",
-      "keys": [
-        [
-          "head_sha",
-          "sha"
-        ],
-        [
-          "per_page",
-          "number"
-        ],
-        [
-          "page",
-          "number"
-        ]
-      ],
-      "pools": [
-        "calls"
-      ],
-      "credential": "factory",
-      "variables": [
-        {
-          "name": "owner",
-          "ty": "text(100)",
-          "source": "instance"
-        },
-        {
-          "name": "repo",
-          "ty": "text(100)",
-          "source": "instance"
+          "name": "no",
+          "ty": "number",
+          "source": "intent"
         }
       ]
     },
@@ -3679,11 +3660,21 @@
       ]
     },
     {
-      "operation": "git.get_ref",
+      "operation": "commits.statuses",
       "kind": "rest",
       "method": "GET",
-      "path": "/repos/{owner}/{repo}/git/ref/tags/{name}",
+      "path": "/repos/{owner}/{repo}/commits/{sha}/status",
       "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
       "pools": [
         "calls"
       ],
@@ -3700,37 +3691,9 @@
           "source": "instance"
         },
         {
-          "name": "name",
-          "ty": "tag",
+          "name": "sha",
+          "ty": "sha",
           "source": "argument"
-        }
-      ]
-    },
-    {
-      "operation": "pulls.update",
-      "kind": "rest",
-      "method": "PATCH",
-      "path": "/repos/{owner}/{repo}/pulls/{no}",
-      "origin": "api",
-      "pools": [
-        "writes"
-      ],
-      "credential": "factory",
-      "variables": [
-        {
-          "name": "owner",
-          "ty": "text(100)",
-          "source": "instance"
-        },
-        {
-          "name": "repo",
-          "ty": "text(100)",
-          "source": "instance"
-        },
-        {
-          "name": "no",
-          "ty": "number",
-          "source": "intent"
         }
       ]
     },
@@ -3759,6 +3722,43 @@
           "name": "no",
           "ty": "number",
           "source": "intent"
+        }
+      ]
+    },
+    {
+      "operation": "actions.workflow_runs",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/actions/runs",
+      "origin": "api",
+      "keys": [
+        [
+          "head_sha",
+          "sha"
+        ],
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
         }
       ]
     },
@@ -4367,6 +4367,17 @@
         "repos.get"
       ]
     },
+    "code-host-writes.edit_change": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "pulls.get",
+        "pulls.update"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
     "code-host.checks": {
       "credential": "factory",
       "writes": 0,
@@ -4382,17 +4393,6 @@
       "operations": [
         "tickets.filed_by"
       ]
-    },
-    "code-host-writes.edit_change": {
-      "credential": "factory",
-      "writes": 1,
-      "operations": [
-        "pulls.get",
-        "pulls.update"
-      ],
-      "intent": {
-        "no": "number"
-      }
     },
     "code-host-writes.close_change": {
       "credential": "factory",
