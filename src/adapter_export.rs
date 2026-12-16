@@ -365,6 +365,11 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "code_host",
+        method: "recent-tags",
+        operation: "TagsByTime",
+    },
+    ServedRead {
+        port: "code_host",
         method: "branch-checks",
         operation: "BranchChecks",
     },
