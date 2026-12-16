@@ -609,8 +609,8 @@ fn kind_field(kind: &wit_site::Kind) -> Did<Field> {
 }
 
 /// The milestone's number a target's id is, as the reads make it, kept
-/// as the word the call gave it for the body to carry. Any other id
-/// names no target of this project: `NotFound` (the industry's
+/// as the word the call gave it for the body to carry. Another id names
+/// no target of this project: `NotFound` (the industry's
 /// `target_number`, crates/github-client/src/ports/link_writes.rs:250-259).
 fn target_word(id: &str) -> Did<&str> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
