@@ -1,5 +1,5 @@
 {
-  "operation": "DeltaPulls",
+  "operation": "BoardTarget",
   "kind": "graphql",
   "method": "POST",
   "path": "/graphql",
@@ -20,10 +20,15 @@
       "source": "instance"
     },
     {
-      "name": "cursor",
+      "name": "after",
+      "ty": "text(255)?",
+      "source": "argument"
+    },
+    {
+      "name": "milestone",
       "ty": "text(255)?",
       "source": "argument"
     }
   ],
-  "order": 375
+  "order": 251
 }

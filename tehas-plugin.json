@@ -128,7 +128,8 @@
           "parent",
           "source",
           "closer",
-          "blockingIssue"
+          "blockingIssue",
+          "repository"
         ],
         "accounts": ["author", "editor", "actor", "assignee", "assignees", "mergedBy", "tagger"],
         "account_keys": ["__typename", "login", "databaseId", "date"],
@@ -150,6 +151,7 @@
           "pullRequest",
           "issues",
           "pullRequests",
+          "issueOrPullRequest",
           "labels",
           "label",
           "milestone",

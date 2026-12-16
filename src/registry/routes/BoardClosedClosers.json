@@ -1,5 +1,5 @@
 {
-  "operation": "ChangeEditsComments",
+  "operation": "BoardClosedClosers",
   "kind": "graphql",
   "method": "POST",
   "path": "/graphql",
@@ -20,15 +20,15 @@
       "source": "instance"
     },
     {
-      "name": "number",
-      "ty": "number",
+      "name": "after",
+      "ty": "text(255)?",
       "source": "argument"
     },
     {
-      "name": "ids",
-      "ty": "bigid",
+      "name": "since",
+      "ty": "datetime",
       "source": "argument"
     }
   ],
-  "order": 320
+  "order": 205
 }
