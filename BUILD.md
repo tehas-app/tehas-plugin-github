@@ -183,12 +183,13 @@ four blueprint reads, the search on `SearchIssues` and the body edits on
 and their siblings from a whole list alone) and `BoardPullsFiles` (the
 open changes with each one's files). Six reads that registered before
 answer `Refused(Unsupported)` until the factory's documents can answer
-them whole: the edits of a note and of a comment, one and several
-(`CommentsHistory` asks by a global id and selects no repository of the
-comment), the checks at a commit (`BranchChecks` asks a ref by name and
-requires a check name), the facts (`Repository` selects the id and the
-name alone) and the recent tags (`Tags` lists refs by name, not by
-time).
+them whole: the edits of a note and of a comment, one and several (the
+documents that asked these edits by the comments' global node ids have
+left the list; the list's edit document now asks an issue or a change by
+number and is not yet wired into these reads), the checks at a commit
+(`BranchChecks` asks a ref by name and requires a check name), the facts
+(`Repository` selects the id and the name alone) and the recent tags
+(`Tags` lists refs by name, not by time).
 
 Each entry names its route in `routes.json`, its instance words the host
 fills, its listed query keys and the caller's arguments, the request is

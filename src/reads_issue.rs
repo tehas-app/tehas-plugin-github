@@ -586,9 +586,11 @@ fn blueprint_of(
 /// than `bound` is `Unread(Cut)`. Each comment is read as
 /// [`reads_rest::issue_comments`] reads it; a page with a comment that
 /// was touched is `Refused(Unsupported)`: who edited it, which an answer
-/// or a marker counts from, is no word of the rest answer, and the
-/// question that asks it (`CommentEdits`) takes the comments' node ids,
-/// which no word of the port call in flight carries for the host to fill.
+/// or a marker counts from, is no word of the rest answer; the question
+/// that used to ask it (`CommentEdits`) took the comments' node ids,
+/// which no word of the port call in flight carries for the host to
+/// fill, and that question has left the corpus while the read that could
+/// ask the edits by the issue's own number is not yet wired here.
 pub fn comments<A: Ask>(
     host: &mut A,
     no: &str,

@@ -867,6 +867,31 @@ fn reads_graphql_a_parts_page_that_may_hold_more_answers_none() {
     assert!(reads_graphql::parts(more.as_bytes()).is_err());
 }
 
+/// The parts read of a site that gives the title and the link beside the
+/// name: the parts still read whole, those two words held for their shape
+/// alone, the world's part carrying no word for them. The refusals: a
+/// title the site spells empty, and a link that is no web link (composed
+/// from the IssueParts document's shape, where the two words now stand).
+#[test]
+fn reads_graphql_the_parts_read_holds_a_title_and_a_link_where_the_site_gives_them() {
+    let shaped = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"subIssues":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":21,"title":"Ship the importer","url":"https://github.com/acme/widget/issues/21","state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}},{"number":22,"title":"Second part","url":"https://github.com/acme/widget/issues/22","state":"CLOSED","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
+    let parts = reads_graphql::parts(shaped.as_bytes()).expect("the two parts");
+    assert_eq!(parts.len(), 2);
+    let outcome::RefTicketKey::Here(site::TicketKey::Number(first)) = &parts[0].key else {
+        panic!("{:?}", parts[0].key)
+    };
+    assert_eq!(first, "21");
+    assert!(parts[0].open);
+    assert!(!parts[1].open);
+    let empty_title = shaped.replace("\"title\":\"Second part\"", "\"title\":\"\"");
+    assert!(reads_graphql::parts(empty_title.as_bytes()).is_err());
+    let no_link = shaped.replace(
+        "\"url\":\"https://github.com/acme/widget/issues/21\"",
+        "\"url\":\"github.com/acme/widget/issues/21\"",
+    );
+    assert!(reads_graphql::parts(no_link.as_bytes()).is_err());
+}
+
 /// The recent and the search reads of the search answer: the digests the
 /// site lists, an item that is no issue skipped, and more from the page
 /// info's word (composed from the SearchIssues document's selection shape,
@@ -918,6 +943,32 @@ fn reads_graphql_a_search_answer_that_cannot_be_read_answers_none() {
     assert!(reads_graphql::recent(marks_off.as_bytes()).is_err());
     let no_parent = r#"{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":1,"title":"x","body":"","state":"OPEN","stateReason":null,"url":"u","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]}}]}}}"#;
     assert!(reads_graphql::recent(no_parent.as_bytes()).is_err());
+}
+
+/// The search reads of hits that name their repository, as the document
+/// now selects: a hit whose block names itself whole reads beside its
+/// digest and its blueprint words, the block held for its shape alone,
+/// the digest carrying no word for it. The refusals: a block whose name
+/// the site spells empty, and a block that is no block (composed from the
+/// SearchIssues document's selection shape, for which no recording
+/// stands).
+#[test]
+fn reads_graphql_the_search_reads_hold_a_repository_that_names_itself() {
+    let hit = r#"{"number":1,"title":"x","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/1","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}"#;
+    let body = format!(r#"{{"data":{{"search":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{hit}]}}}}}}"#);
+    let took = reads_graphql::recent(body.as_bytes()).expect("the hit");
+    assert_eq!(took.items.len(), 1);
+    assert_digest(&took.items[0], "1", "x", "open");
+    let hits = reads_graphql::blueprint_hits(body.as_bytes()).expect("the blueprint hit");
+    assert_eq!(hits.items.len(), 1);
+    let unnamed = body.replace("\"nameWithOwner\":\"acme/widget\"", "\"nameWithOwner\":\"\"");
+    assert!(reads_graphql::recent(unnamed.as_bytes()).is_err());
+    assert!(reads_graphql::blueprint_hits(unnamed.as_bytes()).is_err());
+    let no_block = body.replace(
+        "\"repository\":{\"databaseId\":7001,\"nameWithOwner\":\"acme/widget\"}",
+        "\"repository\":\"acme/widget\"",
+    );
+    assert!(reads_graphql::recent(no_block.as_bytes()).is_err());
 }
 
 /// The blueprint search read: the hits the site lists, in its order
@@ -1044,6 +1095,32 @@ fn reads_graphql_a_marks_answer_that_cannot_be_vouched_answers_none() {
     assert!(reads_graphql::marks_held(twice.as_bytes()).is_err());
     let same_id = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"LA_1","name":"bug"},{"id":"LA_1","name":"tehas:ready"}]}}}}"#;
     assert!(reads_graphql::marks_held(same_id.as_bytes()).is_err());
+}
+
+/// The marks read when the site gives the coming time beside the id, as
+/// the document now selects: a mark whose time stands in the shape
+/// GitHub writes reads whole, a null time is the site's silence and
+/// reads too, and the world's held mark carries no word for the time, so
+/// it is read for its shape alone. The refusals: a coming time in no
+/// shape GitHub writes, and one that is no word at all (composed from
+/// the LabelsWithIds document's shape).
+#[test]
+fn reads_graphql_the_marks_read_holds_a_come_time_where_the_site_gives_one() {
+    let shaped = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"LA_1","createdAt":"2026-01-05T10:00:00Z","name":"bug"},{"id":"LA_2","createdAt":null,"name":"tehas:ready"}]}}}}"#;
+    let marks = reads_graphql::marks_held(shaped.as_bytes()).expect("the two marks");
+    assert_eq!(marks.len(), 2);
+    assert_eq!(marks[0].id, "LA_1");
+    assert_eq!(marks[1].id, "LA_2");
+    let late = shaped.replace(
+        "\"createdAt\":\"2026-01-05T10:00:00Z\"",
+        "\"createdAt\":\"05/01/2026 10:00\"",
+    );
+    assert!(reads_graphql::marks_held(late.as_bytes()).is_err());
+    let counted = shaped.replace(
+        "\"createdAt\":\"2026-01-05T10:00:00Z\"",
+        "\"createdAt\":1767614400",
+    );
+    assert!(reads_graphql::marks_held(counted.as_bytes()).is_err());
 }
 
 /// The list read of the five tickets: every digest whole, the marks of

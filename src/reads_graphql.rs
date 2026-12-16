@@ -201,6 +201,48 @@ fn link_of<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
     text(node, key).filter(|link| crate::reads_rest::web_link(link))
 }
 
+/// A time a node may carry: the site's silence where the field is absent
+/// or null, and GitHub's strict shape where it stands. A time that is
+/// neither is no answer.
+fn may_read_time(node: &Value, key: &str) -> Option<()> {
+    match node.get(key) {
+        None | Some(Value::Null) => Some(()),
+        Some(value) => value.as_str().and_then(|s| from_iso(s)).map(|_| ()),
+    }
+}
+
+/// A text a node may carry: the site's silence where the field is absent
+/// or null, and a word the site can spell where it stands. A text that
+/// is neither, the empty one among them, is no answer.
+fn may_read_text(node: &Value, key: &str) -> Option<()> {
+    match node.get(key) {
+        None | Some(Value::Null) => Some(()),
+        Some(value) => value.as_str().filter(|s| !s.is_empty()).map(|_| ()),
+    }
+}
+
+/// A link a node may carry: the site's silence where the field is absent
+/// or null, and the world's web link where it stands, the same rule
+/// `link_of` holds a link it reads. A link that is neither is no answer.
+fn may_read_link(node: &Value, key: &str) -> Option<()> {
+    match node.get(key) {
+        None | Some(Value::Null) => Some(()),
+        Some(_) => link_of(node, key).map(|_| ()),
+    }
+}
+
+/// The repository a node may name: the node's silence where the block is
+/// absent or null, and the block naming itself where it stands, the same
+/// rule `repo_of` reads a block it needs: the database id when the answer
+/// gives one, and the whole name. A block that is neither names nothing
+/// and is no answer.
+fn may_read_repository(node: &Value) -> Option<()> {
+    match node.get("repository") {
+        None | Some(Value::Null) => Some(()),
+        Some(_) => repo_of(node).map(|_| ()),
+    }
+}
+
 /// The folded login, as the factory folds it: one account's three
 /// spellings (`gh`'s `app/<slug>`, REST's `<slug>[bot]` and GraphQL's
 /// `<slug>`) become one, ASCII case folded, and a mark alone names
@@ -2076,8 +2118,10 @@ fn parts_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholePart>)> {
 /// gives, counted before anything is dropped; then items that are no
 /// issue (they carry no number, the site spreading only over Issues) are
 /// skipped, a null item is the site's absence and is skipped, and any
-/// other node must read. The raw count is held to the call's own `first`
-/// by the handle.
+/// other node must read, and a kept node that names a project must name
+/// it whole (the document selects the block; the digest carries no word
+/// for it, so it is read for its shape alone). The raw count is held to
+/// the call's own `first` by the handle.
 fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool, usize)> {
     let search = answer.get("search").filter(|s| !s.is_null())?;
     let page = search.get("pageInfo").filter(|p| !p.is_null())?;
@@ -2095,6 +2139,7 @@ fn search_nodes(answer: &Value) -> Option<(Vec<&Value>, bool, usize)> {
             return None;
         }
         if node.get("number").is_some() {
+            may_read_repository(node)?;
             kept.push(node);
         }
     }
@@ -2209,7 +2254,10 @@ fn kinds_answer(body: &[u8]) -> Read<wit_site::WholeKind> {
 /// The marks read (`LabelsWithIds`): the marks the site holds, each with
 /// the id it keeps through a rename, whole and in the site's order: a
 /// name no mark can have is skipped, a mark or an id given twice is no
-/// answer, and a label without an id cannot be held.
+/// answer, a label without an id cannot be held, and a held mark whose
+/// coming time the site gives must give it in the site's own shape (the
+/// document selects it; the world's held mark carries no word for it, so
+/// it is read for its shape alone).
 pub fn marks_held(body: &[u8]) -> Got<wit_site::WholeMarkHeld> {
     worded(marks_held_answer(body))
 }
@@ -2483,14 +2531,19 @@ pub fn several(body: &[u8]) -> Got<Vec<Slot<wit_site::TicketDigest>>> {
 
 /// The parts of a work item, whole in the one answer: the page info saying
 /// nothing follows, the count its nodes, each part named here or there
-/// with its open word. A page the single answer cannot vouch whole is no
-/// answer for the item: the reader has no second question to ask.
+/// with its open word, its title and its link where the site gives them
+/// (the document selects them; the world's part carries no word for
+/// them, so they are read for their shape alone). A page the single
+/// answer cannot vouch whole is no answer for the item: the reader has
+/// no second question to ask.
 fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> {
     let total = sub_issues.get("totalCount").and_then(Value::as_u64)?;
     let nodes = take!(last_page(sub_issues, ONE_PAGE));
     let parts = nodes
         .iter()
         .map(|node| {
+            may_read_text(node, "title")?;
+            may_read_link(node, "url")?;
             Some(wit_site::Part {
                 key: ref_ticket_of(node, here)?,
                 open: open_of(text(node, "state")?)?,
