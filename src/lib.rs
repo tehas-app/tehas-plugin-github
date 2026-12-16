@@ -43,6 +43,7 @@ pub mod markers_edit;
 pub mod reads_checks;
 pub mod reads_delta;
 pub mod reads_graphql;
+pub mod reads_identity;
 pub mod reads_open_work;
 pub mod reads_rest;
 pub mod routes;
