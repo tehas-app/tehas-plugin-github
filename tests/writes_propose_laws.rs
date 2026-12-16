@@ -7,13 +7,16 @@
 //! operation's queue of recorded answers, and keeps what it was asked;
 //! the files answer through the realm's `Files` seam by sum.
 //!
-//! The committed mapping holds no git route: the register work
-//! (tehas-app/tehas-factory#3325) adds them. These laws load the
-//! committed text and append the git rows that work adds — the rows
-//! only, on the same origin and credential as every api route — so the
-//! realm is driven over what the shipped mapping will hold, while one
-//! law (`without_the_git_routes_the_realm_fails_closed`) holds what the
-//! committed mapping itself answers today. The recordings are those of
+//! The register work (tehas-app/tehas-factory#3325) now holds the six
+//! git rows this call's entry names in the committed text; the move of
+//! a standing branch is the seventh, and no row is held for it yet.
+//! These laws load the committed text and append the git rows of the
+//! entry — the rows only, on the same origin and credential as every
+//! api route — so the realm is driven over what the shipped mapping
+//! will hold, move included, while one law
+//! (`without_the_git_routes_the_realm_fails_closed`) holds what the
+//! committed text itself answers once this work's rows are taken out
+//! of it again. The recordings are those of
 //! `tests/recorded/writes_propose`, each named in its PROVENANCE.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -24,7 +27,7 @@ use github_adapter::bindings::tehas::adapter::outcome as wit_out;
 use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Transport};
-use github_adapter::writes_propose::{propose, Files};
+use github_adapter::writes_propose::{propose, Files, Stood};
 use github_adapter::writes_rest::Did;
 use serde_json::{json, Value};
 use tehas_ports::{Outcome, Refusal};
@@ -57,9 +60,32 @@ fn mapping() -> Mapping {
     routes::load(&committed.to_string()).expect("the mapping with the git rows loads")
 }
 
-/// The committed mapping alone, as the component reads it today.
-fn committed() -> Mapping {
-    routes::load(include_str!("../src/routes.json")).expect("the committed mapping")
+/// The committed mapping with this work's git rows taken out again:
+/// what the component reads once the six rows the entry names are
+/// removed from the committed text — the mapping of the world before
+/// the register work, which the fail-closed law presses. `git.ref.update`
+/// is no row of the committed text either: no row is held for the move
+/// yet, and the laws press it from `GIT_ROWS` alone.
+fn committed_without_the_git_rows() -> Mapping {
+    let mut committed: Value =
+        serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
+    const ADDED: [&str; 6] = [
+        "git.blob",
+        "git.tree",
+        "git.commit",
+        "git.ref",
+        "git.ref.get",
+        "git.compare",
+    ];
+    let rows = committed["routes"].as_array_mut().expect("routes");
+    rows.retain(|r| {
+        !ADDED.contains(
+            &r["operation"]
+                .as_str()
+                .unwrap_or_else(|| panic!("a route with no operation name")),
+        )
+    });
+    routes::load(&committed.to_string()).expect("the committed mapping without the git rows")
 }
 
 /// Every operation the realm may ask (law g): the three of the change's
@@ -335,13 +361,14 @@ impl Files for FakeFiles {
     }
 }
 
-/// The proposal pressed over `fake` and `files`, uncapped.
+/// The proposal pressed over `fake` and `files`, uncapped: how the call
+/// stood at the site.
 fn press(
     m: &Mapping,
     fake: &mut Fake,
     files: &mut FakeFiles,
     p: &wit_site::Proposal,
-) -> Result<wit_site::Proposed, wit_site::AppliedProposalPart> {
+) -> Result<Stood, wit_site::AppliedProposalPart> {
     propose(fake, m, &given(p), p, files, u32::MAX)
 }
 
@@ -350,10 +377,10 @@ fn press(
 /// The parts done, the part that stopped, and its outcome, read out of
 /// the answer.
 fn stopped(
-    got: Result<wit_site::Proposed, wit_site::AppliedProposalPart>,
+    got: Result<Stood, wit_site::AppliedProposalPart>,
 ) -> (Vec<wit_site::ProposalPart>, wit_site::ProposalPart, wit_out::Outcome) {
     let err = match got {
-        Ok(proposed) => panic!("the proposal answered {proposed:?}"),
+        Ok(stood) => panic!("the proposal answered {stood:?}"),
         Err(err) => err,
     };
     let (part, outcome) = err.stopped.expect("a part that stopped");
@@ -381,6 +408,10 @@ fn is_unread_malformed(outcome: &wit_out::Outcome) -> bool {
 
 fn is_unread_inconsistent(outcome: &wit_out::Outcome) -> bool {
     matches!(outcome, wit_out::Outcome::Unread(wit_out::Unread::Inconsistent))
+}
+
+fn is_conflict_changed(outcome: &wit_out::Outcome) -> bool {
+    matches!(outcome, wit_out::Outcome::Conflict(wit_out::Lost::Changed))
 }
 
 fn is_maybe_timeout(outcome: &wit_out::Outcome) -> bool {
@@ -469,7 +500,7 @@ fn the_proposal_uploads_builds_makes_places_and_opens() {
     let p = proposal();
     let mut fake = builds(&m);
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("proposed");
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("proposed").proposed;
     assert_eq!(proposed.change.id, "41");
     assert_eq!(proposed.change.link, "https://github.com/acme/widget/pull/41");
     assert_eq!(proposed.head, COMMIT_SHA);
@@ -524,13 +555,83 @@ fn a_change_already_open_answers_the_same_change_with_no_writes() {
         .on("repos.get", answer(200, "repos-get-widget.json"))
         .on("pulls.by_head", answer(200, "pulls-of-head-41.json"));
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("the same change");
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("the same change").proposed;
     assert_eq!(proposed.change.id, "41");
     assert_eq!(proposed.change.link, "https://github.com/acme/widget/pull/41");
     assert_eq!(proposed.head, HEAD_SHA);
     assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"]);
     assert_eq!(fake.writes(), 0);
     assert!(files.asked.is_empty(), "a file was read for nothing");
+}
+
+// The one ruling of the standing change, held by two laws: an open
+// change of another base is the port's conflict, naming the part
+// reached with the parts already made as the stopped parts do, and
+// nothing is sent; a difference of title or draft alone answers the
+// standing change, and says so.
+
+/// An open change of the branch of another base than the proposal's is
+/// no proposal of this ask: `conflict` of `changed`, named at the
+/// branch with no part done — the part reached, as the stopped parts
+/// name it — with nothing sent and no file read. The realm does not
+/// take it over and does not open a second change beside it.
+#[test]
+fn a_standing_change_of_another_base_is_a_conflict_with_nothing_sent() {
+    let m = mapping();
+    let p = proposal();
+    let mut fake = Fake::new(&m)
+        .on("repos.get", answer(200, "repos-get-widget.json"))
+        .on("pulls.by_head", answer(200, "pull-41-of-other-base.json"));
+    let mut files = FakeFiles::one();
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert!(done.is_empty());
+    assert_eq!(part, wit_site::ProposalPart::Branch);
+    assert!(is_conflict_changed(&outcome), "{outcome:?}");
+    assert_eq!(fake.writes(), 0);
+    assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"]);
+    assert!(files.asked.is_empty(), "a file was read for nothing");
+}
+
+/// A standing open change that differs of its title or its draft alone
+/// answers the same change, at the head the site holds it at — success,
+/// with the one word that says so: [`Stood::differs`], which the handle
+/// writes to the tally as the report row the host takes. Nothing is
+/// sent and no git route is asked. A standing change held as asked says
+/// no such word: `differs` is false.
+#[test]
+fn a_standing_change_that_differs_of_title_or_draft_alone_answers_success_and_says_so() {
+    let m = mapping();
+    for name in ["pull-41-renamed.json", "pull-41-ready.json"] {
+        let p = proposal();
+        let mut fake = Fake::new(&m)
+            .on("repos.get", answer(200, "repos-get-widget.json"))
+            .on("pulls.by_head", answer(200, name));
+        let mut files = FakeFiles::one();
+        let stood = press(&m, &mut fake, &mut files, &p).expect("the standing change answers");
+        assert!(stood.differs, "{name}: the difference went untold");
+        assert_eq!(stood.proposed.change.id, "41", "{name}");
+        assert_eq!(
+            stood.proposed.change.link,
+            "https://github.com/acme/widget/pull/41",
+            "{name}"
+        );
+        assert_eq!(stood.proposed.head, HEAD_SHA, "{name}");
+        assert_eq!(
+            fake.operations(),
+            ["repos.get", "pulls.by_head"],
+            "{name}"
+        );
+        assert_eq!(fake.writes(), 0, "{name}");
+        assert!(files.asked.is_empty(), "{name}: a file was read for nothing");
+    }
+    // Held as asked, the standing change tells nothing of its own.
+    let p = proposal();
+    let mut fake = Fake::new(&m)
+        .on("repos.get", answer(200, "repos-get-widget.json"))
+        .on("pulls.by_head", answer(200, "pulls-of-head-41.json"));
+    let mut files = FakeFiles::one();
+    let stood = press(&m, &mut fake, &mut files, &p).expect("the same change");
+    assert!(!stood.differs, "a change held as asked told of a difference");
 }
 
 /// Two open changes of the branch answer `unread` of `inconsistent`:
@@ -698,7 +799,7 @@ fn same_shape_moves_only_the_one_commit_the_proposal_made() {
     // The one commit: moved, and pressed on to the change.
     let mut fake = standing(&m).on("git.ref.update", answer(200, "ref-at-commit.json"));
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("moved and opened");
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("moved and opened").proposed;
     assert_eq!(proposed.head, COMMIT_SHA);
     assert_eq!(
         fake.operations(),
@@ -774,7 +875,7 @@ fn a_branch_at_this_proposals_commit_needs_no_move() {
     same_shape(&mut p);
     let mut fake = standing(&m).instead("git.ref.get", answer(200, "ref-at-commit.json"));
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("opened at the standing commit");
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("opened at the standing commit").proposed;
     assert_eq!(proposed.head, COMMIT_SHA);
     assert!(
         !fake.operations().contains(&"git.ref.update")
@@ -847,7 +948,7 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
         .on("git.ref.get", answer(200, "ref-at-commit.json"))
         .instead("git.ref.update", timeout());
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("settled as moved");
+    let proposed = press(&m, &mut fake, &mut files, &p).expect("settled as moved").proposed;
     assert_eq!(proposed.head, COMMIT_SHA);
     assert_eq!(
         fake.operations(),
@@ -1193,12 +1294,13 @@ fn a_write_past_the_cap_is_refused_before_the_send() {
     assert_eq!(fake.writes(), 5);
 }
 
-/// Without the git routes — the committed mapping as the component
-/// reads it today, before the register work adds them — the proposal
-/// fails closed: the branch read names no route, and no write is sent.
+/// Without the git routes — the committed text with this work's six
+/// rows taken out of it again, the mapping of the world before the
+/// register work — the proposal fails closed: the branch read names no
+/// route, and no write is sent.
 #[test]
 fn without_the_git_routes_the_realm_fails_closed() {
-    let m = committed();
+    let m = committed_without_the_git_rows();
     let p = proposal();
     let mut fake = Fake::new(&m)
         .on("repos.get", answer(200, "repos-get-widget.json"))
