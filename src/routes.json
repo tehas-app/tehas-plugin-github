@@ -57,7 +57,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -182,7 +182,7 @@
         {
           "name": "name",
           "ty": "label",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -233,7 +233,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -261,7 +261,7 @@
         {
           "name": "id",
           "ty": "bigid",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -289,7 +289,7 @@
         {
           "name": "name",
           "ty": "label",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -317,7 +317,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -355,7 +355,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -393,7 +393,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -598,7 +598,7 @@
         {
           "name": "name",
           "ty": "label",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -3337,7 +3337,7 @@
         {
           "name": "name",
           "ty": "text(255)",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -3358,7 +3358,7 @@
         {
           "name": "name",
           "ty": "text(255)",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -3386,7 +3386,7 @@
         {
           "name": "tag",
           "ty": "tag",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -3473,7 +3473,7 @@
         {
           "name": "asset",
           "ty": "bigid",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -3504,7 +3504,43 @@
         {
           "name": "ref",
           "ty": "text(64)",
-          "source": "argument"
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "AccountById",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/user/{id}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "id",
+          "ty": "bigid",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "AccountByLogin",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/users/{who}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "who",
+          "ty": "login",
+          "source": "adapter"
         }
       ]
     }

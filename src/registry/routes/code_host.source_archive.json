@@ -25,7 +25,7 @@
     {
       "name": "ref",
       "ty": "text(64)",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 840

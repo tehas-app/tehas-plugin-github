@@ -15,7 +15,7 @@
     {
       "name": "name",
       "ty": "text(255)",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 790

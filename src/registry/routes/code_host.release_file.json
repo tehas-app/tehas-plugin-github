@@ -25,7 +25,7 @@
     {
       "name": "asset",
       "ty": "bigid",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 830
