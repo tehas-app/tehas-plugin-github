@@ -398,14 +398,53 @@ impl wit_site::GuestTickets for Tickets {
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
+    /// The tickets carrying the mark and holding the marker of the kind
+    /// and key asked: the list read by the mark's own word under the
+    /// state the open word crosses to, then each hit read whole, its
+    /// body and its comment pages, every marker of the hit asked of the
+    /// seam ([`crate::markers_edit::holds`]) beside the kind and key
+    /// the call names. A marker marks where its author is the
+    /// component's own account and the answer carries no word of an
+    /// edit; an edited marker refuses the whole call,
+    /// `Refused(Unsupported)`, the refusal recorded, taken before any
+    /// further ask: the rest answers name no editor, and the edit
+    /// questions are the host's persisted asks this call carries no
+    /// word of (the editor half is filed apart). The mark of no word,
+    /// a mark word the route will not take and an asked key outside the
+    /// ports' form are `Refused(Invalid)` with no request; more tickets
+    /// than the bound, and more pages than the page cap, are
+    /// `Unread(Cut)` with none read, never a short list; notes past
+    /// their bound fall back to the whole read's own words, the body's,
+    /// read before the notes were asked. A read that fails is the
+    /// answer: a ticket not read is never left out. The found keys
+    /// stand in list order.
     fn find_marked(
         &self,
-        _mark: wit_site::Mark,
-        _kind: wit_site::MarkerKind,
-        _key: wit_site::MarkerKey,
-        _open: Option<bool>,
+        mark: wit_site::Mark,
+        kind: wit_site::MarkerKind,
+        key: wit_site::MarkerKey,
+        open: Option<bool>,
     ) -> Answer<wit_site::WholeTicketKey> {
-        Err(self.answered("tickets", "find-marked"))
+        // Every argument is checked before any call: a refusal asks
+        // nothing, and is written to the tally once.
+        let label = crate::table::mark_name(&mark);
+        if label.is_empty() || routes::check_value("label", &label).is_err() {
+            return Err(self.recorded("tickets", Outcome::Refused(Refusal::Invalid)));
+        }
+        if !crate::markers_edit::key_ok(&key) {
+            return Err(self.recorded("tickets", Outcome::Refused(Refusal::Invalid)));
+        }
+        let state = match open {
+            Some(true) => "open",
+            Some(false) => "closed",
+            None => "all",
+        };
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        marked_tickets(&mut host, &label, state, &kind, &key)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     fn kinds(&self) -> Answer<wit_site::WholeKind> {
@@ -454,4 +493,224 @@ impl wit_site::GuestTickets for Tickets {
             |words| crate::web_words::new_ticket_link(&words, &title, &text),
         )
     }
+}
+
+// ------------------------------------------------------- the marked read
+
+use crate::reads_rest::issue::{self, Ask};
+
+/// The most tickets the marked read takes: the industry's bound
+/// (`FIND_MARKED_MAX`, the reference adapter's `ports/tickets.rs`).
+const MARKED_MAX: usize = 200;
+
+/// The size of a page of the list and of the notes, the sibling rest
+/// reads' own.
+const MARKED_PER_PAGE: usize = 100;
+
+/// The most pages one list, or one ticket's notes, may run, the
+/// sibling rest reads' own.
+const MARKED_PAGES: u32 = 10;
+
+/// The most notes one ticket may answer: the ports' `ALL_MAX`
+/// (crates/tehas-ports/src/bound.rs:47), the bound the industry takes
+/// a ticket's comments whole under.
+const MARKED_NOTES_MAX: usize = 1_000;
+
+/// The tickets carrying the mark, in list order: the list read page by
+/// page under the mark's and the state's own words, pull requests left
+/// out, more tickets than the bound and more pages than the page cap
+/// both `Unread(Cut)` with none read; then each hit in list order,
+/// whole and its notes, asked of [`marked_hit`].
+fn marked_tickets(
+    host: &mut IssueAsk,
+    label: &str,
+    state: &str,
+    kind: &wit_site::MarkerKind,
+    key: &wit_site::MarkerKey,
+) -> Result<wit_site::WholeTicketKey, Outcome> {
+    let mut hits: Vec<u64> = Vec::new();
+    let mut read_to_the_end = false;
+    for page in 1..=MARKED_PAGES {
+        let answer = host.ask("tickets.find_marked", marked_list_call(label, state, page))?;
+        let root: serde_json::Value =
+            serde_json::from_slice(&answer.body).map_err(|_| Outcome::Unread(Unread::Malformed))?;
+        let items = root
+            .as_array()
+            .ok_or_else(|| Outcome::Unread(Unread::Malformed))?;
+        if items.len() > MARKED_PER_PAGE {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        let short = items.len() < MARKED_PER_PAGE;
+        for item in items {
+            if item.get("pull_request").is_some_and(|p| !p.is_null()) {
+                continue;
+            }
+            let number = item
+                .get("number")
+                .and_then(serde_json::Value::as_u64)
+                .filter(|n| *n > 0)
+                .ok_or_else(|| Outcome::Unread(Unread::Malformed))?;
+            hits.push(number);
+            if hits.len() > MARKED_MAX {
+                return Err(Outcome::Unread(Unread::Cut));
+            }
+        }
+        if short {
+            read_to_the_end = true;
+            break;
+        }
+    }
+    // More pages than the page cap is `Unread(Cut)`, never a short
+    // list: the tenth page answering full says the site holds more.
+    if !read_to_the_end {
+        return Err(Outcome::Unread(Unread::Cut));
+    }
+    let mut found = Vec::new();
+    for number in hits {
+        if marked_hit(host, number, kind, key)? {
+            found.push(wit_site::TicketKey::Number(number.to_string()));
+        }
+    }
+    Ok(found)
+}
+
+/// One page of the list: the mark's word under `labels`, the state
+/// word the open word crossed to, and the size of the page and its
+/// number under the route's listed keys; the route holds no template
+/// variable of the caller's.
+fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: vec![
+            ("labels".to_string(), label.to_string()),
+            ("state".to_string(), state.to_string()),
+            ("per_page".to_string(), MARKED_PER_PAGE.to_string()),
+            ("page".to_string(), page.to_string()),
+        ],
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// Whether the ticket `number` is marked: its whole read first, its
+/// notes next. The body's own marker, asked of the seam, settles the
+/// hit before the notes are asked: ours and unedited it marks, and no
+/// note is asked; an edited marker of ours refuses the whole call; a
+/// marker of an author who is not ours simply does not mark. The body
+/// not vouching, the notes are read page by page; past their bound,
+/// and past the page cap, the whole read's own words had their say
+/// before the notes were asked and did not vouch, and the read is
+/// `Unread(Cut)`, never a short answer (the industry, whose cut
+/// re-read without notes keeps the hit where the body vouches and cuts
+/// the call where it does not). Any read that fails is the answer: a
+/// ticket not read is never left out.
+fn marked_hit(
+    host: &mut IssueAsk,
+    number: u64,
+    kind: &wit_site::MarkerKind,
+    key: &wit_site::MarkerKey,
+) -> Result<bool, Outcome> {
+    let answer = host.ask(
+        "tickets.find_marked_issue",
+        Call {
+            arguments: vec![("number".to_string(), number.to_string())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        },
+    )?;
+    let whole = issue::read_issue(number, &answer.body)?;
+    let (_, body) = crate::reads_rest::read_markers_of(&whole.raw, Some(number));
+    if crate::markers_edit::holds(&body, kind, key) && marked_ours(&whole.author) {
+        return if whole.updated != whole.created {
+            Err(Outcome::Refused(Refusal::Unsupported))
+        } else {
+            Ok(true)
+        };
+    }
+    // Past the bound the notes are no read taken whole: the body had
+    // its say above, and did not vouch.
+    if whole.comments > MARKED_NOTES_MAX {
+        return Err(Outcome::Unread(Unread::Cut));
+    }
+    let mut seen = 0usize;
+    let mut pages = 0u32;
+    loop {
+        pages += 1;
+        let answer = host.ask(
+            "tickets.find_marked_comments",
+            Call {
+                arguments: vec![("number".to_string(), number.to_string())],
+                query: vec![
+                    ("per_page".to_string(), MARKED_PER_PAGE.to_string()),
+                    ("page".to_string(), pages.to_string()),
+                ],
+                variables: Vec::new(),
+                body: None,
+                trigger: None,
+            },
+        )?;
+        let page = crate::reads_rest::issue_comments(number, &answer.headers, &answer.body)
+            .map_err(Outcome::Unread)?;
+        let edited = edited_notes(&answer.body)?;
+        for comment in &page.comments {
+            if !crate::markers_edit::holds(&comment.markers, kind, key) {
+                continue;
+            }
+            if !marked_ours(&comment.author) {
+                continue;
+            }
+            if edited.iter().any(|id| *id == comment.id) {
+                // The marker is ours and the answer carries a word of
+                // an edit: the whole call refuses, before any further
+                // ask, the editor no rest answer names.
+                return Err(Outcome::Refused(Refusal::Unsupported));
+            }
+            return Ok(true);
+        }
+        seen += page.comments.len();
+        if page.comments.len() < MARKED_PER_PAGE || !page.next {
+            return Ok(false);
+        }
+        // Past the bound, and past the page cap, the notes are no read
+        // taken whole: the body had its say before they were asked,
+        // and did not vouch.
+        if seen >= MARKED_NOTES_MAX || pages >= MARKED_PAGES {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+    }
+}
+
+/// Whether the author is the component's own account: the site's bot
+/// with a stable id, the only author the component writes under (the
+/// App rule; `writes_blueprints`'s `held_by_host`).
+fn marked_ours(author: &Option<wit_site::Account>) -> bool {
+    author
+        .as_ref()
+        .is_some_and(|a| a.id.is_some() && a.kind == world::AccountKind::Bot)
+}
+
+/// The ids of the comments of a notes page whose own time moved past
+/// its making: a note edited after it was posted is the one word a
+/// rest answer can carry of an edit, the answer naming no editor (the
+/// edit questions are the host's persisted asks this call carries no
+/// word of). A comment the answer gives no times for is held
+/// unedited, as the sibling readers hold it.
+fn edited_notes(body: &[u8]) -> Result<Vec<String>, Outcome> {
+    let root: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| Outcome::Unread(Unread::Malformed))?;
+    let items = root
+        .as_array()
+        .ok_or_else(|| Outcome::Unread(Unread::Malformed))?;
+    Ok(items
+        .iter()
+        .filter(|item| {
+            item.get("created_at").and_then(serde_json::Value::as_str)
+                != item.get("updated_at").and_then(serde_json::Value::as_str)
+        })
+        .filter_map(|item| item.get("id").and_then(serde_json::Value::as_u64))
+        .map(|id| id.to_string())
+        .collect())
 }
