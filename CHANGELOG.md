@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.4 (2026-12-16)
+
+The fourth alpha of the plugin line for the 2.2 cores. It carries the
+persisted corpus whole and serves more of the port methods landed for
+them, and still refuses the rest, named in the not served list. Do not
+run a factory on it yet.
+
+- The proposal laws hold their own weight (tehas-app/tehas-plugin-github#184)
+- The corpus moves: the deltas, the board lists, the edits by number, the tags by time (tehas-app/tehas-plugin-github#186)
+- Chain pass A in the plugin: the copies after the interface pass, the gone methods' glue out (tehas-app/tehas-plugin-github#188)
+- Ticket writes: the kind and the target, and the milestones (tehas-app/tehas-plugin-github#191)
+- The contents of one file at one revision answer at the port (tehas-app/tehas-plugin-github#193)
+- Ticket writes: the assign and the part (tehas-app/tehas-plugin-github#197)
+- The write permission answer of the code host realm serves at the port (tehas-app/tehas-plugin-github#199)
+- The marked ticket read serves at the port of the tickets realm (tehas-app/tehas-plugin-github#201)
+
 The persisted corpus moved in one unit. The issues delta, the closed
 and target board lists each with and without its nested closers, the
 comment edits of an issue or a change by number, and the tags by time
