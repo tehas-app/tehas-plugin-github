@@ -15,4 +15,4 @@
 # revision rows above stay as the lineage of where the texts came from.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = 0286a8b8ad079f2c2ccecb1193e8d140f680a02447a7989630b2af787103ddb6
+operations.sha256 = 3d63106e1b8355bd86678f6cb77dd1193565687ce3662af0d198e0449d49a7b8
