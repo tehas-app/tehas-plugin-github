@@ -1,4 +1,38 @@
 use super::*;
+use crate::wit_shell::BlobGate;
+use crate::writes_propose::{self, Files};
+
+/// The blobs gate's read, named once as the shell names the http gate
+/// (`SHELL`): naming where the call that must survive reaches it keeps
+/// the world's `blobs.read` import a fact of the bytes.
+type BlobAsk = fn(&mut BlobGate, &world::Sum, u32, u32) -> Did<Vec<u8>>;
+
+static BLOBS: OnceLock<BlobAsk> = OnceLock::new();
+
+/// The answerer of the propose realm's file reads: the shell's blobs
+/// gate (wit_shell, the one answerer of [`Files`]). The unit laws drive
+/// the handles themselves: there the reads answer from the fake files
+/// the law sets for its thread, as the fake host answers the shell's
+/// requests, and never reach the world's import, which a native build
+/// lacks.
+struct Blobs;
+
+impl Files for Blobs {
+    fn read(&mut self, file: &world::Sum, at: u32, len: u32) -> Did<Vec<u8>> {
+        let ask = *BLOBS.get_or_init(|| <BlobGate as Files>::read);
+        // The unit laws drive the handles: there the reads answer from
+        // the fake files the law sets for its thread.
+        #[cfg(test)]
+        {
+            let _ = ask;
+            super::code_host_writes_tests::blobs::faked(file, at, len)
+        }
+        #[cfg(not(test))]
+        {
+            ask(&mut BlobGate, file, at, len)
+        }
+    }
+}
 
 impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     /// The code host writes' handle opens, bound to the host's instance and the
@@ -87,18 +121,73 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         )
     }
 
-    /// Nothing is made: the proposal stops at its first part, the branch.
+    /// `code_host_writes.propose`: the proposal `p` made whole by the
+    /// realm module, on the write-capped path the module's other writes
+    /// take: the words of the call, the proposal itself, the shell's
+    /// blobs gate answering the realm's file reads, and the count of
+    /// writes the method's entry of the methods map names, which bounds
+    /// the whole call — the change's open shares the count with the git
+    /// writes, and is refused before any send when what the git part
+    /// left cannot fit it. The tally says how the call stood: a stopped
+    /// part writes its outcome, a standing change that differs of its
+    /// title or draft alone writes its conflict, and a call that
+    /// brought the proposal about writes nothing.
     fn propose(
         &self,
-        _p: wit_site::Proposal,
+        p: wit_site::Proposal,
     ) -> Result<wit_site::Proposed, wit_site::AppliedProposalPart> {
-        Err(wit_site::AppliedProposalPart {
-            done: Vec::new(),
-            stopped: Some((
-                wit_site::ProposalPart::Branch,
-                self.answered("code_host_writes", "propose"),
-            )),
-        })
+        let mut given = body_words(&p.change.body);
+        given.extend([
+            p.change.head.clone(),
+            p.change.base.clone(),
+            p.change.title.clone(),
+            p.base.clone(),
+            p.branch.clone(),
+            p.message.clone(),
+        ]);
+        given.extend(p.files.iter().map(|(path, _)| path.clone()));
+        given.extend(p.change.closes.iter().cloned());
+        let Some(mapping) = mapping() else {
+            // No mapping loaded: no route is named, and no write may be
+            // made. The call stops at its first part, fail closed.
+            return Err(wit_site::AppliedProposalPart {
+                done: Vec::new(),
+                stopped: Some((
+                    wit_site::ProposalPart::Branch,
+                    self.recorded(Self::PORT, Outcome::Refused(Refusal::Unsupported)),
+                )),
+            });
+        };
+        let most = mapping
+            .writes_of("code-host-writes.propose")
+            .unwrap_or(0);
+        let mut shell = shell(Some(Meter {
+            caller: self.caller().cloned().unwrap_or_default(),
+            port: Self::METER_PORT.to_string(),
+            pool: Pool::Writes,
+        }));
+        let mut blobs = Blobs;
+        match writes_propose::propose(&mut shell, mapping, &given, &p, &mut blobs, most) {
+            Ok(stood) => {
+                if stood.differs {
+                    // The standing change answers the ask, but of its
+                    // title or its draft it is not what was asked: the
+                    // answer is success, and the host is told on the
+                    // tally, in the report rows it takes.
+                    self.recorded(
+                        Self::PORT,
+                        Outcome::Conflict(tehas_ports::Lost::Changed),
+                    );
+                }
+                Ok(stood.proposed)
+            }
+            Err(part) => {
+                if let Some((_, outcome)) = &part.stopped {
+                    self.recorded(Self::PORT, crate::bindings::outcome_from_world(*outcome));
+                }
+                Err(part)
+            }
+        }
     }
 
     fn tag(&self, name: wit_site::TagName, at: wit_site::CommitId) -> Answer<()> {

@@ -3912,6 +3912,154 @@
           "source": "adapter"
         }
       ]
+    },
+    {
+      "operation": "git.blob",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/git/blobs",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
+      "operation": "git.tree",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/git/trees",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
+      "operation": "git.commit",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/git/commits",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
+      "operation": "git.ref",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/git/refs",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
+      "operation": "git.ref.get",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/git/ref/{ref}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "ref",
+          "ty": "sha",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "git.compare",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/compare/{range}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "range",
+          "ty": "sha",
+          "source": "argument"
+        }
+      ]
     }
   ],
   "methods": {
@@ -4447,6 +4595,22 @@
       "intent": {
         "no": "number"
       }
+    },
+    "code-host-writes.propose": {
+      "credential": "factory",
+      "writes": 5,
+      "operations": [
+        "repos.get",
+        "pulls.by_head",
+        "git.ref.get",
+        "git.compare",
+        "git.blob",
+        "git.tree",
+        "git.commit",
+        "git.ref",
+        "pulls.create"
+      ],
+      "intent": {}
     },
     "code-host-writes.unmark_change": {
       "credential": "factory",
