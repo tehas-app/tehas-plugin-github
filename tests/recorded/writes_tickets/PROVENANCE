@@ -3,6 +3,7 @@
 # is, byte for byte (tehas-factory console/github/tests/samples/ticket-writes,
 # the answers its ticket writes' tests read). A file made from the
 # factory's tests says which, and by what rule.
+assignees-7.json: made by rule from GitHub's answer to the assignees post on issue 7: issue-7.json with the account Bob (id 102) listed; the laws drop or replace the list per case, as the issue_7 rule sets fields of a sample
 comment-posted.json: from the factory's ticket-writes/comment-posted.json: GitHub's answer to a note posted on issue 7, its REST id and its #issuecomment link; the settle's notes page is made from it at run time, two earlier comments with ids, links and bodies of their own and then this one with the body sent, as the factory's issue_7 rule sets fields of a sample
 issue-12.json: from the factory's ticket-writes/issue-12.json: issue 12, the answer of another number
 issue-7-closed.json: from the factory's ticket-writes/issue-7-closed.json: issue 7 closed at 2026-11-23T10:00:00Z
@@ -13,3 +14,5 @@ markers-edit.json: made from the factory's tests: each case of markers::edit in 
 markers-write.json: made from the factory's tests: each case of markers::write in console/github/tests/marker_write.rs and of a note's body in console/github/tests/ticket_writes.rs, named by file and lines, its text, markers and the bytes or refusal the factory asserts
 milestone.json: made by rule from GitHub's milestone answer, the figures this realm reads back: milestone 3 open with no due date; the laws set its number, title, state and due_on per case, as the issue_7 rule sets fields of a sample
 pull-8.json: from the factory's ticket-writes/pull-8.json: number 8, a pull request, no ticket
+user-102.json: a copy of identity/user-102.json: the account Bob, id 102, type User; the answer of the account read before an assign
+user-900.json: a copy of identity/user-900.json: the account tehas-bot[bot], id 900, type Bot; the answer of the account read an assign refuses

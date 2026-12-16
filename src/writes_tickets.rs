@@ -52,6 +52,18 @@
 //!   answer must name the milestone asked, and a set that may have
 //!   landed is settled by that read again, never sent twice
 //!   ([`set_target`]).
+//! - A ticket's assignee is one account named by its id, read first:
+//!   only a person is assignable, a bot and an organisation answer
+//!   `Refused(Invalid)` with nothing sent; one `POST` of the issue's
+//!   assignees carries the login that read answered, and the answer must
+//!   list the account asked, never done on status alone ([`assign`]).
+//! - A part added to a ticket reads the child's parent first: a ticket
+//!   that is the parent asked is done with nothing sent, and any other
+//!   parent, or a pull request standing as one, is `Refused(Invalid)`,
+//!   never moved; a child with no parent is one `POST` of the parent's
+//!   sub-issues carrying the figure the child's own read answered its
+//!   `id` by ([`add_part`]). A ticket asked to be its own part is
+//!   `Refused(Cycle)`.
 //! - A target made is one `POST` of the milestones of the repository,
 //!   its title and its due date, the date sent as noon UTC of the day
 //!   asked; once the answer names a number, the target stands and its
@@ -73,6 +85,7 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit;
 use crate::reads_graphql::revision_of;
+use crate::reads_identity::{id_of, read_user, Holder};
 use crate::reads_rest::epoch;
 use crate::routes::{self, Call};
 use crate::transport::Transport;
@@ -92,6 +105,14 @@ const CREATE: &str = "issues.create";
 const MADE: &str = "milestones.create";
 /// The write of one milestone by its number.
 const CHANGED: &str = "milestones.update";
+/// The read of one account by its id, before an assign.
+const ACCOUNT: &str = "identity.user_by_id";
+/// The write of an issue's assignees.
+const ASSIGNEES: &str = "issues.assignees";
+/// The read of an issue's parent, before a part is added.
+const PARENT: &str = "issues.parent";
+/// The write of a new part under an issue.
+const SUB_ISSUES: &str = "issues.sub_issues";
 /// The read of an issue's notes, the settle of a note.
 const NOTES: &str = "tickets.notes";
 /// The notes the settle of a note reads on one page.
@@ -655,6 +676,123 @@ pub fn edit_target<T: Transport>(
     w.send(&write, read)
 }
 
+/// `ticket_writes.assign`: the ticket `key` assigned to the one account
+/// `who` names by its id (the factory's `assign`,
+/// console/github/src/port/writes.rs:296-325). The account is read
+/// first, and only a person is assignable: a bot and an organisation are
+/// `Refused(Invalid)` with nothing sent, and an id that is no account id
+/// is refused before any request ([`id_of`]). One `POST` of the issue's
+/// assignees carries the login that read answered, as the seam's
+/// [`Field::Login`], and the answer must list the account by the id
+/// asked: a write never rests on its status alone.
+pub fn assign<T: Transport>(
+    w: &mut Writer<'_, T>,
+    key: &wit_site::TicketKey,
+    who: &str,
+) -> Did<()> {
+    let number = ticket_number(key)?;
+    let id = id_of(who)?;
+    let holder = w
+        .read(ACCOUNT, &account_call(id), |_, _, b| {
+            read_user(b, id).map_err(Outcome::Unread)
+        })
+        .map_err(unsent)?;
+    let login = match holder {
+        Holder::User(login) => login,
+        Holder::Organisation | Holder::Bot => return Err(invalid()),
+    };
+    let write = Write {
+        operation: ASSIGNEES,
+        arguments: bound(&number),
+        body: Some(vec![("assignees", Field::Login(login))]),
+        trigger: None,
+        taken: None,
+    };
+    let read = |_: u16, _: &[(String, String)], b: &[u8]| {
+        let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
+        held_answer(&v, &number)?;
+        let listed = v
+            .get("assignees")
+            .and_then(Value::as_array)
+            .ok_or_else(malformed)?
+            .iter()
+            .any(|a| a.get("id").and_then(Value::as_u64) == Some(id));
+        if listed {
+            Ok(())
+        } else {
+            Err(invalid())
+        }
+    };
+    w.send(&write, read)
+}
+
+/// `ticket_writes.add_part`: the ticket `child` made a part of the
+/// ticket `parent` (the factory's `add_part`,
+/// console/github/src/port/writes.rs:327-362, on its rest forms). A
+/// ticket asked to be its own part is `Refused(Cycle)` with no request.
+/// The child's parent is read first: the parent asked is done with
+/// nothing sent, any other parent and a pull request standing as one are
+/// `Refused(Invalid)`, never moved, and no parent at all continues; every
+/// other failure of that read is its outcome, nothing sent. Then the
+/// child's own issue is read, held whole ([`issue_of`]), and one `POST`
+/// of the parent's sub-issues carries the figure that read answered its
+/// `id` by, as the seam's [`Field::Figure`].
+pub fn add_part<T: Transport>(
+    w: &mut Writer<'_, T>,
+    parent: &wit_site::TicketKey,
+    child: &wit_site::TicketKey,
+) -> Did<()> {
+    let up = ticket_number(parent)?;
+    let down = ticket_number(child)?;
+    if up == down {
+        return Err(Outcome::Refused(Refusal::Cycle));
+    }
+    match w.read(PARENT, &issue_call(&down), |_, _, b| parent_of(b)) {
+        Ok(said) if said == up => return Ok(()),
+        Ok(_) => return Err(invalid()),
+        Err(Outcome::NotFound) => {}
+        Err(other) => return Err(unsent(other)),
+    }
+    let figure = w
+        .read(ISSUE, &issue_call(&down), |_, _, b| part_id_of(b, &down))
+        .map_err(unsent)?;
+    let write = Write {
+        operation: SUB_ISSUES,
+        arguments: bound(&up),
+        body: Some(vec![("sub_issue_id", Field::Figure(figure))]),
+        trigger: None,
+        taken: None,
+    };
+    w.send(&write, |_, _, _| Ok(()))
+}
+
+/// The number of the parent an answer names, held to be an issue: an
+/// answer that does not read is `Unread(Malformed)`, and a pull request
+/// standing as a parent is another parent, `Refused(Invalid)` with
+/// nothing sent.
+fn parent_of(body: &[u8]) -> Did<String> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    if v.get("pull_request").is_some_and(|p| !p.is_null()) {
+        return Err(invalid());
+    }
+    v.get("number")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
+        .map(|n| n.to_string())
+        .ok_or_else(malformed)
+}
+
+/// The figure of the child its own issue read answers: the read is held
+/// to be the child whole ([`issue_of`]), and its `id` must read.
+fn part_id_of(body: &[u8], number: &str) -> Did<u64> {
+    issue_of(body, number)?;
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    v.get("id")
+        .and_then(Value::as_u64)
+        .filter(|i| *i > 0)
+        .ok_or_else(malformed)
+}
+
 /// The answer of a write to the issue `number`: a number that does not
 /// read is `Unread(Malformed)`, an answer of another number
 /// `Unread(Inconsistent)`.
@@ -948,6 +1086,17 @@ fn bound(number: &str) -> Vec<(String, String)> {
 fn issue_call(number: &str) -> Call {
     Call {
         arguments: arguments(number),
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The call of a read of the account `id`.
+fn account_call(id: u64) -> Call {
+    Call {
+        arguments: vec![("id".to_string(), id.to_string())],
         query: Vec::new(),
         variables: Vec::new(),
         body: None,
