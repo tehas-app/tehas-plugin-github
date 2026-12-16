@@ -977,6 +977,92 @@ fn key_of(m: &wit_site::Marker) -> Option<String> {
     }
 }
 
+// ------------------------------------------------------- marker asking
+
+/// Whether a marker is of the kind `kind`, as the ports' `Marker::kind`
+/// says it (crates/tehas-ports/src/marker.rs:405-424): a project marker
+/// answers its own name, and an unreadable or bare form the kind it
+/// names. The read side of [`same_kind`]'s table: a realm asking what
+/// kind a marker it was handed is asks this, never a copy of the table.
+fn kind_matches(m: &wit_site::Marker, kind: &wit_out::MarkerKind) -> bool {
+    match m {
+        wit_site::Marker::Project(p) => {
+            matches!(kind, wit_out::MarkerKind::Project(name) if *name == p.name)
+        }
+        wit_site::Marker::Unreadable(u) => answers_kind(&u.kind, kind),
+        wit_site::Marker::Bare(b) => answers_kind(&b.kind, kind),
+        wit_site::Marker::Unknown => matches!(kind, wit_out::MarkerKind::Unknown),
+        _ => same_kind(m, kind),
+    }
+}
+
+/// Whether the kind `asked` is the kind `named`: two of the world's
+/// kinds held to the table's words, and a project's to its name (the
+/// world's kinds carry no equality of their own).
+fn answers_kind(named: &wit_out::MarkerKind, asked: &wit_out::MarkerKind) -> bool {
+    use wit_out::MarkerKind as K;
+    match (named, asked) {
+        (K::Question, K::Question)
+        | (K::Blocked, K::Blocked)
+        | (K::HoldCleared, K::HoldCleared)
+        | (K::Park, K::Park)
+        | (K::Finish, K::Finish)
+        | (K::LastAttempt, K::LastAttempt)
+        | (K::Millwright, K::Millwright)
+        | (K::TicketOf, K::TicketOf)
+        | (K::Link, K::Link)
+        | (K::Declined, K::Declined)
+        | (K::Unknown, K::Unknown) => true,
+        (K::Project(a), K::Project(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Whether a marker is found by the key `key`, as the ports'
+/// `Marker::key` gives it (crates/tehas-ports/src/marker.rs:426-440): a
+/// project marker's own key is among them; what names no key, an
+/// unreadable or bare form included, is found by none.
+fn key_matches(m: &wit_site::Marker, key: &wit_out::MarkerKey) -> bool {
+    match m {
+        wit_site::Marker::Project(p) => p.key.as_ref() == Some(key),
+        _ => key_of(m).as_ref() == Some(key),
+    }
+}
+
+/// Whether the marker `m` is the one the caller asks: of kind `kind`
+/// and found by key `key`, each asked as the ports ask them
+/// ([`kind_matches`], [`key_matches`]). The one read-side marker check
+/// of the crate: a realm that finds tickets by a marker asks this and
+/// copies no kind table and no key form.
+pub(crate) fn marks(
+    m: &wit_site::Marker,
+    kind: &wit_out::MarkerKind,
+    key: &wit_out::MarkerKey,
+) -> bool {
+    kind_matches(m, kind) && key_matches(m, key)
+}
+
+/// Whether any marker of `markers` is the one asked ([`marks]).
+pub(crate) fn holds(
+    markers: &[wit_site::Marker],
+    kind: &wit_out::MarkerKind,
+    key: &wit_out::MarkerKey,
+) -> bool {
+    markers.iter().any(|m| marks(m, kind, key))
+}
+
+/// Whether `word` can name a marker key (the ports' `marker_key_ok`,
+/// crates/tehas-ports/src/marker.rs:74-79): one to one hundred
+/// twenty-eight of letters, digits, `-`, `=` and `.`. The realm checks
+/// a caller's asked key by this before any call, and copies no form.
+pub(crate) fn key_ok(word: &str) -> bool {
+    !word.is_empty()
+        && word.len() <= 128
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'=' | b'.'))
+}
+
 /// `text` as the reader leaves the text around a marker it took out:
 /// without the white space at its end and the blank lines at its start
 /// (markers.rs:684-692).
@@ -998,4 +1084,94 @@ fn kept_range(text: &str) -> (usize, usize) {
 
 fn invalid() -> Outcome {
     Outcome::Refused(Refusal::Invalid)
+}
+
+#[cfg(test)]
+mod laws {
+    use super::*;
+
+    /// A project marker is matched by its own key: the name of the kind
+    /// and the key it carries, both asked of the ports' rule, find it;
+    /// another name, another key, or no key of its own does not.
+    #[test]
+    fn a_project_marker_is_matched_by_its_own_key() {
+        let named = |name: &str, key: Option<&str>| {
+            wit_site::Marker::Project(wit_out::MarkerProject {
+                name: name.to_string(),
+                key: key.map(str::to_string),
+                fields: Vec::new(),
+            })
+        };
+        let kind = |name: &str| wit_out::MarkerKind::Project(name.to_string());
+        let key = |word: &str| word.to_string();
+        assert!(
+            holds(
+                &[named("riphub", Some("gate-7"))],
+                &kind("riphub"),
+                &key("gate-7")
+            ),
+            "the name and the key the marker carries find it"
+        );
+        assert!(
+            !holds(
+                &[named("riphub", Some("gate-7"))],
+                &kind("riphub"),
+                &key("gate-8")
+            ),
+            "another key does not find it"
+        );
+        assert!(
+            !holds(
+                &[named("riphub", Some("gate-7"))],
+                &kind("factory"),
+                &key("gate-7")
+            ),
+            "another name does not find it"
+        );
+        assert!(
+            !holds(&[named("riphub", None)], &kind("riphub"), &key("gate-7")),
+            "a marker that carries no key is found by none"
+        );
+    }
+
+    /// An unreadable form answers the kind it names: its payload does
+    /// not read, so no key finds it, yet its kind is the kind its
+    /// wrapper names, and the realm asking by that kind is told so.
+    #[test]
+    fn an_unreadable_form_answers_the_kind_it_names() {
+        let unreadable = |kind: wit_out::MarkerKind| {
+            wit_site::Marker::Unreadable(wit_out::MarkerUnreadable { kind })
+        };
+        let park = wit_out::MarkerKind::Park;
+        assert!(
+            kind_matches(&unreadable(park.clone()), &park),
+            "an unreadable park answers park"
+        );
+        assert!(
+            !kind_matches(&unreadable(park.clone()), &wit_out::MarkerKind::Question),
+            "and no other kind"
+        );
+        assert!(
+            !holds(
+                &[unreadable(wit_out::MarkerKind::Project(
+                    "riphub".to_string()
+                ))],
+                &wit_out::MarkerKind::Project("riphub".to_string()),
+                &"gate-7".to_string()
+            ),
+            "what does not read carries no key: none finds it"
+        );
+        let bare = wit_site::Marker::Bare(wit_out::MarkerBare {
+            kind: park.clone(),
+            read: None,
+        });
+        assert!(
+            kind_matches(&bare, &park),
+            "a bare form answers the kind it names likewise"
+        );
+        assert!(
+            kind_matches(&wit_site::Marker::Unknown, &wit_out::MarkerKind::Unknown),
+            "and the kind this copy does not know answers its own word"
+        );
+    }
 }
