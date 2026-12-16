@@ -3512,11 +3512,6 @@
           "name": "name",
           "ty": "text(255)",
           "source": "instance"
-        },
-        {
-          "name": "first",
-          "ty": "number",
-          "source": "argument"
         }
       ]
     },
@@ -4515,6 +4510,13 @@
       "writes": 0,
       "operations": [
         "Tags"
+      ]
+    },
+    "code-host.recent_tags": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "TagsByTime"
       ]
     },
     "code-host.branch_checks": {
