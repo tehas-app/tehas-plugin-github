@@ -1,0 +1,8 @@
+HTTP/2 403
+content-type: application/json; charset=utf-8
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 4999
+x-ratelimit-reset: 1797500000
+x-ratelimit-resource: core
+
+{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest"}

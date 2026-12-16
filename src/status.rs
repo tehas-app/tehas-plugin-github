@@ -101,8 +101,13 @@ fn decode_read(status: u16, read: &Headers, body: &[u8], pool: Pool) -> Option<O
 
 /// A limit is the pool spent until the reset GitHub itself gave; with
 /// no reset readable it is the passing failure of a site that says
-/// nothing of when. Nothing is guessed: no reset, no time.
-fn spent_or_passing(read: &Headers, pool: Pool) -> Outcome {
+/// nothing of when. Nothing is guessed: no reset, no time. The one
+/// rule of a limit row, shared with the persisted answer's body word
+/// ([`crate::reads_graphql::spent_budget`]): the component holds no
+/// clock, so it carries the time the answer named whole; the hold of
+/// a far reset to the cap of an hour is the host's rule, the one the
+/// native path read with its clock.
+pub(crate) fn spent_or_passing(read: &Headers, pool: Pool) -> Outcome {
     match read.reset {
         Some(until) => Outcome::Spent {
             pool,
