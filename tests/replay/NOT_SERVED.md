@@ -47,7 +47,6 @@ the issue named in full by its repository and number.
 | tickets.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.file | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.may-write | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.delta | no document of the persisted corpus lists the changes and their comments changed since a cursor oldest first, and the rest lists carry no such filter over changes: `PullsList` sorts by update but holds no since, and the issue comments' `since` names no change, so no request answers the page a cursor resumes after | tehas-app/tehas-plugin-github#57 |

@@ -126,13 +126,35 @@ impl wit_site::GuestCodeHost for CodeHost {
         Ok(Some(commit))
     }
 
+    /// The contents of one file at one revision, read over the rest
+    /// API as the industry port reads it (`port/code_host.rs`,
+    /// `file_of`, `src/reads_file.rs`): the contents read by path with
+    /// the revision whole under `ref`, only a file kind answering — a
+    /// folder's list, a symlink form or a submodule answers
+    /// `NotFound` — a size past the caller's limit refusing
+    /// `Unread(TooLarge)` with no second read taken, an inline base64
+    /// answer decoding straight, and any other answer following the
+    /// blob by the sha the first answer named, the blob's own sha held
+    /// to it or the answer `Unread(Inconsistent)`; a blob that is not
+    /// base64 or carries no content is `Unread(Malformed)`. Before any
+    /// request: the path of no `..` segment, no leading slash, no query
+    /// mark and no fragment mark, the revision whole by the table's
+    /// `sha` and `ref` rules, and the limit a decimal size — the
+    /// ports' `Refused(Invalid)`, recorded, with nothing asked. Every
+    /// failure of the read is recorded as the port records them,
+    /// through the same asker the other rest readers ride.
     fn file(
         &self,
-        _path: wit_site::RepoPath,
-        _at: wit_site::Rev,
-        _limit: String,
+        path: wit_site::RepoPath,
+        at: wit_site::Rev,
+        limit: String,
     ) -> Answer<Vec<u8>> {
-        Err(self.answered("code_host", "file"))
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_file::file(&mut host, path.as_str(), &at, limit.as_str())
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// A served persisted read: the body names `PullsList` and gives no
