@@ -1,0 +1,19 @@
+{
+  "name": "tickets.filed_by",
+  "order": 660,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "tickets.filed_by"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "filed-by",
+      "operation": "tickets.filed_by",
+      "order": 710
+    }
+  ]
+}

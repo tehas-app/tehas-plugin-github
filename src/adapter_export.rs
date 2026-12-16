@@ -587,12 +587,28 @@ const SERVED_READS: &[ServedRead] = &[
         method: "comments-by-id",
         operation: "comments.get",
     },
+    // The batch of single reads the factory's port makes: one
+    // blueprint read a number, in the order asked, each number with
+    // its own answer.
+    ServedRead {
+        port: "blueprints",
+        method: "several",
+        operation: "issues.get",
+    },
     // The one read of the repository a ticket's 404 takes, to tell the
     // issue's absence from a refused read (tehas-app/tehas-factory#4083).
     ServedRead {
         port: "tickets",
         method: "ticket-seen",
         operation: "repos.get",
+    },
+    // The blueprint read at the depth of no notes; the body's files
+    // are read out of it by the site's rule for its links, with no
+    // request of their own.
+    ServedRead {
+        port: "blueprints",
+        method: "attachments",
+        operation: "issues.get",
     },
     // The targets, on GitHub's milestone list, and the change whole:
     // the pull request's rest read, its pages of conversation comments,
@@ -688,6 +704,24 @@ const SERVED_READS: &[ServedRead] = &[
         method: "archive",
         operation: "code_host.source_archive",
     },
+    // The checks of a commit over the rest API: the runs, the
+    // statuses, and the one read of the workflow runs that names
+    // the workflow and event of each suite of GitHub Actions.
+    ServedRead {
+        port: "code_host",
+        method: "checks",
+        operation: "commits.check_runs",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "checks-statuses",
+        operation: "commits.statuses",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "checks-workflows",
+        operation: "actions.workflow_runs",
+    },
     // The board's work item of one ticket: the ticket read's own, the
     // board's name for them.
     ServedRead {
@@ -709,6 +743,11 @@ const SERVED_READS: &[ServedRead] = &[
         port: "board",
         method: "work-item-seen",
         operation: "repos.get",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "filed-by",
+        operation: "tickets.filed_by",
     },
     // @registry:end served-reads
 ];
@@ -1528,8 +1567,8 @@ impl Reports {
 }
 
 /// The world's port word of a funnel port name. The five ports of the
-/// world name themselves; a write resource is none of the five, and
-/// names as the one word the host holds as not known.
+/// world name themselves, and each write resource names the port of the
+/// realm it writes; no other word is one the host holds as known.
 fn port_word(port: &str) -> world::PortName {
     match port {
         "tickets" => world::PortName::Tickets,
@@ -1537,6 +1576,9 @@ fn port_word(port: &str) -> world::PortName {
         "code_host" => world::PortName::CodeHost,
         "identity" => world::PortName::Identity,
         "board" => world::PortName::Board,
+        "ticket_writes" => world::PortName::Tickets,
+        "blueprint_writes" => world::PortName::Blueprints,
+        "code_host_writes" => world::PortName::CodeHost,
         _ => world::PortName::Unknown,
     }
 }

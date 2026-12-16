@@ -6,7 +6,9 @@
 //! The rules are the in-tree adapter's (the factory's
 //! console/github/src/port/code_host_writes/open.rs, the whole file, and
 //! console/github/src/port/code_host_writes.rs, `comment_change` and
-//! `pull_before`):
+//! `pull_before`), and for the edit, the close, the merge and the tag
+//! the built-in adapter's (crates/github-client/src/ports/
+//! code_host_writes.rs, `edit_of`, `close_of`, `merge_of` and `tag_of`):
 //!
 //! - An open reads the repository (`repos.get`), for the owner its head
 //!   is named under and the name every pull request is held to; then the
@@ -36,13 +38,59 @@
 //!   landed is settled by one read of the change's comments at the place
 //!   the read before counted (`tickets.notes`), as the tickets realm
 //!   settles a note; anything else stays `sent: Maybe`.
+//! - An edit reads the change first (`pulls.get`, the in-tree
+//!   `pull_held`). Before any request a marker the call sets that the
+//!   one render cannot write is `Refused(Invalid)`: not writable, as
+//!   `markers_edit::render` names it, is a marker the ports do not
+//!   write, one whose words do not read back as themselves, a block
+//!   whose note holds marker syntax, and a project's own marker whose
+//!   words the table does not hold; so a blank title and a body that
+//!   holds marker syntax. An edit setting and dropping nothing leaves
+//!   the held body's markers alone; else the held body's markers are
+//!   rewritten through the module's one render (`markers_edit`,
+//!   `edit_body`), what the call sets set and what it drops dropped by
+//!   kind and key, and the body text beside them follows the module's
+//!   marker-syntax rule. When the call gives a body, the closing lines
+//!   the old body held come back on the sent text as [`with_closes`]
+//!   writes them, and a line GitHub reads that the new text holds
+//!   already is not doubled (the built-in adapter's `edit_of`,
+//!   `closes_tail` and `with_closes`). What does not differ from what
+//!   was read is not sent, markers and words alike, and nothing to
+//!   send is done with the read link. Else one `PATCH` of
+//!   `pulls.update` carries the new title and body, every word of them
+//!   the call's own or the code's own: bytes the read held pass no
+//!   write of a pull request, and a composition that would send them,
+//!   or a closing line whose number no word of the call holds, is
+//!   `Refused(Unsupported)` with nothing sent (src/writes_rest.rs).
+//! - A close reads the change: closed is done with nothing sent, merged
+//!   is `Refused(Invalid)` (tehas-ports' fake); else one `PATCH` of
+//!   `pulls.update` sets the state `closed`.
+//! - A merge reads the change: merged at that head is a merge that
+//!   landed, `MergeHow::Unknown` is `Refused(Invalid)` before any
+//!   request, any other merged or a closed one `Refused(NotMergeable)`,
+//!   a moved head `Conflict(HeadMoved)`, a draft `Refused(NotMergeable)`;
+//!   `MergeHow::Site` takes the way from the default the read names
+//!   beside the change (GitHub names it on the pull, the built-in
+//!   adapter's `viewerDefaultMergeMethod`): its words `MERGE`, `SQUASH`
+//!   and `REBASE` give that way, and a default the read holds not, or
+//!   of another word, is `Unread(Malformed)`, a guess none. Else one
+//!   `PUT` of `pulls.merge` gives the head and the way, its 409 the
+//!   same race the read before held, and its 405 the site's own
+//!   `Refused(NotMergeable)`, what it says it will not merge.
+//! - A tag reads the tag (`git.get_ref`): the commit it names is done
+//!   with nothing sent, another is `Conflict(Elsewhere)`; else one
+//!   `POST` of `git.create_ref` makes `refs/tags/<name>` at the commit,
+//!   whose 422 of GitHub's `Object does not exist` words is `NotFound`.
+//!   One that may have landed is settled by one read of the tag.
+//! - Each of these writes that may have landed is settled by exactly one
+//!   read of the item it wrote and never sent again.
 
 use serde_json::Value;
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Lost, Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
-use crate::markers_edit::foreign_text;
+use crate::markers_edit::{self, foreign_text};
 use crate::routes::{self, Call};
 use crate::transport::Transport;
 use crate::writes_rest::{self, unsent, Did, Field, Piece, Settled, Settler, Write, Writer};
@@ -58,6 +106,16 @@ const PULL: &str = "pulls.get";
 const OPEN: &str = "pulls.create";
 /// The write of a comment on a pull request's conversation.
 const COMMENT: &str = "issues.comment";
+/// The write of a pull request's state, title and body.
+const UPDATE: &str = "pulls.update";
+/// The write of a merge.
+const MERGE: &str = "pulls.merge";
+/// The read of a tag's ref: before a tag, and its settle.
+const REF: &str = "git.get_ref";
+/// The write of a ref: the tag made.
+const MAKE_REF: &str = "git.create_ref";
+/// GitHub's 422 words to a ref made at a commit it does not hold.
+const NO_OBJECT: &str = "Object does not exist";
 /// The read of a pull request's comments, the settle of a comment.
 const NOTES: &str = "tickets.notes";
 /// The pull requests, and the comments, one read asks at once.
@@ -108,6 +166,523 @@ pub fn comment_change<T: Transport>(
     };
     let settle = |s: &mut Settler<'_, T>| settle_comment(s, &number, &pull, body);
     w.send_settled(&write, read, settle)
+}
+
+/// `code_host_writes.edit-change`: the change `no`'s title, body and
+/// markers edited (code_host_writes.rs:654-698, `edit_of`). Before any
+/// request a marker the call sets that
+/// [`markers_edit::render`] cannot write and a blank title and a body
+/// with marker syntax are `Refused(Invalid)`; the pull request read,
+/// then the held body's markers rewritten through that one render
+/// ([`markers_edit::edit_body`]), set by kind and key and dropped by
+/// kind and key, and when the call gives a body the closing lines the
+/// old body held come back on the sent text as [`with_closes`] writes
+/// them. A composition the send cannot carry, bytes the read held or a
+/// closing line of a number no word of the call holds, is
+/// `Refused(Unsupported)` with nothing sent; what does not differ from
+/// what was read is not sent, and nothing to send is done with the
+/// read link. Then one `PATCH` of what differs. A `PATCH` that leaves
+/// the change as it was is `Forbidden` (the built-in adapter's
+/// `NOT_APPLIED`); one that may have landed is settled by one read.
+pub fn edit_change<T: Transport>(
+    w: &mut Writer<'_, T>,
+    no: &wit_site::ChangeNo,
+    title: Option<&str>,
+    body: Option<&str>,
+    markers: &wit_site::MarkerEdit,
+) -> Did<wit_site::WebLink> {
+    // The guards, before any request (the built-in adapter's `edit_of`
+    // and tehas-ports' `MarkerEdit::check`). Not writable, as
+    // `markers_edit::render` names it, is a marker the ports do not
+    // write, one whose words do not read back as themselves, a block
+    // whose note holds marker syntax, and a project's own marker whose
+    // words the table does not hold.
+    if markers
+        .set
+        .iter()
+        .any(|m| markers_edit::render_words(m).is_none())
+    {
+        return Err(invalid());
+    }
+    if title.is_some_and(|t| t.trim().is_empty()) {
+        return Err(invalid());
+    }
+    if body.is_some_and(foreign_text) {
+        return Err(invalid());
+    }
+    let number = number_of(no)?;
+    let now = pull_held(w, &number)?;
+    // The closing lines the old body held come back on the sent text
+    // as `with_closes` writes them (the built-in adapter's `edit_of`
+    // keeps them through its `closes_tail`); a line GitHub reads that
+    // the new text holds already is not doubled.
+    let closes = closing_lines(&now.body);
+    let closes: Vec<&str> = closes.iter().map(String::as_str).collect();
+    let want_title = title.filter(|t| *t != now.title).map(str::to_string);
+    let text: Option<String> = body.map(|b| joined(&with_closes(b, &closes)));
+    let mut fields = Vec::new();
+    if let Some(t) = &want_title {
+        fields.push(("title", Field::Given(t.clone())));
+    }
+    let edited = if markers.set.is_empty() && markers.drop.is_empty() {
+        // No marker edit: the body goes as one text of the call's own
+        // words and the code's own.
+        body.map(|b| {
+            let pieces = with_closes(b, &closes);
+            (joined(&pieces), Field::Text(pieces))
+        })
+    } else {
+        // The held body's markers rewritten through the module's one
+        // render: what the call sets set and what it drops dropped by
+        // kind and key, the text beside them as the module's own rule
+        // holds it. The markers of a change are read on the change's
+        // own number.
+        let item = number.parse::<u64>().map_err(|_| invalid())?;
+        markers_edit::edit_body(&now.body, text.as_deref(), markers, item)?
+    };
+    let sent_body = match edited {
+        Some((bytes, field)) if bytes != now.body => {
+            // The send carries only the words of the call and the
+            // words of the code's own (src/writes_rest.rs): bytes the
+            // read held pass no write of a pull request, and a
+            // composition that would send one, or carry a closing line
+            // whose number no word of the call holds, is refused with
+            // nothing sent.
+            if !carried(&field, w.given()) {
+                return writes_rest::unsupported();
+            }
+            fields.push(("body", field));
+            Some(bytes)
+        }
+        _ => None,
+    };
+    if fields.is_empty() {
+        return Ok(now.link);
+    }
+    let write = Write {
+        operation: UPDATE,
+        arguments: bound(&number),
+        body: Some(fields),
+        trigger: None,
+        taken: None,
+    };
+    // What the answer and the settle read must hold: every field sent,
+    // and no other changed (edit_of's `holds`).
+    let holds = |t: &str, b: &str| {
+        want_title
+            .as_deref()
+            .is_none_or(|want| want == t)
+            && sent_body.as_deref().is_none_or(|want| want == b)
+    };
+    let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
+        let after = pull_held_of(bytes, &number)?;
+        if !holds(&after.title, &after.body) {
+            return Err(Outcome::Forbidden);
+        }
+        Ok(after.link)
+    };
+    let settle = |s: &mut Settler<'_, T>| match s.read(PULL, &pull_call(&number), |_, _, b| {
+        pull_held_of(b, &number)
+    }) {
+        Ok(again) if holds(&again.title, &again.body) => Settled::Done(again.link),
+        Ok(again) if again.title == now.title && again.body == now.body => Settled::NotSent,
+        _ => Settled::Unknown,
+    };
+    w.send_settled(&write, read, settle)
+}
+
+/// `code_host_writes.close-change`: the change `no` closed
+/// (code_host_writes.rs:527-557, `close_of`). The pull request read:
+/// closed is done with nothing sent, merged is `Refused(Invalid)`
+/// (tehas-ports' fake: a merged change does not close); else one
+/// `PATCH` of `pulls.update` sets the state `closed`, its answer and
+/// one settle read held to it.
+pub fn close_change<T: Transport>(
+    w: &mut Writer<'_, T>,
+    no: &wit_site::ChangeNo,
+) -> Did<()> {
+    let number = number_of(no)?;
+    let now = pull_held(w, &number)?;
+    match now.state {
+        State::Closed => return Ok(()),
+        State::Merged => return Err(invalid()),
+        State::Open => {}
+    }
+    let write = Write {
+        operation: UPDATE,
+        arguments: bound(&number),
+        body: Some(vec![("state", Field::Word("closed"))]),
+        trigger: None,
+        taken: None,
+    };
+    let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
+        match pull_held_of(bytes, &number)?.state {
+            State::Closed => Ok(()),
+            _ => Err(Outcome::Forbidden),
+        }
+    };
+    let settle = |s: &mut Settler<'_, T>| {
+        match s.read(PULL, &pull_call(&number), |_, _, b| pull_held_of(b, &number)) {
+            Ok(again) if again.state == State::Closed => Settled::Done(()),
+            Ok(again) if again.state == State::Open => Settled::NotSent,
+            _ => Settled::Unknown,
+        }
+    };
+    w.send_settled(&write, read, settle)
+}
+
+/// `code_host_writes.merge`: the change `no` merged at `head`
+/// (code_host_writes.rs:739-806, `merge_of`). The pull request read
+/// holds the race before the send: merged at that head is a merge that
+/// landed, any other merged or a closed one is `Refused(NotMergeable)`,
+/// a head moved since is `Conflict(HeadMoved)`, a draft
+/// `Refused(NotMergeable)`, and an unknown way is `Refused(Invalid)`
+/// before any request; the site's default way is taken from the
+/// default the read names beside the change. Else one `PUT` of
+/// `pulls.merge` gives the head and the way; its 409 is the race
+/// GitHub answers the same way the read did; its 405 is the site's own
+/// refusal to merge the change, `Refused(NotMergeable)`, the answer it
+/// gave the read before the send for a change it said it could not
+/// merge; a 2xx that says it did not merge is `Refused(NotMergeable)`;
+/// one that may have landed is settled by one read of the change.
+pub fn merge<T: Transport>(
+    w: &mut Writer<'_, T>,
+    no: &wit_site::ChangeNo,
+    head: &wit_site::CommitId,
+    how: wit_site::MergeHow,
+) -> Did<()> {
+    // The way named by the call. The site's default is no word of any
+    // call: it is read off the change, below. A way this copy does not
+    // know is refused before any request.
+    let called = match how {
+        wit_site::MergeHow::Merge => Some("merge"),
+        wit_site::MergeHow::Squash => Some("squash"),
+        wit_site::MergeHow::Rebase => Some("rebase"),
+        wit_site::MergeHow::Site => None,
+        _ => return Err(invalid()),
+    };
+    let number = number_of(no)?;
+    if !commit_word(head) {
+        return Err(invalid());
+    }
+    let now = pull_held(w, &number)?;
+    let at_head = head.eq_ignore_ascii_case(&now.head);
+    match now.state {
+        State::Merged if at_head => return Ok(()),
+        State::Merged | State::Closed => {
+            return Err(Outcome::Refused(Refusal::NotMergeable));
+        }
+        State::Open => {}
+    }
+    if !at_head {
+        return Err(Outcome::Conflict(Lost::HeadMoved));
+    }
+    if now.draft {
+        return Err(Outcome::Refused(Refusal::NotMergeable));
+    }
+    // What GitHub's 405 says of a change it will not merge, the read
+    // says when it says it: named here, before the send, as the race
+    // of the head is.
+    if now.mergeable == Some(false) {
+        return Err(Outcome::Refused(Refusal::NotMergeable));
+    }
+    // The site's way of the three GitHub merges by. The word is the
+    // one the same read holds beside the change, the default GitHub
+    // names on the pull (the built-in adapter's
+    // `viewerDefaultMergeMethod`); a default the read holds not, or of
+    // a word none of the three is, is answered as it is read, no guess.
+    let method = match called {
+        Some(m) => m,
+        None => match now.default.as_deref() {
+            Some("MERGE") => "merge",
+            Some("SQUASH") => "squash",
+            Some("REBASE") => "rebase",
+            _ => return Err(malformed()),
+        },
+    };
+    let write = Write {
+        operation: MERGE,
+        arguments: bound(&number),
+        body: Some(vec![
+            ("sha", Field::Given(head.to_string())),
+            ("merge_method", Field::Word(method)),
+        ]),
+        trigger: None,
+        taken: Some(409),
+    };
+    let read = |status: u16, _: &[(String, String)], bytes: &[u8]| {
+        if status == 409 {
+            return Err(Outcome::Conflict(Lost::HeadMoved));
+        }
+        if status == 405 {
+            // The site will not merge this change at all: the same
+            // answer the read before the send gave for a change it
+            // said it could not merge (the built-in adapter's
+            // `merge_of`, the 405 arm).
+            return Err(Outcome::Refused(Refusal::NotMergeable));
+        }
+        let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
+        match v.get("merged").and_then(Value::as_bool) {
+            Some(true) => Ok(()),
+            Some(false) => Err(Outcome::Refused(Refusal::NotMergeable)),
+            None => Err(malformed()),
+        }
+    };
+    let settle = |s: &mut Settler<'_, T>| {
+        match s.read(PULL, &pull_call(&number), |_, _, b| pull_held_of(b, &number)) {
+            Ok(again) if again.state == State::Merged => Settled::Done(()),
+            _ => Settled::Unknown,
+        }
+    };
+    w.send_settled(&write, read, settle)
+}
+
+/// `code_host_writes.tag`: the tag `name` made at `at`
+/// (code_host_writes.rs:808-848, `tag_of`). The tag read first: at that
+/// commit already is done with nothing sent, at another is
+/// `Conflict(Elsewhere)`; GitHub's 404 to a ref it holds not is no tag,
+/// and one `POST` of `git.create_ref` makes `refs/tags/<name>` at the
+/// commit. A 422 of GitHub's `Object does not exist` words is a commit
+/// the site does not hold, `NotFound`; an answer made at another commit
+/// is `Unread(Inconsistent)`; one that may have landed is settled by
+/// one read of the tag.
+pub fn tag<T: Transport>(
+    w: &mut Writer<'_, T>,
+    name: &wit_site::TagName,
+    at: &wit_site::CommitId,
+) -> Did<()> {
+    if routes::check_value("tag", name).is_err() || !commit_word(at) {
+        return Err(invalid());
+    }
+    let same = |c: &str| c.eq_ignore_ascii_case(at);
+    match read_tag(w, name) {
+        Ok(c) if same(&c) => return Ok(()),
+        Ok(_) => return Err(Outcome::Conflict(Lost::Elsewhere)),
+        // GitHub answers 404 where it holds no such ref: no tag yet.
+        Err(Outcome::NotFound) => {}
+        Err(other) => return Err(other),
+    }
+    let write = Write {
+        operation: MAKE_REF,
+        arguments: Vec::new(),
+        body: Some(vec![
+            (
+                "ref",
+                Field::Text(vec![
+                    Piece::Word("refs/tags/"),
+                    Piece::Given(name.to_string()),
+                ]),
+            ),
+            ("sha", Field::Given(at.to_string())),
+        ]),
+        trigger: None,
+        taken: Some(422),
+    };
+    let read = |status: u16, _: &[(String, String)], bytes: &[u8]| {
+        if status == 422 {
+            // A commit GitHub does not hold is `NotFound`, as
+            // tehas-ports' fake answers it; its 422 of other words is
+            // no ref made.
+            if says(bytes, NO_OBJECT.as_bytes()) {
+                return Err(Outcome::NotFound);
+            }
+            return Err(malformed());
+        }
+        let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
+        let sha = v
+            .get("object")
+            .and_then(|o| o.get("sha"))
+            .and_then(Value::as_str)
+            .ok_or_else(malformed)?;
+        if same(sha) {
+            Ok(())
+        } else {
+            Err(Outcome::Unread(Unread::Inconsistent))
+        }
+    };
+    let settle = |s: &mut Settler<'_, T>| match s.read(REF, &ref_call(name), |_, _, b| {
+        ref_sha(b, name)
+    }) {
+        Ok(c) if same(&c) => Settled::Done(()),
+        _ => Settled::Unknown,
+    };
+    w.send_settled(&write, read, settle)
+}
+
+// ------------------------------------------------- the pull as a write reads it
+
+/// Where a pull request stands, from GitHub's state word.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Open,
+    Closed,
+    Merged,
+}
+
+/// A pull request as the read before a write gives it (the built-in
+/// adapter's `PullHeld`): its state, its title and body, its link,
+/// whether it is a draft, the commit its head names, whether the site
+/// says it can merge, where it says, and the way the site merges it by
+/// default, where it names one (GitHub's `viewerDefaultMergeMethod`).
+struct Held {
+    state: State,
+    title: String,
+    body: String,
+    link: String,
+    draft: bool,
+    head: String,
+    mergeable: Option<bool>,
+    default: Option<String>,
+}
+
+/// The pull request `number` read before a write on it; a failure of
+/// the read is its outcome with nothing sent (`pull_held`).
+fn pull_held<T: Transport>(w: &mut Writer<'_, T>, number: &str) -> Did<Held> {
+    w.read(PULL, &pull_call(number), |_, _, b| pull_held_of(b, number))
+        .map_err(unsent)
+}
+
+/// The read of the pull request `number`.
+fn pull_call(number: &str) -> Call {
+    plain_call(arguments(number))
+}
+
+/// The pull request of GitHub's answer `bytes`, held to be the pull
+/// request `number` as [`pull_of`] holds its own read: an answer that
+/// does not parse or lacks a field every pull request has is
+/// `Unread(Malformed)`; one of another number, or whose link is not its
+/// own repository's pull request of that number, is
+/// `Unread(Inconsistent)`.
+fn pull_held_of(bytes: &[u8], number: &str) -> Did<Held> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
+    let got = v
+        .get("number")
+        .and_then(Value::as_u64)
+        .ok_or_else(malformed)?;
+    let link = v
+        .get("html_url")
+        .and_then(Value::as_str)
+        .ok_or_else(malformed)?;
+    let title = v
+        .get("title")
+        .and_then(Value::as_str)
+        .ok_or_else(malformed)?;
+    let body = match v.get("body") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(s)) => s.as_str(),
+        Some(_) => return Err(malformed()),
+    };
+    // GitHub's REST answers the state lowercase and never says
+    // `merged`; a merged pull request there is closed with `merged`
+    // true (and tehas-ports' fake answers the word uppercase).
+    let merged = match v.get("merged") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(malformed()),
+    };
+    let state = match v.get("state").and_then(Value::as_str) {
+        Some(w) if w.eq_ignore_ascii_case("open") => State::Open,
+        Some(w) if w.eq_ignore_ascii_case("merged") => State::Merged,
+        Some(w) if w.eq_ignore_ascii_case("closed") => {
+            if merged {
+                State::Merged
+            } else {
+                State::Closed
+            }
+        }
+        _ => return Err(malformed()),
+    };
+    let draft = v
+        .get("draft")
+        .and_then(Value::as_bool)
+        .ok_or_else(malformed)?;
+    let head = v
+        .get("head")
+        .and_then(|h| h.get("sha"))
+        .and_then(Value::as_str)
+        .ok_or_else(malformed)?;
+    let mergeable = match v.get("mergeable") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(malformed()),
+    };
+    // The way the site merges the pull request by, the word GitHub
+    // names beside it; where it names none, none is held, and a merge
+    // by the site's default reads it as the read gives it.
+    let default = match v.get("viewer_default_merge_method") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.to_string()),
+        Some(_) => return Err(malformed()),
+    };
+    let repo = v
+        .get("base")
+        .and_then(|b| b.get("repo"))
+        .and_then(|r| r.get("full_name"))
+        .and_then(Value::as_str)
+        .ok_or_else(malformed)?;
+    if got.to_string() != number
+        || !link.eq_ignore_ascii_case(&format!("{SITE}{repo}/pull/{number}"))
+        || !link.starts_with(SITE)
+    {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
+    if !crate::reads_rest::web_link(link) {
+        return Err(malformed());
+    }
+    Ok(Held {
+        state,
+        title: title.to_string(),
+        body: body.to_string(),
+        link: link.to_string(),
+        draft,
+        head: head.to_string(),
+        mergeable,
+        default,
+    })
+}
+
+/// The read of the tag `name`.
+fn read_tag<T: Transport>(w: &mut Writer<'_, T>, name: &str) -> Did<String> {
+    w.read(REF, &ref_call(name), |_, _, b| ref_sha(b, name))
+        .map_err(unsent)
+}
+
+/// The read of the ref of the tag `name`.
+fn ref_call(name: &str) -> Call {
+    plain_call(vec![("name".to_string(), name.to_string())])
+}
+
+/// The commit the ref answer `bytes` names, held to the ref of the tag
+/// `name`: an answer that does not parse or lacks the ref or its commit
+/// is `Unread(Malformed)`; a ref of another name is `Unread(Inconsistent)`.
+fn ref_sha(bytes: &[u8], name: &str) -> Did<String> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
+    let text = |at: &[&str]| {
+        at.iter()
+            .try_fold(&v, |v, k| v.get(*k))
+            .and_then(Value::as_str)
+            .ok_or_else(malformed)
+    };
+    let r = text(&["ref"])?;
+    if r != format!("refs/tags/{name}") {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
+    text(&["object", "sha"]).map(str::to_string)
+}
+
+/// Whether the answer's bytes say `word`, wherever they say it.
+fn says(bytes: &[u8], word: &[u8]) -> bool {
+    bytes.windows(word.len()).any(|window| window == word)
+}
+
+/// The whole word of a commit: forty or sixty four lowercase hex bytes,
+/// the two object formats a site hands out. A short id is no word of
+/// the call.
+fn commit_word(word: &str) -> bool {
+    (word.len() == 40 || word.len() == 64)
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 // ------------------------------------------------------------- the open
@@ -444,6 +1019,26 @@ fn canonical(b: &str) -> Option<&str> {
     (routes::check_value("number", b).is_ok() && !b.starts_with('0')).then_some(b)
 }
 
+/// The blueprint numbers the body `body` carries as closing lines: the
+/// number of each line GitHub reads (its [`live_text`]) that, trimmed,
+/// is exactly `Fixes #<n>.` or `Fixes #<n>` as [`closing_line`] holds
+/// it, and that [`canonical`] can write, in the order the body holds
+/// them, each once. The edit keeps these lines when it sends a new text
+/// (the built-in adapter's `closes_tail`).
+fn closing_lines(body: &str) -> Vec<String> {
+    let live = crate::reads_rest::live_text(body);
+    let mut out: Vec<String> = Vec::new();
+    for line in live.lines() {
+        if let Some(rest) = line.trim().strip_prefix("Fixes #") {
+            let n = rest.strip_suffix('.').unwrap_or(rest);
+            if canonical(n).is_some() && !out.iter().any(|held| held == n) {
+                out.push(n.to_string());
+            }
+        }
+    }
+    out
+}
+
 // ------------------------------------------------------------ the comment
 
 /// A pull request of this repository as its read before a comment
@@ -606,6 +1201,37 @@ fn plain_call(arguments: Vec<(String, String)>) -> Call {
         variables: Vec::new(),
         body: None,
         trigger: None,
+    }
+}
+
+/// The bytes the pieces of one text field join to.
+fn joined(pieces: &[Piece]) -> String {
+    pieces
+        .iter()
+        .map(|p| match p {
+            Piece::Given(w) | Piece::Kept(w) => w.as_str(),
+            Piece::Word(w) => w,
+        })
+        .collect()
+}
+
+/// Whether the send can carry the field `field` as it stands: every
+/// word of it one the call gave or the code's own, the rule the send
+/// itself holds to before it sends (src/writes_rest.rs). Bytes the read
+/// held pass only where its table pairs the read with the write, and it
+/// pairs no read of a pull request with its update: a piece kept from a
+/// change's body never passes here.
+fn carried(field: &Field, given: &[String]) -> bool {
+    let its_own = |w: &str| given.iter().any(|g| g == w);
+    match field {
+        Field::Given(w) => its_own(w),
+        Field::Givens(ws) => ws.iter().all(|w| its_own(w)),
+        Field::Text(pieces) => pieces.iter().all(|p| match p {
+            Piece::Word(_) => true,
+            Piece::Given(w) => its_own(w),
+            Piece::Kept(_) => false,
+        }),
+        Field::Word(_) | Field::Words(_) | Field::Flag(_) => true,
     }
 }
 

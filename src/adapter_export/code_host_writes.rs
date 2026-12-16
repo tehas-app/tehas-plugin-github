@@ -27,12 +27,17 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
 
     fn edit_change(
         &self,
-        _no: wit_site::ChangeNo,
-        _title: Option<String>,
-        _body: Option<String>,
-        _markers: wit_site::MarkerEdit,
+        no: wit_site::ChangeNo,
+        title: Option<String>,
+        body: Option<String>,
+        markers: wit_site::MarkerEdit,
     ) -> Answer<wit_site::WebLink> {
-        Err(self.answered("code_host_writes", "edit-change"))
+        let mut given = some_words([title.as_ref(), body.as_ref()]);
+        given.push(no.clone());
+        let given = marked(given, &markers.set);
+        self.wrote("code-host-writes.edit_change", given, |w| {
+            writes_change::edit_change(w, &no, title.as_deref(), body.as_deref(), &markers)
+        })
     }
 
     fn mark_change(&self, no: wit_site::ChangeNo, mark: wit_site::Mark) -> Answer<()> {
@@ -63,17 +68,23 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         })
     }
 
-    fn close_change(&self, _no: wit_site::ChangeNo) -> Answer<()> {
-        Err(self.answered("code_host_writes", "close-change"))
+    fn close_change(&self, no: wit_site::ChangeNo) -> Answer<()> {
+        self.wrote("code-host-writes.close_change", vec![no.clone()], |w| {
+            writes_change::close_change(w, &no)
+        })
     }
 
     fn merge(
         &self,
-        _no: wit_site::ChangeNo,
-        _head: wit_site::CommitId,
-        _how: wit_site::MergeHow,
+        no: wit_site::ChangeNo,
+        head: wit_site::CommitId,
+        how: wit_site::MergeHow,
     ) -> Answer<()> {
-        Err(self.answered("code_host_writes", "merge"))
+        self.wrote(
+            "code-host-writes.merge",
+            vec![no.clone(), head.clone()],
+            |w| writes_change::merge(w, &no, &head, how),
+        )
     }
 
     /// Nothing is made: the proposal stops at its first part, the branch.
@@ -90,8 +101,12 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         })
     }
 
-    fn tag(&self, _name: wit_site::TagName, _at: wit_site::CommitId) -> Answer<()> {
-        Err(self.answered("code_host_writes", "tag"))
+    fn tag(&self, name: wit_site::TagName, at: wit_site::CommitId) -> Answer<()> {
+        self.wrote(
+            "code-host-writes.tag",
+            vec![name.clone(), at.clone()],
+            |w| writes_change::tag(w, &name, &at),
+        )
     }
 
     fn set_status(&self, _at: wit_site::CommitId, _status: wit_site::Status) -> Answer<()> {
