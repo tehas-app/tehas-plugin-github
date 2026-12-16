@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "88da026739940d5e73e2bcce23ebb862cd0f74e9a0546af9a2888ecb10295836"
+ROUTES_SHA256 = "b2fe102a7642f4fbd8c5715530d8098d91cdd7803fa3fc227662ec86322aee25"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
