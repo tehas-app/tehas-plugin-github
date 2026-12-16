@@ -2572,6 +2572,16 @@ fn assignees_of(list: Value) -> Result<Answer, Error> {
 
 /// The parent answer of an issue number, and the one of a pull request
 /// standing as a parent.
+/// The answer of the post that adds a part: GitHub's list of the
+/// parent's sub-issues, carrying the child by the figure that went in
+/// the body, so the post need never rest on its status alone.
+fn sub_issues_posted(figure: u64, number: u64) -> Result<Answer, Error> {
+    raw(
+        201,
+        &Value::Array(vec![serde_json::json!({ "id": figure, "number": number })]).to_string(),
+    )
+}
+
 fn parent_of_no(number: u64) -> Result<Answer, Error> {
     raw(200, &serde_json::json!({ "number": number }).to_string())
 }
@@ -2691,7 +2701,7 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
     // No parent: the child read, then the post of its figure.
     let mut fake = no_parent()
         .on(GET, answer(200, "issue-12.json"))
-        .on(SUB_ISSUES, raw(201, "{}"));
+        .on(SUB_ISSUES, sub_issues_posted(3_001_230_012, 12));
     let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
     assert_eq!(
         writes_tickets::add_part(&mut w, &key("7"), &key("12")),
@@ -2769,6 +2779,42 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
     }
 }
 
+/// The post of a part never rests on its status: a list that leaves the
+/// asked child out is `Unread(Inconsistent)` with the post asked once,
+/// and an answer that is no list is `Unread(Malformed)`; refused
+/// answers carry no content.
+#[test]
+fn a_part_answer_without_the_child_is_held() {
+    let m = mapping();
+    // The post answers with a list of other children: the asked child
+    // never landed among them.
+    let mut fake = Fake::new(&m)
+        .under(&[PARENT, GET, SUB_ISSUES])
+        .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(SUB_ISSUES, raw(201, r#"[{"id":3001230009,"number":9}]"#));
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Err(Outcome::Unread(Unread::Inconsistent)),
+        "the post settled on a list without the child"
+    );
+    assert_eq!(fake.operations(), [PARENT, GET, SUB_ISSUES]);
+    // An answer that is no list at all: it does not read.
+    let mut fake = Fake::new(&m)
+        .under(&[PARENT, GET, SUB_ISSUES])
+        .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(SUB_ISSUES, raw(201, r#"{"id":3001230012,"number":12}"#));
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Err(Outcome::Unread(Unread::Malformed)),
+        "a whole issue answered where a list was asked"
+    );
+    assert_eq!(fake.operations(), [PARENT, GET, SUB_ISSUES]);
+}
+
 /// The cap of the part added: the entry names one write; the second
 /// call's post is refused before the request, its reads alone having
 /// gone.
@@ -2779,7 +2825,7 @@ fn a_part_added_holds_to_the_one_write_its_entry_names() {
         .under(&[PARENT, GET, SUB_ISSUES])
         .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
         .on(GET, answer(200, "issue-12.json"))
-        .on(SUB_ISSUES, raw(201, "{}"));
+        .on(SUB_ISSUES, sub_issues_posted(3_001_230_012, 12));
     let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12")).capped(1);
     assert_eq!(
         writes_tickets::add_part(&mut w, &key("7"), &key("12")),
