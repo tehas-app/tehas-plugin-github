@@ -3820,6 +3820,98 @@
           "source": "instance"
         }
       ]
+    },
+    {
+      "operation": "identity.permission",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/collaborators/{login}/permission",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "login",
+          "ty": "login",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "identity.assignee_check",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/assignees/{login}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "login",
+          "ty": "login",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "identity.user_by_id",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/user/{id}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "id",
+          "ty": "bigid",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "identity.user_by_login",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/users/{who}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "who",
+          "ty": "login",
+          "source": "adapter"
+        }
+      ]
     }
   ],
   "methods": {
@@ -3849,6 +3941,29 @@
       "writes": 0,
       "operations": [
         "Viewer"
+      ]
+    },
+    "identity.standing": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "identity.user_by_id",
+        "identity.permission"
+      ]
+    },
+    "identity.account_by_login": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "identity.user_by_login"
+      ]
+    },
+    "identity.assignable": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "identity.user_by_id",
+        "identity.assignee_check"
       ]
     },
     "code-host.branch": {

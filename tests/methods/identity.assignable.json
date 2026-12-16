@@ -1,0 +1,11 @@
+{
+  "name": "identity.assignable",
+  "reads": [
+    "identity.user_by_id",
+    "identity.assignee_check"
+  ],
+  "entry_rows": [
+    "identity.assignable",
+    "identity.assignable-check"
+  ]
+}
