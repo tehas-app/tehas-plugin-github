@@ -3431,3 +3431,97 @@ fn change_edits_answer(body: &[u8]) -> Read<ChangeGives> {
         editor,
     }))
 }
+
+// The delta pages. The three deltas (crate::reads_delta) ask the issues
+// connection and the pull requests connection page by page; each answer
+// names the cursor of the next page beside the page, which is what the
+// delta carries in its cursor while it reads on.
+
+/// One issue of the deltas' issues question: the digest as [`digest_of`]
+/// reads it, its text as it stands (the delta strips its markers), the
+/// time it closed where it did, and the time the site last saw it
+/// change, which the delta's cursor marks by.
+#[derive(Clone)]
+pub struct DeltaIssue {
+    /// The number the node names, as the delta's cursor holds it.
+    pub number: u64,
+    /// The ticket, read whole but for its notes and history.
+    pub digest: wit_site::TicketDigest,
+    /// Its text as it stands, markers and all.
+    pub body: String,
+    /// When it closed, None while it stands open.
+    pub closed: Option<i64>,
+    /// When the site last saw it change.
+    pub updated: i64,
+}
+
+/// One page of the deltas' issues question: the issues it gives and the
+/// cursor of the next page, None where the list ends with this page.
+pub fn delta_issues(body: &[u8]) -> Got<(Vec<DeltaIssue>, Option<String>)> {
+    worded(delta_issues_read(body))
+}
+
+/// [`delta_issues`]: None is an answer that does not parse.
+fn delta_issues_read(body: &[u8]) -> Read<(Vec<DeltaIssue>, Option<String>)> {
+    let data = data(body)?;
+    let repository = data.get("repository").filter(|r| !r.is_null())?;
+    let issues = repository.get("issues").filter(|i| i.is_object())?;
+    let (nodes, next) = take!(delta_page(issues));
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        let digest = take!(digest_of(node, None));
+        let number = positive_number(node)?;
+        let body = text(node, "body")?.to_string();
+        let closed = match node.get("closedAt") {
+            None | Some(Value::Null) => None,
+            Some(at) => Some(from_iso(at.as_str()?)?),
+        };
+        let updated = from_iso(text(node, "updatedAt")?)?;
+        out.push(DeltaIssue {
+            number,
+            digest,
+            body,
+            closed,
+            updated,
+        });
+    }
+    Some(Ok((out, next)))
+}
+
+/// One page of the deltas' pull requests question: the digests and the
+/// cursor of the next page, None where the list ends with this page.
+/// Each digest is as [`pull_of`] reads it, without the body.
+pub fn delta_changes(body: &[u8]) -> Got<(Vec<wit_site::ChangeDigest>, Option<String>)> {
+    worded(delta_changes_read(body))
+}
+
+/// [`delta_changes`]: None is an answer that does not parse.
+fn delta_changes_read(body: &[u8]) -> Read<(Vec<wit_site::ChangeDigest>, Option<String>)> {
+    let data = data(body)?;
+    let repository = data.get("repository").filter(|r| !r.is_null())?;
+    let pulls = repository.get("pullRequests").filter(|p| p.is_object())?;
+    let (nodes, next) = take!(delta_page(pulls));
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        out.push(take!(pull_of(node, None)));
+    }
+    Some(Ok((out, next)))
+}
+
+/// One connection page of a delta question: its nodes, held to the one
+/// page the document asks, and the cursor the answer names for the next
+/// page. A page that says more follows and names no cursor is no answer
+/// the document can give.
+fn delta_page(conn: &Value) -> Read<(Vec<&Value>, Option<String>)> {
+    let info = conn.get("pageInfo").filter(|p| p.is_object())?;
+    let more = info.get("hasNextPage").and_then(Value::as_bool)?;
+    let nodes = nodes_of(conn, ONE_PAGE)?;
+    let end = match info.get("endCursor") {
+        None | Some(Value::Null) => None,
+        Some(c) => Some(c.as_str().filter(|s| !s.is_empty())?.to_string()),
+    };
+    if more && end.is_none() {
+        return None;
+    }
+    Some(Ok((nodes.iter().collect(), end)))
+}

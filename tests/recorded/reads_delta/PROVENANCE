@@ -1,0 +1,10 @@
+# The answers the laws of tests/reads_delta_laws.rs read: one line each.
+# A copy names the recording of the factory's recorded set it is, byte
+# for byte (tehas-factory console/github/tests/recorded, the revision the
+# top PROVENANCE names; each is the same file there today). A file made
+# by hand says why no recording serves.
+changes-9-open.json: made by hand: the deltas' pull requests page of one open change, the node in the whole shape the board's recordings carry (tests/recorded/board/every-state/pulls-first.json); the factory's set has no page of the deltas' question, whose answer is not asked yet
+comments-foreign.json: made by hand: one comment of another project, named by its issue link (the list carries that link and no pull request link); the fault law of tehas-factory#5006 needs the foreign comment in the list's own shape
+comments-on-7.json: made by hand: two comments of issue 7, one carrying its blueprint's marker and one plain, at two seconds; the blueprint's comments read (tickets.notes) answers a page per issue, and the repository's list has no recording
+comments-on-9-by-issue-link.json: made by hand: the comment on pull request 9 as the repository's comments list names it: its issue link and its page (github.com/acme/widget/issues/9#issuecomment-502), with no pull request link on the row; this is fault one of tehas-factory#5006 in the list's real shape
+issues-7-open.json: made by hand: the deltas' issues page of one open blueprint with a marker in its text; the factory's set has no page of the deltas' question, whose answer is not asked yet
