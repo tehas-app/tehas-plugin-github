@@ -273,6 +273,159 @@ fn an_unreadable_commit_is_refused_before_any_request() {
     }
 }
 
+/// The whole sha the contents answer of these laws names for its blob.
+const BLOB_SHA: &str = "b7d41f2cb7d41f2cb7d41f2cb7d41f2cb7d41f2c";
+
+/// A 2xx or failure answer of the site's status, this body, no header.
+fn status(status: u16, body: &[u8]) -> Result<transport::Answer, transport::Error> {
+    Ok(transport::Answer {
+        status,
+        headers: Vec::new(),
+        body: body.to_vec(),
+    })
+}
+
+/// The contents answer of one file: its kind, size and sha, and the
+/// inline bytes where `inline` names them.
+fn contents_of(kind: &str, size: u64, sha: &str, inline: Option<&str>) -> Vec<u8> {
+    let mut v = serde_json::json!({"type": kind, "size": size, "sha": sha});
+    if let Some(content) = inline {
+        v["encoding"] = serde_json::json!("base64");
+        v["content"] = serde_json::json!(content);
+    }
+    serde_json::to_vec(&v).expect("a contents answer")
+}
+
+/// The blob answer: its own sha, and the bytes where `content` names
+/// them under the base64 encoding.
+fn blob_of(sha: &str, content: Option<&str>) -> Vec<u8> {
+    let mut v = serde_json::json!({"sha": sha, "size": 2});
+    if let Some(content) = content {
+        v["encoding"] = serde_json::json!("base64");
+        v["content"] = serde_json::json!(content);
+    }
+    serde_json::to_vec(&v).expect("a blob answer")
+}
+
+/// The revision these laws ask: a branch's head.
+fn head() -> wit_site::Rev {
+    wit_site::Rev::Branch("main".to_string())
+}
+
+/// One call of the file method, as the port asks it.
+fn file_at(path: &str, limit: &str) -> Answer<Vec<u8>> {
+    CodeHost::default().file(path.to_string(), head(), limit.to_string())
+}
+
+/// The file of a branch head answers its inline bytes through the
+/// funnel: one request, the contents template of the path, the
+/// revision whole under the route's `ref` key, and the decoded bytes
+/// of the answer — never a value made up at the seam.
+#[test]
+fn the_file_at_a_head_answers_its_inline_bytes_through_the_funnel() {
+    let contents = contents_of("file", 2, BLOB_SHA, Some("aGk="));
+    let (got, asked) = through(vec![ok(&contents)], || file_at("docs/notes.md", "1048576"));
+    assert_eq!(got.expect("the inline answer"), b"hi");
+    assert_eq!(asked.len(), 1, "no blob is asked of an inline answer");
+    assert_eq!(asked[0].path, "/repos/{owner}/{repo}/contents/{path}");
+    assert_eq!(asked[0].args, pairs(&[("path", "docs/notes.md")]));
+    assert_eq!(asked[0].query, pairs(&[("ref", "refs/heads/main")]));
+}
+
+/// A folder, a symlink form and a submodule answer `NotFound` with the
+/// one contents read, through the funnel as the port's own not found.
+#[test]
+fn no_file_at_the_path_is_not_found_with_one_request() {
+    for (kind, body) in [
+        ("folder", serde_json::json!([]).to_string().into_bytes()),
+        ("symlink", contents_of("symlink", 0, BLOB_SHA, None)),
+        ("submodule", contents_of("submodule", 0, BLOB_SHA, None)),
+    ] {
+        let (got, asked) = through(vec![ok(&body)], || file_at("docs/notes.md", "1048576"));
+        assert_eq!(
+            word(&got.expect_err("no file at that path")),
+            word(&crate::bindings::outcome_to_world(Outcome::NotFound)),
+            "{kind}"
+        );
+        assert_eq!(asked.len(), 1, "{kind}: one ask when one suffices");
+    }
+}
+
+/// Past the caller's limit is the ports' `Unread(TooLarge)`, recorded,
+/// with the second read never asked: the size the contents answer
+/// gives says it alone.
+#[test]
+fn a_file_past_the_limit_is_too_large_with_the_one_read_it_answers() {
+    let contents = contents_of("file", 3, BLOB_SHA, None);
+    let blob = blob_of(BLOB_SHA, Some("YWJj"));
+    let (got, asked) = through(vec![ok(&contents), ok(&blob)], || file_at("docs/notes.md", "2"));
+    assert_eq!(
+        word(&got.expect_err("three bytes within a limit of two")),
+        as_unread(Unread::TooLarge)
+    );
+    assert_eq!(
+        asked.len(),
+        1,
+        "the limit is known from the first answer; no blob is asked"
+    );
+}
+
+/// What the contents answer does not give inline, the blob answers by
+/// the sha the first answer named, so both reads are of one moment:
+/// two requests, the contents of the path at the revision beside the
+/// blob by that one sha, and the bytes decoded and held to the size
+/// the first answer gave.
+#[test]
+fn the_blob_follow_asks_the_sha_the_contents_answered() {
+    let contents = contents_of("file", 2, BLOB_SHA, None);
+    let blob = blob_of(BLOB_SHA, Some("aGk="));
+    let (got, asked) = through(vec![ok(&contents), ok(&blob)], || file_at("docs/notes.md", "1048576"));
+    assert_eq!(got.expect("the blob answers the bytes"), b"hi");
+    assert_eq!(asked.len(), 2, "the pair the industry's file_of takes");
+    assert_eq!(asked[1].path, "/repos/{owner}/{repo}/git/blobs/{sha}");
+    assert_eq!(asked[1].args, pairs(&[("sha", BLOB_SHA)]));
+    assert!(asked[1].query.is_empty(), "the blob route lists no key");
+}
+
+/// A path the manager's law names is the ports' `Refused(Invalid)`,
+/// recorded, before any request: no `..` segment, no leading slash, no
+/// query mark and no fragment mark reaches the site.
+#[test]
+fn an_unreadable_path_is_refused_before_any_request() {
+    for path in ["", "../secrets", "docs/../secrets", "/etc/passwd", "a?b", "a#b"] {
+        let (got, asked) = through(vec![ok(b"{}")], || file_at(path, "1048576"));
+        assert_eq!(
+            word(&got.expect_err("no path of the manager's law")),
+            as_refused(Refusal::Invalid),
+            "{path:?}"
+        );
+        assert!(asked.is_empty(), "{path:?}: a request was made");
+    }
+}
+
+/// The refusal the checks work left owed, stated on this head: a 422
+/// the site answers on these code host port reads takes the refusal
+/// path of the status table, never the body arm — the answer reads as
+/// the table's own outcome for the status, the read fails whole, and
+/// no second read is asked of an answer already refused.
+#[test]
+fn a_refused_422_takes_the_refusal_path_with_no_second_read() {
+    let (got, asked) = through(
+        vec![status(422, b"{\"message\":\"Unprocessable\"}"), ok(b"{}")],
+        || file_at("docs/notes.md", "1048576"),
+    );
+    assert_eq!(
+        word(&got.expect_err("the site's 422 is no body to read")),
+        as_unread(Unread::Malformed),
+        "the status table's own outcome for the calls pool"
+    );
+    assert_eq!(
+        asked.len(),
+        1,
+        "a refused answer asks no blob beside itself"
+    );
+}
+
 /// The served reads, whole: the two rest reads, the viewer read,
 /// the persisted code host reads, the ticket realm's reads, the
 /// blueprint realm's edits and the board's files, each named beside the
@@ -341,6 +494,12 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("code_host", "checks", "commits.check_runs"),
         ("code_host", "checks-statuses", "commits.statuses"),
         ("code_host", "checks-workflows", "actions.workflow_runs"),
+        // The contents of one file at one revision: the contents read
+        // by path with the revision whole under `ref`, and the git
+        // blob by the sha the first answer names, each on a row of
+        // its own.
+        ("code_host", "file", "contents.get"),
+        ("code_host", "file-blob", "git.blob.get"),
     ];
     let got = served_of("code_host");
     assert_eq!(got, want);

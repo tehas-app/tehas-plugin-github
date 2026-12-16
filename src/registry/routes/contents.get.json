@@ -1,0 +1,35 @@
+{
+  "operation": "contents.get",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/contents/{path}",
+  "origin": "api",
+  "keys": [
+    [
+      "ref",
+      "text(255)"
+    ]
+  ],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "path",
+      "ty": "text(1024)",
+      "source": "argument"
+    }
+  ],
+  "order": 856
+}

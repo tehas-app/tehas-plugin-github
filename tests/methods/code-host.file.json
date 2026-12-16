@@ -1,0 +1,11 @@
+{
+  "name": "code-host.file",
+  "reads": [
+    "contents.get",
+    "git.blob.get"
+  ],
+  "entry_rows": [
+    "code_host.file",
+    "code_host.file-blob"
+  ]
+}
