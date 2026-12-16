@@ -57,6 +57,15 @@
 //!   `Refused(Invalid)` with nothing sent; one `POST` of the issue's
 //!   assignees carries the login that read answered, and the answer must
 //!   list the account asked, never done on status alone ([`assign`]).
+//! - A ticket made to wait reads both issues first, their `id` figures
+//!   and each one's list of what it waits on: a change is
+//!   `Refused(Unsupported)` (GitHub's issues wait on issues alone), a
+//!   ticket waiting on itself is `Refused(Cycle)`; a wait already there
+//!   is done with nothing sent and a wait that would close a loop at
+//!   any remove is `Refused(Cycle)`; one `POST` of the issue's
+//!   blocked-by list then carries the figure the other issue's read
+//!   answered its `id` by, and its answer must name both numbers
+//!   ([`wait_on`]).
 //! - A part added to a ticket reads the child's parent first: a ticket
 //!   that is the parent asked is done with nothing sent, and any other
 //!   parent, or a pull request standing as one, is `Refused(Invalid)`,
@@ -113,10 +122,18 @@ const ASSIGNEES: &str = "issues.assignees";
 const PARENT: &str = "issues.parent";
 /// The write of a new part under an issue.
 const SUB_ISSUES: &str = "issues.sub_issues";
+/// The read of what an issue waits on, before a wait is begun.
+const BLOCKED_BY: &str = "issues.blocked_by";
+/// The write that begins a wait: a blocked-by link of the issue.
+const WAIT: &str = "issues.wait";
 /// The read of an issue's notes, the settle of a note.
 const NOTES: &str = "tickets.notes";
 /// The notes the settle of a note reads on one page.
 const PAGE: u64 = 100;
+/// How many issues the walk past a wait's removes goes: the waits of
+/// more issues than this are `Unread(Cut)` (the industry walks one
+/// page at a time and cuts past it, link_writes.rs:438).
+const WALKED: usize = 100;
 
 // ------------------------------------------------------------- the writes
 
@@ -754,7 +771,7 @@ pub fn add_part<T: Transport>(
         Err(other) => return Err(unsent(other)),
     }
     let figure = w
-        .read(ISSUE, &issue_call(&down), |_, _, b| part_id_of(b, &down))
+        .read(ISSUE, &issue_call(&down), |_, _, b| item_id_of(b, &down))
         .map_err(unsent)?;
     let write = Write {
         operation: SUB_ISSUES,
@@ -782,15 +799,164 @@ fn parent_of(body: &[u8]) -> Did<String> {
         .ok_or_else(malformed)
 }
 
-/// The figure of the child its own issue read answers: the read is held
-/// to be the child whole ([`issue_of`]), and its `id` must read.
-fn part_id_of(body: &[u8], number: &str) -> Did<u64> {
+/// The figure of an issue its own issue read answers: the read is held
+/// to be the issue whole ([`issue_of`]), and its `id` must read. The
+/// figure of a child before its part is posted, and of an issue before
+/// a wait is begun with it.
+fn item_id_of(body: &[u8], number: &str) -> Did<u64> {
     issue_of(body, number)?;
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     v.get("id")
         .and_then(Value::as_u64)
         .filter(|i| *i > 0)
         .ok_or_else(malformed)
+}
+
+/// `ticket_writes.wait-on`: the ticket `key` begins to wait on the item
+/// `on` (the industry's `waits_on`,
+/// crates/github-client/src/ports/link_writes.rs:395-420, its walk at
+/// 425-457). A change is `Refused(Unsupported)`: GitHub's issues wait
+/// on issues alone; a ticket waiting on itself is `Refused(Cycle)` with
+/// no request. Both issues are read before any decision, each held
+/// whole ([`issue_of`]) with the figure its `id` reads by, and each
+/// one's list of what it waits on ([`blocked_by_of`]): a wait already
+/// there is done with nothing sent, a wait that would close a loop at
+/// any remove is `Refused(Cycle)` (past the bound [`WALKED`],
+/// `Unread(Cut)`), and every other failure of those reads is its
+/// outcome, nothing sent. Then exactly one `POST` of the issue's
+/// blocked-by list carries the figure the other issue's read answered
+/// its `id` by, as the seam's [`Field::Figure`], whose answer must name
+/// both numbers ([`wait_answered`]) or the write is
+/// `Unread(Inconsistent)`.
+pub fn wait_on<T: Transport>(
+    w: &mut Writer<'_, T>,
+    key: &wit_site::TicketKey,
+    on: &wit_site::Item,
+) -> Did<()> {
+    let no = ticket_number(key)?;
+    let on_no = match on {
+        wit_site::Item::Ticket(k) => ticket_number(k)?,
+        wit_site::Item::Change(_) => return writes_rest::unsupported(),
+    };
+    if no == on_no {
+        return Err(Outcome::Refused(Refusal::Cycle));
+    }
+    // Both issues read before any decision, as the industry reads them
+    // in one question: each figure of `id`, held whole, and each one's
+    // waiting list. The first figure is read to hold the answer whole;
+    // the path binds the waiting issue, so only the other rides the
+    // body.
+    let _ = w
+        .read(ISSUE, &issue_call(&no), |_, _, b| item_id_of(b, &no))
+        .map_err(unsent)?;
+    let theirs = w
+        .read(ISSUE, &issue_call(&on_no), |_, _, b| item_id_of(b, &on_no))
+        .map_err(unsent)?;
+    let mine_waits = w
+        .read(BLOCKED_BY, &issue_call(&no), |_, _, b| blocked_by_of(b))
+        .map_err(unsent)?;
+    let theirs_waits = w
+        .read(BLOCKED_BY, &issue_call(&on_no), |_, _, b| blocked_by_of(b))
+        .map_err(unsent)?;
+    // The decimals `ticket_number` holds, never 0: the figures of the
+    // two issues, held against the lists whole. The walk looks for the
+    // waiting issue among what the other waits on: reaching it would
+    // close a loop.
+    let waiter = no.parse::<u64>().map_err(|_| invalid())?;
+    let blocking = on_no.parse::<u64>().map_err(|_| invalid())?;
+    if mine_waits.contains(&blocking) {
+        return Ok(());
+    }
+    no_loop_of_waits(w, waiter, theirs_waits)?;
+    let write = Write {
+        operation: WAIT,
+        arguments: bound(&no),
+        body: Some(vec![("issue_id", Field::Figure(theirs))]),
+        trigger: None,
+        taken: None,
+    };
+    w.send(&write, |_, _, b| wait_answered(b, &no, &on_no))
+}
+
+/// Whether the issues `frontier` wait on, at any remove, reach the
+/// issue `key`: `Refused(Cycle)` if so. Each step asks the next
+/// issues' waiting lists, one issue at a time; an issue gone is a dead
+/// end, every other failure of a read is its outcome with nothing
+/// sent, and the walk of more than [`WALKED`] issues is
+/// `Unread(Cut)` (the industry's `no_loop_of_waits`,
+/// crates/github-client/src/ports/link_writes.rs:425-457).
+fn no_loop_of_waits<T: Transport>(
+    w: &mut Writer<'_, T>,
+    key: u64,
+    mut frontier: Vec<u64>,
+) -> Did<()> {
+    let mut seen: Vec<u64> = Vec::new();
+    loop {
+        frontier.sort_unstable();
+        frontier.dedup();
+        frontier.retain(|n| !seen.contains(n));
+        if frontier.contains(&key) {
+            return Err(Outcome::Refused(Refusal::Cycle));
+        }
+        if frontier.is_empty() {
+            return Ok(());
+        }
+        seen.extend(&frontier);
+        if seen.len() > WALKED {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        let mut next = Vec::new();
+        for number in frontier {
+            let call = issue_call(&number.to_string());
+            match w.read(BLOCKED_BY, &call, |_, _, b| blocked_by_of(b)) {
+                Ok(list) => next.extend(list),
+                Err(Outcome::NotFound) => {}
+                Err(o) => return Err(unsent(o)),
+            }
+        }
+        frontier = next;
+    }
+}
+
+/// The issues an answer lists as what an issue waits on, by their
+/// numbers: the route runs under the instance's repository, so every
+/// member is this project's issue. An answer that is no list, or holds
+/// a member whose number does not read, is `Unread(Malformed)`.
+fn blocked_by_of(body: &[u8]) -> Did<Vec<u64>> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    let list = v.as_array().ok_or_else(malformed)?;
+    list.iter()
+        .map(|i| {
+            i.get("number")
+                .and_then(Value::as_u64)
+                .filter(|n| *n > 0)
+                .ok_or_else(malformed)
+        })
+        .collect()
+}
+
+/// The answer of the write that begins a wait, held to name both
+/// numbers as the industry's payload names its two issues
+/// (`WaitDone`, crates/github-client/src/ports/link_writes.rs:66): the
+/// issue that waits and the issue it now waits on. A figure that does
+/// not read is `Unread(Malformed)`, a number that is not the one asked
+/// `Unread(Inconsistent)`.
+fn wait_answered(body: &[u8], no: &str, on: &str) -> Did<()> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    let named = |holder: &str, asked: &str| -> Did<bool> {
+        let got = v
+            .get(holder)
+            .and_then(|i| i.get("number"))
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)
+            .ok_or_else(malformed)?;
+        Ok(got.to_string() == asked)
+    };
+    if named("issue", no)? && named("blocking_issue", on)? {
+        Ok(())
+    } else {
+        Err(Outcome::Unread(Unread::Inconsistent))
+    }
 }
 
 /// The answer of a write to the issue `number`: a number that does not

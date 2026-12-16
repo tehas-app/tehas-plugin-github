@@ -276,9 +276,10 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         ),
     );
 
-    // The assign and the part: the account read then the assignees
-    // post, and the parent read (finding none), the child read and the
-    // sub-issues post.
+    // The assign, the part and the wait: the account read then the
+    // assignees post; the parent read (finding none), the child read
+    // and the sub-issues post; the two issue reads, the two waiting
+    // lists and the blocked-by post.
     add(
         "ticket-writes.assign",
         asked(
@@ -319,6 +320,39 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
                     w,
                     &seven(),
                     &wit::TicketKey::Number("12".to_string()),
+                );
+            },
+        ),
+    );
+    add(
+        "ticket-writes.wait_on",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.wait_on")
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-7.json")),
+                )
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-12.json")),
+                )
+                .on("issues.blocked_by", ok(200, b"[]".to_vec()))
+                .on(
+                    "issues.wait",
+                    ok(
+                        201,
+                        br#"{"issue":{"number":7},"blocking_issue":{"number":12}}"#.to_vec(),
+                    ),
+                ),
+            None,
+            strings(&["7", "12"]),
+            |w| {
+                let _ = writes_tickets::wait_on(
+                    w,
+                    &seven(),
+                    &wit::Item::Ticket(wit::TicketKey::Number("12".to_string())),
                 );
             },
         ),
