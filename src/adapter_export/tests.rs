@@ -109,6 +109,10 @@ const COMPOSING_LAWS: &[&str] = &[
     // recording gives.
     "the_items_read_answers_what_each_number_names",
     "the_items_read_asks_the_items_document_of_the_numbers_in_flight",
+    // The notes page asks its edited items their editors of the
+    // by-number document: no recording of that exchange stands here
+    // yet, and the page's own answer side holds what none gives.
+    "the_rest_lists_answer_whole_or_cut_and_never_ask_a_page_of_zero",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

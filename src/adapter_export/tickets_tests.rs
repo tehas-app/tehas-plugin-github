@@ -53,6 +53,11 @@ fn the_served_reads_are_the_reads_the_component_answers() {
             "find-marked-comments",
             "tickets.find_marked_comments",
         ),
+        // The edits of one note: the single comment read the method
+        // rides, and the by-number document the walk turns page by
+        // page until the comment's database id answers it.
+        ("tickets", "note-edits", "IssueCommentEdits"),
+        ("tickets", "note-edits-comment", "comments.get"),
     ];
     let got = served_of("tickets");
     assert_eq!(got, want);
