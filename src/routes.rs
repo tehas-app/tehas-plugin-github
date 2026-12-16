@@ -195,7 +195,8 @@ pub fn load(text: &str) -> Result<Mapping, String> {
         return Err(
             "a rest route does not keep its source words: owner and repo are the \
              instance's, a write's item the intent's, every other variable the \
-             adapter's; no rest route asks a value of the caller"
+             adapter's; no rest route asks a value of the caller, and the carried \
+             figure stands on the one remove route of the carrier table alone"
                 .to_string(),
         );
     }
@@ -407,21 +408,44 @@ impl Mapping {
     /// (the manager's approved row words it `argument`). A write holds
     /// none, and no locator's name is a caller's word: the caller of the
     /// port call gives none of a write's path, and a value the host
-    /// gives is never also demanded from a caller. false refuses the
-    /// whole mapping at [`load`], fail closed.
+    /// gives is never also demanded from a caller. The one fifth word,
+    /// `carried`, is admitted on a write route alone, and only as the
+    /// single path variable of the one route the carrier table names by
+    /// its single path row: its one variable, typed `number`, its name
+    /// that variable's and never a locator's. Any other route asking the
+    /// word, a second carried variable, a carried value of another type
+    /// or a carried word on a read refuses the whole mapping at
+    /// [`load`], fail closed. false refuses the whole mapping there.
     pub fn rest_words_are_the_adapters(&self) -> bool {
         self.routes
             .iter()
             .filter(|r| r.kind != Kind::Graphql)
             .all(|r| {
                 let writes = r.method.as_deref().is_some_and(|m| m != "GET");
-                r.variables.iter().all(|v| match v.source.as_str() {
-                    "instance" => matches!(v.name.as_str(), "owner" | "repo"),
-                    "intent" => writes,
-                    "adapter" => true,
-                    "argument" => !writes && !LOCATORS.contains(&v.name.as_str()),
-                    _ => false,
-                })
+                // The word is no general licence: at most one variable
+                // of a route may ask it, and only the route the single
+                // path row of the carrier table names.
+                let carried = r
+                    .variables
+                    .iter()
+                    .filter(|v| v.source == "carried")
+                    .count();
+                carried <= 1
+                    && r.variables.iter().all(|v| match v.source.as_str() {
+                        "instance" => matches!(v.name.as_str(), "owner" | "repo"),
+                        "intent" => writes,
+                        "adapter" => true,
+                        "argument" => !writes && !LOCATORS.contains(&v.name.as_str()),
+                        "carried" => {
+                            writes
+                                && path_row(&r.operation).is_some_and(|row| {
+                                    v.ty == "number"
+                                        && v.name == row.position_name()
+                                        && !LOCATORS.contains(&v.name.as_str())
+                                })
+                        }
+                        _ => false,
+                    })
             })
     }
 }
@@ -478,11 +502,14 @@ pub struct Carrier {
 }
 
 /// The carrier table: the login the account read answers goes into the
-/// assignees list of the assignees post, and the figure the issue read
+/// assignees list of the assignees post, the figure the issue read
 /// answers its `id` by goes into the sub-issues post and into the
-/// blocked-by post that begins a wait. Every row names five things; the
-/// table law holds its rows whole (its tests name it).
-pub const CARRIED: [Carrier; 3] = [
+/// blocked-by post that begins a wait, and the same figure, read of the
+/// blocking issue, goes into the path of the one remove of an issue's
+/// waiting list. Every row names five things; the path rows number
+/// exactly one, its write is that named remove, and no body row names
+/// it (the laws in this module's tests hold the table to it).
+pub const CARRIED: [Carrier; 4] = [
     Carrier {
         read: "identity.user_by_id",
         field: "login",
@@ -506,6 +533,14 @@ pub const CARRIED: [Carrier; 3] = [
         read_arg: "number",
         write_arg: "no",
         position: Position::Body("issue_id"),
+    },
+    Carrier {
+        read: "issues.get",
+        field: "id",
+        write: "issues.unwait",
+        read_arg: "number",
+        write_arg: "no",
+        position: Position::Path("issue_id"),
     },
 ];
 
@@ -1531,6 +1566,90 @@ mod tests {
         assert!(check_value("cursor", "c=c ").is_err(), "a space is none");
         assert!(check_value("cursor", "c%c").is_err(), "an escape is none");
         assert!(check_value("cursor", "v1:abc").is_err(), "a colon is none");
+    }
+
+    /// The carrier table's law: every row names its five things and a
+    /// position, the path rows number exactly one, its write is the
+    /// named remove of the waiting list, no body row names that remove,
+    /// and a read's stored word has one home: every row naming that
+    /// read names the same field.
+    #[test]
+    fn the_carrier_table_holds_one_path_and_one_field_per_read() {
+        for row in CARRIED.iter() {
+            for name in [
+                row.read,
+                row.field,
+                row.write,
+                row.read_arg,
+                row.write_arg,
+                row.position_name(),
+            ] {
+                assert!(!name.is_empty(), "a row names nothing");
+            }
+            assert_eq!(
+                read_field(row.read),
+                Some(row.field),
+                "the read {} of the row to {} keeps its word in one place",
+                row.read,
+                row.write
+            );
+        }
+        let path: Vec<&Carrier> = CARRIED
+            .iter()
+            .filter(|row| matches!(row.position, Position::Path(_)))
+            .collect();
+        assert_eq!(path.len(), 1, "the table carries one path figure");
+        assert_eq!(path[0].write, "issues.unwait");
+        assert!(
+            !CARRIED
+                .iter()
+                .any(|row| row.write == "issues.unwait"
+                    && matches!(row.position, Position::Body(_))),
+            "a body of the remove would put a foreign figure past the gate"
+        );
+    }
+
+    /// Fail closed, at load: a carried figure stands on the one remove
+    /// route of the carrier table alone, one per route, of the number
+    /// type and the position variable's very name. Anywhere else it is
+    /// a word that could stand for another item's figure, so the whole
+    /// mapping refuses and every operation answers as not named.
+    #[test]
+    fn a_carried_word_elsewhere_refuses_the_load() {
+        let remove = |extra: &str| {
+            format!(
+                r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],
+                "routes":[{{"operation":"issues.unwait","kind":"rest","method":"DELETE",
+                "path":"/repos/{{owner}}/{{repo}}/issues/{{no}}/dependencies/blocked_by/{{issue_id}}",
+                "origin":"api","pools":["writes"],"credential":"factory","variables":[
+                {{"name":"owner","ty":"text(100)","source":"instance"}},
+                {{"name":"repo","ty":"text(100)","source":"instance"}},
+                {{"name":"no","ty":"number","source":"intent"}},
+                {{"name":"issue_id","ty":"number","source":"carried"}}{extra}]}}]}}"#
+            )
+        };
+        assert!(
+            load(&remove("")).is_ok(),
+            "the table's one path route carries its figure"
+        );
+        // The same figure on the route that adds to the list instead.
+        let on_another = remove("").replace("issues.unwait", "issues.wait");
+        assert!(load(&on_another).is_err(), "only the remove carries");
+        // A second carried figure on the same route.
+        let second = remove(
+            r#",{"name":"blocker_id","ty":"number","source":"carried"}"#,
+        );
+        assert!(load(&second).is_err(), "one figure stands on the path");
+        // A figure of no number type, of another name, of a locator's
+        // name, and a figure on a read, all refuse alike.
+        let soft = remove("").replace(r#""issue_id","ty":"number""#, r#""issue_id","ty":"text(8)""#);
+        assert!(load(&soft).is_err(), "the path holds a number alone");
+        let renamed = remove("").replace(r#""name":"issue_id""#, r#""name":"blocker""#);
+        assert!(load(&renamed).is_err(), "the figure is the position's name");
+        let locator = remove("").replace(r#""name":"issue_id""#, r#""name":"user""#);
+        assert!(load(&locator).is_err(), "a locator's name is no figure");
+        let read = remove("").replace(r#""method":"DELETE""#, r#""method":"GET""#);
+        assert!(load(&read).is_err(), "a read is no place for a foreign figure");
     }
 }
 

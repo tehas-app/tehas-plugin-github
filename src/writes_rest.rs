@@ -26,7 +26,11 @@
 //!   from the site, or made up, reaches a body.
 //! - A path value ([`Write::arguments`]) is held the same way: each is
 //!   one of the call's words, whole, or the write is `Refused(Invalid)`
-//!   before the send.
+//!   before the send. The one admitted exception is the figure of the
+//!   single path row of the carrier table: that one variable of that
+//!   one route takes the decimal word of a whole number above zero that
+//!   the row-named reading answered on this call, and nothing else
+//!   ever travels a path on the strength of a read word.
 //! - Two kinds carry the word one of this call's reads answered, each
 //!   bound to that read the way [`Piece::Kept`] binds to its read
 //!   ([`crate::routes::CARRIED`]): [`Field::Login`] the login an
@@ -115,48 +119,75 @@ fn same_item(read: &str, read_args: &[(String, String)], write: &Write) -> bool 
 type Stored = (String, Vec<(String, String)>, String);
 
 /// One word this call's read answered for a carrier: the read's
-/// operation, the arguments the read was asked by, and the word (a text
-/// whole or a figure's decimal word). The arguments ride with the word
-/// so the fold can bind a send to the reading its row names, the way
-/// [`Stored`] keeps them for [`Piece::Kept`].
+/// operation, the arguments the read was asked by, the word (a text
+/// whole or a figure's decimal word), and whether the answer held it as
+/// a JSON number. The arguments ride with the word so the fold can bind
+/// a send to the reading its row names, the way [`Stored`] keeps them
+/// for [`Piece::Kept`]. A path figure is only ever the decimal word of
+/// a JSON number, so the fold reads this flag on the one path row.
 struct Carried {
     operation: String,
     arguments: Vec<(String, String)>,
     word: String,
+    number: bool,
 }
 
 /// The word the answer `v` carries for the read `operation`, by the
 /// [`crate::routes::CARRIED`] table: the row's field of the answer,
-/// held whole as text or as the decimal word of a whole number. None
-/// where the read names no row or the answer holds no word there.
-fn carried_word(operation: &str, v: &serde_json::Value) -> Option<String> {
+/// held whole as text or as the decimal word of a whole number, and
+/// whether the answer held it as a JSON number. None where the read
+/// names no row or the answer holds no word there.
+fn carried_word(operation: &str, v: &serde_json::Value) -> Option<(String, bool)> {
     let field = routes::read_field(operation)?;
     match v.get(field)? {
-        serde_json::Value::String(word) if !word.is_empty() => Some(word.clone()),
-        serde_json::Value::Number(n) if n.is_u64() => Some(n.to_string()),
+        serde_json::Value::String(word) if !word.is_empty() => Some((word.clone(), false)),
+        serde_json::Value::Number(n) if n.is_u64() => Some((n.to_string(), true)),
         _ => None,
     }
 }
 
 /// Whether `word` may travel the write `write` by the carrier `row`:
-/// the write binds the item it acts on by the row's own argument,
-/// alone; one of this call's readings the row names, asked by the row's
-/// own argument, answered this very word; that reading is not of the
+/// the write's argument set is the row's whole on both sides (the body
+/// rows' write binds its item by the row's own argument, alone, and
+/// the path row's write carries exactly that argument and the position
+/// variable holding this word), one of this call's readings the row
+/// names, asked by the row's own argument, answered this very word, a
+/// path figure only ever the decimal word of a whole number above zero
+/// that an answer held as a JSON number; that reading is not of the
 /// item the write binds (its argument value is no equal of the bound
-/// one, so the word of one item never travels the other's send); and
-/// no reading the row names, asked by the same arguments as a reading
-/// that gave the word, answered another. This is the fold of tehas-app/
+/// one, so the word of one item never travels the other's send); and no
+/// reading the row names, asked by the same arguments as a reading that
+/// gave the word, answered another. This is the fold of tehas-app/
 /// tehas-plugin-github#198 item 3: the row names the reading, not just
 /// the reader.
 fn carried_holds(carried: &[Carried], row: &routes::Carrier, write: &Write, word: &str) -> bool {
-    // The write's own side of the pair, whole: one argument, the row's
-    // name, binding the item the write acts on.
-    let [(name, bound)] = write.arguments.as_slice() else {
-        return false;
+    let on_path = matches!(row.position, routes::Position::Path(_));
+    // The write's own side of the pair, whole.
+    let bound = match row.position {
+        routes::Position::Body(_) => {
+            let [(name, bound)] = write.arguments.as_slice() else {
+                return false;
+            };
+            if *name != row.write_arg {
+                return false;
+            }
+            bound
+        }
+        routes::Position::Path(var) => {
+            // One figure, one position, one send: the figure's write
+            // names nothing but its bound item and the figure itself.
+            if write.arguments.len() != 2 || !decimal_figure(word) {
+                return false;
+            }
+            match (
+                write.arguments.iter().find(|(n, _)| n == row.write_arg),
+                write.arguments.iter().find(|(n, v)| n == var && v == word),
+            ) {
+                (Some((_, bound)), Some(_)) => bound,
+                _ => return false,
+            }
+        }
     };
-    if *name != row.write_arg {
-        return false;
-    }
     // The readings the row names: the row's read, asked by its one
     // argument.
     let named: Vec<&Carried> = carried
@@ -165,10 +196,11 @@ fn carried_holds(carried: &[Carried], row: &routes::Carrier, write: &Write, word
             c.operation == row.read && c.arguments.len() == 1 && c.arguments[0].0 == row.read_arg
         })
         .collect();
-    // The readings that gave the word, none of them of the bound item.
+    // The readings that gave the word, none of them of the bound item,
+    // a path figure answered as a JSON number alone.
     let gave: Vec<&Carried> = named
         .iter()
-        .filter(|c| c.word == word && c.arguments[0].1 != *bound)
+        .filter(|c| c.word == word && (!on_path || c.number) && c.arguments[0].1 != *bound)
         .copied()
         .collect();
     if gave.is_empty() {
@@ -181,6 +213,15 @@ fn carried_holds(carried: &[Carried], row: &routes::Carrier, write: &Write, word
             .iter()
             .all(|n| n.arguments != c.arguments || n.word == word)
     })
+}
+
+/// Whether `word` is the decimal word of a whole number above zero as
+/// [`crate::writes_tickets::item_id_of`] reads one: digits alone, no
+/// leading zero, no sign, and the word of the number itself. A string
+/// of digits is not such a word on its own, the answer having to hold
+/// the figure as a JSON number besides (the fold's reading side).
+fn decimal_figure(word: &str) -> bool {
+    word.parse::<u64>().is_ok_and(|n| n > 0 && n.to_string() == word)
 }
 
 /// One value of a write's body.
@@ -397,11 +438,12 @@ impl<'a, T: Transport> Writer<'a, T> {
                 self.read
                     .push((operation.to_string(), call.arguments.clone(), stored));
             }
-            if let Some(word) = carried {
+            if let Some((word, number)) = carried {
                 self.carried.push(Carried {
                     operation: operation.to_string(),
                     arguments: call.arguments.clone(),
                     word,
+                    number,
                 });
             }
         }
@@ -506,12 +548,35 @@ fn outbound(
     }
     // A path value is one of the call's words, whole, as a body's is: no
     // byte read from the site, or made up, picks what a write reaches.
+    // The one exception is the figure of the single path row the carrier
+    // table names for this write, if it has one: that argument is exempt
+    // from the call's words alone, and the fold below holds it to its
+    // row-named reading, refusing the send before any byte goes out.
+    let path = routes::path_row(write.operation);
+    let carried_var = path.map(|row| match row.position {
+        routes::Position::Path(var) => var,
+        routes::Position::Body(_) => "",
+    });
     if write
         .arguments
         .iter()
-        .any(|(_, value)| !given.iter().any(|g| g == value))
+        .any(|(name, value)| Some(name.as_str()) != carried_var && !given.iter().any(|g| g == value))
     {
         return Err(Refusal::Invalid);
+    }
+    if let Some(row) = path {
+        // One figure, one position, one send: the remove route carries
+        // no body, and its figure is only the word its row-named
+        // reading answered.
+        let word = write
+            .arguments
+            .iter()
+            .find(|(name, _)| Some(name.as_str()) == carried_var)
+            .map(|(_, value)| value.as_str());
+        match (word, &write.body) {
+            (Some(word), None) if carried_holds(carried, row, write, word) => {}
+            _ => return Err(Refusal::Invalid),
+        }
     }
     let body = match &write.body {
         None => None,
@@ -1488,6 +1553,170 @@ mod tests {
             );
             assert_eq!(fake.asked.len(), 2, "the post went on a disputed figure");
         }
+    }
+
+    /// The read and the remove of the waiting list that the one path
+    /// row of the carrier table pairs, read of the registry files.
+    fn unwait_mapping() -> Mapping {
+        routes::load(&format!(
+            r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],"routes":[{},{}]}}"#,
+            include_str!("registry/routes/issues.get.json"),
+            include_str!("registry/routes/issues.unwait.json"),
+        ))
+        .expect("the read and the remove the path row pairs")
+    }
+
+    /// The remove of issue 7 dropping a figure: the write the path row
+    /// pairs with the issue read, plus any arguments the laws add.
+    fn unwait(figure: &str, extra: &[(&str, &str)]) -> Write {
+        let mut arguments = vec![
+            ("no".to_string(), "7".to_string()),
+            ("issue_id".to_string(), figure.to_string()),
+        ];
+        arguments.extend(
+            extra
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string())),
+        );
+        Write {
+            operation: "issues.unwait",
+            arguments,
+            body: None,
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// The path figure travels the remove's path alone and only as its
+    /// row-named reading answered it: no figure at all, the reading of
+    /// the very item the remove binds, a spelling that is no number
+    /// word above zero, an argument beside the pair, a body, and a
+    /// reading asked by the very arguments of a reading that answered
+    /// another figure, each refuse the send before any byte goes out.
+    #[test]
+    fn the_path_carrier_sends_only_the_figure_its_reading_answered() {
+        let m = unwait_mapping();
+        let other = r#"{"id": 3001230012, "number": 12}"#;
+        let by = |name: &str, value: &str| Call {
+            arguments: vec![(name.to_string(), value.to_string())],
+            ..notes()
+        };
+        // The figure its reading answered: one DELETE of the path row's
+        // route, with no body, and the read is no write.
+        let mut fake = host(vec![status(200, other), status(204, "")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&unwait("3001230012", &[]), landed),
+            Ok((204, b"".to_vec()))
+        );
+        assert_eq!(w.asked(), 1, "the read is no write");
+        assert_eq!(fake.asked[1].method, "DELETE");
+        assert_eq!(
+            fake.asked[1].path,
+            "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by/{issue_id}"
+        );
+        assert!(fake.asked[1].body.is_none(), "the remove carries a body");
+        // No reading before it, and figures its reading did not answer:
+        // refused, the read is all that ever goes out.
+        let mut fake = host(vec![status(204, "")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert_eq!(
+            w.send(&unwait("3001230012", &[]), landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "a figure with no reading travelled"
+        );
+        assert!(fake.asked.is_empty());
+        let mut fake = host(vec![status(200, other), status(204, "")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        for figure in ["", "999", "3001230012x"] {
+            assert_eq!(
+                w.send(&unwait(figure, &[]), landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{figure}"
+            );
+        }
+        assert_eq!(fake.asked.len(), 1, "an unanswered figure went out");
+        // The reading of the very item the remove binds answers no
+        // figure the fold admits: the word of one item never travels
+        // the other item's send.
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230012, "number": 7}"#),
+            status(204, ""),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &by("number", "7"), landed).is_ok());
+        assert_eq!(
+            w.send(&unwait("3001230012", &[]), landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "the bound item's own figure travelled"
+        );
+        assert_eq!(fake.asked.len(), 1, "the remove went after all");
+        // A figure that is no decimal number word above zero, though a
+        // reading answered it whole: the path admits the canonical word
+        // of a JSON number alone, so zero and a leading zero refuse.
+        for (answer, figure) in [
+            (r#"{"id": 0, "number": 12}"#, "0"),
+            (other, "03001230012"),
+        ] {
+            let mut fake = host(vec![status(200, answer), status(204, "")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+            assert!(w.read("issues.get", &issue(), landed).is_ok());
+            assert_eq!(
+                w.send(&unwait(figure, &[]), landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{figure}"
+            );
+            assert_eq!(fake.asked.len(), 1, "{figure} went out after all");
+        }
+        // An argument beside the pair, though a word of the call, and a
+        // body, refuse the remove whole: the row's argument set is the
+        // whole write.
+        let mut fake = host(vec![status(200, other), status(204, "")]);
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            vec!["7".to_string(), "12".to_string()],
+        );
+        assert!(w.read("issues.get", &by("number", "12"), landed).is_ok());
+        assert_eq!(
+            w.send(&unwait("3001230012", &[("number", "12")]), landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "a third argument travelled"
+        );
+        let with_body = Write {
+            body: Some(vec![(
+                "issue_id",
+                Field::Given("3001230012".to_string()),
+            )]),
+            ..unwait("3001230012", &[])
+        };
+        assert_eq!(
+            w.send(&with_body, landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "a body travelled on the remove"
+        );
+        assert_eq!(fake.asked.len(), 1, "the remove went after all");
+        // Two readings the row names, asked by the same arguments and
+        // answering different figures: no send, whichever is asked.
+        let mut fake = host(vec![
+            status(200, other),
+            status(200, r#"{"id": 3001230013, "number": 12}"#),
+            status(204, ""),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        for figure in ["3001230012", "3001230013"] {
+            assert_eq!(
+                w.send(&unwait(figure, &[]), landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{figure} travelled on a disputed reading"
+            );
+        }
+        assert_eq!(fake.asked.len(), 2, "the remove went after all");
     }
 
     /// The three posts stay inside the writes pool: each is a rest
