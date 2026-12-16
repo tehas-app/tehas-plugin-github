@@ -80,10 +80,29 @@
               "properties": {
                 "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
                 "ty": {
-                  "description": "The variable's type, a word of the contract's list (host/docs/contract.md): number, bigid, sha, ref, tag, label, login, datetime, text(max), bool, id, list(ty), and any of them with ? after it for a value that may be null.",
+                  "description": "The variable's type, a word of the contract's list (host/docs/contract.md): number, bigid, sha, ref, tag, label, login, datetime, text(max), bool, id, cursor (one to two hundred fifty-six of the page mark's characters, 1 to 256 of [A-Za-z0-9+/=_-]), list(ty), and any of them with ? after it for a value that may be null.",
                   "type": "string"
                 },
-                "source": {"enum": ["instance", "argument", "intent"]}
+                "source": {"enum": ["instance", "argument", "intent", "adapter"]},
+                "from": {
+                  "description": "The port call's word this variable takes, when it is not the variable's own name.",
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                },
+                "words": {
+                  "description": "The rows that turn the ports' words into the provider's, in order: each names one port word and the provider words it answers with. A word with no row leaves the route out of the call.",
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "prefixItems": [
+                      {"type": "string", "pattern": "^[a-z][a-z-]*$"},
+                      {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+                    ]
+                  }
+                }
               }
             }
           }

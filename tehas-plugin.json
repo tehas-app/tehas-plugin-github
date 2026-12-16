@@ -46,6 +46,162 @@
       "identity",
       "board"
     ],
-    "credential": "github"
+    "credential": "github",
+    "reach": {
+      "roots": [
+        {
+          "origin": "api",
+          "path": "/repos/{owner}/{repo}",
+          "barred": ["repos", "networks"]
+        }
+      ],
+      "locators": ["nameWithOwner"],
+      "exact": [
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/user/{id}",
+          "vars": {
+            "id": { "ty": "bigid", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["identity.account", "identity.assignable"]
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/users/{who}",
+          "vars": {
+            "who": { "ty": "login", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["identity.account_by_login", "ticket-writes.assign"]
+        }
+      ],
+      "chosen": [
+        { "method": "PATCH", "path": "/repos/{owner}/{repo}/labels/{name}" },
+        { "method": "DELETE", "path": "/repos/{owner}/{repo}/issues/{no}/labels/{name}" }
+      ],
+      "persisted": { "origin": "api", "path": "/graphql" },
+      "search": {
+        "field": "search",
+        "argument": "query",
+        "key": "q",
+        "order": {
+          "sort": ["created", "updated"],
+          "order": ["asc", "desc"]
+        },
+        "scope": "repo",
+        "plain": ["is", "in", "label", "no", "sort", "state"],
+        "dated": ["closed", "created", "updated"],
+        "refused": ["AND", "NOT", "OR"]
+      },
+      "authored": {
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "write": "PATCH",
+        "id": ["id"],
+        "author": ["user", "id"],
+        "kind": ["user", "type"],
+        "own": "Bot"
+      },
+      "answers": {
+        "data": "data",
+        "roots": {
+          "repository": "own",
+          "search": "found",
+          "viewer": "self"
+        },
+        "identity": {
+          "at": ["url", "nameWithOwner"],
+          "number": "databaseId",
+          "name": "nameWithOwner"
+        },
+        "references": [
+          "closingIssuesReferences",
+          "closers",
+          "closedByPullRequestsReferences",
+          "blockedBy",
+          "subIssues",
+          "parent",
+          "source",
+          "closer",
+          "blockingIssue"
+        ],
+        "accounts": ["author", "editor", "actor", "assignee", "assignees", "mergedBy", "tagger"],
+        "account_keys": ["__typename", "login", "databaseId", "date"],
+        "self_keys": ["login", "databaseId", "__typename"],
+        "stub_keys": [
+          "__typename",
+          "number",
+          "state",
+          "merged",
+          "url",
+          "repository",
+          "baseRepository"
+        ],
+        "bare_keys": ["__typename", "oid"],
+        "connection": ["totalCount", "pageInfo", "nodes"],
+        "items": "nodes",
+        "linked": [
+          "issue",
+          "pullRequest",
+          "issues",
+          "pullRequests",
+          "labels",
+          "label",
+          "milestone",
+          "issueType",
+          "issueTypes",
+          "timelineItems",
+          "events",
+          "renames",
+          "closes",
+          "mentions",
+          "files",
+          "userContentEdits",
+          "comments",
+          "ref",
+          "refs",
+          "target",
+          "checkSuites",
+          "checkRuns",
+          "workflowRun",
+          "workflow",
+          "status",
+          "contexts",
+          "commit",
+          "mergeCommit",
+          "afterCommit",
+          "s0",
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8",
+          "s9"
+        ],
+        "cut": "closedByPullRequestsReferences"
+      },
+      "headers": {
+        "read": ["x-ratelimit-remaining", "x-ratelimit-reset"],
+        "request_id": "x-github-request-id"
+      }
+    },
+    "docs": "https://github.com/tehas-app/tehas-plugin-github/blob/v2.0.0/docs/app-setup.md",
+    "git_root": "https://github.com/",
+    "container_hosts": ["github.com", "api.github.com"],
+    "token_shapes": [
+      { "prefix": "ghp_", "rest": "alnum", "least": 16 },
+      { "prefix": "gho_", "rest": "alnum", "least": 16 },
+      { "prefix": "ghs_", "rest": "alnum", "least": 16 },
+      { "prefix": "ghu_", "rest": "alnum", "least": 16 },
+      { "prefix": "ghr_", "rest": "alnum", "least": 16 },
+      { "prefix": "github_pat_", "rest": "word", "least": 16 }
+    ]
   }
 }

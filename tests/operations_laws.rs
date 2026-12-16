@@ -234,6 +234,8 @@ fn an_operation_with_no_document_builds_nothing() {
                 name: "owner".to_string(),
                 ty: "text(255)".to_string(),
                 source: "instance".to_string(),
+                from: None,
+                words: None,
             }],
         }],
         methods: Default::default(),
