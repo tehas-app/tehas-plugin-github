@@ -1,0 +1,16 @@
+{
+  "name": "ticket-writes.wait_on",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.get",
+      "issues.blocked_by",
+      "issues.wait"
+    ]
+  },
+  "shim_values": [
+    "key",
+    "on",
+    "no"
+  ]
+}
