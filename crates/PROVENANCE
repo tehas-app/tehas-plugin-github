@@ -5,6 +5,6 @@
 # rewrites these rows and rebuilds (BUILD.md) before it ships. The
 # rules' owner stays the factory: a copy moves whole or not at all.
 tehas-ports.source = tehas-factory console/ports
-tehas-ports.rev = e7ea32c75ab4060e4353b5b4beb338a04830995c
+tehas-ports.rev = c586c8fd70219a51cfd56cc110dc41226a5e5677
 tehas-core.source = tehas-factory console/core
-tehas-core.rev = e7ea32c75ab4060e4353b5b4beb338a04830995c
+tehas-core.rev = c586c8fd70219a51cfd56cc110dc41226a5e5677
