@@ -1,7 +1,14 @@
 """The persisted operations, `src/operations.json` and its copy
-`dist/operations.json`: the factory's corpus as a pinned byte copy with a
-recorded source, read against the factory's own schema shape, and tied
-name for name to the graphql routes of the mapping.
+`dist/operations.json`: the plugin's own corpus, held as a pinned byte
+copy with a recorded source, read against the factory's own schema
+shape, and tied name for name to the graphql routes of the mapping.
+
+The corpus is the plugin's own: its laws run here, this file and
+`tests/operations_laws.rs`, on the words of the manifest's reach answers
+of `tehas-plugin.json`. The factory's vetting tool is the vetting and
+holds the same laws; this copy exists to fail early. The bytes are
+pinned as they came: the source rows below record the factory file and
+revision they were cut from, and the record stays honest.
 
 The source rows live in `tests/operations/PROVENANCE`, machine-read here
 the way `tests/test_manifest.py` reads `crates/PROVENANCE`: the factory
@@ -32,6 +39,8 @@ DIST = ROOT / "dist" / "operations.json"
 ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "tests" / "operations" / "PROVENANCE"
 CORPUS_MODULE = ROOT / "src" / "corpus.rs"
+MANIFEST = ROOT / "tehas-plugin.json"
+EXCHANGES = ROOT / "tests" / "replay" / "exchanges.json"
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
