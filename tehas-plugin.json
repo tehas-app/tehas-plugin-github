@@ -111,7 +111,8 @@
         "roots": {
           "repository": "own",
           "search": "found",
-          "viewer": "self"
+          "viewer": "self",
+          "nodes": "ids"
         },
         "identity": {
           "at": ["url", "nameWithOwner"],

@@ -1,7 +1,14 @@
 """The persisted operations, `src/operations.json` and its copy
-`dist/operations.json`: the factory's corpus as a pinned byte copy with a
-recorded source, read against the factory's own schema shape, and tied
-name for name to the graphql routes of the mapping.
+`dist/operations.json`: the plugin's own corpus, held as a pinned byte
+copy with a recorded source, read against the factory's own schema
+shape, and tied name for name to the graphql routes of the mapping.
+
+The corpus is the plugin's own: its laws run here, this file and
+`tests/operations_laws.rs`, on the words of the manifest's reach answers
+of `tehas-plugin.json`. The factory's vetting tool is the vetting and
+holds the same laws; this copy exists to fail early. The bytes are
+pinned as they came: the source rows below record the factory file and
+revision they were cut from, and the record stays honest.
 
 The source rows live in `tests/operations/PROVENANCE`, machine-read here
 the way `tests/test_manifest.py` reads `crates/PROVENANCE`: the factory
@@ -32,6 +39,8 @@ DIST = ROOT / "dist" / "operations.json"
 ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "tests" / "operations" / "PROVENANCE"
 CORPUS_MODULE = ROOT / "src" / "corpus.rs"
+MANIFEST = ROOT / "tehas-plugin.json"
+EXCHANGES = ROOT / "tests" / "replay" / "exchanges.json"
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -187,6 +196,83 @@ class Routes(unittest.TestCase):
     def test_no_other_route_holds_a_document(self) -> None:
         for operation in self.others:
             self.assertNotIn(operation, self.operations, f"{operation} is no graphql route")
+
+
+class Replay(unittest.TestCase):
+    """The cross-check the factory line asks for: every exchange of
+    `tests/replay/exchanges.json` names an operation that exists. A
+    graphql exchange names a document of the corpus, and its route
+    names it as graphql; any other exchange names a route of the
+    mapping that holds no name in the corpus. A name of no route names
+    a document that is gone: the bug is reported here, nothing is
+    renamed by this test."""
+
+    def setUp(self) -> None:
+        self.operations = [op["name"] for op in json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]]
+        mapping = json.loads(ROUTES.read_text(encoding="utf-8"))
+        self.kinds = {r["operation"]: r["kind"] for r in mapping["routes"]}
+        exchanges = json.loads(EXCHANGES.read_text(encoding="utf-8"))
+        self.exchanges: list[dict[str, object]] = exchanges["exchanges"]
+
+    def operation_of(self, x: dict[str, object]) -> str:
+        """The name of one exchange's operation, read whole."""
+        operation = x["operation"]
+        assert isinstance(operation, str), f"{operation!r}: an exchange of no operation name"
+        return operation
+
+    def test_every_exchange_names_an_operation_that_exists(self) -> None:
+        gone = sorted({o for x in self.exchanges if (o := self.operation_of(x)) not in self.kinds})
+        self.assertEqual(gone, [], f"exchanges name operations of no route: {gone}")
+
+    def test_a_graphql_exchange_names_a_document(self) -> None:
+        for x in self.exchanges:
+            operation = self.operation_of(x)
+            kind = self.kinds.get(operation)
+            if kind == "graphql":
+                self.assertIn(operation, self.operations, f"{operation}: no document for the route")
+            elif operation in self.operations:
+                self.fail(f"{operation}: a document of no graphql route")
+
+
+class Search(unittest.TestCase):
+    """The cross-check the factory line asks for: the search words the
+    corpus carries are exactly the nine the factory's search rule
+    replays, no more and none fewer. The corpus carries them through
+    the manifest's reach search rule, the one held variable of its
+    found-root documents: the plain qualifiers and the dated ones."""
+
+    # The nine of the factory's search rule
+    # (adapter-api/src/http/search_rule.rs, the qualifiers a search may
+    # hold beside its one repo scope), as the factory's replay reads them.
+    QUALIFIERS = {
+        "closed",
+        "created",
+        "in",
+        "is",
+        "label",
+        "no",
+        "sort",
+        "state",
+        "updated",
+    }
+
+    def setUp(self) -> None:
+        manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        self.search: dict[str, object] = manifest["adapter"]["reach"]["search"]
+
+    def test_the_corpus_search_words_are_the_nine_of_the_factory(self) -> None:
+        plain = self.search["plain"]
+        dated = self.search["dated"]
+        assert isinstance(plain, list) and isinstance(dated, list)
+        words = set(plain) | set(dated)
+        self.assertEqual(
+            words,
+            self.QUALIFIERS,
+            f"the search words the corpus carries are {sorted(words)}",
+        )
+        self.assertEqual(len(words), 9, "the nine as they stand today")
+        self.assertEqual(len(plain), 6, "the plain six")
+        self.assertEqual(len(dated), 3, "the dated three")
 
 
 class Component(unittest.TestCase):

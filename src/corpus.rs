@@ -1,8 +1,8 @@
 //! The adapter's persisted operations: every GraphQL document it may
-//! name, each fixed text with its sha256, as the factory's corpus holds
-//! them. Nothing the adapter sends is built from a call's input: a
+//! name, each fixed text with its sha256, as the plugin's own corpus
+//! holds them. Nothing the adapter sends is built from a call's input: a
 //! number, a label, a node id or a page size stands in a variable in the
-//! factory's document, never in the text, and a graphql request names its
+//! corpus document, never in the text, and a graphql request names its
 //! operation and gives no variable, never the document (the factory's
 //! decision 196): the host holds the text, fills every variable of the
 //! persisted operation from the instance and the port call in flight,
@@ -10,8 +10,8 @@
 //!
 //! [`persisted`] is the list the release carries at `dist/operations.json`
 //! in the shape of the factory's `api/adapter-operations.schema.json`,
-//! compiled in from `src/operations.json`, a byte copy of the factory's
-//! corpus recorded by sha256 and its source under `tests/operations`. The
+//! compiled in from `src/operations.json`, the plugin's own corpus on
+//! the bytes its source under `tests/operations` records. The
 //! list validates at the first read: corpus 2, one query per entry, a
 //! name the schema's pattern takes, and a sha256 that recomputes from the
 //! text. A list that fails any of this is held as no list at all, and
@@ -33,7 +33,8 @@ pub struct Operation {
 }
 
 /// The persisted list as the release carries it, compiled in: the
-/// factory's bytes, recorded by sha256 under `tests/operations`.
+/// plugin's own corpus, on the bytes recorded by sha256 under
+/// `tests/operations`.
 const LIST: &str = include_str!("operations.json");
 
 /// One entry of the list, as its JSON reads.
@@ -118,9 +119,9 @@ pub fn document(name: &str) -> Option<&'static Operation> {
 /// The name of the one operation `text` holds, which must be a named
 /// query. A document of no operation or of two, a mutation, a
 /// subscription, a query with no name, a comment, or text that does not
-/// close, is refused with the reason. The list is the factory's bytes,
-/// so no build of the component reads this; the corpus test of
-/// `tests/` holds each entry's text to its own name with it.
+/// close, is refused with the reason. The list is the release's own
+/// recorded corpus, so no build of the component reads this; the corpus
+/// test of `tests/` holds each entry's text to its own name with it.
 pub fn operation(text: &str) -> Result<String, String> {
     let mut depth: i64 = 0;
     let mut heads: Vec<String> = vec![String::new()];
