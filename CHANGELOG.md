@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.2 (2026-12-16)
+
+The second alpha of the plugin line for the 2.2 cores. It serves more
+of the port methods landed for them and still refuses the rest, named
+in the not served list. Do not run a factory on it yet.
+
 ## v2.0.0-alpha.1 (2026-12-16)
 
 The first alpha of the plugin line for the 2.2 cores. It serves the
