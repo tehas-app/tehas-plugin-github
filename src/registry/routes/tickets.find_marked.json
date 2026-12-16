@@ -1,0 +1,42 @@
+{
+  "operation": "tickets.find_marked",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/issues",
+  "origin": "api",
+  "keys": [
+    [
+      "labels",
+      "label"
+    ],
+    [
+      "state",
+      "text(6)"
+    ],
+    [
+      "per_page",
+      "number"
+    ],
+    [
+      "page",
+      "number"
+    ]
+  ],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    }
+  ],
+  "order": 855
+}

@@ -27,6 +27,14 @@
 //! - A path value ([`Write::arguments`]) is held the same way: each is
 //!   one of the call's words, whole, or the write is `Refused(Invalid)`
 //!   before the send.
+//! - Two kinds carry the word one of this call's reads answered, each
+//!   bound to that read the way [`Piece::Kept`] binds to its read
+//!   ([`CARRIED`]): [`Field::Login`] the login an account read answered,
+//!   as the one item of an assignees list, and [`Field::Figure`] a
+//!   figure an issue read answered its `id` by, a JSON number of the
+//!   code's own. Each passes only into the write its row pairs with its
+//!   read, and a carrier whose read answered no word is
+//!   `Refused(Invalid)` before the send.
 //! - A call's typed markers give words through a pure [`Render`] the
 //!   export applies ([`marker_words`]): the marker bytes a note or a
 //!   comment carries count as the call's because they are a function of
@@ -102,6 +110,46 @@ fn same_item(read: &str, read_args: &[(String, String)], write: &Write) -> bool 
 /// arguments, and its answer's `body`.
 type Stored = (String, Vec<(String, String)>, String);
 
+/// The reads whose answer a later write of the same call may carry a
+/// word from, each with the field of the answer the word stands in and
+/// the one write it may go to: the login the account read answers goes
+/// into the assignees list of the assignees post, and the figure the
+/// issue read answers its `id` by goes into the sub-issues post. A
+/// carrier reaches its write only where this call ran that read before
+/// the send and the read answered this very word, the way [`KEPT`]
+/// binds a stored body to the write its pair names.
+const CARRIED: [(&str, &str, &str); 2] = [
+    ("identity.user_by_id", "login", "issues.assignees"),
+    ("issues.get", "id", "issues.sub_issues"),
+];
+
+/// One word this call's read answered for a carrier: the read's
+/// operation and the word, a text whole or a figure's decimal word.
+type Carried = (String, String);
+
+/// The word the answer `v` carries for the read `operation`, by the
+/// [`CARRIED`] table: the row's field of the answer, held whole as text
+/// or as the decimal word of a whole number. None where the read names
+/// no row or the answer holds no word there.
+fn carried_word(operation: &str, v: &serde_json::Value) -> Option<String> {
+    let (_, field, _) = CARRIED.iter().find(|(r, _, _)| *r == operation)?;
+    match v.get(*field)? {
+        serde_json::Value::String(word) if !word.is_empty() => Some(word.clone()),
+        serde_json::Value::Number(n) if n.is_u64() => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// Whether `word` is the word the read `read` answered on this call for
+/// the write `write`: the [`CARRIED`] table pairs the two, and one of
+/// this call's reads of `read` answered `word`.
+fn carried_holds(carried: &[Carried], read: &str, write: &str, word: &str) -> bool {
+    CARRIED
+        .iter()
+        .any(|(r, _, w)| *r == read && *w == write)
+        && carried.iter().any(|(r, v)| r == read && v == word)
+}
+
 /// One value of a write's body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -123,6 +171,16 @@ pub enum Field {
     /// by null alone, so this is the one way a write names a field it
     /// clears: a ticket's target taken off and its type taken off.
     Null,
+    /// The login an account read answered on this call, whole, as the
+    /// one item of the assignees list of the write [`CARRIED`] pairs
+    /// with that read: a JSON array of the one string. Refused before
+    /// the send when the read answered no login, or another one.
+    Login(String),
+    /// A figure an issue read answered its `id` by, of the code's own:
+    /// a JSON number, into the write [`CARRIED`] pairs with that read.
+    /// Refused before the send when the read answered no figure, or
+    /// another one.
+    Figure(u64),
 }
 
 /// A pure render of one typed marker to the bytes a body carries, or
@@ -222,6 +280,9 @@ pub struct Writer<'a, T: Transport> {
     /// The stored body of each item this call read before a write: the
     /// read's operation, its arguments, and its answer's `body`.
     read: Vec<Stored>,
+    /// The word each of this call's reads answered for a carrier: the
+    /// read's operation and the word, by the [`CARRIED`] table.
+    carried: Vec<Carried>,
 }
 
 impl<'a, T: Transport> Writer<'a, T> {
@@ -246,6 +307,7 @@ impl<'a, T: Transport> Writer<'a, T> {
             asked: 0,
             unsettled: None,
             read: Vec::new(),
+            carried: Vec::new(),
         }
     }
 
@@ -278,21 +340,29 @@ impl<'a, T: Transport> Writer<'a, T> {
             return Err(Outcome::Refused(Refusal::Unsupported));
         };
         let mut stored = None;
+        let mut carried = None;
         let got = read_once(
             self.host,
             mapping,
             operation,
             call,
             |status, headers, body| {
-                stored = serde_json::from_slice::<serde_json::Value>(body)
-                    .ok()
+                let v = serde_json::from_slice::<serde_json::Value>(body).ok();
+                stored = v
+                    .as_ref()
                     .and_then(|v| v.get("body").and_then(|b| b.as_str()).map(str::to_string));
+                carried = v.as_ref().and_then(|v| carried_word(operation, v));
                 read(status, headers, body)
             },
         );
-        if let (Ok(_), Some(stored)) = (&got, stored) {
-            self.read
-                .push((operation.to_string(), call.arguments.clone(), stored));
+        if got.is_ok() {
+            if let Some(stored) = stored {
+                self.read
+                    .push((operation.to_string(), call.arguments.clone(), stored));
+            }
+            if let Some(word) = carried {
+                self.carried.push((operation.to_string(), word));
+            }
         }
         got
     }
@@ -334,7 +404,8 @@ impl<'a, T: Transport> Writer<'a, T> {
             return Err(Outcome::Refused(Refusal::Unsupported));
         }
         let request =
-            outbound(mapping, write, &self.given, &self.read).map_err(Outcome::Refused)?;
+            outbound(mapping, write, &self.given, &self.read, &self.carried)
+                .map_err(Outcome::Refused)?;
         self.made.push(would);
         self.asked = self.asked.saturating_add(1);
         let met = match self.host.request(&request) {
@@ -384,6 +455,7 @@ fn outbound(
     write: &Write,
     given: &[String],
     read: &[Stored],
+    carried: &[Carried],
 ) -> Result<transport::Outbound, Refusal> {
     let is_rest_write = mapping.route(write.operation).is_some_and(|route| {
         route.kind == Kind::Rest && route.method.as_deref().is_some_and(|m| m != "GET")
@@ -408,7 +480,7 @@ fn outbound(
                 .filter(|(op, arguments, _)| same_item(op, arguments, write))
                 .map(|(_, _, body)| body.as_str())
                 .collect();
-            Some(body_of(fields, given, &stored).ok_or(Refusal::Invalid)?)
+            Some(body_of(fields, given, &stored, write.operation, carried).ok_or(Refusal::Invalid)?)
         }
     };
     let call = Call {
@@ -422,9 +494,15 @@ fn outbound(
 }
 
 /// The body's bytes, a JSON object of `fields`, or None when a value is
-/// no word of `given`, a kept piece no body of `stored` holds, or a key
-/// is named twice.
-fn body_of(fields: &[(&'static str, Field)], given: &[String], stored: &[&str]) -> Option<Vec<u8>> {
+/// no word of `given`, a kept piece no body of `stored` holds, a carrier
+/// no read of this call answered for this write, or a key is named twice.
+fn body_of(
+    fields: &[(&'static str, Field)],
+    given: &[String],
+    stored: &[&str],
+    write: &str,
+    carried: &[Carried],
+) -> Option<Vec<u8>> {
     let of_the_call = |word: &String| given.iter().any(|g| g == word);
     let mut object = serde_json::Map::new();
     for (key, field) in fields {
@@ -451,7 +529,17 @@ fn body_of(fields: &[(&'static str, Field)], given: &[String], stored: &[&str]) 
             Field::Words(words) => serde_json::Value::from(words.clone()),
             Field::Flag(flag) => serde_json::Value::from(*flag),
             Field::Null => serde_json::Value::Null,
-            Field::Given(_) | Field::Givens(_) => return None,
+            Field::Login(word) if carried_holds(carried, "identity.user_by_id", write, word) => {
+                serde_json::Value::from(vec![word.as_str()])
+            }
+            Field::Figure(figure)
+                if carried_holds(carried, "issues.get", write, &figure.to_string()) =>
+            {
+                serde_json::Value::from(*figure)
+            }
+            Field::Given(_) | Field::Givens(_) | Field::Login(_) | Field::Figure(_) => {
+                return None
+            }
         };
         if object.insert((*key).to_string(), value).is_some() {
             return None;
@@ -1100,6 +1188,175 @@ mod tests {
         assert_eq!(w.asked(), 0, "a read is no write");
         assert_eq!(fake.asked.len(), 1);
         assert_eq!(fake.asked[0].method, "GET");
+    }
+
+    // The carriers: two kinds carry the word one of this call's reads
+    // answered, each bound to its read and to its one write by CARRIED.
+
+    /// The account read and the assignees post, and the issue read and
+    /// the sub-issues post, of the laws below.
+    fn account() -> Call {
+        Call {
+            arguments: vec![("id".to_string(), "102".to_string())],
+            ..notes()
+        }
+    }
+
+    fn issue() -> Call {
+        Call {
+            arguments: vec![("number".to_string(), "7".to_string())],
+            ..notes()
+        }
+    }
+
+    fn assignees(login: &str) -> Write {
+        Write {
+            operation: "issues.assignees",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![("assignees", Field::Login(login.to_string()))]),
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    fn sub_issues(figure: u64) -> Write {
+        Write {
+            operation: "issues.sub_issues",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![("sub_issue_id", Field::Figure(figure))]),
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// The carrier sends the exact word its read answered, and nothing
+    /// else reaches it: another word, no read before it, and a read of
+    /// the other carrier's route are all refused before the send.
+    #[test]
+    fn a_carrier_sends_the_word_its_read_answered() {
+        let m = mapping();
+        let answer = r#"{"id": 102, "login": "Bob", "type": "User"}"#;
+        let mut fake = host(vec![status(200, answer), status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("identity.user_by_id", &account(), landed).is_ok());
+        assert_eq!(w.send(&assignees("Bob"), landed), Ok((201, b"{}".to_vec())));
+        assert_eq!(w.asked(), 1, "the read is no write");
+        assert_eq!(fake.asked.len(), 2);
+        let body: serde_json::Value =
+            serde_json::from_slice(fake.asked[1].body.as_deref().unwrap_or_default())
+                .expect("a JSON body");
+        assert_eq!(body, serde_json::json!({ "assignees": ["Bob"] }));
+        // A word the read did not answer: refused, nothing sent.
+        let mut fake = host(vec![status(200, answer), status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("identity.user_by_id", &account(), landed).is_ok());
+        assert_eq!(
+            w.send(&assignees("Alice"), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1);
+        // No read before it: refused, no request at all.
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert_eq!(
+            w.send(&assignees("Bob"), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert!(fake.asked.is_empty());
+        // The word of the other carrier's read: no pairing, refused.
+        let mut fake = host(vec![status(200, answer), status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&assignees("Bob"), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1);
+    }
+
+    /// A carrier whose read answered no word is refused before the
+    /// send: an account answer with no login and an issue answer with
+    /// no figure carry nothing, and the write never leaves.
+    #[test]
+    fn a_carrier_whose_read_answered_no_word_is_refused_before_the_send() {
+        let m = mapping();
+        let mut fake = host(vec![status(200, r#"{"id": 102, "type": "User"}"#)]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("identity.user_by_id", &account(), landed).is_ok());
+        assert_eq!(
+            w.send(&assignees("Bob"), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1, "the post was sent after all");
+        let mut fake = host(vec![status(200, r#"{"number": 7}"#)]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&sub_issues(3001230007), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1, "the post was sent after all");
+    }
+
+    /// The figure arm sends a JSON number of the code's own: the body
+    /// holds the figure whole, not its decimal spelling in quotes.
+    #[test]
+    fn the_figure_arm_sends_a_json_number() {
+        let m = mapping();
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230007, "number": 7}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(w.send(&sub_issues(3001230007), landed), Ok((201, b"{}".to_vec())));
+        let sent = String::from_utf8(fake.asked[1].body.clone().unwrap()).expect("text");
+        assert_eq!(sent, r#"{"sub_issue_id":3001230007}"#);
+        // The figure the read did not answer is refused before the send.
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230007, "number": 7}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&sub_issues(1), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1);
+    }
+
+    /// The two posts stay inside the writes pool: each is a rest `POST`
+    /// of it, no read may ask one, and a send reaches the host through
+    /// the pool's one rule.
+    #[test]
+    fn the_two_posts_stay_inside_the_writes_pool() {
+        let m = mapping();
+        for operation in ["issues.assignees", "issues.sub_issues"] {
+            let route = m.route(operation).expect("the committed route");
+            assert_eq!(route.kind, Kind::Rest, "{operation}");
+            assert_eq!(route.method.as_deref(), Some("POST"), "{operation}");
+            assert!(m.is_write(operation), "{operation} is no write");
+            let mut fake = host(vec![status(200, "{}")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+            assert_eq!(
+                w.read(operation, &issue(), landed),
+                Err(Outcome::Refused(Refusal::Unsupported)),
+                "{operation} was asked as a read"
+            );
+            assert!(fake.asked.is_empty(), "{operation} was asked of the host");
+        }
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        let write = Write {
+            operation: "issues.sub_issues",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: None,
+            trigger: None,
+            taken: None,
+        };
+        assert_eq!(w.send(&write, landed), Ok((201, b"{}".to_vec())));
+        assert_eq!(fake.asked[0].method, "POST");
     }
 
     // The call's words reach a path too, and a call's typed markers give

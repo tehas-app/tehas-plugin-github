@@ -276,6 +276,54 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         ),
     );
 
+    // The assign and the part: the account read then the assignees
+    // post, and the parent read (finding none), the child read and the
+    // sub-issues post.
+    add(
+        "ticket-writes.assign",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.assign")
+                .on(
+                    "identity.user_by_id",
+                    ok(200, recorded("identity", "user-102.json")),
+                )
+                .on(
+                    "issues.assignees",
+                    ok(201, recorded("writes_tickets", "assignees-7.json")),
+                ),
+            None,
+            strings(&["7", "102"]),
+            |w| {
+                let _ = writes_tickets::assign(w, &seven(), "102");
+            },
+        ),
+    );
+    add(
+        "ticket-writes.add_part",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.add_part")
+                .on("issues.parent", ok(404, b"{}".to_vec()))
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-12.json")),
+                )
+                .on("issues.sub_issues", ok(201, b"{}".to_vec())),
+            None,
+            strings(&["7", "12"]),
+            |w| {
+                let _ = writes_tickets::add_part(
+                    w,
+                    &seven(),
+                    &wit::TicketKey::Number("12".to_string()),
+                );
+            },
+        ),
+    );
+
     // The step: four drives, one part each, held together by the entry:
     // the note's POST timing out settles on the notes, the mark and the
     // unmark send their one label write, the close PATCHes after its

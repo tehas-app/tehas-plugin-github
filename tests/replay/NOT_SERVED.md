@@ -14,8 +14,6 @@ the issue named in full by its repository and number.
 | ticket_writes.set-priority | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.wait-on | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.stop-waiting | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
-| ticket_writes.assign | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
-| ticket_writes.add-part | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.remove-part | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | blueprint_writes.close | answers `Refused(Unsupported)` with no request, as the in-tree adapter does (port/blueprint_writes.rs:233-235) | tehas-app/tehas-plugin-github#56 |
 | blueprint_writes.edit-comment | built behind one switch, it answers `Refused(Unsupported)` with no request: a comment edited since it was written is refused by the reads (who edited it is no word of the rest answer), so a served edit would make its own comment and its blueprint's comment page unreadable; the edit is served once the editor read is served | tehas-app/tehas-plugin-github#57 |
@@ -43,7 +41,6 @@ the issue named in full by its repository and number.
 | identity.is-organisation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | identity.sign-in-link | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.recently-closed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| tickets.find-marked | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.members | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
@@ -90,6 +87,7 @@ cannot read whole. Each widens when a document carries what it refuses.
 | tickets.recent and tickets.search with a hit that names a parent | `SearchIssues` selects no repository of a hit, so a parent of this project cannot be told from one of another | tehas-app/tehas-plugin-github#57 |
 | tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number | the documents ask an issue by its number alone | tehas-app/tehas-plugin-github#57 |
 | tickets.ticket with a window of history | the ticket is read at depth cut alone, its history empty with more: the history's pages (`IssueFirstLast`, `IssueFirstWhole`) are not read beside it yet | tehas-app/tehas-plugin-github#57 |
+| tickets.find-marked with an edited marker | our marker whose own text an answer says was edited stands in an answer whose editor no rest answer names, and the edit questions (`BodyEdit`, `CommentEdits`) take the marker's node, which no word of the port call carries for the host to fill; the whole call answers the ports' unsupported word before any further ask, no editor is guessed; the editor half of the vouch stands filed as tehas-app/tehas-plugin-github#196 | tehas-app/tehas-plugin-github#57 |
 | blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it (`CommentEdits`) takes the comments' node ids, which no word of the port call carries for the host to fill; a comment read by id answers `Refused(Unsupported)` alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
 | code_host.change with a conversation comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it takes the comments' node ids, which no word of the port call carries for the host to fill; the read is refused whole, as the blueprints' comments are | tehas-app/tehas-plugin-github#57 |
 | code_host.change with files that run to a second page | `BoardMoreFiles` asks the next page by its cursor, which is no word the host fills | tehas-app/tehas-plugin-github#57 |

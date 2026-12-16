@@ -801,6 +801,21 @@ const SERVED_READS: &[ServedRead] = &[
         method: "filed-by",
         operation: "tickets.filed_by",
     },
+    ServedRead {
+        port: "tickets",
+        method: "find-marked",
+        operation: "tickets.find_marked",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "find-marked-issue",
+        operation: "tickets.find_marked_issue",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "find-marked-comments",
+        operation: "tickets.find_marked_comments",
+    },
     // @registry:end served-reads
 ];
 

@@ -238,6 +238,34 @@
       ]
     },
     {
+      "operation": "issues.parent",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues/{number}/parent",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
       "operation": "comments.get",
       "kind": "rest",
       "method": "GET",
@@ -490,6 +518,62 @@
       "kind": "rest",
       "method": "POST",
       "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "no",
+          "ty": "number",
+          "source": "intent"
+        }
+      ]
+    },
+    {
+      "operation": "issues.assignees",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/issues/{no}/assignees",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "no",
+          "ty": "number",
+          "source": "intent"
+        }
+      ]
+    },
+    {
+      "operation": "issues.sub_issues",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/issues/{no}/sub_issues",
       "origin": "api",
       "pools": [
         "writes"
@@ -3800,6 +3884,47 @@
       ]
     },
     {
+      "operation": "tickets.find_marked",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues",
+      "origin": "api",
+      "keys": [
+        [
+          "labels",
+          "label"
+        ],
+        [
+          "state",
+          "text(6)"
+        ],
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
       "operation": "contents.get",
       "kind": "rest",
       "method": "GET",
@@ -3830,6 +3955,73 @@
           "name": "path",
           "ty": "text(1024)",
           "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "tickets.find_marked_issue",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues/{number}",
+      "origin": "api",
+      "keys": [],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "tickets.find_marked_comments",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues/{number}/comments",
+      "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "adapter"
         }
       ]
     },
@@ -4755,6 +4947,17 @@
       ],
       "intent": {}
     },
+    "ticket-writes.assign": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "identity.user_by_id",
+        "issues.assignees"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
     "ticket-writes.edit_target": {
       "credential": "factory",
       "writes": 1,
@@ -4763,6 +4966,18 @@
       ],
       "intent": {
         "id": "bigid"
+      }
+    },
+    "ticket-writes.add_part": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "issues.get",
+        "issues.parent",
+        "issues.sub_issues"
+      ],
+      "intent": {
+        "no": "number"
       }
     },
     "blueprint-writes.open": {
@@ -4938,6 +5153,15 @@
       "writes": 0,
       "operations": [
         "tickets.filed_by"
+      ]
+    },
+    "tickets.find_marked": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "tickets.find_marked",
+        "tickets.find_marked_issue",
+        "tickets.find_marked_comments"
       ]
     },
     "code-host-writes.close_change": {

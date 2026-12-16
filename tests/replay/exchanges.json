@@ -1100,6 +1100,144 @@
       },
       "recording": "reads_issue/issue-first-20.json",
       "form": "body"
+    },
+    {
+      "operation": "tickets.find_marked",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "labels",
+          "marked"
+        ],
+        [
+          "state",
+          "open"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues",
+        "args": [],
+        "query": [
+          [
+            "labels",
+            "marked"
+          ],
+          [
+            "state",
+            "open"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues",
+        "query": "labels=marked&state=open&per_page=100&page=1"
+      },
+      "recording": "find_marked/list-1.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "21"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "21"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/21",
+        "query": ""
+      },
+      "recording": "find_marked/issues-get-21.json",
+      "form": "body"
+    },
+    {
+      "operation": "tickets.find_marked_comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "22"
+        ]
+      ],
+      "query": [
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}/comments",
+        "args": [
+          [
+            "number",
+            "22"
+          ]
+        ],
+        "query": [
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/22/comments",
+        "query": "per_page=100&page=1"
+      },
+      "recording": "find_marked/comments-22.json",
+      "form": "body"
     }
   ]
 }

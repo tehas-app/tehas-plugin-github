@@ -1,0 +1,13 @@
+{
+  "name": "tickets.find_marked",
+  "reads": [
+    "tickets.find_marked",
+    "tickets.find_marked_issue",
+    "tickets.find_marked_comments"
+  ],
+  "entry_rows": [
+    "tickets.find-marked",
+    "tickets.find-marked-issue",
+    "tickets.find-marked-comments"
+  ]
+}
