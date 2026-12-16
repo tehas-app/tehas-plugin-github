@@ -1,0 +1,11 @@
+{
+  "name": "tickets.note_edits",
+  "reads": [
+    "comments.get",
+    "IssueCommentEdits"
+  ],
+  "entry_rows": [
+    "tickets.note-edits",
+    "tickets.note-edits-comment"
+  ]
+}
