@@ -376,13 +376,30 @@ impl wit_site::GuestTickets for Tickets {
         self.no_parent_told("tickets", took)
     }
 
+    /// The issues the account opened at or after `since`, so a press
+    /// whose answer was lost finds the issue it made: the rest list of
+    /// the repository's issues asked with the account's word under
+    /// `creator`, every state, sorted newest created first, page by
+    /// page until one older than the time, and answered oldest first,
+    /// as [`list`](wit_site::GuestTickets::list) is. The account's word
+    /// crosses as the world gives it: the site's stable id of the
+    /// account, which a rename does not change. An account word GitHub
+    /// never gives is the ports' `Refused(Invalid)` before any request,
+    /// more items than the bound and more than ten full pages are
+    /// `Unread(Cut)`, and an item of another account is
+    /// `Unread(Inconsistent)` ([`crate::reads_filed_by::filed_by`]).
     fn filed_by(
         &self,
-        _by: wit_site::AccountId,
-        _since: wit_site::At,
-        _bound: wit_site::Bound,
+        by: wit_site::AccountId,
+        since: wit_site::At,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeFiled> {
-        Err(self.answered("tickets", "filed-by"))
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        crate::reads_filed_by::filed_by(&mut host, &by, since, bound)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     fn find_marked(

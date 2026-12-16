@@ -1,0 +1,38 @@
+{
+  "name": "code-host.checks",
+  "order": 660,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "commits.check_runs",
+      "commits.statuses",
+      "actions.workflow_runs"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "checks",
+      "operation": "commits.check_runs",
+      "order": 661,
+      "comment": [
+        "The checks of a commit over the rest API: the runs, the",
+        "statuses, and the one read of the workflow runs that names",
+        "the workflow and event of each suite of GitHub Actions."
+      ]
+    },
+    {
+      "port": "code_host",
+      "method": "checks-statuses",
+      "operation": "commits.statuses",
+      "order": 662
+    },
+    {
+      "port": "code_host",
+      "method": "checks-workflows",
+      "operation": "actions.workflow_runs",
+      "order": 663
+    }
+  ]
+}

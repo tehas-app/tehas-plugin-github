@@ -1,6 +1,8 @@
 //! The laws of the tickets realm's writes (`src/writes_tickets.rs`): a
-//! ticket closed, a note on it, and its title or text edited, with the
-//! markers rendered by the plugin from the call's typed markers. Each
+//! ticket closed, a note on it, its title or text edited, a step of
+//! those applied in order under the one count its method entry carries,
+//! and a ticket filed, with the markers rendered by the plugin from the
+//! call's typed markers. Each
 //! write is driven through the one [`Writer`] over a fake transport keyed
 //! by operation name: the fake names each request by the route of the
 //! mapping its method and path template are, answers it from that
@@ -25,7 +27,7 @@ use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
 use github_adapter::writes_rest::{self, Writer};
-use github_adapter::{markers_edit, writes_tickets};
+use github_adapter::{markers_edit, writes_marks, writes_tickets};
 use serde_json::Value;
 use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
 
@@ -41,6 +43,9 @@ const GET: &str = "issues.get";
 const UPDATE: &str = "issues.update";
 const COMMENT: &str = "issues.comment";
 const NOTES: &str = "tickets.notes";
+const CREATE: &str = "issues.create";
+const ADD: &str = "issue_labels.add";
+const REMOVE: &str = "issue_labels.remove";
 
 // --------------------------------------------------------- the recordings
 
@@ -1352,4 +1357,514 @@ fn probe_a_cr_only_edit_that_did_not_land_is_not_done() {
     let got = writes_tickets::edit(&mut w, &key("7"), None, Some(&lf), &no_edit(), &since_7());
     assert_eq!(got, Ok(LINK_7.to_string()));
     assert_eq!(fake.operations(), [GET], "a CR only edit was sent");
+}
+
+// ------------------------------------------------------------- the step
+
+/// The words the export gives a step (adapter_export/ticket_writes.rs,
+/// `apply`): the note's text, the rendered markers, the label of every
+/// mark taken off or put on, and the key.
+fn apply_words(
+    k: &str,
+    note: Option<&str>,
+    markers: &[wit::Marker],
+    marks: &[&wit::Mark],
+) -> Vec<String> {
+    let mut given = note.into_iter().map(str::to_string).collect::<Vec<_>>();
+    given.extend(writes_rest::marker_words(
+        markers,
+        markers_edit::render_words,
+    ));
+    for m in marks {
+        given.extend(writes_marks::mark_words(m));
+    }
+    given.push(k.to_string());
+    given
+}
+
+/// The word a part reads by, the world's Debug form of the typed mark
+/// beside it: the wit values carry no equality, so the laws compare
+/// parts by their words.
+fn part_word(part: &wit::StepPart) -> String {
+    match part {
+        wit::StepPart::Note => "Note".to_string(),
+        wit::StepPart::Unmark(m) => format!("Unmark({m:?})"),
+        wit::StepPart::Mark(m) => format!("Mark({m:?})"),
+        wit::StepPart::Close => "Close".to_string(),
+    }
+}
+
+fn parts(done: &[wit::StepPart]) -> Vec<String> {
+    done.iter().map(part_word).collect()
+}
+
+fn stopped_words(
+    stopped: Option<(wit::StepPart, Outcome)>,
+) -> Option<(String, Outcome)> {
+    stopped.map(|(p, o)| (part_word(&p), o))
+}
+
+fn malformed() -> Outcome {
+    Outcome::Unread(Unread::Malformed)
+}
+
+/// The four parts of a whole step: the note, the mark off, the mark on,
+/// the close.
+fn whole_step(off: &wit::Mark, on: &wit::Mark) -> wit::Step {
+    wit::Step {
+        note: Some("Note.".to_string()),
+        markers: Vec::new(),
+        unmark: vec![off.clone()],
+        mark: vec![on.clone()],
+        close: Some(wit::CloseReason::Done),
+    }
+}
+
+/// The step applies its parts in the order the world gives: the note
+/// with its markers, each mark taken off, each put on, the close; the
+/// answer names the parts done, nothing stopped, and the note's id
+/// (the industry's `apply`, crates/github-client/src/ports/ticket_writes.rs:695-770).
+#[test]
+fn the_step_applies_its_parts_in_the_order_the_world_gives() {
+    let m = mapping();
+    let off = wit::Mark::Project("needs-work".to_string());
+    let on = wit::Mark::Project("area-ui".to_string());
+    let step = whole_step(&off, &on);
+    let mut fake = Fake::new(&m)
+        .on(GET, answer(200, "issue-7.json"))
+        .on(COMMENT, answer(201, "comment-posted.json"))
+        .on(REMOVE, raw(200, "{}"))
+        .on(ADD, raw(201, "{}"))
+        .on(UPDATE, answer(200, "issue-7-closed.json"));
+    let words = apply_words("7", Some("Note."), &[], &[&off, &on]);
+    let mut w = Writer::new(&mut fake, Some(&m), None, words);
+    let (done, stopped, posted) = writes_tickets::apply(&mut w, &key("7"), &step, 4).expect("step");
+    assert_eq!(stopped_words(stopped), None, "a whole step stopped");
+    assert_eq!(
+        parts(&done),
+        [
+            "Note",
+            &format!("Unmark({off:?})"),
+            &format!("Mark({on:?})"),
+            "Close",
+        ]
+    );
+    assert_eq!(posted.map(|p| p.id), Some("2507654321".to_string()));
+    assert_eq!(fake.operations(), [GET, COMMENT, REMOVE, ADD, GET, UPDATE]);
+}
+
+/// A step that would ask more writes than its method entry carries is
+/// refused as a whole before its first request, with nothing done and
+/// nothing sent (the count of the entry, held first).
+#[test]
+fn a_step_past_the_entrys_count_is_refused_before_the_first_send() {
+    let m = mapping();
+    let one = wit::Mark::Project("needs-work".to_string());
+    let step = wit::Step {
+        note: Some("Note.".to_string()),
+        markers: Vec::new(),
+        unmark: vec![one.clone(), one.clone(), one.clone()],
+        mark: vec![one.clone()],
+        close: Some(wit::CloseReason::Done),
+    };
+    let mut fake = Fake::new(&m)
+        .on(GET, answer(200, "issue-7.json"))
+        .on(COMMENT, answer(201, "comment-posted.json"));
+    let words = apply_words(
+        "7",
+        Some("Note."),
+        &[],
+        &[&one, &one, &one, &one],
+    );
+    let mut w = Writer::new(&mut fake, Some(&m), None, words);
+    let got = writes_tickets::apply(&mut w, &key("7"), &step, 4);
+    assert!(
+        matches!(got, Err(Outcome::Refused(Refusal::Unsupported))),
+        "{got:?}"
+    );
+    assert!(
+        fake.operations().is_empty(),
+        "the refused step sent: {:?}",
+        fake.operations()
+    );
+}
+
+/// A cap that trips after a write has already gone on the call stops
+/// the step at a write that may have landed, never at the refusal of a
+/// write that sent nothing: the note went out under the cap of one the
+/// call holds, the unmark part meets the cap, and the step answers its
+/// part as `Unavailable { sent: Maybe }`, the note done and posted.
+#[test]
+fn a_cap_that_trips_after_a_write_stops_the_step_as_maybe_landed() {
+    let m = mapping();
+    let off = wit::Mark::Project("needs-work".to_string());
+    let step = wit::Step {
+        note: Some("Note.".to_string()),
+        markers: Vec::new(),
+        unmark: vec![off.clone()],
+        mark: Vec::new(),
+        close: None,
+    };
+    let mut fake = Fake::new(&m)
+        .on(GET, answer(200, "issue-7.json"))
+        .on(COMMENT, answer(201, "comment-posted.json"))
+        .on(REMOVE, raw(200, "{}"));
+    let words = apply_words("7", Some("Note."), &[], &[&off]);
+    let mut w = Writer::new(&mut fake, Some(&m), None, words).capped(1);
+    let (done, stopped, posted) = writes_tickets::apply(&mut w, &key("7"), &step, 8).expect("step");
+    assert_eq!(parts(&done), ["Note"]);
+    assert_eq!(
+        stopped_words(stopped),
+        Some((format!("Unmark({off:?})"), maybe(Passing::Unreachable)))
+    );
+    assert_eq!(posted.map(|p| p.id), Some("2507654321".to_string()));
+    assert_eq!(
+        fake.operations(),
+        [GET, COMMENT],
+        "the capped part sent after all"
+    );
+}
+
+/// A part that fails on its own answer stops the step: the parts done
+/// before it stay done, the note keeps its answer, and the one part
+/// that stopped it carries the outcome it met.
+#[test]
+fn a_part_that_fails_stops_the_step_and_keeps_what_went_before() {
+    let m = mapping();
+    let off = wit::Mark::Project("needs-work".to_string());
+    let step = wit::Step {
+        note: Some("Note.".to_string()),
+        markers: Vec::new(),
+        unmark: vec![off.clone()],
+        mark: Vec::new(),
+        close: Some(wit::CloseReason::Done),
+    };
+    let mut fake = Fake::new(&m)
+        .on(GET, answer(200, "issue-7.json"))
+        .on(COMMENT, answer(201, "comment-posted.json"))
+        .on(REMOVE, raw(403, "{}"))
+        .on(UPDATE, answer(200, "issue-7-closed.json"));
+    let words = apply_words("7", Some("Note."), &[], &[&off]);
+    let mut w = Writer::new(&mut fake, Some(&m), None, words);
+    let (done, stopped, posted) = writes_tickets::apply(&mut w, &key("7"), &step, 4).expect("step");
+    assert_eq!(parts(&done), ["Note"]);
+    assert_eq!(
+        stopped_words(stopped),
+        Some((format!("Unmark({off:?})"), Outcome::Forbidden))
+    );
+    assert_eq!(posted.map(|p| p.id), Some("2507654321".to_string()));
+    assert_eq!(fake.operations(), [GET, COMMENT, REMOVE]);
+}
+
+/// A step with no part at all applies nothing and stops at nothing, and
+/// a step without the close sends no PATCH: the close is a part only
+/// when the step carries it (the industry chains it from `step.close`).
+#[test]
+fn a_step_without_a_part_sends_nothing() {
+    let m = mapping();
+    let none = wit::Step {
+        note: None,
+        markers: Vec::new(),
+        unmark: Vec::new(),
+        mark: Vec::new(),
+        close: None,
+    };
+    let mut fake = Fake::new(&m).on(GET, answer(200, "issue-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, apply_words("7", None, &[], &[]));
+    let (done, stopped, posted) = writes_tickets::apply(&mut w, &key("7"), &none, 4).expect("step");
+    assert!(done.is_empty() && stopped.is_none() && posted.is_none());
+    assert!(fake.operations().is_empty());
+
+    let off = wit::Mark::Project("needs-work".to_string());
+    let no_close = wit::Step {
+        note: None,
+        markers: Vec::new(),
+        unmark: vec![off.clone()],
+        mark: Vec::new(),
+        close: None,
+    };
+    let mut fake = Fake::new(&m).on(REMOVE, raw(200, "{}"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, apply_words("7", None, &[], &[&off]));
+    let (done, stopped, posted) = writes_tickets::apply(&mut w, &key("7"), &no_close, 4).expect("step");
+    assert_eq!(parts(&done), [format!("Unmark({off:?})")]);
+    assert!(stopped.is_none() && posted.is_none());
+    assert_eq!(fake.operations(), [REMOVE], "a close was sent with no close");
+}
+
+// ------------------------------------------------------------- the filing
+
+/// The words the export gives a filing (adapter_export/ticket_writes.rs,
+/// `file`): the title, the text, the rendered markers, every mark's
+/// label, a project's own type by its name, and the target's word.
+fn file_words(new: &wit::NewTicket) -> Vec<String> {
+    let mut given = vec![new.title.clone()];
+    if let out::Body::Text(text) = &new.text {
+        given.push(text.clone());
+    }
+    given.extend(writes_rest::marker_words(
+        &new.markers,
+        markers_edit::render_words,
+    ));
+    for mark in &new.marks {
+        given.extend(writes_marks::mark_words(mark));
+    }
+    if let Some(wit::Kind::Other(name)) = &new.kind {
+        given.push(name.clone());
+    }
+    if let Some(target) = &new.target {
+        given.push(target.clone());
+    }
+    given
+}
+
+fn new_ticket() -> wit::NewTicket {
+    wit::NewTicket {
+        title: "A plan".to_string(),
+        text: out::Body::Text("Body.".to_string()),
+        markers: Vec::new(),
+        marks: Vec::new(),
+        kind: None,
+        priority: wit::Priority::Normal,
+        target: None,
+        parent: None,
+    }
+}
+
+/// A filed ticket is one POST of `issues.create`: its title and its
+/// body with the typed markers laid beside the text, its marks as the
+/// labels GitHub spells them, its type and its milestone as the call
+/// gives them; the answer's number and its own page make the key
+/// (the industry's `file_ticket`, crates/github-client/src/ports/edit_writes.rs:249-301).
+/// The milestone goes as the word the call gave it: this writer holds
+/// no number but words.
+#[test]
+fn a_filed_ticket_is_one_post_holding_the_call_its_words() {
+    let m = mapping();
+    let mut new = new_ticket();
+    new.markers = vec![wit::Marker::HoldCleared];
+    new.marks = vec![
+        wit::Mark::Project("needs-work".to_string()),
+        wit::Mark::State(out::State::Escalated),
+    ];
+    new.kind = Some(wit::Kind::Bug);
+    new.target = Some("12".to_string());
+    let mut fake = Fake::new(&m).on(CREATE, answer(201, "issue-filed.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, file_words(&new));
+    let got = writes_tickets::file(&mut w, &new).map(|posted| {
+        let id = match posted.id {
+            wit::TicketKey::Number(word) | wit::TicketKey::Key(word) => word,
+        };
+        (id, posted.link)
+    });
+    assert_eq!(
+        got,
+        Ok((
+            "42".to_string(),
+            "https://github.com/acme/widget/issues/42".to_string()
+        ))
+    );
+    assert_eq!(fake.operations(), [CREATE]);
+    assert_eq!(
+        fake.of(CREATE)[0].path,
+        "/repos/{owner}/{repo}/issues"
+    );
+    let body = fake.body_of(CREATE);
+    assert_eq!(body["title"], "A plan");
+    let sent = body["body"].as_str().expect("a body");
+    assert!(sent.starts_with("Body."), "{sent:?}");
+    assert!(sent.ends_with("<!-- tehas:hold-cleared -->"), "{sent:?}");
+    assert_eq!(
+        body["labels"],
+        serde_json::json!(["needs-work", "tehas:millwright-escalated"])
+    );
+    assert_eq!(body["milestone"], "12");
+    assert_eq!(body["type"], "Bug");
+}
+
+/// The guards of a filing, each before any request: a summed text, an
+/// empty title, a mark no label is and a kind this copy does not know
+/// are `Refused(Invalid)`; a target that is no milestone's number is
+/// `NotFound`; an urgent priority and a parent are `Refused(Unsupported)`
+/// (the industry's `file_ticket` guards, edit_writes.rs:232-241). A
+/// marker that names another blueprint is refused here where the
+/// in-tree adapter files it: this realm writes the markers of the new
+/// ticket beside the unnumbered item 0, its one stand-in for the
+/// in-tree `None` item, and a marker of another blueprint names an
+/// item this call cannot hold.
+#[test]
+fn a_filing_guard_refuses_before_any_request() {
+    let m = mapping();
+    let summed = wit::NewTicket {
+        text: out::Body::Summed(wit::Sum {
+            sha256: "0".repeat(64),
+            len: "1".to_string(),
+        }),
+        ..new_ticket()
+    };
+    let cases: Vec<(wit::NewTicket, Outcome)> = vec![
+        (summed, Outcome::Refused(Refusal::Invalid)),
+        (
+            wit::NewTicket {
+                title: "   ".to_string(),
+                ..new_ticket()
+            },
+            Outcome::Refused(Refusal::Invalid),
+        ),
+        (
+            wit::NewTicket {
+                priority: wit::Priority::Urgent,
+                ..new_ticket()
+            },
+            Outcome::Refused(Refusal::Unsupported),
+        ),
+        (
+            wit::NewTicket {
+                parent: Some(key("3")),
+                ..new_ticket()
+            },
+            Outcome::Refused(Refusal::Unsupported),
+        ),
+        (
+            wit::NewTicket {
+                marks: vec![wit::Mark::Project("bad!name".to_string())],
+                ..new_ticket()
+            },
+            Outcome::Refused(Refusal::Invalid),
+        ),
+        (
+            wit::NewTicket {
+                kind: Some(wit::Kind::Unknown),
+                ..new_ticket()
+            },
+            Outcome::Refused(Refusal::Invalid),
+        ),
+        (
+            wit::NewTicket {
+                target: Some("7a".to_string()),
+                ..new_ticket()
+            },
+            Outcome::NotFound,
+        ),
+        (
+            wit::NewTicket {
+                target: Some("0".to_string()),
+                ..new_ticket()
+            },
+            Outcome::NotFound,
+        ),
+        (
+            wit::NewTicket {
+                markers: vec![wit::Marker::Question(out::MarkerQuestion {
+                    kind: out::QuestionKind::Plan,
+                    blueprint: "99".to_string(),
+                    turn: 1,
+                })],
+                ..new_ticket()
+            },
+            Outcome::Refused(Refusal::Invalid),
+        ),
+    ];
+    for (new, want) in cases {
+        let mut fake = Fake::new(&m).on(CREATE, answer(201, "issue-filed.json"));
+        let mut w = Writer::new(&mut fake, Some(&m), None, file_words(&new));
+        let got = writes_tickets::file(&mut w, &new);
+        assert_eq!(got.as_ref().err().cloned(), Some(want), "{new:?}");
+        assert!(
+            fake.operations().is_empty(),
+            "a refused filing sent: {:?}",
+            fake.operations()
+        );
+    }
+}
+
+/// Once the answer names the number and its own page, the ticket stands
+/// and its key is the answer; an answer with no number that reads is
+/// `Unread(Malformed)` and a link that is no web link, or not that
+/// issue's page, is `Unread(Inconsistent)` (the industry's `FiledKey`
+/// and `issue_link`, edit_writes.rs:189-202).
+#[test]
+fn a_filed_answer_without_its_number_or_its_own_page_is_unread() {
+    let m = mapping();
+    let new = new_ticket();
+    for (body, want) in [
+        (
+            r#"{"html_url":"https://github.com/acme/widget/issues/42"}"#,
+            malformed(),
+        ),
+        (
+            r#"{"number":0,"html_url":"https://github.com/acme/widget/issues/0"}"#,
+            malformed(),
+        ),
+        (
+            r#"{"number":42,"html_url":"https://github.com/acme/widget/issues/43"}"#,
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (
+            r#"{"number":42,"html_url":"http://github.com/acme/widget/issues/42"}"#,
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+    ] {
+        let mut fake = Fake::new(&m).on(CREATE, raw(201, body));
+        let mut w = Writer::new(&mut fake, Some(&m), None, file_words(&new));
+        let got = writes_tickets::file(&mut w, &new);
+        assert_eq!(got.as_ref().err().cloned(), Some(want), "{body}");
+        assert_eq!(fake.operations(), [CREATE]);
+    }
+}
+
+// ------------------------------------------------------- the write list
+
+/// Every write method the export passes to its handle's funnel, one
+/// list: the names each realm module is driven by, and the law below
+/// holds it to the methods table both ways.
+const WRITE_METHODS: &[&str] = &[
+    "blueprint-writes.comment",
+    "blueprint-writes.edit",
+    "blueprint-writes.edit_comment",
+    "blueprint-writes.open",
+    "code-host-writes.close_change",
+    "code-host-writes.comment_change",
+    "code-host-writes.edit_change",
+    "code-host-writes.mark_change",
+    "code-host-writes.merge",
+    "code-host-writes.open_change",
+    "code-host-writes.tag",
+    "code-host-writes.unmark_change",
+    "ticket-writes.apply",
+    "ticket-writes.close",
+    "ticket-writes.close_at",
+    "ticket-writes.edit",
+    "ticket-writes.ensure_mark",
+    "ticket-writes.file",
+    "ticket-writes.mark",
+    "ticket-writes.note",
+    "ticket-writes.prepare",
+    "ticket-writes.prepare_one",
+    "ticket-writes.unmark",
+];
+
+/// Every name of the list holds writes of at least one in the methods
+/// table, and every entry of the table that carries a writes count is
+/// in the list: the table and the code name one and the same set of
+/// writes.
+#[test]
+fn the_write_list_holds_the_table_and_the_table_holds_the_list() {
+    let v: Value = serde_json::from_str(include_str!("../src/routes.json")).expect("JSON");
+    let methods = v["methods"].as_object().expect("a methods map");
+    for name in WRITE_METHODS {
+        let entry = methods
+            .get(*name)
+            .unwrap_or_else(|| panic!("{name}: no entry of the methods map"));
+        assert!(
+            entry["writes"].as_u64().unwrap_or(0) >= 1,
+            "{name}: a write method with no writes"
+        );
+    }
+    let named: std::collections::BTreeSet<&str> = WRITE_METHODS.iter().copied().collect();
+    let carried: std::collections::BTreeSet<&str> = methods
+        .iter()
+        .filter(|(_, e)| e["writes"].as_u64().unwrap_or(0) >= 1)
+        .map(|(n, _)| n.as_str())
+        .collect();
+    assert_eq!(named, carried, "the list and the table name different writes");
 }

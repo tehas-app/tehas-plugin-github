@@ -16,28 +16,45 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         self.reports.borrow_mut().drain()
     }
 
-    /// Nothing is applied: the step stops at its first part, in the order
-    /// the world gives (the note, the marks off, the marks on, the close),
-    /// as the factory's own refusal of a step stops it.
+    /// The step applied by its realm function, its parts in the order the
+    /// world gives: the note, the marks off, the marks on, the close, as
+    /// the factory's own step answers. The one stopped part is written to
+    /// the tally once; a step the entry's count refuses before its first
+    /// send stops at its first part, the refusal recorded once too.
     fn apply(
         &self,
-        _key: wit_site::TicketKey,
+        key: wit_site::TicketKey,
         step: wit_site::Step,
     ) -> (wit_site::AppliedStepPart, Option<wit_site::PostedCommentId>) {
-        let first = if step.note.is_some() || !step.markers.is_empty() {
-            wit_site::StepPart::Note
-        } else if let Some(m) = step.unmark.into_iter().next() {
-            wit_site::StepPart::Unmark(m)
-        } else if let Some(m) = step.mark.into_iter().next() {
-            wit_site::StepPart::Mark(m)
-        } else {
-            wit_site::StepPart::Close
-        };
-        let applied = wit_site::AppliedStepPart {
-            done: Vec::new(),
-            stopped: Some((first, self.answered("ticket_writes", "apply"))),
-        };
-        (applied, None)
+        let most = mapping()
+            .and_then(|m| m.writes_of("ticket-writes.apply"))
+            .unwrap_or(0);
+        let mut given = marked(some_words([step.note.as_ref()]), &step.markers);
+        for m in step.unmark.iter().chain(step.mark.iter()) {
+            given.extend(mark_words(m));
+        }
+        if let Some(reason) = &step.close {
+            given.extend(reason_words(reason));
+        }
+        given.push(key_word(&key));
+        self.wrote("ticket-writes.apply", given, |w| {
+            writes_tickets::apply(w, &key, &step, most)
+        })
+        .map_or_else(
+            |why| {
+                (
+                    wit_site::AppliedStepPart {
+                        done: Vec::new(),
+                        stopped: Some((first_part(&step), why)),
+                    },
+                    None,
+                )
+            },
+            |(done, stopped, posted)| {
+                let stopped = stopped.map(|(part, why)| (part, self.recorded(Self::PORT, why)));
+                (wit_site::AppliedStepPart { done, stopped }, posted)
+            },
+        )
     }
 
     /// The one error names the mark the realm stopped at, with the
@@ -118,8 +135,23 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         })
     }
 
-    fn file(&self, _new: wit_site::NewTicket) -> Answer<wit_site::PostedTicketKey> {
-        Err(self.answered("ticket_writes", "file"))
+    /// The ticket filed by its realm function, one `POST`; its key and
+    /// link answer what stands. What stops it is written to the tally
+    /// once, through the funnel alone.
+    fn file(&self, new: wit_site::NewTicket) -> Answer<wit_site::PostedTicketKey> {
+        let mut given = vec![new.title.clone()];
+        given.extend(body_words(&new.text));
+        let mut given = marked(given, &new.markers);
+        for m in &new.marks {
+            given.extend(mark_words(m));
+        }
+        if let Some(wit_site::Kind::Other(name)) = &new.kind {
+            given.push(name.clone());
+        }
+        if let Some(target) = &new.target {
+            given.push(target.clone());
+        }
+        self.wrote("ticket-writes.file", given, |w| writes_tickets::file(w, &new))
     }
 
     fn edit(
@@ -184,5 +216,20 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         _target: Option<wit_site::TargetId>,
     ) -> Answer<()> {
         Err(self.answered("ticket_writes", "set-target"))
+    }
+}
+
+/// The first part of a step, in the order the world gives: the note when
+/// it has text or markers, else the first mark taken off, else the first
+/// put on, else the close. The part a step refused whole stops at.
+fn first_part(step: &wit_site::Step) -> wit_site::StepPart {
+    if step.note.is_some() || !step.markers.is_empty() {
+        wit_site::StepPart::Note
+    } else if let Some(m) = step.unmark.first() {
+        wit_site::StepPart::Unmark(m.clone())
+    } else if let Some(m) = step.mark.first() {
+        wit_site::StepPart::Mark(m.clone())
+    } else {
+        wit_site::StepPart::Close
     }
 }

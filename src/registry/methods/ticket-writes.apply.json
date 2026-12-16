@@ -1,0 +1,19 @@
+{
+  "name": "ticket-writes.apply",
+  "order": 425,
+  "entry": {
+    "credential": "factory",
+    "writes": 4,
+    "operations": [
+      "issues.get",
+      "issues.comment",
+      "tickets.notes",
+      "issue_labels.remove",
+      "issue_labels.add",
+      "issues.update"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

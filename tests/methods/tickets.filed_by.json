@@ -1,0 +1,9 @@
+{
+  "name": "tickets.filed_by",
+  "reads": [
+    "tickets.filed_by"
+  ],
+  "entry_rows": [
+    "tickets.filed-by"
+  ]
+}

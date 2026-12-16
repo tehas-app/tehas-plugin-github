@@ -1,0 +1,11 @@
+{
+  "name": "blueprints.attachments",
+  "reads": [
+    "issues.get",
+    "BodyEdit"
+  ],
+  "entry_rows": [
+    "blueprints.attachments",
+    "blueprints.blueprint-edit"
+  ]
+}
