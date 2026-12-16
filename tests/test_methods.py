@@ -11,8 +11,12 @@ shim gives each write entry (`console/adapter-api/src/shim.rs`,
 out, so its request is refused. The laws here read the committed table
 against an explicit list of the methods this plugin serves, against the
 host's own schema (a byte copy in `tests/routes_schema/`), and against
-the gate's rules of the factory's host
-(`console/adapter/src/host/table.rs`, `console/adapter-api/src/http/`).
+the reach the plugin's manifest declares (`tehas-plugin.json`,
+`adapter.reach`): the one rule of which paths the adapter may reach.
+The manifest's reach is the rule itself, with the reach's own words; the
+vendored ports hold it to their `Reach::check` laws in the component's
+own tests (`src/routes.rs`), so this file reads the table against the
+manifest and nothing else names a path.
 
 Run from the repository root, with the pinned tools of
 tests/requirements.txt installed:
@@ -35,8 +39,12 @@ ROUTES = ROOT / "src" / "routes.json"
 OPERATIONS = ROOT / "src" / "operations.json"
 SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
 # The factory's bytes of api/adapter-routes.schema.json, as
-# tehas-factory#4432 left them.
-SCHEMA_SHA256 = "45327d27133b45369cadd8591873260cfee6fb018dfd75b3322f3542762a9460"
+# tehas-factory#4432 left them, with the reach's variable words added:
+# a source of `adapter`, a `from` word, `words` rows, and the `cursor`
+# type. Take the factory's own copy when it carries them (see
+# tests/routes_schema/README.md).
+SCHEMA_SHA256 = "1cc7e8fa745de36276002b53fe6ec1d3ac4b79f7bcd15915d3896990c4c12946"
+MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations stay the factory's corpus, byte for byte: the
 # table adds no graphql route, and every write goes over REST.
 OPERATIONS_SHA256 = "a6ffbd46d5dc788d36729e5ffa9990bf0db418e373e3c77f5d76cfc30904a719"
@@ -166,6 +174,64 @@ def intent_of(method: str) -> dict[str, str]:
     """The intent `method` carries: its target value with its type. A
     read gives no value of a write, so it carries none."""
     return dict(TARGETS[v] for v in SHIM_VALUES.get(method, ()) if v in TARGETS)
+
+
+def reach() -> dict[str, object]:
+    """The reach the manifest declares, as an object: the one rule of
+    which paths the adapter may reach. Its roots open the instance's
+    repository, its exact rows are the reads beside it, its `chosen`
+    rows the writes whose item the component names. The vendored ports
+    hold these very bytes to their `Reach::check` laws in the
+    component's own tests (`src/routes.rs`), so the words read here are
+    the ports' own and no second copy of the rule is spelled below."""
+    value: object = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise AssertionError("tehas-plugin.json is not an object")
+    adapter = value.get("adapter")
+    if not isinstance(adapter, dict):
+        raise AssertionError("tehas-plugin.json: no adapter object")
+    r = adapter.get("reach")
+    if not isinstance(r, dict):
+        raise AssertionError("tehas-plugin.json: the adapter names no reach")
+    return r
+
+
+def reach_list(reach: dict[str, object], field: str) -> list[dict[str, object]]:
+    """One list of the reach, each item an object; empty where absent."""
+    items = reach.get(field, [])
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        raise AssertionError(f"reach: {field} is no list of objects")
+    return items
+
+
+def under_root(path: str, root: dict[str, object]) -> bool:
+    """Whether `path` sits under the root's template: the root's
+    segments open it, each literal one equal, each variable segment a
+    whole one the instance fills."""
+    template = text(root.get("path")).split("/")
+    given = path.split("/")
+    if len(given) < len(template):
+        return False
+    for t, g in zip(template, given):
+        if t.startswith("{") and t.endswith("}"):
+            if not g:
+                return False
+        elif t != g:
+            return False
+    return True
+
+
+def fits_exact_row(route: dict[str, object], rows: list[dict[str, object]]) -> dict[str, object] | None:
+    """The exact row of the reach `route` equals, or None: origin,
+    method and path one and the same."""
+    for x in rows:
+        if (
+            x.get("origin") == route.get("origin")
+            and x.get("method") == route.get("method", "GET")
+            and x.get("path") == route.get("path")
+        ):
+            return x
+    return None
 
 
 def table() -> dict[str, object]:
@@ -432,26 +498,140 @@ class NoMutation(unittest.TestCase):
         self.assertEqual(hashlib.sha256(OPERATIONS.read_bytes()).hexdigest(), OPERATIONS_SHA256)
 
 
-class OnTheInstance(unittest.TestCase):
-    """(e) Every rest route is under /repos/{owner}/{repo} of the
-    instance, as the host's `under_repos` holds it."""
+class OnTheReach(unittest.TestCase):
+    """(e) Every route fits inside the reach the manifest declares: a
+    rest route stands under one root, naming the instance's repository,
+    or equals one exact row beside it; a sink stands under a root or
+    rides an origin the manifest keeps the credential from. The
+    manifest is the rule and this file holds the table to it: no word
+    of a path is spelled here, and the test and the manifest state one
+    rule, not two."""
 
-    def test_every_rest_route_is_under_the_instances_repository(self) -> None:
-        rests = [r for r in routes_of(table()) if r.get("kind") == "rest"]
+    def test_every_rest_route_stands_in_the_reach(self) -> None:
+        r = reach()
+        roots = reach_list(r, "roots")
+        rows = reach_list(r, "exact")
+        rests = [x for x in routes_of(table()) if x.get("kind") == "rest"]
         self.assertGreater(len(rests), 2)
+        self.assertTrue(roots, "the reach opens no root")
         for route in rests:
             op = route.get("operation")
             path = text(route.get("path"))
-            parts = path.split("/")
-            self.assertEqual(parts[:4], ["", "repos", "{owner}", "{repo}"], f"{op}: {path}")
-            self.assertEqual(route.get("origin"), "api", f"{op}: off the api origin")
+            row = fits_exact_row(route, rows)
+            if row is not None:
+                self.assertEqual(
+                    route.get("credential"),
+                    row.get("credential"),
+                    f"{op}: not its row's credential",
+                )
+                continue
+            origin = route.get("origin")
+            fit = [x for x in roots if x.get("origin") == origin and under_root(path, x)]
+            self.assertTrue(fit, f"{op}: {path} stands under no root and names no exact row")
+            root = fit[0]
+            template = text(root.get("path")).split("/")
+            given = path.split("/")
+            barred_value = root.get("barred", [])
+            assert isinstance(barred_value, list)
+            barred = [str(w).lower() for w in barred_value if str(w)]
+            first = template[1].lower()
+            for i, part in enumerate(given):
+                if i == 0:
+                    continue  # the leading empty segment of the leading slash
+                self.assertTrue(part, f"{op}: an empty segment")
+                self.assertNotIn("%", part, f"{op}: a percent escape")
+                if i >= len(template):
+                    self.assertNotIn(part.lower(), barred, f"{op}: names another repository")
+                    self.assertNotEqual(part.lower(), first, f"{op}: names another repository")
             for word in ("owner", "repo"):
                 held = [v for v in variables_of(route) if v.get("name") == word]
-                self.assertEqual(held, [{"name": word, "ty": "text(100)", "source": "instance"}], f"{op}")
-            for part in parts[4:]:
-                self.assertNotIn(part.lower(), ("repos", "networks"), f"{op}: names another repository")
-                self.assertNotIn("%", part, f"{op}: a percent escape")
-                self.assertTrue(part, f"{op}: an empty segment")
+                self.assertEqual(
+                    held, [{"name": word, "ty": "text(100)", "source": "instance"}], f"{op}"
+                )
+
+    def test_every_sink_stands_in_the_reach(self) -> None:
+        r = reach()
+        roots = reach_list(r, "roots")
+        rows = reach_list(r, "exact")
+        origins = json.loads(MANIFEST.read_text(encoding="utf-8")).get("origins")
+        self.assertIsInstance(origins, dict, "the manifest names no origins")
+        assert isinstance(origins, dict)
+        for route in routes_of(table()):
+            if route.get("kind") != "sink":
+                continue
+            op = route.get("operation")
+            path = text(route.get("path", ""))
+            if fits_exact_row(route, rows) is None and not any(
+                x.get("origin") == route.get("origin") and under_root(path, x) for x in roots
+            ):
+                origin = origins.get(text(route.get("origin")))
+                self.assertIsInstance(origin, dict, f"{op}: an origin the manifest does not name")
+                assert isinstance(origin, dict)
+                self.assertIs(
+                    origin.get("credential"),
+                    False,
+                    f"{op}: stands under no root, names no row and rides no credential-free origin",
+                )
+
+    def test_no_rest_route_demands_a_value_from_the_caller(self) -> None:
+        # One word, one meaning: `instance` and `intent` the host fills,
+        # `adapter` the component names and the host holds to its type.
+        # The caller of the port call gives none of a rest route's
+        # path, and a value the host gives is never also demanded from
+        # a caller. src/routes.rs refuses the whole mapping at load
+        # when this breaks; this pins the committed bytes.
+        for route in routes_of(table()):
+            if route.get("kind") != "rest":
+                continue
+            op = route.get("operation")
+            writes = route.get("method") not in (None, "GET")
+            for v in variables_of(route):
+                source, name = v.get("source"), v.get("name")
+                self.assertNotEqual(source, "argument", f"{op}: {name} is demanded of the caller")
+                if source == "instance":
+                    self.assertIn(name, ("owner", "repo"), f"{op}: {name} names no instance word")
+                if source == "intent":
+                    self.assertTrue(writes, f"{op}: a read binds an intent")
+
+    def test_a_write_under_a_root_binds_its_item_to_the_intent(self) -> None:
+        # The item of a write under a root is what the call intends,
+        # never a word the component picks, unless the reach's `chosen`
+        # names the route: those the component reads first, a label by
+        # its name and a wait taken off by its id. A route that is
+        # neither is no table the host loads.
+        r = reach()
+        roots = reach_list(r, "roots")
+        rows = reach_list(r, "exact")
+        chosen = {
+            (text(c.get("method")), text(c.get("path"))) for c in reach_list(r, "chosen")
+        }
+        bound = 0
+        for route in routes_of(table()):
+            if route.get("kind") != "rest" or not write_route(route):
+                continue
+            if fits_exact_row(route, rows) is not None:
+                continue
+            op = text(route.get("operation"))
+            path = text(route.get("path"))
+            origin = route.get("origin")
+            fit = [x for x in roots if x.get("origin") == origin and under_root(path, x)]
+            self.assertTrue(fit, f"{op}: a write under no root")
+            for v in variables_of(route):
+                name = text(v.get("name"))
+                if name in ("owner", "repo"):
+                    continue
+                bound += 1
+                if (text(route.get("method")), path) in chosen:
+                    self.assertIn(
+                        v.get("source"),
+                        ("intent", "adapter"),
+                        f"{op}: {name} is neither the intent's nor a chosen adapter word",
+                    )
+                else:
+                    self.assertEqual(
+                        v.get("source"), "intent", f"{op}: {name} names a word the component picks"
+                    )
+        self.assertGreater(bound, 0, "no write route names an item past its root")
 
 
 class GateWords(unittest.TestCase):
@@ -493,7 +673,7 @@ class GateWords(unittest.TestCase):
                 name, ty = text(v.get("name")), text(v.get("ty"))
                 self.assertIn(name, names, f"{op}: {name} fills no path variable")
                 self.assertFalse(ty.startswith("list("), f"{op}: {name} is a list the gate cannot fill")
-                if v.get("source") == "argument":
+                if v.get("source") == "adapter":
                     bare = ty.rstrip("?")
                     self.assertFalse(
                         bare.startswith("text(") or bare in ("ref", "bool"),
@@ -542,6 +722,57 @@ class HostSchema(unittest.TestCase):
         t = table()
         self.assertIn("methods", t, "the table names no methods")
         self.assertEqual(self.errors(t), [])
+
+    def test_the_adapter_variables_of_the_table_are_exercised(self) -> None:
+        # The committed table carries the reach's new words, so the
+        # pass above holds them: a source of `adapter` is no dead word
+        # of the copy, and the exact rows of the reach have their
+        # variables here.
+        adapters = [
+            (text(route.get("operation")), text(variable.get("name")))
+            for route in routes_of(table())
+            for variable in variables_of(route)
+            if variable.get("source") == "adapter"
+        ]
+        self.assertGreater(len(adapters), 0, "the table carries no adapter variable")
+
+    def with_account_variable(self, variable: dict[str, object]) -> list[str]:
+        """The schema's errors for the table with `variable` added to
+        the account read by id, the exact row of the reach."""
+        t = copy.deepcopy(table())
+        for route in routes_of(t):
+            if route.get("operation") == "AccountById":
+                variables = route.get("variables")
+                assert isinstance(variables, list)
+                variables.append(variable)
+        return self.errors(t)
+
+    def test_the_schema_holds_the_new_variable_words(self) -> None:
+        # `from` is a word of the call's grammar, `words` rows each a
+        # port word and the provider words it answers with, and the
+        # item is closed: a word it does not name is refused, so the
+        # new shapes are enforced, not merely allowed.
+        good: dict[str, object] = {
+            "name": "marked",
+            "ty": "list(label)",
+            "source": "adapter",
+            "from": "only",
+            "words": [["marked", ["is:open"]], ["blocker-added", ["label:blocked"]]],
+        }
+        self.assertEqual(self.with_account_variable(good), [])
+        broken: list[dict[str, object]] = [
+            {**good, "from": "Only"},
+            {**good, "from": "or other"},
+            {**good, "words": []},
+            {**good, "words": [["marked"]]},
+            {**good, "words": [["marked", []]]},
+            {**good, "words": [["Marked", ["x"]]]},
+            {**good, "words": [["marked", ["x"], "extra"]]},
+            {**good, "source": "host"},
+            {**good, "holder": "taken"},
+        ]
+        for variable in broken:
+            self.assertTrue(self.with_account_variable(variable), f"{variable} passes the schema")
 
     def test_the_schema_is_enforced_not_skipped(self) -> None:
         t = table()
