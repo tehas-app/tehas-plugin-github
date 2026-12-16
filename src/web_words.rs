@@ -46,6 +46,14 @@ impl Instance {
             })
     }
 
+    /// The two words as the host gave them: the owner's login and the
+    /// repository's name. The comment address of the deltas' comments
+    /// list is held to this pair, and a comment of another project is
+    /// known by its failure.
+    pub fn words(&self) -> (&str, &str) {
+        (self.owner.as_str(), self.name.as_str())
+    }
+
     /// The page of the project, at the path the word builds.
     fn page(&self, tail: &str) -> String {
         format!("https://github.com/{}/{}/{tail}", self.owner, self.name)
