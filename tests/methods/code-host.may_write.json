@@ -1,0 +1,9 @@
+{
+  "name": "code-host.may_write",
+  "reads": [
+    "identity.permission"
+  ],
+  "entry_rows": [
+    "code_host.may-write"
+  ]
+}

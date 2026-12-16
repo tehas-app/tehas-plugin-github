@@ -4976,6 +4976,13 @@
         "git.create_ref"
       ],
       "intent": {}
+    },
+    "code-host.may_write": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "identity.permission"
+      ]
     }
   }
 }

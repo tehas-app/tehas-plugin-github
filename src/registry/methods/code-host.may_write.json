@@ -1,0 +1,25 @@
+{
+  "name": "code-host.may_write",
+  "order": 700,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "identity.permission"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "may-write",
+      "operation": "identity.permission",
+      "order": 701,
+      "comment": [
+        "Whether the account may write on the instance's own",
+        "repository, over the collaborator permission route the",
+        "identity realm registered: `role_name` answers first, the",
+        "legacy permission word only where it is absent"
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+use super::recorded_transport::{answer_of, Form};
 use super::tests::{refused, served_of, through};
 use super::*;
 use wit_site::GuestCodeHost;
@@ -426,6 +427,114 @@ fn a_refused_422_takes_the_refusal_path_with_no_second_read() {
     );
 }
 
+/// A 2xx answer of the recording `name` of `tests/recorded`, the body
+/// alone, as the fake host gives it.
+fn recording(name: &str) -> Result<transport::Answer, transport::Error> {
+    Ok(answer_of(name, Form::Body))
+}
+
+/// The one ask every may-write law takes: the collaborator permission
+/// route of the instance's own repository, the name the one word.
+fn asked_permission(asked: &[Outbound], login: &str) {
+    assert_eq!(asked.len(), 1, "{login}: the one permission read");
+    assert_eq!(
+        asked[0].path,
+        "/repos/{owner}/{repo}/collaborators/{login}/permission"
+    );
+    assert_eq!(asked[0].args, pairs(&[("login", login)]));
+    assert!(asked[0].query.is_empty(), "the permission route lists no key");
+}
+
+/// Whether the account may write answers whole through the funnel: a
+/// role of `admin`, `maintain` or `write` may, each on its one read of
+/// the instance's own repository, the name the one word of the path.
+#[test]
+fn an_admin_a_maintainer_and_a_writer_may_write() {
+    for (login, answer) in [
+        ("alice", "identity/permission-alice.json"),
+        ("carol", "identity/permission-carol.json"),
+        ("Bob", "identity/permission-Bob.json"),
+    ] {
+        let (got, asked) = through(vec![recording(answer)], || {
+            CodeHost::default().may_write(login.to_string())
+        });
+        assert!(got.expect("the role may write"), "{login}");
+        asked_permission(&asked, login);
+    }
+}
+
+/// A read-only role may not: `read` and `triage` answer false on their
+/// one read each, the answer carried whole, no more.
+#[test]
+fn a_read_only_role_may_not_write() {
+    for (login, answer) in [
+        ("erin", "identity/permission-erin.json"),
+        ("dave", "identity/permission-dave.json"),
+    ] {
+        let (got, asked) = through(vec![recording(answer)], || {
+            CodeHost::default().may_write(login.to_string())
+        });
+        assert!(!got.expect("the role may not write"), "{login}");
+        asked_permission(&asked, login);
+    }
+}
+
+/// `role_name` answers and the legacy word does not: peggy's custom
+/// role beside a word of `write` answers false, the word never
+/// overriding it, and sybil's empty role beside the same word answers
+/// false alike. Where `role_name` is null the word answers: trent's
+/// word of `write` answers true, and victor's custom role with no word
+/// at all answers false. Each on its one read, and no second.
+#[test]
+fn the_role_names_the_answer_and_the_legacy_word_follows_its_absence() {
+    for (login, answer, may) in [
+        ("peggy", "identity/permission-peggy.json", false),
+        ("sybil", "identity/permission-sybil.json", false),
+        ("trent", "identity/permission-trent.json", true),
+        ("victor", "identity/permission-victor.json", false),
+    ] {
+        let (got, asked) = through(vec![recording(answer)], || {
+            CodeHost::default().may_write(login.to_string())
+        });
+        assert_eq!(got.expect("the answer stands"), may, "{login}");
+        asked_permission(&asked, login);
+    }
+}
+
+/// A name of no login shape is the ports' `Refused(Invalid)`, recorded,
+/// before any request: the name would stand in the path, so no such
+/// name is ever asked of the site.
+#[test]
+fn a_name_of_no_login_shape_is_refused_before_any_request() {
+    for login in ["", "-", "a--b", "a b", "a/b", &"a".repeat(40)] {
+        let (got, asked) = through(vec![recording("identity/permission-alice.json")], || {
+            CodeHost::default().may_write(login.to_string())
+        });
+        assert_eq!(
+            word(&got.expect_err("no login of the table's shape")),
+            as_refused(Refusal::Invalid),
+            "{login:?}"
+        );
+        assert!(asked.is_empty(), "{login:?}: a request was made");
+    }
+}
+
+/// A permission answer of neither word is no answer: an account the
+/// site names with neither `role_name` nor a legacy word is
+/// `Unread(Malformed)`, recorded, on its one read and no second.
+#[test]
+fn a_permission_answer_of_neither_word_is_malformed() {
+    let (got, asked) = through(
+        vec![recording("code-host/may-write/permission-no-words.json")],
+        || CodeHost::default().may_write("walter".to_string()),
+    );
+    assert_eq!(
+        word(&got.expect_err("no role word the answer gives")),
+        as_unread(Unread::Malformed)
+    );
+    asked_permission(&asked, "walter");
+}
+
 /// The served reads, whole: the two rest reads, the viewer read,
 /// the persisted code host reads, the ticket realm's reads, the
 /// blueprint realm's edits and the board's files, each named beside the
@@ -500,6 +609,10 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // its own.
         ("code_host", "file", "contents.get"),
         ("code_host", "file-blob", "git.blob.get"),
+        // Whether the account may write on the instance's own
+        // repository, over the collaborator permission route the
+        // identity realm registered.
+        ("code_host", "may-write", "identity.permission"),
     ];
     let got = served_of("code_host");
     assert_eq!(got, want);
