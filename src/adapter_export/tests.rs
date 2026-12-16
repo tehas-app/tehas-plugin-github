@@ -407,12 +407,16 @@
     }
 
     /// The world's outcome as one comparable word.
-    fn word(outcome: &wit_site::Outcome) -> String {
+    pub(crate) fn word(outcome: &wit_site::Outcome) -> String {
         format!("{outcome:?}")
     }
 
     /// An answer of one host word, with the headers and body it carries.
-    fn answered(status: u16, headers: &[(&str, &str)], body: &[u8]) -> Result<Answer, Error> {
+    pub(crate) fn answered(
+        status: u16,
+        headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> Result<Answer, Error> {
         Ok(Answer {
             status,
             headers: headers

@@ -46,13 +46,29 @@ impl wit_site::GuestBlueprints for Blueprints {
             .map_err(|outcome| self.recorded("blueprints", outcome))
     }
 
+    /// The batch of single reads the factory's port makes: one
+    /// `blueprint` a number, at the depth asked, in the order asked,
+    /// each number with its own answer. A number whose read fails is
+    /// that answer's outcome alone, recorded, the others keeping theirs;
+    /// no number asks nothing, and every number is checked by its read
+    /// before that read asks the site (`reads_rest::issue::blueprint`,
+    /// the shape [`Handle::batch`] keeps for the aliased reads).
     fn several(
         &self,
-        _nos: Vec<wit_site::BlueprintNo>,
-        _depth: wit_site::Depth,
+        nos: Vec<wit_site::BlueprintNo>,
+        depth: wit_site::Depth,
     ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::Blueprint>)> {
-        let _ = self.answered("blueprints", "several");
-        Vec::new()
+        let mut host = IssueAsk {
+            port: "blueprints",
+            caller: self.caller.clone(),
+        };
+        let mut answers = Vec::with_capacity(nos.len());
+        for no in nos {
+            let answer = crate::reads_rest::issue::blueprint(&mut host, &no, &depth)
+                .map_err(|outcome| self.recorded("blueprints", outcome));
+            answers.push((no, answer));
+        }
+        answers
     }
 
     /// The issue's rest read, then one page of its comments, whole or
@@ -195,8 +211,23 @@ impl wit_site::GuestBlueprints for Blueprints {
         Ok(took)
     }
 
-    fn attachments(&self, _no: wit_site::BlueprintNo) -> Answer<wit_site::WholeAttachment> {
-        Err(self.answered("blueprints", "attachments"))
+    /// The files the blueprint's text links to on the site's own store:
+    /// the blueprint of the number as `blueprint` reads it at the depth
+    /// of no notes, its body through
+    /// [`crate::web_words::attachments_in`], so the ids are those the
+    /// pure `attachments-in` gives for the same text. The read is the
+    /// blueprint's alone: the files ask no request of their own, and the
+    /// number is checked by the read before any request. A blueprint
+    /// that fails is the whole answer's outcome, recorded.
+    fn attachments(&self, no: wit_site::BlueprintNo) -> Answer<wit_site::WholeAttachment> {
+        let mut host = IssueAsk {
+            port: "blueprints",
+            caller: self.caller.clone(),
+        };
+        let depth = wit_site::Depth::Cut(world::DepthCut { notes: 0 });
+        let blueprint = crate::reads_rest::issue::blueprint(&mut host, &no, &depth)
+            .map_err(|outcome| self.recorded("blueprints", outcome))?;
+        Ok(crate::web_words::attachments_in(&blueprint.body))
     }
 
     /// The files the text links to on the site's own store

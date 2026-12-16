@@ -1,0 +1,26 @@
+{
+  "name": "blueprints.several",
+  "order": 490,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "issues.get",
+      "BodyEdit",
+      "tickets.notes"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "several",
+      "operation": "issues.get",
+      "order": 485,
+      "comment": [
+        "The batch of single reads the factory's port makes: one",
+        "blueprint read a number, in the order asked, each number with",
+        "its own answer."
+      ]
+    }
+  ]
+}
