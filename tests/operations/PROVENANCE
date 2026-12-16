@@ -11,8 +11,10 @@
 # tests/test_operations.py). The factory's vetting tool is the vetting
 # and holds the same laws; this copy exists to fail early.
 # The list is the plugin's own now: the sha256 row below is the digest of
-# these bytes, which the plugin's own laws decide, and the source and
-# revision rows above stay as the lineage of where the texts came from.
+# these bytes, the copy follows the ruled corpus with the time-ordered
+# tags document holding its page size in its text, which the plugin's own
+# laws decide, and the source and revision rows above stay as the lineage
+# of where the texts came from.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = 3d63106e1b8355bd86678f6cb77dd1193565687ce3662af0d198e0449d49a7b8
+operations.sha256 = 5573304412b04db43f70c3580016ac293b9931cce6ce2f8c5ed16c9f2e969fb4

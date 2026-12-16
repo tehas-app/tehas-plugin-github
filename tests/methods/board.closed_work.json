@@ -1,0 +1,11 @@
+{
+  "name": "board.closed_work",
+  "reads": [
+    "BoardClosed",
+    "BoardClosedClosers"
+  ],
+  "entry_rows": [
+    "board.closed-work",
+    "board.closed-work-closers"
+  ]
+}

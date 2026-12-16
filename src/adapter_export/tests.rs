@@ -125,6 +125,18 @@ const COMPOSING_LAWS: &[&str] = &[
     "note_edits_a_page_that_says_more_and_gives_no_mark_is_cut",
     "note_edits_a_failing_read_is_the_answer_and_no_further_page_is_asked",
     "notes_answers_each_edited_item_its_editor_by_one_question_an_item",
+
+    // The timed tags in the document's order: no recording of the
+    // time-ordered document's answer stands here yet.
+    "the_recent_tags_answer_the_timed_tags_in_the_documents_order",
+    // The untimed after the timed, each group keeping its order.
+    "the_recent_tags_put_the_untimed_after_the_timed_each_keeping_its_order",
+    // The cut to the first asked, `more` the page info's own word.
+    "the_recent_tags_are_cut_to_the_first_and_more_is_the_pages_word",
+    // A page saying more on no cursor is the standing read's word.
+    "a_recent_tags_page_saying_more_with_nothing_to_say_so_is_the_reads_word",
+    // A refused page fails the call, never a short list.
+    "a_failing_recent_tags_read_fails_the_call",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
