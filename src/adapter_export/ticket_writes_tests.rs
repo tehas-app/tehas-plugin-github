@@ -333,7 +333,7 @@ fn the_add_part_reads_the_parent_and_the_child_and_posts_once() {
     let posted = Ok(Answer {
         status: 201,
         headers: Vec::new(),
-        body: br#"{}"#.to_vec(),
+        body: br#"[{"id":3001230012,"number":12,"state":"open"}]"#.to_vec(),
     });
     let (got, asked) = through(vec![no_parent, child, posted], || {
         tickets.add_part(key(), wit_site::TicketKey::Number("12".to_string()))
