@@ -5,9 +5,11 @@ A byte copy of the host's route table schema,
 tehas-factory#4432 left it, with one addition of our own taken ahead of
 the factory: a route variable says who gives its value with one word of
 a closed list that now holds `adapter` beside `instance`, `argument`
-and `intent`, and may carry `from`, the port call's word it takes, and
-`words`, the rows that turn the ports' words into the provider's. A
-variable's type may name `cursor`, the page mark's word. `tests/test_methods.py`
+and `intent`, and since tehas-app/tehas-plugin-github#208 `carried`
+beside those four, the figure one of the call's readings answered, and
+may carry `from`, the port call's word it takes, and `words`, the rows
+that turn the ports' words into the provider's. A variable's type may
+name `cursor`, the page mark's word. `tests/test_methods.py`
 reads `src/routes.json` against the copy, so the table and its `methods`
 map are held to the host's own words here, not first at the host's
 vetting. The manifest's `adapter.reach` says which routes may stand at

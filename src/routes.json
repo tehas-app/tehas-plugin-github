@@ -654,6 +654,39 @@
       ]
     },
     {
+      "operation": "issues.unwait",
+      "kind": "rest",
+      "method": "DELETE",
+      "path": "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by/{issue_id}",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "no",
+          "ty": "number",
+          "source": "intent"
+        },
+        {
+          "name": "issue_id",
+          "ty": "number",
+          "source": "carried"
+        }
+      ]
+    },
+    {
       "operation": "comments.update",
       "kind": "rest",
       "method": "PATCH",
@@ -5059,6 +5092,18 @@
         "issues.get",
         "issues.blocked_by",
         "issues.wait"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
+    "ticket-writes.stop_waiting": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "issues.get",
+        "issues.blocked_by",
+        "issues.unwait"
       ],
       "intent": {
         "no": "number"
