@@ -196,10 +196,11 @@ fn open_with<T: Transport>(
 
 /// The repository the host fills in: its owner, which names the head in
 /// the head's read, and its whole name, which every pull request is held
-/// to.
-struct Here {
-    owner: String,
-    name: String,
+/// to. `pub(crate)` for the propose realm, which reads the same answer
+/// by the same holds.
+pub(crate) struct Here {
+    pub(crate) owner: String,
+    pub(crate) name: String,
 }
 
 /// The one read of the repository before an open. The in-tree adapter
@@ -216,7 +217,7 @@ fn repository<T: Transport>(w: &mut Writer<'_, T>) -> Did<Here> {
 /// does not read is `Unread(Malformed)`; a name that is not its owner's
 /// and its name, an owner that is no login, or a page that is not that
 /// name's, is `Unread(Inconsistent)`.
-fn here_of(body: &[u8]) -> Did<Here> {
+pub(crate) fn here_of(body: &[u8]) -> Did<Here> {
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(malformed);
     let full = text("full_name")?;
@@ -242,7 +243,7 @@ fn here_of(body: &[u8]) -> Did<Here> {
 
 /// The read of the open pull requests of `head` in this repository
 /// (open.rs:118-134).
-fn head_call(here: &Here, head: &str) -> Call {
+pub(crate) fn head_call(here: &Here, head: &str) -> Call {
     Call {
         arguments: Vec::new(),
         query: vec![
@@ -279,7 +280,9 @@ fn pulls_in(body: &[u8], here: &Here, head: &str) -> Did<Vec<(wit_site::PostedCh
 }
 
 /// What a settle compares with what was sent (open.rs:212-226).
-struct Shape {
+/// `pub(crate)` beside [`read_pull`], whose answer it is; its fields are
+/// the open's own.
+pub(crate) struct Shape {
     base: String,
     title: String,
     draft: Option<bool>,
@@ -321,7 +324,9 @@ fn read_opened(body: &[u8], here: &Here, head: &str, draft: bool) -> Did<wit_sit
 /// pull request of its number, its head `head` in this repository, and
 /// its state, where it gives one, open: `Unread(Inconsistent)` otherwise.
 /// The name is compared without case, as GitHub's are.
-fn read_pull(v: &Value, here: &Here, head: &str) -> Did<(wit_site::PostedChangeNo, Shape)> {
+/// `pub(crate)` for the propose realm, which holds a head's pulls by
+/// the same rules and reads the head's commit beside them.
+pub(crate) fn read_pull(v: &Value, here: &Here, head: &str) -> Did<(wit_site::PostedChangeNo, Shape)> {
     let number = v
         .get("number")
         .and_then(Value::as_u64)
