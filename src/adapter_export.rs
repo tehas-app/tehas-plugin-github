@@ -808,6 +808,15 @@ const SERVED_READS: &[ServedRead] = &[
         method: "work-item-seen",
         operation: "repos.get",
     },
+    // Whether the account may write on the instance's own
+    // repository, over the collaborator permission route the
+    // identity realm registered: `role_name` answers first, the
+    // legacy permission word only where it is absent
+    ServedRead {
+        port: "code_host",
+        method: "may-write",
+        operation: "identity.permission",
+    },
     ServedRead {
         port: "tickets",
         method: "filed-by",

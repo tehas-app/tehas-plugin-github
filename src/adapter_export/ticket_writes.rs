@@ -193,12 +193,22 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         Err(self.answered("ticket_writes", "stop-waiting"))
     }
 
-    fn assign(&self, _key: wit_site::TicketKey, _who: wit_site::AccountId) -> Answer<()> {
-        Err(self.answered("ticket_writes", "assign"))
+    /// The ticket assigned by its realm function, one `POST` after the
+    /// account read; the words the call gives are the key and the id.
+    fn assign(&self, key: wit_site::TicketKey, who: wit_site::AccountId) -> Answer<()> {
+        let given = vec![key_word(&key), who.clone()];
+        self.wrote("ticket-writes.assign", given, |w| {
+            writes_tickets::assign(w, &key, &who)
+        })
     }
 
-    fn add_part(&self, _parent: wit_site::TicketKey, _child: wit_site::TicketKey) -> Answer<()> {
-        Err(self.answered("ticket_writes", "add-part"))
+    /// The part added by its realm function, one `POST` after the parent
+    /// and child reads; the words the call gives are the two keys.
+    fn add_part(&self, parent: wit_site::TicketKey, child: wit_site::TicketKey) -> Answer<()> {
+        let given = vec![key_word(&parent), key_word(&child)];
+        self.wrote("ticket-writes.add_part", given, |w| {
+            writes_tickets::add_part(w, &parent, &child)
+        })
     }
 
     /// The milestone made by its realm function, one `POST`; the words
