@@ -1,0 +1,237 @@
+//! Executables a test writes and then runs. Cargo runs a crate's tests as
+//! threads of one process, and a fork in any thread copies every open
+//! descriptor of the process. A script the test process holds open for writing
+//! can be copied that way into a child that holds it until its own exec, and
+//! the kernel refuses to exec a file open for writing: ETXTBSY. So the test
+//! process never opens the executable itself. It writes the body to a file
+//! beside it that is never run, and `install` makes the executable in a child
+//! of its own, which no thread of the test process forks from.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+/// The programs no test may reach without a stub of its own. A harness puts
+/// a stub of each first on PATH that records the call and fails.
+pub const DENIED: [&str; 5] = ["docker", "gh", "systemctl", "curl", "ssh"];
+
+/// The name of the systemctl program the tests stub and read the calls of.
+/// One owner here; both harnesses re-export it, a case says `SYSTEMCTL_BIN`.
+pub const SYSTEMCTL_BIN: &str = "systemctl";
+
+/// The name of the docker program the tests stub and read the calls of.
+/// One owner here; a case says `DOCKER_BIN`.
+pub const DOCKER_BIN: &str = "docker";
+
+/// The json flag of the pi-rukas runner. One owner here; the test files
+/// that need it import it directly, a case says `PIRUKAS_JSON`.
+pub const PIRUKAS_JSON: &str = "--json";
+
+/// The outside programs a test stubs to fail and record, to show that a
+/// command that must reach nothing called none of them.
+pub const UNREACHED: [&str; 3] = ["gh", "docker", GIT_BIN];
+
+/// The name of the git program the tests run directly and stub.
+/// One owner here; the update harness re-exports it, every other test
+/// imports it from here.
+pub const GIT_BIN: &str = "git";
+
+/// Make `path` an executable (mode 0755) that holds `body`.
+pub fn write_exe(path: impl AsRef<Path>, body: impl AsRef<[u8]>) -> io::Result<()> {
+    let path = path.as_ref();
+    let body_file = beside(path);
+    fs::write(&body_file, body)?;
+    let made = install(&body_file, path);
+    let _ = fs::remove_file(&body_file);
+    made
+}
+
+/// Make `to` an executable copy of the program `from`.
+pub fn copy_exe(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    install(from.as_ref(), to.as_ref())
+}
+
+/// Make `<dir>/gh` the stub gh of a case: `body` is the shell after the
+/// shebang. The name has one owner here, as the names above; the script of
+/// the case stays with the case, and the count of places that run gh asks
+/// this one.
+pub fn stub_gh(dir: impl AsRef<Path>, body: impl AsRef<str>) -> io::Result<PathBuf> {
+    let gh = dir.as_ref().join("gh");
+    write_exe(&gh, format!("#!/bin/sh\n{}\n", body.as_ref()))?;
+    Ok(gh)
+}
+
+/// Make `<home>/shim/gh` a runnable delegate to the `gh` of the run's PATH,
+/// where a test's stub of gh stands. A set home asks GitHub only through its
+/// shim, and a run stops when the shim cannot be run rather than take gh of
+/// PATH (#3694), so a fixture home that asks GitHub needs a shim. A host's
+/// own `host/shim/gh` keeps a write log and asks for a token, which a fake
+/// has neither use nor means for; this delegate is what a fake installs.
+pub fn install_gh_shim(home: impl AsRef<Path>) -> io::Result<()> {
+    let dir = home.as_ref().join("shim");
+    fs::create_dir_all(&dir)?;
+    write_exe(dir.join("gh"), b"#!/bin/sh\nexec gh \"$@\"\n")
+}
+
+/// Make `to` the program `from` as a hard link, or, where no link can be made
+/// (another file system), a link of one copy this process shares, kept under
+/// the test directories' root. A link is safe while cargo builds: cargo and
+/// its linker write a rebuilt program as a new file, so a link keeps the
+/// program it named. A rewrite of `to` replaces it and leaves `from` as it
+/// was: `install` unlinks the file it writes over.
+pub fn link_exe(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    let (from, to) = (from.as_ref(), to.as_ref());
+    let _ = fs::remove_file(to);
+    if fs::hard_link(from, to).is_ok() {
+        return Ok(());
+    }
+    // Another file system: one copy this process shares, linked from there,
+    // so a host with many tests at once holds each program once per process.
+    let _held = crate::testdir::ROOT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let dir = crate::testdir::root().join(crate::testdir::SHARED);
+    let shared = dir.join(from.to_string_lossy().replace('/', "%"));
+    if !shared.is_file() {
+        fs::create_dir_all(&dir)?;
+        install(from, &shared)?;
+    }
+    fs::hard_link(&shared, to).or_else(|_| install(from, to))
+}
+
+fn beside(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map_or_else(Default::default, |n| n.to_string_lossy());
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    path.with_file_name(format!(".{name}.{}-{n}.body", std::process::id()))
+}
+
+fn install(from: &Path, to: &Path) -> io::Result<()> {
+    let out = Command::new("install")
+        .arg("-m")
+        .arg("0755")
+        .arg(from)
+        .arg(to)
+        .output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "install {} {}: {}",
+        from.display(),
+        to.display(),
+        String::from_utf8_lossy(&out.stderr).trim()
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdir::TestDir;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_written_exe_runs_while_other_threads_fork() {
+        let d = TestDir::new("write-exe");
+        let stop = Arc::new(AtomicBool::new(false));
+        let forks: Vec<_> = (0..32)
+            .map(|_| {
+                let stop = Arc::clone(&stop);
+                std::thread::spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = Command::new("true").status();
+                    }
+                })
+            })
+            .collect();
+        let mut failed = Vec::new();
+        for i in 0..200 {
+            let p = d.join(format!("s{i}"));
+            write_exe(&p, format!("#!/bin/sh\nexit {}\n", i % 7)).unwrap();
+            match Command::new(&p).status() {
+                Ok(s) if s.code() == Some(i % 7) => {}
+                other => failed.push(format!("{i}: {other:?}")),
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        for f in forks {
+            f.join().unwrap();
+        }
+        assert!(failed.is_empty(), "runs that failed: {failed:?}");
+        let left: Vec<_> = fs::read_dir(d.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".body"))
+            .collect();
+        assert!(left.is_empty(), "body files left: {left:?}");
+    }
+
+    #[test]
+    fn a_copied_exe_runs_and_a_rewrite_replaces_it() {
+        let d = TestDir::new("copy-exe");
+        let a = d.join("a");
+        write_exe(&a, "#!/bin/sh\necho one\n").unwrap();
+        let b = d.join("b");
+        copy_exe(&a, &b).unwrap();
+        let out = Command::new(&b).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "one\n");
+        write_exe(&b, "#!/bin/sh\necho two\n").unwrap();
+        let out = Command::new(&b).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "two\n");
+    }
+
+    #[test]
+    fn a_linked_exe_shares_one_copy_and_a_rewrite_leaves_it() {
+        let d = TestDir::new("link-exe");
+        let src = d.join("src");
+        write_exe(&src, "#!/bin/sh\necho one\n").unwrap();
+        let (a, b) = (d.join("a"), d.join("b"));
+        link_exe(&src, &a).unwrap();
+        link_exe(&src, &b).unwrap();
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(
+            fs::metadata(&a).unwrap().ino(),
+            fs::metadata(&b).unwrap().ino()
+        );
+        assert!(fs::metadata(&a).unwrap().nlink() >= 3);
+        write_exe(&b, "#!/bin/sh\necho two\n").unwrap();
+        let run = |p: &Path| {
+            String::from_utf8_lossy(&Command::new(p).output().unwrap().stdout).into_owned()
+        };
+        assert_eq!(run(&a), "one\n");
+        assert_eq!(run(&b), "two\n");
+    }
+
+    #[test]
+    fn the_shim_of_a_home_runs_the_gh_of_path() {
+        let d = TestDir::new("gh-shim");
+        let (home, bin) = (d.join("home"), d.join("bin"));
+        fs::create_dir_all(&bin).unwrap();
+        write_exe(bin.join("gh"), "#!/bin/sh\necho \"gh $*\"\n").unwrap();
+        install_gh_shim(&home).unwrap();
+        let shim = home.join("shim/gh");
+        use std::os::unix::fs::PermissionsExt;
+        assert!(fs::metadata(&shim).unwrap().permissions().mode() & 0o111 != 0);
+        let out = Command::new(&shim)
+            .args(["issue", "view", "7"])
+            .env("PATH", &bin)
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "gh issue view 7\n");
+    }
+
+    #[test]
+    fn a_missing_source_is_an_error_with_the_reason() {
+        let d = TestDir::new("copy-exe-missing");
+        let e = copy_exe(d.join("none"), d.join("b")).unwrap_err();
+        assert!(e.to_string().contains("install"), "{e}");
+        assert!(!d.join("b").exists());
+    }
+}

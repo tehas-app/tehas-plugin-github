@@ -1,11 +1,98 @@
-//! The one pure rule of `tehas-core` that this repository's component
-//! build needs. The item is a copy from the factory's `console/core` at
-//! the revision `crates/PROVENANCE` names, kept whole; nothing here is written
-//! fresh. The factory's crate is a workspace member and no build outside
-//! the factory takes it, so this rule is carried here the way
-//! `crates/tehas-ports` carries the ports: by copy, with one owner left
-//! where it is.
+//! Code the workspace's programs share. Each part here holds one rule that
+//! more than one program keeps, so the rule is written once.
 
-#![forbid(unsafe_code)]
-
+pub mod access;
+pub mod accounts;
+#[cfg(feature = "mask")]
+pub mod approval;
+pub mod blockers;
+#[cfg(feature = "mask")]
+pub mod call;
+#[cfg(feature = "mask")]
+pub mod credit;
+pub mod cycle_notes;
+pub mod depth;
+pub mod disk;
+pub mod driver;
+pub mod egress;
+#[cfg(feature = "mask")]
+pub mod end_fault;
+pub mod env_file;
+pub mod events;
+pub mod exit;
+pub mod features;
+pub mod file;
+pub mod forge;
+// The fuzz bodies of #3352, for the workspace in ../../fuzz, and the
+// fixed corpora that run as unit tests at the foot of src/fuzz.rs. A
+// build for shipping leaves them out.
+#[cfg(any(feature = "fuzzing", test))]
+#[doc(hidden)]
+pub mod fuzz;
+#[cfg(feature = "mask")]
+pub mod github_fails;
+pub mod grammar;
+pub mod grant;
+pub mod hold;
+pub mod home;
+pub mod hostnet;
+pub mod install;
+pub mod issue_feed;
+pub mod issue_pull;
+#[cfg(feature = "mask")]
+pub mod journal;
+pub mod jq;
+pub mod kinds;
+pub mod label_pins;
+pub mod ledger;
+pub mod limit;
+pub mod lock;
+mod loose;
+#[cfg(feature = "mask")]
+pub mod mask;
+pub mod models;
+pub mod order;
+pub mod out;
+pub mod outcome;
+pub mod outside;
+pub mod parts;
+pub mod pause;
+pub mod plan;
+pub mod plugin;
+#[cfg(feature = "mask")]
+pub mod question;
+pub mod queue_lists;
+#[cfg(feature = "mask")]
+pub mod raise;
+pub mod read_only;
+pub mod release;
+#[cfg(feature = "mask")]
+pub mod retry;
+pub mod rukas;
+pub mod sandbox;
+pub mod secret;
+pub mod settings;
+#[cfg(feature = "mask")]
+pub mod size;
+pub mod slice;
+pub mod snapshot;
+pub mod starts;
 pub mod sum;
+pub mod tail;
+pub mod testdir;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
+pub mod text;
+pub mod textcheck;
+pub mod time;
+pub mod units;
+#[cfg(feature = "mask")]
+pub mod verb;
+pub mod version;
+
+/// The present moment, as a `SystemTime`: what stamps the day book's
+/// asks and settles. Built from the one clock in `crate::time`, so no
+/// host code outside it reads the host's clock.
+fn moment() -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::from_millis(time::now_ms().max(0) as u64)
+}

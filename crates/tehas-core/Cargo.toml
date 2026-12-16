@@ -1,16 +1,140 @@
-# The one pure rule of the factory's core that the component's core calls:
-# the sum of a corpus document. It is copied from the factory's `console/core`
-# at the revision crates/PROVENANCE names, because that crate is a workspace
-# member of the factory and no build outside it can take it: tehas-ports is the
-# ports' vendoring, and this rule joins it the same way for the
-# component build. The rule's owner stays the factory: a change there is
-# brought here by a commit that says so, and this copy moves whole or not
-# at all.
+# What the console, analytics, the MCP server and the store share: the mask,
+# the clock and civil dates, the read of a host file, the host's models.json,
+# the one lock probe, the argument grammars and the slow notices a cycle's record keeps. A library
+# member of the workspace in ../Cargo.toml. The mask, and the questions with
+# the park signature, are a feature.
 [package]
 name = "tehas-core"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
 publish = false
 
+[lib]
+name = "tehas_core"
+path = "src/lib.rs"
+
+[features]
+mask = [
+    "dep:regex",
+    "dep:html5ever",
+    "dep:oxc_allocator",
+    "dep:oxc_ast",
+    "dep:oxc_ast_visit",
+    "dep:oxc_parser",
+    "dep:oxc_semantic",
+    "dep:oxc_span",
+    "dep:url",
+    "dep:cssparser",
+]
+# The test helpers of src/testing.rs, for the workspace's test targets: a
+# crate reaches them by enabling this in its dev-dependencies. A build for
+# shipping leaves them out (#4018).
+testing = []
+# The fuzz surface (#3352): one default-off feature opens the
+# `#[doc(hidden)]` fuzz bodies of src/fuzz.rs, which the fuzz workspace and
+# the fixed-corpus tests drive. It asks for `mask`: the page reader and the
+# JavaScript reader of vetting are what it reads, and those are the mask's.
+# A production build gains no new public surface.
+fuzzing = ["mask"]
+# The verification of the signed vetted list (plugin spec 2.0.0 part 4,
+# tehas-app/tehas-factory#3302): the reader and the rules of 4.1 build
+# without it, and only the adapter of src/plugin/vetted/verify.rs names
+# these crates. The defaults stay off: tuf is out, so the trust root is a
+# release file and never fetched, and tokio with it; the network clients
+# of rekor and tsa are out. sigstore-crypto has one crypto provider,
+# aws-lc-rs, and no RustCrypto path to fall back to: with no provider
+# installed it panics on any well formed bundle. The provider is on under
+# this feature only, so the verify path has one and no default build
+# compiles its C code.
+vetted-list = [
+    "dep:sigstore-verify",
+    "dep:sigstore-bundle",
+    "dep:sigstore-trust-root",
+    "dep:sigstore-types",
+    "dep:sigstore-rekor",
+    "dep:sigstore-merkle",
+    "dep:sigstore-crypto",
+]
+
 [dependencies]
-sha2 = "0.11"
+regex = { version = "1", optional = true }
+# The tokenizer and the tree builder of the WHATWG HTML standard, which a
+# plugin's pages are read with (src/plugin/page.rs), by vetting and by the
+# gate's policy.
+html5ever = { version = "0.40", optional = true }
+# The URL parser of the WHATWG URL standard, which vetting resolves each
+# address a plugin's code, pages and sheets name with (src/plugin/dist.rs).
+url = { version = "2", optional = true }
+# The tokenizer of CSS Syntax Level 3, which vetting reads a plugin's
+# sheets with (src/plugin/dist/web.rs).
+cssparser = { version = "0.38", optional = true }
+# A parser of JavaScript, which vetting reads a plugin's code with
+# (src/plugin/dist/js.rs): the tree, its arena and its walk.
+oxc_allocator = { version = "0.161", optional = true }
+oxc_ast = { version = "0.161", optional = true }
+oxc_ast_visit = { version = "0.161", optional = true }
+oxc_parser = { version = "0.161", default-features = false, optional = true }
+# The early errors of strict code, which the parser leaves to a later pass.
+oxc_semantic = { version = "0.161", default-features = false, optional = true }
+oxc_span = { version = "0.161", optional = true }
+# The store's answers the events are built from, read as typed rows
+# (src/raise.rs).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The reader of TOML, which reads the root tehas.toml of a repository for
+# the left out paths of its plugin table (src/plugin/narrow.rs).
+toml = { version = "1.2.2", default-features = false, features = ["parse", "serde"] }
+# The sha256 of bytes (src/sum.rs). The rules of the signed list take a
+# digest over the candidate bytes they hand the verifier, and those rules
+# build without the mask (tehas-app/tehas-factory#4792), so the helper and
+# its crate are always built, never held behind a feature.
+sha2 = "0.10"
+# The headings and HTML of a plugin's skill as CommonMark reads them
+# (src/plugin/skill.rs). The same version as tehas-wiki-render, with no
+# feature: only the parser.
+pulldown-cmark = { version = "0.13", default-features = false }
+# The opens of `git.status` (src/plugin/gitcall.rs): each part of a work
+# tree path opened from the one before, no symbolic link followed, and
+# the stat data of the open file, with no unsafe code.
+rustix = { version = "1", default-features = false, features = ["fs", "net", "std", "event"] }
+# git's blob id of a work tree file that `git.status` reads, with the
+# collision check git itself makes.
+sha1dc = { version = "0.1", default-features = false }
+# The envelope of the event that asks a plugin's hook (src/plugin/hook.rs,
+# src/plugin/run.rs): the ports are inward of everything in core.
+tehas-ports = { path = "../ports" }
+# The Sigstore verification family of the Sigstore organization
+# (sigstore/sigstore-rust), which reads the signed vetted list and its
+# bundle (src/plugin/vetted.rs, plugin spec 2.0.0 part 4;
+# tehas-app/tehas-factory#3302). Named dependencies of the `vetted-list`
+# feature only, each at the one version the release pins: `verify` is the
+# verifier (chain against the pinned root, log entry, artifact signature),
+# `bundle` parses the bundle, `trust-root` parses the pinned root from the
+# bytes the release carries, and `types`, `rekor`, `merkle` and `crypto`
+# are named so the lockfile records them as asks of this crate, the same
+# crates `verify` pulls. The defaults stay off (see `[features]`).
+sigstore-verify = { version = "=0.18.0", default-features = false, features = ["rustls"], optional = true }
+sigstore-bundle = { version = "=0.18.0", default-features = false, optional = true }
+sigstore-trust-root = { version = "=0.18.0", default-features = false, optional = true }
+sigstore-types = { version = "=0.18.0", default-features = false, optional = true }
+sigstore-rekor = { version = "=0.18.0", default-features = false, optional = true }
+sigstore-merkle = { version = "=0.18.0", default-features = false, optional = true }
+sigstore-crypto = { version = "=0.18.0", default-features = false, features = ["aws-lc-rs"], optional = true }
+
+[dev-dependencies]
+# The link rule, which the issue feed's tests read links by. The feed itself
+# takes it as a parameter: core depends on nothing of the workspace.
+attach = { path = "../attach" }
+# The patterns of api/plugin-manifest.schema.json, which the manifest's tests
+# hold the reader to.
+regex = "1"
+# A second reader of CommonMark, which the skill's tests hold the text a
+# chat gets to (src/plugin/skill.rs): the same version as tehas-github, with
+# no feature. Tests only: a build for shipping leaves it out.
+comrak = { version = "=0.28.0", default-features = false }
+
+# Kani proofs sit in #[cfg(kani)] modules; the Kani job of
+# the release gate (.github/workflows/release-gate.yml) runs them.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
