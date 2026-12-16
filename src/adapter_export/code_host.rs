@@ -1,4 +1,29 @@
 use super::*;
+use serde_json::Value;
+
+/// The reader of the may-write read: whether the account may write,
+/// as the factory's `may_write_of` reads the permission answer
+/// (`port/code_host/reviews.rs`): `role_name` answers first, the
+/// legacy `permission` word only where `role_name` is missing or
+/// null; a role of `admin`, `maintain` or `write` may write, any
+/// other role may not, and an answer of neither word is no answer,
+/// `Unread(Malformed)` — as an answer that does not parse, or that
+/// carries a word which is neither a string nor null.
+fn read_may_write(_headers: &[(String, String)], body: &[u8]) -> Got<bool> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
+    let word = |name: &str| -> Got<Option<&str>> {
+        match v.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(word)) => Ok(Some(word.as_str())),
+            Some(_) => Err(Unread::Malformed),
+        }
+    };
+    match word("role_name")?.or(word("permission")?) {
+        Some("admin") | Some("maintain") | Some("write") => Ok(true),
+        Some(_) => Ok(false),
+        None => Err(Unread::Malformed),
+    }
+}
 
 impl CodeHost {
     /// The account asking, where the read is of the handle's own author:
@@ -126,13 +151,35 @@ impl wit_site::GuestCodeHost for CodeHost {
         Ok(Some(commit))
     }
 
+    /// The contents of one file at one revision, read over the rest
+    /// API as the industry port reads it (`port/code_host.rs`,
+    /// `file_of`, `src/reads_file.rs`): the contents read by path with
+    /// the revision whole under `ref`, only a file kind answering — a
+    /// folder's list, a symlink form or a submodule answers
+    /// `NotFound` — a size past the caller's limit refusing
+    /// `Unread(TooLarge)` with no second read taken, an inline base64
+    /// answer decoding straight, and any other answer following the
+    /// blob by the sha the first answer named, the blob's own sha held
+    /// to it or the answer `Unread(Inconsistent)`; a blob that is not
+    /// base64 or carries no content is `Unread(Malformed)`. Before any
+    /// request: the path of no `..` segment, no leading slash, no query
+    /// mark and no fragment mark, the revision whole by the table's
+    /// `sha` and `ref` rules, and the limit a decimal size — the
+    /// ports' `Refused(Invalid)`, recorded, with nothing asked. Every
+    /// failure of the read is recorded as the port records them,
+    /// through the same asker the other rest readers ride.
     fn file(
         &self,
-        _path: wit_site::RepoPath,
-        _at: wit_site::Rev,
-        _limit: String,
+        path: wit_site::RepoPath,
+        at: wit_site::Rev,
+        limit: String,
     ) -> Answer<Vec<u8>> {
-        Err(self.answered("code_host", "file"))
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_file::file(&mut host, path.as_str(), &at, limit.as_str())
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// A served persisted read: the body names `PullsList` and gives no
@@ -310,8 +357,29 @@ impl wit_site::GuestCodeHost for CodeHost {
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
-    fn may_write(&self, _who: wit_site::Login) -> Answer<bool> {
-        Err(self.answered("code_host", "may-write"))
+    /// Whether the account may write on the instance's own repository,
+    /// read over the collaborator permission route the identity realm
+    /// registered (the factory's `may_write_of`,
+    /// `port/code_host/reviews.rs`): the one permission read of the
+    /// handle's own repository, the name encoded for the path the same
+    /// way the standing read encodes its login
+    /// ([`crate::reads_identity::PERMISSION`]). Before any request: the
+    /// name of the account, which stands in the path — a name outside
+    /// the login shape is the ports' `Refused(Invalid)`, recorded, with
+    /// nothing asked. `role_name` answers first, the legacy permission
+    /// word only where it is absent, and every other arm reads by the
+    /// two tables.
+    fn may_write(&self, who: wit_site::Login) -> Answer<bool> {
+        let check = routes::check_value("login", who.as_str()).map_err(|_| Refusal::Invalid);
+        checked_on(self, "code_host", check)?;
+        let call = Call {
+            arguments: vec![("login".to_string(), who.to_string())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        self.read_words("code_host", "may-write", call, read_may_write)
     }
 
     /// The checks of a commit, whole, as the checks reader reads them

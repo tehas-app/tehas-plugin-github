@@ -22,10 +22,6 @@ fn every_write_on_an_opened_handle_is_refused_unasked_and_recorded() {
     };
     let ticket_calls: Vec<RefusedCall<TicketWrites>> = vec![
         (
-            "set-kind",
-            held(move |h: &TicketWrites| h.set_kind(key(), Some(wit_site::Kind::Task))),
-        ),
-        (
             "wait-on",
             held(move |h: &TicketWrites| h.wait_on(key(), wit_site::Item::Ticket(key()))),
         ),
@@ -34,26 +30,6 @@ fn every_write_on_an_opened_handle_is_refused_unasked_and_recorded() {
             held(move |h: &TicketWrites| {
                 h.stop_waiting(key(), wit_site::Item::Change("4".to_string()))
             }),
-        ),
-        (
-            "assign",
-            held(move |h: &TicketWrites| h.assign(key(), "someone".to_string())),
-        ),
-        (
-            "add-part",
-            held(move |h: &TicketWrites| h.add_part(key(), key())),
-        ),
-        (
-            "new-target",
-            held(|h: &TicketWrites| h.new_target("target".to_string(), None)),
-        ),
-        (
-            "edit-target",
-            held(|h: &TicketWrites| h.edit_target("1".to_string(), wit_site::TargetEdit::Close)),
-        ),
-        (
-            "set-target",
-            held(move |h: &TicketWrites| h.set_target(key(), None)),
         ),
     ];
     law(&tickets, ticket_calls, TicketWrites::take_reports, created);
@@ -176,4 +152,318 @@ fn a_filed_ticket_asks_its_one_post_and_records_its_failure_once() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].port, world::PortName::Tickets);
     assert_eq!(rows[0].calls, 1, "{rows:?}");
+}
+
+/// The kind set goes through the funnel to its one `PATCH`; the answer
+/// that names the type asked stands, asked once, with nothing on the
+/// handle's tally.
+#[test]
+fn the_kind_set_asks_its_one_patch_and_stands_on_its_answer() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let answer = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"number":7,"type":{"name":"Task"}}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![answer], || {
+        tickets.set_kind(key(), Some(wit_site::Kind::Task))
+    });
+    got.expect("the kind set");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// The target set reads the issue first and, finding another milestone
+/// on it, sends its one `PATCH`; the answer that names the milestone
+/// asked stands, with nothing on the tally.
+#[test]
+fn the_target_set_reads_the_issue_first_and_sends_one_patch() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let issue = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"number":7,"html_url":"https://github.com/acme/widget/issues/7","title":"Plan","body":"","state":"open","comments":0,"milestone":null}"#.to_vec(),
+    });
+    let answer = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"number":7,"milestone":{"number":3,"title":"Q1","state":"open","due_on":null}}"#
+            .to_vec(),
+    });
+    let (got, asked) = through(vec![issue, answer], || {
+        tickets.set_target(key(), Some("3".to_string()))
+    });
+    got.expect("the target set");
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// A target the issue already has is done with the read alone: the
+/// issue is asked, nothing is sent.
+#[test]
+fn a_target_already_there_is_done_with_nothing_sent() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let issue = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"number":7,"html_url":"https://github.com/acme/widget/issues/7","title":"Plan","body":"","state":"open","comments":0,"milestone":{"number":3,"title":"Q1","state":"open","due_on":null}}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![issue], || {
+        tickets.set_target(key(), Some("3".to_string()))
+    });
+    got.expect("the target already there");
+    assert_eq!(asked.len(), 1, "the set asked beyond the read: {asked:?}");
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// The assign reads the account first and sends its one `POST`: the
+/// account read, then the assignees post whose answer lists the account
+/// asked. Two asks, one of them a write, with nothing on the tally.
+#[test]
+fn the_assign_reads_the_account_first_and_sends_one_post() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let account = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"id":102,"login":"Bob","type":"User"}"#.to_vec(),
+    });
+    let posted = Ok(Answer {
+        status: 201,
+        headers: Vec::new(),
+        body: br#"{"number":7,"assignees":[{"id":102,"login":"Bob"}]}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![account, posted], || tickets.assign(key(), "102".to_string()));
+    got.expect("the ticket assigned");
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(asked[1].method, "POST");
+    let body = String::from_utf8(asked[1].body.clone().expect("a body"));
+    assert_eq!(body.expect("text"), r#"{"assignees":["Bob"]}"#);
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// A bot is not assignable: the account is read, nothing is sent, and
+/// the refusal is one row of the handle's tally.
+#[test]
+fn an_assign_of_a_bot_is_refused_with_nothing_sent() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let account = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"id":900,"login":"tehas-bot[bot]","type":"Bot"}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![account], || tickets.assign(key(), "900".to_string()));
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Invalid))
+        ),
+        "{got:?}"
+    );
+    assert_eq!(asked.len(), 1, "the post was sent after all: {asked:?}");
+    let rows = tickets.take_reports();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].port, world::PortName::Tickets);
+}
+
+/// An answer that drops the assignee without a word is refused: the
+/// write never rests on its status alone, and the refusal is one row.
+#[test]
+fn an_assign_whose_answer_drops_the_assignee_is_refused() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let account = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"id":102,"login":"Bob","type":"User"}"#.to_vec(),
+    });
+    let posted = Ok(Answer {
+        status: 201,
+        headers: Vec::new(),
+        body: br#"{"number":7,"assignees":[]}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![account, posted], || tickets.assign(key(), "102".to_string()));
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Invalid))
+        ),
+        "{got:?}"
+    );
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+}
+
+/// A part added reads the child's parent and the child, and posts once
+/// to the parent's sub-issues, carrying the figure the child's own read
+/// answered: three asks, one of them a write, with nothing on the tally.
+#[test]
+fn the_add_part_reads_the_parent_and_the_child_and_posts_once() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let no_parent = Ok(Answer {
+        status: 404,
+        headers: Vec::new(),
+        body: br#"{"message":"Not Found"}"#.to_vec(),
+    });
+    let child = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"id":3001230012,"number":12,"html_url":"https://github.com/acme/widget/issues/12","title":"Part","body":"","state":"open","comments":0}"#.to_vec(),
+    });
+    let posted = Ok(Answer {
+        status: 201,
+        headers: Vec::new(),
+        body: br#"{}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![no_parent, child, posted], || {
+        tickets.add_part(key(), wit_site::TicketKey::Number("12".to_string()))
+    });
+    got.expect("the part added");
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked[0].method, "GET");
+    assert_eq!(asked[1].method, "GET");
+    assert_eq!(asked[2].method, "POST");
+    let body = String::from_utf8(asked[2].body.clone().expect("a body"));
+    assert_eq!(body.expect("text"), r#"{"sub_issue_id":3001230012}"#);
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// A child whose parent is the ticket asked is done with the read
+/// alone: the parent is asked, nothing is sent.
+#[test]
+fn a_part_already_there_is_done_with_nothing_sent() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let parent = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"number":7,"html_url":"https://github.com/acme/widget/issues/7","title":"Plan","body":"","state":"open","comments":0}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![parent], || {
+        tickets.add_part(key(), wit_site::TicketKey::Number("12".to_string()))
+    });
+    got.expect("the part already there");
+    assert_eq!(asked.len(), 1, "the post asked beyond the read: {asked:?}");
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// Another parent is refused and the child is never moved: the parent
+/// is asked once, nothing else is asked, and the refusal is one row.
+#[test]
+fn another_parent_is_refused_and_the_child_never_moves() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let parent = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"number":9,"html_url":"https://github.com/acme/widget/issues/9","title":"Other","body":"","state":"open","comments":0}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![parent], || {
+        tickets.add_part(key(), wit_site::TicketKey::Number("12".to_string()))
+    });
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Invalid))
+        ),
+        "{got:?}"
+    );
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+}
+
+/// A ticket asked to be its own part is refused the cycle before any
+/// request, and the refusal is one row.
+#[test]
+fn a_ticket_asked_to_be_its_own_part_is_refused_unasked() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let (got, asked) = through(Vec::new(), || tickets.add_part(key(), key()));
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Cycle))
+        ),
+        "{got:?}"
+    );
+    assert!(asked.is_empty(), "the cycle asked the host: {asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+}
+
+/// A milestone made asks its one `POST` and answers its number, the
+/// target's id; nothing reaches the tally.
+#[test]
+fn a_made_target_answers_the_number_of_its_one_post() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let made = Ok(Answer {
+        status: 201,
+        headers: Vec::new(),
+        body: br#"{"number":5,"title":"Q1","state":"open","due_on":"2026-12-31T12:00:00Z"}"#
+            .to_vec(),
+    });
+    let (got, asked) = through(vec![made], || tickets.new_target("Q1".to_string(), None));
+    assert_eq!(got.expect("the milestone made"), "5");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// A milestone closed asks its one `PATCH`; the answer that shows the
+/// state asked stands, with nothing on the tally.
+#[test]
+fn an_edited_target_asks_its_one_patch_and_stands_on_its_answer() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let answer = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"number":1,"title":"Q1","state":"closed","due_on":null}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![answer], || {
+        tickets.edit_target("1".to_string(), wit_site::TargetEdit::Close)
+    });
+    got.expect("the milestone closed");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(tickets.take_reports().is_empty());
 }

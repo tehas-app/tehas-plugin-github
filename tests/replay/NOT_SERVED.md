@@ -11,16 +11,10 @@ the issue named in full by its repository and number.
 | subject | reason | issue |
 | --- | --- | --- |
 | ticket_writes.reopen | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
-| ticket_writes.set-kind | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.set-priority | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.wait-on | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.stop-waiting | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
-| ticket_writes.assign | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
-| ticket_writes.add-part | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.remove-part | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
-| ticket_writes.new-target | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
-| ticket_writes.edit-target | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
-| ticket_writes.set-target | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
 | blueprint_writes.close | answers `Refused(Unsupported)` with no request, as the in-tree adapter does (port/blueprint_writes.rs:233-235) | tehas-app/tehas-plugin-github#56 |
 | blueprint_writes.edit-comment | built behind one switch, it answers `Refused(Unsupported)` with no request: a comment edited since it was written is refused by the reads (who edited it is no word of the rest answer), so a served edit would make its own comment and its blueprint's comment page unreadable; the edit is served once the editor read is served | tehas-app/tehas-plugin-github#57 |
 | code_host_writes.set-status | the handle answers `Refused(Unsupported)` with no request: no realm function serves it at rc.6 | tehas-app/tehas-plugin-github#56 |
@@ -52,8 +46,6 @@ the issue named in full by its repository and number.
 | tickets.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.delta | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.file | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| code_host.may-write | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.delta | no document of the persisted corpus lists the changes and their comments changed since a cursor oldest first, and the rest lists carry no such filter over changes: `PullsList` sorts by update but holds no since, and the issue comments' `since` names no change, so no request answers the page a cursor resumes after | tehas-app/tehas-plugin-github#57 |
 | blueprints.fetch | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |

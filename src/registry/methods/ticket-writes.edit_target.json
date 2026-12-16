@@ -1,0 +1,14 @@
+{
+  "name": "ticket-writes.edit_target",
+  "order": 516,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "milestones.update"
+    ],
+    "intent": {
+      "id": "bigid"
+    }
+  }
+}

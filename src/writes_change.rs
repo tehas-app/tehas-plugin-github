@@ -1228,7 +1228,8 @@ fn carried(field: &Field, given: &[String]) -> bool {
             Piece::Given(w) => its_own(w),
             Piece::Kept(_) => false,
         }),
-        Field::Word(_) | Field::Words(_) | Field::Flag(_) => true,
+        Field::Word(_) | Field::Words(_) | Field::Flag(_) | Field::Null => true,
+        Field::Login(_) | Field::Figure(_) => false,
     }
 }
 

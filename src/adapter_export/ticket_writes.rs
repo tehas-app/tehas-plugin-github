@@ -172,8 +172,17 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         })
     }
 
-    fn set_kind(&self, _key: wit_site::TicketKey, _kind: Option<wit_site::Kind>) -> Answer<()> {
-        Err(self.answered("ticket_writes", "set-kind"))
+    /// The kind set by its realm function, one `PATCH` of the issue; the
+    /// words the call gives are the key and, for a project's own type,
+    /// its name. What stops it is written to the tally once.
+    fn set_kind(&self, key: wit_site::TicketKey, kind: Option<wit_site::Kind>) -> Answer<()> {
+        let mut given = vec![key_word(&key)];
+        if let Some(wit_site::Kind::Other(name)) = &kind {
+            given.push(name.clone());
+        }
+        self.wrote("ticket-writes.set_kind", given, |w| {
+            writes_tickets::set_kind(w, &key, kind.as_ref())
+        })
     }
 
     fn wait_on(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
@@ -184,28 +193,73 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         Err(self.answered("ticket_writes", "stop-waiting"))
     }
 
-    fn assign(&self, _key: wit_site::TicketKey, _who: wit_site::AccountId) -> Answer<()> {
-        Err(self.answered("ticket_writes", "assign"))
+    /// The ticket assigned by its realm function, one `POST` after the
+    /// account read; the words the call gives are the key and the id.
+    fn assign(&self, key: wit_site::TicketKey, who: wit_site::AccountId) -> Answer<()> {
+        let given = vec![key_word(&key), who.clone()];
+        self.wrote("ticket-writes.assign", given, |w| {
+            writes_tickets::assign(w, &key, &who)
+        })
     }
 
-    fn add_part(&self, _parent: wit_site::TicketKey, _child: wit_site::TicketKey) -> Answer<()> {
-        Err(self.answered("ticket_writes", "add-part"))
+    /// The part added by its realm function, one `POST` after the parent
+    /// and child reads; the words the call gives are the two keys.
+    fn add_part(&self, parent: wit_site::TicketKey, child: wit_site::TicketKey) -> Answer<()> {
+        let given = vec![key_word(&parent), key_word(&child)];
+        self.wrote("ticket-writes.add_part", given, |w| {
+            writes_tickets::add_part(w, &parent, &child)
+        })
     }
 
-    fn new_target(&self, _title: String, _due: Option<wit_site::At>) -> Answer<wit_site::TargetId> {
-        Err(self.answered("ticket_writes", "new-target"))
+    /// The milestone made by its realm function, one `POST`; the words
+    /// the call gives are the title and the due date as the realm sends
+    /// it, the day at noon UTC, a pure function of the call's own time.
+    fn new_target(&self, title: String, due: Option<wit_site::At>) -> Answer<wit_site::TargetId> {
+        let mut given = vec![title.clone()];
+        if let Some(at) = due {
+            if let Ok(word) = writes_tickets::due_text(at) {
+                given.push(word);
+            }
+        }
+        self.wrote("ticket-writes.new_target", given, |w| {
+            writes_tickets::new_target(w, &title, due)
+        })
     }
 
-    fn edit_target(&self, _id: wit_site::TargetId, _edit: wit_site::TargetEdit) -> Answer<()> {
-        Err(self.answered("ticket_writes", "edit-target"))
+    /// The milestone changed by its realm function, one `PATCH` of that
+    /// milestone alone; the words the call gives are its id and, for a
+    /// retitle and a due date, the text and the day as the realm sends
+    /// them.
+    fn edit_target(&self, id: wit_site::TargetId, edit: wit_site::TargetEdit) -> Answer<()> {
+        let mut given = vec![id.clone()];
+        if let wit_site::TargetEdit::Retitle(title) = &edit {
+            given.push(title.clone());
+        }
+        if let wit_site::TargetEdit::Due(Some(at)) = &edit {
+            if let Ok(word) = writes_tickets::due_text(*at) {
+                given.push(word);
+            }
+        }
+        self.wrote("ticket-writes.edit_target", given, |w| {
+            writes_tickets::edit_target(w, &id, &edit)
+        })
     }
 
+    /// The target set by its realm function: the issue read, then one
+    /// `PATCH`; the words the call gives are the key and the target's
+    /// id when the call carries one.
     fn set_target(
         &self,
-        _key: wit_site::TicketKey,
-        _target: Option<wit_site::TargetId>,
+        key: wit_site::TicketKey,
+        target: Option<wit_site::TargetId>,
     ) -> Answer<()> {
-        Err(self.answered("ticket_writes", "set-target"))
+        let mut given = vec![key_word(&key)];
+        if let Some(word) = &target {
+            given.push(word.clone());
+        }
+        self.wrote("ticket-writes.set_target", given, |w| {
+            writes_tickets::set_target(w, &key, target.as_ref())
+        })
     }
 }
 

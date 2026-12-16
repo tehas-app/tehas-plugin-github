@@ -229,6 +229,101 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         }),
     );
 
+    // The kind and the target: the kind is the issue's one PATCH, the
+    // target the read before it and its timing-out PATCH settled by one
+    // read of the issue again; the milestone made asks its one POST and
+    // changed its one PATCH of that milestone alone.
+    add(
+        "ticket-writes.set_kind",
+        asked(&m, fake(), None, strings(&["7", "Bug"]), |w| {
+            let _ = writes_tickets::set_kind(w, &seven(), Some(&wit::Kind::Bug));
+        }),
+    );
+    add(
+        "ticket-writes.set_target",
+        asked(&m, fake(), None, strings(&["7", "13"]), |w| {
+            let _ = writes_tickets::set_target(w, &seven(), Some(&"13".to_string()));
+        }),
+    );
+    add(
+        "ticket-writes.new_target",
+        asked(
+            &m,
+            Fake::new(&m).on("milestones.create", ok(201, br#"{"number":5}"#.to_vec())),
+            None,
+            strings(&["v2.1", "2026-01-16T12:00:00Z"]),
+            |w| {
+                let _ = writes_tickets::new_target(w, "v2.1", Some(1_768_578_300));
+            },
+        ),
+    );
+    add(
+        "ticket-writes.edit_target",
+        asked(
+            &m,
+            Fake::new(&m).on(
+                "milestones.update",
+                ok(
+                    200,
+                    br#"{"number":3,"title":"v2","state":"open","due_on":null}"#.to_vec(),
+                ),
+            ),
+            None,
+            strings(&["3"]),
+            |w| {
+                let _ = writes_tickets::edit_target(w, &"3".to_string(), &wit::TargetEdit::Close);
+            },
+        ),
+    );
+
+    // The assign and the part: the account read then the assignees
+    // post, and the parent read (finding none), the child read and the
+    // sub-issues post.
+    add(
+        "ticket-writes.assign",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.assign")
+                .on(
+                    "identity.user_by_id",
+                    ok(200, recorded("identity", "user-102.json")),
+                )
+                .on(
+                    "issues.assignees",
+                    ok(201, recorded("writes_tickets", "assignees-7.json")),
+                ),
+            None,
+            strings(&["7", "102"]),
+            |w| {
+                let _ = writes_tickets::assign(w, &seven(), "102");
+            },
+        ),
+    );
+    add(
+        "ticket-writes.add_part",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.add_part")
+                .on("issues.parent", ok(404, b"{}".to_vec()))
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-12.json")),
+                )
+                .on("issues.sub_issues", ok(201, b"{}".to_vec())),
+            None,
+            strings(&["7", "12"]),
+            |w| {
+                let _ = writes_tickets::add_part(
+                    w,
+                    &seven(),
+                    &wit::TicketKey::Number("12".to_string()),
+                );
+            },
+        ),
+    );
+
     // The step: four drives, one part each, held together by the entry:
     // the note's POST timing out settles on the notes, the mark and the
     // unmark send their one label write, the close PATCHes after its
