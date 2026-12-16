@@ -42,12 +42,17 @@
 //!   `pull_held`); a marker edit is `Refused(Unsupported)` before any
 //!   request, as the component writes no markers beside a change body
 //!   yet, and a blank title or a body with marker syntax
-//!   `Refused(Invalid)`; what does not differ from what was read is not
-//!   sent, and nothing to send is done with the read link. Else one
-//!   `PATCH` of `pulls.update` carries the new title and body, each the
-//!   call's word whole: as the component sends no bytes it read, the
-//!   body goes whole as the call gave it, and the closing lines the old
-//!   body held stay only where the call's body holds them too.
+//!   `Refused(Invalid)`. When the call gives a body, the closing lines
+//!   the old body held come back on the sent text as [`with_closes`]
+//!   writes them, and a line GitHub reads that the new text holds
+//!   already is not doubled (the built-in adapter's `edit_of`,
+//!   `closes_tail` and `with_closes`). What does not differ from what
+//!   was read is not sent, and nothing to send is done with the read
+//!   link. Else one `PATCH` of `pulls.update` carries the new title and
+//!   body, every word of them the call's own or the code's own: a
+//!   closing line the composition adds whose number no word of the call
+//!   holds is `Refused(Unsupported)` with nothing sent, as the send
+//!   holds no bytes the component read (src/writes_rest.rs).
 //! - A close reads the change: closed is done with nothing sent, merged
 //!   is `Refused(Invalid)` (tehas-ports' fake); else one `PATCH` of
 //!   `pulls.update` sets the state `closed`.
@@ -154,10 +159,15 @@ pub fn comment_change<T: Transport>(
 /// edited (code_host_writes.rs:654-698, `edit_of`). A marker edit is
 /// `Refused(Unsupported)` before any request, as here the component
 /// writes no markers beside a change body; a blank title and a body
-/// with marker syntax are `Refused(Invalid)`; the pull request read,
-/// then one `PATCH` of what differs from what was read. A `PATCH` that
-/// leaves the change as it was is `Forbidden` (the built-in adapter's
-/// `NOT_APPLIED`); one that may have landed is settled by one read.
+/// with marker syntax are `Refused(Invalid)`; when the call gives a
+/// body, the closing lines the old body held come back on the sent
+/// text as [`with_closes`] writes them, and the edit is
+/// `Refused(Unsupported)` with nothing sent when such a line's number
+/// is no word of the call and the send cannot carry it; the pull
+/// request read, then one `PATCH` of what differs from what was read.
+/// A `PATCH` that leaves the change as it was is `Forbidden` (the
+/// built-in adapter's `NOT_APPLIED`); one that may have landed is
+/// settled by one read.
 pub fn edit_change<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::ChangeNo,
@@ -176,17 +186,36 @@ pub fn edit_change<T: Transport>(
     }
     let number = number_of(no)?;
     let now = pull_held(w, &number)?;
-    let new_title = title.filter(|t| *t != now.title);
-    let new_body = body.filter(|b| *b != now.body);
-    if new_title.is_none() && new_body.is_none() {
-        return Ok(now.link);
-    }
+    // The closing lines the old body held come back on the sent text
+    // as `with_closes` writes them (the built-in adapter's `edit_of`
+    // keeps them through its `closes_tail`); a line GitHub reads that
+    // the new text holds already is not doubled.
+    let closes = closing_lines(&now.body);
+    let closes: Vec<&str> = closes.iter().map(String::as_str).collect();
+    let want_title = title.filter(|t| *t != now.title).map(str::to_string);
+    let new_body = body.map(|b| with_closes(b, &closes));
+    let sent_body = new_body
+        .as_ref()
+        .map(|pieces| joined(pieces))
+        .filter(|bytes| *bytes != now.body);
     let mut fields = Vec::new();
-    if let Some(t) = new_title {
-        fields.push(("title", Field::Given(t.to_string())));
+    if let Some(t) = &want_title {
+        fields.push(("title", Field::Given(t.clone())));
     }
-    if let Some(b) = new_body {
-        fields.push(("body", Field::Given(b.to_string())));
+    if let Some(pieces) = &new_body {
+        if sent_body.is_some() {
+            // The send carries only the words of the call and the
+            // words of the code's own (src/writes_rest.rs): a closing
+            // line the composition adds whose number no word of the
+            // call holds cannot go, and the edit with it.
+            if !carried(&Field::Text(pieces.clone()), w.given()) {
+                return writes_rest::unsupported();
+            }
+            fields.push(("body", Field::Text(pieces.clone())));
+        }
+    }
+    if fields.is_empty() {
+        return Ok(now.link);
     }
     let write = Write {
         operation: UPDATE,
@@ -198,7 +227,10 @@ pub fn edit_change<T: Transport>(
     // What the answer and the settle read must hold: every field sent,
     // and no other changed (edit_of's `holds`).
     let holds = |t: &str, b: &str| {
-        new_title.is_none_or(|want| want == t) && new_body.is_none_or(|want| want == b)
+        want_title
+            .as_deref()
+            .is_none_or(|want| want == t)
+            && sent_body.as_deref().is_none_or(|want| want == b)
     };
     let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
         let after = pull_held_of(bytes, &number)?;
@@ -904,6 +936,26 @@ fn canonical(b: &str) -> Option<&str> {
     (routes::check_value("number", b).is_ok() && !b.starts_with('0')).then_some(b)
 }
 
+/// The blueprint numbers the body `body` carries as closing lines: the
+/// number of each line GitHub reads (its [`live_text`]) that, trimmed,
+/// is exactly `Fixes #<n>.` or `Fixes #<n>` as [`closing_line`] holds
+/// it, and that [`canonical`] can write, in the order the body holds
+/// them, each once. The edit keeps these lines when it sends a new text
+/// (the built-in adapter's `closes_tail`).
+fn closing_lines(body: &str) -> Vec<String> {
+    let live = crate::reads_rest::live_text(body);
+    let mut out: Vec<String> = Vec::new();
+    for line in live.lines() {
+        if let Some(rest) = line.trim().strip_prefix("Fixes #") {
+            let n = rest.strip_suffix('.').unwrap_or(rest);
+            if canonical(n).is_some() && !out.iter().any(|held| held == n) {
+                out.push(n.to_string());
+            }
+        }
+    }
+    out
+}
+
 // ------------------------------------------------------------ the comment
 
 /// A pull request of this repository as its read before a comment
@@ -1066,6 +1118,37 @@ fn plain_call(arguments: Vec<(String, String)>) -> Call {
         variables: Vec::new(),
         body: None,
         trigger: None,
+    }
+}
+
+/// The bytes the pieces of one text field join to.
+fn joined(pieces: &[Piece]) -> String {
+    pieces
+        .iter()
+        .map(|p| match p {
+            Piece::Given(w) | Piece::Kept(w) => w.as_str(),
+            Piece::Word(w) => w,
+        })
+        .collect()
+}
+
+/// Whether the send can carry the field `field` as it stands: every
+/// word of it one the call gave or the code's own, the rule the send
+/// itself holds to before it sends (src/writes_rest.rs). Bytes the read
+/// held pass only where its table pairs the read with the write, and it
+/// pairs no read of a pull request with its update: a piece kept from a
+/// change's body never passes here.
+fn carried(field: &Field, given: &[String]) -> bool {
+    let its_own = |w: &str| given.iter().any(|g| g == w);
+    match field {
+        Field::Given(w) => its_own(w),
+        Field::Givens(ws) => ws.iter().all(|w| its_own(w)),
+        Field::Text(pieces) => pieces.iter().all(|p| match p {
+            Piece::Word(_) => true,
+            Piece::Given(w) => its_own(w),
+            Piece::Kept(_) => false,
+        }),
+        Field::Word(_) | Field::Words(_) | Field::Flag(_) => true,
     }
 }
 

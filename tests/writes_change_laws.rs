@@ -1229,6 +1229,94 @@ fn an_edit_reads_the_change_then_patches_what_differs() {
     );
 }
 
+/// The closing lines the old body held come back on the sent text as
+/// `with_closes` writes them: a call that gives a body gets the old
+/// body's `Fixes #<n>.` lines again, a line GitHub reads that the new
+/// text holds already is not doubled, and a line whose number is no
+/// word of the call, which the send cannot carry, is
+/// `Refused(Unsupported)` with nothing sent (the built-in adapter's
+/// `edit_of` keeps the tail through its `closes_tail` and
+/// `with_closes`).
+#[test]
+fn the_edit_keeps_the_closing_lines_the_old_body_held() {
+    let m = mapping();
+    // Pull request 7's body ends in `Fixes #7.`; a call that gives a
+    // new text gets the line again, as `with_closes` writes it, and
+    // the answer is held to that text.
+    let kept = || {
+        edited(
+            "pull-8-edited.json",
+            &[
+                ("pulls/8", "pulls/7"),
+                ("pull/8", "pull/7"),
+                ("issues/8", "issues/7"),
+                ("\"id\":2101230008", "\"id\":2101230007"),
+                ("\"number\":8", "\"number\":7"),
+                (
+                    r#"The settings page, in the new frame, with the plan's notes.\n\nCloses #7"#,
+                    r"New text.\n\nFixes #7.\n",
+                ),
+            ],
+        )
+    };
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-7-open.json"))
+        .on("pulls.update", bytes(200, kept()));
+    let link = edit(&m, &mut fake, "7", None, Some("New text."), &no_markers())
+        .expect("edited with the tail kept");
+    assert_eq!(link, "https://github.com/acme/widget/pull/7");
+    assert_eq!(fake.operations(), ["pulls.get", "pulls.update"]);
+    assert_eq!(
+        json(fake.of("pulls.update")[0]),
+        serde_json::json!({ "body": "New text.\n\nFixes #7.\n" })
+    );
+    only_the_instances_routes(&m, &fake);
+    // A line the new text holds already is not doubled: the call's own
+    // text goes as it stands, the line once.
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-7-open.json"))
+        .on("pulls.update", bytes(200, kept()));
+    edit(
+        &m,
+        &mut fake,
+        "7",
+        None,
+        Some("New text.\n\nFixes #7.\n"),
+        &no_markers(),
+    )
+    .expect("edited, the line not doubled");
+    assert_eq!(
+        json(fake.of("pulls.update")[0]),
+        serde_json::json!({ "body": "New text.\n\nFixes #7.\n" })
+    );
+    only_the_instances_routes(&m, &fake);
+    // A closing line of another number than the call's own: its word is
+    // no word of the call, the send cannot carry it, and the edit is
+    // `Refused(Unsupported)` with nothing sent.
+    let pull_9 = edited(
+        "pull-8-open.json",
+        &[
+            ("pulls/8", "pulls/9"),
+            ("pull/8", "pull/9"),
+            ("issues/8", "issues/9"),
+            ("\"id\":2101230008", "\"id\":2101230009"),
+            ("\"number\":8", "\"number\":9"),
+            (r#"\n\nCloses #7"#, r"\n\nFixes #7."),
+        ],
+    );
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", bytes(200, pull_9))
+        .on("pulls.update", bytes(200, kept()));
+    assert_eq!(
+        edit(&m, &mut fake, "9", None, Some("New text."), &no_markers()),
+        Err(Outcome::Refused(Refusal::Unsupported)),
+        "the send holds no bytes the component read"
+    );
+    assert_eq!(fake.operations(), ["pulls.get"], "refused before the send");
+    assert_eq!(fake.writes(), 0);
+    only_the_instances_routes(&m, &fake);
+}
+
 /// A marker edit is `Refused(Unsupported)`, a blank title and a body
 /// with marker syntax `Refused(Invalid)`, and a number that is no change
 /// number `Refused(Invalid)`, all before any request (edit_of:655-668).
