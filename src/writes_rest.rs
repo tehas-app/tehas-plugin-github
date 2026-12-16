@@ -21,7 +21,7 @@
 //!   [`Field::Given`], [`Field::Givens`] and [`Piece::Given`] is one of
 //!   those words, whole and byte for byte; the rest are the code's own
 //!   words ([`Field::Word`], [`Field::Words`], [`Piece::Word`],
-//!   [`Field::Flag`]). A value that is no word of the call, or a key
+//!   [`Field::Flag`], [`Field::Null`]). A value that is no word of the call, or a key
 //!   named twice, is `Refused(Invalid)` before the send: no byte read
 //!   from the site, or made up, reaches a body.
 //! - A path value ([`Write::arguments`]) is held the same way: each is
@@ -119,6 +119,10 @@ pub enum Field {
     Words(Vec<&'static str>),
     /// A flag of the code's own: a JSON boolean.
     Flag(bool),
+    /// A null of the code's own: a JSON null. GitHub takes a thing off
+    /// by null alone, so this is the one way a write names a field it
+    /// clears: a ticket's target taken off and its type taken off.
+    Null,
 }
 
 /// A pure render of one typed marker to the bytes a body carries, or
@@ -446,6 +450,7 @@ fn body_of(fields: &[(&'static str, Field)], given: &[String], stored: &[&str]) 
             Field::Word(word) => serde_json::Value::from(*word),
             Field::Words(words) => serde_json::Value::from(words.clone()),
             Field::Flag(flag) => serde_json::Value::from(*flag),
+            Field::Null => serde_json::Value::Null,
             Field::Given(_) | Field::Givens(_) => return None,
         };
         if object.insert((*key).to_string(), value).is_some() {

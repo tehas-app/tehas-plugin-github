@@ -1,0 +1,13 @@
+{
+  "name": "ticket-writes.set_kind",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.update"
+    ]
+  },
+  "shim_values": [
+    "key",
+    "no"
+  ]
+}

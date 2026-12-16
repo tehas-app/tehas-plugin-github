@@ -229,6 +229,53 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         }),
     );
 
+    // The kind and the target: the kind is the issue's one PATCH, the
+    // target the read before it and its timing-out PATCH settled by one
+    // read of the issue again; the milestone made asks its one POST and
+    // changed its one PATCH of that milestone alone.
+    add(
+        "ticket-writes.set_kind",
+        asked(&m, fake(), None, strings(&["7", "Bug"]), |w| {
+            let _ = writes_tickets::set_kind(w, &seven(), Some(&wit::Kind::Bug));
+        }),
+    );
+    add(
+        "ticket-writes.set_target",
+        asked(&m, fake(), None, strings(&["7", "13"]), |w| {
+            let _ = writes_tickets::set_target(w, &seven(), Some(&"13".to_string()));
+        }),
+    );
+    add(
+        "ticket-writes.new_target",
+        asked(
+            &m,
+            Fake::new(&m).on("milestones.create", ok(201, br#"{"number":5}"#.to_vec())),
+            None,
+            strings(&["v2.1", "2026-01-16T12:00:00Z"]),
+            |w| {
+                let _ = writes_tickets::new_target(w, "v2.1", Some(1_768_578_300));
+            },
+        ),
+    );
+    add(
+        "ticket-writes.edit_target",
+        asked(
+            &m,
+            Fake::new(&m).on(
+                "milestones.update",
+                ok(
+                    200,
+                    br#"{"number":3,"title":"v2","state":"open","due_on":null}"#.to_vec(),
+                ),
+            ),
+            None,
+            strings(&["3"]),
+            |w| {
+                let _ = writes_tickets::edit_target(w, &"3".to_string(), &wit::TargetEdit::Close);
+            },
+        ),
+    );
+
     // The step: four drives, one part each, held together by the entry:
     // the note's POST timing out settles on the notes, the mark and the
     // unmark send their one label write, the close PATCHes after its

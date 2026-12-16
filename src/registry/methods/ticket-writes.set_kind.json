@@ -1,0 +1,14 @@
+{
+  "name": "ticket-writes.set_kind",
+  "order": 512,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issues.update"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

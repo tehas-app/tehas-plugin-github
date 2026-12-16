@@ -570,6 +570,29 @@
       ]
     },
     {
+      "operation": "milestones.create",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/milestones",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
       "operation": "issue_labels.remove",
       "kind": "rest",
       "method": "DELETE",
@@ -599,6 +622,34 @@
           "name": "name",
           "ty": "label",
           "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "milestones.update",
+      "kind": "rest",
+      "method": "PATCH",
+      "path": "/repos/{owner}/{repo}/milestones/{id}",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "id",
+          "ty": "bigid",
+          "source": "intent"
         }
       ]
     },
@@ -4602,6 +4653,35 @@
         "no": "number"
       }
     },
+    "ticket-writes.set_kind": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "issues.update"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
+    "ticket-writes.set_target": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "issues.get",
+        "issues.update"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
+    "ticket-writes.new_target": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "milestones.create"
+      ],
+      "intent": {}
+    },
     "ticket-writes.file": {
       "credential": "factory",
       "writes": 1,
@@ -4609,6 +4689,16 @@
         "issues.create"
       ],
       "intent": {}
+    },
+    "ticket-writes.edit_target": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "milestones.update"
+      ],
+      "intent": {
+        "id": "bigid"
+      }
     },
     "blueprint-writes.open": {
       "credential": "factory",
