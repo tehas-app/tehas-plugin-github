@@ -57,9 +57,9 @@ use crate::writes_marks::mark_words;
 use crate::writes_rest::{Did, Writer};
 use crate::{writes_blueprints, writes_change, writes_marks, writes_tickets};
 
-mod board;
 mod blueprint_writes;
 mod blueprints;
+mod board;
 mod code_host;
 mod code_host_writes;
 mod identity;
@@ -67,11 +67,11 @@ mod ticket_writes;
 mod tickets;
 
 #[cfg(test)]
-mod board_tests;
-#[cfg(test)]
 mod blueprint_writes_tests;
 #[cfg(test)]
 mod blueprints_tests;
+#[cfg(test)]
+mod board_tests;
 #[cfg(test)]
 mod code_host_tests;
 #[cfg(test)]

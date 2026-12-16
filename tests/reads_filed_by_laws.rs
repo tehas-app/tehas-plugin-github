@@ -182,8 +182,9 @@ fn the_whole_page_of_the_accounts_issues_is_answered_whole() {
     ]);
     // The newest issue's text opens on a marker of its own: the reading
     // takes it out of the text it hands on, as the other readers do.
-    body[0]["body"] =
-        json!("<!-- tehas:question kind=plan issue=12 turn=1 -->\nWhich page, the settings or the help?");
+    body[0]["body"] = json!(
+        "<!-- tehas:question kind=plan issue=12 turn=1 -->\nWhich page, the settings or the help?"
+    );
     let mut host = Fake::default().with(FILED_BY, page(body.as_array().expect("the page")));
     let got = read(&mut host, 30).expect("the account's issues");
     assert_eq!(host.operations(), vec![FILED_BY]);
@@ -202,8 +203,7 @@ fn the_whole_page_of_the_accounts_issues_is_answered_whole() {
     assert_eq!(got[0].title, "Issue 11");
     assert_eq!(got[0].first_line, "Shaped with the ticket wizard.");
     assert_eq!(
-        got[0].link,
-        "https://github.com/acme/widget/issues/11",
+        got[0].link, "https://github.com/acme/widget/issues/11",
         "the page the answer names, not one built here"
     );
     assert_eq!(
@@ -224,7 +224,11 @@ fn the_read_stops_at_the_first_item_older_than_the_time() {
     ];
     let mut host = Fake::default().with(FILED_BY, page(&items));
     let got = read(&mut host, 30).expect("the issues since the time");
-    assert_eq!(numbers(&got), ["8", "9"], "oldest first, the older item left");
+    assert_eq!(
+        numbers(&got),
+        ["8", "9"],
+        "oldest first, the older item left"
+    );
     assert_eq!(host.operations(), vec![FILED_BY], "no second page is asked");
 }
 
@@ -251,7 +255,10 @@ fn an_item_of_another_account_is_inconsistent() {
         listed(3, SINCE + 1, ID + 1, false),
     ];
     let mut host = Fake::default().with(FILED_BY, page(&items));
-    assert_eq!(read(&mut host, 30).err(), Some(Outcome::Unread(Unread::Inconsistent)));
+    assert_eq!(
+        read(&mut host, 30).err(),
+        Some(Outcome::Unread(Unread::Inconsistent))
+    );
 }
 
 /// A list of nothing the account filed is the empty answer whole, one
@@ -286,7 +293,10 @@ fn a_filed_list_past_the_bound_is_cut() {
 fn a_list_past_the_page_ceiling_is_cut() {
     let items = full_page(300);
     let mut host = Fake::default().with(FILED_BY, page(&items));
-    assert_eq!(read(&mut host, 1_000).err(), Some(Outcome::Unread(Unread::Cut)));
+    assert_eq!(
+        read(&mut host, 1_000).err(),
+        Some(Outcome::Unread(Unread::Cut))
+    );
     assert_eq!(host.operations().len(), 10, "ten pages, never an eleventh");
     let pages: Vec<String> = host
         .asked
@@ -308,12 +318,19 @@ fn a_list_past_the_page_ceiling_is_cut() {
 #[test]
 fn the_answer_rises_oldest_first_across_pages() {
     let first = full_page(300);
-    let second = page(&[listed(50, SINCE + 5, ID, false), listed(40, SINCE + 1, ID, false)]);
+    let second = page(&[
+        listed(50, SINCE + 5, ID, false),
+        listed(40, SINCE + 1, ID, false),
+    ]);
     let mut host = Fake::default();
     host.answer(FILED_BY, Ok(answered(Vec::new(), page(&first))));
     host.answer(FILED_BY, Ok(answered(Vec::new(), second)));
     let got = read(&mut host, 200).expect("the pages join");
-    assert_eq!(host.operations(), vec![FILED_BY, FILED_BY], "two pages, then the stop");
+    assert_eq!(
+        host.operations(),
+        vec![FILED_BY, FILED_BY],
+        "two pages, then the stop"
+    );
     let want: Vec<String> = std::iter::once("40".to_string())
         .chain(std::iter::once("50".to_string()))
         .chain((201..=300).map(|n| n.to_string()))

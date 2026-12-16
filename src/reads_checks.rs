@@ -194,22 +194,13 @@ pub fn checks<A: Ask>(
         }
         page_call(vec![("sha".to_string(), at.clone())], query)
     };
-    let statuses_at = |page: usize| {
-        page_call(
-            vec![("sha".to_string(), at.clone())],
-            paging(page),
-        )
-    };
+    let statuses_at = |page: usize| page_call(vec![("sha".to_string(), at.clone())], paging(page));
     let first_runs = checks_page(host, CHECK_RUNS, runs_at(1), read_runs)?;
     let first_statuses = checks_page(host, STATUSES, statuses_at(1), read_statuses)?;
     // The counts say the whole before any further page is read: past
     // `ALL_MAX` runs and contexts together is the cut, with no page
     // asked (`checks_of`).
-    if first_runs
-        .0
-        .saturating_add(first_statuses.0)
-        > u64::from(tehas_ports::ALL_MAX.get())
-    {
+    if first_runs.0.saturating_add(first_statuses.0) > u64::from(tehas_ports::ALL_MAX.get()) {
         return Err(unread(Unread::Cut));
     }
     let runs = checks_whole(host, CHECK_RUNS, runs_at, read_runs, first_runs)?;

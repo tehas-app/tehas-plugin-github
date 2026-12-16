@@ -151,7 +151,9 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         if let Some(target) = &new.target {
             given.push(target.clone());
         }
-        self.wrote("ticket-writes.file", given, |w| writes_tickets::file(w, &new))
+        self.wrote("ticket-writes.file", given, |w| {
+            writes_tickets::file(w, &new)
+        })
     }
 
     fn edit(

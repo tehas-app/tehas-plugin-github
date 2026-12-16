@@ -1,125 +1,125 @@
-    use super::*;
-    use super::super::wit_site::GuestCodeHost;
+use super::super::wit_site::GuestCodeHost;
+use super::*;
 
-    /// The branch checks document requires a check name: with none, every
-    /// check of the branch cannot be asked, and the read answers the
-    /// ports' `Refused(Unsupported)`, recorded on the handle's tally,
-    /// before any request. With a name it asks once.
-    #[test]
-    fn branch_checks_of_no_check_name_is_refused_before_any_request() {
-        let none = || answered(200, &[], b"{}");
-        let handle = CodeHost::default();
-        let (got, asked) = through(vec![none()], || {
-            handle.branch_checks("main".to_string(), None)
-        });
-        refused(&got.expect_err("every check refused"));
-        assert!(asked.is_empty(), "branch checks of no name asked");
-        assert!(tallied_unsupported(&CodeHost::take_reports(&handle)));
-        let (_, asked) = through(vec![none()], || {
-            CodeHost::default().branch_checks("main".to_string(), Some("build".to_string()))
-        });
-        assert_eq!(asked.len(), 1, "branch checks of one name");
-    }
+/// The branch checks document requires a check name: with none, every
+/// check of the branch cannot be asked, and the read answers the
+/// ports' `Refused(Unsupported)`, recorded on the handle's tally,
+/// before any request. With a name it asks once.
+#[test]
+fn branch_checks_of_no_check_name_is_refused_before_any_request() {
+    let none = || answered(200, &[], b"{}");
+    let handle = CodeHost::default();
+    let (got, asked) = through(vec![none()], || {
+        handle.branch_checks("main".to_string(), None)
+    });
+    refused(&got.expect_err("every check refused"));
+    assert!(asked.is_empty(), "branch checks of no name asked");
+    assert!(tallied_unsupported(&CodeHost::take_reports(&handle)));
+    let (_, asked) = through(vec![none()], || {
+        CodeHost::default().branch_checks("main".to_string(), Some("build".to_string()))
+    });
+    assert_eq!(asked.len(), 1, "branch checks of one name");
+}
 
-    /// A read keyed by a ref's name checks the name before any request,
-    /// by the mapping's own rule for the document's `ref` argument, which
-    /// the host fills with the name under its prefix: a name whose ref
-    /// breaks the rule (a control byte, or one byte past its bound) is
-    /// `Refused(Invalid)`, recorded once, and no host asked. A name whose
-    /// ref meets the bound exactly is asked. After the answer, the ref the
-    /// site answered must be the one asked: a ref of another name
-    /// disagrees with the asking, `Unread(Inconsistent)`, recorded, a name
-    /// that differs in case among them. The asked name itself answers.
-    #[test]
-    fn a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_that_name() {
-        let invalid = word(&crate::bindings::outcome_to_world(Outcome::Refused(
-            Refusal::Invalid,
-        )));
-        let inconsistent = word(&crate::bindings::outcome_to_world(Outcome::Unread(
-            Unread::Inconsistent,
-        )));
-        let oid = "0123456789abcdef0123456789abcdef01234567";
-        let tag = format!(
+/// A read keyed by a ref's name checks the name before any request,
+/// by the mapping's own rule for the document's `ref` argument, which
+/// the host fills with the name under its prefix: a name whose ref
+/// breaks the rule (a control byte, or one byte past its bound) is
+/// `Refused(Invalid)`, recorded once, and no host asked. A name whose
+/// ref meets the bound exactly is asked. After the answer, the ref the
+/// site answered must be the one asked: a ref of another name
+/// disagrees with the asking, `Unread(Inconsistent)`, recorded, a name
+/// that differs in case among them. The asked name itself answers.
+#[test]
+fn a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_that_name() {
+    let invalid = word(&crate::bindings::outcome_to_world(Outcome::Refused(
+        Refusal::Invalid,
+    )));
+    let inconsistent = word(&crate::bindings::outcome_to_world(Outcome::Unread(
+        Unread::Inconsistent,
+    )));
+    let oid = "0123456789abcdef0123456789abcdef01234567";
+    let tag = format!(
             r#"{{"data":{{"repository":{{"ref":{{"name":"v1.0.0","target":{{"__typename":"Commit","oid":"{oid}"}}}}}}}}}}"#
         )
         .into_bytes();
-        let branch = format!(
+    let branch = format!(
             r#"{{"data":{{"repository":{{"ref":{{"name":"main","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"{oid}"}}}}}}}}}}"#
         )
         .into_bytes();
-        let branch_checks = format!(
+    let branch_checks = format!(
             r#"{{"data":{{"repository":{{"ref":{{"name":"main","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"{oid}","checkSuites":{{"totalCount":0,"nodes":[]}},"status":{{"contexts":[]}}}}}}}}}}}}"#
         )
         .into_bytes();
-        fn failed<V>(got: Result<V, wit_site::Outcome>) -> String {
-            got.err().map_or("ok".to_string(), |o| word(&o))
-        }
-        // Each read: its name, the prefix its ref is asked under, the
-        // name its answer gives, the answer, and the read by the name.
-        type NamedRead = Box<dyn Fn(String) -> String>;
-        let reads: Vec<(&str, &str, &str, Vec<u8>, NamedRead)> = vec![
-            (
-                "resolve-tag",
-                crate::reads_graphql::TAGS,
-                "v1.0.0",
-                tag,
-                Box::new(|name| failed(CodeHost::default().resolve_tag(name))),
-            ),
-            (
-                "branch",
-                crate::reads_graphql::HEADS,
-                "main",
-                branch,
-                Box::new(|name| failed(CodeHost::default().branch(name))),
-            ),
-            (
-                "branch-checks",
-                crate::reads_graphql::HEADS,
-                "main",
-                branch_checks,
-                Box::new(|name| {
-                    failed(CodeHost::default().branch_checks(name, Some("build".to_string())))
-                }),
-            ),
+    fn failed<V>(got: Result<V, wit_site::Outcome>) -> String {
+        got.err().map_or("ok".to_string(), |o| word(&o))
+    }
+    // Each read: its name, the prefix its ref is asked under, the
+    // name its answer gives, the answer, and the read by the name.
+    type NamedRead = Box<dyn Fn(String) -> String>;
+    let reads: Vec<(&str, &str, &str, Vec<u8>, NamedRead)> = vec![
+        (
+            "resolve-tag",
+            crate::reads_graphql::TAGS,
+            "v1.0.0",
+            tag,
+            Box::new(|name| failed(CodeHost::default().resolve_tag(name))),
+        ),
+        (
+            "branch",
+            crate::reads_graphql::HEADS,
+            "main",
+            branch,
+            Box::new(|name| failed(CodeHost::default().branch(name))),
+        ),
+        (
+            "branch-checks",
+            crate::reads_graphql::HEADS,
+            "main",
+            branch_checks,
+            Box::new(|name| {
+                failed(CodeHost::default().branch_checks(name, Some("build".to_string())))
+            }),
+        ),
+    ];
+    for (read_name, prefix, answered_name, body, read) in reads {
+        let bound = 255 - prefix.len();
+        let broken = [
+            format!("{answered_name}\n"),
+            format!("{answered_name}\u{7f}"),
+            "a".repeat(bound + 1),
         ];
-        for (read_name, prefix, answered_name, body, read) in reads {
-            let bound = 255 - prefix.len();
-            let broken = [
-                format!("{answered_name}\n"),
-                format!("{answered_name}\u{7f}"),
-                "a".repeat(bound + 1),
-            ];
-            for name in broken {
-                let (got, asked) = through(vec![answered(200, &[], &body)], || read(name.clone()));
-                assert_eq!(got, invalid, "{read_name} of {name:?}");
-                assert!(asked.is_empty(), "{read_name} asked the host of {name:?}");
-            }
-            let (_, asked) = through(vec![answered(200, &[], &body)], || read("a".repeat(bound)));
-            assert_eq!(asked.len(), 1, "{read_name} of a name at the bound");
-            let (got, asked) = through(vec![answered(200, &[], &body)], || {
-                read(answered_name.to_string())
-            });
-            assert_eq!(got, "ok", "{read_name} of the name asked");
-            assert_eq!(asked.len(), 1, "{read_name}");
-            let (got, asked) = through(vec![answered(200, &[], &body)], || {
-                read(format!("{answered_name}x"))
-            });
-            assert_eq!(got, inconsistent, "{read_name} answered for another name");
-            assert_eq!(asked.len(), 1, "{read_name}");
+        for name in broken {
+            let (got, asked) = through(vec![answered(200, &[], &body)], || read(name.clone()));
+            assert_eq!(got, invalid, "{read_name} of {name:?}");
+            assert!(asked.is_empty(), "{read_name} asked the host of {name:?}");
         }
-        // A name is held as the site spells it: the recorded answer of
-        // `Other-Name` is no answer for `other-name`.
-        let other = include_bytes!("../../../tests/recorded/activity/branch/branch-other-name.json");
-        for (asked, want) in [("other-name", inconsistent.as_str()), ("Other-Name", "ok")] {
-            let (got, _) = through(vec![answered(200, &[], other)], || {
-                failed(CodeHost::default().branch(asked.to_string()))
-            });
-            assert_eq!(got, want, "branch {asked} answered as Other-Name");
-        }
-        // Each refusal and each answer of another name is recorded once.
-        let handle = CodeHost::default();
-        let _ = through(Vec::new(), || handle.resolve_tag("v1\n".to_string()));
-        let _ = through(
+        let (_, asked) = through(vec![answered(200, &[], &body)], || read("a".repeat(bound)));
+        assert_eq!(asked.len(), 1, "{read_name} of a name at the bound");
+        let (got, asked) = through(vec![answered(200, &[], &body)], || {
+            read(answered_name.to_string())
+        });
+        assert_eq!(got, "ok", "{read_name} of the name asked");
+        assert_eq!(asked.len(), 1, "{read_name}");
+        let (got, asked) = through(vec![answered(200, &[], &body)], || {
+            read(format!("{answered_name}x"))
+        });
+        assert_eq!(got, inconsistent, "{read_name} answered for another name");
+        assert_eq!(asked.len(), 1, "{read_name}");
+    }
+    // A name is held as the site spells it: the recorded answer of
+    // `Other-Name` is no answer for `other-name`.
+    let other = include_bytes!("../../../tests/recorded/activity/branch/branch-other-name.json");
+    for (asked, want) in [("other-name", inconsistent.as_str()), ("Other-Name", "ok")] {
+        let (got, _) = through(vec![answered(200, &[], other)], || {
+            failed(CodeHost::default().branch(asked.to_string()))
+        });
+        assert_eq!(got, want, "branch {asked} answered as Other-Name");
+    }
+    // Each refusal and each answer of another name is recorded once.
+    let handle = CodeHost::default();
+    let _ = through(Vec::new(), || handle.resolve_tag("v1\n".to_string()));
+    let _ = through(
             vec![answered(
                 200,
                 &[],
@@ -130,803 +130,800 @@
             )],
             || handle.resolve_tag("v2.0.0".to_string()),
         );
-        let rows: Vec<(String, u32)> = CodeHost::take_reports(&handle)
-            .iter()
-            .map(|row| (word(&row.outcome), row.calls))
-            .collect();
-        assert_eq!(rows, [(invalid, 1), (inconsistent, 1)]);
-    }
+    let rows: Vec<(String, u32)> = CodeHost::take_reports(&handle)
+        .iter()
+        .map(|row| (word(&row.outcome), row.calls))
+        .collect();
+    assert_eq!(rows, [(invalid, 1), (inconsistent, 1)]);
+}
 
-    /// `code_host.changes` keeps its change filter: the pulls list carries
-    /// the states, the head and one mark, and the component filters an
-    /// author, closing blueprints, a merge and an update time and numbers
-    /// itself. More than one mark and bodies answer the ports'
-    /// `Refused(Unsupported)`, recorded on the handle's tally, before any
-    /// request; a mark of no word is the caller's bad input,
-    /// `Refused(Invalid)`. What it carries asks once.
-    #[test]
-    fn a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request() {
-        let none = || answered(200, &[], b"{}");
-        let (refusing, carried_here): (Vec<_>, Vec<_>) = change_filters_no_list_carries()
-            .into_iter()
-            .partition(|(name, _)| matches!(*name, "two marks"));
-        for (name, filter) in carried_here {
-            let (_, asked) = through(vec![none()], || CodeHost::default().changes(filter, 50));
-            assert_eq!(asked.len(), 1, "changes of {name}");
-        }
-        for (name, filter) in refusing {
-            let handle = CodeHost::default();
-            let (got, asked) = through(vec![none()], || handle.changes(filter.clone(), 50));
-            refused(&got.expect_err(name));
-            assert!(asked.is_empty(), "changes asked for {name}");
-            assert!(
-                tallied_unsupported(&CodeHost::take_reports(&handle)),
-                "{name} is not on the tally"
-            );
-        }
-        let unknown = wit_site::ChangeFilter {
-            carrying: vec![wit_site::Mark::Unknown],
-            ..change_filter(world::ChangeStates::Open)
-        };
-        let (got, asked) = through(vec![none()], || CodeHost::default().changes(unknown, 50));
-        assert!(invalid(&got.expect_err("a mark of no word")));
-        assert!(asked.is_empty());
-        let carried = [
-            change_filter(world::ChangeStates::All),
-            wit_site::ChangeFilter {
-                head: Some("feature".to_string()),
-                carrying: vec![wit_site::Mark::Epic],
-                ..change_filter(world::ChangeStates::Merged)
-            },
-        ];
-        for filter in carried {
-            let (_, asked) = through(vec![none()], || {
-                CodeHost::default().changes(filter.clone(), 50)
-            });
-            assert_eq!(asked.len(), 1, "changes of {filter:?}");
-        }
+/// `code_host.changes` keeps its change filter: the pulls list carries
+/// the states, the head and one mark, and the component filters an
+/// author, closing blueprints, a merge and an update time and numbers
+/// itself. More than one mark and bodies answer the ports'
+/// `Refused(Unsupported)`, recorded on the handle's tally, before any
+/// request; a mark of no word is the caller's bad input,
+/// `Refused(Invalid)`. What it carries asks once.
+#[test]
+fn a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request() {
+    let none = || answered(200, &[], b"{}");
+    let (refusing, carried_here): (Vec<_>, Vec<_>) = change_filters_no_list_carries()
+        .into_iter()
+        .partition(|(name, _)| matches!(*name, "two marks"));
+    for (name, filter) in carried_here {
+        let (_, asked) = through(vec![none()], || CodeHost::default().changes(filter, 50));
+        assert_eq!(asked.len(), 1, "changes of {name}");
     }
-
-    /// The release of a tag: the caller's word is the tag, the one
-    /// template variable the route asks, and the release answered is
-    /// held to it. The release of another tag disagrees with the asking,
-    /// `Unread(Inconsistent)`, recorded; the release asked answers whole,
-    /// its files read with it.
-    #[test]
-    fn the_release_single_answers_the_tag_asked_and_is_held_to_it() {
-        let release = recording("releases/fixture/release-v1.1.0.json");
-        let (got, asked) = through(vec![answered(200, &[], &release)], || {
-            CodeHost::default().release("v1.1.0".to_string())
-        });
-        let got = got.expect("the release of the tag");
-        assert_eq!(got.tag, "v1.1.0");
-        assert_eq!(got.files.len(), 2);
-        assert!(!got.draft);
-        assert!(got.published.is_some());
-        assert_eq!(asked.len(), 1, "one rest read answers the single");
-        assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/tags/{tag}");
-        assert_eq!(
-            asked[0].args,
-            vec![("tag".to_string(), "v1.1.0".to_string())]
-        );
-        assert!(asked[0].query.is_empty(), "the route lists no keys");
-        let (got, _) = through(vec![answered(200, &[], &release)], || {
-            CodeHost::default().release("v9.9.9".to_string())
-        });
+    for (name, filter) in refusing {
+        let handle = CodeHost::default();
+        let (got, asked) = through(vec![none()], || handle.changes(filter.clone(), 50));
+        refused(&got.expect_err(name));
+        assert!(asked.is_empty(), "changes asked for {name}");
         assert!(
-            unread_as(&got.expect_err("another tag"), Unread::Inconsistent),
-            "a release of another tag disagrees with the asking"
+            tallied_unsupported(&CodeHost::take_reports(&handle)),
+            "{name} is not on the tally"
         );
     }
-
-    /// The site's latest release: the read carries no word of its own.
-    /// A 404 of the latest read tells its two meanings apart by the one
-    /// read of the repository: where the repository answers, the site
-    /// has no release to mark and the answer is none; where it is
-    /// absent too, the site holds no such project, `NotFound`.
-    #[test]
-    fn the_latest_release_tells_a_site_with_none_from_a_site_not_there() {
-        let latest = recording("releases/fixture/latest.json");
-        let repo = recording("reads_issue/repos-get-widget.json");
-        let (got, asked) = through(vec![answered(200, &[], &latest)], || {
-            CodeHost::default().latest_release()
+    let unknown = wit_site::ChangeFilter {
+        carrying: vec![wit_site::Mark::Unknown],
+        ..change_filter(world::ChangeStates::Open)
+    };
+    let (got, asked) = through(vec![none()], || CodeHost::default().changes(unknown, 50));
+    assert!(invalid(&got.expect_err("a mark of no word")));
+    assert!(asked.is_empty());
+    let carried = [
+        change_filter(world::ChangeStates::All),
+        wit_site::ChangeFilter {
+            head: Some("feature".to_string()),
+            carrying: vec![wit_site::Mark::Epic],
+            ..change_filter(world::ChangeStates::Merged)
+        },
+    ];
+    for filter in carried {
+        let (_, asked) = through(vec![none()], || {
+            CodeHost::default().changes(filter.clone(), 50)
         });
-        assert_eq!(got.expect("the latest").expect("some").tag, "v1.1.0");
-        assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/latest");
-        assert!(asked[0].args.is_empty() && asked[0].query.is_empty());
-        let (got, asked) = through(vec![status(404), answered(200, &[], &repo)], || {
-            CodeHost::default().latest_release()
-        });
-        assert!(
-            got.expect("no latest").is_none(),
-            "a site with none answers none"
-        );
-        assert_eq!(asked.len(), 2, "the repository read tells the absence");
-        assert_eq!(asked[1].path, "/repos/{owner}/{repo}");
-        let (got, asked) = through(vec![status(404), status(404)], || {
-            CodeHost::default().latest_release()
-        });
-        assert_eq!(
-            word(&got.unwrap_err()),
-            word(&crate::bindings::outcome_to_world(Outcome::NotFound))
-        );
-        assert_eq!(asked.len(), 2);
-        let (got, asked) = through(vec![status(403)], || CodeHost::default().latest_release());
-        assert!(
-            got.is_err(),
-            "a refusal passes on with the repository not asked"
-        );
-        assert_eq!(asked.len(), 1);
+        assert_eq!(asked.len(), 1, "changes of {filter:?}");
     }
+}
 
-    /// The first page of the releases: the caller's word is the size of
-    /// the page and the first page under the route's listed keys, the
-    /// size capped at the hundred GitHub answers. `more` reads exactly
-    /// from the Link header; a page holding more items than the size
-    /// asked is no answer the page gives, the ports'
-    /// `Unread(Malformed)`, recorded; a `first` of 0 asks none and says
-    /// the site holds more where the page it read held an item.
-    #[test]
-    fn the_recent_releases_take_their_first_and_answer_more_from_the_link() {
-        let (got, asked) = through(vec![answered(200, &[], THREE_RELEASES)], || {
-            CodeHost::default().recent_releases(5)
-        });
-        let took = got.expect("the first five");
-        assert_eq!(took.items.len(), 3);
-        assert!(!took.more, "no Link header names a next page");
-        assert_eq!(asked[0].query[0], ("per_page".to_string(), "5".to_string()));
-        assert_eq!(asked[0].query[1], ("page".to_string(), "1".to_string()));
-        let (got, _) = through(vec![answered(200, &[NEXT], THREE_RELEASES)], || {
-            CodeHost::default().recent_releases(500)
-        });
-        let took = got.expect("a page that says more");
-        assert!(took.more, "the Link header names a next page");
-        let (got, _) = through(vec![answered(200, &[], THREE_RELEASES)], || {
-            CodeHost::default().recent_releases(2)
-        });
-        assert!(
-            unread_as(&got.expect_err("more than asked"), Unread::Malformed),
-            "three items on a page of two is no answer the page gives"
-        );
-        let one = {
-            let mut page: Vec<serde_json::Value> =
-                serde_json::from_slice(THREE_RELEASES).expect("the list answer");
-            page.truncate(1);
-            serde_json::to_vec(&page).expect("a page of one")
-        };
-        let (got, asked) = through(vec![answered(200, &[], &one)], || {
-            CodeHost::default().recent_releases(0)
-        });
-        let took = got.expect("none of none");
-        assert!(
-            took.items.is_empty() && took.more,
-            "the site holds more than none"
-        );
-        assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
-    }
+/// The release of a tag: the caller's word is the tag, the one
+/// template variable the route asks, and the release answered is
+/// held to it. The release of another tag disagrees with the asking,
+/// `Unread(Inconsistent)`, recorded; the release asked answers whole,
+/// its files read with it.
+#[test]
+fn the_release_single_answers_the_tag_asked_and_is_held_to_it() {
+    let release = recording("releases/fixture/release-v1.1.0.json");
+    let (got, asked) = through(vec![answered(200, &[], &release)], || {
+        CodeHost::default().release("v1.1.0".to_string())
+    });
+    let got = got.expect("the release of the tag");
+    assert_eq!(got.tag, "v1.1.0");
+    assert_eq!(got.files.len(), 2);
+    assert!(!got.draft);
+    assert!(got.published.is_some());
+    assert_eq!(asked.len(), 1, "one rest read answers the single");
+    assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/tags/{tag}");
+    assert_eq!(
+        asked[0].args,
+        vec![("tag".to_string(), "v1.1.0".to_string())]
+    );
+    assert!(asked[0].query.is_empty(), "the route lists no keys");
+    let (got, _) = through(vec![answered(200, &[], &release)], || {
+        CodeHost::default().release("v9.9.9".to_string())
+    });
+    assert!(
+        unread_as(&got.expect_err("another tag"), Unread::Inconsistent),
+        "a release of another tag disagrees with the asking"
+    );
+}
 
-    /// The file of a release, a sink: the limit word is checked before
-    /// any request, a size past the route's own cap refused there, the
-    /// release of the tag is read and held, and the file named must be
-    /// one of its assets. A name the release does not list is
-    /// `NotFound`, recorded; the answer is the asset's own rest read
-    /// through the sink route, its number the one word, and no bytes
-    /// are asked of the site by the component.
-    #[test]
-    fn the_download_answers_the_asset_request_of_the_named_file() {
-        let release = recording("releases/fixture/release-v1.1.0.json");
-        let (got, asked) = through(vec![answered(200, &[], &release)], || {
-            CodeHost::default().download(
-                "v1.1.0".to_string(),
-                "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
-                "1048576".to_string(),
-            )
-        });
-        let got = got.expect("the file request");
-        assert_eq!(got.origin, "api");
-        assert_eq!(got.method, "GET");
-        assert_eq!(got.path, "/repos/{owner}/{repo}/releases/assets/{asset}");
-        assert_eq!(
-            got.args,
-            vec![("asset".to_string(), "796197977".to_string())]
-        );
-        assert_eq!(asked.len(), 1, "the component asks the release alone");
-        assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/tags/{tag}");
-        let (got, _) = through(vec![answered(200, &[], &release)], || {
-            CodeHost::default().download(
-                "v1.1.0".to_string(),
-                "no-such-file.tar.gz".to_string(),
-                "1048576".to_string(),
-            )
-        });
-        assert_eq!(
-            word(&got.unwrap_err()),
-            word(&crate::bindings::outcome_to_world(Outcome::NotFound)),
-            "a name the release does not list is no file of it"
-        );
-        let (got, _) = through(vec![answered(200, &[], &release)], || {
-            CodeHost::default().download(
-                "v9.9.9".to_string(),
-                "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
-                "1048576".to_string(),
-            )
-        });
-        assert!(
-            unread_as(&got.expect_err("another tag"), Unread::Inconsistent),
-            "the release answered is held to the tag asked"
-        );
-        let (got, _) = through(vec![answered(200, &[], &release)], || {
-            CodeHost::default().download(
-                "v1.1.0".to_string(),
-                "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
-                "1073741824".to_string(),
-            )
-        });
-        got.expect("the file request at the route's own cap");
-        for limit in [
-            "",
-            "abc",
-            "0",
-            "00",
-            "1 024",
-            "-1",
-            &"1".repeat(20),
-            "1073741825",
-            "10737418240",
-            &"9".repeat(19),
-        ] {
-            let (got, asked) = through(Vec::new(), || {
-                CodeHost::default().download(
-                    "v1.1.0".to_string(),
-                    "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
-                    limit.to_string(),
-                )
-            });
-            assert!(
-                matches!(
-                    got.unwrap_err(),
-                    wit_site::Outcome::Refused(
-                        crate::bindings::tehas::adapter::outcome::Refusal::Invalid
-                    )
-                ),
-                "{limit:?} is no size"
-            );
-            assert!(
-                asked.is_empty(),
-                "{limit:?}: a size checked after a request"
-            );
-        }
-    }
+/// The site's latest release: the read carries no word of its own.
+/// A 404 of the latest read tells its two meanings apart by the one
+/// read of the repository: where the repository answers, the site
+/// has no release to mark and the answer is none; where it is
+/// absent too, the site holds no such project, `NotFound`.
+#[test]
+fn the_latest_release_tells_a_site_with_none_from_a_site_not_there() {
+    let latest = recording("releases/fixture/latest.json");
+    let repo = recording("reads_issue/repos-get-widget.json");
+    let (got, asked) = through(vec![answered(200, &[], &latest)], || {
+        CodeHost::default().latest_release()
+    });
+    assert_eq!(got.expect("the latest").expect("some").tag, "v1.1.0");
+    assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/latest");
+    assert!(asked[0].args.is_empty() && asked[0].query.is_empty());
+    let (got, asked) = through(vec![status(404), answered(200, &[], &repo)], || {
+        CodeHost::default().latest_release()
+    });
+    assert!(
+        got.expect("no latest").is_none(),
+        "a site with none answers none"
+    );
+    assert_eq!(asked.len(), 2, "the repository read tells the absence");
+    assert_eq!(asked[1].path, "/repos/{owner}/{repo}");
+    let (got, asked) = through(vec![status(404), status(404)], || {
+        CodeHost::default().latest_release()
+    });
+    assert_eq!(
+        word(&got.unwrap_err()),
+        word(&crate::bindings::outcome_to_world(Outcome::NotFound))
+    );
+    assert_eq!(asked.len(), 2);
+    let (got, asked) = through(vec![status(403)], || CodeHost::default().latest_release());
+    assert!(
+        got.is_err(),
+        "a refusal passes on with the repository not asked"
+    );
+    assert_eq!(asked.len(), 1);
+}
 
-    /// The source archive at a commit, a sink like the file: the commit
-    /// must be a whole object id, forty or sixty four lowercase hex
-    /// bytes, the two formats a site hands out, and the limit a size
-    /// within the route's own cap, both before any request; a short id
-    /// is refused before any request and wants the whole id. The answer
-    /// is the tarball's request at that commit, asked by nothing.
-    #[test]
-    fn the_archive_answers_the_tarball_of_the_commit() {
-        let at = "0123456789abcdef0123456789abcdef01234567".to_string();
+/// The first page of the releases: the caller's word is the size of
+/// the page and the first page under the route's listed keys, the
+/// size capped at the hundred GitHub answers. `more` reads exactly
+/// from the Link header; a page holding more items than the size
+/// asked is no answer the page gives, the ports'
+/// `Unread(Malformed)`, recorded; a `first` of 0 asks none and says
+/// the site holds more where the page it read held an item.
+#[test]
+fn the_recent_releases_take_their_first_and_answer_more_from_the_link() {
+    let (got, asked) = through(vec![answered(200, &[], THREE_RELEASES)], || {
+        CodeHost::default().recent_releases(5)
+    });
+    let took = got.expect("the first five");
+    assert_eq!(took.items.len(), 3);
+    assert!(!took.more, "no Link header names a next page");
+    assert_eq!(asked[0].query[0], ("per_page".to_string(), "5".to_string()));
+    assert_eq!(asked[0].query[1], ("page".to_string(), "1".to_string()));
+    let (got, _) = through(vec![answered(200, &[NEXT], THREE_RELEASES)], || {
+        CodeHost::default().recent_releases(500)
+    });
+    let took = got.expect("a page that says more");
+    assert!(took.more, "the Link header names a next page");
+    let (got, _) = through(vec![answered(200, &[], THREE_RELEASES)], || {
+        CodeHost::default().recent_releases(2)
+    });
+    assert!(
+        unread_as(&got.expect_err("more than asked"), Unread::Malformed),
+        "three items on a page of two is no answer the page gives"
+    );
+    let one = {
+        let mut page: Vec<serde_json::Value> =
+            serde_json::from_slice(THREE_RELEASES).expect("the list answer");
+        page.truncate(1);
+        serde_json::to_vec(&page).expect("a page of one")
+    };
+    let (got, asked) = through(vec![answered(200, &[], &one)], || {
+        CodeHost::default().recent_releases(0)
+    });
+    let took = got.expect("none of none");
+    assert!(
+        took.items.is_empty() && took.more,
+        "the site holds more than none"
+    );
+    assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
+}
+
+/// The file of a release, a sink: the limit word is checked before
+/// any request, a size past the route's own cap refused there, the
+/// release of the tag is read and held, and the file named must be
+/// one of its assets. A name the release does not list is
+/// `NotFound`, recorded; the answer is the asset's own rest read
+/// through the sink route, its number the one word, and no bytes
+/// are asked of the site by the component.
+#[test]
+fn the_download_answers_the_asset_request_of_the_named_file() {
+    let release = recording("releases/fixture/release-v1.1.0.json");
+    let (got, asked) = through(vec![answered(200, &[], &release)], || {
+        CodeHost::default().download(
+            "v1.1.0".to_string(),
+            "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+            "1048576".to_string(),
+        )
+    });
+    let got = got.expect("the file request");
+    assert_eq!(got.origin, "api");
+    assert_eq!(got.method, "GET");
+    assert_eq!(got.path, "/repos/{owner}/{repo}/releases/assets/{asset}");
+    assert_eq!(
+        got.args,
+        vec![("asset".to_string(), "796197977".to_string())]
+    );
+    assert_eq!(asked.len(), 1, "the component asks the release alone");
+    assert_eq!(asked[0].path, "/repos/{owner}/{repo}/releases/tags/{tag}");
+    let (got, _) = through(vec![answered(200, &[], &release)], || {
+        CodeHost::default().download(
+            "v1.1.0".to_string(),
+            "no-such-file.tar.gz".to_string(),
+            "1048576".to_string(),
+        )
+    });
+    assert_eq!(
+        word(&got.unwrap_err()),
+        word(&crate::bindings::outcome_to_world(Outcome::NotFound)),
+        "a name the release does not list is no file of it"
+    );
+    let (got, _) = through(vec![answered(200, &[], &release)], || {
+        CodeHost::default().download(
+            "v9.9.9".to_string(),
+            "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+            "1048576".to_string(),
+        )
+    });
+    assert!(
+        unread_as(&got.expect_err("another tag"), Unread::Inconsistent),
+        "the release answered is held to the tag asked"
+    );
+    let (got, _) = through(vec![answered(200, &[], &release)], || {
+        CodeHost::default().download(
+            "v1.1.0".to_string(),
+            "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+            "1073741824".to_string(),
+        )
+    });
+    got.expect("the file request at the route's own cap");
+    for limit in [
+        "",
+        "abc",
+        "0",
+        "00",
+        "1 024",
+        "-1",
+        &"1".repeat(20),
+        "1073741825",
+        "10737418240",
+        &"9".repeat(19),
+    ] {
         let (got, asked) = through(Vec::new(), || {
-            CodeHost::default().archive(at.clone(), "1048576".to_string())
+            CodeHost::default().download(
+                "v1.1.0".to_string(),
+                "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+                limit.to_string(),
+            )
         });
-        let got = got.expect("the tarball request");
-        assert_eq!(got.origin, "api");
-        assert_eq!(got.method, "GET");
-        assert_eq!(got.path, "/repos/{owner}/{repo}/tarball/{ref}");
-        assert_eq!(got.args, vec![("ref".to_string(), at.clone())]);
-        assert!(asked.is_empty(), "the component asks nothing for the sink");
-        let whole = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string();
-        let (got, asked) = through(Vec::new(), || {
-            CodeHost::default().archive(whole.clone(), "1048576".to_string())
-        });
-        let got = got.expect("the tarball request at a sixty four byte object");
-        assert_eq!(got.args, vec![("ref".to_string(), whole.clone())]);
-        assert!(asked.is_empty(), "the component asks nothing for the sink");
-        let invalid = |outcome: wit_site::Outcome| {
+        assert!(
             matches!(
-                outcome,
+                got.unwrap_err(),
                 wit_site::Outcome::Refused(
                     crate::bindings::tehas::adapter::outcome::Refusal::Invalid
                 )
-            )
-        };
-        for at in [
-            "",
-            "dead",
-            "01234567",
-            "deadbeefdeadbeef",
-            &"0".repeat(39),
-            &"0".repeat(41),
-            &"0".repeat(63),
-            &"0".repeat(65),
-            &"A".repeat(40),
-            &"A".repeat(64),
-            &"g".repeat(40),
-            &"g".repeat(64),
-        ] {
-            let (got, asked) = through(Vec::new(), || {
-                CodeHost::default().archive(at.to_string(), "1048576".to_string())
-            });
-            assert!(
-                invalid(got.unwrap_err()),
-                "{at:?} is no whole object id: the short id wants the whole of it"
-            );
-            assert!(asked.is_empty());
-        }
-        for limit in ["", "0", "one", "1073741825", "10737418240", &"9".repeat(19)] {
-            let (got, asked) = through(Vec::new(), || {
-                CodeHost::default().archive(at.clone(), limit.to_string())
-            });
-            assert!(invalid(got.unwrap_err()), "{limit:?} is no size");
-            assert!(asked.is_empty());
-        }
-    }
-
-    /// The reads the corpus holds no whole document for answer the ports'
-    /// `Refused(Unsupported)` through their handles and ask no host: the
-    /// recent tags (the tags document lists refs by name, not by time).
-    /// The checks at a commit left this list when the checks reader joined
-    /// them over the rest API.
-    #[test]
-    fn the_reads_of_no_whole_document_refuse_before_any_request() {
-        let ok = || answered(200, &[], b"{}");
-        let (got, asked) = through(vec![ok()], || CodeHost::default().recent_tags(5));
-        refused(&got.expect_err("refused"));
-        assert!(asked.is_empty(), "recent-tags asked the host");
-    }
-
-    #[test]
-    fn the_tags_read_replays_its_recorded_exchange() {
-        assert_eq!(replay_tags().len(), 1);
-    }
-
-    #[test]
-    fn the_branch_read_replays_its_recorded_exchange() {
-        assert_eq!(replay_branch().len(), 1);
-    }
-
-    #[test]
-    fn the_changes_reads_replay_their_recorded_exchanges() {
-        let all = replay_changes(
-            world::ChangeStates::All,
-            "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+            ),
+            "{limit:?} is no size"
         );
-        let open = replay_changes(
-            world::ChangeStates::Open,
-            "code-host/widget/changes-OPEN.json",
+        assert!(
+            asked.is_empty(),
+            "{limit:?}: a size checked after a request"
         );
-        assert_eq!((all.len(), open.len()), (1, 1));
     }
+}
 
-    #[test]
-    fn the_changes_the_component_filters_replay_their_recorded_exchanges() {
-        assert_eq!(replay_changes_by_me().len(), 1);
-        assert_eq!(replay_changes_by_account().len(), 1);
-        assert_eq!(replay_changes_closing().len(), 1);
-        assert_eq!(replay_changes_merged_since().len(), 1);
-        assert_eq!(replay_changes_updated_since().len(), 1);
+/// The source archive at a commit, a sink like the file: the commit
+/// must be a whole object id, forty or sixty four lowercase hex
+/// bytes, the two formats a site hands out, and the limit a size
+/// within the route's own cap, both before any request; a short id
+/// is refused before any request and wants the whole id. The answer
+/// is the tarball's request at that commit, asked by nothing.
+#[test]
+fn the_archive_answers_the_tarball_of_the_commit() {
+    let at = "0123456789abcdef0123456789abcdef01234567".to_string();
+    let (got, asked) = through(Vec::new(), || {
+        CodeHost::default().archive(at.clone(), "1048576".to_string())
+    });
+    let got = got.expect("the tarball request");
+    assert_eq!(got.origin, "api");
+    assert_eq!(got.method, "GET");
+    assert_eq!(got.path, "/repos/{owner}/{repo}/tarball/{ref}");
+    assert_eq!(got.args, vec![("ref".to_string(), at.clone())]);
+    assert!(asked.is_empty(), "the component asks nothing for the sink");
+    let whole = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".to_string();
+    let (got, asked) = through(Vec::new(), || {
+        CodeHost::default().archive(whole.clone(), "1048576".to_string())
+    });
+    let got = got.expect("the tarball request at a sixty four byte object");
+    assert_eq!(got.args, vec![("ref".to_string(), whole.clone())]);
+    assert!(asked.is_empty(), "the component asks nothing for the sink");
+    let invalid = |outcome: wit_site::Outcome| {
+        matches!(
+            outcome,
+            wit_site::Outcome::Refused(crate::bindings::tehas::adapter::outcome::Refusal::Invalid)
+        )
+    };
+    for at in [
+        "",
+        "dead",
+        "01234567",
+        "deadbeefdeadbeef",
+        &"0".repeat(39),
+        &"0".repeat(41),
+        &"0".repeat(63),
+        &"0".repeat(65),
+        &"A".repeat(40),
+        &"A".repeat(64),
+        &"g".repeat(40),
+        &"g".repeat(64),
+    ] {
+        let (got, asked) = through(Vec::new(), || {
+            CodeHost::default().archive(at.to_string(), "1048576".to_string())
+        });
+        assert!(
+            invalid(got.unwrap_err()),
+            "{at:?} is no whole object id: the short id wants the whole of it"
+        );
+        assert!(asked.is_empty());
     }
-
-    #[test]
-    fn a_filtered_changes_read_refuses_a_page_that_says_more_follow() {
-        assert_eq!(replay_filtered_more_pages().len(), 3);
+    for limit in ["", "0", "one", "1073741825", "10737418240", &"9".repeat(19)] {
+        let (got, asked) = through(Vec::new(), || {
+            CodeHost::default().archive(at.clone(), limit.to_string())
+        });
+        assert!(invalid(got.unwrap_err()), "{limit:?} is no size");
+        assert!(asked.is_empty());
     }
+}
 
-    #[test]
-    fn a_time_filtered_changes_read_asks_the_list_updated_newest_first() {
-        assert_eq!(replay_time_filtered().len(), 2);
+/// The reads the corpus holds no whole document for answer the ports'
+/// `Refused(Unsupported)` through their handles and ask no host: the
+/// recent tags (the tags document lists refs by name, not by time).
+/// The checks at a commit left this list when the checks reader joined
+/// them over the rest API.
+#[test]
+fn the_reads_of_no_whole_document_refuse_before_any_request() {
+    let ok = || answered(200, &[], b"{}");
+    let (got, asked) = through(vec![ok()], || CodeHost::default().recent_tags(5));
+    refused(&got.expect_err("refused"));
+    assert!(asked.is_empty(), "recent-tags asked the host");
+}
+
+#[test]
+fn the_tags_read_replays_its_recorded_exchange() {
+    assert_eq!(replay_tags().len(), 1);
+}
+
+#[test]
+fn the_branch_read_replays_its_recorded_exchange() {
+    assert_eq!(replay_branch().len(), 1);
+}
+
+#[test]
+fn the_changes_reads_replay_their_recorded_exchanges() {
+    let all = replay_changes(
+        world::ChangeStates::All,
+        "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+    );
+    let open = replay_changes(
+        world::ChangeStates::Open,
+        "code-host/widget/changes-OPEN.json",
+    );
+    assert_eq!((all.len(), open.len()), (1, 1));
+}
+
+#[test]
+fn the_changes_the_component_filters_replay_their_recorded_exchanges() {
+    assert_eq!(replay_changes_by_me().len(), 1);
+    assert_eq!(replay_changes_by_account().len(), 1);
+    assert_eq!(replay_changes_closing().len(), 1);
+    assert_eq!(replay_changes_merged_since().len(), 1);
+    assert_eq!(replay_changes_updated_since().len(), 1);
+}
+
+#[test]
+fn a_filtered_changes_read_refuses_a_page_that_says_more_follow() {
+    assert_eq!(replay_filtered_more_pages().len(), 3);
+}
+
+#[test]
+fn a_time_filtered_changes_read_asks_the_list_updated_newest_first() {
+    assert_eq!(replay_time_filtered().len(), 2);
+}
+
+#[test]
+fn the_changes_by_number_ask_their_numbers_of_the_aliased_document() {
+    assert_eq!(replay_changes_by_number().len(), 2);
+}
+
+/// The recorded change numbered `no` of acme/widget's every change.
+fn widget_change(no: &str) -> wit_site::ChangeDigest {
+    crate::reads_graphql::changes(&recording(
+        "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+    ))
+    .expect("the recorded changes read")
+    .into_iter()
+    .find(|change| change.no == no)
+    .expect("the recorded change")
+}
+
+/// Numbers are taken by value, as they are asked: a number word with
+/// a leading zero passes the mapping's number rule and is asked as
+/// its value, so "021" takes the change 21 the site answers, never
+/// an empty list for a change that was asked and answered.
+#[test]
+fn a_number_word_takes_the_change_of_its_value() {
+    let numbers = |words: &[&str]| wit_site::ChangeFilter {
+        numbers: words.iter().map(|w| w.to_string()).collect(),
+        ..change_filter(world::ChangeStates::All)
+    };
+    let change = widget_change("21");
+    assert!(matches!(
+        CodeHost::default().asked_number("code_host", Some("021")),
+        Ok(21)
+    ));
+    assert!(change_taken(&numbers(&["021"]), None, &change));
+    assert!(change_taken(&numbers(&["21"]), None, &change));
+    assert!(!change_taken(&numbers(&["22", "0210"]), None, &change));
+}
+
+/// The node of a numbers recording of acme/widget under its alias
+/// (the recordings name each alias by its number, `n21`).
+fn numbers_node(recorded: &str, alias: &str) -> serde_json::Value {
+    let answer: serde_json::Value =
+        serde_json::from_slice(&recording(recorded)).expect("the recording is JSON");
+    answer["data"]["repository"][alias].clone()
+}
+
+/// The recorded node of change `no` of acme/widget, 21 or 22.
+fn number_node(no: u64) -> serde_json::Value {
+    numbers_node("code-host/widget/numbers-21-22.json", &format!("n{no}"))
+}
+
+/// An answer of the changes by number in the document's own alias
+/// shape: `viewer` where given, the repository's id and each slot
+/// `sK` given, every other alias left out as the site leaves out an
+/// alias not asked, and `errors` where given.
+fn by_number_answer(
+    viewer: Option<serde_json::Value>,
+    slots: &[(usize, serde_json::Value)],
+    errors: Option<serde_json::Value>,
+) -> Vec<u8> {
+    let mut repository = serde_json::Map::new();
+    repository.insert("databaseId".to_string(), 7001.into());
+    for (k, node) in slots {
+        repository.insert(format!("s{k}"), node.clone());
     }
-
-    #[test]
-    fn the_changes_by_number_ask_their_numbers_of_the_aliased_document() {
-        assert_eq!(replay_changes_by_number().len(), 2);
+    let mut data = serde_json::Map::new();
+    if let Some(viewer) = viewer {
+        data.insert("viewer".to_string(), viewer);
     }
-
-    /// The recorded change numbered `no` of acme/widget's every change.
-    fn widget_change(no: &str) -> wit_site::ChangeDigest {
-        crate::reads_graphql::changes(&recording(
-            "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
-        ))
-        .expect("the recorded changes read")
-        .into_iter()
-        .find(|change| change.no == no)
-        .expect("the recorded change")
+    data.insert("repository".to_string(), repository.into());
+    let mut answer = serde_json::json!({ "data": data });
+    if let Some(errors) = errors {
+        answer["errors"] = errors;
     }
+    serde_json::to_vec(&answer).expect("the answer is JSON")
+}
 
-    /// Numbers are taken by value, as they are asked: a number word with
-    /// a leading zero passes the mapping's number rule and is asked as
-    /// its value, so "021" takes the change 21 the site answers, never
-    /// an empty list for a change that was asked and answered.
-    #[test]
-    fn a_number_word_takes_the_change_of_its_value() {
-        let numbers = |words: &[&str]| wit_site::ChangeFilter {
-            numbers: words.iter().map(|w| w.to_string()).collect(),
-            ..change_filter(world::ChangeStates::All)
-        };
-        let change = widget_change("21");
-        assert!(matches!(
-            CodeHost::default().asked_number("code_host", Some("021")),
-            Ok(21)
-        ));
-        assert!(change_taken(&numbers(&["021"]), None, &change));
-        assert!(change_taken(&numbers(&["21"]), None, &change));
-        assert!(!change_taken(&numbers(&["22", "0210"]), None, &change));
+/// The changes of `numbers` (of the handle's own author where `me`)
+/// answered by `body`: what the handle answered beside the one
+/// operation it asked.
+fn by_number_read(
+    numbers: &[&str],
+    me: bool,
+    body: &[u8],
+) -> (
+    Result<wit_site::WholeChangeDigest, wit_site::Outcome>,
+    String,
+) {
+    let filter = wit_site::ChangeFilter {
+        numbers: numbers.iter().map(|n| n.to_string()).collect(),
+        author: me.then_some(world::Author::Me),
+        ..change_filter(world::ChangeStates::All)
+    };
+    let (got, asked) = through(vec![answered(200, &[], body)], || {
+        CodeHost::default().changes(filter, 100)
+    });
+    assert_eq!(asked.len(), 1, "{numbers:?}");
+    (got, operation_of(&asked[0]))
+}
+
+/// The changes by number read their answer whole, each slot held to
+/// the number asked in it (`PullsByNumber`, `PullsByNumberViewer`).
+/// The request is the host's fill, as the factory's host fills it:
+/// alias k the k-th number beside `usek` true, every alias past them
+/// `0` beside false; the answer, in the document's alias shape, leaves
+/// out each alias not asked. The factory's host checks the request it
+/// sends and never the numbers an answer holds, so this law is the
+/// one check of them: a slot naming another number than the one asked
+/// is `Unread(Inconsistent)`, a slot of a number not asked is
+/// `Unread(Malformed)`, and an author of the handle's own with no
+/// account id answered is `Unread(Malformed)`. A number the site
+/// holds not, a null its NOT_FOUND error scoped to that alias vouches
+/// for, is no change taken; any other error fails the read.
+#[test]
+fn the_changes_by_number_hold_each_slot_to_the_number_asked() {
+    let filled = super::recorded_transport::host_body(
+        "acme",
+        "widget",
+        "PullsByNumber",
+        &by_number_words(&["21", "22"]),
+    );
+    let mut want = serde_json::json!({ "owner": "acme", "name": "widget" });
+    for k in 0..ALIASES {
+        let (n, used) = [(21, true), (22, true)]
+            .get(k)
+            .copied()
+            .unwrap_or((0, false));
+        want[format!("n{k}")] = n.into();
+        want[format!("use{k}")] = used.into();
     }
-
-    /// The node of a numbers recording of acme/widget under its alias
-    /// (the recordings name each alias by its number, `n21`).
-    fn numbers_node(recorded: &str, alias: &str) -> serde_json::Value {
-        let answer: serde_json::Value =
-            serde_json::from_slice(&recording(recorded)).expect("the recording is JSON");
-        answer["data"]["repository"][alias].clone()
+    assert_eq!(filled["variables"], want);
+    let both = by_number_answer(None, &[(0, number_node(21)), (1, number_node(22))], None);
+    let (got, operation) = by_number_read(&["21", "22"], false, &both);
+    assert_eq!(operation, "PullsByNumber");
+    assert_eq!(numbers_of(&got.expect("the changes")), ["21", "22"]);
+    let one = by_number_answer(None, &[(0, number_node(21))], None);
+    let (got, _) = by_number_read(&["021"], false, &one);
+    assert_eq!(numbers_of(&got.expect("the change")), ["21"]);
+    let other = by_number_answer(None, &[(0, number_node(22))], None);
+    let (got, _) = by_number_read(&["21"], false, &other);
+    let got = got.expect_err("a node of another number");
+    assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
+    let (got, _) = by_number_read(&["21"], false, &both);
+    let got = got.expect_err("a slot of a number not asked");
+    assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+    let viewer = |id: serde_json::Value| Some(serde_json::json!({ "databaseId": id }));
+    let mine = by_number_answer(
+        viewer(900.into()),
+        &[(0, number_node(21)), (1, number_node(22))],
+        None,
+    );
+    let (got, operation) = by_number_read(&["21", "22"], true, &mine);
+    assert_eq!(operation, "PullsByNumberViewer");
+    assert_eq!(numbers_of(&got.expect("the handle's own")), ["21"]);
+    for unnamed in [
+        by_number_answer(None, &[(0, number_node(21))], None),
+        by_number_answer(
+            viewer(serde_json::Value::Null),
+            &[(0, number_node(21))],
+            None,
+        ),
+    ] {
+        let (got, _) = by_number_read(&["21"], true, &unnamed);
+        let got = got.expect_err("no account asking");
+        assert!(unread_as(&got, Unread::Malformed), "{got:?}");
     }
-
-    /// The recorded node of change `no` of acme/widget, 21 or 22.
-    fn number_node(no: u64) -> serde_json::Value {
-        numbers_node("code-host/widget/numbers-21-22.json", &format!("n{no}"))
+    let recorded: serde_json::Value =
+        serde_json::from_slice(&recording("code-host/widget/numbers-21-99.answer.json"))
+            .expect("the recording is JSON");
+    let mut vouched = recorded["errors"].clone();
+    vouched[0]["path"] = serde_json::json!(["repository", "s1"]);
+    assert_eq!(vouched[0]["type"], "NOT_FOUND");
+    let gone = [(0, number_node(21)), (1, serde_json::Value::Null)];
+    let missing = by_number_answer(None, &gone, Some(vouched.clone()));
+    let (got, _) = by_number_read(&["21", "99"], false, &missing);
+    assert_eq!(numbers_of(&got.expect("no change for 99")), ["21"]);
+    let missing = by_number_answer(viewer(900.into()), &gone, Some(vouched.clone()));
+    let (got, _) = by_number_read(&["21", "99"], true, &missing);
+    assert_eq!(numbers_of(&got.expect("no change for 99")), ["21"]);
+    let mut other = vouched.clone();
+    other[0]["type"] = "FORBIDDEN".into();
+    let present = [(0, number_node(21)), (1, number_node(22))];
+    for unvouched in [
+        by_number_answer(None, &gone, Some(other)),
+        by_number_answer(None, &present, Some(vouched)),
+    ] {
+        let (got, _) = by_number_read(&["21", "22"], false, &unvouched);
+        let got = got.expect_err("an error no null of its path vouches for");
+        assert!(unread_as(&got, Unread::Malformed), "{got:?}");
     }
+}
 
-    /// An answer of the changes by number in the document's own alias
-    /// shape: `viewer` where given, the repository's id and each slot
-    /// `sK` given, every other alias left out as the site leaves out an
-    /// alias not asked, and `errors` where given.
-    fn by_number_answer(
-        viewer: Option<serde_json::Value>,
-        slots: &[(usize, serde_json::Value)],
-        errors: Option<serde_json::Value>,
-    ) -> Vec<u8> {
-        let mut repository = serde_json::Map::new();
-        repository.insert("databaseId".to_string(), 7001.into());
-        for (k, node) in slots {
-            repository.insert(format!("s{k}"), node.clone());
-        }
-        let mut data = serde_json::Map::new();
-        if let Some(viewer) = viewer {
-            data.insert("viewer".to_string(), viewer);
-        }
-        data.insert("repository".to_string(), repository.into());
-        let mut answer = serde_json::json!({ "data": data });
-        if let Some(errors) = errors {
-            answer["errors"] = errors;
-        }
-        serde_json::to_vec(&answer).expect("the answer is JSON")
-    }
+/// A recording's answer as JSON, to compose an answer from.
+fn recorded_json(name: &str) -> serde_json::Value {
+    serde_json::from_slice(&recording(name)).expect("the recording is JSON")
+}
 
-    /// The changes of `numbers` (of the handle's own author where `me`)
-    /// answered by `body`: what the handle answered beside the one
-    /// operation it asked.
-    fn by_number_read(
-        numbers: &[&str],
-        me: bool,
-        body: &[u8],
-    ) -> (
-        Result<wit_site::WholeChangeDigest, wit_site::Outcome>,
-        String,
-    ) {
-        let filter = wit_site::ChangeFilter {
-            numbers: numbers.iter().map(|n| n.to_string()).collect(),
-            author: me.then_some(world::Author::Me),
-            ..change_filter(world::ChangeStates::All)
-        };
-        let (got, asked) = through(vec![answered(200, &[], body)], || {
+/// The board's open changes of three-open with change 21 closed: a
+/// node of another state than the open changes asked.
+fn three_open_one_closed() -> Vec<u8> {
+    let mut answer = recorded_json("board/three-open/pulls-first.json");
+    let node = &mut answer["data"]["repository"]["pullRequests"]["nodes"][0];
+    assert_eq!(node["number"], 21);
+    node["state"] = "CLOSED".into();
+    node["closedAt"] = "2026-01-10T09:00:00Z".into();
+    serde_json::to_vec(&answer).expect("the answer is JSON")
+}
+
+/// The reads that hand back a list of changes as the site gave it
+/// hold each change to what was asked: GitHub was asked those states
+/// and that head, so an answer naming a change of another state or
+/// another head is `Unread(Inconsistent)`, never a change answered as
+/// one asked. Each path: the changes read the site filters
+/// (`PullsList`), the board's open changes (`BoardPulls`), with their
+/// files (`BoardPullsFiles`) and with their siblings (`BoardPulls`
+/// read whole). Siblings are read beside every open change alone, so
+/// no head is asked there; its case is a change of another state.
+#[test]
+fn a_change_of_another_state_or_head_than_asked_is_inconsistent() {
+    let elsewhere = || Some("no-such-branch".to_string());
+    let open = || change_filter(world::ChangeStates::Open);
+    let closed = || change_filter(world::ChangeStates::Closed);
+    let inconsistent = |got: Result<Vec<String>, wit_site::Outcome>, asked: usize, what: &str| {
+        assert_eq!(asked, 1, "{what}");
+        let got = got.expect_err(what);
+        assert!(unread_as(&got, Unread::Inconsistent), "{what}: {got:?}");
+    };
+    let widget = recording("code-host/widget/changes-OPEN.json");
+    for (what, filter) in [
+        ("changes of another state", closed()),
+        (
+            "changes of another head",
+            wit_site::ChangeFilter {
+                head: elsewhere(),
+                ..open()
+            },
+        ),
+    ] {
+        let (got, asked) = through(vec![answered(200, &[], &widget)], || {
             CodeHost::default().changes(filter, 100)
         });
-        assert_eq!(asked.len(), 1, "{numbers:?}");
-        (got, operation_of(&asked[0]))
+        let got = got.map(|c| numbers_of(&c).iter().map(|n| n.to_string()).collect());
+        inconsistent(got, asked.len(), what);
     }
-
-    /// The changes by number read their answer whole, each slot held to
-    /// the number asked in it (`PullsByNumber`, `PullsByNumberViewer`).
-    /// The request is the host's fill, as the factory's host fills it:
-    /// alias k the k-th number beside `usek` true, every alias past them
-    /// `0` beside false; the answer, in the document's alias shape, leaves
-    /// out each alias not asked. The factory's host checks the request it
-    /// sends and never the numbers an answer holds, so this law is the
-    /// one check of them: a slot naming another number than the one asked
-    /// is `Unread(Inconsistent)`, a slot of a number not asked is
-    /// `Unread(Malformed)`, and an author of the handle's own with no
-    /// account id answered is `Unread(Malformed)`. A number the site
-    /// holds not, a null its NOT_FOUND error scoped to that alias vouches
-    /// for, is no change taken; any other error fails the read.
-    #[test]
-    fn the_changes_by_number_hold_each_slot_to_the_number_asked() {
-        let filled = super::recorded_transport::host_body(
-            "acme",
-            "widget",
-            "PullsByNumber",
-            &by_number_words(&["21", "22"]),
-        );
-        let mut want = serde_json::json!({ "owner": "acme", "name": "widget" });
-        for k in 0..ALIASES {
-            let (n, used) = [(21, true), (22, true)]
-                .get(k)
-                .copied()
-                .unwrap_or((0, false));
-            want[format!("n{k}")] = n.into();
-            want[format!("use{k}")] = used.into();
-        }
-        assert_eq!(filled["variables"], want);
-        let both = by_number_answer(None, &[(0, number_node(21)), (1, number_node(22))], None);
-        let (got, operation) = by_number_read(&["21", "22"], false, &both);
-        assert_eq!(operation, "PullsByNumber");
-        assert_eq!(numbers_of(&got.expect("the changes")), ["21", "22"]);
-        let one = by_number_answer(None, &[(0, number_node(21))], None);
-        let (got, _) = by_number_read(&["021"], false, &one);
-        assert_eq!(numbers_of(&got.expect("the change")), ["21"]);
-        let other = by_number_answer(None, &[(0, number_node(22))], None);
-        let (got, _) = by_number_read(&["21"], false, &other);
-        let got = got.expect_err("a node of another number");
-        assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
-        let (got, _) = by_number_read(&["21"], false, &both);
-        let got = got.expect_err("a slot of a number not asked");
-        assert!(unread_as(&got, Unread::Malformed), "{got:?}");
-        let viewer = |id: serde_json::Value| Some(serde_json::json!({ "databaseId": id }));
-        let mine = by_number_answer(
-            viewer(900.into()),
-            &[(0, number_node(21)), (1, number_node(22))],
-            None,
-        );
-        let (got, operation) = by_number_read(&["21", "22"], true, &mine);
-        assert_eq!(operation, "PullsByNumberViewer");
-        assert_eq!(numbers_of(&got.expect("the handle's own")), ["21"]);
-        for unnamed in [
-            by_number_answer(None, &[(0, number_node(21))], None),
-            by_number_answer(
-                viewer(serde_json::Value::Null),
-                &[(0, number_node(21))],
-                None,
-            ),
-        ] {
-            let (got, _) = by_number_read(&["21"], true, &unnamed);
-            let got = got.expect_err("no account asking");
-            assert!(unread_as(&got, Unread::Malformed), "{got:?}");
-        }
-        let recorded: serde_json::Value =
-            serde_json::from_slice(&recording("code-host/widget/numbers-21-99.answer.json"))
-                .expect("the recording is JSON");
-        let mut vouched = recorded["errors"].clone();
-        vouched[0]["path"] = serde_json::json!(["repository", "s1"]);
-        assert_eq!(vouched[0]["type"], "NOT_FOUND");
-        let gone = [(0, number_node(21)), (1, serde_json::Value::Null)];
-        let missing = by_number_answer(None, &gone, Some(vouched.clone()));
-        let (got, _) = by_number_read(&["21", "99"], false, &missing);
-        assert_eq!(numbers_of(&got.expect("no change for 99")), ["21"]);
-        let missing = by_number_answer(viewer(900.into()), &gone, Some(vouched.clone()));
-        let (got, _) = by_number_read(&["21", "99"], true, &missing);
-        assert_eq!(numbers_of(&got.expect("no change for 99")), ["21"]);
-        let mut other = vouched.clone();
-        other[0]["type"] = "FORBIDDEN".into();
-        let present = [(0, number_node(21)), (1, number_node(22))];
-        for unvouched in [
-            by_number_answer(None, &gone, Some(other)),
-            by_number_answer(None, &present, Some(vouched)),
-        ] {
-            let (got, _) = by_number_read(&["21", "22"], false, &unvouched);
-            let got = got.expect_err("an error no null of its path vouches for");
-            assert!(unread_as(&got, Unread::Malformed), "{got:?}");
-        }
-    }
-
-    /// A recording's answer as JSON, to compose an answer from.
-    fn recorded_json(name: &str) -> serde_json::Value {
-        serde_json::from_slice(&recording(name)).expect("the recording is JSON")
-    }
-
-    /// The board's open changes of three-open with change 21 closed: a
-    /// node of another state than the open changes asked.
-    fn three_open_one_closed() -> Vec<u8> {
-        let mut answer = recorded_json("board/three-open/pulls-first.json");
-        let node = &mut answer["data"]["repository"]["pullRequests"]["nodes"][0];
-        assert_eq!(node["number"], 21);
-        node["state"] = "CLOSED".into();
-        node["closedAt"] = "2026-01-10T09:00:00Z".into();
-        serde_json::to_vec(&answer).expect("the answer is JSON")
-    }
-
-    /// The reads that hand back a list of changes as the site gave it
-    /// hold each change to what was asked: GitHub was asked those states
-    /// and that head, so an answer naming a change of another state or
-    /// another head is `Unread(Inconsistent)`, never a change answered as
-    /// one asked. Each path: the changes read the site filters
-    /// (`PullsList`), the board's open changes (`BoardPulls`), with their
-    /// files (`BoardPullsFiles`) and with their siblings (`BoardPulls`
-    /// read whole). Siblings are read beside every open change alone, so
-    /// no head is asked there; its case is a change of another state.
-    #[test]
-    fn a_change_of_another_state_or_head_than_asked_is_inconsistent() {
-        let elsewhere = || Some("no-such-branch".to_string());
-        let open = || change_filter(world::ChangeStates::Open);
-        let closed = || change_filter(world::ChangeStates::Closed);
-        let inconsistent =
-            |got: Result<Vec<String>, wit_site::Outcome>, asked: usize, what: &str| {
-                assert_eq!(asked, 1, "{what}");
-                let got = got.expect_err(what);
-                assert!(unread_as(&got, Unread::Inconsistent), "{what}: {got:?}");
-            };
-        let widget = recording("code-host/widget/changes-OPEN.json");
+    let three = recording("board/three-open/pulls-first.json");
+    for (files, path) in [
+        (None, "open changes"),
+        (Some(10), "open changes with files"),
+    ] {
         for (what, filter) in [
-            ("changes of another state", closed()),
+            ("of another state", closed()),
             (
-                "changes of another head",
+                "of another head",
                 wit_site::ChangeFilter {
                     head: elsewhere(),
                     ..open()
                 },
             ),
         ] {
-            let (got, asked) = through(vec![answered(200, &[], &widget)], || {
-                CodeHost::default().changes(filter, 100)
-            });
-            let got = got.map(|c| numbers_of(&c).iter().map(|n| n.to_string()).collect());
-            inconsistent(got, asked.len(), what);
-        }
-        let three = recording("board/three-open/pulls-first.json");
-        for (files, path) in [
-            (None, "open changes"),
-            (Some(10), "open changes with files"),
-        ] {
-            for (what, filter) in [
-                ("of another state", closed()),
-                (
-                    "of another head",
-                    wit_site::ChangeFilter {
-                        head: elsewhere(),
-                        ..open()
-                    },
-                ),
-            ] {
-                let ask = wit_site::ChangeAsk {
-                    filter,
-                    ..changes_ask(files, None)
-                };
-                let (got, asked) = through(vec![answered(200, &[], &three)], || {
-                    Board::default().open_changes(ask, 50)
-                });
-                let got = got.map(|items| items.into_iter().map(|i| i.change.no).collect());
-                inconsistent(got, asked.len(), &format!("{path} {what}"));
-            }
-        }
-        let closed_one = three_open_one_closed();
-        let (got, asked) = through(vec![answered(200, &[], &closed_one)], || {
-            Board::default().open_changes(changes_ask(None, Some(5)), 50)
-        });
-        let got = got.map(|items| items.into_iter().map(|i| i.change.no).collect());
-        inconsistent(
-            got,
-            asked.len(),
-            "open changes with siblings of another state",
-        );
-    }
-
-    /// A recorded answer with the repository's id taken out, or null.
-    fn without_project_id(name: &str, null: bool) -> Vec<u8> {
-        let mut answer = recorded_json(name);
-        drop_project_id(&mut answer, null);
-        serde_json::to_vec(&answer).expect("the answer is JSON")
-    }
-
-    /// Takes the repository's id out of an answer, or sets it null.
-    fn drop_project_id(answer: &mut serde_json::Value, null: bool) {
-        let repository = answer["data"]["repository"]
-            .as_object_mut()
-            .expect("a repository");
-        assert!(repository.contains_key("databaseId"));
-        if null {
-            repository.insert("databaseId".to_string(), serde_json::Value::Null);
-        } else {
-            repository.remove("databaseId");
-        }
-    }
-
-    /// Every document of the changes and the board's open changes selects
-    /// the repository's id, and a change reads which project each
-    /// blueprint it closes is of by it: an answer without it, or with it
-    /// null, cannot say which closing references are of this project, so
-    /// it does not parse as its document, `Unread(Malformed)`, never a
-    /// list that reads every closing reference as elsewhere. Each path:
-    /// the closing blueprints filtered here (`PullsList`), the board's
-    /// siblings (`BoardPulls`), the changes by number (`PullsByNumber`),
-    /// and the lists the site filters (`PullsList`, `BoardPulls`,
-    /// `BoardPullsFiles`).
-    #[test]
-    fn a_changes_answer_without_its_project_id_is_malformed() {
-        let widget = "code-host/widget/changes-OPEN_CLOSED_MERGED.json";
-        let three = "board/three-open/pulls-first.json";
-        let all = || change_filter(world::ChangeStates::All);
-        for null in [false, true] {
-            let mut got: Vec<(&str, Result<usize, wit_site::Outcome>, usize)> = Vec::new();
-            let closing = wit_site::ChangeFilter {
-                closing: vec!["7".to_string()],
-                ..all()
+            let ask = wit_site::ChangeAsk {
+                filter,
+                ..changes_ask(files, None)
             };
-            let (read, asked) = through(
-                vec![answered(200, &[], &without_project_id(widget, null))],
-                || CodeHost::default().changes(closing, 100),
-            );
-            got.push(("closing", read.map(|c| c.len()), asked.len()));
-            let (read, asked) = through(
-                vec![answered(200, &[], &without_project_id(widget, null))],
-                || CodeHost::default().changes(all(), 100),
-            );
-            got.push(("changes", read.map(|c| c.len()), asked.len()));
-            for (files, siblings, what) in [
-                (None, Some(5), "siblings"),
-                (Some(10), None, "files"),
-                (None, None, "open changes"),
-            ] {
-                let (read, asked) = through(
-                    vec![answered(200, &[], &without_project_id(three, null))],
-                    || Board::default().open_changes(changes_ask(files, siblings), 50),
-                );
-                got.push((what, read.map(|c| c.len()), asked.len()));
-            }
-            let mut answer: serde_json::Value =
-                serde_json::from_slice(&by_number_answer(None, &[(0, number_node(21))], None))
-                    .expect("the answer is JSON");
-            drop_project_id(&mut answer, null);
-            let body = serde_json::to_vec(&answer).expect("the answer is JSON");
-            let (read, _) = by_number_read(&["21"], false, &body);
-            got.push(("numbers", read.map(|c| c.len()), 1));
-            for (what, read, asked) in got {
-                assert_eq!(asked, 1, "{what}");
-                let read = read.expect_err(what);
-                assert!(
-                    unread_as(&read, Unread::Malformed),
-                    "{what}, null {null}: {read:?}"
-                );
-            }
-        }
-    }
-
-    /// A merge or an update time asks the list updated newest first and
-    /// is filtered here, so it is answered from a whole page alone: a
-    /// page that says more follows is `Refused(Unsupported)`, asked once,
-    /// never a part of the list filtered. No recording of acme/twice in
-    /// that order exists (tehas-app/tehas-factory#4606), and the refusal
-    /// rests on the page's word alone, not on the order of its nodes, so
-    /// the law answers the host's body for the read, `PullsList` with
-    /// `UPDATED_AT` `DESC` and the states asked, with the recorded first
-    /// page of acme/twice.
-    #[test]
-    fn a_time_filtered_changes_read_refuses_a_page_that_says_more_follow() {
-        let first = recording("code-host/twice/changes-OPEN.json");
-        let page: serde_json::Value = serde_json::from_slice(&first).expect("the page is JSON");
-        assert_eq!(
-            page["data"]["repository"]["pullRequests"]["pageInfo"]["hasNextPage"],
-            true
-        );
-        for (states, filter) in [
-            (
-                world::ChangeStates::All,
-                wit_site::ChangeFilter {
-                    merged_since: Some(JAN_3),
-                    ..change_filter(world::ChangeStates::All)
-                },
-            ),
-            (
-                world::ChangeStates::Open,
-                wit_site::ChangeFilter {
-                    updated_since: Some(JAN_5),
-                    ..change_filter(world::ChangeStates::Open)
-                },
-            ),
-        ] {
-            let body = super::recorded_transport::host_body(
-                "acme",
-                "twice",
-                "PullsList",
-                &pulls_words(states, true),
-            );
-            let variables = &body["variables"];
-            assert_eq!(variables["order"], "UPDATED_AT");
-            assert_eq!(variables["direction"], "DESC");
-            assert_eq!(variables["states"], pull_states(states));
-            let (got, asked) = through(vec![answered(200, &[], &first)], || {
-                CodeHost::default().changes(filter, 100)
+            let (got, asked) = through(vec![answered(200, &[], &three)], || {
+                Board::default().open_changes(ask, 50)
             });
-            assert!(unsupported(&got), "{got:?}");
-            assert_eq!(asked.len(), 1);
-            assert_eq!(operation_of(&asked[0]), "PullsList");
+            let got = got.map(|items| items.into_iter().map(|i| i.change.no).collect());
+            inconsistent(got, asked.len(), &format!("{path} {what}"));
         }
     }
+    let closed_one = three_open_one_closed();
+    let (got, asked) = through(vec![answered(200, &[], &closed_one)], || {
+        Board::default().open_changes(changes_ask(None, Some(5)), 50)
+    });
+    let got = got.map(|items| items.into_iter().map(|i| i.change.no).collect());
+    inconsistent(
+        got,
+        asked.len(),
+        "open changes with siblings of another state",
+    );
+}
+
+/// A recorded answer with the repository's id taken out, or null.
+fn without_project_id(name: &str, null: bool) -> Vec<u8> {
+    let mut answer = recorded_json(name);
+    drop_project_id(&mut answer, null);
+    serde_json::to_vec(&answer).expect("the answer is JSON")
+}
+
+/// Takes the repository's id out of an answer, or sets it null.
+fn drop_project_id(answer: &mut serde_json::Value, null: bool) {
+    let repository = answer["data"]["repository"]
+        .as_object_mut()
+        .expect("a repository");
+    assert!(repository.contains_key("databaseId"));
+    if null {
+        repository.insert("databaseId".to_string(), serde_json::Value::Null);
+    } else {
+        repository.remove("databaseId");
+    }
+}
+
+/// Every document of the changes and the board's open changes selects
+/// the repository's id, and a change reads which project each
+/// blueprint it closes is of by it: an answer without it, or with it
+/// null, cannot say which closing references are of this project, so
+/// it does not parse as its document, `Unread(Malformed)`, never a
+/// list that reads every closing reference as elsewhere. Each path:
+/// the closing blueprints filtered here (`PullsList`), the board's
+/// siblings (`BoardPulls`), the changes by number (`PullsByNumber`),
+/// and the lists the site filters (`PullsList`, `BoardPulls`,
+/// `BoardPullsFiles`).
+#[test]
+fn a_changes_answer_without_its_project_id_is_malformed() {
+    let widget = "code-host/widget/changes-OPEN_CLOSED_MERGED.json";
+    let three = "board/three-open/pulls-first.json";
+    let all = || change_filter(world::ChangeStates::All);
+    for null in [false, true] {
+        let mut got: Vec<(&str, Result<usize, wit_site::Outcome>, usize)> = Vec::new();
+        let closing = wit_site::ChangeFilter {
+            closing: vec!["7".to_string()],
+            ..all()
+        };
+        let (read, asked) = through(
+            vec![answered(200, &[], &without_project_id(widget, null))],
+            || CodeHost::default().changes(closing, 100),
+        );
+        got.push(("closing", read.map(|c| c.len()), asked.len()));
+        let (read, asked) = through(
+            vec![answered(200, &[], &without_project_id(widget, null))],
+            || CodeHost::default().changes(all(), 100),
+        );
+        got.push(("changes", read.map(|c| c.len()), asked.len()));
+        for (files, siblings, what) in [
+            (None, Some(5), "siblings"),
+            (Some(10), None, "files"),
+            (None, None, "open changes"),
+        ] {
+            let (read, asked) = through(
+                vec![answered(200, &[], &without_project_id(three, null))],
+                || Board::default().open_changes(changes_ask(files, siblings), 50),
+            );
+            got.push((what, read.map(|c| c.len()), asked.len()));
+        }
+        let mut answer: serde_json::Value =
+            serde_json::from_slice(&by_number_answer(None, &[(0, number_node(21))], None))
+                .expect("the answer is JSON");
+        drop_project_id(&mut answer, null);
+        let body = serde_json::to_vec(&answer).expect("the answer is JSON");
+        let (read, _) = by_number_read(&["21"], false, &body);
+        got.push(("numbers", read.map(|c| c.len()), 1));
+        for (what, read, asked) in got {
+            assert_eq!(asked, 1, "{what}");
+            let read = read.expect_err(what);
+            assert!(
+                unread_as(&read, Unread::Malformed),
+                "{what}, null {null}: {read:?}"
+            );
+        }
+    }
+}
+
+/// A merge or an update time asks the list updated newest first and
+/// is filtered here, so it is answered from a whole page alone: a
+/// page that says more follows is `Refused(Unsupported)`, asked once,
+/// never a part of the list filtered. No recording of acme/twice in
+/// that order exists (tehas-app/tehas-factory#4606), and the refusal
+/// rests on the page's word alone, not on the order of its nodes, so
+/// the law answers the host's body for the read, `PullsList` with
+/// `UPDATED_AT` `DESC` and the states asked, with the recorded first
+/// page of acme/twice.
+#[test]
+fn a_time_filtered_changes_read_refuses_a_page_that_says_more_follow() {
+    let first = recording("code-host/twice/changes-OPEN.json");
+    let page: serde_json::Value = serde_json::from_slice(&first).expect("the page is JSON");
+    assert_eq!(
+        page["data"]["repository"]["pullRequests"]["pageInfo"]["hasNextPage"],
+        true
+    );
+    for (states, filter) in [
+        (
+            world::ChangeStates::All,
+            wit_site::ChangeFilter {
+                merged_since: Some(JAN_3),
+                ..change_filter(world::ChangeStates::All)
+            },
+        ),
+        (
+            world::ChangeStates::Open,
+            wit_site::ChangeFilter {
+                updated_since: Some(JAN_5),
+                ..change_filter(world::ChangeStates::Open)
+            },
+        ),
+    ] {
+        let body = super::recorded_transport::host_body(
+            "acme",
+            "twice",
+            "PullsList",
+            &pulls_words(states, true),
+        );
+        let variables = &body["variables"];
+        assert_eq!(variables["order"], "UPDATED_AT");
+        assert_eq!(variables["direction"], "DESC");
+        assert_eq!(variables["states"], pull_states(states));
+        let (got, asked) = through(vec![answered(200, &[], &first)], || {
+            CodeHost::default().changes(filter, 100)
+        });
+        assert!(unsupported(&got), "{got:?}");
+        assert_eq!(asked.len(), 1);
+        assert_eq!(operation_of(&asked[0]), "PullsList");
+    }
+}

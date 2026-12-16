@@ -148,7 +148,10 @@ fn status_the_body_words_of_a_limit_spent_the_pool_until_the_reset() {
 #[test]
 fn status_the_body_words_of_a_limit_guess_no_time_without_a_reset() {
     assert_eq!(
-        read("rate/rest/limited-403-body-words-no-reset.answer", Pool::Calls),
+        read(
+            "rate/rest/limited-403-body-words-no-reset.answer",
+            Pool::Calls
+        ),
         Some(Outcome::Unavailable {
             why: Passing::Server,
             sent: Sent::Maybe,

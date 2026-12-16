@@ -269,9 +269,7 @@ pub fn edit_change<T: Transport>(
     // What the answer and the settle read must hold: every field sent,
     // and no other changed (edit_of's `holds`).
     let holds = |t: &str, b: &str| {
-        want_title
-            .as_deref()
-            .is_none_or(|want| want == t)
+        want_title.as_deref().is_none_or(|want| want == t)
             && sent_body.as_deref().is_none_or(|want| want == b)
     };
     let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
@@ -297,10 +295,7 @@ pub fn edit_change<T: Transport>(
 /// (tehas-ports' fake: a merged change does not close); else one
 /// `PATCH` of `pulls.update` sets the state `closed`, its answer and
 /// one settle read held to it.
-pub fn close_change<T: Transport>(
-    w: &mut Writer<'_, T>,
-    no: &wit_site::ChangeNo,
-) -> Did<()> {
+pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo) -> Did<()> {
     let number = number_of(no)?;
     let now = pull_held(w, &number)?;
     match now.state {
@@ -315,18 +310,17 @@ pub fn close_change<T: Transport>(
         trigger: None,
         taken: None,
     };
-    let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
-        match pull_held_of(bytes, &number)?.state {
+    let read =
+        |_: u16, _: &[(String, String)], bytes: &[u8]| match pull_held_of(bytes, &number)?.state {
             State::Closed => Ok(()),
             _ => Err(Outcome::Forbidden),
-        }
-    };
-    let settle = |s: &mut Settler<'_, T>| {
-        match s.read(PULL, &pull_call(&number), |_, _, b| pull_held_of(b, &number)) {
-            Ok(again) if again.state == State::Closed => Settled::Done(()),
-            Ok(again) if again.state == State::Open => Settled::NotSent,
-            _ => Settled::Unknown,
-        }
+        };
+    let settle = |s: &mut Settler<'_, T>| match s.read(PULL, &pull_call(&number), |_, _, b| {
+        pull_held_of(b, &number)
+    }) {
+        Ok(again) if again.state == State::Closed => Settled::Done(()),
+        Ok(again) if again.state == State::Open => Settled::NotSent,
+        _ => Settled::Unknown,
     };
     w.send_settled(&write, read, settle)
 }
@@ -428,11 +422,11 @@ pub fn merge<T: Transport>(
             None => Err(malformed()),
         }
     };
-    let settle = |s: &mut Settler<'_, T>| {
-        match s.read(PULL, &pull_call(&number), |_, _, b| pull_held_of(b, &number)) {
-            Ok(again) if again.state == State::Merged => Settled::Done(()),
-            _ => Settled::Unknown,
-        }
+    let settle = |s: &mut Settler<'_, T>| match s.read(PULL, &pull_call(&number), |_, _, b| {
+        pull_held_of(b, &number)
+    }) {
+        Ok(again) if again.state == State::Merged => Settled::Done(()),
+        _ => Settled::Unknown,
     };
     w.send_settled(&write, read, settle)
 }
@@ -500,12 +494,11 @@ pub fn tag<T: Transport>(
             Err(Outcome::Unread(Unread::Inconsistent))
         }
     };
-    let settle = |s: &mut Settler<'_, T>| match s.read(REF, &ref_call(name), |_, _, b| {
-        ref_sha(b, name)
-    }) {
-        Ok(c) if same(&c) => Settled::Done(()),
-        _ => Settled::Unknown,
-    };
+    let settle =
+        |s: &mut Settler<'_, T>| match s.read(REF, &ref_call(name), |_, _, b| ref_sha(b, name)) {
+            Ok(c) if same(&c) => Settled::Done(()),
+            _ => Settled::Unknown,
+        };
     w.send_settled(&write, read, settle)
 }
 
@@ -901,7 +894,11 @@ fn read_opened(body: &[u8], here: &Here, head: &str, draft: bool) -> Did<wit_sit
 /// The name is compared without case, as GitHub's are.
 /// `pub(crate)` for the propose realm, which holds a head's pulls by
 /// the same rules and reads the head's commit beside them.
-pub(crate) fn read_pull(v: &Value, here: &Here, head: &str) -> Did<(wit_site::PostedChangeNo, Shape)> {
+pub(crate) fn read_pull(
+    v: &Value,
+    here: &Here,
+    head: &str,
+) -> Did<(wit_site::PostedChangeNo, Shape)> {
     let number = v
         .get("number")
         .and_then(Value::as_u64)

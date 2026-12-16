@@ -43,8 +43,9 @@ use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::reads_graphql::{self, DeltaIssue};
 use crate::reads_rest::{
-    epoch, read_markers_of, rest_account, segment, text_sum, web_link,
+    epoch,
     issue::{Ask, ISSUES_GET, PULLS_GET},
+    read_markers_of, rest_account, segment, text_sum, web_link,
 };
 use crate::routes::Call;
 use crate::web_words::Instance;
@@ -182,8 +183,14 @@ impl Place {
 pub fn resume_cursor(of: Of, items: Option<i64>, comments: Option<i64>) -> String {
     let place = Place {
         of,
-        items: items.map(|at| Mark { at, seen: Vec::new() }),
-        comments: comments.map(|at| Mark { at, seen: Vec::new() }),
+        items: items.map(|at| Mark {
+            at,
+            seen: Vec::new(),
+        }),
+        comments: comments.map(|at| Mark {
+            at,
+            seen: Vec::new(),
+        }),
         page: None,
     };
     place.cursor()
@@ -518,14 +525,10 @@ fn changes_from<A: Ask>(
             arguments.push(("after".to_string(), word.clone()));
         }
         let answer = host.ask(DELTA_CHANGES, call(arguments))?;
-        let (changes, next) = reads_graphql::delta_changes(&answer.body).map_err(Outcome::Unread)?;
+        let (changes, next) =
+            reads_graphql::delta_changes(&answer.body).map_err(Outcome::Unread)?;
         for change in changes {
-            let Some(number) = change
-                .no
-                .parse::<u64>()
-                .ok()
-                .filter(|number| *number > 0)
-            else {
+            let Some(number) = change.no.parse::<u64>().ok().filter(|number| *number > 0) else {
                 return Err(Outcome::Unread(Unread::Malformed));
             };
             if !read.inner.seen.insert(number) {
@@ -645,9 +648,7 @@ fn comments_since<A: Ask>(
                     } else {
                         match probe(host, &mut probes, half, number)? {
                             None => None,
-                            Some(parent)
-                                if items_from.is_none_or(|from| parent >= from) =>
-                            {
+                            Some(parent) if items_from.is_none_or(|from| parent >= from) => {
                                 read.stalled = true;
                                 stopped = true;
                                 break;
@@ -714,9 +715,7 @@ fn comment_target(row: &Value, owner: &str, name: &str) -> Option<Target> {
     let rest = url.strip_prefix("https://api.github.com/repos/")?;
     let parts: Vec<&str> = rest.split('/').collect();
     match parts.as_slice() {
-        [o, r, "issues", word]
-            if segment(o) && segment(r) && decimal(word).is_some() =>
-        {
+        [o, r, "issues", word] if segment(o) && segment(r) && decimal(word).is_some() => {
             let number = word.parse::<u64>().ok().filter(|number| *number > 0)?;
             if o.eq_ignore_ascii_case(owner) && r.eq_ignore_ascii_case(name) {
                 Some(Target::Number(number))
@@ -989,7 +988,12 @@ pub fn changes<A: Ask>(
         &read.inner.seen,
         place.items.as_ref().map(|mark| mark.at),
     )?;
-    let took = take(&mut place, read.inner.entries, comment_entries, bound as usize);
+    let took = take(
+        &mut place,
+        read.inner.entries,
+        comment_entries,
+        bound as usize,
+    );
     let gave = !(took.items.is_empty() && took.comments.is_empty());
     // The cursor resumes at the page of the first entry the bound left;
     // where a comment stood, at the start again, so the next pass reads

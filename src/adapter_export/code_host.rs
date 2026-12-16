@@ -333,8 +333,7 @@ impl wit_site::GuestCodeHost for CodeHost {
             .map_err(|_| Refusal::Invalid)
             .and_then(|()| match name.as_deref() {
                 None => Ok(()),
-                Some(name) => routes::check_value("text(255)", name)
-                    .map_err(|_| Refusal::Invalid),
+                Some(name) => routes::check_value("text(255)", name).map_err(|_| Refusal::Invalid),
             });
         checked_on(self, "code_host", check)?;
         let mut host = IssueAsk {

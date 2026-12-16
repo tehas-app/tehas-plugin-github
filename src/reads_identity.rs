@@ -139,7 +139,10 @@ pub enum Holder {
 /// beyond this: the permission answer is held to the id instead. A
 /// login the host could never fill a path with is no answer.
 fn account_login(v: &Value) -> Option<&str> {
-    let login = v.get("login").and_then(Value::as_str).filter(|l| !l.is_empty())?;
+    let login = v
+        .get("login")
+        .and_then(Value::as_str)
+        .filter(|l| !l.is_empty())?;
     routes::check_value("login", login).is_ok().then_some(login)
 }
 
@@ -149,7 +152,10 @@ fn account_login(v: &Value) -> Option<&str> {
 /// `Unread(Inconsistent)`, the rest that do not read `Unread(Malformed)`.
 pub fn read_user(body: &[u8], id: u64) -> Got<Holder> {
     let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
-    let said = v.get("id").and_then(Value::as_u64).ok_or(Unread::Malformed)?;
+    let said = v
+        .get("id")
+        .and_then(Value::as_u64)
+        .ok_or(Unread::Malformed)?;
     if said != id {
         return Err(Unread::Inconsistent);
     }
@@ -338,12 +344,10 @@ fn standing_once<A: Ask>(host: &mut A, id: u64) -> Pass {
 pub fn standing<A: Ask>(host: &mut A, who: &str) -> Result<wit_site::Standing, Outcome> {
     let id = id_of(who)?;
     match standing_once(host, id) {
-        Pass::Answer(Err(Outcome::Unread(Unread::Inconsistent))) => {
-            match standing_once(host, id) {
-                Pass::Answer(answer) => answer,
-                Pass::Unfound(_) => Err(Outcome::Unread(Unread::Inconsistent)),
-            }
-        }
+        Pass::Answer(Err(Outcome::Unread(Unread::Inconsistent))) => match standing_once(host, id) {
+            Pass::Answer(answer) => answer,
+            Pass::Unfound(_) => Err(Outcome::Unread(Unread::Inconsistent)),
+        },
         Pass::Answer(answer) => answer,
         Pass::Unfound(login) => match standing_once(host, id) {
             Pass::Answer(answer) => answer,
@@ -400,10 +404,7 @@ pub fn assignable<A: Ask>(host: &mut A, who: &str) -> Result<bool, Outcome> {
 /// login GitHub never gives is `Refused(Invalid)`, with no request.
 /// The account's login comes back in the world's form: folded, and a
 /// bot without its `[bot]`.
-pub fn account_by_login<A: Ask>(
-    host: &mut A,
-    login: &str,
-) -> Result<wit_site::Account, Outcome> {
+pub fn account_by_login<A: Ask>(host: &mut A, login: &str) -> Result<wit_site::Account, Outcome> {
     let asked = rest_login(login)?;
     let answer = host.ask(ACCOUNT_BY_LOGIN, word_call("who", &asked))?;
     let (holder, said, id) = read_login(&answer.body, &asked).map_err(unread)?;

@@ -256,11 +256,18 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
     let mut step_words = writes_marks::mark_words(&escalated);
     step_words.push("7".to_string());
     step_words.push("Note.".to_string());
-    let drive = |part: wit::Step| asked(&m, step_fake(), None, step_words.clone(), move |w| {
-        let _ = writes_tickets::apply(w, &seven(), &part, 4);
-    });
+    let drive = |part: wit::Step| {
+        asked(&m, step_fake(), None, step_words.clone(), move |w| {
+            let _ = writes_tickets::apply(w, &seven(), &part, 4);
+        })
+    };
     for part in [
-        step(Some("Note."), Vec::new(), Vec::new(), Some(wit::CloseReason::Done)),
+        step(
+            Some("Note."),
+            Vec::new(),
+            Vec::new(),
+            Some(wit::CloseReason::Done),
+        ),
         step(None, vec![escalated.clone()], Vec::new(), None),
         step(None, Vec::new(), vec![escalated.clone()], None),
         step(None, Vec::new(), Vec::new(), Some(wit::CloseReason::Done)),
@@ -571,12 +578,8 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
     add(
         "code-host-writes.merge",
         asked(&m, writing(), None, strings(&["8", at]), |w| {
-            let _ = writes_change::merge(
-                w,
-                &"8".to_string(),
-                &at.to_string(),
-                wit::MergeHow::Squash,
-            );
+            let _ =
+                writes_change::merge(w, &"8".to_string(), &at.to_string(), wit::MergeHow::Squash);
         }),
     );
     add(
@@ -659,14 +662,7 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
     };
     let propose_asked = |mut fake: Fake, p: &wit::Proposal| {
         let most = m.writes_of("code-host-writes.propose").unwrap_or(0);
-        let _ = writes_propose::propose(
-            &mut fake,
-            &m,
-            &propose_words(),
-            p,
-            &mut OneFile,
-            most,
-        );
+        let _ = writes_propose::propose(&mut fake, &m, &propose_words(), p, &mut OneFile, most);
         fake.asked
     };
     add(
@@ -682,7 +678,10 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         "code-host-writes.propose",
         propose_asked(
             propose_fake()
-                .instead("git.ref.get", ok(200, recorded("writes_propose", "ref-there.json")))
+                .instead(
+                    "git.ref.get",
+                    ok(200, recorded("writes_propose", "ref-there.json")),
+                )
                 .on("git.compare", ok(200, b"{\"commits\":[]}".to_vec()))
                 .under("code-host-writes.propose"),
             &proposal(out::Takeover::SameShape(out::TakeoverSameShape {

@@ -139,7 +139,12 @@ fn queue_page(
 /// [`crate::reads_graphql`]'s queue reader reads it, with the parts the
 /// document asked beside it. A part the one answer cannot vouch whole
 /// fails this item alone, with its own word.
-fn item_of(node: &Value, here: Option<u64>, events: bool, changes: bool) -> Read<wit_site::WorkItem> {
+fn item_of(
+    node: &Value,
+    here: Option<u64>,
+    events: bool,
+    changes: bool,
+) -> Read<wit_site::WorkItem> {
     let mut work = take!(reads_graphql::work_item_of(node, here));
     if events {
         work.ticket.history = take!(page_history(node, here, &work.ticket.digest.labels));
@@ -189,9 +194,7 @@ fn page_history(
     let milestone = match node.get("milestone") {
         None | Some(Value::Null) => None,
         Some(m) => Some((
-            m.get("number")
-                .and_then(Value::as_u64)
-                .filter(|n| *n > 0)?,
+            m.get("number").and_then(Value::as_u64).filter(|n| *n > 0)?,
             m.get("title").and_then(Value::as_str)?,
         )),
     };
@@ -219,10 +222,7 @@ fn page_history(
     if !vouches(nodes, carried) {
         return Some(Err(Unread::Inconsistent));
     }
-    Some(Ok(wit_site::TookTicketEvent {
-        items,
-        more: false,
-    }))
+    Some(Ok(wit_site::TookTicketEvent { items, more: false }))
 }
 
 /// Whether the page's events vouch for the labels the issue carries, the

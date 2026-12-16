@@ -158,9 +158,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
                 )),
             });
         };
-        let most = mapping
-            .writes_of("code-host-writes.propose")
-            .unwrap_or(0);
+        let most = mapping.writes_of("code-host-writes.propose").unwrap_or(0);
         let mut shell = shell(Some(Meter {
             caller: self.caller().cloned().unwrap_or_default(),
             port: Self::METER_PORT.to_string(),
@@ -174,10 +172,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
                     // title or its draft it is not what was asked: the
                     // answer is success, and the host is told on the
                     // tally, in the report rows it takes.
-                    self.recorded(
-                        Self::PORT,
-                        Outcome::Conflict(tehas_ports::Lost::Changed),
-                    );
+                    self.recorded(Self::PORT, Outcome::Conflict(tehas_ports::Lost::Changed));
                 }
                 Ok(stood.proposed)
             }

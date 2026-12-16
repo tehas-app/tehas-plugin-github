@@ -393,7 +393,8 @@ fn reads_open_work_the_changes_page_reads_the_closing_changes_of_an_item() {
     assert!(!item.changes.more, "the page vouches its closers");
     let nos: Vec<&str> = item.changes.items.iter().map(|c| c.no.as_str()).collect();
     assert_eq!(
-        nos, ["21", "31"],
+        nos,
+        ["21", "31"],
         "open changes of this project, in number order"
     );
     let change = &item.changes.items[0];
@@ -424,10 +425,9 @@ fn reads_open_work_the_changes_page_reads_the_closing_changes_of_an_item() {
 /// fails its entry alone with the word for a list cut past the page.
 #[test]
 fn reads_open_work_the_recording_holds_the_page_with_both() {
-    let got = reads_open_work::open_work_events_changes(&recorded(
-        "work/closing-many/work-first.json",
-    ))
-    .expect("the page");
+    let got =
+        reads_open_work::open_work_events_changes(&recorded("work/closing-many/work-first.json"))
+            .expect("the page");
     let numbers: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(numbers, ["3", "7"]);
     let three = got[0].1.as_ref().expect("the plain issue reads whole");
@@ -494,25 +494,23 @@ fn reads_open_work_the_empty_page_reads_as_no_items() {
 #[test]
 fn reads_open_work_an_answer_that_is_no_page_fails_the_read() {
     let node = work_node(7, &nothing(), &no_events(), &nothing());
-    assert!(
-        reads_open_work::open_work_events_changes(&work_body(std::slice::from_ref(&node), 1, true))
-            .is_err()
-    );
-    assert!(
-        reads_open_work::open_work_events_changes(&work_body(
-            std::slice::from_ref(&node),
-            2,
-            false
-        ))
-        .is_err()
-    );
-    assert!(reads_open_work::open_work_events_changes(br#"{"data":{"repository":{"databaseId":7001,"issues":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}"#).is_err());
     assert!(reads_open_work::open_work_events_changes(&work_body(
-        &[node.clone(), node],
+        std::slice::from_ref(&node),
+        1,
+        true
+    ))
+    .is_err());
+    assert!(reads_open_work::open_work_events_changes(&work_body(
+        std::slice::from_ref(&node),
         2,
         false
     ))
     .is_err());
+    assert!(reads_open_work::open_work_events_changes(br#"{"data":{"repository":{"databaseId":7001,"issues":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}"#).is_err());
+    assert!(
+        reads_open_work::open_work_events_changes(&work_body(&[node.clone(), node], 2, false))
+            .is_err()
+    );
 }
 
 /// The marks the events must vouch for: from the recording, the issue
@@ -523,10 +521,9 @@ fn reads_open_work_an_answer_that_is_no_page_fails_the_read() {
 /// second the removal is the newer, and the item does not read.
 #[test]
 fn reads_open_work_the_events_must_vouch_for_the_marks_the_item_carries() {
-    let got = reads_open_work::open_work_events_changes(&recorded(
-        "work/marks-disagree/work-first.json",
-    ))
-    .expect("the page");
+    let got =
+        reads_open_work::open_work_events_changes(&recorded("work/marks-disagree/work-first.json"))
+            .expect("the page");
     assert_eq!(got[0].0, "3");
     assert!(got[0].1.is_ok(), "the vouched issue reads whole");
     assert_eq!(got[1].0, "17");
@@ -676,7 +673,12 @@ fn reads_open_work_a_history_the_page_cannot_vouch_reads_its_word() {
 #[test]
 fn reads_open_work_closers_that_do_not_add_up_read_their_word() {
     let cases: Vec<(Vec<Value>, u64, Unread, &str)> = vec![
-        (vec![Value::Null], 1, Unread::Inconsistent, "a link with nothing under it"),
+        (
+            vec![Value::Null],
+            1,
+            Unread::Inconsistent,
+            "a link with nothing under it",
+        ),
         (
             vec![{
                 let mut c = closer(21, "OPEN", 7001, 7);
@@ -698,10 +700,7 @@ fn reads_open_work_closers_that_do_not_add_up_read_their_word() {
             "a closer that names no repository",
         ),
         (
-            vec![
-                closer(21, "OPEN", 7001, 7),
-                closer(21, "OPEN", 7001, 7),
-            ],
+            vec![closer(21, "OPEN", 7001, 7), closer(21, "OPEN", 7001, 7)],
             2,
             Unread::Inconsistent,
             "the same closer twice",
@@ -712,9 +711,7 @@ fn reads_open_work_closers_that_do_not_add_up_read_their_word() {
         let got = reads_open_work::open_work_changes(&one_item(&node)).expect("the page");
         assert_eq!(got[0].1.as_ref().err(), Some(&word), "{why}");
     }
-    let many: Vec<Value> = (11..=21)
-        .map(|n| closer(n, "OPEN", 7001, 7))
-        .collect();
+    let many: Vec<Value> = (11..=21).map(|n| closer(n, "OPEN", 7001, 7)).collect();
     let node = work_node(7, &nothing(), &no_events(), &closers_conn(many, 11));
     let got = reads_open_work::open_work_changes(&one_item(&node)).expect("the page");
     assert_eq!(
@@ -749,12 +746,11 @@ fn reads_open_work_each_reader_reads_its_document_and_no_other() {
         Some(&Unread::Malformed),
         "the events document must answer its events"
     );
-    let got =
-        reads_open_work::open_work_changes(&one_item(&without(
-            marked.clone(),
-            "closedByPullRequestsReferences",
-        )))
-        .expect("the page");
+    let got = reads_open_work::open_work_changes(&one_item(&without(
+        marked.clone(),
+        "closedByPullRequestsReferences",
+    )))
+    .expect("the page");
     assert_eq!(
         got[0].1.as_ref().err(),
         Some(&Unread::Malformed),
@@ -777,10 +773,9 @@ fn reads_open_work_each_reader_reads_its_document_and_no_other() {
 /// is the item's own word, not the page's; the other item reads whole.
 #[test]
 fn reads_open_work_a_closer_past_what_one_question_asks_fails_its_item() {
-    let got = reads_open_work::open_work_events_changes(&recorded(
-        "work/closing-big/work-first.json",
-    ))
-    .expect("the page");
+    let got =
+        reads_open_work::open_work_events_changes(&recorded("work/closing-big/work-first.json"))
+            .expect("the page");
     assert!(got[0].1.is_ok(), "the issue with no closer reads whole");
     assert_eq!(
         got[1].1.as_ref().err(),

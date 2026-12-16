@@ -312,14 +312,14 @@ pub fn propose<T: Transport, F: Files>(
                         }
                         ref_of(b, &branch, &want)
                     },
-                    move |bump| {
-                        match bump.settle_read(REF_READ, &ref_call(&settle_branch), |_, _, b| {
-                            ref_of(b, &settle_branch, &settle_want)
-                        }) {
-                            Ok(()) => Settled::Done(()),
-                            Err(Outcome::NotFound) => Settled::NotSent,
-                            Err(_) => Settled::Unknown,
-                        }
+                    move |bump| match bump.settle_read(
+                        REF_READ,
+                        &ref_call(&settle_branch),
+                        |_, _, b| ref_of(b, &settle_branch, &settle_want),
+                    ) {
+                        Ok(()) => Settled::Done(()),
+                        Err(Outcome::NotFound) => Settled::NotSent,
+                        Err(_) => Settled::Unknown,
                     },
                 );
                 if let Err(outcome) = moved {
@@ -431,10 +431,11 @@ impl<'a, T: Transport> Bump<'a, T> {
     fn composed(&self, value: &str) -> bool {
         self.word(value)
             || self.given.iter().any(|b| value == format!("heads/{b}"))
-            || self
-                .given
-                .iter()
-                .any(|base| self.given.iter().any(|head| value == format!("{base}...{head}")))
+            || self.given.iter().any(|base| {
+                self.given
+                    .iter()
+                    .any(|head| value == format!("{base}...{head}"))
+            })
     }
 
     /// A read before any write: one rest `GET` route of the mapping, by
@@ -687,7 +688,9 @@ fn path_ok(path: &str) -> bool {
         && !path.starts_with('/')
         && !path.contains('\\')
         && !path.bytes().any(|b| b.is_ascii_control() || b == 0x7f)
-        && path.split('/').all(|s| !s.is_empty() && s != "." && s != "..")
+        && path
+            .split('/')
+            .all(|s| !s.is_empty() && s != "." && s != "..")
 }
 
 /// Whether `value` is `digits` lower-case hex bytes.
@@ -727,7 +730,10 @@ fn pulls_open(
                 .and_then(|b| b.get("ref"))
                 .and_then(Value::as_str)
                 .ok_or_else(malformed)?;
-            let title = pull.get("title").and_then(Value::as_str).ok_or_else(malformed)?;
+            let title = pull
+                .get("title")
+                .and_then(Value::as_str)
+                .ok_or_else(malformed)?;
             let draft = match pull.get("draft") {
                 None | Some(Value::Null) => None,
                 Some(Value::Bool(b)) => Some(*b),
@@ -793,10 +799,7 @@ fn sha_of(status: u16, _: &[(String, String)], body: &[u8]) -> Did<String> {
     if !v.is_object() {
         return Err(malformed());
     }
-    let sha = v
-        .get("sha")
-        .and_then(Value::as_str)
-        .ok_or_else(malformed)?;
+    let sha = v.get("sha").and_then(Value::as_str).ok_or_else(malformed)?;
     if !hex(sha, 40) {
         return Err(malformed());
     }
@@ -961,7 +964,10 @@ mod tests {
     #[test]
     fn the_message_fold_takes_only_the_end() {
         assert_eq!(trim_end_white("Propose finish 7\n"), "Propose finish 7");
-        assert_eq!(trim_end_white("Propose  finish 7 \t\r\n"), "Propose  finish 7");
+        assert_eq!(
+            trim_end_white("Propose  finish 7 \t\r\n"),
+            "Propose  finish 7"
+        );
         assert_ne!(trim_end_white("a b"), trim_end_white("a  b"));
         assert_ne!(trim_end_white("Message"), trim_end_white("message"));
     }
