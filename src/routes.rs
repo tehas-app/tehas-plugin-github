@@ -505,7 +505,7 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
 /// proof code alone, and no build of the component sees it or the code
 /// that reads it.
 #[cfg(any(test, kani))]
-const WRITE_SET: [(&str, bool); 12] = [
+const WRITE_SET: [(&str, bool); 16] = [
     ("labels.create", false),
     ("labels.update", true),
     ("issues.create", false),
@@ -518,6 +518,10 @@ const WRITE_SET: [(&str, bool); 12] = [
     ("pulls.update", false),
     ("pulls.merge", false),
     ("git.create_ref", false),
+    ("git.blob", false),
+    ("git.tree", false),
+    ("git.commit", false),
+    ("git.ref", false),
 ];
 
 // ------------------------------------------- the shell's one request builder

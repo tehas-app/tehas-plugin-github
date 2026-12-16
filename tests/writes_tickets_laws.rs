@@ -1828,6 +1828,7 @@ const WRITE_METHODS: &[&str] = &[
     "code-host-writes.mark_change",
     "code-host-writes.merge",
     "code-host-writes.open_change",
+    "code-host-writes.propose",
     "code-host-writes.tag",
     "code-host-writes.unmark_change",
     "ticket-writes.apply",

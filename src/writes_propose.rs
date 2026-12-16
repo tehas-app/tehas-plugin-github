@@ -1,13 +1,15 @@
 //! The code host realm's propose writes (tehas-app/tehas-plugin-github#56,
 //! unit G-CW2r): one proposal — the call's files uploaded as blobs, a
 //! tree built over the base commit, one commit whose one parent is that
-//! base, the branch placed at it, and the change opened. Nothing calls
-//! this module yet: the registry work (tehas-app/tehas-factory#3325)
-//! wires the other half. The committed mapping holds no git route, so
-//! in the shipped component every git write fails closed,
-//! `Refused(Unsupported)`, before any request (10.1); the laws drive
-//! this module over a mapping extended with the git rows the register
-//! work adds.
+//! base, the branch placed at it, and the change opened. The export's
+//! propose method calls it: the shell's blobs gate answers its file
+//! reads, and the method's entry of the methods map names its count
+//! of writes. The committed mapping now holds the git rows
+//! this call's whole entry names; the move of a standing branch under
+//! a `same-shape` rule rides `git.ref.update`, which no row holds
+//! yet, so that one write fails closed, `Refused(Unsupported)`, before
+//! any request (10.1); the laws drive this module over a mapping
+//! extended with the git rows, that row among them.
 //!
 //! The rules are the ones [`writes_rest`] and [`writes_change`] hold:
 //!
@@ -17,7 +19,13 @@
 //!   for a `same-shape` takeover, the commits past `base`
 //!   (`git.compare`). A branch with one open change answers the same
 //!   change and the head the site holds it at, with nothing sent: the
-//!   press of a proposal already made. Two is `Unread(Inconsistent)`.
+//!   press of a proposal already made — into the base the proposal
+//!   asks. A standing open change of another base is the port's
+//!   `Conflict(Changed)` with nothing sent: what stands is not this
+//!   proposal's change. A difference of title or draft alone answers
+//!   the same change too, and [`Stood::differs`] tells the handle so
+//!   its tally reports what stands differs from what was asked. Two
+//!   open changes is `Unread(Inconsistent)`.
 //! - Then the writes, in order, each sent once: a blob per sum
 //!   (`git.blob`, files of one sum upload one blob), the tree
 //!   (`git.tree`), the commit (`git.commit`), and the branch
@@ -54,7 +62,7 @@
 //!   whole, with its own reads, its closes lines and its settle.
 
 use serde_json::{json, Value};
-use tehas_ports::{Outcome, Refusal, Sent, Unread};
+use tehas_ports::{Lost, Outcome, Refusal, Sent, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::outcome_to_world;
@@ -120,9 +128,11 @@ pub trait Files {
 /// blobs, the tree, the one commit on `p.base`, the branch at it, the
 /// change opened — over `host` and `mapping`, with `given` the words of
 /// the port call, `files` the sums' bytes, and `most` the writes its
-/// method's entry of the methods map names. The value is the change and
-/// the head it opened at; the error names the part that stopped, and
-/// the parts already brought about, in order.
+/// method's entry of the methods map names. The value says how the
+/// call stood at the site ([`Stood`]): the change and the head it
+/// opened at, and whether a standing open change of the asked base
+/// differs from what was asked; the error names the part that stopped,
+/// and the parts already brought about, in order.
 pub fn propose<T: Transport, F: Files>(
     host: &mut T,
     mapping: &Mapping,
@@ -130,7 +140,7 @@ pub fn propose<T: Transport, F: Files>(
     p: &wit_site::Proposal,
     files: &mut F,
     most: u32,
-) -> Result<wit_site::Proposed, wit_site::AppliedProposalPart> {
+) -> Result<Stood, wit_site::AppliedProposalPart> {
     // What every input holds to, before any request.
     if let Err(outcome) = held(p) {
         return Err(stopped(&[], BRANCH, outcome));
@@ -153,13 +163,18 @@ pub fn propose<T: Transport, F: Files>(
         if open.len() > 1 {
             return Err(stopped(&[], BRANCH, inconsistent()));
         }
-        if let Some((posted, head)) = open.first() {
-            // A change of this branch stands open: the same change, at
-            // the head the site holds it at, with nothing sent.
-            return Ok(wit_site::Proposed {
-                change: posted.clone(),
-                head: head.clone(),
-            });
+        if let Some((posted, head, stood)) = open.first() {
+            // A change of this branch stands open. It answers the
+            // press only for the base the proposal asks: the same
+            // change, at the head the site holds it at, with nothing
+            // sent. Another base is the port's conflict: what stands
+            // is no proposal of this ask, and nothing is sent. A
+            // difference of title or draft alone still answers the
+            // same change, told to the host by the handle's report.
+            if stood.base != p.change.base {
+                return Err(stopped(&[], BRANCH, conflict()));
+            }
+            return Ok(stood_of(&p.change, posted, head, stood));
         }
         let there = match bump.read(REF_READ, &ref_call(&p.branch), |_, _, b| {
             branch_of(b, &p.branch)
@@ -320,12 +335,60 @@ pub fn propose<T: Transport, F: Files>(
     let mut w = Writer::new(host, Some(mapping), None, given.to_vec())
         .capped(most.saturating_sub(git_made));
     match writes_change::open_change(&mut w, &p.change) {
-        Ok(change) => Ok(wit_site::Proposed {
-            change,
-            head: commit,
+        Ok(change) => Ok(Stood {
+            proposed: wit_site::Proposed {
+                change,
+                head: commit,
+            },
+            differs: false,
         }),
         Err(outcome) => Err(stopped(&[PART_COMMIT, BRANCH], CHANGE, outcome)),
     }
+}
+
+/// What a press of a proposal answered at the site: the change and the
+/// head it opened at, and whether a standing open change of the asked
+/// base differs from what was asked — of its title or its draft alone,
+/// which is no conflict. The handle reports a differing answer on its
+/// tally, so the host sees that what stands differs from what was
+/// asked; every other answer of the site says no word of it.
+#[derive(Debug)]
+pub struct Stood {
+    /// The change and the head it opened at.
+    pub proposed: wit_site::Proposed,
+    /// Whether the change the site holds differs, of its title or its
+    /// draft alone, from the one the call asked.
+    pub differs: bool,
+}
+
+/// The standing open change `stood`, held to the change `asked`: the
+/// same change, at the head the site holds it at, with the one word
+/// `Stood::differs` for a title or a draft the standing change does not
+/// carry as asked. A standing change names its draft only when GitHub
+/// gave one; one that names none differs.
+fn stood_of(
+    asked: &wit_site::NewChange,
+    posted: &wit_site::PostedChangeNo,
+    head: &str,
+    stood: &StoodShape,
+) -> Stood {
+    Stood {
+        proposed: wit_site::Proposed {
+            change: posted.clone(),
+            head: head.to_string(),
+        },
+        differs: stood.title != asked.title || stood.draft != Some(asked.draft),
+    }
+}
+
+/// What a standing open change is held to, beside its number, its link
+/// and its head commit: its base, held to the proposal's, and its title
+/// and draft, reported when they differ. Read by [`pulls_open`] beside
+/// [`read_pull`], which holds the pull request itself.
+struct StoodShape {
+    base: String,
+    title: String,
+    draft: Option<bool>,
 }
 
 /// The writer of one call's git part: the host, the mapping, the words
@@ -636,15 +699,16 @@ fn hex(value: &str, digits: usize) -> bool {
 }
 
 /// The open pull requests of `branch` in this repository, each with the
-/// commit its head names: every one of them held by [`read_pull`], so
-/// one of another head, another repository or another state is
+/// commit its head names and what the standing change is held to
+/// ([`StoodShape`]): every one of them held by [`read_pull`], so one of
+/// another head, another repository or another state is
 /// `Unread(Inconsistent)`, never left out, and a head with no commit is
 /// `Unread(Malformed)`.
 fn pulls_open(
     body: &[u8],
     here: &Here,
     branch: &str,
-) -> Did<Vec<(wit_site::PostedChangeNo, String)>> {
+) -> Did<Vec<(wit_site::PostedChangeNo, String, StoodShape)>> {
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     let list = v.as_array().ok_or_else(malformed)?;
     list.iter()
@@ -658,7 +722,26 @@ fn pulls_open(
             if !hex(head, 40) {
                 return Err(malformed());
             }
-            Ok((posted, head.to_string()))
+            let base = pull
+                .get("base")
+                .and_then(|b| b.get("ref"))
+                .and_then(Value::as_str)
+                .ok_or_else(malformed)?;
+            let title = pull.get("title").and_then(Value::as_str).ok_or_else(malformed)?;
+            let draft = match pull.get("draft") {
+                None | Some(Value::Null) => None,
+                Some(Value::Bool(b)) => Some(*b),
+                Some(_) => return Err(malformed()),
+            };
+            Ok((
+                posted,
+                head.to_string(),
+                StoodShape {
+                    base: base.to_string(),
+                    title: title.to_string(),
+                    draft,
+                },
+            ))
         })
         .collect()
 }
@@ -832,6 +915,15 @@ fn malformed() -> Outcome {
 
 fn inconsistent() -> Outcome {
     Outcome::Unread(Unread::Inconsistent)
+}
+
+/// The ports' word for a standing open change of another base: the
+/// branch holds a proposal of another ask, so this one cannot be made
+/// on it (tehas-factory open.rs, the open that is no proposal of the
+/// ask). `Lost::Changed`: what stands changed since the call read the
+/// branch as the one to answer.
+fn conflict() -> Outcome {
+    Outcome::Conflict(Lost::Changed)
 }
 
 #[cfg(test)]

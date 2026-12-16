@@ -1,0 +1,24 @@
+{
+  "operation": "git.blob",
+  "kind": "rest",
+  "method": "POST",
+  "path": "/repos/{owner}/{repo}/git/blobs",
+  "origin": "api",
+  "pools": [
+    "writes"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    }
+  ],
+  "order": 871
+}

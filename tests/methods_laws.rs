@@ -16,9 +16,9 @@ use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome::{self as out, Sent as WorldSent, State};
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
-use github_adapter::writes_rest::Writer;
+use github_adapter::writes_rest::{Did, Writer};
 use github_adapter::{
-    markers_edit, writes_blueprints, writes_change, writes_marks, writes_tickets,
+    markers_edit, writes_blueprints, writes_change, writes_marks, writes_propose, writes_tickets,
 };
 use serde_json::Value;
 
@@ -106,15 +106,32 @@ impl Fake {
             .push(answer);
         self
     }
+
+    /// The fake with `operation` answering `answer` and nothing else:
+    /// the answer takes the place of what was set before.
+    fn instead(mut self, operation: &str, answer: Result<Answer, Error>) -> Self {
+        *self.answers.entry(operation.to_string()).or_default() = vec![answer];
+        self
+    }
 }
 
 impl Transport for Fake {
     fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
-        let Some((_, _, op)) = self
+        // A request is the route of the mapping that carries its method
+        // and path template. Two rows may share a template — the
+        // committed `git.create_ref` and the propose entry's `git.ref`
+        // both answer `POST /git/refs` — so behind a gate the named
+        // route of the entry's own operations answers, and with no gate
+        // the first row does, as the host's table fills it.
+        let rows: Vec<&(String, String, String)> = self
             .routes
             .iter()
-            .find(|(m, p, _)| *m == request.method && *p == request.path)
-        else {
+            .filter(|(m, p, _)| *m == request.method && *p == request.path)
+            .collect();
+        let Some((_, _, op)) = self.gate.as_ref().map_or_else(
+            || rows.first(),
+            |g| rows.iter().find(|(_, _, op)| g.contains(op)),
+        ) else {
             return Err(Error::Refused(Rule::Route));
         };
         let op = op.clone();
@@ -568,7 +585,122 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             let _ = writes_change::tag(w, &"v1".to_string(), &at.to_string());
         }),
     );
+
+    // The proposal: the reads, the uploads, the tree, the commit, the
+    // branch made and the change opened over the absent branch; and,
+    // over a standing branch a `same-shape` rule may not move, the
+    // compare. The one file answers through the realm's `Files` seam by
+    // its sum, the bytes the laws' recording promises.
+    let base = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4";
+    let branch = "tehas/finish-7";
+    let propose_change = || wit::NewChange {
+        head: branch.to_string(),
+        base: "main".to_string(),
+        title: "Finish issue #7 from a stopped cycle".to_string(),
+        body: out::Body::Text("B".to_string()),
+        draft: true,
+        closes: Vec::new(),
+    };
+    let proposal = |takeover: out::Takeover| wit::Proposal {
+        base: base.to_string(),
+        branch: branch.to_string(),
+        files: vec![(
+            "src/widget.rs".to_string(),
+            out::Sum {
+                sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                    .to_string(),
+                len: "8".to_string(),
+            },
+        )],
+        message: "Propose finish 7".to_string(),
+        change: propose_change(),
+        takeover,
+    };
+    let propose_words = || {
+        strings(&[
+            "B",
+            branch,
+            "main",
+            "Finish issue #7 from a stopped cycle",
+            base,
+            branch,
+            "Propose finish 7",
+            "src/widget.rs",
+        ])
+    };
+    let propose_fake = || {
+        Fake::new(&m)
+            .on(
+                "repos.get",
+                ok(200, recorded("writes_propose", "repos-get-widget.json")),
+            )
+            .on("pulls.by_head", ok(200, b"[]".to_vec()))
+            .on("git.ref.get", ok(404, b"{}".to_vec()))
+            .on(
+                "git.blob",
+                ok(201, recorded("writes_propose", "blob-created.json")),
+            )
+            .on(
+                "git.tree",
+                ok(201, recorded("writes_propose", "tree-created.json")),
+            )
+            .on(
+                "git.commit",
+                ok(201, recorded("writes_propose", "commit-created.json")),
+            )
+            .on(
+                "git.ref",
+                ok(201, recorded("writes_propose", "ref-at-commit.json")),
+            )
+            .on(
+                "pulls.create",
+                ok(201, recorded("writes_propose", "pull-41-created.json")),
+            )
+    };
+    let propose_asked = |mut fake: Fake, p: &wit::Proposal| {
+        let most = m.writes_of("code-host-writes.propose").unwrap_or(0);
+        let _ = writes_propose::propose(
+            &mut fake,
+            &m,
+            &propose_words(),
+            p,
+            &mut OneFile,
+            most,
+        );
+        fake.asked
+    };
+    add(
+        "code-host-writes.propose",
+        propose_asked(
+            propose_fake().under("code-host-writes.propose"),
+            &proposal(out::Takeover::Never),
+        ),
+    );
+    // The standing branch a `same-shape` rule may not move: the compare
+    // is read, finds nothing to move, and the branch is refused.
+    add(
+        "code-host-writes.propose",
+        propose_asked(
+            propose_fake()
+                .instead("git.ref.get", ok(200, recorded("writes_propose", "ref-there.json")))
+                .on("git.compare", ok(200, b"{\"commits\":[]}".to_vec()))
+                .under("code-host-writes.propose"),
+            &proposal(out::Takeover::SameShape(out::TakeoverSameShape {
+                message: "Propose finish 7".to_string(),
+            })),
+        ),
+    );
     out
+}
+
+/// The realm's `Files` seam for the method drives: the one file the
+/// proposal names, its bytes whole in one answer.
+struct OneFile;
+
+impl writes_propose::Files for OneFile {
+    fn read(&mut self, _: &out::Sum, _: u32, _: u32) -> Did<Vec<u8>> {
+        Ok(b"Widget.\n".to_vec())
+    }
 }
 
 /// Each served write method's entry names exactly the routes its code
