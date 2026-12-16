@@ -3532,7 +3532,7 @@
         {
           "name": "name",
           "ty": "tag",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -3596,7 +3596,7 @@
         {
           "name": "sha",
           "ty": "sha",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -3729,7 +3729,7 @@
         {
           "name": "sha",
           "ty": "sha",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
