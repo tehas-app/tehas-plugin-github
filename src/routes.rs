@@ -659,7 +659,7 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
                         "{name} is no word of the adapter: the host fills {operation}'s variable {name}"
                     ));
                 }
-                check_value(&var.ty, value)?;
+                check_value(&var.ty, value).map_err(|why| format!("{name}: {why}"))?;
                 variables.insert(name.clone(), serde_json::Value::String(value.clone()));
             }
             Some(
@@ -968,6 +968,155 @@ mod tests {
             &call(&[("number", "1")], &[("state", "open")])
         )
         .is_err());
+    }
+
+    // ------------------------------------------ the adapter's own words
+    //
+    // The table's adapter words all stand on rest and sink templates: a
+    // caller's word of the template, which the host types and encodes.
+    // The body of a persisted call reads the caller's declared
+    // variables instead and holds each to its declared type, and the
+    // table gives no persisted route an adapter word today. The load
+    // laws admit one that is a plain value of a name that is no
+    // locator's (`a_persisted_adapter_word_is_a_plain_value_alone`),
+    // so these laws read a committed route file and stand its own
+    // declaration beside a persisted read the corpus holds, and go
+    // through the request entry. No route of the table is changed.
+
+    /// The committed `AccountById` route file, as the registry carries
+    /// it: one adapter word `id` of `bigid`. Its file is a rest read;
+    /// it names no corpus operation.
+    fn the_committed_bigid_declaration() -> Vec<Variable> {
+        let file: Route = serde_json::from_str(include_str!("registry/routes/AccountById.json"))
+            .expect("the committed AccountById route file reads as a route");
+        assert_eq!(file.operation, "AccountById");
+        assert_eq!(file.kind, Kind::Rest);
+        let declared: Vec<(&str, &str, &str)> = file
+            .variables
+            .iter()
+            .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+            .collect();
+        assert_eq!(declared, [("id", "bigid", "adapter")], "the file's words");
+        file.variables
+    }
+
+    /// The persisted read `Branch` of the table with the committed
+    /// `id` beside its words: the adapter names it, the host fills
+    /// the rest. The load laws admit the standing.
+    fn branch_giving_the_committed_bigid() -> Mapping {
+        let mut route = committed()
+            .route("Branch")
+            .expect("Branch stands in the table")
+            .clone();
+        route.variables.extend(the_committed_bigid_declaration());
+        let m = Mapping {
+            mapping: MAPPING,
+            origins: committed().origins.clone(),
+            routes: vec![route],
+            methods: BTreeMap::new(),
+        };
+        assert!(
+            m.graphql_words_are_the_hosts(),
+            "a plain word of a name that is no locator's stands as the adapter's"
+        );
+        m
+    }
+
+    /// A call that names the adapter words of a graphql call.
+    fn call_variables(variables: &[(&str, &str)]) -> Call {
+        Call {
+            arguments: Vec::new(),
+            query: Vec::new(),
+            variables: pairs(variables),
+            body: None,
+            trigger: None,
+        }
+    }
+
+    /// A declared adapter word of its declared type goes into the
+    /// body: the body of the persisted call names the persisted
+    /// operation and its variables hold that name with exactly that
+    /// value, and nothing else. The committed `AccountById` itself is
+    /// a rest read: its `id` crosses as a template word and the read
+    /// sends no body.
+    #[test]
+    fn a_declared_adapter_value_enters_the_body_of_the_persisted_call() {
+        let value = "12345678901234567890";
+        let sent = request(
+            &branch_giving_the_committed_bigid(),
+            "Branch",
+            &call_variables(&[("id", value)]),
+        )
+        .expect("a request");
+        let body = sent.body.expect("a graphql call names its operation");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).expect("the body reads as JSON"),
+            serde_json::json!({ "operation": "Branch", "variables": { "id": value } }),
+            "the persisted operation with that one variable, no more"
+        );
+        let rest = request(&committed(), "AccountById", &call(&[("id", value)], &[]))
+            .expect("a request");
+        assert_eq!(rest.args, pairs(&[("id", value)]), "the template's word");
+        assert!(rest.body.is_none(), "a read sends no body");
+    }
+
+    /// A variable the route does not declare is refused before the
+    /// body is built, and the reason names it. The committed
+    /// `AccountById`'s adapter word is among them: it names no
+    /// variable of a persisted route, so a persisted call that gives
+    /// it builds nothing.
+    #[test]
+    fn an_undeclared_variable_is_refused_and_named() {
+        let m = committed();
+        for name in ["nope", "id"] {
+            let err = request(&m, "Branch", &call_variables(&[(name, "1")]))
+                .expect_err("a name the route does not declare builds nothing");
+            assert!(err.contains(name), "{err} does not name {name}");
+            assert!(err.contains("Branch"), "{err} does not name the operation");
+        }
+    }
+
+    /// A declared variable whose value the host fills is refused by
+    /// name when the call gives it: on a persisted route, the
+    /// instance words `owner` and `name` and the argument words of
+    /// the port call in flight. A persisted route holds no intent
+    /// word: the load laws admit one on a write alone, and the body
+    /// belongs to a graphql call, so none reaches this branch.
+    #[test]
+    fn a_variable_the_host_fills_is_refused_by_name() {
+        let m = committed();
+        let route = m.route("Branch").expect("Branch stands in the table");
+        let source = |name: &str| {
+            route
+                .variables
+                .iter()
+                .find(|v| v.name == name)
+                .map(|v| v.source.as_str())
+        };
+        assert_eq!(source("owner"), Some("instance"));
+        assert_eq!(source("ref"), Some("argument"));
+        for name in ["owner", "name", "ref"] {
+            let err = request(&m, "Branch", &call_variables(&[(name, "x")]))
+                .expect_err("a word of the host builds nothing when the call gives it");
+            assert!(err.contains(name), "{err} does not name {name}");
+        }
+    }
+
+    /// A value that fails its declared type is refused: the body is
+    /// never built with it, and the reason names the variable, cites
+    /// the value and gives the declared type, as the two refusals
+    /// beside it do.
+    #[test]
+    fn a_value_that_fails_its_declared_type_is_refused() {
+        let err = request(
+            &branch_giving_the_committed_bigid(),
+            "Branch",
+            &call_variables(&[("id", "0x10")]),
+        )
+        .expect_err("a value that fails its bigid builds nothing");
+        assert!(err.starts_with("id: "), "{err} does not name the variable");
+        assert!(err.contains("0x10"), "{err} does not cite the value");
+        assert!(err.contains("bigid"), "{err} does not name the declared type");
     }
 
     // ------------------------------------------- the reach of the manifest
