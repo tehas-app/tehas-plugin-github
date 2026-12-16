@@ -1,0 +1,14 @@
+[
+  {
+    "id": 901,
+    "user": {
+      "login": "tehas-factory",
+      "id": 42,
+      "type": "Bot"
+    },
+    "created_at": "2026-11-20T00:10:00Z",
+    "updated_at": "2026-11-20T00:10:00Z",
+    "body": "Shaped with the marked read. <!-- tehas:question kind=plan issue=22 turn=1 -->",
+    "html_url": "https://github.com/acme/widget/issues/22#issuecomment-901"
+  }
+]

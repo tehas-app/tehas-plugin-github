@@ -3889,6 +3889,47 @@
       ]
     },
     {
+      "operation": "tickets.find_marked",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues",
+      "origin": "api",
+      "keys": [
+        [
+          "labels",
+          "label"
+        ],
+        [
+          "state",
+          "text(6)"
+        ],
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
       "operation": "contents.get",
       "kind": "rest",
       "method": "GET",
@@ -3919,6 +3960,73 @@
           "name": "path",
           "ty": "text(1024)",
           "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "tickets.find_marked_issue",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues/{number}",
+      "origin": "api",
+      "keys": [],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "tickets.find_marked_comments",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues/{number}/comments",
+      "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "adapter"
         }
       ]
     },
@@ -5059,6 +5167,15 @@
       "writes": 0,
       "operations": [
         "tickets.filed_by"
+      ]
+    },
+    "tickets.find_marked": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "tickets.find_marked",
+        "tickets.find_marked_issue",
+        "tickets.find_marked_comments"
       ]
     },
     "code-host-writes.close_change": {

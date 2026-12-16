@@ -2733,6 +2733,8 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
             "board.open-changes with files that run to a second page",
             // a_search_hit_with_a_parent_is_refused
             "tickets.recent and tickets.search with a hit that names a parent",
+            // find_marked_refuses_the_whole_call_on_an_edited_body_marker
+            "tickets.find-marked with an edited marker",
             // comments_of_a_touched_page_are_refused_and_of_a_pull_request_not_found
             // and comments_by_id_holds_each_answer_to_the_comment_asked
             // (tests/reads_issue_laws.rs)
