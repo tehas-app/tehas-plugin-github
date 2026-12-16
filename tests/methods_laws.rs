@@ -212,6 +212,72 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         }),
     );
 
+    // The step: four drives, one part each, held together by the entry:
+    // the note's POST timing out settles on the notes, the mark and the
+    // unmark send their one label write, the close PATCHes after its
+    // read; the four ask every route the entry names between them.
+    let step_fake = || {
+        Fake::new(&m)
+            .on("issues.get", ok(200, issue_7()))
+            .on("issues.comment", timeout())
+            .on("tickets.notes", ok(200, b"[]".to_vec()))
+            .on("issue_labels.add", ok(201, b"{}".to_vec()))
+            .on("issue_labels.remove", ok(200, b"{}".to_vec()))
+            .on("issues.update", timeout())
+    };
+    let step = |note: Option<&str>,
+                unmark: Vec<wit::Mark>,
+                mark: Vec<wit::Mark>,
+                close: Option<wit::CloseReason>| wit::Step {
+        note: note.map(str::to_string),
+        markers: Vec::new(),
+        unmark,
+        mark,
+        close,
+    };
+    let escalated = wit::Mark::State(State::Escalated);
+    let mut step_words = writes_marks::mark_words(&escalated);
+    step_words.push("7".to_string());
+    step_words.push("Note.".to_string());
+    let drive = |part: wit::Step| asked(&m, step_fake(), None, step_words.clone(), move |w| {
+        let _ = writes_tickets::apply(w, &seven(), &part, 4);
+    });
+    for part in [
+        step(Some("Note."), Vec::new(), Vec::new(), Some(wit::CloseReason::Done)),
+        step(None, vec![escalated.clone()], Vec::new(), None),
+        step(None, Vec::new(), vec![escalated.clone()], None),
+        step(None, Vec::new(), Vec::new(), Some(wit::CloseReason::Done)),
+    ] {
+        add("ticket-writes.apply", drive(part));
+    }
+
+    // The filing: one POST, its answer the new issue.
+    let filed = wit::NewTicket {
+        title: "Plan".to_string(),
+        text: out::Body::Text("Body.".to_string()),
+        markers: Vec::new(),
+        marks: vec![wit::Mark::Project("needs-work".to_string())],
+        kind: Some(wit::Kind::Bug),
+        priority: wit::Priority::Normal,
+        target: Some("12".to_string()),
+        parent: None,
+    };
+    add(
+        "ticket-writes.file",
+        asked(
+            &m,
+            Fake::new(&m).on(
+                "issues.create",
+                ok(201, recorded("writes_blueprints", "issue-created.json")),
+            ),
+            None,
+            strings(&["Plan", "Body.", "needs-work", "12"]),
+            |w| {
+                let _ = writes_tickets::file(w, &filed);
+            },
+        ),
+    );
+
     // The marks.
     let escalated = wit::Mark::State(State::Escalated);
     let twenty = || wit::TicketKey::Number("20".to_string());

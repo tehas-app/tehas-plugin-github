@@ -1,0 +1,12 @@
+{
+  "name": "ticket-writes.file",
+  "order": 515,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issues.create"
+    ],
+    "intent": {}
+  }
+}

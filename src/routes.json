@@ -3822,6 +3822,21 @@
         "comments.get"
       ]
     },
+    "ticket-writes.apply": {
+      "credential": "factory",
+      "writes": 4,
+      "operations": [
+        "issues.get",
+        "issues.comment",
+        "tickets.notes",
+        "issue_labels.remove",
+        "issue_labels.add",
+        "issues.update"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
     "ticket-writes.mark": {
       "credential": "factory",
       "writes": 1,
@@ -3917,6 +3932,14 @@
       "intent": {
         "no": "number"
       }
+    },
+    "ticket-writes.file": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "issues.create"
+      ],
+      "intent": {}
     },
     "blueprint-writes.open": {
       "credential": "factory",
