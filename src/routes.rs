@@ -430,6 +430,122 @@ impl Mapping {
 /// variable of no other name may be the adapter's.
 const LOCATORS: [&str; 7] = ["owner", "name", "repo", "org", "user", "account", "login"];
 
+// ---------------------------------------------------------- the carriers
+//
+// The one table of the words a write may carry from a read of the same
+// call. It stands here, beside the source words and the route word rule
+// that admits `carried` alone on the one route its single path row
+// names, because it is a table of who may give a write a value: a
+// second copy of it in the writer would be a second owner of that
+// knowledge (R1). The writer ([`crate::writes_rest`]) folds a carried
+// word against the rows below; nothing else reads them.
+
+/// Where a carrier row's word lands: the field of the write's body it
+/// stands in, or the template variable of its path it fills. One row,
+/// one position, one send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Position {
+    /// The key of the write body's field the word stands in.
+    Body(&'static str),
+    /// The template variable of the write's path the word fills.
+    Path(&'static str),
+}
+
+/// One carrier row, named by five things: the read whose answer gives
+/// the word, the field of that answer the word stands in, the one write
+/// the word may go to, the argument pair that names the items on each
+/// side as [`crate::writes_rest::KEPT`] does (the read names its item
+/// by `read_arg`, the write binds the item it itself acts on by
+/// `write_arg`), and the position the word lands in. The fold of the
+/// seam holds a send to the row: the reading must be the one the row
+/// names, asked by its own argument and not by the item the write
+/// binds, and no two readings the row names may answer one call two
+/// different words.
+pub struct Carrier {
+    /// The read operation whose answer gives the word.
+    pub read: &'static str,
+    /// The field of that answer the word stands in.
+    pub field: &'static str,
+    /// The one write operation the word may go to.
+    pub write: &'static str,
+    /// The name of the read's one argument, naming its item.
+    pub read_arg: &'static str,
+    /// The name of the write's own argument, binding the item it acts
+    /// on.
+    pub write_arg: &'static str,
+    /// Where the word lands.
+    pub position: Position,
+}
+
+/// The carrier table: the login the account read answers goes into the
+/// assignees list of the assignees post, and the figure the issue read
+/// answers its `id` by goes into the sub-issues post and into the
+/// blocked-by post that begins a wait. Every row names five things; the
+/// table law holds its rows whole (its tests name it).
+pub const CARRIED: [Carrier; 3] = [
+    Carrier {
+        read: "identity.user_by_id",
+        field: "login",
+        write: "issues.assignees",
+        read_arg: "id",
+        write_arg: "no",
+        position: Position::Body("assignees"),
+    },
+    Carrier {
+        read: "issues.get",
+        field: "id",
+        write: "issues.sub_issues",
+        read_arg: "number",
+        write_arg: "no",
+        position: Position::Body("sub_issue_id"),
+    },
+    Carrier {
+        read: "issues.get",
+        field: "id",
+        write: "issues.wait",
+        read_arg: "number",
+        write_arg: "no",
+        position: Position::Body("issue_id"),
+    },
+];
+
+impl Carrier {
+    /// The name of the write's position: the body field or the path
+    /// variable the row's word lands in.
+    pub fn position_name(&self) -> &'static str {
+        match self.position {
+            Position::Body(key) => key,
+            Position::Path(var) => var,
+        }
+    }
+}
+
+/// The field of the answer of a read of `operation` that a carrier
+/// word stands in, by [`CARRIED`]: None where no row names the read.
+/// Every row naming one read names one field (its own law).
+pub fn read_field(operation: &str) -> Option<&'static str> {
+    CARRIED
+        .iter()
+        .find(|c| c.read == operation)
+        .map(|c| c.field)
+}
+
+/// The row that carries a word into the body field `key` of a write of
+/// `write`: None where no row pairs the two.
+pub fn body_row(write: &str, key: &str) -> Option<&'static Carrier> {
+    CARRIED.iter().find(|c| {
+        c.write == write && matches!(c.position, Position::Body(k) if k == key)
+    })
+}
+
+/// The row that carries a word into the path of a write of `write`:
+/// None where no row does. The table law holds there is at most one
+/// path row, and its route word rule admits the `carried` source on its
+/// write alone.
+pub fn path_row(write: &str) -> Option<&'static Carrier> {
+    CARRIED.iter().find(|c| c.write == write && matches!(c.position, Position::Path(_)))
+}
+
 /// Whether `ty` names a plain value the adapter may name on a persisted
 /// route: a number, a bigid, a truth, a datetime, a label or a page
 /// cursor, or a list of one of them, each with a trailing `?` or not.
