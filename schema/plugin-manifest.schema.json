@@ -27,6 +27,58 @@
       "maxLength": 24,
       "description": "What people see (spec 2.2 table :418). The table says only 'text'; the manifest keeps 1.x's bound (kept: the menu, the confirm and the review line set it in 24) until the roadmap manager gives 2.0 its own, and this schema states it with the reader: one line of 1 to 24 characters, control characters refused."
     },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$",
+      "description": "The plugin's own version line, <major>.<minor>.<patch>; no (#4145, the owner's decision of 2026-12-02, spec 2.2 revision 13). Unrelated to the tehas, industry or Obeya numbers. A release is a tag v<major>.<minor>.<patch> on the plugin's repository, and it must match this field; the vetted list names version and commit together, so a moved tag is refused; a new grant asked for is at least a minor bump. Those three are checked where a pin and a tag are compared (#3301, #3302), not by this schema. Each number is a whole number of at most 9 digits with no leading zero, so a version is written one way only and fits 32 bits; a pre-release or build suffix is not taken yet (adding one later is an addition)."
+    },
+    "requires": {
+      "description": "Part to <major>.<minor>: the versions of the core and the annexes the plugin needs, by name; no (#4145; spec 2.2 revision 13; #4495). A plugin names only what it uses, so an empty object is refused: leave the field out. The field has two shapes, held by anyOf as a pair: the plain one, for a manifest outside an annex package, and one with the embedded plugin's annex claim of the standard's §11, for a manifest inside an annex package. A manifest outside a package that names the claim is refused at the read (std4 §4), so the plain shape keeps the reserved word out and the claimed shape lets it in as the one key that is not a part. At most 4 keys in either shape (#4495): the two fixed parts, one need of an annex by name, and the claim. The fixed parts are the reader's PARTS: tehas and industry; any other part names an annex, by the annex name grammar of the plugin standard (std4 §11): 1 to 64 characters of lowercase letters, digits and single hyphens, a letter first and no hyphen last (obeya today). The word annex is reserved: it names no part, and the claim's own key keeps to the grammar too. A key outside these is refused. tehas holds no list of annexes: whether the named annex is on the host is checked where the need runs, in industry. The check of a need fails closed where it runs: tehas checks its own version, and industry checks its own and each annex's; an unmet need leaves the plugin off, with the reason said. The tehas-plugins list's needs is read from this field, one source.",
+      "anyOf": [
+        {
+          "type": "object",
+          "not": {"const": {}},
+          "maxProperties": 4,
+          "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 64, "not": {"const": "annex"}},
+          "properties": {
+            "tehas": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$", "description": "The tehas version the plugin needs, <major>.<minor>."},
+            "industry": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$", "description": "The industry version the plugin needs, <major>.<minor>."}
+          },
+          "additionalProperties": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$", "description": "The version of the named annex the plugin needs, <major>.<minor>, written exactly as a fixed part's need (#4479)."}
+        },
+        {
+          "type": "object",
+          "not": {"const": {}},
+          "maxProperties": 4,
+          "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 64},
+          "properties": {
+            "tehas": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$", "description": "The tehas version the plugin needs, <major>.<minor>."},
+            "industry": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$", "description": "The industry version the plugin needs, <major>.<minor>."},
+            "annex": {
+              "type": "object",
+              "not": {"const": {}},
+              "maxProperties": 1,
+              "propertyNames": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 64, "not": {"const": "annex"}},
+              "additionalProperties": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$", "description": "That annex's release version, <major>.<minor>, such as \"1.1\"."},
+              "description": "The annex claim of an embedded annex plugin (plugin standard std4 §4, §11; #4479): exactly one key, the annex's own name by the grammar, such as \"obeya\", to that annex's release version, such as \"1.1\". The annex's release workflow writes it into the plugin's manifest inside the annex package. The plain shape refuses this key, and the read of a manifest outside an annex package refuses the whole manifest that names it (std4 §4). The read under an annex wants the key to name that annex and the value to equal that annex's release version, and refuses every other shape (console/core/src/plugin/manifest.rs). It is a claim: the host derives no standing from it, and the vouching party's vouched set decides standing (std4 §11)."
+            }
+          },
+          "additionalProperties": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})$", "description": "The version of the named annex the plugin needs, <major>.<minor>, written exactly as a fixed part's need (#4479)."}
+        }
+      ]
+    },
+    "repo_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "not": { "pattern": "[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]" },
+      "description": "The immutable id of the repository the plugin was built from: one line of 1 to 64 characters, such as an immutable repository id GitHub answers, \"R_kgDOH3xk7c\". One line is the reader's rule too, which the pattern says: no control character and no line or paragraph separator. Optional in the schema, and present in an embedded annex plugin's manifest inside the annex package, written there by the annex's release workflow (plugin standard std4 §4; #4479). A manifest outside an annex package that names it is refused at the read (std4 §4). A claim, shape checked and carried, never trusted: the vouched set and the package path decide standing (std4 §11)."
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The commit the plugin was built from, 40 lowercase hex digits. Optional in the schema, and present in an embedded annex plugin's manifest inside the annex package beside repo_id, written there by the annex's release workflow (plugin standard std4 §4; #4479). A manifest outside an annex package that names it is refused at the read (std4 §4). A claim, never trusted (std4 §11)."
+    },
     "kind": {
       "enum": ["plugin", "adapter"],
       "default": "plugin",
@@ -89,6 +141,21 @@
         "required": ["id", "entry", "open"],
         "additionalProperties": false,
         "properties": {
+          "area": {
+            "enum": ["top", "bottom"],
+            "description": "The area of industry's shell the view is placed in: top, the main navigation, or bottom, the secondary one (#4145; tehas-industry#2227). Optional, as in the view list. A view in a group is in the group's area, so an area that differs from its group's is refused by the reader."
+          },
+          "group": {
+            "type": "string",
+            "pattern": "^[a-z-]{1,16}$",
+            "description": "One of the plugin's own groups, by id (#4145; tehas-industry#2227: a nested menu always comes from one part). Optional. That the id names a group of this manifest is the reader's rule."
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "Its place among the items of its area or group, smaller first (#4145; tehas-industry#2227). Absolute: the core's items are numbered in hundreds and a part slots in between, such as 350. At most 18446744073709551615, the largest whole number the reader keeps. Optional."
+          },
           "id": {
             "type": "string",
             "pattern": "^[a-z-]{1,16}$",
@@ -98,9 +165,10 @@
             "type": "string",
             "allOf": [
               {"pattern": "^dist/view(?:/[A-Za-z0-9._-]+)+$"},
-              {"not": {"pattern": "(^|/)\\.\\.(/|$)"}}
+              {"not": {"pattern": "(^|/)\\.\\.(/|$)"}},
+              {"pattern": "[^/.][^/]*\\.html$"}
             ],
-            "description": "The view's entry in dist/view/ (spec 2.2 table :425; floating spec 2, :189). SPEC GAP: only 'its entry in dist/view/' is said; this pins the prefix and forbids dot-segments, the reader owns the rest."
+            "description": "The view's entry: an HTML page in dist/view/, a file whose name ends .html, that the host frames as it is (spec 2.2 table :484; floating spec 6, the H8 frame). A browser shows a script framed this way as source text, so the entry is the page and the page loads the view's scripts. The prefix and the absence of dot-segments are pinned here, and the last name must carry a stem beyond the .html ending; the reader owns the rest."
           },
           "open": {
             "enum": ["dock", "page", "full"],
@@ -108,7 +176,46 @@
           }
         }
       },
-      "description": "Each view, its entry and its open; no (spec 2.2 table :425). All three keys are needed: the table's sentence reads id, entry and open as the view's whole shape. The count keeps 1.x's cap: 1 to 4 (kept: four is what the menu and the dock hold); an empty list names no view, so it is refused where an absent field is allowed."
+      "description": "Each view, its entry and its open, and its place in industry's navigation; no (spec 2.2 table :425; area, group and order are revision 13's, #4145). All three keys are needed: the table's sentence reads id, entry and open as the view's whole shape. The count keeps 1.x's cap: 1 to 4 (kept: four is what the menu and the dock hold); an empty list names no view, so it is refused where an absent field is allowed."
+    },
+    "groups": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "area", "order"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z-]{1,16}$",
+            "description": "The group's id, the plugin's own: two plugins naming the same id get two groups. The shape of a view's id. Unique within the list, the reader's rule."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24,
+            "description": "What the menu shows for the group: one line of 1 to 24 characters, control characters refused, the bound of label."
+          },
+          "area": {
+            "enum": ["top", "bottom"],
+            "description": "The area the group is in, as for a view."
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "Its place, smaller first, as for a view, with the same maximum."
+          },
+          "group": {
+            "type": "string",
+            "pattern": "^[a-z-]{1,16}$",
+            "description": "The group it sits in: a group of this list that sits in no group, in the same area. So a menu is two levels at most. The reader holds the rule."
+          }
+        }
+      },
+      "description": "The plugin's own groups of its views in industry's navigation; no (#4145; spec 2.2 revision 13; tehas-industry#2227, the view list's list-level groups). A group and everything in it come from this plugin alone. With views only (dependentSchemas), and never on an adapter. The count is the reader's: four, since a plugin has at most four views."
     },
     "skills": {
       "type": "array",
@@ -291,13 +398,15 @@
         "realms": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 16,
-          "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
-          "description": "The realms the adapter serves (spec 2.2 table :433; example [\"code-host\", \"tickets\"] at :1341). SPEC GAP: realm vocabulary and item grammar are not given; minItems 1 is inferred from the table naming the field for an adapter that serves something."
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$", "enum": ["code-host", "issues", "tickets"]},
+          "description": "The realms the adapter serves (spec 2.2 table; 10.1, revision 12): the roles of the ports' Realm, a closed list of \"code-host\", \"issues\" and \"tickets\", each named once; the GitHub adapter declares all three (example in 10.1). The reader and this schema hold the same list. minItems 1 is inferred from the table naming the field for an adapter that serves something."
         },
         "ports": {
           "type": "array",
           "minItems": 1,
+          "maxItems": 16,
           "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
           "description": "The ports the adapter maps (spec 2.2 table :433; example at :1342-1343; the port list itself is the contract's, 10.1 and routes.json at :1360-1368). The mapping lives in dist/routes.json under api/adapter-routes.schema.json, hashed with dist/, not in the manifest. SPEC GAP: port names are the registry's, not enumerated here; item grammar inferred from the examples."
         },
@@ -306,6 +415,551 @@
           "minLength": 1,
           "maxLength": 64,
           "description": "The kind of credential the adapter needs; the host maps the kind to what it has configured, and the manifest never holds a credential (spec 10.1, :1355-1358; example \"github\" at :1345). SPEC GAP: the kind vocabulary is the host's configuration (10.4), not enumerated in the spec."
+        },
+        "reach":         {
+          "description": "The provider knowledge of the adapter, said once in tehas's words: the roots it opens, the rows it reads, the one document it keeps, and the words that read them. The manifest declares it and the entry holds it byte for byte; the host refuses the whole reach when one law breaks.",
+          "type": "object",
+          "required": [
+            "roots"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "roots": {
+              "description": "The roots the reach opens, one to four: whole segments, literals and the instance's own words.",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "required": [
+                  "origin",
+                  "path",
+                  "barred"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*$"
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/[!-~]*$",
+                    "maxLength": 256
+                  },
+                  "barred": {
+                    "description": "Words no segment bound by this root may be.",
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "uniqueItems": true,
+                    "maxItems": 64
+                  }
+                }
+              }
+            },
+            "locators": {
+              "description": "Words that name a repository or an account in a query key, beside the ones the rule always holds.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+              },
+              "uniqueItems": true,
+              "maxItems": 64
+            },
+            "exact": {
+              "description": "The rows read by their shape alone: the row is the route.",
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "required": [
+                  "origin",
+                  "method",
+                  "path",
+                  "vars",
+                  "keys",
+                  "credential",
+                  "methods"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*$"
+                  },
+                  "method": {
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "PATCH",
+                      "PUT",
+                      "DELETE"
+                    ]
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/[!-~]*$",
+                    "maxLength": 256
+                  },
+                  "vars": {
+                    "description": "Each variable the path and the call name, with its kind and source.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "required": [
+                        "ty",
+                        "source"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "ty": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32
+                        },
+                        "source": {
+                          "enum": [
+                            "instance",
+                            "argument",
+                            "intent",
+                            "adapter"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "keys": {
+                    "description": "Each query key the row takes, with its kind.",
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    }
+                  },
+                  "body": {
+                    "description": "The body the row holds whole, or none. A write carries none.",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "credential": {
+                    "description": "The class of the calls this row serves.",
+                    "enum": [
+                      "factory",
+                      "person",
+                      "none"
+                    ]
+                  },
+                  "search": {
+                    "description": "Set on the one row a search reads.",
+                    "const": true
+                  },
+                  "methods": {
+                    "description": "The ports this row answers.",
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z-]*\\.[a-z_]+$"
+                    }
+                  }
+                }
+              }
+            },
+            "chosen": {
+              "description": "The writes a person makes, the body with it.",
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "required": [
+                  "method",
+                  "path"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "POST",
+                      "PATCH",
+                      "PUT",
+                      "DELETE"
+                    ]
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/[!-~]*$",
+                    "maxLength": 256
+                  }
+                }
+              }
+            },
+            "persisted": {
+              "description": "The one document the origin keeps for the instance.",
+              "type": "object",
+              "required": [
+                "origin",
+                "path"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "origin": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]*$"
+                },
+                "path": {
+                  "type": "string",
+                  "pattern": "^/[!-~]*$",
+                  "maxLength": 256
+                }
+              }
+            },
+            "search": {
+              "description": "How a search reads. The scope names the repository, held exactly once, and stands in no other list; no plain or dated word begins as a locator.",
+              "type": "object",
+              "required": [
+                "scope",
+                "plain",
+                "dated",
+                "refused"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                },
+                "plain": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "dated": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "refused": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "field": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                },
+                "argument": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                },
+                "key": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                },
+                "order": {
+                  "description": "Each order key, with the words it takes.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                    }
+                  }
+                }
+              }
+            },
+            "authored": {
+              "description": "How an authored document is written back.",
+              "type": "object",
+              "required": [
+                "path",
+                "write",
+                "id",
+                "author"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "^/[!-~]*$",
+                  "maxLength": 256
+                },
+                "write": {
+                  "enum": [
+                    "PATCH",
+                    "PUT",
+                    "POST"
+                  ]
+                },
+                "id": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "author": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "kind": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "own": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                }
+              }
+            },
+            "answers": {
+              "description": "How an answer is taken apart: which fields hold it, and which name what it speaks of. Held whenever the reach persists.",
+              "type": "object",
+              "required": [
+                "data",
+                "roots",
+                "identity",
+                "references",
+                "accounts",
+                "account_keys",
+                "self_keys",
+                "stub_keys",
+                "bare_keys",
+                "connection",
+                "items",
+                "linked"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "data": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                },
+                "roots": {
+                  "description": "Each list by its name, with where its items came from.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "enum": [
+                      "own",
+                      "found",
+                      "self",
+                      "ids"
+                    ]
+                  }
+                },
+                "identity": {
+                  "description": "How a thing in an answer is identified.",
+                  "type": "object",
+                  "required": [
+                    "at",
+                    "number",
+                    "name"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                      },
+                      "uniqueItems": true,
+                      "maxItems": 64
+                    },
+                    "number": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                    }
+                  }
+                },
+                "references": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "accounts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "account_keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "self_keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "stub_keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "bare_keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "connection": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                },
+                "linked": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "cut": {
+                  "description": "The field that says where an answer was cut.",
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                }
+              }
+            },
+            "headers": {
+              "description": "The headers that cross.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "send": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "read": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 64
+                },
+                "request_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$"
+                }
+              }
+            }
+          }
+        },
+        "docs": {
+          "type": ["string", "null"],
+          "pattern": "^https://[^?#@]+$",
+          "maxLength": 256,
+          "description": "The address of the adapter's own manual page."
+        },
+        "git_root": {
+          "type": ["string", "null"],
+          "pattern": "^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?/$",
+          "maxLength": 128,
+          "description": "The one address git may reach, ending on a slash a shell reads as the end of the line. Its host is one of the manifest's origins, held in code."
+        },
+        "container_hosts": {
+          "type": ["array", "null"],
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\\.[a-z][a-z0-9-]*[a-z0-9]$"},
+          "description": "The hosts a container may reach, each a lowercase domain."
+        },
+        "token_shapes": {
+          "type": ["array", "null"],
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["prefix", "rest", "least"],
+            "additionalProperties": false,
+            "properties": {
+              "prefix": {"type": "string", "pattern": "^[A-Za-z0-9_-]{3,16}$"},
+              "rest": {"enum": ["alnum", "word", "base64url"]},
+              "least": {"type": "integer", "minimum": 10, "maximum": 64}
+            }
+          },
+          "description": "The shapes of the adapter's tokens: what a token begins with, what it goes on with, and how long it is at the least."
         }
       },
       "description": "{world, component, realms, ports, credential}: needed for an adapter only (spec 2.2 table :433; part 10). SPEC GAP: the table names the five keys as the object's shape; each key's needed-ness is read from the one full example at :1338-1346."
@@ -314,7 +968,8 @@
   "dependentSchemas": {
     "driver": {"required": ["timeout"]},
     "timeout": {"required": ["driver"]},
-    "solid": {"required": ["views"]}
+    "solid": {"required": ["views"]},
+    "groups": {"required": ["views"]}
   },
   "allOf": [
     {
@@ -323,12 +978,13 @@
         "required": ["kind"]
       },
       "then": {
-        "description": "An adapter (spec 10.1): the adapter object is needed (:433), and an adapter has no driver entry, view, skill, hook, gate, tool or schedule (:1299) — driver, views, actions, skills, hooks, solid and view_wasm are refused. It may keep wasm (:1310-1317), origins and the http ask (:1358).",
+        "description": "An adapter (spec 10.1): the adapter object is needed (:433), and an adapter has no driver entry, view, skill, hook, gate, tool or schedule (:1299) — driver, views, groups, actions, skills, hooks, solid and view_wasm are refused. It may keep wasm (:1310-1317), origins and the http ask (:1358).",
         "required": ["adapter"],
         "not": {
           "anyOf": [
             {"required": ["driver"]},
             {"required": ["views"]},
+            {"required": ["groups"]},
             {"required": ["actions"]},
             {"required": ["skills"]},
             {"required": ["hooks"]},
