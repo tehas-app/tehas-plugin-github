@@ -1,0 +1,11 @@
+{
+  "name": "code-host-writes.tag",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "git.get_ref",
+      "git.create_ref"
+    ]
+  },
+  "shim_values": []
+}

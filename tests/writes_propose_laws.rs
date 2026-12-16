@@ -271,9 +271,13 @@ impl Fake {
 
 impl Transport for Fake {
     fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
+        // The search takes the last row of a method and path: the git
+        // rows appended above sit after the committed mapping, and the
+        // tag write's `git.create_ref` shares the creation's route.
         let operation = self
             .routes
             .iter()
+            .rev()
             .find(|(method, path, _)| *method == request.method && *path == request.path)
             .map(|(_, _, op)| op.clone())
             .unwrap_or_else(|| format!("{} {}", request.method, request.path));

@@ -5,7 +5,10 @@
 //! in one pure table, and nowhere else in the system. A raw status
 //! never passes up the funnel: each row names an outcome, and every
 //! other status fails closed as an unread answer, never as a made-up
-//! value. The table reads the answer's headers through one reader,
+//! value. The one status that passes as a 2xx does is the 405 of the
+//! writes pool: no read asks on that pool, and that 405 is an answer
+//! the write itself reads, the merge's `Refused(NotMergeable)` beside
+//! its 409. The table reads the answer's headers through one reader,
 //! `read_headers`, and nothing else of them. The table, the reasons of
 //! its rows, the no-clock limit on `Spent` and the floor it is proven
 //! at are in `docs/architecture.md`, section 8; this module keeps the
@@ -54,9 +57,10 @@ pub fn read_headers(headers: &[(String, String)]) -> Headers {
 /// What an answer reads as: the status the site gave, the headers the
 /// host let through and the body bytes, with the pool the route names
 /// first for the budget rows. None for the 2xx that pass to the body
-/// arm, whose reader joins with tehas-app/tehas-factory#3325; a failure
-/// status is never that arm. The headers reach the table only through
-/// the one reading, [`read_headers`].
+/// arm, whose reader joins with tehas-app/tehas-factory#3325, and for
+/// the 405 of the writes pool, which its write reads itself; every
+/// other failure status is never that arm. The headers reach the table
+/// only through the one reading, [`read_headers`].
 pub fn decode(
     status: u16,
     headers: &[(String, String)],
@@ -73,6 +77,13 @@ pub fn decode(
 fn decode_read(status: u16, read: &Headers, body: &[u8], pool: Pool) -> Option<Outcome> {
     match status {
         200..=299 => None,
+        // The 405 of a write is an answer the write's own reader
+        // holds, as its 2xx is: GitHub says it to a merge it will not
+        // perform, and the merge reads it beside its 409 as
+        // `Refused(NotMergeable)` (crates/github-client/src/ports/
+        // code_host_writes.rs, `merge_of`). No read asks on the writes
+        // pool, so no read is read by this row.
+        405 if pool == Pool::Writes => None,
         401 => Some(Outcome::SignedOut),
         403 => {
             if read.no_budget || says_limit(body) {
@@ -213,6 +224,26 @@ mod tests {
         for (code, want) in cases {
             assert_eq!(decode(code, &[], b"{}", Pool::Calls), Some(want), "{code}");
         }
+    }
+
+    /// The 405 of the writes pool passes to the write's own reader, as
+    /// a 2xx does: the merge reads it as its `Refused(NotMergeable)`.
+    /// Every other pool fails closed on it as an unread answer, and a
+    /// 404 of the writes pool is still the table's own `NotFound`.
+    #[test]
+    fn the_405_passes_only_on_the_writes_pool() {
+        assert_eq!(decode(405, &[], b"{}", Pool::Writes), None);
+        for pool in [Pool::Calls, Pool::Priced, Pool::Search, Pool::Unknown] {
+            assert_eq!(
+                decode(405, &[], b"{}", pool),
+                Some(Outcome::Unread(Unread::Malformed)),
+                "{pool:?}"
+            );
+        }
+        assert_eq!(
+            decode(404, &[], b"{}", Pool::Writes),
+            Some(Outcome::NotFound)
+        );
     }
 
     /// A limit with a readable reset is the pool spent until that very

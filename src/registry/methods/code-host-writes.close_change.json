@@ -1,0 +1,15 @@
+{
+  "name": "code-host-writes.close_change",
+  "order": 670,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "pulls.get",
+      "pulls.update"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}
