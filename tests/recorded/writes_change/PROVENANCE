@@ -29,6 +29,7 @@ git-ref-v1.json: made by hand: the tag ref v1 at pull request 8's head commit; G
 git-ref-v1-other.json: made by hand from git-ref-v1.json: the tag ref v1 at another commit, the head moved from under it; no sample holds one
 merge-8-done.json: made by hand: GitHub's answer to a merge asked, `merged` true at pull request 8's head commit; the factory's writer kept no answer
 merge-8-head-moved.json: made by hand: GitHub's 409 words to a merge whose head sha moved; the factory's writer kept no answer
+merge-8-not-mergeable.json: made by hand: GitHub's 405 words to a merge of a change it will not merge; the factory's writer kept no answer
 merge-8-refused.json: made by hand: GitHub's 2xx to a merge asked that says it did not merge; the factory's writer kept no answer
 pull-8-closed.json: made by hand from pull-8-open.json: pull request 8 closed; the factory's samples hold no closed pull request of 8
 pull-8-draft.json: made by hand from pull-8-open.json: pull request 8 as a draft; the factory's samples hold no draft pull request of 8

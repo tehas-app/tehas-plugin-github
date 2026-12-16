@@ -1855,6 +1855,30 @@ fn a_merge_409_is_the_race_and_a_maybe_settles_by_one_read() {
     }
 }
 
+/// The `PUT`'s 405 is the site's own refusal to merge the change: the
+/// answer the read before the send gives for a change it says it
+/// cannot merge, `Refused(NotMergeable)`, with the one `PUT` asked, no
+/// second send and no settle read (merge_of:782-805, the 405 arm: the
+/// status the source answers beside the 409 race).
+#[test]
+fn a_merge_405_is_refused_not_mergeable_with_no_settle_read() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.merge", answer(405, "merge-8-not-mergeable.json"));
+    assert_eq!(
+        merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge),
+        Err(Outcome::Refused(Refusal::NotMergeable))
+    );
+    assert_eq!(
+        fake.operations(),
+        ["pulls.get", "pulls.merge"],
+        "the send is answered as refused, with no settle read"
+    );
+    assert_eq!(fake.writes(), 1, "the merge is not sent again");
+    only_the_instances_routes(&m, &fake);
+}
+
 // --------------------------------------------------------------- the tag
 
 /// A tag reads the tag: no ref is one `POST` of `git.create_ref` making
