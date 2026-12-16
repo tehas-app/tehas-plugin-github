@@ -75,7 +75,8 @@
 //!   and `REBASE` give that way, and a default the read holds not, or
 //!   of another word, is `Unread(Malformed)`, a guess none. Else one
 //!   `PUT` of `pulls.merge` gives the head and the way, its 409 the
-//!   same race the read before held.
+//!   same race the read before held, and its 405 the site's own
+//!   `Refused(NotMergeable)`, what it says it will not merge.
 //! - A tag reads the tag (`git.get_ref`): the commit it names is done
 //!   with nothing sent, another is `Conflict(Elsewhere)`; else one
 //!   `POST` of `git.create_ref` makes `refs/tags/<name>` at the commit,
@@ -339,9 +340,11 @@ pub fn close_change<T: Transport>(
 /// before any request; the site's default way is taken from the
 /// default the read names beside the change. Else one `PUT` of
 /// `pulls.merge` gives the head and the way; its 409 is the race
-/// GitHub answers the same way the read did; a 2xx that says it did not
-/// merge is `Refused(NotMergeable)`; one that may have landed is
-/// settled by one read of the change.
+/// GitHub answers the same way the read did; its 405 is the site's own
+/// refusal to merge the change, `Refused(NotMergeable)`, the answer it
+/// gave the read before the send for a change it said it could not
+/// merge; a 2xx that says it did not merge is `Refused(NotMergeable)`;
+/// one that may have landed is settled by one read of the change.
 pub fn merge<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::ChangeNo,
@@ -410,6 +413,13 @@ pub fn merge<T: Transport>(
     let read = |status: u16, _: &[(String, String)], bytes: &[u8]| {
         if status == 409 {
             return Err(Outcome::Conflict(Lost::HeadMoved));
+        }
+        if status == 405 {
+            // The site will not merge this change at all: the same
+            // answer the read before the send gave for a change it
+            // said it could not merge (the built-in adapter's
+            // `merge_of`, the 405 arm).
+            return Err(Outcome::Refused(Refusal::NotMergeable));
         }
         let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
         match v.get("merged").and_then(Value::as_bool) {
