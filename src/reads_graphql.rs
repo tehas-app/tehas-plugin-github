@@ -207,7 +207,7 @@ fn link_of<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
 fn may_read_time(node: &Value, key: &str) -> Option<()> {
     match node.get(key) {
         None | Some(Value::Null) => Some(()),
-        Some(value) => value.as_str().and_then(|s| from_iso(s)).map(|_| ()),
+        Some(value) => value.as_str().and_then(from_iso).map(|_| ()),
     }
 }
 
@@ -2278,6 +2278,7 @@ fn marks_held_answer(body: &[u8]) -> Read<wit_site::WholeMarkHeld> {
         let Some(mark) = mark_of(text(node, "name")?) else {
             continue;
         };
+        may_read_time(node, "createdAt")?;
         if !ids.insert(id) || !names.insert(crate::table::mark_name(&mark)) {
             return Some(Err(Unread::Inconsistent));
         }

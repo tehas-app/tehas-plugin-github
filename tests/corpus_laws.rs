@@ -23,14 +23,14 @@ const LEAVINGS: [&str; 5] = [
 
 /// Each joining document beside the variables it declares beyond the
 /// instance's owner and name, as the move declared them.
-const JOININGS: [(&str, [&str; 2]); 7] = [
-    ("DeltaIssues", ["cursor", "since"]),
-    ("BoardClosed", ["after", "since"]),
-    ("BoardClosedClosers", ["after", "since"]),
-    ("BoardTarget", ["after", "milestone"]),
-    ("BoardTargetClosers", ["after", "milestone"]),
-    ("IssueCommentEdits", ["number", "cursor"]),
-    ("TagsByTime", ["first"]),
+const JOININGS: [(&str, &[&str]); 7] = [
+    ("DeltaIssues", &["cursor", "since"]),
+    ("BoardClosed", &["after", "since"]),
+    ("BoardClosedClosers", &["after", "since"]),
+    ("BoardTarget", &["after", "milestone"]),
+    ("BoardTargetClosers", &["after", "milestone"]),
+    ("IssueCommentEdits", &["number", "cursor"]),
+    ("TagsByTime", &["first"]),
 ];
 
 /// The part documents, whose nodes now carry the title and the link
@@ -88,7 +88,7 @@ fn the_five_reads_that_asked_by_node_id_are_gone() {
 
 #[test]
 fn the_joining_documents_stand_with_their_declared_variables() {
-    let list = corpus::persisted().expect("the persisted list validates");
+    corpus::persisted().expect("the persisted list validates");
     for (name, extra) in JOININGS {
         let document = corpus::document(name).unwrap_or_else(|| panic!("{name} joined and is gone"));
         let mut want: BTreeSet<String> = ["owner".to_string(), "name".to_string()].into_iter().collect();
