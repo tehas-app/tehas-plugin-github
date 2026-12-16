@@ -168,6 +168,27 @@ def adapter_section(manifest: dict[str, object]) -> dict[str, object]:
     return section
 
 
+def exact_rows() -> list[dict[str, object]]:
+    """The exact rows of the manifest's reach, each an object: the
+    reads beside the roots the reach opens, with the methods the row
+    lists for that path."""
+    reach = adapter_section(read_object(MANIFEST)).get("reach")
+    if not isinstance(reach, dict):
+        raise AssertionError("tehas-plugin.json: the adapter names no reach")
+    rows = reach.get("exact")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise AssertionError("reach: exact is no list of objects")
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def route_map() -> dict[str, dict[str, object]]:
+    """The routes of the mapping, by operation."""
+    routes = read_object(ROUTES).get("routes")
+    if not isinstance(routes, list) or not all(isinstance(route, dict) for route in routes):
+        raise AssertionError("src/routes.json: no list of route objects")
+    return {str(route.get("operation")): route for route in routes if isinstance(route, dict)}
+
+
 class SchemaCopy(unittest.TestCase):
     def test_the_copy_is_the_one_pinned(self) -> None:
         lines = PINS.read_text(encoding="utf-8").splitlines()
@@ -513,6 +534,61 @@ class Data(unittest.TestCase):
             source = fields.get(f"{crate}.source", "")
             self.assertTrue(source.startswith("tehas-factory "), f"{crate}: the source is not the factory")
             self.assertRegex(fields.get(f"{crate}.rev", ""), r"\A[0-9a-f]{40}\Z", f"{crate}: the rev is not 40 lower-case hex")
+
+
+class Reach(unittest.TestCase):
+    """The exact rows of the manifest's reach, held to the methods map
+    of the mapping: the reads and writes each entry sends beside the
+    roots the reach opens, and the rows that list its method, are one
+    and the same set."""
+
+    def test_each_entry_sends_the_rows_that_list_it(self) -> None:
+        # The rows own the paths beside the roots; the methods map owns
+        # what each method sends. tests/test_methods.py already holds
+        # every rest route of the table to stand under a root or equal
+        # one of these rows; what is unchecked until here is the pair
+        # between them: an entry may send a route a row opens only
+        # where that row lists its method, and every route it sends
+        # that equals a row is listed there. The law walks the entries,
+        # not the rows: a row may name a method the table does not name
+        # yet (a read with no reader registered), and it is then no
+        # entry's mismatch.
+        routes = route_map()
+        methods = read_object(ROUTES).get("methods")
+        if not isinstance(methods, dict) or not all(isinstance(m, dict) for m in methods.values()):
+            raise AssertionError("src/routes.json: methods is no map of objects")
+        rows = exact_rows()
+
+        def paths(row: dict[str, object]) -> tuple[str, str, str]:
+            return (str(row.get("origin")), str(row.get("method")), str(row.get("path")))
+
+        checked = 0
+        for name, entry in methods.items():
+            operations = entry.get("operations")
+            if not isinstance(operations, list):
+                raise AssertionError(f"{name}: no list of operations")
+            sent: set[tuple[str, str, str]] = set()
+            for operation in operations:
+                route = routes.get(str(operation))
+                self.assertIsNotNone(route, f"{name}: {operation} is no route of the table")
+                assert route is not None
+                if route.get("kind") != "rest":
+                    continue
+                for row in rows:
+                    if all(route.get(word) == row.get(word) for word in ("origin", "method", "path")):
+                        sent.add(paths(row))
+            listed: set[tuple[str, str, str]] = set()
+            for row in rows:
+                names = row.get("methods")
+                if isinstance(names, list) and name in names:
+                    listed.add(paths(row))
+            checked += 1 if sent or listed else 0
+            self.assertEqual(
+                sorted(sent),
+                sorted(listed),
+                f"{name}: the routes it sends beside the roots and the rows that list it are not one set",
+            )
+        self.assertGreater(checked, 0, "no method entry meets a row of the reach")
 
 
 class Tree(unittest.TestCase):
