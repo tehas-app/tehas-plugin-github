@@ -21,13 +21,13 @@
     },
     {
       "name": "after",
-      "ty": "text(255)?",
-      "source": "argument"
+      "ty": "cursor",
+      "source": "adapter"
     },
     {
       "name": "since",
       "ty": "datetime",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 204

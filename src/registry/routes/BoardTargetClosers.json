@@ -21,8 +21,8 @@
     },
     {
       "name": "after",
-      "ty": "text(255)?",
-      "source": "argument"
+      "ty": "cursor",
+      "source": "adapter"
     },
     {
       "name": "milestone",

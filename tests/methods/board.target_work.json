@@ -1,0 +1,11 @@
+{
+  "name": "board.target_work",
+  "reads": [
+    "BoardTarget",
+    "BoardTargetClosers"
+  ],
+  "entry_rows": [
+    "board.target-work",
+    "board.target-work-closers"
+  ]
+}

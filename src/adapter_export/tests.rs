@@ -109,6 +109,17 @@ const COMPOSING_LAWS: &[&str] = &[
     // recording gives.
     "the_items_read_answers_what_each_number_names",
     "the_items_read_asks_the_items_document_of_the_numbers_in_flight",
+    // The timed tags in the document's order: no recording of the
+    // time-ordered document's answer stands here yet.
+    "the_recent_tags_answer_the_timed_tags_in_the_documents_order",
+    // The untimed after the timed, each group keeping its order.
+    "the_recent_tags_put_the_untimed_after_the_timed_each_keeping_its_order",
+    // The cut to the first asked, `more` the page info's own word.
+    "the_recent_tags_are_cut_to_the_first_and_more_is_the_pages_word",
+    // A page saying more on no cursor is the standing read's word.
+    "a_recent_tags_page_saying_more_with_nothing_to_say_so_is_the_reads_word",
+    // A refused page fails the call, never a short list.
+    "a_failing_recent_tags_read_fails_the_call",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

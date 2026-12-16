@@ -25,6 +25,14 @@ fn read_may_write(_headers: &[(String, String)], body: &[u8]) -> Got<bool> {
     }
 }
 
+/// The reader of the recent tags read: the first tags of the time-ordered
+/// list, with whether the site holds more, which is the page info's word
+/// ([`crate::reads_graphql::recent_tags`], the standing recent page read
+/// kept whole at this seam).
+fn read_recent_tags(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::TookTag> {
+    crate::reads_graphql::recent_tags(body)
+}
+
 impl CodeHost {
     /// The account asking, where the read is of the handle's own author:
     /// the id the document's viewer gives, an answer with none
@@ -452,12 +460,38 @@ impl wit_site::GuestCodeHost for CodeHost {
         self.within("code_host", tags, bound)
     }
 
-    /// Not served: the tags document lists refs in the site's order of
-    /// names and selects no time of a lightweight tag, so the newest
-    /// first cannot be read (the factory's document change is named in
-    /// `CHANGELOG.md`).
-    fn recent_tags(&self, _first: u32) -> Answer<wit_site::TookTag> {
-        Err(self.answered("code_host", "recent-tags"))
+    /// The newest `first` tags, answered whole over the time-ordered
+    /// document: the document asks with the instance's words alone (its
+    /// text carries its own page of a hundred, the most one connection
+    /// page answers, the way the tags document carries its hundred and
+    /// the closed since document its fifty), and the standing recent
+    /// page read answers it whole: a page that says more follows
+    /// carries the cursor to read on from, a last page gives the count
+    /// its nodes give, and what it cannot say is its own word, nothing
+    /// half read. Above the answered page the ports' rule (tehas
+    /// Decided 128): the timed tags keep the document's order — its
+    /// time ordering is what answers the newest made first —, the
+    /// untimed follow after them, each group keeping its order within
+    /// itself, the list cut to the first asked, and `more` the page
+    /// info's own word, never a guess. Before any request: a `first`
+    /// of 0 asks none, which is no ask the port has, the ports'
+    /// `Refused(Invalid)`, recorded, with nothing asked.
+    fn recent_tags(&self, first: u32) -> Answer<wit_site::TookTag> {
+        let check = if first == 0 {
+            Err(Refusal::Invalid)
+        } else {
+            Ok(())
+        };
+        checked_on(self, "code_host", check)?;
+        let took = self.read_words("code_host", "recent-tags", no_words(), read_recent_tags)?;
+        let (mut items, untimed): (Vec<wit_site::Tag>, Vec<wit_site::Tag>) =
+            took.items.into_iter().partition(|tag| tag.at.is_some());
+        items.extend(untimed);
+        items.truncate(first as usize);
+        Ok(wit_site::TookTag {
+            items,
+            more: took.more,
+        })
     }
 
     /// A served persisted read: the body names `OneTag` and gives no

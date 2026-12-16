@@ -461,17 +461,127 @@ fn the_archive_answers_the_tarball_of_the_commit() {
     }
 }
 
-/// The reads the corpus holds no whole document for answer the ports'
-/// `Refused(Unsupported)` through their handles and ask no host: the
-/// recent tags (the tags document lists refs by name, not by time).
-/// The checks at a commit left this list when the checks reader joined
-/// them over the rest API.
+// The recent tags over the time-ordered document, five laws over
+// recorded answers: the timed tags in the document's order, the
+// untimed after them, the cut to the first asked with `more` the page
+// info's own word, a page saying more with nothing to say so, and a
+// failing read. Each law asks the time-ordered document once, the
+// variables exactly the instance's two words and nothing of the
+// component's own — the page of a hundred rides the document's text.
+
+/// The bytes of one recorded answer of the time-ordered tags document.
+fn recent_tags_recording(name: &str) -> Vec<u8> {
+    recording(&format!("code-host/recent-tags/{name}"))
+}
+
+/// The names of the tags a took answers, in order.
+fn tag_names(took: &wit_site::TookTag) -> Vec<&str> {
+    took.items.iter().map(|tag| tag.name.as_str()).collect()
+}
+
+/// The one ask every recent-tags law takes: the time-ordered document,
+/// the component's body its operation and no variable of its own.
+fn asked_time_ordered_tags(asked: &[Outbound]) {
+    assert_eq!(asked.len(), 1, "the one question of the time-ordered document");
+    assert_eq!(asked[0].origin, "api");
+    assert_eq!(asked[0].method, "POST");
+    assert_eq!(asked[0].path, "/graphql");
+    assert!(asked[0].args.is_empty() && asked[0].query.is_empty());
+    assert_eq!(operation_of(&asked[0]), "TagsByTime");
+}
+
+/// The timed tags answer in the document's own order: the document
+/// orders by the commit date and its ordering is what answers the
+/// newest made first — the method keeps it, never re-sorts the list,
+/// and a caller asking more than the page holds is answered the page
+/// as it stands.
 #[test]
-fn the_reads_of_no_whole_document_refuse_before_any_request() {
-    let ok = || answered(200, &[], b"{}");
-    let (got, asked) = through(vec![ok()], || CodeHost::default().recent_tags(5));
-    refused(&got.expect_err("refused"));
-    assert!(asked.is_empty(), "recent-tags asked the host");
+fn the_recent_tags_answer_the_timed_tags_in_the_documents_order() {
+    let page = recent_tags_recording("tags-timed.json");
+    let (got, asked) = through(vec![answered(200, &[], &page)], || {
+        CodeHost::default().recent_tags(50)
+    });
+    let took = got.expect("the timed tags, newest made first");
+    assert_eq!(tag_names(&took), ["v3.0.0", "v2.0.0", "v1.0.0"]);
+    assert!(!took.more, "the page says the site holds no more");
+    asked_time_ordered_tags(&asked);
+}
+
+/// The untimed tags — the lightweight ones, which carry no time —
+/// stand after every timed tag, each group keeping the document's
+/// order within itself: the site interleaves them and the method
+/// keeps them whole, never dropped and never sorted among the timed.
+#[test]
+fn the_recent_tags_put_the_untimed_after_the_timed_each_keeping_its_order() {
+    let page = recent_tags_recording("tags-mixed.json");
+    let (got, asked) = through(vec![answered(200, &[], &page)], || {
+        CodeHost::default().recent_tags(50)
+    });
+    let took = got.expect("the tags with the untimed last");
+    assert_eq!(
+        tag_names(&took),
+        ["v4.0.0", "v2.5.0", "nightly-7", "nightly-3"],
+        "the timed keep their order, the untimed follow in theirs"
+    );
+    asked_time_ordered_tags(&asked);
+}
+
+/// The list is never longer than the `first` asked, and `more` is the
+/// standing recent page read's own word: a page that came back full
+/// says more, a last page says none — the count the page gives, never
+/// a guess above the page.
+#[test]
+fn the_recent_tags_are_cut_to_the_first_and_more_is_the_pages_word() {
+    let full = recent_tags_recording("tags-full.json");
+    let (got, asked) = through(vec![answered(200, &[], &full)], || {
+        CodeHost::default().recent_tags(2)
+    });
+    let took = got.expect("the first two of a full page");
+    assert_eq!(tag_names(&took), ["v100.0.0", "v99.0.0"]);
+    assert!(took.more, "a page that came back full says more follows");
+    asked_time_ordered_tags(&asked);
+    let last = recent_tags_recording("tags-last.json");
+    let (got, asked) = through(vec![answered(200, &[], &last)], || {
+        CodeHost::default().recent_tags(5)
+    });
+    let took = got.expect("the last page, whole");
+    assert_eq!(took.items.len(), 3);
+    assert!(!took.more, "the last page says none follows");
+    asked_time_ordered_tags(&asked);
+    let (got, asked) = through(vec![answered(200, &[], &last)], || {
+        CodeHost::default().recent_tags(2)
+    });
+    let took = got.expect("the first two of the last page");
+    assert_eq!(took.items.len(), 2);
+    assert!(!took.more, "cutting the list changes no word the page gave");
+    asked_time_ordered_tags(&asked);
+}
+
+/// A page saying more follows yet giving nothing to say so — no cursor
+/// to read on from — is the standing read's own word, nothing half
+/// read: `Unread(Malformed)`, recorded, with its one ask and no second.
+#[test]
+fn a_recent_tags_page_saying_more_with_nothing_to_say_so_is_the_reads_word() {
+    let page = recent_tags_recording("tags-no-cursor.json");
+    let (got, asked) = through(vec![answered(200, &[], &page)], || {
+        CodeHost::default().recent_tags(2)
+    });
+    let got = got.expect_err("a page cannot say more on no cursor");
+    assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+    asked_time_ordered_tags(&asked);
+}
+
+/// A failing read is the answer, never a short list: the refusal the
+/// site answers the document's one question with passes on whole, and
+/// no tags are handed over beside it.
+#[test]
+fn a_failing_recent_tags_read_fails_the_call() {
+    let (got, asked) = through(vec![status(403)], || CodeHost::default().recent_tags(5));
+    assert_eq!(
+        word(&got.expect_err("the refused read fails the call")),
+        word(&crate::bindings::outcome_to_world(Outcome::Forbidden))
+    );
+    asked_time_ordered_tags(&asked);
 }
 
 #[test]

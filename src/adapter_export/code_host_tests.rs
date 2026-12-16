@@ -535,6 +535,20 @@ fn a_permission_answer_of_neither_word_is_malformed() {
     asked_permission(&asked, "walter");
 }
 
+/// A `first` of 0 is no ask the port has: asking for none of the
+/// newest tags is the ports' `Refused(Invalid)`, recorded, before any
+/// request — the time-ordered document is never asked for a list of
+/// none, the ports' word as the siblings answer a bad argument.
+#[test]
+fn a_recent_tags_ask_of_none_is_refused_before_any_request() {
+    let (got, asked) = through(vec![ok(b"{}")], || CodeHost::default().recent_tags(0));
+    assert_eq!(
+        word(&got.expect_err("none of the newest tags")),
+        as_refused(Refusal::Invalid)
+    );
+    assert!(asked.is_empty(), "recent-tags asked the host for none");
+}
+
 /// The served reads, whole: the two rest reads, the viewer read,
 /// the persisted code host reads, the ticket realm's reads, the
 /// blueprint realm's edits and the board's files, each named beside the
@@ -552,6 +566,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("code_host", "branch", "Branch"),
         ("code_host", "resolve-tag", "OneTag"),
         ("code_host", "tags", "Tags"),
+        ("code_host", "recent-tags", "TagsByTime"),
         ("code_host", "branch-checks", "BranchChecks"),
         // The board's files, which the code host answers.
         ("code_host", "changed-files", "BoardMoreFiles"),

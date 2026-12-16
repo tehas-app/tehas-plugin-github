@@ -1,0 +1,19 @@
+{
+  "name": "code-host.recent_tags",
+  "order": 75,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "TagsByTime"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "recent-tags",
+      "operation": "TagsByTime",
+      "order": 65
+    }
+  ]
+}
