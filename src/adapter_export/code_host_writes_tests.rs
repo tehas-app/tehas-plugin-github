@@ -367,7 +367,11 @@ use wit_site::GuestCodeHostWrites;
         );
         let rows = CodeHostWrites::take_reports(&handle);
         assert_eq!(rows.len(), 1, "{rows:?}");
-        assert_eq!(rows[0].port, world::PortName::Unknown, "the write port is none of the five");
+        assert_eq!(
+            rows[0].port,
+            world::PortName::CodeHost,
+            "a write names the port of the realm it writes"
+        );
         assert!(
             matches!(rows[0].outcome, world::Outcome::Conflict(world::Lost::Changed)),
             "{:?}",
