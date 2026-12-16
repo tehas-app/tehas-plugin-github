@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "2bac1a3391f061276461829c0cbed5d5b06db0567e17d436d3f95316429094dc"
+ROUTES_SHA256 = "c93307ec247bd912d0709377d69787aea39185a10b5ee9ea4c45e5500b37665a"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -309,17 +309,43 @@ class Data(unittest.TestCase):
                 self.assertIsInstance(variable, dict)
                 assert isinstance(variable, dict)
                 name = variable.get("name")
-                # The ruled departure the board's closed and target
-                # reads add: on those four documents alone the paging
-                # cursor and the closed stamp are the component's own
-                # words, of the kinds `cursor` and `datetime` (the
-                # runtime law is in tests/operations_laws.rs).
-                adapter_word = route.get("operation") in (
-                    "BoardClosed",
-                    "BoardClosedClosers",
-                    "BoardTarget",
-                    "BoardTargetClosers",
-                ) and name in ("after", "since")
+                # The ruled departures of the component's own words,
+                # all by ruling: on the board's four closed and target
+                # documents alone the paging cursor and the closed
+                # stamp are the component's own words, of the kinds
+                # `cursor` and `datetime` (the runtime law is in
+                # tests/operations_laws.rs), and the by-number comment
+                # edits walk carries its issue number and its page mark.
+                adapter_word = (
+                    route.get("operation")
+                    in (
+                        "BoardClosed",
+                        "BoardClosedClosers",
+                        "BoardTarget",
+                        "BoardTargetClosers",
+                    )
+                    and name in ("after", "since")
+                ) or (
+                    route.get("operation") == "IssueCommentEdits"
+                    and name in ("number", "cursor")
+                )
+                if variable.get("source") == "adapter":
+                    self.assertIn(
+                        (route.get("operation"), name, variable.get("ty")),
+                        (
+                            ("IssueCommentEdits", "number", "number"),
+                            ("IssueCommentEdits", "cursor", "cursor"),
+                            ("BoardClosed", "after", "cursor"),
+                            ("BoardClosed", "since", "datetime"),
+                            ("BoardClosedClosers", "after", "cursor"),
+                            ("BoardClosedClosers", "since", "datetime"),
+                            ("BoardTarget", "after", "cursor"),
+                            ("BoardTarget", "since", "datetime"),
+                            ("BoardTargetClosers", "after", "cursor"),
+                            ("BoardTargetClosers", "since", "datetime"),
+                        ),
+                        f"{route.get('operation')}: {name} is no ruled adapter word",
+                    )
                 if name in ("owner", "name"):
                     want = "instance"
                 elif adapter_word:

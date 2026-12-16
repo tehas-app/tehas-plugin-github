@@ -2052,6 +2052,118 @@ fn comment_edits_of_answer(body: &[u8]) -> Option<Vec<(String, Got<wit_site::Who
     Some(out)
 }
 
+// --------------------------------- the by-number comment edits document
+
+/// What one page of the by-number comment edits document
+/// (`IssueCommentEdits`) says of the one comment it holds: its database
+/// id, its last editor with the stamp of the last edit (neither where
+/// the site says it was never edited), and its versions connection as
+/// the answer gives it.
+pub struct EditsNode {
+    /// The comment's database id; a node that names none is no answer.
+    pub id: u64,
+    /// Who last edited it, None where the site says it was never edited.
+    pub editor: Option<wit_site::Account>,
+    /// The stamp of the last edit, None where the site says it was
+    /// never edited.
+    pub last_edited: Option<wit_site::At>,
+    /// The comment's `userContentEdits` connection, as the answer gives
+    /// it: read whole only where a read asks this comment's history.
+    pub versions: Value,
+}
+
+/// One page of the by-number comment edits document: the nodes the page
+/// holds and the page marks the walk carries.
+pub struct EditsPage {
+    /// The comments of the page, in the site's order.
+    pub nodes: Vec<EditsNode>,
+    /// Whether the site says more comments follow this page.
+    pub more: bool,
+    /// The mark of the next page, None where the site gives none.
+    pub next: Option<String>,
+}
+
+/// One page of the by-number comment edits document: the comments
+/// connection of the issue or change the number names, each node read
+/// as [`EditsNode`] reads it. None is the site holding no issue or
+/// change of that number; a connection that does not read as the
+/// document gives it is `Unread(Malformed)`.
+pub fn edits_page(body: &[u8]) -> Got<Option<EditsPage>> {
+    worded(edits_page_of(body))
+}
+
+/// The by-number page answer read, None where it does not read as the
+/// document gives it.
+fn edits_page_of(body: &[u8]) -> Read<Option<EditsPage>> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let item = match repository.get("issueOrPullRequest") {
+        None | Some(Value::Null) => return Some(Ok(None)),
+        Some(item) if item.is_object() => item,
+        Some(_) => return None,
+    };
+    let conn = item.get("comments").filter(|c| !c.is_null())?;
+    let nodes = nodes_of(conn, ONE_PAGE)?;
+    let page = conn.get("pageInfo").filter(|p| p.is_object())?;
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
+    let next = match page.get("endCursor") {
+        None | Some(Value::Null) => None,
+        Some(cursor) => Some(cursor.as_str().filter(|c| !c.is_empty())?.to_string()),
+    };
+    let mut read = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        let id = node.get("databaseId").and_then(Value::as_u64)?;
+        let last_edited = match node.get("lastEditedAt") {
+            None | Some(Value::Null) => None,
+            Some(at) => Some(from_iso(at.as_str()?)?),
+        };
+        let editor = match node.get("editor") {
+            None | Some(Value::Null) => None,
+            Some(editor) if editor.is_object() => Some(account_of(editor)?),
+            Some(_) => return None,
+        };
+        // The site says a comment was edited by its editor and its last
+        // edit together: an answer that gives one and withholds the
+        // other disagrees with itself.
+        if last_edited.is_some() != editor.is_some() {
+            return Some(Err(Unread::Inconsistent));
+        }
+        let versions = node.get("userContentEdits").filter(|c| !c.is_null())?.clone();
+        read.push(EditsNode {
+            id,
+            editor,
+            last_edited,
+            versions,
+        });
+    }
+    Some(Ok(Some(EditsPage {
+        nodes: read,
+        more,
+        next,
+    })))
+}
+
+/// The note edits read's answer of one page: the comment's whole
+/// history, oldest first, where this page answers the comment `asked`;
+/// None where the page holds it not. The page's own words hold the
+/// history to the comment: the newest version stands stamped at the
+/// last edit, an answer that says never edited holds no versions, and
+/// an answer that says edited holds none is no answer; a history past
+/// the hundred the document holds is the ports' cut, and the page's
+/// own versions word is the read's own.
+pub fn note_edits_history(page: &EditsPage, asked: u64) -> Option<Got<wit_site::WholeEdit>> {
+    let node = page.nodes.iter().find(|n| n.id == asked)?;
+    let edits = worded(versions_of(&node.versions));
+    Some(match edits {
+        Err(word) => Err(word),
+        Ok(edits) => match (&node.last_edited, edits.last()) {
+            (None, None) => Ok(edits),
+            (Some(at), Some(newest)) if newest.at == *at => Ok(edits),
+            _ => Err(Unread::Inconsistent),
+        },
+    })
+}
+
 /// The body edits read (`BodiesHistory`): the whole edit history of the
 /// one blueprint the read asked for, oldest first. The answer must hold
 /// exactly one of the ten aliases: none is no answer, and two name no

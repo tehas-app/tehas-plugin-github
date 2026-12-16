@@ -296,7 +296,8 @@ impl wit_site::GuestTickets for Tickets {
     /// the two tables. The window whole alone, one page: a Link that
     /// names a next page, or more notes than the bound, is
     /// `Unread(Cut)`. The window last is refused until the last page
-    /// can be read: the comments list reads oldest first.
+    /// can be read: the comments list reads oldest first. The edited
+    /// notes of the page carry their editors, by [`fill_editors`].
     fn notes(
         &self,
         key: wit_site::TicketKey,
@@ -312,16 +313,83 @@ impl wit_site::GuestTickets for Tickets {
         if took.more {
             return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
         }
-        let items = self.within("tickets", took.items, bound)?;
+        let mut items = self.within("tickets", took.items, bound)?;
+        if let wit_site::TicketKey::Number(number) = &key {
+            if let Ok(number) = number.parse::<u64>() {
+                let mut host = IssueAsk {
+                    port: "tickets",
+                    caller: self.caller.clone(),
+                };
+                fill_editors(&mut host, number, &mut items);
+            }
+        }
         Ok(wit_site::TookComment { items, more: false })
     }
 
+    /// The whole edit history of the one comment, oldest first. The id
+    /// is a rest number, checked before any ask: a comment the ports
+    /// name by no rest number is the ports' `Refused(Unsupported)`,
+    /// recorded, and nothing is asked. The single comment read is the
+    /// one the by-id reads ride, held to the comment asked; its page
+    /// link's last segment gives the number the by-number document is
+    /// then asked with, page by page, the component carrying the
+    /// cursor, until the comment's database id answers it. A page that
+    /// says more and gives no mark is the ports' `Unread(Cut)`,
+    /// nothing half read; a history past the hundred the document
+    /// holds is the cut too, and none of the further pages is asked; a
+    /// failing read is the answer, never a short list. The touched
+    /// refusal of the single comment read lifts where the by-number
+    /// question has answered the comment, and stands where it has not.
     fn note_edits(
         &self,
-        _id: wit_site::CommentId,
-        _bound: wit_site::Bound,
+        id: wit_site::CommentId,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
-        self.read_words("tickets", "note-edits", no_words(), read_note_edits)
+        let asked = match id.parse::<u64>() {
+            Ok(asked) if crate::markers_edit::number(&id, BIGID_DIGITS) => asked,
+            _ => {
+                return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
+            }
+        };
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        let (number, touched) = crate::reads_rest::note_edits_comment(&mut host, asked)
+            .map_err(|outcome| self.recorded("tickets", outcome))?;
+        let mut cursor: Option<String> = None;
+        for _page in 1..=EDITS_PAGES {
+            let page = self.read_words(
+                "tickets",
+                "note-edits",
+                edits_call(number, cursor.as_deref()),
+                read_note_edits,
+            )?;
+            let Some(page) = page else {
+                return Err(self.recorded("tickets", Outcome::NotFound));
+            };
+            if let Some(history) = crate::reads_graphql::note_edits_history(&page, asked) {
+                let history =
+                    history.map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
+                if history.len() > bound as usize {
+                    return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
+                }
+                return Ok(history);
+            }
+            if !page.more {
+                let outcome = if touched {
+                    Outcome::Refused(Refusal::Unsupported)
+                } else {
+                    Outcome::Unread(Unread::Inconsistent)
+                };
+                return Err(self.recorded("tickets", outcome));
+            }
+            let Some(next) = page.next else {
+                return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
+            };
+            cursor = Some(next);
+        }
+        Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)))
     }
 
     /// The ticket's blockers, whole: the key is checked before any
@@ -515,6 +583,72 @@ const MARKED_PAGES: u32 = 10;
 /// (crates/tehas-ports/src/bound.rs:47), the bound the industry takes
 /// a ticket's comments whole under.
 const MARKED_NOTES_MAX: usize = 1_000;
+
+/// The width of a comment's REST number, the word the comment routes
+/// carry under their own type.
+const BIGID_DIGITS: usize = 20;
+
+/// The most pages of the by-number comment edits document one read
+/// turns, the cap the comment pages keep.
+const EDITS_PAGES: usize = 100;
+
+/// The words of a by-number comment edits question: the number of the
+/// issue the comment stands on, and the mark of the next page once the
+/// walk carries one — the component's plain words and nothing else, the
+/// host filling the repository words from the instance.
+fn edits_call(number: u64, cursor: Option<&str>) -> Call {
+    let mut variables = vec![("number".to_string(), number.to_string())];
+    if let Some(cursor) = cursor {
+        variables.push(("cursor".to_string(), cursor.to_string()));
+    }
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables,
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The notes page answers its edited items their editors: each note the
+/// page says was edited (its `updated_at` moved from its `created_at`)
+/// asks the by-number document once, the component carrying the cursor
+/// until its database id answers the note — one such question an item,
+/// not one a comment. An unedited note asks nothing and answers
+/// unedited; a question that fails, or pages that end without answering
+/// the note, leave it as the page itself answered it.
+fn fill_editors(host: &mut IssueAsk, number: u64, items: &mut [wit_site::Comment]) {
+    for item in items.iter_mut() {
+        if item.editor.is_some() || item.edited.is_none_or(|at| at == item.created) {
+            continue;
+        }
+        let asked = match item.id.parse::<u64>() {
+            Ok(asked) if crate::markers_edit::number(&item.id, BIGID_DIGITS) => asked,
+            _ => continue,
+        };
+        let mut cursor: Option<String> = None;
+        for _page in 1..=EDITS_PAGES {
+            let Ok(answer) = host.ask("IssueCommentEdits", edits_call(number, cursor.as_deref()))
+            else {
+                break;
+            };
+            let Ok(Some(page)) = crate::reads_graphql::edits_page(&answer.body) else {
+                break;
+            };
+            if let Some(node) = page.nodes.iter().find(|n| n.id == asked) {
+                item.editor = node.editor.clone();
+                break;
+            }
+            if !page.more {
+                break;
+            }
+            let Some(next) = page.next else {
+                break;
+            };
+            cursor = Some(next);
+        }
+    }
+}
 
 /// The tickets carrying the mark, in list order: the list read page by
 /// page under the mark's and the state's own words, pull requests left

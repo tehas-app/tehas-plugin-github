@@ -842,6 +842,16 @@ const SERVED_READS: &[ServedRead] = &[
         method: "find-marked-comments",
         operation: "tickets.find_marked_comments",
     },
+    ServedRead {
+        port: "tickets",
+        method: "note-edits",
+        operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "note-edits-comment",
+        operation: "comments.get",
+    },
     // @registry:end served-reads
 ];
 
@@ -1291,10 +1301,15 @@ fn read_history(
     crate::reads_graphql::history_numbered(body)
 }
 
-/// The reader of the note edits read and the blueprint comment edits
-/// read: the whole edit history of the one comment.
-fn read_note_edits(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeEdit> {
-    crate::reads_graphql::note_edits(body)
+/// The reader of the note edits read: one page of the by-number comment
+/// edits document, the comments it holds and the marks it carries, or
+/// the honest answer that the site holds no issue or change of the
+/// number asked.
+fn read_note_edits(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<Option<crate::reads_graphql::EditsPage>> {
+    crate::reads_graphql::edits_page(body)
 }
 
 /// The reader of the blockers read: what the ticket waits on, whole,

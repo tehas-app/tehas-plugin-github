@@ -220,12 +220,12 @@ pub fn issue_comments(
     let mut before: Option<(u64, i64)> = None;
     let mut touched = false;
     let mut comments = Vec::with_capacity(read.len());
-    for (number, on_issue, moved, comment) in read {
+    for (number, on_issue, touched_item, _moved, comment) in read {
         if !on_issue || before.is_some_and(|(n, at)| number <= n || comment.created < at) {
             return Err(Unread::Inconsistent);
         }
         before = Some((number, comment.created));
-        touched |= moved;
+        touched |= touched_item;
         comments.push(comment);
     }
     Ok(IssueComments {
@@ -236,9 +236,11 @@ pub fn issue_comments(
 }
 
 /// One comment of a blueprint's page: its REST number, whether its link
-/// is its own on issue `no`, whether it was touched, and the comment;
+/// is its own on issue `no`, whether it was touched, whether its
+/// `updated_at` moved from its `created_at` (an answer that only may
+/// name an approval is untouched by this second word), and the comment;
 /// None when a field every comment has does not read.
-fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, wit_site::Comment)> {
+fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, bool, wit_site::Comment)> {
     let number = v.get("id").and_then(Value::as_u64).filter(|i| *i > 0)?;
     let link = text(v.get("html_url"))?;
     let on_issue = link.starts_with("https://github.com/")
@@ -254,12 +256,14 @@ fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, wit_site::Comme
         None | Some(Value::Null) => "",
         Some(body) => body.as_str()?,
     };
-    let touched = updated != created || may_name_approval(raw, no);
+    let moved = updated != created;
+    let touched = moved || may_name_approval(raw, no);
     let (body, markers) = read_markers_of(raw, Some(no));
     Some((
         number,
         on_issue,
         touched,
+        moved,
         wit_site::Comment {
             id: number.to_string(),
             author,
@@ -288,6 +292,25 @@ fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, wit_site::Comme
 /// `Refused(Unsupported)`: a comment that was touched, whose editor no
 /// word of the answer names, as the blueprint's comments read refuses it.
 pub fn comment_by_id(n: u64, body: &[u8]) -> Result<wit_site::Comment, Outcome> {
+    let (_, touched, _, comment) = comment_answer(n, body)?;
+    if touched {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    Ok(comment)
+}
+
+/// The comment `n` of a `comments.get` answer, held to it by every word
+/// the answer carries: the checks [`comment_by_id`] and the note edits
+/// read share. Beside the comment: the number of the issue its page
+/// link stands on (the last segment of it), whether the answer says the
+/// comment was touched, and whether its `updated_at` moved from its
+/// `created_at`. The touched refusal of [`comment_by_id`] belongs to
+/// that read alone: the note edits read lifts it where the by-number
+/// question has answered the comment, and stands where it has not.
+fn comment_answer(
+    n: u64,
+    body: &[u8],
+) -> Result<(u64, bool, bool, wit_site::Comment), Outcome> {
     let malformed = Outcome::Unread(Unread::Malformed);
     let inconsistent = Outcome::Unread(Unread::Inconsistent);
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
@@ -326,14 +349,36 @@ pub fn comment_by_id(n: u64, body: &[u8]) -> Result<wit_site::Comment, Outcome> 
     if text(v.get("issue_url")) != Some(issue.as_str()) {
         return Err(inconsistent);
     }
-    let (_, on_issue, touched, comment) = issue_comment(no, &v).ok_or(malformed)?;
-    if !on_issue {
+    let (answered, on_issue, touched, moved, comment) = issue_comment(no, &v).ok_or(malformed)?;
+    if !on_issue || answered != n {
         return Err(inconsistent);
     }
-    if touched {
-        return Err(Outcome::Refused(Refusal::Unsupported));
-    }
-    Ok(comment)
+    Ok((no, touched, moved, comment))
+}
+
+/// The single comment read the note edits read rides: the one
+/// `comments.get` the by-id reads ride, its adapter word the comment's
+/// own REST number, and the answer held to the comment asked
+/// ([`comment_answer`]). The issue number its page link's last segment
+/// gives is the number the by-number document is asked with; the second
+/// word says whether the comment was touched, the refusal the by-number
+/// answer lifts and the unanswered read keeps.
+pub fn note_edits_comment<A: issue::Ask>(
+    host: &mut A,
+    id: u64,
+) -> Result<(u64, bool), Outcome> {
+    let answer = host.ask(
+        issue::COMMENT_GET,
+        crate::routes::Call {
+            arguments: vec![("id".to_string(), id.to_string())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        },
+    )?;
+    let (no, touched, _, _) = comment_answer(id, &answer.body)?;
+    Ok((no, touched))
 }
 
 /// An owner or a repository's name as GitHub's links carry it: no

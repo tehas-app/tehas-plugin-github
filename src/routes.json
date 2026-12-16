@@ -1639,12 +1639,12 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         }
       ]
     },
@@ -5310,6 +5310,14 @@
       "operations": [
         "contents.get",
         "git.blob.get"
+      ]
+    },
+    "tickets.note_edits": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "comments.get",
+        "IssueCommentEdits"
       ]
     },
     "code-host-writes.merge": {

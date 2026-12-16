@@ -1,0 +1,26 @@
+{
+  "name": "tickets.note_edits",
+  "order": 670,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "comments.get",
+      "IssueCommentEdits"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "note-edits",
+      "operation": "IssueCommentEdits",
+      "order": 750
+    },
+    {
+      "port": "tickets",
+      "method": "note-edits-comment",
+      "operation": "comments.get",
+      "order": 760
+    }
+  ]
+}

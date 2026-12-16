@@ -109,6 +109,23 @@ const COMPOSING_LAWS: &[&str] = &[
     // recording gives.
     "the_items_read_answers_what_each_number_names",
     "the_items_read_asks_the_items_document_of_the_numbers_in_flight",
+    // The notes page asks its edited items their editors of the
+    // by-number document: no recording of that exchange stands here
+    // yet, and the page's own answer side holds what none gives.
+    "the_rest_lists_answer_whole_or_cut_and_never_ask_a_page_of_zero",
+    // The edits of one note: the by-number document asked page by page
+    // until the comment's database id answers it. No recording of that
+    // exchange stands here yet; the walk's answer side holds what no
+    // recording gives.
+    "note_edits_asks_the_single_comment_read_then_the_document_by_the_number",
+    "note_edits_answers_an_empty_history_for_a_comment_never_edited",
+    "note_edits_carries_the_cursor_to_the_page_that_answers_the_comment",
+    "note_edits_refuses_a_comment_the_pages_do_not_answer",
+    "note_edits_cuts_a_history_past_the_hundred_the_document_holds",
+    "note_edits_a_page_that_says_more_and_gives_no_mark_is_cut",
+    "note_edits_a_failing_read_is_the_answer_and_no_further_page_is_asked",
+    "notes_answers_each_edited_item_its_editor_by_one_question_an_item",
+
     // The timed tags in the document's order: no recording of the
     // time-ordered document's answer stands here yet.
     "the_recent_tags_answer_the_timed_tags_in_the_documents_order",
