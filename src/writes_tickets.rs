@@ -42,6 +42,22 @@
 //!   markers as `markers_edit::written_field` lays them, its marks as
 //!   the labels GitHub spells them, its type and its milestone as the
 //!   call gives them; its answer's number and link make its key.
+//! - A ticket's kind is GitHub's issue type, set by its name through the
+//!   module's own naming ([`kind_field`]) or taken off with null: one
+//!   `PATCH` of the issue whose answer must name the type asked
+//!   ([`set_kind`]).
+//! - A ticket's target is its milestone, set by its number or taken off
+//!   with null. The issue's milestone is read first, so the target it
+//!   has already is done with nothing sent; one `PATCH` follows whose
+//!   answer must name the milestone asked, and a set that may have
+//!   landed is settled by that read again, never sent twice
+//!   ([`set_target`]).
+//! - A target made is one `POST` of the milestones of the repository,
+//!   its title and its due date, the date sent as noon UTC of the day
+//!   asked; once the answer names a number, the target stands and its
+//!   id is the answer ([`new_target`]). A target changed is one `PATCH`
+//!   of that milestone alone, only what is asked, whose answer must
+//!   show it ([`edit_target`]).
 //! - A write that may have landed is settled by one read and never sent
 //!   again: the issue for a close and an edit, the issue's notes at the
 //!   place the read before counted for a note.
@@ -72,6 +88,10 @@ const UPDATE: &str = "issues.update";
 const COMMENT: &str = "issues.comment";
 /// The write of a new issue: the filing of a ticket.
 const CREATE: &str = "issues.create";
+/// The write of a milestone made: a target's home.
+const MADE: &str = "milestones.create";
+/// The write of one milestone by its number.
+const CHANGED: &str = "milestones.update";
 /// The read of an issue's notes, the settle of a note.
 const NOTES: &str = "tickets.notes";
 /// The notes the settle of a note reads on one page.
@@ -431,6 +451,360 @@ pub fn file<T: Transport>(
     w.send(&write, |_, _, b| filed_of(b))
 }
 
+// --------------------------------------------------- kind and target
+
+/// `ticket_writes.set-kind`: the kind of the ticket `key` set to `kind`,
+/// or taken off with None (the industry's `kind_set`,
+/// crates/github-client/src/ports/link_writes.rs:370-389). GitHub's
+/// issue type, by its name through [`kind_field`] alone, or null: one
+/// `PATCH` of the issue whose answer must name the type asked, a type
+/// that is not the one asked being the ports' `Forbidden` (the
+/// industry's `NOT_APPLIED`); an answer of another number is
+/// `Unread(Inconsistent)`. A kind this copy does not know is
+/// `Refused(Invalid)` before any request ([`kind_field`]).
+pub fn set_kind<T: Transport>(
+    w: &mut Writer<'_, T>,
+    key: &wit_site::TicketKey,
+    kind: Option<&wit_site::Kind>,
+) -> Did<()> {
+    let field = kind.map(kind_field).transpose()?.unwrap_or(Field::Null);
+    let asked = match &field {
+        Field::Word(word) => Some((*word).to_string()),
+        Field::Given(word) => Some(word.clone()),
+        _ => None,
+    };
+    let number = ticket_number(key)?;
+    let write = Write {
+        operation: UPDATE,
+        arguments: bound(&number),
+        body: Some(vec![("type", field)]),
+        trigger: None,
+        taken: None,
+    };
+    let read = |_: u16, _: &[(String, String)], b: &[u8]| {
+        let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
+        held_answer(&v, &number)?;
+        match (type_of(&v)?, asked.as_deref()) {
+            (None, None) => Ok(()),
+            (Some(t), Some(n)) if t.trim().eq_ignore_ascii_case(n.trim()) => Ok(()),
+            _ => Err(Outcome::Forbidden),
+        }
+    };
+    w.send(&write, read)
+}
+
+/// `ticket_writes.set-target`: the target of the ticket `key` set to
+/// the milestone `target` names, or taken off with None (the industry's
+/// `target_set`, crates/github-client/src/ports/link_writes.rs:593-623).
+/// The issue's milestone is read first, so the target it has already is
+/// done with nothing sent; then one `PATCH` of the issue with the
+/// number, or null to take the target off, whose answer must name the
+/// milestone asked, a milestone that is not the one asked being the
+/// ports' `Forbidden`. An id that is no milestone's number is
+/// `NotFound` with no request ([`target_word`]). A set that may have
+/// landed is settled by one read of the issue again: done when its
+/// milestone is the one asked, else it stays `sent: Maybe`, never sent
+/// again.
+pub fn set_target<T: Transport>(
+    w: &mut Writer<'_, T>,
+    key: &wit_site::TicketKey,
+    target: Option<&wit_site::TargetId>,
+) -> Did<()> {
+    let asked = target
+        .map(String::as_str)
+        .map(target_word)
+        .transpose()?
+        .map(str::to_string);
+    // The word the call gave is a milestone's number, held so by
+    // [`target_word`]; the figures of the answer are held to it whole.
+    let asked_no = asked.as_ref().and_then(|w| w.parse::<u64>().ok());
+    let number = ticket_number(key)?;
+    let now = read_first(w, &number)?;
+    if now.milestone == asked_no {
+        return Ok(());
+    }
+    let field = match &asked {
+        Some(word) => Field::Given(word.clone()),
+        None => Field::Null,
+    };
+    let write = Write {
+        operation: UPDATE,
+        arguments: bound(&number),
+        body: Some(vec![("milestone", field)]),
+        trigger: None,
+        taken: None,
+    };
+    let read = |_: u16, _: &[(String, String)], b: &[u8]| {
+        let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
+        held_answer(&v, &number)?;
+        if milestone_of(&v)? == asked_no {
+            Ok(())
+        } else {
+            Err(Outcome::Forbidden)
+        }
+    };
+    let settle = |s: &mut Settler<'_, T>| match s
+        .read(ISSUE, &issue_call(&number), |_, _, b| issue_of(b, &number))
+    {
+        Ok(again) if again.milestone == asked_no => Settled::Done(()),
+        _ => Settled::Unknown,
+    };
+    w.send_settled(&write, read, settle)
+}
+
+/// `ticket_writes.new-target`: a milestone made, open, with its title
+/// and due date, in one `POST` (the industry's `target_made`,
+/// crates/github-client/src/ports/link_writes.rs:641-663). Its number
+/// is the target's id. Once GitHub answers a number that reads, the
+/// milestone stands and its id is the answer, whatever else the answer
+/// holds: a caller told otherwise might make it again. What the answer
+/// does not show as asked is told no report, this port has no surface
+/// for one: the title and the due date are asked, not promised. A 2xx
+/// with no number that reads is `Unread(Malformed)`; an empty title is
+/// `Refused(Invalid)` with no request.
+pub fn new_target<T: Transport>(
+    w: &mut Writer<'_, T>,
+    title: &str,
+    due: Option<wit_site::At>,
+) -> Did<wit_site::TargetId> {
+    if title.trim().is_empty() {
+        return Err(invalid());
+    }
+    let mut fields = vec![("title", Field::Given(title.to_string()))];
+    if let Some(text) = due.map(due_text).transpose()? {
+        fields.push(("due_on", Field::Given(text)));
+    }
+    let write = Write {
+        operation: MADE,
+        arguments: Vec::new(),
+        body: Some(fields),
+        trigger: None,
+        taken: None,
+    };
+    w.send(&write, |_, _, b| made_of(b))
+}
+
+/// `ticket_writes.edit-target`: the milestone `id` changed as `edit`
+/// says, one `PATCH` of that alone, whose answer must show it (the
+/// industry's `target_changed`,
+/// crates/github-client/src/ports/link_writes.rs:668-695). No read
+/// first: the change is the same whatever the milestone was. A retitled
+/// empty is `Refused(Invalid)`, an id that is no milestone's number
+/// `NotFound`, both with no request; an answer of another number is
+/// `Unread(Inconsistent)` and figures that are not the ones sent the
+/// ports' `Forbidden`, the due date compared by its day alone
+/// ([`same_day`]) and a title by its bytes but for the white space
+/// around it ([`same_text`]).
+pub fn edit_target<T: Transport>(
+    w: &mut Writer<'_, T>,
+    id: &wit_site::TargetId,
+    edit: &wit_site::TargetEdit,
+) -> Did<()> {
+    let word = target_word(id)?;
+    let (fields, ask_title, ask_state, ask_due) = match edit {
+        wit_site::TargetEdit::Retitle(title) if title.trim().is_empty() => return Err(invalid()),
+        wit_site::TargetEdit::Retitle(title) => (
+            vec![("title", Field::Given(title.clone()))],
+            Some(title.clone()),
+            None,
+            None,
+        ),
+        wit_site::TargetEdit::Due(due) => {
+            let text = due.map(due_text).transpose()?;
+            let field = match &text {
+                Some(t) => Field::Given(t.clone()),
+                None => Field::Null,
+            };
+            (vec![("due_on", field)], None, None, Some(text))
+        }
+        wit_site::TargetEdit::Close => (
+            vec![("state", Field::Word("closed"))],
+            None,
+            Some("closed"),
+            None,
+        ),
+        wit_site::TargetEdit::Reopen => (
+            vec![("state", Field::Word("open"))],
+            None,
+            Some("open"),
+            None,
+        ),
+    };
+    let write = Write {
+        operation: CHANGED,
+        arguments: vec![("id".to_string(), word.to_string())],
+        body: Some(fields),
+        trigger: None,
+        taken: None,
+    };
+    let read = |_: u16, _: &[(String, String)], b: &[u8]| {
+        let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
+        let now = milestone_answer(&v)?;
+        if now.number.to_string() != word {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        let held = ask_title.is_none_or(|t| same_text(&now.title, &t))
+            && ask_state.is_none_or(|s| now.state == s)
+            && ask_due.is_none_or(|d| same_day(now.due_on.as_deref(), d.as_deref()));
+        if held {
+            Ok(())
+        } else {
+            Err(Outcome::Forbidden)
+        }
+    };
+    w.send(&write, read)
+}
+
+/// The answer of a write to the issue `number`: a number that does not
+/// read is `Unread(Malformed)`, an answer of another number
+/// `Unread(Inconsistent)`.
+fn held_answer(v: &Value, number: &str) -> Did<()> {
+    let got = v
+        .get("number")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
+        .ok_or_else(malformed)?;
+    if got.to_string() != number {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
+    Ok(())
+}
+
+/// The type of an answer, GitHub's issue type object by its name: None
+/// where GitHub holds none, and no type that does not read.
+fn type_of(v: &Value) -> Did<Option<String>> {
+    match v.get("type") {
+        None | Some(Value::Null) => Ok(None),
+        Some(t) => Ok(Some(
+            t.get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(malformed)?
+                .to_string(),
+        )),
+    }
+}
+
+/// The milestone of an answer, by its number: None where GitHub holds
+/// none, and no milestone that does not read.
+fn milestone_of(v: &Value) -> Did<Option<u64>> {
+    match v.get("milestone") {
+        None | Some(Value::Null) => Ok(None),
+        Some(m) => Ok(Some(
+            m.get("number")
+                .and_then(Value::as_u64)
+                .filter(|n| *n > 0)
+                .ok_or_else(malformed)?,
+        )),
+    }
+}
+
+/// A milestone as GitHub answers its make or change, the figures held
+/// against the asked (the industry's `Milestone`,
+/// crates/github-client/src/ports/link_writes.rs:186-194).
+struct Milestone {
+    number: u64,
+    title: String,
+    state: String,
+    due_on: Option<String>,
+}
+
+fn milestone_answer(v: &Value) -> Did<Milestone> {
+    let number = v
+        .get("number")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
+        .ok_or_else(malformed)?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    let due_on = match v.get("due_on") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(_) => return Err(malformed()),
+    };
+    Ok(Milestone {
+        number,
+        title: text("title").ok_or_else(malformed)?,
+        state: text("state").ok_or_else(malformed)?,
+        due_on,
+    })
+}
+
+/// The answer to a milestone made: its number, the target's id. An
+/// answer that holds no number that reads is `Unread(Malformed)`.
+fn made_of(body: &[u8]) -> Did<wit_site::TargetId> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    let number = v
+        .get("number")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)
+        .ok_or_else(malformed)?;
+    Ok(number.to_string())
+}
+
+/// A milestone's due date as it is sent: noon UTC of the day asked.
+/// GitHub keeps a due date as a day, read in a time zone of its own,
+/// and noon keeps that day the same in every zone of a day's width (the
+/// industry's `due_text`, crates/github-client/src/ports/
+/// link_writes.rs:588-591). A day no date of the calendar reaches is
+/// `Refused(Invalid)`.
+pub fn due_text(at: wit_site::At) -> Did<String> {
+    let day = at.div_euclid(86_400);
+    github_time(day * 86_400 + 43_200)
+}
+
+/// A time as GitHub writes one, `YYYY-MM-DDTHH:MM:SSZ`, by Howard
+/// Hinnant's algorithm for the civil date (the industry's `github_time`,
+/// crates/github-client/src/ports/link_writes.rs:562-585).
+fn github_time(secs: i64) -> Did<String> {
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    if !(1..=9999).contains(&y) {
+        return Err(invalid());
+    }
+    Ok(format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    ))
+}
+
+/// The day since the epoch of a GitHub time; None for one that does not
+/// read (the industry's `day_of`, link_writes.rs:594-598).
+fn day_of(text: &str) -> Option<i64> {
+    epoch(text).map(|s| s.div_euclid(86_400))
+}
+
+/// Whether a milestone's due date GitHub answers is the one asked.
+/// GitHub answers the day it keeps at a time of its own, which may fall
+/// on the day before or after in UTC, so a day within one of the one
+/// asked holds; none asked is none answered (the industry's `same_day`,
+/// link_writes.rs:604-614).
+fn same_day(answered: Option<&str>, asked: Option<&str>) -> bool {
+    match (answered, asked) {
+        (None, None) => true,
+        (Some(a), Some(b)) => match (day_of(a), day_of(b)) {
+            (Some(a), Some(b)) => (a - b).abs() <= 1,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether a text GitHub answers is the one sent, but for the white
+/// space around it, which GitHub may tidy (the industry's `same_text`,
+/// link_writes.rs:617-619).
+fn same_text(answered: &str, sent: &str) -> bool {
+    answered.trim() == sent.trim()
+}
+
 // ------------------------------------------------------------ the issue
 
 /// An issue as a read or a write answers it (writes.rs:393-438).
@@ -442,6 +816,9 @@ struct Issue {
     closed_at: Option<wit_site::At>,
     comments: Option<u64>,
     revision: Option<wit_site::Revision>,
+    /// The issue's milestone by its number: the target read before a
+    /// target's set, None where GitHub holds none.
+    milestone: Option<u64>,
 }
 
 impl Issue {
@@ -502,6 +879,7 @@ fn issue_of(body: &[u8], number: &str) -> Did<Issue> {
         closed_at,
         comments: v.get("comments").and_then(Value::as_u64),
         revision,
+        milestone: milestone_of(&v)?,
     })
 }
 
