@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The App setup documentation moved here from the factory, where the
+  GitHub calls ran before this plugin served the port. `docs/app-setup.md`
+  says how a person creates the GitHub App, what its permissions are,
+  where its key goes, and how a factory behind an industry gets its
+  credential. The factory's own operation, the tokens it mints and the
+  writes it makes with the App, keeps its words in the factory's pages.
+
 ## v1.0.0 (2026-12-15)
 
 The first final release of the GitHub plugin. It fixes the package that
