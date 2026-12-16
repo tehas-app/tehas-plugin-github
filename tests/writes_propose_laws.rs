@@ -43,12 +43,52 @@ const GIT_ROWS: &str = r#"[
  {"operation":"git.commit","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/commits","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
  {"operation":"git.ref","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/refs","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
  {"operation":"git.ref.update","kind":"rest","method":"PATCH","path":"/repos/{owner}/{repo}/git/refs/{ref}","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"ref","source":"adapter"}]},
- {"operation":"git.ref.get","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/git/ref/{ref}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"ref","source":"adapter"}]},
- {"operation":"git.compare","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/compare/{range}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"range","ty":"text(512)","source":"adapter"}]}
+ {"operation":"git.ref.get","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/git/ref/{ref}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"sha","source":"adapter"}]},
+ {"operation":"git.compare","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/compare/{range}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"range","ty":"sha","source":"adapter"}]}
 ]"#;
 
-/// The committed mapping with the git rows appended: what the shipped
-/// mapping will hold once the register work adds them.
+/// The six operations the entry names, which the register work now
+/// holds in the committed text: each appended row of `GIT_ROWS` has a
+/// twin there. The seventh, `git.ref.update`, has none: no committed
+/// row names the move of a standing branch yet.
+const THE_SIX: [&str; 6] = [
+    "git.blob",
+    "git.tree",
+    "git.commit",
+    "git.ref",
+    "git.ref.get",
+    "git.compare",
+];
+
+/// The row of `operation` as the committed table holds it.
+fn committed_row(operation: &str) -> routes::Route {
+    let committed: Value =
+        serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
+    let row = committed["routes"]
+        .as_array()
+        .expect("routes")
+        .iter()
+        .find(|r| r["operation"] == json!(operation))
+        .unwrap_or_else(|| panic!("{operation} names no committed row"));
+    serde_json::from_value(row.clone()).expect("the committed row reads as a route")
+}
+
+/// The row of `operation` as `GIT_ROWS` appends it.
+fn appended_row(operation: &str) -> routes::Route {
+    let rows: Vec<Value> = serde_json::from_str(GIT_ROWS).expect("the git rows");
+    let row = rows
+        .iter()
+        .find(|r| r["operation"] == json!(operation))
+        .unwrap_or_else(|| panic!("GIT_ROWS holds no {operation}"));
+    serde_json::from_value(row.clone()).expect("the appended row reads as a route")
+}
+
+/// The committed mapping with the git rows appended. The register work
+/// now holds the six of the entry in the committed text itself, so the
+/// committed copy answers — the search takes the first row of an
+/// operation — and the appended one only shadows it; the twin law holds
+/// the two copies equal. Only the move, `git.ref.update`, answers from
+/// the appended copy, no committed row holding it yet.
 fn mapping() -> Mapping {
     let mut committed: Value =
         serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
@@ -57,7 +97,15 @@ fn mapping() -> Mapping {
         .as_array_mut()
         .expect("routes")
         .extend(rows);
-    routes::load(&committed.to_string()).expect("the mapping with the git rows loads")
+    let m = routes::load(&committed.to_string()).expect("the mapping with the git rows loads");
+    for op in THE_SIX {
+        assert_eq!(
+            m.route(op),
+            Some(&committed_row(op)),
+            "{op}: not the committed copy answering"
+        );
+    }
+    m
 }
 
 /// The committed mapping with this work's git rows taken out again:
@@ -1313,4 +1361,31 @@ fn without_the_git_routes_the_realm_fails_closed() {
     assert_eq!(fake.writes(), 0);
     assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"]);
     assert!(files.asked.is_empty());
+}
+
+/// The register work now holds the six rows of the entry in the
+/// committed text: every appended copy of `GIT_ROWS` equals its
+/// committed twin, so a change to a committed row that the appended
+/// copy misses fails the laws loudly instead of pressing on under the
+/// shadowed copy. The move rides alone: no committed row names
+/// `git.ref.update` yet, and this law holds that premise too.
+#[test]
+fn every_appended_git_row_equals_its_committed_twin() {
+    for op in THE_SIX {
+        assert_eq!(
+            appended_row(op),
+            committed_row(op),
+            "{op}: the law file and the committed table drifted apart"
+        );
+    }
+    let committed: Value =
+        serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
+    assert!(
+        !committed["routes"]
+            .as_array()
+            .expect("routes")
+            .iter()
+            .any(|r| r["operation"] == json!("git.ref.update")),
+        "the move has a committed row: the helper, the header and this law need retelling"
+    );
 }
