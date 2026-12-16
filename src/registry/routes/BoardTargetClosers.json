@@ -1,5 +1,5 @@
 {
-  "operation": "CommentsHistory",
+  "operation": "BoardTargetClosers",
   "kind": "graphql",
   "method": "POST",
   "path": "/graphql",
@@ -20,15 +20,15 @@
       "source": "instance"
     },
     {
-      "name": "ids",
-      "ty": "bigid",
+      "name": "after",
+      "ty": "text(255)?",
       "source": "argument"
     },
     {
-      "name": "first",
-      "ty": "number",
+      "name": "milestone",
+      "ty": "text(255)?",
       "source": "argument"
     }
   ],
-  "order": 370
+  "order": 252
 }

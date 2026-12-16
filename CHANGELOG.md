@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+The persisted corpus moved in one unit. The issues delta, the closed
+and target board lists each with and without its nested closers, the
+comment edits of an issue or a change by number, and the tags by time
+joined; the five reads that asked by node id left, and no document now
+takes an id-typed variable at all. The parts and the board lists gained
+titles and links on their nodes, the labels gained a coming time, the
+search hits and the closed marked read gained the repository each item
+names, and the readers of those documents read the new fields for their
+shape where the site gives them. The route table followed the corpus,
+the provenance digest retakes to the plugin's own bytes, and the replay
+record follows with it.
+
 ## v2.0.0-alpha.3 (2026-12-16)
 
 The third alpha of the plugin line for the 2.2 cores. It serves more
