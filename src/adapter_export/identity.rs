@@ -36,10 +36,6 @@ impl wit_site::GuestIdentity for Identity {
             .map_err(|outcome| self.recorded("identity", outcome))
     }
 
-    fn account(&self, _who: wit_site::AccountId) -> Answer<wit_site::Account> {
-        Err(self.answered("identity", "account"))
-    }
-
     /// A served read of one question (`reads_identity::account_by_login`):
     /// REST's account of the login as given, held to the login asked;
     /// a login GitHub never gives is `Refused(Invalid)` before any
@@ -51,10 +47,6 @@ impl wit_site::GuestIdentity for Identity {
         };
         crate::reads_identity::account_by_login(&mut host, &login)
             .map_err(|outcome| self.recorded("identity", outcome))
-    }
-
-    fn is_organisation(&self, _name: wit_site::Login) -> Answer<bool> {
-        Err(self.answered("identity", "is-organisation"))
     }
 
     /// A served read (`reads_identity::assignable`): the account read

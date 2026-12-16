@@ -16,8 +16,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
-use github_adapter::bindings::tehas::adapter::outcome::{CheckStatus, Conclusion, Overall};
 use github_adapter::bindings::exports::tehas::adapter::site::Checks;
+use github_adapter::bindings::tehas::adapter::outcome::{CheckStatus, Conclusion, Overall};
 use github_adapter::reads_checks::{
     self as reads_checks, CHECK_RUNS, STATUSES, WORKFLOW_RUNS, WORKFLOW_RUNS_FORBIDDEN,
 };
@@ -252,7 +252,10 @@ fn statuses_page(total: usize, statuses: &[(&str, &str)]) -> Vec<u8> {
         .iter()
         .map(|(context, state)| serde_json::json!({"context": context, "state": state}))
         .collect();
-    serde_json::to_vec(&serde_json::json!({"state": "pending", "total_count": total, "statuses": statuses})).unwrap()
+    serde_json::to_vec(
+        &serde_json::json!({"state": "pending", "total_count": total, "statuses": statuses}),
+    )
+    .unwrap()
 }
 
 /// The checks of a commit whose runs and statuses each fit one page, no
@@ -289,8 +292,14 @@ fn empty_statuses() -> Vec<u8> {
 /// their file names.
 fn recorded_read(project: &str, at: &str, base: &str) -> Checks {
     let mut host = Fake::default()
-        .with(CHECK_RUNS, recorded(project, &format!("checks-{base}-1.json")))
-        .with(STATUSES, recorded(project, &format!("statuses-{base}-1.json")));
+        .with(
+            CHECK_RUNS,
+            recorded(project, &format!("checks-{base}-1.json")),
+        )
+        .with(
+            STATUSES,
+            recorded(project, &format!("statuses-{base}-1.json")),
+        );
     let runs = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/recorded/code-host")
         .join(project)
@@ -307,7 +316,10 @@ fn recorded_read(project: &str, at: &str, base: &str) -> Checks {
 fn node_checks(checks: Vec<u8>, runs: Vec<u8>) -> Checks {
     let mut host = Fake::default()
         .with(CHECK_RUNS, checks)
-        .with(STATUSES, recorded("node", &format!("statuses-{NODE}-1.json")))
+        .with(
+            STATUSES,
+            recorded("node", &format!("statuses-{NODE}-1.json")),
+        )
         .with(WORKFLOW_RUNS, runs);
     let got = reads_checks::checks(&mut host, NODE, None).expect("the read answers");
     assert_eq!(
@@ -380,19 +392,20 @@ fn checks_that_may_not_be_read_are_forbidden_and_not_none() {
     host.answer(WORKFLOW_RUNS, Err(Outcome::Forbidden));
     let got = reads_checks::checks(&mut host, AT, None);
     assert_eq!(got.err(), Some(Outcome::Forbidden));
+    assert_eq!(host.operations(), vec![CHECK_RUNS, STATUSES, WORKFLOW_RUNS]);
     assert_eq!(
-        host.operations(),
-        vec![CHECK_RUNS, STATUSES, WORKFLOW_RUNS]
-    );
-    assert_eq!(
-        WORKFLOW_RUNS_FORBIDDEN,
-        "the App cannot read workflow runs (actions: read)",
+        WORKFLOW_RUNS_FORBIDDEN, "the App cannot read workflow runs (actions: read)",
         "the word the export gives the poll, naming the permission"
     );
 
     // Refused on a second page of the workflow runs: the same refusal,
     // the fold never made from the first page alone.
-    let first = workflow_runs(101, &(1..=100).map(|i| (i, 70_000_000 + i, 7)).collect::<Vec<_>>());
+    let first = workflow_runs(
+        101,
+        &(1..=100)
+            .map(|i| (i, 70_000_000 + i, 7))
+            .collect::<Vec<_>>(),
+    );
     let mut host = Fake::default()
         .with(CHECK_RUNS, actions_runs(&[(1, "test", "success")]))
         .with(STATUSES, empty_statuses());
@@ -429,7 +442,10 @@ fn a_failed_read_of_the_workflow_runs_is_unread() {
             "a failure that is not a refusal leaves the read unread"
         );
         assert_eq!(
-            host.operations().iter().filter(|o| **o == WORKFLOW_RUNS).count(),
+            host.operations()
+                .iter()
+                .filter(|o| **o == WORKFLOW_RUNS)
+                .count(),
             1,
             "one page, no retry"
         );
@@ -533,8 +549,14 @@ fn asked_by_name_the_filtered_page_is_read_whole() {
             CHECK_RUNS,
             widget_at("workflows", &format!("checks-{at}-1-name=test.json")),
         )
-        .with(STATUSES, recorded("workflows", &format!("statuses-{at}-1.json")))
-        .with(WORKFLOW_RUNS, recorded("workflows", &format!("runs-{at}-1.json")));
+        .with(
+            STATUSES,
+            recorded("workflows", &format!("statuses-{at}-1.json")),
+        )
+        .with(
+            WORKFLOW_RUNS,
+            recorded("workflows", &format!("runs-{at}-1.json")),
+        );
     let c = reads_checks::checks(&mut host, at, Some("test")).expect("the read answers");
     assert_eq!(host.operations(), vec![CHECK_RUNS, STATUSES, WORKFLOW_RUNS]);
     let mut asked = runs_query("1");
@@ -628,7 +650,11 @@ fn asked_by_name_the_status_of_that_context_alone_is_held_beside_the_runs_of_tha
     let c = reads_checks::checks(&mut host, AT, Some("build")).expect("the read answers");
     assert_eq!(names(&c), ["build", "build"]);
     assert_eq!(words(&c), ["done:passed", "running"]);
-    assert_eq!(overall_word(&c), "pending", "the lint's failure is no word of build");
+    assert_eq!(
+        overall_word(&c),
+        "pending",
+        "the lint's failure is no word of build"
+    );
 }
 
 // The words of the fold.
@@ -675,7 +701,11 @@ fn runs_all_done_cancelled_or_unknown_with_none_failed_are_unknown_never_a_fail_
         ],
         &[],
     );
-    assert_eq!(overall_word(&c), "unknown", "as the scripted page gives it too");
+    assert_eq!(
+        overall_word(&c),
+        "unknown",
+        "as the scripted page gives it too"
+    );
 }
 
 /// A neutral run passes.
@@ -715,16 +745,10 @@ fn an_unknown_status_state_alone_is_unknown_never_a_pass() {
     assert_eq!(overall_word(&c), "unknown");
 
     let c = checks_of(
-        &[
-            PASS,
-            (2, 15368, "test", "completed", Some("success")),
-        ],
+        &[PASS, (2, 15368, "test", "completed", Some("success"))],
         &[("ci/legacy", "queued_new")],
     );
-    assert_eq!(
-        words(&c),
-        ["done:passed", "done:passed", "done:unknown"]
-    );
+    assert_eq!(words(&c), ["done:passed", "done:passed", "done:unknown"]);
     assert_eq!(overall_word(&c), "unknown");
 }
 
@@ -758,7 +782,10 @@ fn a_statuses_list_over_one_page_is_read_whole_to_its_count() {
         .with(STATUSES, statuses_page(101, &first));
     host.answer(
         STATUSES,
-        Ok(answered(Vec::new(), statuses_page(101, &[("ctx-101", "success")]))),
+        Ok(answered(
+            Vec::new(),
+            statuses_page(101, &[("ctx-101", "success")]),
+        )),
     );
     let c = reads_checks::checks(&mut host, AT, None).expect("the read answers");
     assert_eq!(c.runs.len(), 101);
@@ -808,10 +835,7 @@ fn pages_that_move_under_the_read_are_inconsistent() {
         .with(STATUSES, widget(&format!("statuses-{at}-1.json")));
     host.answer(
         CHECK_RUNS,
-        Ok(answered(
-            Vec::new(),
-            widget(&format!("checks-{at}-2.json")),
-        )),
+        Ok(answered(Vec::new(), widget(&format!("checks-{at}-2.json")))),
     );
     assert_eq!(
         reads_checks::checks(&mut host, AT, None).err(),
@@ -834,10 +858,7 @@ fn a_page_that_names_one_run_twice_is_inconsistent() {
         .with(STATUSES, widget(&format!("statuses-{at}-1.json")));
     host.answer(
         CHECK_RUNS,
-        Ok(answered(
-            Vec::new(),
-            widget(&format!("checks-{at}-2.json")),
-        )),
+        Ok(answered(Vec::new(), widget(&format!("checks-{at}-2.json")))),
     );
     assert_eq!(
         reads_checks::checks(&mut host, AT, None).err(),
@@ -855,10 +876,7 @@ fn a_second_page_under_a_moved_count_is_inconsistent() {
         .with(STATUSES, widget(&format!("statuses-{at}-1.json")));
     host.answer(
         CHECK_RUNS,
-        Ok(answered(
-            Vec::new(),
-            widget(&format!("checks-{at}-2.json")),
-        )),
+        Ok(answered(Vec::new(), widget(&format!("checks-{at}-2.json")))),
     );
     assert_eq!(
         reads_checks::checks(&mut host, AT, None).err(),
@@ -878,31 +896,28 @@ fn a_runs_list_of_a_hundred_and_one_is_read_over_two_pages_whole() {
         .with(STATUSES, widget(&format!("statuses-{at}-1.json")));
     host.answer(
         CHECK_RUNS,
-        Ok(answered(
-            Vec::new(),
-            widget(&format!("checks-{at}-2.json")),
-        )),
+        Ok(answered(Vec::new(), widget(&format!("checks-{at}-2.json")))),
     );
     host.answer(
         WORKFLOW_RUNS,
-        Ok(answered(
-            Vec::new(),
-            widget(&format!("runs-{at}-1.json")),
-        )),
+        Ok(answered(Vec::new(), widget(&format!("runs-{at}-1.json")))),
     );
     host.answer(
         WORKFLOW_RUNS,
-        Ok(answered(
-            Vec::new(),
-            widget(&format!("runs-{at}-2.json")),
-        )),
+        Ok(answered(Vec::new(), widget(&format!("runs-{at}-2.json")))),
     );
     let c = reads_checks::checks(&mut host, at, None).expect("the read answers");
     assert_eq!(c.runs.len(), 101, "each shard held once");
     assert_eq!(overall_word(&c), "pass");
     assert_eq!(
         host.operations(),
-        vec![CHECK_RUNS, STATUSES, CHECK_RUNS, WORKFLOW_RUNS, WORKFLOW_RUNS],
+        vec![
+            CHECK_RUNS,
+            STATUSES,
+            CHECK_RUNS,
+            WORKFLOW_RUNS,
+            WORKFLOW_RUNS
+        ],
         "the runs whole before the workflows are learned"
     );
     assert_eq!(host.asked[2].2, runs_query("2"));
@@ -974,10 +989,17 @@ fn runs_alone_at_the_bound_are_read_whole() {
 }
 
 /// The passing runs of the ids `from..=to`, each of its own name.
-fn shards(from: usize, to: usize) -> Vec<(u64, u64, String, &'static str, Option<&'static str>)>
-{
+fn shards(from: usize, to: usize) -> Vec<(u64, u64, String, &'static str, Option<&'static str>)> {
     (from..=to)
-        .map(|i| (i as u64, 15368, format!("shard-{i}"), "completed", Some("success")))
+        .map(|i| {
+            (
+                i as u64,
+                15368,
+                format!("shard-{i}"),
+                "completed",
+                Some("success"),
+            )
+        })
         .collect()
 }
 
@@ -985,7 +1007,12 @@ fn shards(from: usize, to: usize) -> Vec<(u64, u64, String, &'static str, Option
 /// before any ask: no page of a commit the table cannot name.
 #[test]
 fn a_commit_word_that_breaks_the_tables_rule_is_refused_before_any_ask() {
-    for bad in ["", "abc", "zzz3456789abcdef0123456789abcdef01234567", &"e".repeat(39)] {
+    for bad in [
+        "",
+        "abc",
+        "zzz3456789abcdef0123456789abcdef01234567",
+        &"e".repeat(39),
+    ] {
         let mut host = Fake::default()
             .with(CHECK_RUNS, empty_runs())
             .with(STATUSES, empty_statuses());
@@ -1010,11 +1037,7 @@ fn two_workflows_runs_of_one_name_are_both_held() {
     assert_eq!(names(&c), ["test", "test", "deploy"]);
     assert_eq!(
         words(&c),
-        [
-            "done:passed",
-            "done:failed",
-            "done:skipped",
-        ],
+        ["done:passed", "done:failed", "done:skipped",],
         "the lint workflow's re-run hides its own first run, and no other"
     );
     assert_eq!(overall_word(&c), "fail");
@@ -1034,11 +1057,7 @@ fn an_old_failure_then_newer_passes_of_one_workflow_reads_passing() {
     assert_eq!(candidate_prs(&c), ["done:passed"]);
     assert_eq!(overall_word(&c), "pass");
     for job in ["start-ci", "get-prs-for-ci", "commitQueue"] {
-        assert_eq!(
-            c.runs.iter().filter(|r| r.name == job).count(),
-            1,
-            "{job}"
-        );
+        assert_eq!(c.runs.iter().filter(|r| r.name == job).count(), 1, "{job}");
     }
     assert_eq!(c.runs.len(), 76 - 4 * 10, "eleven runs, one held");
 }
@@ -1105,7 +1124,10 @@ fn a_newer_failure_after_a_pass_of_one_workflow_reads_failing() {
             r["conclusion"] = "failure".into();
         }
     }
-    checks["check_runs"].as_array_mut().expect("a list").reverse();
+    checks["check_runs"]
+        .as_array_mut()
+        .expect("a list")
+        .reverse();
     let c = node_checks(serde_json::to_vec(&checks).expect("JSON"), runs);
     assert_eq!(candidate_prs(&c), ["done:passed"], "the newest decides");
 }
@@ -1134,10 +1156,7 @@ fn a_suite_the_workflow_runs_do_not_map_keeps_its_own_fold() {
     );
     assert_eq!(overall_word(&c), "fail");
     assert_eq!(
-        c.runs
-            .iter()
-            .filter(|r| r.name == "commitQueue")
-            .count(),
+        c.runs.iter().filter(|r| r.name == "commitQueue").count(),
         2,
         "commitQueue of the unmapped suite is held beside the workflow's"
     );
@@ -1183,18 +1202,16 @@ fn a_push_pass_after_a_pull_request_failure_of_one_workflow_reads_failing() {
     assert_eq!(c.runs.len(), 2);
     assert_eq!(overall_word(&c), "fail");
 
-    let runs = workflow_runs_of(
-        2,
-        &[
-            (5, 70_000_001, 7, "push"),
-            (6, 70_000_002, 7, "push"),
-        ],
-    );
+    let runs = workflow_runs_of(2, &[(5, 70_000_001, 7, "push"), (6, 70_000_002, 7, "push")]);
     let c = of_actions(
         actions_runs(&[(1, "test", "failure"), (2, "test", "success")]),
         runs,
     );
-    assert_eq!(overall_word(&c), "pass", "the newer run of one event decides");
+    assert_eq!(
+        overall_word(&c),
+        "pass",
+        "the newer run of one event decides"
+    );
 }
 
 /// A fresh re-run, queued and not yet started (no `started_at`), after a

@@ -65,8 +65,4 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
             writes_blueprints::edit_comment(w, &id, &body, &markers, &since)
         })
     }
-
-    fn close(&self, _no: wit_site::BlueprintNo, _done: bool) -> Answer<()> {
-        Err(self.answered("blueprint_writes", "close"))
-    }
 }

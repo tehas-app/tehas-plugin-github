@@ -158,9 +158,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
                 )),
             });
         };
-        let most = mapping
-            .writes_of("code-host-writes.propose")
-            .unwrap_or(0);
+        let most = mapping.writes_of("code-host-writes.propose").unwrap_or(0);
         let mut shell = shell(Some(Meter {
             caller: self.caller().cloned().unwrap_or_default(),
             port: Self::METER_PORT.to_string(),
@@ -174,10 +172,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
                     // title or its draft it is not what was asked: the
                     // answer is success, and the host is told on the
                     // tally, in the report rows it takes.
-                    self.recorded(
-                        Self::PORT,
-                        Outcome::Conflict(tehas_ports::Lost::Changed),
-                    );
+                    self.recorded(Self::PORT, Outcome::Conflict(tehas_ports::Lost::Changed));
                 }
                 Ok(stood.proposed)
             }
@@ -196,26 +191,5 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
             vec![name.clone(), at.clone()],
             |w| writes_change::tag(w, &name, &at),
         )
-    }
-
-    fn set_status(&self, _at: wit_site::CommitId, _status: wit_site::Status) -> Answer<()> {
-        Err(self.answered("code_host_writes", "set-status"))
-    }
-
-    fn new_release(&self, _new: wit_site::NewRelease) -> Answer<wit_site::PostedReleaseId> {
-        Err(self.answered("code_host_writes", "new-release"))
-    }
-
-    fn upload(
-        &self,
-        _release: wit_site::ReleaseId,
-        _name: wit_site::FileName,
-        _file: wit_site::Sum,
-    ) -> Answer<()> {
-        Err(self.answered("code_host_writes", "upload"))
-    }
-
-    fn publish_release(&self, _release: wit_site::ReleaseId) -> Answer<()> {
-        Err(self.answered("code_host_writes", "publish-release"))
     }
 }

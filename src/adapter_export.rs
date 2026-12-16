@@ -57,9 +57,9 @@ use crate::writes_marks::mark_words;
 use crate::writes_rest::{Did, Writer};
 use crate::{writes_blueprints, writes_change, writes_marks, writes_tickets};
 
-mod board;
 mod blueprint_writes;
 mod blueprints;
+mod board;
 mod code_host;
 mod code_host_writes;
 mod identity;
@@ -67,11 +67,11 @@ mod ticket_writes;
 mod tickets;
 
 #[cfg(test)]
-mod board_tests;
-#[cfg(test)]
 mod blueprint_writes_tests;
 #[cfg(test)]
 mod blueprints_tests;
+#[cfg(test)]
+mod board_tests;
 #[cfg(test)]
 mod code_host_tests;
 #[cfg(test)]
@@ -1229,15 +1229,6 @@ fn read_note_edits(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::
     crate::reads_graphql::note_edits(body)
 }
 
-/// The reader of the batch comment edits read: each comment's own answer,
-/// keyed by the id the site names.
-fn read_comment_edits_of(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
-    crate::reads_graphql::comment_edits_of(body)
-}
-
 /// The reader of the blockers read: what the ticket waits on, whole,
 /// beside the number of the issue answered.
 fn read_blockers(
@@ -1485,48 +1476,6 @@ fn edits_within(
             answer => (no, answer),
         })
         .collect()
-}
-
-/// The batch arm of the edits reads: each number's own answer, a number
-/// the reader could not vouch whole carrying the ports' unread word
-/// alone (never recorded: the item's failure is the value's, not a call
-/// the handle met).
-fn item_answers(
-    asked: Vec<(String, Got<wit_site::WholeEdit>)>,
-) -> Vec<(String, Answer<wit_site::WholeEdit>)> {
-    asked
-        .into_iter()
-        .map(|(number, edits)| (number, entry_answer(edits)))
-        .collect()
-}
-
-/// The batch comment edits keyed by the ids asked, never by an id the
-/// site names alone: each asked id takes the one answer the site gave
-/// for it, in the order asked. An id answered that was not asked, an id
-/// answered twice and an asked id left out each fail the read,
-/// `Unread(Malformed)`: the answer is then no answer of the ids asked.
-fn comment_edits_by_ids(
-    ids: &[wit_site::CommentId],
-    asked: Vec<(String, Got<wit_site::WholeEdit>)>,
-) -> Result<Vec<(wit_site::CommentId, Answer<wit_site::WholeEdit>)>, Outcome> {
-    let malformed = Outcome::Unread(Unread::Malformed);
-    let wanted: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
-    let mut given: std::collections::BTreeMap<String, Answer<wit_site::WholeEdit>> =
-        std::collections::BTreeMap::new();
-    for (id, answer) in item_answers(asked) {
-        if !wanted.contains(id.as_str()) || given.contains_key(&id) {
-            return Err(malformed);
-        }
-        given.insert(id, answer);
-    }
-    let mut answers = Vec::with_capacity(ids.len());
-    for id in ids {
-        let Some(answer) = given.remove(id) else {
-            return Err(malformed);
-        };
-        answers.push((id.clone(), answer));
-    }
-    Ok(answers)
 }
 
 /// The one ask of the funnel that answers a value: the request the

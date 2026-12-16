@@ -1398,9 +1398,7 @@ fn parts(done: &[wit::StepPart]) -> Vec<String> {
     done.iter().map(part_word).collect()
 }
 
-fn stopped_words(
-    stopped: Option<(wit::StepPart, Outcome)>,
-) -> Option<(String, Outcome)> {
+fn stopped_words(stopped: Option<(wit::StepPart, Outcome)>) -> Option<(String, Outcome)> {
     stopped.map(|(p, o)| (part_word(&p), o))
 }
 
@@ -1470,12 +1468,7 @@ fn a_step_past_the_entrys_count_is_refused_before_the_first_send() {
     let mut fake = Fake::new(&m)
         .on(GET, answer(200, "issue-7.json"))
         .on(COMMENT, answer(201, "comment-posted.json"));
-    let words = apply_words(
-        "7",
-        Some("Note."),
-        &[],
-        &[&one, &one, &one, &one],
-    );
+    let words = apply_words("7", Some("Note."), &[], &[&one, &one, &one, &one]);
     let mut w = Writer::new(&mut fake, Some(&m), None, words);
     let got = writes_tickets::apply(&mut w, &key("7"), &step, 4);
     assert!(
@@ -1584,11 +1577,21 @@ fn a_step_without_a_part_sends_nothing() {
         close: None,
     };
     let mut fake = Fake::new(&m).on(REMOVE, raw(200, "{}"));
-    let mut w = Writer::new(&mut fake, Some(&m), None, apply_words("7", None, &[], &[&off]));
-    let (done, stopped, posted) = writes_tickets::apply(&mut w, &key("7"), &no_close, 4).expect("step");
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        apply_words("7", None, &[], &[&off]),
+    );
+    let (done, stopped, posted) =
+        writes_tickets::apply(&mut w, &key("7"), &no_close, 4).expect("step");
     assert_eq!(parts(&done), [format!("Unmark({off:?})")]);
     assert!(stopped.is_none() && posted.is_none());
-    assert_eq!(fake.operations(), [REMOVE], "a close was sent with no close");
+    assert_eq!(
+        fake.operations(),
+        [REMOVE],
+        "a close was sent with no close"
+    );
 }
 
 // ------------------------------------------------------------- the filing
@@ -1624,7 +1627,7 @@ fn new_ticket() -> wit::NewTicket {
         markers: Vec::new(),
         marks: Vec::new(),
         kind: None,
-        priority: wit::Priority::Normal,
+        priority: out::Priority::Normal,
         target: None,
         parent: None,
     }
@@ -1664,10 +1667,7 @@ fn a_filed_ticket_is_one_post_holding_the_call_its_words() {
         ))
     );
     assert_eq!(fake.operations(), [CREATE]);
-    assert_eq!(
-        fake.of(CREATE)[0].path,
-        "/repos/{owner}/{repo}/issues"
-    );
+    assert_eq!(fake.of(CREATE)[0].path, "/repos/{owner}/{repo}/issues");
     let body = fake.body_of(CREATE);
     assert_eq!(body["title"], "A plan");
     let sent = body["body"].as_str().expect("a body");
@@ -1695,7 +1695,7 @@ fn a_filed_ticket_is_one_post_holding_the_call_its_words() {
 fn a_filing_guard_refuses_before_any_request() {
     let m = mapping();
     let summed = wit::NewTicket {
-        text: out::Body::Summed(wit::Sum {
+        text: out::Body::Summed(out::Sum {
             sha256: "0".repeat(64),
             len: "1".to_string(),
         }),
@@ -1712,7 +1712,7 @@ fn a_filing_guard_refuses_before_any_request() {
         ),
         (
             wit::NewTicket {
-                priority: wit::Priority::Urgent,
+                priority: out::Priority::Urgent,
                 ..new_ticket()
             },
             Outcome::Refused(Refusal::Unsupported),
@@ -1867,5 +1867,8 @@ fn the_write_list_holds_the_table_and_the_table_holds_the_list() {
         .filter(|(_, e)| e["writes"].as_u64().unwrap_or(0) >= 1)
         .map(|(n, _)| n.as_str())
         .collect();
-    assert_eq!(named, carried, "the list and the table name different writes");
+    assert_eq!(
+        named, carried,
+        "the list and the table name different writes"
+    );
 }

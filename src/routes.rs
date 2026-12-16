@@ -312,7 +312,9 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
                     b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-')
                 })
             {
-                return bad("a cursor is one to two hundred fifty-six of the page mark's characters");
+                return bad(
+                    "a cursor is one to two hundred fifty-six of the page mark's characters",
+                );
             }
             Ok(())
         }
@@ -1062,8 +1064,8 @@ mod tests {
             serde_json::json!({ "operation": "Branch", "variables": { "id": value } }),
             "the persisted operation with that one variable, no more"
         );
-        let rest = request(&committed(), "AccountById", &call(&[("id", value)], &[]))
-            .expect("a request");
+        let rest =
+            request(&committed(), "AccountById", &call(&[("id", value)], &[])).expect("a request");
         assert_eq!(rest.args, pairs(&[("id", value)]), "the template's word");
         assert!(rest.body.is_none(), "a read sends no body");
     }
@@ -1124,7 +1126,10 @@ mod tests {
         .expect_err("a value that fails its bigid builds nothing");
         assert!(err.starts_with("id: "), "{err} does not name the variable");
         assert!(err.contains("0x10"), "{err} does not cite the value");
-        assert!(err.contains("bigid"), "{err} does not name the declared type");
+        assert!(
+            err.contains("bigid"),
+            "{err} does not name the declared type"
+        );
     }
 
     // ------------------------------------------- the reach of the manifest
@@ -1186,11 +1191,10 @@ mod tests {
             // A row is the route's when origin, method and path are one
             // and the same: the reach's row is then the table's route,
             // held variable for variable by the law below.
-            if r.exact.iter().any(|row| {
-                row.origin == route.origin
-                    && row.method == method
-                    && row.path == path
-            }) {
+            if r.exact
+                .iter()
+                .any(|row| row.origin == route.origin && row.method == method && row.path == path)
+            {
                 continue;
             }
             // A root is the route's when the root's segments open it:
@@ -1203,8 +1207,7 @@ mod tests {
                 if root.origin != route.origin {
                     continue;
                 }
-                let template: Vec<&str> =
-                    root.path.split('/').filter(|s| !s.is_empty()).collect();
+                let template: Vec<&str> = root.path.split('/').filter(|s| !s.is_empty()).collect();
                 if given.len() < template.len()
                     || !template.iter().zip(&given).all(|(t, g)| {
                         if t.starts_with('{') {
@@ -1255,14 +1258,11 @@ mod tests {
         let m = committed();
         let r = reach();
         for row in &r.exact {
-            let route = m
-                .routes
-                .iter()
-                .find(|x| {
-                    x.origin == row.origin
-                        && x.method.as_deref() == Some(row.method.as_str())
-                        && x.path.as_deref() == Some(row.path.as_str())
-                });
+            let route = m.routes.iter().find(|x| {
+                x.origin == row.origin
+                    && x.method.as_deref() == Some(row.method.as_str())
+                    && x.path.as_deref() == Some(row.path.as_str())
+            });
             assert!(
                 route.is_some(),
                 "{} {} names no route of the table",
@@ -1336,7 +1336,10 @@ mod tests {
         };
         assert!(load(&text("adapter", "n")).is_ok());
         assert!(load(&text("argument", "n")).is_err());
-        assert!(load(&text("intent", "n")).is_err(), "a read binds an intent");
+        assert!(
+            load(&text("intent", "n")).is_err(),
+            "a read binds an intent"
+        );
         // A word of another name still loads: the check reads the
         // sources, and the request builder holds every template word to
         // a variable ({n} with no variable of its name builds nothing).
@@ -1359,7 +1362,15 @@ mod tests {
                 {{"name":"{name}","ty":"{ty}","source":"adapter"}}]}}]}}"#
             )
         };
-        for ty in ["number", "bigid", "bool", "datetime", "label", "cursor", "text(255)"] {
+        for ty in [
+            "number",
+            "bigid",
+            "bool",
+            "datetime",
+            "label",
+            "cursor",
+            "text(255)",
+        ] {
             assert!(load(&text("q", ty)).is_ok(), "q of {ty}");
         }
         assert!(load(&text("q", "bool?")).is_ok());
