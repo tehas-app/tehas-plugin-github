@@ -46,6 +46,8 @@ const NOTES: &str = "tickets.notes";
 const CREATE: &str = "issues.create";
 const ADD: &str = "issue_labels.add";
 const REMOVE: &str = "issue_labels.remove";
+const MADE: &str = "milestones.create";
+const CHANGED: &str = "milestones.update";
 
 // --------------------------------------------------------- the recordings
 
@@ -1839,8 +1841,12 @@ const WRITE_METHODS: &[&str] = &[
     "ticket-writes.file",
     "ticket-writes.mark",
     "ticket-writes.note",
+    "ticket-writes.edit_target",
+    "ticket-writes.new_target",
     "ticket-writes.prepare",
     "ticket-writes.prepare_one",
+    "ticket-writes.set_kind",
+    "ticket-writes.set_target",
     "ticket-writes.unmark",
 ];
 
@@ -1871,4 +1877,632 @@ fn the_write_list_holds_the_table_and_the_table_holds_the_list() {
         named, carried,
         "the list and the table name different writes"
     );
+}
+
+// ====================================================== kind and target
+
+/// The issue as GitHub answers a write to it, its figures set as the
+/// laws ask: number 7 on its own page, with the type and the milestone
+/// the write was asked to leave on it.
+fn patched(type_: Value, milestone: Value) -> Result<Answer, Error> {
+    let mut v: Value = serde_json::from_slice(&recorded("issue-7.json")).expect("json");
+    v["type"] = type_;
+    v["milestone"] = milestone;
+    raw(200, &v.to_string())
+}
+
+fn milestone(n: u64) -> Value {
+    serde_json::json!({ "number": n, "title": "v2", "state": "open" })
+}
+
+/// The words the export gives a kind set: the key and, for a project's
+/// own type, its name.
+fn set_kind_words(k: &str, kind: Option<&wit::Kind>) -> Vec<String> {
+    let mut given = vec![k.to_string()];
+    if let Some(wit::Kind::Other(name)) = kind {
+        given.push(name.clone());
+    }
+    given
+}
+
+fn not_applied() -> Outcome {
+    Outcome::Forbidden
+}
+
+/// A kind is GitHub's issue type, set by its name through the module's
+/// own naming or taken off with null: one `PATCH` of the issue, with no
+/// read before it, and the type the answer shows held against the one
+/// asked by name, case and white space aside.
+#[test]
+fn a_kind_is_one_patch_whose_answer_shows_the_type_asked() {
+    let m = mapping();
+    for (kind, want) in [
+        (Some(wit::Kind::Bug), serde_json::json!("Bug")),
+        (
+            Some(wit::Kind::Other("Incident".to_string())),
+            serde_json::json!("Incident"),
+        ),
+        (None, Value::Null),
+    ] {
+        // The body carries the word; the answer shows GitHub's issue
+        // type object, its name the word.
+        let shown = want
+            .as_str()
+            .map_or_else(|| want.clone(), |w| serde_json::json!({ "name": w }));
+        let mut fake = Fake::new(&m).on(UPDATE, patched(shown, Value::Null));
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            set_kind_words("7", kind.as_ref()),
+        );
+        assert_eq!(
+            writes_tickets::set_kind(&mut w, &key("7"), kind.as_ref()),
+            Ok(()),
+            "{kind:?}"
+        );
+        assert_eq!(fake.operations(), [UPDATE], "{kind:?}");
+        assert_eq!(fake.body_of(UPDATE), serde_json::json!({ "type": want }));
+    }
+    // A type answered in another case, with white space around it, is
+    // the one asked.
+    let mut fake = Fake::new(&m).on(
+        UPDATE,
+        patched(serde_json::json!({ "name": " bug " }), Value::Null),
+    );
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        set_kind_words("7", Some(&wit::Kind::Bug)),
+    );
+    assert_eq!(
+        writes_tickets::set_kind(&mut w, &key("7"), Some(&wit::Kind::Bug)),
+        Ok(())
+    );
+}
+
+/// An answered type that is not the one asked is `Forbidden`: GitHub
+/// gave a 2xx to a write it did not apply. An answer of another number
+/// is `Unread(Inconsistent)`, and a kind this copy does not know is
+/// `Refused(Invalid)` with no request.
+#[test]
+fn an_answered_kind_that_is_not_the_one_asked_is_forbidden() {
+    let m = mapping();
+    for answered in [
+        serde_json::json!(null),
+        serde_json::json!({"name": "Task"}),
+        serde_json::json!({"name": "Feature"}),
+    ] {
+        let mut fake = Fake::new(&m).on(UPDATE, patched(answered.clone(), Value::Null));
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            set_kind_words("7", Some(&wit::Kind::Bug)),
+        );
+        assert_eq!(
+            writes_tickets::set_kind(&mut w, &key("7"), Some(&wit::Kind::Bug)),
+            Err(not_applied()),
+            "{answered}"
+        );
+        assert_eq!(fake.operations(), [UPDATE], "{answered}");
+    }
+    // Asked none, answered one.
+    let mut fake = Fake::new(&m).on(
+        UPDATE,
+        patched(serde_json::json!({"name": "Bug"}), Value::Null),
+    );
+    let mut w = Writer::new(&mut fake, Some(&m), None, set_kind_words("7", None));
+    assert_eq!(
+        writes_tickets::set_kind(&mut w, &key("7"), None),
+        Err(not_applied())
+    );
+
+    // The answer of another number.
+    let mut fake = Fake::new(&m).on(UPDATE, answer(200, "issue-12.json"));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        set_kind_words("7", Some(&wit::Kind::Bug)),
+    );
+    assert_eq!(
+        writes_tickets::set_kind(&mut w, &key("7"), Some(&wit::Kind::Bug)),
+        Err(Outcome::Unread(Unread::Inconsistent))
+    );
+
+    // A kind this copy does not know, and a key that is no number: both
+    // refused before any request.
+    let unknown = Some(wit::Kind::Unknown);
+    let mut fake = Fake::new(&m);
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        set_kind_words("7", unknown.as_ref()),
+    );
+    assert_eq!(
+        writes_tickets::set_kind(&mut w, &key("7"), unknown.as_ref()),
+        invalid()
+    );
+    assert!(fake.asked.is_empty());
+    let mut fake = Fake::new(&m);
+    let mut w = Writer::new(&mut fake, Some(&m), None, Vec::new());
+    assert_eq!(
+        writes_tickets::set_kind(&mut w, &key("0"), Some(&wit::Kind::Bug)),
+        invalid()
+    );
+    assert!(fake.asked.is_empty());
+}
+
+/// A milestone as GitHub answers a make or a change of it: the recorded
+/// milestone, its figures set as the laws ask, by the rule its
+/// PROVENANCE row states.
+fn milestone_answer(number: u64, title: &str, state: &str, due_on: Value) -> Result<Answer, Error> {
+    let mut v: Value = serde_json::from_slice(&recorded("milestone.json")).expect("json");
+    v["number"] = number.into();
+    v["title"] = title.into();
+    v["state"] = state.into();
+    v["due_on"] = due_on;
+    raw(201, &v.to_string())
+}
+
+/// A target made is one `POST` of the repository's milestones, its
+/// title the call's word and its due date the day asked at noon UTC;
+/// once the answer names a number that reads, the target stands and its
+/// id is the answer, whatever else the answer holds.
+#[test]
+fn a_target_made_is_one_post_of_the_title_and_noon_of_the_day() {
+    let m = mapping();
+    let due = 1_768_578_300_i64; // 2026-01-16T17:45:00Z
+    let mut fake = Fake::new(&m).on(
+        MADE,
+        milestone_answer(4, "v2.1", "open", serde_json::json!("2026-01-16T23:00:00Z")),
+    );
+    let given = vec!["v2.1".to_string(), "2026-01-16T12:00:00Z".to_string()];
+    let mut w = Writer::new(&mut fake, Some(&m), None, given);
+    assert_eq!(
+        writes_tickets::new_target(&mut w, "v2.1", Some(due)),
+        Ok("4".to_string())
+    );
+    assert_eq!(fake.operations(), [MADE]);
+    assert_eq!(fake.of(MADE)[0].path, "/repos/{owner}/{repo}/milestones");
+    assert_eq!(
+        fake.body_of(MADE),
+        serde_json::json!({ "title": "v2.1", "due_on": "2026-01-16T12:00:00Z" })
+    );
+    // No date asked: no due_on in the body.
+    let mut fake = Fake::new(&m).on(MADE, milestone_answer(5, "v3", "open", Value::Null));
+    let mut w = Writer::new(&mut fake, Some(&m), None, vec!["v3".to_string()]);
+    assert_eq!(
+        writes_tickets::new_target(&mut w, "v3", None),
+        Ok("5".to_string())
+    );
+    assert_eq!(fake.body_of(MADE), serde_json::json!({ "title": "v3" }));
+    // A made milestone that answers another title, a closed state or a
+    // date a day off: the target stands anyway, whatever else holds.
+    let mut fake = Fake::new(&m).on(
+        MADE,
+        milestone_answer(
+            9,
+            " v2.1 ",
+            "closed",
+            serde_json::json!("2026-01-18T09:00:00Z"),
+        ),
+    );
+    let mut w = Writer::new(&mut fake, Some(&m), None, vec!["v2.1".to_string()]);
+    assert_eq!(
+        writes_tickets::new_target(&mut w, "v2.1", None),
+        Ok("9".to_string())
+    );
+}
+
+/// The guards and the unread answers of a target made: an empty title
+/// is `Refused(Invalid)` with no request, a year no calendar reaches
+/// too, and a 2xx with no number that reads is `Unread(Malformed)`.
+#[test]
+fn a_target_made_guard_refuses_before_any_request() {
+    let m = mapping();
+    for title in ["", "   "] {
+        let mut fake = Fake::new(&m).on(MADE, milestone_answer(4, title, "open", Value::Null));
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec![title.to_string()]);
+        assert_eq!(writes_tickets::new_target(&mut w, title, None), invalid());
+        assert!(fake.asked.is_empty(), "an empty title was sent");
+    }
+    let far = 253_402_300_800_i64; // 9999-12-31T12:00:00Z, and a day past it
+    for at in [far + 86_400, -30_000_000_000] {
+        let mut fake = Fake::new(&m);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["v9".to_string()]);
+        assert_eq!(
+            writes_tickets::new_target(&mut w, "v9", Some(at)),
+            invalid()
+        );
+        assert!(fake.asked.is_empty(), "an unreadable day was sent");
+    }
+    for body in ["{}", r#"{"number":0}"#, "not json"] {
+        let mut fake = Fake::new(&m).on(MADE, raw(201, body));
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["v2.1".to_string()]);
+        assert_eq!(
+            writes_tickets::new_target(&mut w, "v2.1", None),
+            Err(malformed()),
+            "{body}"
+        );
+        assert_eq!(fake.operations(), [MADE]);
+    }
+}
+
+/// The words the export gives a target's change: its id and, for a
+/// retitle and a due date, the text and the day as the realm sends them.
+fn edit_target_words(id: &str, edit: &wit::TargetEdit) -> Vec<String> {
+    let mut given = vec![id.to_string()];
+    if let wit::TargetEdit::Retitle(title) = edit {
+        given.push(title.clone());
+    }
+    if let wit::TargetEdit::Due(Some(at)) = edit {
+        given.push(writes_tickets::due_text(*at).expect("a readable day"));
+    }
+    given
+}
+
+/// A target changed is one `PATCH` of that milestone alone, only what
+/// is asked, with no read before it: the title by its bytes but for the
+/// white space around it, the state whole, the due date by its day
+/// alone, a day GitHub shifts by one still the day asked.
+#[test]
+fn a_target_changed_is_one_patch_of_that_milestone_alone() {
+    let m = mapping();
+    let due = 1_768_578_300_i64; // 2026-01-16T17:45:00Z, sent as its noon
+    let cases: Vec<(wit::TargetEdit, Value, Result<Answer, Error>)> = vec![
+        (
+            wit::TargetEdit::Retitle("v2.2".to_string()),
+            serde_json::json!({ "title": "v2.2" }),
+            milestone_answer(3, " v2.2 ", "open", Value::Null),
+        ),
+        (
+            wit::TargetEdit::Due(Some(due)),
+            serde_json::json!({ "due_on": "2026-01-16T12:00:00Z" }),
+            milestone_answer(3, "v2", "open", serde_json::json!("2026-01-15T23:00:00Z")),
+        ),
+        (
+            wit::TargetEdit::Due(None),
+            serde_json::json!({ "due_on": null }),
+            milestone_answer(3, "v2", "open", Value::Null),
+        ),
+        (
+            wit::TargetEdit::Close,
+            serde_json::json!({ "state": "closed" }),
+            milestone_answer(3, "v2", "closed", Value::Null),
+        ),
+        (
+            wit::TargetEdit::Reopen,
+            serde_json::json!({ "state": "open" }),
+            milestone_answer(3, "v2", "open", Value::Null),
+        ),
+    ];
+    for (edit, want_body, answer) in cases {
+        let mut fake = Fake::new(&m).on(CHANGED, answer);
+        let mut w = Writer::new(&mut fake, Some(&m), None, edit_target_words("3", &edit));
+        assert_eq!(
+            writes_tickets::edit_target(&mut w, &"3".to_string(), &edit),
+            Ok(()),
+            "{edit:?}"
+        );
+        assert_eq!(fake.operations(), [CHANGED], "{edit:?}");
+        assert_eq!(
+            fake.of(CHANGED)[0].path,
+            "/repos/{owner}/{repo}/milestones/{id}"
+        );
+        assert_eq!(
+            fake.of(CHANGED)[0].args,
+            [("id".to_string(), "3".to_string())]
+        );
+        assert_eq!(fake.body_of(CHANGED), want_body, "{edit:?}");
+    }
+}
+
+/// A target change held to its answer: an answer of another milestone is
+/// `Unread(Inconsistent)`, and a 2xx that does not show what was asked
+/// is `Forbidden`: the title not the one sent, a state not the one
+/// asked, a date not the day asked. An empty retitle and an id that is
+/// no milestone's number refuse before any request.
+#[test]
+fn a_target_change_answered_other_than_asked_is_held() {
+    let m = mapping();
+    // Another milestone answered.
+    let mut fake = Fake::new(&m).on(CHANGED, milestone_answer(8, "v2.2", "open", Value::Null));
+    let edit = wit::TargetEdit::Retitle("v2.2".to_string());
+    let mut w = Writer::new(&mut fake, Some(&m), None, edit_target_words("3", &edit));
+    assert_eq!(
+        writes_tickets::edit_target(&mut w, &"3".to_string(), &edit),
+        Err(Outcome::Unread(Unread::Inconsistent))
+    );
+    // A 2xx that did not apply the change.
+    for (edit, answer) in [
+        (
+            wit::TargetEdit::Retitle("v2.2".to_string()),
+            milestone_answer(3, "v2.1", "open", Value::Null),
+        ),
+        (
+            wit::TargetEdit::Close,
+            milestone_answer(3, "v2", "open", Value::Null),
+        ),
+        (
+            wit::TargetEdit::Due(Some(1_768_578_300)),
+            milestone_answer(3, "v2", "open", serde_json::json!("2026-03-01T09:00:00Z")),
+        ),
+        (
+            wit::TargetEdit::Due(None),
+            milestone_answer(3, "v2", "open", serde_json::json!("2026-01-16T12:00:00Z")),
+        ),
+    ] {
+        let mut fake = Fake::new(&m).on(CHANGED, answer);
+        let mut w = Writer::new(&mut fake, Some(&m), None, edit_target_words("3", &edit));
+        assert_eq!(
+            writes_tickets::edit_target(&mut w, &"3".to_string(), &edit),
+            Err(not_applied()),
+            "{edit:?}"
+        );
+    }
+    // A retitle that is no title, and an id that is no number: refused,
+    // nothing sent.
+    for (id, edit) in [
+        ("3".to_string(), wit::TargetEdit::Retitle("  ".to_string())),
+        ("v2".to_string(), wit::TargetEdit::Close),
+        ("0".to_string(), wit::TargetEdit::Close),
+        (String::new(), wit::TargetEdit::Close),
+    ] {
+        let mut fake = Fake::new(&m);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec![id.clone()]);
+        assert_eq!(
+            writes_tickets::edit_target(&mut w, &id, &edit).expect_err("a refusal"),
+            if id.is_empty() || id == "v2" || id == "0" {
+                Outcome::NotFound
+            } else {
+                Outcome::Refused(Refusal::Invalid)
+            },
+            "{id} {edit:?}"
+        );
+        assert!(fake.asked.is_empty(), "{id} {edit:?}");
+    }
+}
+
+/// The read-before-set of a target: the issue's milestone is read first,
+/// the target it has already is done with nothing sent, and taking the
+/// target off answers null. An id that is no milestone's number is
+/// `NotFound` before the read.
+#[test]
+fn a_target_set_reads_the_milestone_first() {
+    let m = mapping();
+    // The target it has already: done with nothing sent.
+    let mut fake = Fake::new(&m).on(GET, patched(Value::Null, milestone(12)));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        vec!["7".to_string(), "12".to_string()],
+    );
+    assert_eq!(
+        writes_tickets::set_target(&mut w, &key("7"), Some(&"12".to_string())),
+        Ok(())
+    );
+    assert_eq!(fake.operations(), [GET]);
+    // None asked where the issue holds none: done, nothing sent.
+    let mut fake = Fake::new(&m).on(GET, answer(200, "issue-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, close_words("7"));
+    assert_eq!(writes_tickets::set_target(&mut w, &key("7"), None), Ok(()));
+    assert_eq!(fake.operations(), [GET]);
+    // Another target asked: the read, then one PATCH of the number.
+    let mut fake = Fake::new(&m)
+        .on(GET, patched(Value::Null, milestone(12)))
+        .on(UPDATE, patched(Value::Null, milestone(13)));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        vec!["7".to_string(), "13".to_string()],
+    );
+    assert_eq!(
+        writes_tickets::set_target(&mut w, &key("7"), Some(&"13".to_string())),
+        Ok(())
+    );
+    assert_eq!(fake.operations(), [GET, UPDATE]);
+    assert_eq!(
+        fake.body_of(UPDATE),
+        serde_json::json!({ "milestone": "13" })
+    );
+    // The target taken off: null, and no read of an issue that holds none.
+    let mut fake = Fake::new(&m)
+        .on(GET, patched(Value::Null, milestone(12)))
+        .on(UPDATE, patched(Value::Null, Value::Null));
+    let mut w = Writer::new(&mut fake, Some(&m), None, close_words("7"));
+    assert_eq!(writes_tickets::set_target(&mut w, &key("7"), None), Ok(()));
+    assert_eq!(fake.operations(), [GET, UPDATE]);
+    assert_eq!(
+        fake.body_of(UPDATE),
+        serde_json::json!({ "milestone": null })
+    );
+    // An id that is no milestone's number: NotFound before the read.
+    for id in ["v2", "", "0", "3a"] {
+        let mut fake = Fake::new(&m);
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            vec!["7".to_string(), id.to_string()],
+        );
+        assert_eq!(
+            writes_tickets::set_target(&mut w, &key("7"), Some(&id.to_string())),
+            Err(Outcome::NotFound),
+            "{id}"
+        );
+        assert!(fake.asked.is_empty(), "{id}: a request went out");
+    }
+}
+
+/// The answered figures of a target set are held to the ones asked: a
+/// 2xx whose milestone is not the one asked is `Forbidden`, an answer of
+/// another number `Unread(Inconsistent)`.
+#[test]
+fn an_answered_target_that_is_not_the_one_asked_is_held() {
+    let m = mapping();
+    for answered in [Value::Null, milestone(12)] {
+        let mut fake = Fake::new(&m)
+            .on(GET, patched(Value::Null, Value::Null))
+            .on(UPDATE, patched(Value::Null, answered.clone()));
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            vec!["7".to_string(), "13".to_string()],
+        );
+        assert_eq!(
+            writes_tickets::set_target(&mut w, &key("7"), Some(&"13".to_string())),
+            Err(not_applied()),
+            "{answered}"
+        );
+        assert_eq!(fake.operations(), [GET, UPDATE], "{answered}");
+    }
+    // Asked none, answered one.
+    let mut fake = Fake::new(&m)
+        .on(GET, patched(Value::Null, milestone(12)))
+        .on(UPDATE, patched(Value::Null, milestone(12)));
+    let mut w = Writer::new(&mut fake, Some(&m), None, close_words("7"));
+    assert_eq!(
+        writes_tickets::set_target(&mut w, &key("7"), None),
+        Err(not_applied())
+    );
+    // The answer of another number.
+    let mut fake = Fake::new(&m)
+        .on(GET, answer(200, "issue-7.json"))
+        .on(UPDATE, answer(200, "issue-12.json"));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        vec!["7".to_string(), "13".to_string()],
+    );
+    assert_eq!(
+        writes_tickets::set_target(&mut w, &key("7"), Some(&"13".to_string())),
+        Err(Outcome::Unread(Unread::Inconsistent))
+    );
+}
+
+/// A target set that may have landed is settled by one read of the
+/// issue again and never sent again: the milestone the read shows as
+/// asked is done, anything else stays `sent: Maybe`, and no second call
+/// of the method sends past it.
+#[test]
+fn a_target_set_that_may_have_landed_is_settled_by_one_read() {
+    let m = mapping();
+    for (settle, want) in [
+        (patched(Value::Null, milestone(13)), Ok(())),
+        (
+            patched(Value::Null, milestone(12)),
+            Err(maybe(Passing::Timeout)),
+        ),
+        (answer(200, "issue-12.json"), Err(maybe(Passing::Timeout))),
+    ] {
+        let mut fake = Fake::new(&m)
+            .on(GET, patched(Value::Null, Value::Null))
+            .on(GET, settle)
+            .on(UPDATE, timeout());
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            vec!["7".to_string(), "13".to_string()],
+        );
+        assert_eq!(
+            writes_tickets::set_target(&mut w, &key("7"), Some(&"13".to_string())),
+            want
+        );
+        // The same writer sends nothing further past an unsettled set:
+        // the second call may read the issue again, but its one write
+        // is the latch's answer, never a request.
+        let again = want
+            .is_err()
+            .then(|| writes_tickets::set_target(&mut w, &key("7"), Some(&"13".to_string())));
+        drop(w);
+        let want_ops: Vec<&str> = if want.is_err() {
+            vec![GET, UPDATE, GET, GET]
+        } else {
+            vec![GET, UPDATE, GET]
+        };
+        assert_eq!(fake.operations(), want_ops);
+        if let Some(again) = again {
+            assert!(again.is_err(), "an unsettled set answered done: {again:?}");
+            assert_eq!(
+                fake.of(UPDATE).len(),
+                1,
+                "a set that may have landed was sent again"
+            );
+        }
+    }
+}
+
+/// The cap of each of the four calls: the method entry names one write,
+/// and a second write on the same call is `Refused(Unsupported)` with
+/// nothing sent beyond the one that went.
+#[test]
+fn each_kind_and_target_call_holds_to_its_one_write() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on(
+            UPDATE,
+            patched(serde_json::json!({ "name": "Bug" }), Value::Null),
+        )
+        .on(MADE, milestone_answer(4, "v2", "open", Value::Null))
+        .on(CHANGED, milestone_answer(3, "v2", "open", Value::Null));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        set_kind_words("7", Some(&wit::Kind::Bug)),
+    )
+    .capped(1);
+    assert_eq!(
+        writes_tickets::set_kind(&mut w, &key("7"), Some(&wit::Kind::Bug)),
+        Ok(())
+    );
+    assert_eq!(
+        writes_tickets::set_kind(&mut w, &key("7"), Some(&wit::Kind::Bug)),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert_eq!(
+        writes_tickets::new_target(&mut w, "v2", None),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert_eq!(
+        writes_tickets::edit_target(&mut w, &"3".to_string(), &wit::TargetEdit::Close),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert_eq!(
+        fake.operations(),
+        [UPDATE],
+        "a second write went past the cap"
+    );
+
+    // A set under the cap of one: the read is no write, the PATCH is.
+    let mut fake = Fake::new(&m)
+        .on(GET, patched(Value::Null, Value::Null))
+        .on(UPDATE, patched(Value::Null, milestone(13)));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        vec!["7".to_string(), "13".to_string()],
+    )
+    .capped(1);
+    assert_eq!(
+        writes_tickets::set_target(&mut w, &key("7"), Some(&"13".to_string())),
+        Ok(())
+    );
+    assert_eq!(
+        writes_tickets::set_target(&mut w, &key("7"), Some(&"13".to_string())),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    // The second call reads the issue, as it does on any call; the cap
+    // stops its write before the request.
+    assert_eq!(fake.operations(), [GET, UPDATE, GET]);
 }

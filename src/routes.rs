@@ -507,7 +507,7 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
 /// proof code alone, and no build of the component sees it or the code
 /// that reads it.
 #[cfg(any(test, kani))]
-const WRITE_SET: [(&str, bool); 16] = [
+const WRITE_SET: [(&str, bool); 18] = [
     ("labels.create", false),
     ("labels.update", true),
     ("issues.create", false),
@@ -515,7 +515,9 @@ const WRITE_SET: [(&str, bool); 16] = [
     ("issues.comment", false),
     ("comments.update", false),
     ("issue_labels.add", false),
+    ("milestones.create", false),
     ("issue_labels.remove", false),
+    ("milestones.update", false),
     ("pulls.create", false),
     ("pulls.update", false),
     ("pulls.merge", false),
