@@ -48,6 +48,10 @@ const ADD: &str = "issue_labels.add";
 const REMOVE: &str = "issue_labels.remove";
 const MADE: &str = "milestones.create";
 const CHANGED: &str = "milestones.update";
+const ACCOUNT: &str = "identity.user_by_id";
+const ASSIGNEES: &str = "issues.assignees";
+const PARENT: &str = "issues.parent";
+const SUB_ISSUES: &str = "issues.sub_issues";
 
 // --------------------------------------------------------- the recordings
 
@@ -116,6 +120,11 @@ struct Fake {
     routes: Vec<(String, String, String)>,
     answers: BTreeMap<String, VecDeque<Result<Answer, Error>>>,
     asked: Vec<(String, Outbound)>,
+    /// The operations the call is made under, where set: on a shared
+    /// path template — `identity.user_by_id` and `AccountById` both
+    /// answer `GET /user/{id}` — the named route of the set answers, as
+    /// the host's gate of the method entry fills it.
+    only: Option<Vec<String>>,
 }
 
 impl Fake {
@@ -135,7 +144,15 @@ impl Fake {
             routes,
             answers: BTreeMap::new(),
             asked: Vec::new(),
+            only: None,
         }
+    }
+
+    /// The fake behind the host's gate of the operations of one method
+    /// entry.
+    fn under(mut self, operations: &[&str]) -> Self {
+        self.only = Some(operations.iter().map(|o| o.to_string()).collect());
+        self
     }
 
     fn on(mut self, operation: &str, answer: Result<Answer, Error>) -> Self {
@@ -168,10 +185,19 @@ impl Fake {
 
 impl Transport for Fake {
     fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
-        let operation = self
+        let rows: Vec<&(String, String, String)> = self
             .routes
             .iter()
-            .find(|(method, path, _)| *method == request.method && *path == request.path)
+            .filter(|(method, path, _)| *method == request.method && *path == request.path)
+            .collect();
+        let operation = self
+            .only
+            .as_ref()
+            .and_then(|only| {
+                rows.iter()
+                    .find(|(_, _, op)| only.iter().any(|o| o == op))
+            })
+            .or_else(|| rows.first())
             .map(|(_, _, op)| op.clone())
             .unwrap_or_else(|| format!("{} {}", request.method, request.path));
         self.asked.push((operation.clone(), request.clone()));
@@ -1833,7 +1859,9 @@ const WRITE_METHODS: &[&str] = &[
     "code-host-writes.propose",
     "code-host-writes.tag",
     "code-host-writes.unmark_change",
+    "ticket-writes.add_part",
     "ticket-writes.apply",
+    "ticket-writes.assign",
     "ticket-writes.close",
     "ticket-writes.close_at",
     "ticket-writes.edit",
@@ -2506,3 +2534,262 @@ fn each_kind_and_target_call_holds_to_its_one_write() {
     // stops its write before the request.
     assert_eq!(fake.operations(), [GET, UPDATE, GET]);
 }
+
+// ========================================== the assign and the part
+
+/// The words the export gives an assign (adapter_export/ticket_writes.rs,
+/// `assign`): the key and the id the call named.
+fn assign_words(k: &str, who: &str) -> Vec<String> {
+    vec![k.to_string(), who.to_string()]
+}
+
+/// The words the export gives a part added: the two keys.
+fn add_part_words(up: &str, down: &str) -> Vec<String> {
+    vec![up.to_string(), down.to_string()]
+}
+
+/// The account answer made by rule from the recording: the id, the login
+/// and the type the laws ask, as the issue_7 rule sets fields of a
+/// sample.
+fn account_of(id: u64, login: &str, type_: &str) -> Result<Answer, Error> {
+    let mut v: Value = serde_json::from_slice(&recorded("user-102.json")).expect("json");
+    v["id"] = id.into();
+    v["login"] = login.into();
+    v["type"] = type_.into();
+    raw(200, &v.to_string())
+}
+
+/// The assignees answer made by rule from the recording: issue 7 with
+/// the list the laws ask.
+fn assignees_of(list: Value) -> Result<Answer, Error> {
+    let mut v: Value = serde_json::from_slice(&recorded("assignees-7.json")).expect("json");
+    v["assignees"] = list;
+    raw(201, &v.to_string())
+}
+
+/// The parent answer of an issue number, and the one of a pull request
+/// standing as a parent.
+fn parent_of_no(number: u64) -> Result<Answer, Error> {
+    raw(200, &serde_json::json!({ "number": number }).to_string())
+}
+
+/// The assign reads the account first and posts the login that read
+/// answered, once, as the one item of the assignees list: the write
+/// never rests on its status alone, and a bot, an organisation and an
+/// answer that drops the assignee without a word are all refused. An id
+/// that is no account id is refused before any request.
+#[test]
+fn an_assign_reads_the_account_and_posts_the_login_it_answered() {
+    let m = mapping();
+    // The person: the read, then the post of the login it answered.
+    let mut fake = Fake::new(&m)
+        .under(&[ACCOUNT, ASSIGNEES])
+        .on(ACCOUNT, answer(200, "user-102.json"))
+        .on(ASSIGNEES, answer(201, "assignees-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, assign_words("7", "102"));
+    assert_eq!(writes_tickets::assign(&mut w, &key("7"), "102"), Ok(()));
+    assert_eq!(fake.operations(), [ACCOUNT, ASSIGNEES]);
+    assert_eq!(
+        fake.body_of(ASSIGNEES),
+        serde_json::json!({ "assignees": ["Bob"] })
+    );
+    // The answer that drops the assignee without a word, by an empty
+    // list or by holding none: refused, the post having gone.
+    for dropped in [
+        assignees_of(Value::Array(Vec::new())),
+        answer(201, "issue-7.json"),
+        assignees_of(serde_json::json!([{ "id": 999, "login": "Bob" }])),
+    ] {
+        let mut fake = Fake::new(&m)
+            .under(&[ACCOUNT, ASSIGNEES])
+            .on(ACCOUNT, answer(200, "user-102.json"))
+            .on(ASSIGNEES, dropped);
+        let mut w = Writer::new(&mut fake, Some(&m), None, assign_words("7", "102"));
+        assert_eq!(
+            writes_tickets::assign(&mut w, &key("7"), "102"),
+            invalid(),
+            "a write rested on its status alone"
+        );
+        assert_eq!(fake.operations(), [ACCOUNT, ASSIGNEES]);
+    }
+    // A bot and an organisation are not assignable: the read alone,
+    // nothing sent.
+    for (who, holder) in [
+        ("900", answer(200, "user-900.json")),
+        ("102", account_of(102, "tehas-co", "Organization")),
+    ] {
+        let mut fake = Fake::new(&m).under(&[ACCOUNT, ASSIGNEES]).on(ACCOUNT, holder);
+        let mut w = Writer::new(&mut fake, Some(&m), None, assign_words("7", who));
+        assert_eq!(
+            writes_tickets::assign(&mut w, &key("7"), who),
+            invalid(),
+            "{who}"
+        );
+        assert_eq!(fake.operations(), [ACCOUNT], "a post went for a holder");
+    }
+    // An id that is no account id: refused before any request.
+    for who in ["someone", "", "0", "01", "+7"] {
+        let mut fake = Fake::new(&m);
+        let mut w = Writer::new(&mut fake, Some(&m), None, assign_words("7", who));
+        assert_eq!(
+            writes_tickets::assign(&mut w, &key("7"), who),
+            invalid(),
+            "{who}"
+        );
+        assert!(fake.asked.is_empty(), "{who}: a request went out");
+    }
+    // A key that is no number: refused before any request.
+    let mut fake = Fake::new(&m);
+    let mut w = Writer::new(&mut fake, Some(&m), None, assign_words("v2", "102"));
+    assert_eq!(
+        writes_tickets::assign(&mut w, &key("v2"), "102"),
+        invalid()
+    );
+    assert!(fake.asked.is_empty());
+}
+
+/// The cap of the assign: the entry names one write; a second on the
+/// same call is refused with nothing sent beyond the one that went, and
+/// the read of the refused call asks nothing past its cap.
+#[test]
+fn an_assign_holds_to_the_one_write_its_entry_names() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .under(&[ACCOUNT, ASSIGNEES])
+        .on(ACCOUNT, answer(200, "user-102.json"))
+        .on(ASSIGNEES, answer(201, "assignees-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, assign_words("7", "102")).capped(1);
+    assert_eq!(writes_tickets::assign(&mut w, &key("7"), "102"), Ok(()));
+    assert_eq!(
+        writes_tickets::assign(&mut w, &key("7"), "102"),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert_eq!(
+        fake.operations(),
+        [ACCOUNT, ASSIGNEES, ACCOUNT],
+        "a second post went past the cap"
+    );
+}
+
+/// A part added reads the child's parent and the child, and posts the
+/// figure the child's own read answered once: the parent asked is done
+/// with the read alone, another parent and a pull request standing as
+/// one are refused and the child never moves, a pull request as the
+/// child is its failure with nothing posted, and the cycle of a ticket
+/// asked to be its own part is refused before any request.
+#[test]
+fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
+    let m = mapping();
+    let no_parent = || {
+        Fake::new(&m)
+            .under(&[PARENT, GET, SUB_ISSUES])
+            .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
+    };
+    // No parent: the child read, then the post of its figure.
+    let mut fake = no_parent()
+        .on(GET, answer(200, "issue-12.json"))
+        .on(SUB_ISSUES, raw(201, "{}"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Ok(())
+    );
+    assert_eq!(fake.operations(), [PARENT, GET, SUB_ISSUES]);
+    assert_eq!(
+        fake.body_of(SUB_ISSUES),
+        serde_json::json!({ "sub_issue_id": 3001230012u64 })
+    );
+    // The parent asked is already the parent: done with the read alone.
+    let mut fake = Fake::new(&m).under(&[PARENT, GET, SUB_ISSUES]).on(PARENT, parent_of_no(7));
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Ok(())
+    );
+    assert_eq!(fake.operations(), [PARENT], "beyond the read");
+    // Another parent, and a pull request standing as one: refused, the
+    // child never moved.
+    for other in [
+        parent_of_no(9),
+        raw(
+            200,
+            r#"{"number":9,"pull_request":{"url":"https://github.com/acme/widget/pull/9"}}"#,
+        ),
+    ] {
+        let mut fake = Fake::new(&m).under(&[PARENT, GET, SUB_ISSUES]).on(PARENT, other);
+        let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+        assert_eq!(
+            writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+            invalid(),
+            "the child moved from another parent"
+        );
+        assert_eq!(fake.operations(), [PARENT]);
+    }
+    // A failure of the parent read that is no absence: its outcome,
+    // with nothing sent.
+    let mut fake = Fake::new(&m).under(&[PARENT, GET, SUB_ISSUES]).on(PARENT, timeout());
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Err(Outcome::Unavailable {
+            why: Passing::Timeout,
+            sent: Sent::No,
+        })
+    );
+    assert_eq!(fake.operations(), [PARENT]);
+    // A pull request as the child: its failure with the reads, nothing
+    // posted.
+    let mut fake = no_parent().on(GET, answer(200, "pull-8.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Err(Outcome::NotFound)
+    );
+    assert_eq!(fake.operations(), [PARENT, GET]);
+    // The cycle, and keys that are no numbers: refused unasked.
+    let mut fake = Fake::new(&m);
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "7"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("7")),
+        Err(Outcome::Refused(Refusal::Cycle))
+    );
+    assert!(fake.asked.is_empty(), "the cycle asked the host");
+    for (up, down) in [("v2", "12"), ("7", "0"), ("7", "07"), ("7", "x")] {
+        let mut fake = Fake::new(&m);
+        let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words(up, down));
+        assert_eq!(
+            writes_tickets::add_part(&mut w, &key(up), &key(down)),
+            invalid(),
+            "{up} {down}"
+        );
+        assert!(fake.asked.is_empty(), "{up} {down}: a request went out");
+    }
+}
+
+/// The cap of the part added: the entry names one write; the second
+/// call's post is refused before the request, its reads alone having
+/// gone.
+#[test]
+fn a_part_added_holds_to_the_one_write_its_entry_names() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .under(&[PARENT, GET, SUB_ISSUES])
+        .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(SUB_ISSUES, raw(201, "{}"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12")).capped(1);
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Ok(())
+    );
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert_eq!(
+        fake.operations(),
+        [PARENT, GET, SUB_ISSUES, PARENT, GET],
+        "a second post went past the cap"
+    );
+}
+
