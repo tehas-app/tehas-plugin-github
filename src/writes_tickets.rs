@@ -126,6 +126,10 @@ const SUB_ISSUES: &str = "issues.sub_issues";
 const BLOCKED_BY: &str = "issues.blocked_by";
 /// The write that begins a wait: a blocked-by link of the issue.
 const WAIT: &str = "issues.wait";
+/// The write that takes a wait off: the remove of the waiting list,
+/// its path carrying the figure the seam's fold binds to the other
+/// issue's reading.
+const UNWAIT: &str = "issues.unwait";
 /// The read of an issue's notes, the settle of a note.
 const NOTES: &str = "tickets.notes";
 /// The notes the settle of a note reads on one page.
@@ -891,6 +895,66 @@ pub fn wait_on<T: Transport>(
         operation: WAIT,
         arguments: bound(&no),
         body: Some(vec![("issue_id", Field::Figure(theirs))]),
+        trigger: None,
+        taken: None,
+    };
+    w.send(&write, |_, _, b| wait_answered(b, &no, &on_no))
+}
+
+/// `ticket_writes.stop-waiting`: the ticket `key` stops waiting on the
+/// item `on` (the industry's `stops_waiting`,
+/// crates/github-client/src/ports/link_writes.rs:440-504). A change is
+/// `Refused(Unsupported)` before any read; a ticket named as its own
+/// wait is `Refused(Cycle)` with no request. Both issues are read
+/// before any decision, each held whole ([`issue_of`]) with the figure
+/// its `id` reads by, and each one's list of what it waits on
+/// ([`blocked_by_of`]): a wait that is not there is done with the reads
+/// alone and nothing sent. Then exactly one `DELETE` of the waiting
+/// list carries the figure the other issue's read answered its `id`
+/// by, on the path the seam's carried word holds to that very reading
+/// ([`crate::routes::CARRIED`]); its answer must name both numbers
+/// ([`wait_answered`]) or the write is `Unread(Inconsistent)`.
+pub fn stop_waiting<T: Transport>(
+    w: &mut Writer<'_, T>,
+    key: &wit_site::TicketKey,
+    on: &wit_site::Item,
+) -> Did<()> {
+    let no = ticket_number(key)?;
+    let on_no = match on {
+        wit_site::Item::Ticket(k) => ticket_number(k)?,
+        wit_site::Item::Change(_) => return writes_rest::unsupported(),
+    };
+    if no == on_no {
+        return Err(Outcome::Refused(Refusal::Cycle));
+    }
+    // Both issues and both waiting lists read before any decision, as
+    // the industry reads them in one question. The figure of the other
+    // issue rides the path; the first figure is read to hold that
+    // answer whole.
+    let _ = w
+        .read(ISSUE, &issue_call(&no), |_, _, b| item_id_of(b, &no))
+        .map_err(unsent)?;
+    let theirs = w
+        .read(ISSUE, &issue_call(&on_no), |_, _, b| item_id_of(b, &on_no))
+        .map_err(unsent)?;
+    let mine_waits = w
+        .read(BLOCKED_BY, &issue_call(&no), |_, _, b| blocked_by_of(b))
+        .map_err(unsent)?;
+    let _ = w
+        .read(BLOCKED_BY, &issue_call(&on_no), |_, _, b| blocked_by_of(b))
+        .map_err(unsent)?;
+    // The decimals `ticket_number` holds, never 0: the wait is there
+    // only when the other issue stands in the ticket's own list.
+    let blocking = on_no.parse::<u64>().map_err(|_| invalid())?;
+    if !mine_waits.contains(&blocking) {
+        return Ok(());
+    }
+    let mut arguments = bound(&no);
+    arguments.push(("issue_id".to_string(), theirs.to_string()));
+    let write = Write {
+        operation: UNWAIT,
+        arguments,
+        body: None,
         trigger: None,
         taken: None,
     };

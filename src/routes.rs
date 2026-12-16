@@ -412,10 +412,11 @@ impl Mapping {
     /// `carried`, is admitted on a write route alone, and only as the
     /// single path variable of the one route the carrier table names by
     /// its single path row: its one variable, typed `number`, its name
-    /// that variable's and never a locator's. Any other route asking the
-    /// word, a second carried variable, a carried value of another type
-    /// or a carried word on a read refuses the whole mapping at
-    /// [`load`], fail closed. false refuses the whole mapping there.
+    /// that variable's and never a locator's. A route asking the word
+    /// elsewhere, a second carried variable, a carried value of another
+    /// type or a carried word on a read refuses the whole mapping at
+    /// [`load`], fail closed, the false answer of this check being the
+    /// one gate there.
     pub fn rest_words_are_the_adapters(&self) -> bool {
         self.routes
             .iter()

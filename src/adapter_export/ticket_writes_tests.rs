@@ -1,33 +1,8 @@
-use super::tests::{by, created, held, key, law, mark, text, through, RefusedCall};
+use super::tests::{by, created, key, mark, text, through};
 use super::*;
 use crate::bindings::tehas::adapter::outcome::Sent as WorldSent;
 use crate::transport::{Answer, Error};
 use wit_site::GuestTicketWrites;
-
-/// Every write method on an opened handle answers the ports'
-/// `Refused(Unsupported)` while its realm has not landed, and every
-/// method the release does not serve answers it for good: the served
-/// ones through their realm module's function, the rest through the
-/// gates. None asks the host anything, though the fake host would
-/// answer every request with a 201, and each call is one count of the
-/// handle's one row on its tally. The law that the handles open is the
-/// interface test `tests/writes_open.rs`, which drives them through
-/// the world's own resource imports.
-#[test]
-fn every_write_on_an_opened_handle_is_refused_unasked_and_recorded() {
-    let tickets = TicketWrites {
-        reports: RefCell::default(),
-        by: by(),
-        caller: None,
-    };
-    let ticket_calls: Vec<RefusedCall<TicketWrites>> = vec![(
-        "stop-waiting",
-        held(move |h: &TicketWrites| {
-            h.stop_waiting(key(), wit_site::Item::Change("4".to_string()))
-        }),
-    )];
-    law(&tickets, ticket_calls, TicketWrites::take_reports, created);
-}
 
 /// A step whose parts would ask more writes than the method entry
 /// carries stops at its first part, refused, before any request: the
@@ -611,6 +586,157 @@ fn a_wait_whose_answer_names_another_issue_is_refused() {
         ],
         || {
             tickets.wait_on(
+                key(),
+                wit_site::Item::Ticket(wit_site::TicketKey::Number("8".to_string())),
+            )
+        },
+    );
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Unread(world::Unread::Inconsistent))
+        ),
+        "{got:?}"
+    );
+    assert_eq!(asked.len(), 5, "{asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+}
+
+/// The take off of a wait reads both issues and both waiting lists, and
+/// sends once to the waiting list, its path carrying the figure the
+/// other issue's read answered its `id` by: five asks, one of them a
+/// write, with nothing on the tally.
+#[test]
+fn the_stop_waiting_reads_both_and_removes_the_figure_it_answered() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let removed = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"issue":{"number":7},"blocking_issue":{"number":8}}"#.to_vec(),
+    });
+    let (got, asked) = through(
+        vec![
+            issue_answer(7, 3001230007),
+            issue_answer(8, 3001230008),
+            waiting(&[8]),
+            waiting(&[]),
+            removed,
+        ],
+        || {
+            tickets.stop_waiting(
+                key(),
+                wit_site::Item::Ticket(wit_site::TicketKey::Number("8".to_string())),
+            )
+        },
+    );
+    got.expect("the ticket taken off its wait");
+    assert_eq!(asked.len(), 5, "{asked:?}");
+    assert!(asked[..4].iter().all(|r| r.method == "GET"), "{asked:?}");
+    assert_eq!(asked[4].method, "DELETE");
+    assert_eq!(
+        asked[4].path,
+        "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by/{issue_id}"
+    );
+    assert!(asked[4].body.is_none(), "the remove carries a body");
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// A wait that is not there is done with the reads alone: both issues
+/// and both waiting lists go, the remove does not.
+#[test]
+fn a_wait_not_there_is_taken_off_with_nothing_sent() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let (got, asked) = through(
+        vec![
+            issue_answer(7, 3001230007),
+            issue_answer(8, 3001230008),
+            waiting(&[]),
+            waiting(&[7]),
+        ],
+        || {
+            tickets.stop_waiting(
+                key(),
+                wit_site::Item::Ticket(wit_site::TicketKey::Number("8".to_string())),
+            )
+        },
+    );
+    got.expect("the wait not there");
+    assert_eq!(asked.len(), 4, "the remove asked beyond the reads: {asked:?}");
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// A ticket asked to stop waiting on itself is refused the cycle before
+/// any request, and a change is refused as unsupported before any read
+/// too: one row of the tally each, and the host asked nothing.
+#[test]
+fn a_ticket_asked_to_stop_waiting_on_itself_or_a_change_is_refused_unasked() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let (got, asked) = through(Vec::new(), || {
+        tickets.stop_waiting(
+            key(),
+            wit_site::Item::Ticket(wit_site::TicketKey::Number("7".to_string())),
+        )
+    });
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Cycle))
+        ),
+        "{got:?}"
+    );
+    assert!(asked.is_empty(), "the cycle asked the host: {asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+    let (got, asked) = through(Vec::new(), || {
+        tickets.stop_waiting(key(), wit_site::Item::Change("31".to_string()))
+    });
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Unsupported))
+        ),
+        "{got:?}"
+    );
+    assert!(asked.is_empty(), "the change asked the host: {asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+}
+
+/// The answer of the remove that names another issue than the one
+/// asked is refused as unread, once, on the handle's tally: the write
+/// does not rest on its status alone.
+#[test]
+fn a_take_off_whose_answer_names_another_issue_is_refused() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let removed = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"issue":{"number":7},"blocking_issue":{"number":9}}"#.to_vec(),
+    });
+    let (got, asked) = through(
+        vec![
+            issue_answer(7, 3001230007),
+            issue_answer(8, 3001230008),
+            waiting(&[8]),
+            waiting(&[]),
+            removed,
+        ],
+        || {
+            tickets.stop_waiting(
                 key(),
                 wit_site::Item::Ticket(wit_site::TicketKey::Number("8".to_string())),
             )
