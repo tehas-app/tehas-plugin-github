@@ -1,0 +1,17 @@
+# The answers the laws of tests/reads_board_lists_laws.rs read: one line
+# each. A copy names the recording of the factory's recorded set it is,
+# byte for byte (tehas-factory console/github/tests/recorded, the revision the
+# top PROVENANCE names; each is the same file there today). A file made
+# by hand says why no recording serves.
+closed-at-stamp.json: made by hand: the closed queue page of one ticket closed at or after the asked time, whole; the factory's set has no answer of BoardClosed, whose question the component asks only since these reads landed
+closed-closers.json: made by hand: the closed queue page with the changes that closed the ticket, of every state, whole; the factory's set has no answer of BoardClosedClosers
+closed-foreign-cursor.json: made by hand: the closed queue page that says more follows and names a cursor outside the table's rule for a page cursor, which the read must refuse before the ask that would carry it; no live answer gives a cursor the site did not write
+closed-keep-page-1.json: made by hand: the closed queue page's first page of the keep rule, a full newer page with the ticket closed before the asked time among the nodes the count counts; the factory's set holds no two-page answer of BoardClosed
+closed-keep-page-2.json: made by hand: the second page of the keep rule, the cursor the first page answered asked for; the pair stands in the shapes of the BoardClosed document's own selection
+closed-many.json: made by hand: three tickets closed at or after the asked time, whole; the bound laws read a page longer than the bound they hold it to
+closed-open-row.json: made by hand: the closed queue page that answers an open row beside a closed one, which the keep rule leaves out; the fault stands where no live answer of the filtered document goes
+closed-strange-state.json: made by hand: the closed queue page that answers a state word the port does not know, which no answer of a list its filter names closed may give
+errors.json: made by hand: an answer that carries errors and no data, which the reader refuses as no answer of its document; the factory's set holds no error body of BoardClosed or BoardTarget
+target-closers.json: made by hand: a target's tickets with the changes that closed one of them, of every state, one of those closers standing in another project; the factory's set has no answer of BoardTargetClosers
+target-every-state.json: made by hand: a target's tickets open and closed alike, one with a link the web rule refuses; BoardTarget asks every state and the factory's set has no answer of it
+target-strange-state.json: made by hand: a target's page that answers a state word the port does not know, which the read answers alone, unread
