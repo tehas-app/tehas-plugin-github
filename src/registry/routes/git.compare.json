@@ -22,7 +22,7 @@
     {
       "name": "range",
       "ty": "sha",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 876
