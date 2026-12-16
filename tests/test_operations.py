@@ -214,15 +214,19 @@ class Replay(unittest.TestCase):
         exchanges = json.loads(EXCHANGES.read_text(encoding="utf-8"))
         self.exchanges: list[dict[str, object]] = exchanges["exchanges"]
 
+    def operation_of(self, x: dict[str, object]) -> str:
+        """The name of one exchange's operation, read whole."""
+        operation = x["operation"]
+        assert isinstance(operation, str), f"{operation!r}: an exchange of no operation name"
+        return operation
+
     def test_every_exchange_names_an_operation_that_exists(self) -> None:
-        gone = sorted(
-            {x["operation"] for x in self.exchanges if x["operation"] not in self.kinds}
-        )
+        gone = sorted({o for x in self.exchanges if (o := self.operation_of(x)) not in self.kinds})
         self.assertEqual(gone, [], f"exchanges name operations of no route: {gone}")
 
     def test_a_graphql_exchange_names_a_document(self) -> None:
         for x in self.exchanges:
-            operation = x["operation"]
+            operation = self.operation_of(x)
             kind = self.kinds.get(operation)
             if kind == "graphql":
                 self.assertIn(operation, self.operations, f"{operation}: no document for the route")
