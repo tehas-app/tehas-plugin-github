@@ -185,8 +185,15 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         })
     }
 
-    fn wait_on(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
-        Err(self.answered("ticket_writes", "wait-on"))
+    /// The ticket made to wait by its realm function, one `POST` after
+    /// both issues and both waiting lists are read; the words the call
+    /// gives are the key and, for a ticket, the key of the item it
+    /// waits on.
+    fn wait_on(&self, key: wit_site::TicketKey, on: wit_site::Item) -> Answer<()> {
+        let given = vec![key_word(&key), item_word(&on)];
+        self.wrote("ticket-writes.wait_on", given, |w| {
+            writes_tickets::wait_on(w, &key, &on)
+        })
     }
 
     fn stop_waiting(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
@@ -260,6 +267,16 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         self.wrote("ticket-writes.set_target", given, |w| {
             writes_tickets::set_target(w, &key, target.as_ref())
         })
+    }
+}
+
+/// The word an item gives: the key of a ticket, the number of a
+/// change. A change is refused by the realm before its word is asked
+/// of anything.
+fn item_word(item: &wit_site::Item) -> String {
+    match item {
+        wit_site::Item::Ticket(key) => key_word(key),
+        wit_site::Item::Change(number) => number.clone(),
     }
 }
 

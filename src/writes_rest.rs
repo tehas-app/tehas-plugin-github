@@ -114,13 +114,15 @@ type Stored = (String, Vec<(String, String)>, String);
 /// word from, each with the field of the answer the word stands in and
 /// the one write it may go to: the login the account read answers goes
 /// into the assignees list of the assignees post, and the figure the
-/// issue read answers its `id` by goes into the sub-issues post. A
+/// issue read answers its `id` by goes into the sub-issues post and
+/// into the blocked-by post that begins a wait. A
 /// carrier reaches its write only where this call ran that read before
 /// the send and the read answered this very word, the way [`KEPT`]
 /// binds a stored body to the write its pair names.
-const CARRIED: [(&str, &str, &str); 2] = [
+const CARRIED: [(&str, &str, &str); 3] = [
     ("identity.user_by_id", "login", "issues.assignees"),
     ("issues.get", "id", "issues.sub_issues"),
+    ("issues.get", "id", "issues.wait"),
 ];
 
 /// One word this call's read answered for a carrier: the read's
@@ -1193,8 +1195,8 @@ mod tests {
     // The carriers: two kinds carry the word one of this call's reads
     // answered, each bound to its read and to its one write by CARRIED.
 
-    /// The account read and the assignees post, and the issue read and
-    /// the sub-issues post, of the laws below.
+    /// The account read and the assignees post, the issue read and the
+    /// sub-issues post and the blocked-by post, of the laws below.
     fn account() -> Call {
         Call {
             arguments: vec![("id".to_string(), "102".to_string())],
@@ -1224,6 +1226,18 @@ mod tests {
             operation: "issues.sub_issues",
             arguments: vec![("no".to_string(), "7".to_string())],
             body: Some(vec![("sub_issue_id", Field::Figure(figure))]),
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// The blocked-by post of issue 7 carrying a figure: the write the
+    /// new carrier row pairs with the issue read.
+    fn blocked_by(figure: u64) -> Write {
+        Write {
+            operation: "issues.wait",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![("issue_id", Field::Figure(figure))]),
             trigger: None,
             taken: None,
         }
@@ -1296,6 +1310,14 @@ mod tests {
             Err(Outcome::Refused(Refusal::Invalid))
         );
         assert_eq!(fake.asked.len(), 1, "the post was sent after all");
+        let mut fake = host(vec![status(200, r#"{"number": 7}"#)]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&blocked_by(3001230007), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1, "the blocked-by post was sent after all");
     }
 
     /// The figure arm sends a JSON number of the code's own: the body
@@ -1324,15 +1346,42 @@ mod tests {
             Err(Outcome::Refused(Refusal::Invalid))
         );
         assert_eq!(fake.asked.len(), 1);
+        // The blocked-by post is the read's other paired write: it sends
+        // the figure its read answered, as a JSON number of the code's
+        // own, and the figure it did not answer is refused before the
+        // send.
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230007, "number": 7}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&blocked_by(3001230007), landed),
+            Ok((201, b"{}".to_vec()))
+        );
+        let sent = String::from_utf8(fake.asked[1].body.clone().unwrap()).expect("text");
+        assert_eq!(sent, r#"{"issue_id":3001230007}"#);
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230007, "number": 7}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&blocked_by(1), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1);
     }
 
-    /// The two posts stay inside the writes pool: each is a rest `POST`
-    /// of it, no read may ask one, and a send reaches the host through
-    /// the pool's one rule.
+    /// The three posts stay inside the writes pool: each is a rest
+    /// `POST` of it, no read may ask one, and a send reaches the host
+    /// through the pool's one rule.
     #[test]
-    fn the_two_posts_stay_inside_the_writes_pool() {
+    fn the_three_posts_stay_inside_the_writes_pool() {
         let m = mapping();
-        for operation in ["issues.assignees", "issues.sub_issues"] {
+        for operation in ["issues.assignees", "issues.sub_issues", "issues.wait"] {
             let route = m.route(operation).expect("the committed route");
             assert_eq!(route.kind, Kind::Rest, "{operation}");
             assert_eq!(route.method.as_deref(), Some("POST"), "{operation}");
