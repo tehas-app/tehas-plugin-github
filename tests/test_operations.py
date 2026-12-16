@@ -125,8 +125,9 @@ class Standing(unittest.TestCase):
     save the pull documents that always did."""
 
     # The documents whose answers fill a ticket digest: the issues list,
-    # the closed reads, the search pages, and the open work board with
-    # its windowed variants.
+    # the closed reads, the search pages, the open work board with its
+    # windowed variants, and the closed and target board lists, each with
+    # and without its nested closers.
     DIGEST_FILLING = {
         "IssueList",
         "ClosedMarked",
@@ -138,6 +139,10 @@ class Standing(unittest.TestCase):
         "OpenWorkChanges",
         "OpenWorkEvents",
         "OpenWorkEventsChanges",
+        "BoardClosed",
+        "BoardClosedClosers",
+        "BoardTarget",
+        "BoardTargetClosers",
     }
     # The pull documents: the only others that ask the standing word.
     PULLS = {
@@ -149,7 +154,6 @@ class Standing(unittest.TestCase):
         "PullsListBodies",
         "PullsListViewer",
         "PullsListViewerBodies",
-        "DeltaPulls",
         "DeltaPullsOldest",
     }
 

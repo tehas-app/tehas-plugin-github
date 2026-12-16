@@ -45,9 +45,10 @@ SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
 # tests/routes_schema/README.md).
 SCHEMA_SHA256 = "1cc7e8fa745de36276002b53fe6ec1d3ac4b79f7bcd15915d3896990c4c12946"
 MANIFEST = ROOT / "tehas-plugin.json"
-# The persisted operations stay the factory's corpus, byte for byte: the
-# table adds no graphql route, and every write goes over REST.
-OPERATIONS_SHA256 = "a6ffbd46d5dc788d36729e5ffa9990bf0db418e373e3c77f5d76cfc30904a719"
+# The persisted operations are the plugin's own corpus now, held to these
+# bytes: the table adds no graphql route the documents do not answer, and
+# every write goes over REST.
+OPERATIONS_SHA256 = "0286a8b8ad079f2c2ccecb1193e8d140f680a02447a7989630b2af787103ddb6"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names
@@ -476,8 +477,8 @@ class Intents(unittest.TestCase):
 
 
 class NoMutation(unittest.TestCase):
-    """(c) No route is a mutation, and the persisted operations stay the
-    factory's corpus."""
+    """(c) No route is a mutation, and every persisted operation stays a
+    query."""
 
     def test_no_route_is_a_mutation(self) -> None:
         for route in routes_of(table()):
