@@ -104,12 +104,21 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
             if variable.source == "adapter" {
                 // The component's own plain values, by ruling: the
                 // issue number and the page mark the by-number comment
-                // edits walk carries.
+                // edits walk carries, and the board's own page cursor
+                // and closed stamp on its four documents.
                 assert!(
                     matches!(
                         (route.operation.as_str(), variable.name.as_str(), variable.ty.as_str()),
                         ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
+                            | ("BoardClosed", "after", "cursor")
+                            | ("BoardClosed", "since", "datetime")
+                            | ("BoardClosedClosers", "after", "cursor")
+                            | ("BoardClosedClosers", "since", "datetime")
+                            | ("BoardTarget", "after", "cursor")
+                            | ("BoardTarget", "since", "datetime")
+                            | ("BoardTargetClosers", "after", "cursor")
+                            | ("BoardTargetClosers", "since", "datetime")
                     ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
