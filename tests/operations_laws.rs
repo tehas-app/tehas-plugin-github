@@ -89,7 +89,8 @@ fn a_graphql_request_is_exactly_the_object_the_host_gate_takes() {
 /// The one ruled departure from the factory's bytes: on every persisted
 /// graphql route `owner` and `name` are instance words, and every other
 /// variable is an argument word the host fills from the port call in
-/// flight. Nothing else is an instance word. The ruled departure the
+/// flight, or an adapter word the component names when it is a plain
+/// value. Nothing else is an instance word. The ruled departure the
 /// board's closed and target reads add: on those four documents alone,
 /// the paging cursor and the closed stamp are words the component gives
 /// itself, each a plain value of its kind (`cursor`, `datetime`), which
@@ -100,6 +101,31 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
     let m = committed();
     for route in m.routes.iter().filter(|r| r.kind == Kind::Graphql) {
         for variable in &route.variables {
+            if variable.source == "adapter" {
+                // The component's own plain values, by ruling: the
+                // issue number and the page mark the by-number comment
+                // edits walk carries, and the board's own page cursor
+                // and closed stamp on its four documents.
+                assert!(
+                    matches!(
+                        (route.operation.as_str(), variable.name.as_str(), variable.ty.as_str()),
+                        ("IssueCommentEdits", "number", "number")
+                            | ("IssueCommentEdits", "cursor", "cursor")
+                            | ("BoardClosed", "after", "cursor")
+                            | ("BoardClosed", "since", "datetime")
+                            | ("BoardClosedClosers", "after", "cursor")
+                            | ("BoardClosedClosers", "since", "datetime")
+                            | ("BoardTarget", "after", "cursor")
+                            | ("BoardTarget", "since", "datetime")
+                            | ("BoardTargetClosers", "after", "cursor")
+                            | ("BoardTargetClosers", "since", "datetime")
+                    ),
+                    "{}: the variable {} is no ruled adapter word",
+                    route.operation,
+                    variable.name
+                );
+                continue;
+            }
             let want = match variable.name.as_str() {
                 "owner" | "name" => "instance",
                 "after" | "since"
@@ -290,6 +316,12 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
     ("CommentsHistory", "ids"),
 ];
 
+/// The one page-mark word kept by ruling, beside the `ids` above: the
+/// document declares `String` and the table answers with the committed
+/// word `cursor`, the page mark's own shape, the word the by-number
+/// comment edits walk carries between pages.
+const MARK_EXCEPTIONS: [(&str, &str); 1] = [("IssueCommentEdits", "cursor")];
+
 /// The ruled deviations of the board's closed and target reads, beside
 /// [`ID_EXCEPTIONS`]: the paging cursor of the four documents, each a
 /// plain `String` of its document, held to the table's word `cursor`
@@ -456,7 +488,9 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
                 }
                 continue;
             }
-            if CURSOR_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+            if MARK_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str()))
+                || CURSOR_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str()))
+            {
                 if document_ty != "String" || held != Some("cursor") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no String of the ruling",
