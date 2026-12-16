@@ -34,7 +34,6 @@ the issue named in full by its repository and number.
 | code_host.branch-checks with no check name | `BranchChecks` requires a check name, so every check of a branch cannot be asked | tehas-app/tehas-factory#4602 |
 | tickets.history with a window of the last n | the last document stays unregistered until the factory change lands | tehas-app/tehas-factory#4540 |
 | code_host.activity with a window of the last n | the last document stays unregistered until the factory change lands | tehas-app/tehas-factory#4540 |
-| tickets.note-edits | `CommentsHistory` asks by a global id that names no repository and selects none of the comment's, so no answer can be held to the instance's project | tehas-app/tehas-factory#4604 |
 | blueprints.comment-edits | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | blueprints.comment-edits-of | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | code_host.recent-tags | `Tags` lists refs by name, not by time, so the newest cannot be told | tehas-app/tehas-factory#4605 |

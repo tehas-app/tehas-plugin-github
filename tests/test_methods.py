@@ -160,7 +160,7 @@ ISSUE_WRITES: dict[str, str] = {
 
 # The words the gate has a type of (table.rs, `typed`): the contract's
 # list without `id`, which the host refuses as a ty.
-GATE_BASE = r"(?:number|bigid|sha|ref|tag|label|login|datetime|bool|text\([1-9][0-9]*\))"
+GATE_BASE = r"(?:number|bigid|sha|ref|tag|label|login|datetime|bool|cursor|text\([1-9][0-9]*\))"
 GATE_WORD = re.compile(rf"(?:{GATE_BASE}|list\({GATE_BASE}\))\??")
 
 

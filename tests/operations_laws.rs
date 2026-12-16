@@ -89,12 +89,29 @@ fn a_graphql_request_is_exactly_the_object_the_host_gate_takes() {
 /// The one ruled departure from the factory's bytes: on every persisted
 /// graphql route `owner` and `name` are instance words, and every other
 /// variable is an argument word the host fills from the port call in
-/// flight. Nothing else is an instance word.
+/// flight, or an adapter word the component names when it is a plain
+/// value. Nothing else is an instance word.
 #[test]
 fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
     let m = committed();
     for route in m.routes.iter().filter(|r| r.kind == Kind::Graphql) {
         for variable in &route.variables {
+            if variable.source == "adapter" {
+                // The component's own plain values, by ruling: the
+                // issue number and the page mark the by-number comment
+                // edits walk carries.
+                assert!(
+                    matches!(
+                        (route.operation.as_str(), variable.name.as_str(), variable.ty.as_str()),
+                        ("IssueCommentEdits", "number", "number")
+                            | ("IssueCommentEdits", "cursor", "cursor")
+                    ),
+                    "{}: the variable {} is no ruled adapter word",
+                    route.operation,
+                    variable.name
+                );
+                continue;
+            }
             let want = match variable.name.as_str() {
                 "owner" | "name" => "instance",
                 _ => "argument",
@@ -274,6 +291,12 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
     ("CommentsHistory", "ids"),
 ];
 
+/// The one page-mark word kept by ruling, beside the `ids` above: the
+/// document declares `String` and the table answers with the committed
+/// word `cursor`, the page mark's own shape, the word the by-number
+/// comment edits walk carries between pages.
+const MARK_EXCEPTIONS: [(&str, &str); 1] = [("IssueCommentEdits", "cursor")];
+
 /// Whether the word is `text(N)` with N a positive integer, the table's
 /// own text.
 fn text_word(word: &str) -> bool {
@@ -417,6 +440,17 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
                 if document_ty != "[ID!]!" || held != Some("bigid") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no [ID!]! of the ruling",
+                        route.operation,
+                        name,
+                        held.unwrap_or("<none>"),
+                    ));
+                }
+                continue;
+            }
+            if MARK_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+                if document_ty != "String" || held != Some("cursor") {
+                    failures.push(format!(
+                        "{}\t{}\t{}\t{document_ty} is no String of the ruling",
                         route.operation,
                         name,
                         held.unwrap_or("<none>"),

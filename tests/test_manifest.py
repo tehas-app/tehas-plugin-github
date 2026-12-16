@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "1df51e959d1ac5f4ce2df2a46da84bb8255939d396c00e4c2af30a873d78a093"
+ROUTES_SHA256 = "32ae8b3a8a0c9ceb09c64ec0f1cbcb0d3228af545f2c4b3cf8679d958ca44738"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -120,7 +120,7 @@ ROUTES_SHA256 = "1df51e959d1ac5f4ce2df2a46da84bb8255939d396c00e4c2af30a873d78a09
 # BASE_WORDS or text(N) with N a positive integer with no leading 0; a
 # word is a base word or list( one base word, itself with an optional
 # ? ), the whole with an optional trailing ?.
-BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "id")
+BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "cursor", "id")
 BASE_WORD = "(?:" + "|".join(BASE_WORDS) + r"|text\([1-9][0-9]*\))"
 TYPED_WORD = re.compile(rf"(?:{BASE_WORD}|list\({BASE_WORD}\??\))\??")
 HOST_COMPOSITES = frozenset({"head", "search"})
@@ -288,6 +288,19 @@ class Data(unittest.TestCase):
                 self.assertIsInstance(variable, dict)
                 assert isinstance(variable, dict)
                 name = variable.get("name")
+                if variable.get("source") == "adapter":
+                    # The component's own plain values, by ruling: the
+                    # issue number and the page mark the by-number
+                    # comment edits walk carries.
+                    self.assertIn(
+                        (route.get("operation"), name, variable.get("ty")),
+                        (
+                            ("IssueCommentEdits", "number", "number"),
+                            ("IssueCommentEdits", "cursor", "cursor"),
+                        ),
+                        f"{route.get('operation')}: {name} is no ruled adapter word",
+                    )
+                    continue
                 want = "instance" if name in ("owner", "name") else "argument"
                 self.assertEqual(
                     variable.get("source"),

@@ -811,6 +811,16 @@ const SERVED_READS: &[ServedRead] = &[
         method: "find-marked-comments",
         operation: "tickets.find_marked_comments",
     },
+    ServedRead {
+        port: "tickets",
+        method: "note-edits",
+        operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "note-edits-comment",
+        operation: "comments.get",
+    },
     // @registry:end served-reads
 ];
 
