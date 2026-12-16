@@ -20,18 +20,12 @@ fn every_write_on_an_opened_handle_is_refused_unasked_and_recorded() {
         by: by(),
         caller: None,
     };
-    let ticket_calls: Vec<RefusedCall<TicketWrites>> = vec![
-        (
-            "wait-on",
-            held(move |h: &TicketWrites| h.wait_on(key(), wit_site::Item::Ticket(key()))),
-        ),
-        (
-            "stop-waiting",
-            held(move |h: &TicketWrites| {
-                h.stop_waiting(key(), wit_site::Item::Change("4".to_string()))
-            }),
-        ),
-    ];
+    let ticket_calls: Vec<RefusedCall<TicketWrites>> = vec![(
+        "stop-waiting",
+        held(move |h: &TicketWrites| {
+            h.stop_waiting(key(), wit_site::Item::Change("4".to_string()))
+        }),
+    )];
     law(&tickets, ticket_calls, TicketWrites::take_reports, created);
 }
 
@@ -422,6 +416,214 @@ fn a_ticket_asked_to_be_its_own_part_is_refused_unasked() {
         "{got:?}"
     );
     assert!(asked.is_empty(), "the cycle asked the host: {asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+}
+
+/// The issue `number`, its `id` figure, as a read of the issue answers.
+fn issue_answer(number: u64, id: u64) -> Result<Answer, Error> {
+    Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: format!(
+            r#"{{"id":{id},"number":{number},"html_url":"https://github.com/acme/widget/issues/{number}","title":"Plan","body":"","state":"open","comments":0}}"#
+        )
+        .into_bytes(),
+    })
+}
+
+/// The waiting list of an issue, as the blocked-by read answers it:
+/// one member per number asked.
+fn waiting(numbers: &[u64]) -> Result<Answer, Error> {
+    let list: Vec<String> = numbers
+        .iter()
+        .map(|n| format!(r#"{{"id":30012300{n},"number":{n}}}"#))
+        .collect();
+    Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: format!("[{}]", list.join(",")).into_bytes(),
+    })
+}
+
+/// The wait begun reads both issues and both waiting lists, and posts
+/// once to the issue's blocked-by list, carrying the figure the other
+/// issue's read answered its `id` by: five asks, one of them a write,
+/// with nothing on the tally.
+#[test]
+fn the_wait_on_reads_both_issues_and_posts_the_figure_it_answered() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let posted = Ok(Answer {
+        status: 201,
+        headers: Vec::new(),
+        body: br#"{"issue":{"number":7},"blocking_issue":{"number":8}}"#.to_vec(),
+    });
+    let (got, asked) = through(
+        vec![
+            issue_answer(7, 3001230007),
+            issue_answer(8, 3001230008),
+            waiting(&[]),
+            waiting(&[]),
+            posted,
+        ],
+        || {
+            tickets.wait_on(
+                key(),
+                wit_site::Item::Ticket(wit_site::TicketKey::Number("8".to_string())),
+            )
+        },
+    );
+    got.expect("the ticket made to wait");
+    assert_eq!(asked.len(), 5, "{asked:?}");
+    assert!(asked[..4].iter().all(|r| r.method == "GET"), "{asked:?}");
+    assert_eq!(asked[4].method, "POST");
+    let body = String::from_utf8(asked[4].body.clone().expect("a body"));
+    assert_eq!(body.expect("text"), r#"{"issue_id":3001230008}"#);
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// A wait already there is done with nothing sent: the reads of both
+/// issues and both waiting lists go, the post does not.
+#[test]
+fn a_wait_already_there_is_done_with_nothing_sent() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let (got, asked) = through(
+        vec![
+            issue_answer(7, 3001230007),
+            issue_answer(8, 3001230008),
+            waiting(&[8]),
+            waiting(&[]),
+        ],
+        || {
+            tickets.wait_on(
+                key(),
+                wit_site::Item::Ticket(wit_site::TicketKey::Number("8".to_string())),
+            )
+        },
+    );
+    got.expect("the wait already there");
+    assert_eq!(asked.len(), 4, "the post asked beyond the reads: {asked:?}");
+    assert!(tickets.take_reports().is_empty());
+}
+
+/// A wait that would close a loop is refused the cycle: the reads go,
+/// the post does not, and the refusal is one row of the tally.
+#[test]
+fn a_wait_that_would_close_a_loop_is_refused_and_never_posts() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let (got, asked) = through(
+        vec![
+            issue_answer(7, 3001230007),
+            issue_answer(8, 3001230008),
+            waiting(&[]),
+            waiting(&[7]),
+        ],
+        || {
+            tickets.wait_on(
+                key(),
+                wit_site::Item::Ticket(wit_site::TicketKey::Number("8".to_string())),
+            )
+        },
+    );
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Cycle))
+        ),
+        "{got:?}"
+    );
+    assert_eq!(asked.len(), 4, "the post went after the cycle: {asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+}
+
+/// A ticket asked to wait on itself is refused the cycle before any
+/// request, and a change is refused as unsupported before any request
+/// too: one row of the tally each, and the host asked nothing.
+#[test]
+fn a_ticket_asked_to_wait_on_itself_or_a_change_is_refused_unasked() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let (got, asked) = through(Vec::new(), || {
+        tickets.wait_on(
+            key(),
+            wit_site::Item::Ticket(wit_site::TicketKey::Number("7".to_string())),
+        )
+    });
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Cycle))
+        ),
+        "{got:?}"
+    );
+    assert!(asked.is_empty(), "the cycle asked the host: {asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+    let (got, asked) = through(Vec::new(), || {
+        tickets.wait_on(key(), wit_site::Item::Change("31".to_string()))
+    });
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(world::Refusal::Unsupported))
+        ),
+        "{got:?}"
+    );
+    assert!(asked.is_empty(), "the change asked the host: {asked:?}");
+    assert_eq!(tickets.take_reports().len(), 1);
+}
+
+/// The answer of the post that names another issue than the one asked
+/// is refused as unread, once, on the handle's tally: the write does
+/// not rest on its status alone.
+#[test]
+fn a_wait_whose_answer_names_another_issue_is_refused() {
+    let tickets = TicketWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let posted = Ok(Answer {
+        status: 201,
+        headers: Vec::new(),
+        body: br#"{"issue":{"number":7},"blocking_issue":{"number":9}}"#.to_vec(),
+    });
+    let (got, asked) = through(
+        vec![
+            issue_answer(7, 3001230007),
+            issue_answer(8, 3001230008),
+            waiting(&[]),
+            waiting(&[]),
+            posted,
+        ],
+        || {
+            tickets.wait_on(
+                key(),
+                wit_site::Item::Ticket(wit_site::TicketKey::Number("8".to_string())),
+            )
+        },
+    );
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Unread(world::Unread::Inconsistent))
+        ),
+        "{got:?}"
+    );
+    assert_eq!(asked.len(), 5, "{asked:?}");
     assert_eq!(tickets.take_reports().len(), 1);
 }
 

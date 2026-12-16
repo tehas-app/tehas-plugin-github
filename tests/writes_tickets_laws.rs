@@ -52,6 +52,8 @@ const ACCOUNT: &str = "identity.user_by_id";
 const ASSIGNEES: &str = "issues.assignees";
 const PARENT: &str = "issues.parent";
 const SUB_ISSUES: &str = "issues.sub_issues";
+const BLOCKED_BY: &str = "issues.blocked_by";
+const WAIT: &str = "issues.wait";
 
 // --------------------------------------------------------- the recordings
 
@@ -1876,6 +1878,7 @@ const WRITE_METHODS: &[&str] = &[
     "ticket-writes.set_kind",
     "ticket-writes.set_target",
     "ticket-writes.unmark",
+    "ticket-writes.wait_on",
 ];
 
 /// Every name of the list holds writes of at least one in the methods
@@ -2793,3 +2796,333 @@ fn a_part_added_holds_to_the_one_write_its_entry_names() {
     );
 }
 
+// ============================================== the wait
+
+/// The words the export gives a wait begun (adapter_export/ticket_writes.rs,
+/// `wait_on`): the key and, for a ticket, the key of the item it waits on.
+fn wait_words(k: &str, on: &str) -> Vec<String> {
+    vec![k.to_string(), on.to_string()]
+}
+
+/// The waiting list of an issue, as the blocked-by read answers it:
+/// one member per number asked, its figure beside its number.
+fn waiting(numbers: &[u64]) -> Result<Answer, Error> {
+    let list: Vec<Value> = numbers
+        .iter()
+        .map(|n| serde_json::json!({ "id": 3_001_230_000u64 + n, "number": n }))
+        .collect();
+    raw(200, &Value::Array(list).to_string())
+}
+
+/// The answer of the post that begins a wait: GitHub names both issues,
+/// the one that waits and the one it now waits on.
+fn wait_posted(no: u64, on: u64) -> Result<Answer, Error> {
+    raw(
+        201,
+        &serde_json::json!({
+            "issue": { "number": no },
+            "blocking_issue": { "number": on },
+        })
+        .to_string(),
+    )
+}
+
+/// The item the laws ask: a ticket by its number.
+fn ticket_on(n: &str) -> wit::Item {
+    wit::Item::Ticket(key(n))
+}
+
+/// The wait begun reads both issues and both waiting lists before any
+/// send, and posts once to the issue's blocked-by list, carrying the
+/// figure the other issue's read answered its `id` by: a wait already
+/// there is done with the reads alone, and the post's answer must name
+/// both numbers — another number is `Unread(Inconsistent)`, an answer
+/// that holds neither figure `Unread(Malformed)`, both past the send.
+#[test]
+fn a_wait_begun_reads_both_issues_and_posts_the_figure_the_other_answered() {
+    let m = mapping();
+    let no_waits = || {
+        Fake::new(&m)
+            .under(&[GET, BLOCKED_BY, WAIT])
+            .on(GET, answer(200, "issue-7.json"))
+            .on(BLOCKED_BY, waiting(&[]))
+    };
+    // The reads go in order: the waiting issue, the blocking issue, and
+    // each one's list; the post carries the figure of the blocking one.
+    let mut fake = no_waits()
+        .on(GET, answer(200, "issue-12.json"))
+        .on(WAIT, wait_posted(7, 12));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, WAIT]);
+    assert_eq!(
+        fake.body_of(WAIT),
+        serde_json::json!({ "issue_id": 3_001_230_012u64 })
+    );
+    // A wait already there is done with nothing sent, the reads of both
+    // issues and both lists having gone.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[12]));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY],
+        "a post went for a wait already there"
+    );
+    // The answer that names another issue than the one asked, and the
+    // answer that names no issue at all: refused past the send, the
+    // write never resting on its status alone.
+    for (answer_, want) in [
+        (
+            wait_posted(7, 9),
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (
+            wait_posted(12, 12),
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (raw(201, "{}"), Outcome::Unread(Unread::Malformed)),
+    ] {
+        let mut fake = no_waits().on(GET, answer(200, "issue-12.json")).on(WAIT, answer_);
+        let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+        assert_eq!(
+            writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+            Err(want.clone()),
+            "{want:?}"
+        );
+        assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, WAIT]);
+    }
+}
+
+/// The refusals of the wait begun, all of them before any request: a
+/// change, which GitHub lets no issue wait on, is `Refused(Unsupported)`;
+/// a ticket waiting on itself is `Refused(Cycle)`; a key that is no
+/// number is `Refused(Invalid)`. Nothing is asked of the host.
+#[test]
+fn a_wait_refused_before_the_reads_asks_nothing() {
+    let m = mapping();
+    let mut fake = Fake::new(&m);
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "31"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &wit::Item::Change("31".to_string())),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert!(fake.asked.is_empty(), "the change asked the host");
+    let mut fake = Fake::new(&m);
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "7"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("7")),
+        Err(Outcome::Refused(Refusal::Cycle))
+    );
+    assert!(fake.asked.is_empty(), "the self-wait asked the host");
+    for (no, on) in [("v2", "12"), ("7", "0"), ("7", "07"), ("7", "x")] {
+        let mut fake = Fake::new(&m);
+        let mut w = Writer::new(&mut fake, Some(&m), None, wait_words(no, on));
+        assert_eq!(
+            writes_tickets::wait_on(&mut w, &key(no), &ticket_on(on)),
+            invalid(),
+            "{no} {on}"
+        );
+        assert!(fake.asked.is_empty(), "{no} {on}: a request went out");
+    }
+}
+
+/// The cycle of a wait closed at any remove: the asked issue among
+/// what the other waits on, at the first remove or a deeper one, is
+/// `Refused(Cycle)` with nothing sent; the walk of more issues than it
+/// goes is `Unread(Cut)`.
+#[test]
+fn a_wait_that_would_close_a_loop_is_refused_and_never_posts() {
+    let m = mapping();
+    // The other waits on the asked issue itself.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(BLOCKED_BY, waiting(&[7]));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Refused(Refusal::Cycle))
+    );
+    assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY]);
+    // A remove deeper: the other waits on 9, and 9 waits on the asked
+    // issue; the walk asks the next lists and stops at the loop.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(BLOCKED_BY, waiting(&[9]))
+        .on(BLOCKED_BY, waiting(&[7]));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Refused(Refusal::Cycle))
+    );
+    assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, BLOCKED_BY]);
+    // The walk of more issues than it goes: a hundred and one issues at
+    // the first remove cut it before their lists are asked.
+    let many: Vec<u64> = (100..201).collect();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(BLOCKED_BY, waiting(&many));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Unread(Unread::Cut))
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY],
+        "the walk went past its bound"
+    );
+}
+
+/// The reads of the wait begun fail closed, with nothing sent: a
+/// passing failure of any read is its outcome with `sent: No`, a
+/// blocking issue gone is `NotFound`, an answer that does not read is
+/// `Unread(Malformed)`, and an issue gone inside the walk is a dead
+/// end the wait posts past.
+#[test]
+fn a_read_of_the_wait_begun_fails_closed_with_nothing_sent() {
+    let m = mapping();
+    // A time limit on the first read: its outcome, nothing asked after.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, timeout());
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Unavailable {
+            why: Passing::Timeout,
+            sent: Sent::No,
+        })
+    );
+    assert_eq!(fake.operations(), [GET]);
+    // The blocking issue gone: `NotFound` with nothing sent.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, raw(404, r#"{"message":"Not Found"}"#));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::NotFound)
+    );
+    assert_eq!(fake.operations(), [GET, GET]);
+    // A pull request standing as the blocking issue: its failure, the
+    // reads never reaching the lists.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "pull-8.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::NotFound)
+    );
+    assert_eq!(fake.operations(), [GET, GET]);
+    // A list whose member names no number does not read.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, raw(200, r#"[{"id":1}]"#));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Unread(Unread::Malformed))
+    );
+    assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY]);
+    // An issue read whose answer holds no figure of its `id`: refused,
+    // the read before the send never reaching a word for the body.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(
+            GET,
+            raw(
+                200,
+                r#"{"number":7,"html_url":"https://github.com/acme/widget/issues/7"}"#,
+            ),
+        );
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Unread(Unread::Malformed))
+    );
+    assert_eq!(fake.operations(), [GET]);
+    // An issue gone inside the walk is a dead end: its list is not
+    // there, the walk moves on, and the wait posts.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(BLOCKED_BY, waiting(&[9]))
+        .on(BLOCKED_BY, raw(404, r#"{"message":"Not Found"}"#))
+        .on(WAIT, wait_posted(7, 12));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, BLOCKED_BY, WAIT]
+    );
+}
+
+/// The cap of the wait begun: the entry names one write; the second
+/// call's post is refused before the request, its reads alone having
+/// gone.
+#[test]
+fn a_wait_begun_holds_to_the_one_write_its_entry_names() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(WAIT, wait_posted(7, 12));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12")).capped(1);
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert_eq!(
+        fake.operations(),
+        [
+            GET,
+            GET,
+            BLOCKED_BY,
+            BLOCKED_BY,
+            WAIT,
+            GET,
+            GET,
+            BLOCKED_BY,
+            BLOCKED_BY
+        ],
+        "a second post went past the cap"
+    );
+}

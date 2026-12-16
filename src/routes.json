@@ -266,6 +266,34 @@
       ]
     },
     {
+      "operation": "issues.blocked_by",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues/{number}/dependencies/blocked_by",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
       "operation": "comments.get",
       "kind": "rest",
       "method": "GET",
@@ -574,6 +602,34 @@
       "kind": "rest",
       "method": "POST",
       "path": "/repos/{owner}/{repo}/issues/{no}/sub_issues",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "no",
+          "ty": "number",
+          "source": "intent"
+        }
+      ]
+    },
+    {
+      "operation": "issues.wait",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by",
       "origin": "api",
       "pools": [
         "writes"
@@ -4991,6 +5047,18 @@
         "issues.get",
         "issues.parent",
         "issues.sub_issues"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
+    "ticket-writes.wait_on": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "issues.get",
+        "issues.blocked_by",
+        "issues.wait"
       ],
       "intent": {
         "no": "number"
