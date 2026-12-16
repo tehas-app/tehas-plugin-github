@@ -724,7 +724,7 @@ fn find_marked_crosses_the_open_word_to_the_state_word() {
     }
 }
 
-/// Any read that fails is the answer: a ticket not read is never left
+/// A read that fails is the answer: a ticket not read is never left
 /// out. The list, a whole read and a notes page each fail the whole
 /// call with their own outcome, recorded once.
 #[test]

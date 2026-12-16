@@ -536,7 +536,7 @@ fn marked_tickets(
             serde_json::from_slice(&answer.body).map_err(|_| Outcome::Unread(Unread::Malformed))?;
         let items = root
             .as_array()
-            .ok_or_else(|| Outcome::Unread(Unread::Malformed))?;
+            .ok_or(Outcome::Unread(Unread::Malformed))?;
         if items.len() > MARKED_PER_PAGE {
             return Err(Outcome::Unread(Unread::Inconsistent));
         }
@@ -549,7 +549,7 @@ fn marked_tickets(
                 .get("number")
                 .and_then(serde_json::Value::as_u64)
                 .filter(|n| *n > 0)
-                .ok_or_else(|| Outcome::Unread(Unread::Malformed))?;
+                .ok_or(Outcome::Unread(Unread::Malformed))?;
             hits.push(number);
             if hits.len() > MARKED_MAX {
                 return Err(Outcome::Unread(Unread::Cut));
@@ -603,7 +603,7 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// before the notes were asked and did not vouch, and the read is
 /// `Unread(Cut)`, never a short answer (the industry, whose cut
 /// re-read without notes keeps the hit where the body vouches and cuts
-/// the call where it does not). Any read that fails is the answer: a
+/// the call where it does not). A read that fails is the answer: a
 /// ticket not read is never left out.
 fn marked_hit(
     host: &mut IssueAsk,
@@ -662,7 +662,7 @@ fn marked_hit(
             if !marked_ours(&comment.author) {
                 continue;
             }
-            if edited.iter().any(|id| *id == comment.id) {
+            if edited.contains(&comment.id) {
                 // The marker is ours and the answer carries a word of
                 // an edit: the whole call refuses, before any further
                 // ask, the editor no rest answer names.
@@ -703,7 +703,7 @@ fn edited_notes(body: &[u8]) -> Result<Vec<String>, Outcome> {
         serde_json::from_slice(body).map_err(|_| Outcome::Unread(Unread::Malformed))?;
     let items = root
         .as_array()
-        .ok_or_else(|| Outcome::Unread(Unread::Malformed))?;
+        .ok_or(Outcome::Unread(Unread::Malformed))?;
     Ok(items
         .iter()
         .filter(|item| {
