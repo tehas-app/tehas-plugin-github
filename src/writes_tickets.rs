@@ -753,7 +753,11 @@ pub fn assign<T: Transport>(
 /// other failure of that read is its outcome, nothing sent. Then the
 /// child's own issue is read, held whole ([`issue_of`]), and one `POST`
 /// of the parent's sub-issues carries the figure that read answered its
-/// `id` by, as the seam's [`Field::Figure`].
+/// `id` by, as the seam's [`Field::Figure`]. The answer must be a list
+/// carrying that figure, the way the assignees answer carries the login
+/// it sent: a list that leaves the child out is `Unread(Inconsistent)`
+/// and an answer that is no list `Unread(Malformed)`, never a write
+/// resting on its status alone.
 pub fn add_part<T: Transport>(
     w: &mut Writer<'_, T>,
     parent: &wit_site::TicketKey,
@@ -780,7 +784,22 @@ pub fn add_part<T: Transport>(
         trigger: None,
         taken: None,
     };
-    w.send(&write, |_, _, _| Ok(()))
+    let read = |_: u16, _: &[(String, String)], b: &[u8]| {
+        let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
+        let list = v.as_array().ok_or_else(malformed)?;
+        let listed = list.iter().any(|i| {
+            i.get("id")
+                .and_then(Value::as_u64)
+                .filter(|n| *n > 0)
+                == Some(figure)
+        });
+        if listed {
+            Ok(())
+        } else {
+            Err(Outcome::Unread(Unread::Inconsistent))
+        }
+    };
+    w.send(&write, read)
 }
 
 /// The number of the parent an answer names, held to be an issue: an
