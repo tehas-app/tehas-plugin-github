@@ -1,7 +1,7 @@
 # schema/
 
 A byte copy of tehas's manifest schema, `api/plugin-manifest.schema.json`
-from tehas-factory's `v2.1` branch, as tehas-factory#3435 left it. The
+from tehas-factory at the reach head `cb0164354c4a15744185d7e891f15a6e2070f39e`. The
 manifest test (`tests/test_manifest.py`) reads the manifest against it,
 as coding standard std4 R14 asks of a plugin's own tests.
 
