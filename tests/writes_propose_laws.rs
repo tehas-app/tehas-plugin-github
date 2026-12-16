@@ -1389,3 +1389,41 @@ fn every_appended_git_row_equals_its_committed_twin() {
         "the move has a committed row: the helper, the header and this law need retelling"
     );
 }
+
+/// The conservative side of the standing change's reading, pinned: an
+/// answer that names no draft, the field absent or null, cannot be
+/// held to the draft the call asked, so it is held to differ and the
+/// answer says so by [`Stood::differs`]. The change still answers
+/// itself, at the head the site holds it at, with nothing sent, no git
+/// route asked and no file read.
+#[test]
+fn a_standing_change_that_names_no_draft_is_held_to_differ_and_says_so() {
+    let m = mapping();
+    for (what, pull) in [
+        (
+            "no draft field",
+            edited("pulls-of-head-41.json", |v| {
+                v[0].as_object_mut().expect("a pull").remove("draft");
+            }),
+        ),
+        (
+            "a null draft field",
+            edited("pulls-of-head-41.json", |v| {
+                v[0]["draft"] = Value::Null;
+            }),
+        ),
+    ] {
+        let p = proposal();
+        let mut fake = Fake::new(&m)
+            .on("repos.get", answer(200, "repos-get-widget.json"))
+            .on("pulls.by_head", bytes(200, pull));
+        let mut files = FakeFiles::one();
+        let stood = press(&m, &mut fake, &mut files, &p).expect("the standing change answers");
+        assert!(stood.differs, "{what}: a silent draft was held as asked");
+        assert_eq!(stood.proposed.change.id, "41", "{what}");
+        assert_eq!(stood.proposed.head, HEAD_SHA, "{what}");
+        assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"], "{what}");
+        assert_eq!(fake.writes(), 0, "{what}");
+        assert!(files.asked.is_empty(), "{what}: a file was read for nothing");
+    }
+}
