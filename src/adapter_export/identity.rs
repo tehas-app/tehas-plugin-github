@@ -23,24 +23,50 @@ impl wit_site::GuestIdentity for Identity {
         self.read_words("identity", "me", no_words(), read_viewer)
     }
 
-    fn standing(&self, _who: wit_site::AccountId) -> Answer<wit_site::Standing> {
-        Err(self.answered("identity", "standing"))
+    /// A served read of two questions (`reads_identity::standing`): the
+    /// account read of the id, then the collaborator permission read by
+    /// the login that id has now, its grant word read through the cap;
+    /// the whole number rule of the id holds before any request.
+    fn standing(&self, who: wit_site::AccountId) -> Answer<wit_site::Standing> {
+        let mut host = IssueAsk {
+            port: "identity",
+            caller: self.caller.clone(),
+        };
+        crate::reads_identity::standing(&mut host, &who)
+            .map_err(|outcome| self.recorded("identity", outcome))
     }
 
     fn account(&self, _who: wit_site::AccountId) -> Answer<wit_site::Account> {
         Err(self.answered("identity", "account"))
     }
 
-    fn account_by_login(&self, _login: wit_site::Login) -> Answer<wit_site::Account> {
-        Err(self.answered("identity", "account-by-login"))
+    /// A served read of one question (`reads_identity::account_by_login`):
+    /// REST's account of the login as given, held to the login asked;
+    /// a login GitHub never gives is `Refused(Invalid)` before any
+    /// request.
+    fn account_by_login(&self, login: wit_site::Login) -> Answer<wit_site::Account> {
+        let mut host = IssueAsk {
+            port: "identity",
+            caller: self.caller.clone(),
+        };
+        crate::reads_identity::account_by_login(&mut host, &login)
+            .map_err(|outcome| self.recorded("identity", outcome))
     }
 
     fn is_organisation(&self, _name: wit_site::Login) -> Answer<bool> {
         Err(self.answered("identity", "is-organisation"))
     }
 
-    fn assignable(&self, _who: wit_site::AccountId) -> Answer<bool> {
-        Err(self.answered("identity", "assignable"))
+    /// A served read (`reads_identity::assignable`): the account read
+    /// of the id, then GitHub's assignee check of the login it has now;
+    /// the whole number rule of the id holds before any request.
+    fn assignable(&self, who: wit_site::AccountId) -> Answer<bool> {
+        let mut host = IssueAsk {
+            port: "identity",
+            caller: self.caller.clone(),
+        };
+        crate::reads_identity::assignable(&mut host, &who)
+            .map_err(|outcome| self.recorded("identity", outcome))
     }
 
     fn sign_in_link(&self, _state: wit_site::SignInState) -> Answer<wit_site::WebLink> {

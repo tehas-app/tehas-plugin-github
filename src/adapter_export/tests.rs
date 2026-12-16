@@ -3415,7 +3415,7 @@
     /// says: the ports' `Refused(Unsupported)`.
     #[test]
     fn a_method_outside_the_mapping_refuses() {
-        refused(&answer("identity", "standing"));
+        refused(&answer("identity", "account"));
         refused(&answer("code_host", "compare"));
     }
 

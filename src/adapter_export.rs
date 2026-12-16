@@ -324,6 +324,31 @@ const SERVED_READS: &[ServedRead] = &[
         operation: "Viewer",
     },
     ServedRead {
+        port: "identity",
+        method: "standing",
+        operation: "identity.user_by_id",
+    },
+    ServedRead {
+        port: "identity",
+        method: "standing-permission",
+        operation: "identity.permission",
+    },
+    ServedRead {
+        port: "identity",
+        method: "account-by-login",
+        operation: "identity.user_by_login",
+    },
+    ServedRead {
+        port: "identity",
+        method: "assignable",
+        operation: "identity.user_by_id",
+    },
+    ServedRead {
+        port: "identity",
+        method: "assignable-check",
+        operation: "identity.assignee_check",
+    },
+    ServedRead {
         port: "code_host",
         method: "branch",
         operation: "Branch",

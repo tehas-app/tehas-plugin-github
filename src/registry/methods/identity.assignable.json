@@ -1,0 +1,26 @@
+{
+  "name": "identity.assignable",
+  "order": 43,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "identity.user_by_id",
+      "identity.assignee_check"
+    ]
+  },
+  "served": [
+    {
+      "port": "identity",
+      "method": "assignable",
+      "operation": "identity.user_by_id",
+      "order": 34
+    },
+    {
+      "port": "identity",
+      "method": "assignable-check",
+      "operation": "identity.assignee_check",
+      "order": 35
+    }
+  ]
+}

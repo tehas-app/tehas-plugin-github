@@ -1,0 +1,19 @@
+{
+  "name": "identity.account_by_login",
+  "order": 42,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "identity.user_by_login"
+    ]
+  },
+  "served": [
+    {
+      "port": "identity",
+      "method": "account-by-login",
+      "operation": "identity.user_by_login",
+      "order": 33
+    }
+  ]
+}
