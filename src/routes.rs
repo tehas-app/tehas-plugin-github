@@ -659,7 +659,7 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
                         "{name} is no word of the adapter: the host fills {operation}'s variable {name}"
                     ));
                 }
-                check_value(&var.ty, value)?;
+                check_value(&var.ty, value).map_err(|why| format!("{name}: {why}"))?;
                 variables.insert(name.clone(), serde_json::Value::String(value.clone()));
             }
             Some(
@@ -1103,12 +1103,9 @@ mod tests {
     }
 
     /// A value that fails its declared type is refused: the body is
-    /// never built with it, and the reason cites the value and the
-    /// declared type. One law of this set asked the reason to name
-    /// the variable too; the builder passes the message of
-    /// [`check_value`] as it stands, and that message names the value
-    /// and the type, not the variable. The law reports where the head
-    /// does not hold it; it bends nothing.
+    /// never built with it, and the reason names the variable, cites
+    /// the value and gives the declared type, as the two refusals
+    /// beside it do.
     #[test]
     fn a_value_that_fails_its_declared_type_is_refused() {
         let err = request(
@@ -1117,6 +1114,7 @@ mod tests {
             &call_variables(&[("id", "0x10")]),
         )
         .expect_err("a value that fails its bigid builds nothing");
+        assert!(err.starts_with("id: "), "{err} does not name the variable");
         assert!(err.contains("0x10"), "{err} does not cite the value");
         assert!(err.contains("bigid"), "{err} does not name the declared type");
     }
