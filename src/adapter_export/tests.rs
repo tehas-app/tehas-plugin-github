@@ -1098,13 +1098,6 @@
         }
     }
 
-    pub(crate) fn sum() -> wit_site::Sum {
-        wit_site::Sum {
-            sha256: "0".repeat(64),
-            len: "1".to_string(),
-        }
-    }
-
     pub(crate) fn change() -> wit_site::NewChange {
         wit_site::NewChange {
             head: "topic".to_string(),
@@ -1114,10 +1107,6 @@
             draft: false,
             closes: vec!["3".to_string()],
         }
-    }
-
-    pub(crate) fn commit() -> String {
-        "a".repeat(40)
     }
 
     pub(crate) fn created() -> Result<Answer, Error> {

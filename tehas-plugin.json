@@ -33,7 +33,7 @@
     }
   },
   "adapter": {
-    "world": "tehas:adapter@2.0.0",
+    "world": "tehas:adapter@3.0.0",
     "component": "dist/wasm/adapter.wasm",
     "realms": ["code-host", "issues", "tickets"],
     "ports": [

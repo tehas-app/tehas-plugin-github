@@ -1063,7 +1063,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
         title: title.to_string(),
         state,
         kind,
-        priority: wit_site::Priority::Normal,
+        priority: wit::Priority::Normal,
         marks,
         labels,
         marks_held,

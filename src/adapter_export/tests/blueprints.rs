@@ -1,34 +1,6 @@
     use super::*;
     use super::super::wit_site::GuestBlueprints;
 
-    /// The batch comment edits answer each asked id once, in the order
-    /// asked, keyed by the ids asked and never by an id the site names
-    /// alone: an id answered that was not asked, an id answered twice and
-    /// an asked id left out each fail the read, `Unread(Malformed)` for
-    /// every asked id. The read stays unregistered; this is the rule its
-    /// answer arm keeps for the day it is.
-    #[test]
-    fn the_comment_edits_are_keyed_by_the_ids_asked() {
-        let ids = || vec!["IC_a".to_string(), "IC_b".to_string()];
-        let edits = |id: &str| (id.to_string(), Ok(Vec::new()));
-        let got = comment_edits_by_ids(&ids(), vec![edits("IC_b"), edits("IC_a")])
-            .expect("both asked ids answered");
-        let keys: Vec<&str> = got.iter().map(|(id, _)| id.as_str()).collect();
-        assert_eq!(keys, ["IC_a", "IC_b"]);
-        for answered in [
-            vec![edits("IC_x")],
-            vec![edits("IC_a"), edits("IC_b"), edits("IC_x")],
-            vec![edits("IC_a"), edits("IC_a"), edits("IC_b")],
-            vec![edits("IC_a")],
-        ] {
-            let got = comment_edits_by_ids(&ids(), answered);
-            assert!(
-                matches!(got, Err(Outcome::Unread(Unread::Malformed))),
-                "{got:?}"
-            );
-        }
-    }
-
     /// The together read answers each number as `body-edits-of` does: a
     /// history longer than the bound, and one that does not read whole,
     /// are that number's own `Unread`, for the alias names the one number

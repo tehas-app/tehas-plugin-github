@@ -1624,7 +1624,7 @@ fn new_ticket() -> wit::NewTicket {
         markers: Vec::new(),
         marks: Vec::new(),
         kind: None,
-        priority: wit::Priority::Normal,
+        priority: out::Priority::Normal,
         target: None,
         parent: None,
     }
@@ -1695,7 +1695,7 @@ fn a_filed_ticket_is_one_post_holding_the_call_its_words() {
 fn a_filing_guard_refuses_before_any_request() {
     let m = mapping();
     let summed = wit::NewTicket {
-        text: out::Body::Summed(wit::Sum {
+        text: out::Body::Summed(out::Sum {
             sha256: "0".repeat(64),
             len: "1".to_string(),
         }),
@@ -1712,7 +1712,7 @@ fn a_filing_guard_refuses_before_any_request() {
         ),
         (
             wit::NewTicket {
-                priority: wit::Priority::Urgent,
+                priority: out::Priority::Urgent,
                 ..new_ticket()
             },
             Outcome::Refused(Refusal::Unsupported),

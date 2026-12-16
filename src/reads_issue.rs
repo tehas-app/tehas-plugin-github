@@ -850,7 +850,7 @@ fn ticket_of(
         title: issue.title.clone(),
         state,
         kind: issue.kind.as_deref().map(reads_graphql::kind_of),
-        priority: wit_site::Priority::Normal,
+        priority: wit_out::Priority::Normal,
         marks,
         labels,
         marks_held,

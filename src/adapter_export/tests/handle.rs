@@ -1195,12 +1195,12 @@
         assert!(got.is_empty());
     }
 
-    /// The three reads of a comment's history ask the site by the
-    /// comment's global id, which names no repository: the answer could
-    /// be a comment of any repository the credential reads. Until the
-    /// factory's document selects the comment's repository, each answers
+    /// The read of a note's history asks the site by the comment's
+    /// global id, which names no repository: the answer could be a
+    /// comment of any repository the credential reads. Until the
+    /// factory's document selects the comment's repository, it answers
     /// the ports' `Refused(Unsupported)` through its handle and asks no
-    /// host; the batch answers each asked id so, one answer per id.
+    /// host.
     #[test]
     fn the_comment_history_reads_refuse_before_any_request() {
         let body = br#"{"data":{"repository":{"id":"R_kgDOV9AT5Q"},"nodes":[]}}"#;
@@ -1210,21 +1210,6 @@
         });
         refused(&got.expect_err("refused"));
         assert!(asked.is_empty(), "note-edits asked the host");
-        let (got, asked) = through(vec![ok()], || {
-            Blueprints::default().comment_edits("IC_kwDOV9AT5c8AAAABrNMQ6A".to_string(), 10)
-        });
-        refused(&got.expect_err("refused"));
-        assert!(asked.is_empty(), "comment-edits asked the host");
-        let ids = vec!["IC_a".to_string(), "IC_b".to_string()];
-        let (got, asked) = through(vec![ok()], || {
-            Blueprints::default().comment_edits_of(ids.clone(), 10)
-        });
-        assert!(asked.is_empty(), "comment-edits-of asked the host");
-        assert_eq!(got.len(), 2, "one answer per asked id");
-        for ((id, answer), want) in got.iter().zip(&ids) {
-            assert_eq!(id, want);
-            refused(answer.as_ref().expect_err("refused"));
-        }
     }
 
     /// The three realms, in the order the manifest names them, so the
@@ -1746,7 +1731,7 @@
         );
         // A method the mapping does not serve yet answers through the
         // funnel too, and its refusal is a met outcome.
-        let _ = handle.members("the target".into(), 100);
+        let _ = handle.delta(None, 100);
         let rows = Tickets::take_reports(&handle);
         let got: Vec<(world::PortName, String, u32)> = rows
             .iter()

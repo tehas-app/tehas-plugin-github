@@ -1,70 +1,6 @@
-use super::tests::{RefusedCall, by, change, commit, created, held, law, sum, text, through};
+use super::tests::{by, change, through};
 use super::*;
 use wit_site::GuestCodeHostWrites;
-
-    /// Every write method on an opened handle whose realm has not landed
-    /// answers the ports' `Refused(Unsupported)`, and every method the
-    /// release does not serve answers it for good: what is served
-    /// answers through its realm module's function, the rest through the
-    /// gates. None asks the host anything, though the fake host would
-    /// answer every request with a 201, and each call is one count of the
-    /// handle's one row on its tally. The proposal's realm has landed:
-    /// the laws beside this one hold its handle, answered and recorded.
-    /// The law that the handles open is the interface test
-    /// `tests/writes_open.rs`, which drives them through the world's own
-    /// resource imports.
-    #[test]
-    fn every_write_on_an_opened_handle_is_refused_unasked_and_recorded() {
-        let code_host = CodeHostWrites {
-            reports: RefCell::default(),
-            by: by(),
-            caller: None,
-        };
-        let code_host_calls: Vec<RefusedCall<CodeHostWrites>> = vec![
-            (
-                "set-status",
-                held(move |h: &CodeHostWrites| {
-                    h.set_status(
-                        commit(),
-                        wit_site::Status {
-                            name: "check".to_string(),
-                            state: world::StatusState::Passed,
-                            about: "about".to_string(),
-                            link: None,
-                        },
-                    )
-                }),
-            ),
-            (
-                "new-release",
-                held(move |h: &CodeHostWrites| {
-                    h.new_release(wit_site::NewRelease {
-                        tag: "v1".to_string(),
-                        title: "title".to_string(),
-                        notes: text(),
-                        draft: false,
-                        prerelease: false,
-                    })
-                }),
-            ),
-            (
-                "upload",
-                held(move |h: &CodeHostWrites| {
-                    h.upload("1".to_string(), "a.txt".to_string(), sum())
-                }),
-            ),
-            (
-                "publish-release",
-                held(|h: &CodeHostWrites| h.publish_release("1".to_string())),
-            ),
-        ];
-        law(
-            &code_host,
-            code_host_calls,
-            CodeHostWrites::take_reports,
-            created,
-        );
-    }
 
     /// The four change writes the release now serves: each goes through
     /// the handle and its realm function, asks the host the routes its
@@ -206,7 +142,7 @@ use wit_site::GuestCodeHostWrites;
             branch: P_BRANCH.to_string(),
             files: vec![(
                 P_PATH.to_string(),
-                wit_site::Sum {
+                world::Sum {
                     sha256: P_FILE_SHA.to_string(),
                     len: "8".to_string(),
                 },

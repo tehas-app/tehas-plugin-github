@@ -126,14 +126,6 @@ impl wit_site::GuestCodeHost for CodeHost {
         Ok(Some(commit))
     }
 
-    fn compare(
-        &self,
-        _base: wit_site::CommitId,
-        _head: wit_site::CommitId,
-    ) -> Answer<wit_site::Compared> {
-        Err(self.answered("code_host", "compare"))
-    }
-
     fn file(
         &self,
         _path: wit_site::RepoPath,
@@ -489,13 +481,6 @@ impl wit_site::GuestCodeHost for CodeHost {
         )?;
         self.held_to("code_host", tag.as_str(), got.tag.as_str())?;
         Ok(got)
-    }
-
-    fn changed(
-        &self,
-        _since: Option<wit_site::ChangeToken>,
-    ) -> Answer<(bool, wit_site::ChangeToken)> {
-        Err(self.answered("code_host", "changed"))
     }
 
     fn delta(

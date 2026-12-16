@@ -18,10 +18,7 @@ use wit_site::GuestBlueprintWrites;
             by: by(),
             caller: None,
         };
-        let mut blueprint_calls: Vec<RefusedCall<BlueprintWrites>> = vec![(
-            "close",
-            held(|h: &BlueprintWrites| h.close("3".to_string(), true)),
-        )];
+        let mut blueprint_calls: Vec<RefusedCall<BlueprintWrites>> = Vec::new();
         // The comment edit is held here only while its switch is off;
         // served, a handle of any actor but ours is `Forbidden` (the law
         // `a_served_comment_edit_through_another_handle_is_forbidden_unasked`).

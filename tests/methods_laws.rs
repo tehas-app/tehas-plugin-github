@@ -275,7 +275,7 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         markers: Vec::new(),
         marks: vec![wit::Mark::Project("needs-work".to_string())],
         kind: Some(wit::Kind::Bug),
-        priority: wit::Priority::Normal,
+        priority: out::Priority::Normal,
         target: Some("12".to_string()),
         parent: None,
     };

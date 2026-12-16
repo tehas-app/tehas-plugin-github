@@ -25,9 +25,10 @@ SCHEMA_DIR = ROOT / "schema"
 SCHEMA = SCHEMA_DIR / "plugin-manifest.schema.json"
 PINS = SCHEMA_DIR / "factory.sha256"
 
-# The adapter world's major follows the manifest's "plugin" number, as the
-# host API's does (plugins.md section 14, a versioned interface).
-WORLD = "tehas:adapter@2."
+# The adapter world the manifest names, at the factory's interface pass A
+# (tehas-factory#5093), which took the world to 3.0.0; the manifest's
+# "plugin" number stays 2.
+WORLD = "tehas:adapter@3."
 
 # The values the plugin specification's part 10.1 writes for this adapter,
 # at the revision its status line names. Each is pinned whole: a changed,

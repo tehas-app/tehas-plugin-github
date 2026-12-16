@@ -21,14 +21,9 @@ use wit_site::GuestTicketWrites;
             caller: None,
         };
         let ticket_calls: Vec<RefusedCall<TicketWrites>> = vec![
-            ("reopen", held(move |h: &TicketWrites| h.reopen(key()))),
             (
                 "set-kind",
                 held(move |h: &TicketWrites| h.set_kind(key(), Some(wit_site::Kind::Task))),
-            ),
-            (
-                "set-priority",
-                held(move |h: &TicketWrites| h.set_priority(key(), wit_site::Priority::Urgent)),
             ),
             (
                 "wait-on",
@@ -47,10 +42,6 @@ use wit_site::GuestTicketWrites;
             (
                 "add-part",
                 held(move |h: &TicketWrites| h.add_part(key(), key())),
-            ),
-            (
-                "remove-part",
-                held(move |h: &TicketWrites| h.remove_part(key(), key())),
             ),
             (
                 "new-target",
@@ -168,7 +159,7 @@ use wit_site::GuestTicketWrites;
             markers: Vec::new(),
             marks: vec![mark()],
             kind: Some(wit_site::Kind::Bug),
-            priority: wit_site::Priority::Normal,
+            priority: world::Priority::Normal,
             target: Some("12".to_string()),
             parent: None,
         };

@@ -387,7 +387,7 @@ pub fn file<T: Transport>(
     if new.title.trim().is_empty() {
         return Err(invalid());
     }
-    if new.priority != wit_site::Priority::Normal || new.parent.is_some() {
+    if new.priority != wit_out::Priority::Normal || new.parent.is_some() {
         return writes_rest::unsupported();
     }
     let labels = new

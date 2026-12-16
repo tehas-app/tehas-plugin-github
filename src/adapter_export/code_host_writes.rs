@@ -197,25 +197,4 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
             |w| writes_change::tag(w, &name, &at),
         )
     }
-
-    fn set_status(&self, _at: wit_site::CommitId, _status: wit_site::Status) -> Answer<()> {
-        Err(self.answered("code_host_writes", "set-status"))
-    }
-
-    fn new_release(&self, _new: wit_site::NewRelease) -> Answer<wit_site::PostedReleaseId> {
-        Err(self.answered("code_host_writes", "new-release"))
-    }
-
-    fn upload(
-        &self,
-        _release: wit_site::ReleaseId,
-        _name: wit_site::FileName,
-        _file: wit_site::Sum,
-    ) -> Answer<()> {
-        Err(self.answered("code_host_writes", "upload"))
-    }
-
-    fn publish_release(&self, _release: wit_site::ReleaseId) -> Answer<()> {
-        Err(self.answered("code_host_writes", "publish-release"))
-    }
 }
