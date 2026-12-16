@@ -821,3 +821,581 @@ fn find_marked_refuses_bad_words_before_any_call() {
         );
     }
 }
+
+// The edits of one note (port method 13), and the editors the notes
+// page answers.
+
+/// The comment the laws read, by its REST number.
+const NOTE: u64 = 2501240001;
+/// Another comment of the same issue, a foreign answer's stand-in.
+const OTHER_NOTE: u64 = 2501240002;
+/// The issue the notes of these laws stand on.
+const NOTE_ISSUE: u64 = 7;
+
+/// One comment as the rest answer of `comments.get` gives it, written
+/// at `made` and last changed at `changed`.
+fn note_answer(id: u64, made: &str, changed: &str) -> serde_json::Value {
+    json!({
+        "id": id,
+        "url": format!("https://api.github.com/repos/acme/widget/issues/comments/{id}"),
+        "html_url": format!(
+            "https://github.com/acme/widget/issues/{NOTE_ISSUE}#issuecomment-{id}"
+        ),
+        "issue_url": format!(
+            "https://api.github.com/repos/acme/widget/issues/{NOTE_ISSUE}"
+        ),
+        "user": {"login": "octo-dev", "id": 5, "type": "User"},
+        "body": "Edited after thinking.",
+        "created_at": made,
+        "updated_at": changed,
+    })
+}
+
+/// One version of a comment as the by-number document gives it, the
+/// text after the edit `diff`ed in at `at` by `who`.
+fn note_version(at: &str, who: &str) -> serde_json::Value {
+    json!({
+        "editedAt": at,
+        "deletedAt": null,
+        "diff": format!("Text as of {at}"),
+        "editor": {"__typename": "User", "login": who, "databaseId": 77},
+    })
+}
+
+/// One node of the by-number document: the comment `id`, last edited
+/// at `at` by `editor` (never edited where both are null), with its
+/// versions as the site gives them newest first.
+fn note_node(
+    id: u64,
+    at: Option<&str>,
+    editor: Option<serde_json::Value>,
+    versions: Vec<serde_json::Value>,
+) -> serde_json::Value {
+    json!({
+        "databaseId": id,
+        "lastEditedAt": at,
+        "editor": editor,
+        "userContentEdits": {
+            "totalCount": versions.len() as u64,
+            "nodes": versions,
+        },
+    })
+}
+
+/// The body of one page of the by-number document: the nodes it holds,
+/// whether more comments follow and the mark of the next page.
+fn edits_body(
+    nodes: Vec<serde_json::Value>,
+    more: bool,
+    cursor: Option<&str>,
+) -> Vec<u8> {
+    json!({
+        "data": {
+            "repository": {
+                "issueOrPullRequest": {
+                    "__typename": "Issue",
+                    "comments": {
+                        "totalCount": nodes.len() as u64,
+                        "pageInfo": {"hasNextPage": more, "endCursor": cursor},
+                        "nodes": nodes,
+                    },
+                },
+            },
+        },
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// The body a by-number question must be sent with: the operation and
+/// the component's own words, nothing else.
+fn edits_wanted(variables: serde_json::Value) -> serde_json::Value {
+    json!({"operation": "IssueCommentEdits", "variables": variables})
+}
+
+/// The editor the by-number document names for these laws.
+fn note_editor() -> serde_json::Value {
+    json!({"__typename": "Bot", "login": "Tehas-Bot[bot]", "databaseId": 9})
+}
+
+/// The rest answer of one note page of the notes read: comments on
+/// issue seven, the first made at ten and changed at half past eleven,
+/// the second never changed after its making.
+fn notes_page_two() -> Vec<u8> {
+    json!([
+        {
+            "id": NOTE,
+            "html_url": format!(
+                "https://github.com/acme/widget/issues/{NOTE_ISSUE}#issuecomment-{NOTE}"
+            ),
+            "user": {"login": "octo-dev", "id": 5, "type": "User"},
+            "body": "Edited after thinking.",
+            "created_at": "2026-11-20T10:00:00Z",
+            "updated_at": "2026-11-20T11:30:00Z",
+        },
+        {
+            "id": OTHER_NOTE,
+            "html_url": format!(
+                "https://github.com/acme/widget/issues/{NOTE_ISSUE}#issuecomment-{OTHER_NOTE}"
+            ),
+            "user": {"login": "octo-dev", "id": 5, "type": "User"},
+            "body": "Plain and whole.",
+            "created_at": "2026-11-20T10:10:00Z",
+            "updated_at": "2026-11-20T10:10:00Z",
+        },
+    ])
+    .to_string()
+    .into_bytes()
+}
+
+/// A comment the ports name by no rest number is the ports'
+/// `Refused(Unsupported)`, recorded once, with nothing asked: a global
+/// id of the site, and every word that is no decimal of at most twenty
+/// digits, each refused before any call.
+#[test]
+fn note_edits_of_a_comment_id_that_is_no_rest_number_is_refused_with_no_request() {
+    for word in [
+        String::new(),
+        "0".to_string(),
+        "07".to_string(),
+        "12a".to_string(),
+        "-1".to_string(),
+        "IC_kwDOV9AT5c8AAAABrNMQ6A".to_string(),
+        "1".repeat(21),
+    ] {
+        let handle = Tickets::default();
+        let (got, asked) = through(Vec::new(), || handle.note_edits(word.clone(), 10));
+        assert!(asked.is_empty(), "{word:?}: the host was asked");
+        let outcome = got.expect_err("no such comment id");
+        assert!(
+            matches!(
+                outcome,
+                wit_site::Outcome::Refused(world::Refusal::Unsupported)
+            ),
+            "{word:?}: {outcome:?}"
+        );
+        let rows = handle.take_reports();
+        assert_eq!(rows.len(), 1, "{word:?}: the tally");
+        assert_eq!(rows[0].calls, 1);
+        assert!(
+            matches!(
+                rows[0].outcome,
+                wit_site::Outcome::Refused(world::Refusal::Unsupported)
+            ),
+            "{word:?}: {:?}",
+            rows[0].outcome
+        );
+    }
+}
+
+/// The asked sequence, exactly: the single comment read first, the
+/// rest route of the comment's own number, held to the comment asked;
+/// then the by-number document with the component's one word, the issue
+/// number, and nothing else; and the whole history oldest first, its
+/// newest version stamped at the last edit the document names.
+#[test]
+fn note_edits_asks_the_single_comment_read_then_the_document_by_the_number() {
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &note_answer(NOTE, "2026-11-20T10:00:00Z", "2026-11-20T11:30:00Z")
+                    .to_string()
+                    .into_bytes(),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(
+                        NOTE,
+                        Some("2026-11-20T11:30:00Z"),
+                        Some(note_editor()),
+                        vec![
+                            note_version("2026-11-20T11:30:00Z", "Tehas-Bot[bot]"),
+                            note_version("2026-11-20T10:30:00Z", "octo-dev"),
+                        ],
+                    )],
+                    false,
+                    None,
+                ),
+            ),
+        ],
+        || Tickets::default().note_edits(NOTE.to_string(), 10),
+    );
+    assert_eq!(asked.len(), 2, "the rest read and the one document page");
+    assert_eq!(asked[0].method, "GET");
+    assert_eq!(
+        asked[0].path,
+        "/repos/{owner}/{repo}/issues/comments/{id}"
+    );
+    assert_eq!(asked[0].args, vec![("id".to_string(), NOTE.to_string())]);
+    assert!(asked[0].body.is_none(), "a read sends no body");
+    assert_eq!(asked[1].method, "POST");
+    assert_eq!(asked[1].path, "/graphql");
+    let body: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        body,
+        edits_wanted(json!({"number": NOTE_ISSUE.to_string()})),
+        "the document with the number alone and nothing else"
+    );
+    let history = got.expect("the whole history");
+    assert_eq!(history.len(), 2, "the whole history, never a short list");
+    assert_eq!(history[0].at, 1_795_170_600, "2026-11-20T10:30:00Z");
+    assert_eq!(history[1].at, 1_795_174_200, "2026-11-20T11:30:00Z");
+    assert_eq!(history[1].after, "Text as of 2026-11-20T11:30:00Z");
+    let by = history[1].by.as_ref().expect("the editor is named");
+    assert_eq!(by.login, "tehas-bot", "the login is folded");
+    assert_eq!(by.id.as_deref(), Some("77"), "the version names its editor");
+    assert!(
+        matches!(
+            by.kind,
+            crate::bindings::tehas::adapter::outcome::AccountKind::Person
+        ),
+        "{:?}",
+        by.kind
+    );
+}
+
+/// A comment the site says was never edited answers an empty history:
+/// the node with no last edit and no versions is the whole answer, the
+/// document still asked once.
+#[test]
+fn note_edits_answers_an_empty_history_for_a_comment_never_edited() {
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &note_answer(NOTE, "2026-11-20T10:00:00Z", "2026-11-20T10:00:00Z")
+                    .to_string()
+                    .into_bytes(),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(vec![note_node(NOTE, None, None, Vec::new())], false, None),
+            ),
+        ],
+        || Tickets::default().note_edits(NOTE.to_string(), 10),
+    );
+    assert_eq!(asked.len(), 2);
+    let history = got.expect("unedited answers empty");
+    assert!(history.is_empty(), "{history:?}");
+}
+
+/// The walk carries the cursor: a page whose comment answers not, with
+/// the site saying more follow, is asked on under the mark the same
+/// page gave — the component's two words, the number and the cursor.
+#[test]
+fn note_edits_carries_the_cursor_to_the_page_that_answers_the_comment() {
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &note_answer(NOTE, "2026-11-20T10:00:00Z", "2026-11-20T11:30:00Z")
+                    .to_string()
+                    .into_bytes(),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(OTHER_NOTE, None, None, Vec::new())],
+                    true,
+                    Some("c1"),
+                ),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(
+                        NOTE,
+                        Some("2026-11-20T11:30:00Z"),
+                        Some(note_editor()),
+                        vec![note_version("2026-11-20T11:30:00Z", "Tehas-Bot[bot]")],
+                    )],
+                    true,
+                    Some("c2"),
+                ),
+            ),
+        ],
+        || Tickets::default().note_edits(NOTE.to_string(), 10),
+    );
+    assert_eq!(asked.len(), 3, "the walk stops where the comment answers");
+    let first: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_ref().expect("a body")).expect("reads");
+    assert_eq!(
+        first,
+        edits_wanted(json!({"number": NOTE_ISSUE.to_string()}))
+    );
+    let next: serde_json::Value =
+        serde_json::from_slice(asked[2].body.as_ref().expect("a body")).expect("reads");
+    assert_eq!(
+        next,
+        edits_wanted(json!({"number": NOTE_ISSUE.to_string(), "cursor": "c1"})),
+        "the mark the page gave, and nothing else beside it"
+    );
+    let history = got.expect("the answered history");
+    assert_eq!(history.len(), 1);
+}
+
+/// A comment the pages do not answer is refused with its word: an
+/// answer that says the comment was touched stands on the single
+/// comment read's own refusal, `Refused(Unsupported)`, and an answer
+/// that says it never moved disagrees with the pages that hold it not,
+/// `Unread(Inconsistent)`; the nodes of foreign comments answer no
+/// read, each recorded once.
+#[test]
+fn note_edits_refuses_a_comment_the_pages_do_not_answer() {
+    for (made, changed, want) in [
+        (
+            "2026-11-20T10:00:00Z",
+            "2026-11-20T11:30:00Z",
+            wit_site::Outcome::Refused(world::Refusal::Unsupported),
+        ),
+        (
+            "2026-11-20T10:00:00Z",
+            "2026-11-20T10:00:00Z",
+            wit_site::Outcome::Unread(world::Unread::Inconsistent),
+        ),
+    ] {
+        let handle = Tickets::default();
+        let (got, asked) = through(
+            vec![
+                answered(
+                    200,
+                    &[],
+                    &note_answer(NOTE, made, changed).to_string().into_bytes(),
+                ),
+                answered(
+                    200,
+                    &[],
+                    &edits_body(
+                        vec![note_node(OTHER_NOTE, None, None, Vec::new())],
+                        false,
+                        None,
+                    ),
+                ),
+            ],
+            || handle.note_edits(NOTE.to_string(), 10),
+        );
+        assert_eq!(asked.len(), 2, "{made}..{changed}: the pages ended");
+        let outcome = got.expect_err("no page answers the comment");
+        assert_eq!(
+            format!("{outcome:?}"),
+            format!("{want:?}"),
+            "{made}..{changed}: {outcome:?}"
+        );
+        let rows = handle.take_reports();
+        assert_eq!(rows.len(), 1, "{made}..{changed}: the tally");
+        assert_eq!(
+            format!("{:?}", rows[0].outcome),
+            format!("{want:?}"),
+            "{made}..{changed}: the tally row"
+        );
+    }
+}
+
+/// A history past the hundred the document holds is the ports' cut,
+/// recorded once, and none of the further pages is asked: the cut is
+/// taken where the comment answers, whatever the page says after it.
+#[test]
+fn note_edits_cuts_a_history_past_the_hundred_the_document_holds() {
+    let versions: Vec<serde_json::Value> = (0..100)
+        .map(|i| note_version(&format!("2026-11-20T00:{:02}:{:02}Z", i / 60, i % 60), "octo-dev"))
+        .collect();
+    let mut node = note_node(
+        NOTE,
+        Some("2026-11-20T11:30:00Z"),
+        Some(note_editor()),
+        versions,
+    );
+    node["userContentEdits"]["totalCount"] = json!(101);
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &note_answer(NOTE, "2026-11-20T10:00:00Z", "2026-11-20T11:30:00Z")
+                    .to_string()
+                    .into_bytes(),
+            ),
+            answered(200, &[], &edits_body(vec![node], true, Some("c1"))),
+        ],
+        || handle.note_edits(NOTE.to_string(), 10),
+    );
+    assert_eq!(asked.len(), 2, "the cut asks no further page");
+    let outcome = got.expect_err("the history runs past the page");
+    assert!(
+        matches!(outcome, wit_site::Outcome::Unread(world::Unread::Cut)),
+        "{outcome:?}"
+    );
+    let rows = handle.take_reports();
+    assert_eq!(rows.len(), 1, "the cut is recorded once");
+    assert!(
+        matches!(
+            rows[0].outcome,
+            wit_site::Outcome::Unread(world::Unread::Cut)
+        ),
+        "{:?}",
+        rows[0].outcome
+    );
+}
+
+/// A page that says more follow and gives no mark is the ports' cut,
+/// nothing half read: the walk cannot carry a cursor the answer
+/// withholds, and no further page is asked.
+#[test]
+fn note_edits_a_page_that_says_more_and_gives_no_mark_is_cut() {
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &note_answer(NOTE, "2026-11-20T10:00:00Z", "2026-11-20T11:30:00Z")
+                    .to_string()
+                    .into_bytes(),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(OTHER_NOTE, None, None, Vec::new())],
+                    true,
+                    None,
+                ),
+            ),
+        ],
+        || handle.note_edits(NOTE.to_string(), 10),
+    );
+    assert_eq!(asked.len(), 2, "the walk ends where the mark is missing");
+    let outcome = got.expect_err("more follows and no mark tells the way");
+    assert!(
+        matches!(outcome, wit_site::Outcome::Unread(world::Unread::Cut)),
+        "{outcome:?}"
+    );
+    let rows = handle.take_reports();
+    assert_eq!(rows.len(), 1);
+}
+
+/// A failing read is the answer, never a short list: a page that does
+/// not read fails the whole read, recorded once, and no further page
+/// is asked; a single comment the site holds not is `NotFound` with
+/// the document never asked.
+#[test]
+fn note_edits_a_failing_read_is_the_answer_and_no_further_page_is_asked() {
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &note_answer(NOTE, "2026-11-20T10:00:00Z", "2026-11-20T11:30:00Z")
+                    .to_string()
+                    .into_bytes(),
+            ),
+            answered(200, &[], b"[]"),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(
+                        NOTE,
+                        Some("2026-11-20T11:30:00Z"),
+                        Some(note_editor()),
+                        vec![note_version("2026-11-20T11:30:00Z", "Tehas-Bot[bot]")],
+                    )],
+                    false,
+                    None,
+                ),
+            ),
+        ],
+        || handle.note_edits(NOTE.to_string(), 10),
+    );
+    assert_eq!(asked.len(), 2, "the failing page is the last ask");
+    let outcome = got.expect_err("the page does not read");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Unread(world::Unread::Malformed)
+        ),
+        "{outcome:?}"
+    );
+    let rows = handle.take_reports();
+    assert_eq!(rows.len(), 1, "the failure is recorded once");
+
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![Ok(Answer {
+            status: 404,
+            headers: Vec::new(),
+            body: Vec::new(),
+        })],
+        || handle.note_edits(NOTE.to_string(), 10),
+    );
+    assert_eq!(asked.len(), 1, "the document is never asked");
+    let outcome = got.expect_err("no such comment");
+    assert!(
+        matches!(outcome, wit_site::Outcome::NotFound),
+        "{outcome:?}"
+    );
+    let rows = handle.take_reports();
+    assert_eq!(rows.len(), 1, "the absence is recorded once");
+}
+
+/// The notes page answers its edited items their editors: the one
+/// edited note of the page asks the by-number document once, matched
+/// by the comment's database id, and comes back with its editor; the
+/// untouched note asks nothing and answers unedited.
+#[test]
+fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &notes_page_two()),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(
+                        NOTE,
+                        Some("2026-11-20T11:30:00Z"),
+                        Some(note_editor()),
+                        vec![note_version("2026-11-20T11:30:00Z", "Tehas-Bot[bot]")],
+                    )],
+                    false,
+                    None,
+                ),
+            ),
+        ],
+        || {
+            Tickets::default().notes(
+                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+                wit_site::Window::Whole(10),
+            )
+        },
+    );
+    assert_eq!(asked.len(), 2, "one question an edited item, none a plain one");
+    let body: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        body,
+        edits_wanted(json!({"number": NOTE_ISSUE.to_string()})),
+        "the edited item asked by the issue's number alone"
+    );
+    let took = got.expect("the notes with their editors");
+    assert_eq!(took.items.len(), 2);
+    let editor = took.items[0].editor.as_ref().expect("the edited note names its editor");
+    assert_eq!(editor.login, "tehas-bot");
+    assert_eq!(editor.id.as_deref(), Some("9"));
+    assert!(took.items[1].editor.is_none(), "the plain note answers unedited");
+    assert_eq!(took.items[1].edited, Some(1_795_169_400));
+}
