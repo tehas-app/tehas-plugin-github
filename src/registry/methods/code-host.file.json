@@ -1,0 +1,31 @@
+{
+  "name": "code-host.file",
+  "order": 670,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "contents.get",
+      "git.blob.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "file",
+      "operation": "contents.get",
+      "order": 671,
+      "comment": [
+        "The contents of one file at one revision over the rest API:",
+        "the contents read by path with the revision whole under",
+        "`ref`, and the git blob by the sha the first answer names"
+      ]
+    },
+    {
+      "port": "code_host",
+      "method": "file-blob",
+      "operation": "git.blob.get",
+      "order": 672
+    }
+  ]
+}

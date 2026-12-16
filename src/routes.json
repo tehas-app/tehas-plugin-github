@@ -3754,6 +3754,40 @@
       ]
     },
     {
+      "operation": "contents.get",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/contents/{path}",
+      "origin": "api",
+      "keys": [
+        [
+          "ref",
+          "text(255)"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "path",
+          "ty": "text(1024)",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
       "operation": "AccountByLogin",
       "kind": "rest",
       "method": "GET",
@@ -4040,6 +4074,35 @@
         },
         {
           "name": "ref",
+          "ty": "sha",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "git.blob.get",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/git/blobs/{sha}",
+      "origin": "api",
+      "keys": [],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "sha",
           "ty": "sha",
           "source": "adapter"
         }
@@ -4795,6 +4858,14 @@
       "intent": {
         "no": "number"
       }
+    },
+    "code-host.file": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "contents.get",
+        "git.blob.get"
+      ]
     },
     "code-host-writes.merge": {
       "credential": "factory",

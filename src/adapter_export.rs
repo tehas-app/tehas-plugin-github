@@ -754,6 +754,19 @@ const SERVED_READS: &[ServedRead] = &[
         method: "work-item",
         operation: "issues.get",
     },
+    // The contents of one file at one revision over the rest API:
+    // the contents read by path with the revision whole under
+    // `ref`, and the git blob by the sha the first answer names
+    ServedRead {
+        port: "code_host",
+        method: "file",
+        operation: "contents.get",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "file-blob",
+        operation: "git.blob.get",
+    },
     ServedRead {
         port: "board",
         method: "work-item-beside",
