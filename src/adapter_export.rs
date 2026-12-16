@@ -688,6 +688,24 @@ const SERVED_READS: &[ServedRead] = &[
         method: "archive",
         operation: "code_host.source_archive",
     },
+    // The checks of a commit over the rest API: the runs, the
+    // statuses, and the one read of the workflow runs that names
+    // the workflow and event of each suite of GitHub Actions.
+    ServedRead {
+        port: "code_host",
+        method: "checks",
+        operation: "commits.check_runs",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "checks-statuses",
+        operation: "commits.statuses",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "checks-workflows",
+        operation: "actions.workflow_runs",
+    },
     // The board's work item of one ticket: the ticket read's own, the
     // board's name for them.
     ServedRead {

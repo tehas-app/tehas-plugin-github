@@ -465,17 +465,12 @@
 
     /// The reads the corpus holds no whole document for answer the ports'
     /// `Refused(Unsupported)` through their handles and ask no host: the
-    /// checks at a commit (the one checks document asks a ref by name and
-    /// a check name it requires) and the recent tags (the tags document
-    /// lists refs by name, not by time).
+    /// recent tags (the tags document lists refs by name, not by time).
+    /// The checks at a commit left this list when the checks reader joined
+    /// them over the rest API.
     #[test]
     fn the_reads_of_no_whole_document_refuse_before_any_request() {
         let ok = || answered(200, &[], b"{}");
-        let (got, asked) = through(vec![ok()], || {
-            CodeHost::default().checks("3f2a9c1e3f2a9c1e3f2a9c1e3f2a9c1e3f2a9c1e".to_string(), None)
-        });
-        refused(&got.expect_err("refused"));
-        assert!(asked.is_empty(), "checks asked the host");
         let (got, asked) = through(vec![ok()], || CodeHost::default().recent_tags(5));
         refused(&got.expect_err("refused"));
         assert!(asked.is_empty(), "recent-tags asked the host");
