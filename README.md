@@ -25,6 +25,9 @@ tehas-factory#3326.
 - The vetted entry (routes, credentials, origins) is the host's, not this
   repository's; the adapter sends operation names and variables, never
   documents, and never fills its own targets.
+- The GitHub App the factory acts as is created and filled in in
+  [`docs/app-setup.md`](docs/app-setup.md): its permissions, where its
+  key goes, and how a factory behind an industry gets its credential.
 
 ## Layout
 
@@ -36,7 +39,7 @@ tehas-factory#3326.
 | `schema/` | tehas's manifest schema, copied and pinned |
 | `tests/` | the manifest test and the pinned Python tools |
 | `src/` | the adapter's source, from tehas-factory#3326 |
-| `docs/` | the architecture description, decisions, review questions, rubric |
+| `docs/` | the architecture description, decisions, review questions, rubric, and the App setup guide, `docs/app-setup.md` |
 | `bin/verify` | the gate, as the `check` workflow runs it |
 
 ## Licence
