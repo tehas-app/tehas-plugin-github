@@ -1,0 +1,8 @@
+HTTP/2 418
+content-type: application/json; charset=utf-8
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 0
+x-ratelimit-reset: 1797500000
+x-ratelimit-resource: core
+
+{"message":"I am a teapot"}
