@@ -18,11 +18,6 @@
       "name": "name",
       "ty": "text(255)",
       "source": "instance"
-    },
-    {
-      "name": "first",
-      "ty": "number",
-      "source": "argument"
     }
   ],
   "order": 761

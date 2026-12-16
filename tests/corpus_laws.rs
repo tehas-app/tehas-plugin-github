@@ -30,7 +30,7 @@ const JOININGS: [(&str, &[&str]); 7] = [
     ("BoardTarget", &["after", "milestone"]),
     ("BoardTargetClosers", &["after", "milestone"]),
     ("IssueCommentEdits", &["number", "cursor"]),
-    ("TagsByTime", &["first"]),
+    ("TagsByTime", &[]),
 ];
 
 /// The part documents, whose nodes now carry the title and the link

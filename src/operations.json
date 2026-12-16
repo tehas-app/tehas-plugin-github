@@ -357,8 +357,8 @@
     },
     {
       "name": "TagsByTime",
-      "sha256": "05dbde3e2369ae6d7327d3a18a172f48b5fa0fb19af12bad9b1a3db576994123",
-      "text": "query TagsByTime($owner: String!, $name: String!, $first: Int!) { repository(owner: $owner, name: $name) { refs(refPrefix: \"refs/tags/\", first: $first, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) { totalCount pageInfo { hasNextPage endCursor } nodes { name target { __typename oid ... on Tag { tagger { date } target { __typename oid ... on Tag { target { __typename oid ... on Tag { target { __typename oid } } } } } } } } } } }",
+      "sha256": "f9c19012183bd42136c704dd8270fdf5cd3ffb6f2426cf7c78c22b7f121ccb87",
+      "text": "query TagsByTime($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { refs(refPrefix: \"refs/tags/\", first: 100, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) { totalCount pageInfo { hasNextPage endCursor } nodes { name target { __typename oid ... on Tag { tagger { date } target { __typename oid ... on Tag { target { __typename oid ... on Tag { target { __typename oid } } } } } } } } } } }",
       "type": "query"
     },
     {
