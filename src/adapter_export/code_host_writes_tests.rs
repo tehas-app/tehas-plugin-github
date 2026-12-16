@@ -174,7 +174,11 @@ use wit_site::GuestCodeHostWrites;
             CodeHostWrites::take_reports(&h)
         };
         assert_eq!(forbidden.len(), 1, "{forbidden:?}");
-        assert_eq!(forbidden[0].port, world::PortName::Unknown, "the write port is none of the five");
+        assert_eq!(
+            forbidden[0].port,
+            world::PortName::CodeHost,
+            "a write names the port of the realm it writes"
+        );
         assert!(matches!(
             forbidden[0].outcome,
             wit_site::Outcome::Forbidden
