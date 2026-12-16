@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "1df51e959d1ac5f4ce2df2a46da84bb8255939d396c00e4c2af30a873d78a093"
+ROUTES_SHA256 = "fb83d6e99bec4b59ccd7f866526b4aca3e1a231ce0e8bd1d7a173b56bf9ac360"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -120,7 +120,7 @@ ROUTES_SHA256 = "1df51e959d1ac5f4ce2df2a46da84bb8255939d396c00e4c2af30a873d78a09
 # BASE_WORDS or text(N) with N a positive integer with no leading 0; a
 # word is a base word or list( one base word, itself with an optional
 # ? ), the whole with an optional trailing ?.
-BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "id")
+BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "id", "cursor")
 BASE_WORD = "(?:" + "|".join(BASE_WORDS) + r"|text\([1-9][0-9]*\))"
 TYPED_WORD = re.compile(rf"(?:{BASE_WORD}|list\({BASE_WORD}\??\))\??")
 HOST_COMPOSITES = frozenset({"head", "search"})
@@ -288,7 +288,23 @@ class Data(unittest.TestCase):
                 self.assertIsInstance(variable, dict)
                 assert isinstance(variable, dict)
                 name = variable.get("name")
-                want = "instance" if name in ("owner", "name") else "argument"
+                # The ruled departure the board's closed and target
+                # reads add: on those four documents alone the paging
+                # cursor and the closed stamp are the component's own
+                # words, of the kinds `cursor` and `datetime` (the
+                # runtime law is in tests/operations_laws.rs).
+                adapter_word = route.get("operation") in (
+                    "BoardClosed",
+                    "BoardClosedClosers",
+                    "BoardTarget",
+                    "BoardTargetClosers",
+                ) and name in ("after", "since")
+                if name in ("owner", "name"):
+                    want = "instance"
+                elif adapter_word:
+                    want = "adapter"
+                else:
+                    want = "argument"
                 self.assertEqual(
                     variable.get("source"),
                     want,
@@ -439,6 +455,7 @@ class Data(unittest.TestCase):
             "datetime",
             "bool",
             "id",
+            "cursor",
             "text(1)",
             "text(255)",
             "bool?",

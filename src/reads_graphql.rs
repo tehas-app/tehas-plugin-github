@@ -126,6 +126,10 @@ const CLOSED_BY_PAGE: usize = 20;
 /// The `first` of an open issue's assignees (`OpenWork`).
 const ASSIGNEES_PAGE: usize = 10;
 
+/// The `first` of a closed or targeted ticket's closers, in the board
+/// closed and target documents.
+const CLOSERS_PAGE: usize = 10;
+
 /// The most runs and status contexts the ports take as whole.
 fn all_max() -> usize {
     tehas_ports::ALL_MAX.get() as usize
@@ -1447,6 +1451,44 @@ fn merged_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest
     Some(Ok(kept))
 }
 
+/// The changes that closed a ticket, of every state: the closers of the
+/// answered project its board's closed and target documents answer with
+/// (`closedByPullRequestsReferences`, closed pulls included), each read
+/// whole as [`pull_of`] reads a change, in the order of their numbers
+/// and never the same number twice. A closer of another project is no
+/// closer this board lists and is left out. A connection the answer
+/// cannot vouch whole is no answer: a count its nodes do not reach is
+/// `Unread(Inconsistent)`, more changes than the connection's ten are
+/// the list cut past the page, and a closer that does not read whole is
+/// the item's own word.
+fn closers_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest>> {
+    let total = conn.get("totalCount").and_then(Value::as_u64)?;
+    let nodes = nodes_of(conn, CLOSERS_PAGE)?;
+    if let Err(word) = counted(total, nodes.len(), Some(CLOSERS_PAGE)) {
+        return Some(Err(word));
+    }
+    let mut kept = Vec::new();
+    let mut seen: BTreeSet<u64> = BTreeSet::new();
+    for node in nodes {
+        let base = node.get("baseRepository").filter(|b| b.is_object())?;
+        if base.get("databaseId").and_then(Value::as_u64) != here {
+            continue;
+        }
+        let number = node
+            .get("number")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)?;
+        if !seen.insert(number) {
+            // The list named this change twice: the answer does not add
+            // up, whatever the second copy says.
+            return Some(Err(Unread::Inconsistent));
+        }
+        kept.push(take!(pull_of(node, here)));
+    }
+    kept.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
+    Some(Ok(kept))
+}
+
 /// A ticket that closed, read whole: its digest (which may not be open),
 /// its closing time, its closer, its count of parts and the merged
 /// changes that closed it.
@@ -2626,9 +2668,58 @@ fn mentions_of(mentions: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo
 /// document does not ask, so they stand as lists not read: empty, with the
 /// word for more, the factory's own `not_read`. The board reads the label
 /// ids, so a label the marks read cannot hold fails the item (#4049).
+/// The state a reader of the whole-work-item documents asks its rows to
+/// stand in: the open state (the open work queue and the ticket reads),
+/// the closed state (`BoardClosed`), or every state (`BoardTarget`). A
+/// row in a state the read does not ask is no answer of the read, never
+/// a made-up answer: the read of the row gives none.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ItemState {
+    Open,
+    Closed,
+    Every,
+}
+
+impl ItemState {
+    /// Whether an answered state of a row stands in this ask: open rows
+    /// for the open ask, closed rows for the closed ask, both alike for
+    /// every state.
+    fn admits(self, state: &wit::TicketState) -> bool {
+        matches!(
+            (self, state),
+            (ItemState::Open, wit::TicketState::Open)
+                | (ItemState::Closed, wit::TicketState::Closed(_))
+                | (ItemState::Every, _)
+        )
+    }
+}
+
+/// The open work item [`work_item_in`] reads, asked open with no
+/// closers beside it: the standing documents that answer open rows only.
+/// The board's closed and target lists ask [`work_item_in`] directly,
+/// with the state they ask and the closers their documents select.
 pub(crate) fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::WorkItem> {
+    work_item_in(node, here, ItemState::Open, false)
+}
+
+/// A work item of a whole-work-item document, read whole for the state
+/// `ask`: a row of another state is no answer of the read, the ports'
+/// word for it belonging to the reader that asked. A closed row answers
+/// with the time the site gave it under `closedAt`, and a row that says
+/// it closed at a time that does not read is no answer either; the open
+/// ask gives no closed time, the site giving none. `closers` says the
+/// document selects the changes that closed the ticket, of every state:
+/// they are read from the document's own `closers` connection, this
+/// project's alone, and stand in the item's changes; a document that
+/// selects none leaves that list not read.
+pub(crate) fn work_item_in(
+    node: &Value,
+    here: Option<u64>,
+    ask: ItemState,
+    closers: bool,
+) -> Read<wit_site::WorkItem> {
     let digest = take!(digest_of(node, here));
-    if !matches!(digest.state, wit::TicketState::Open) {
+    if !ask.admits(&digest.state) {
         return None;
     }
     let labels = node.get("labels").filter(|l| l.is_object())?;
@@ -2659,6 +2750,16 @@ pub(crate) fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::Wo
         node.get("mentions").filter(|m| !m.is_null())?,
         here
     ));
+    // The changes that closed the ticket, of every state, where the
+    // document selected them; a document that did not leaves the list
+    // not read, empty with the word for more.
+    let closed_changes = match closers {
+        false => Vec::new(),
+        true => take!(closers_of(
+            node.get("closers").filter(|c| !c.is_null())?,
+            here
+        )),
+    };
     let (edited, editor) = edited_of(node)?;
     let comments = node.get("comments").filter(|c| !c.is_null())?;
     let count = comments.get("totalCount").and_then(Value::as_u64)?;
@@ -2670,7 +2771,10 @@ pub(crate) fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::Wo
         title: digest.title.clone(),
         body: text.clone(),
         raw: Some(body.clone()),
-        open: true,
+        // The blueprint of the row stands open while the row does, as
+        // the ticket read holds it: the ask says which rows answer, the
+        // answer says which of them are open.
+        open: matches!(digest.state, wit::TicketState::Open),
         author: digest.author.clone(),
         author_relation: None,
         editor: editor.clone(),
@@ -2688,7 +2792,19 @@ pub(crate) fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::Wo
         digest,
         text: text.chars().take(CUT_TEXT).collect(),
         raw: Some(body),
-        closed: None,
+        // A closed row answers with the time the site gave it under
+        // `closedAt`; the open ask admits no closed row, so there the
+        // site gives no time to read. A row that says it closed at a
+        // time that does not read is no answer of the read either.
+        closed: match ask {
+            ItemState::Open => None,
+            ItemState::Closed | ItemState::Every => {
+                match node.get("closedAt").and_then(Value::as_str) {
+                    None => None,
+                    Some(at) => Some(from_iso(at)?),
+                }
+            }
+        },
         closer: None,
         parts,
         blockers,
@@ -2708,8 +2824,8 @@ pub(crate) fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::Wo
         },
         blueprints: vec![blueprint],
         changes: wit::TookChangeDigest {
-            items: Vec::new(),
-            more: true,
+            items: closed_changes,
+            more: !closers,
         },
     }))
 }

@@ -89,7 +89,12 @@ fn a_graphql_request_is_exactly_the_object_the_host_gate_takes() {
 /// The one ruled departure from the factory's bytes: on every persisted
 /// graphql route `owner` and `name` are instance words, and every other
 /// variable is an argument word the host fills from the port call in
-/// flight. Nothing else is an instance word.
+/// flight. Nothing else is an instance word. The ruled departure the
+/// board's closed and target reads add: on those four documents alone,
+/// the paging cursor and the closed stamp are words the component gives
+/// itself, each a plain value of its kind (`cursor`, `datetime`), which
+/// [`Mapping::graphql_words_are_the_hosts`] holds to the table; the
+/// milestone of the target stays the port call's own word.
 #[test]
 fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
     let m = committed();
@@ -97,6 +102,17 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
         for variable in &route.variables {
             let want = match variable.name.as_str() {
                 "owner" | "name" => "instance",
+                "after" | "since"
+                    if matches!(
+                        route.operation.as_str(),
+                        "BoardClosed"
+                            | "BoardClosedClosers"
+                            | "BoardTarget"
+                            | "BoardTargetClosers"
+                    ) =>
+                {
+                    "adapter"
+                }
                 _ => "argument",
             };
             assert_eq!(
@@ -274,6 +290,20 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
     ("CommentsHistory", "ids"),
 ];
 
+/// The ruled deviations of the board's closed and target reads, beside
+/// [`ID_EXCEPTIONS`]: the paging cursor of the four documents, each a
+/// plain `String` of its document, held to the table's word `cursor`
+/// by the ruling, so the page cursor the component gives itself follows
+/// the rules of the table for words of its kind; the closed stamp needs
+/// no row, its `DateTime!` and the table's `datetime` agree, and the
+/// milestone of the target stays the port call's word.
+const CURSOR_EXCEPTIONS: [(&str, &str); 4] = [
+    ("BoardClosed", "after"),
+    ("BoardClosedClosers", "after"),
+    ("BoardTarget", "after"),
+    ("BoardTargetClosers", "after"),
+];
+
 /// Whether the word is `text(N)` with N a positive integer, the table's
 /// own text.
 fn text_word(word: &str) -> bool {
@@ -382,11 +412,13 @@ fn declared(text: &str) -> Result<Vec<(String, String)>, String> {
 /// graphql route carries the typed word its document declares, so the
 /// host fills each variable with the shape the document reads
 /// (a `Boolean!` as a bool, never as the string true), and names no
-/// variable the document does not declare. The one exception stands by
-/// ruling on [`ID_EXCEPTIONS`]: the four `ids` variables, each an
-/// `[ID!]!` of its document, held to the committed scalar word `bigid`
-/// until the host has an id type (tehas-app/tehas-factory#4604); any
-/// other `ID` of a document fails here.
+/// variable the document does not declare. The exceptions stand by
+/// ruling on [`ID_EXCEPTIONS`] and [`CURSOR_EXCEPTIONS`]: the four
+/// `ids` variables, each an `[ID!]!` of its document, held to the
+/// committed scalar word `bigid` until the host has an id type
+/// (tehas-app/tehas-factory#4604), and the four paging cursors of the
+/// board's closed and target reads, each a `String` of its document,
+/// held to the table's `cursor`; any other disagreement fails here.
 #[test]
 fn the_variable_words_of_the_routes_agree_with_their_documents() {
     let m = committed();
@@ -417,6 +449,17 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
                 if document_ty != "[ID!]!" || held != Some("bigid") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no [ID!]! of the ruling",
+                        route.operation,
+                        name,
+                        held.unwrap_or("<none>"),
+                    ));
+                }
+                continue;
+            }
+            if CURSOR_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+                if document_ty != "String" || held != Some("cursor") {
+                    failures.push(format!(
+                        "{}\t{}\t{}\t{document_ty} is no String of the ruling",
                         route.operation,
                         name,
                         held.unwrap_or("<none>"),

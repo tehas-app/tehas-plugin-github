@@ -40,6 +40,7 @@ pub mod bindings;
 pub mod closing;
 pub mod corpus;
 pub mod markers_edit;
+pub mod reads_board_lists;
 pub mod reads_checks;
 pub mod reads_delta;
 pub mod reads_file;

@@ -1,0 +1,100 @@
+{
+ "data": {
+  "repository": {
+   "databaseId": 42,
+   "issues": {
+    "totalCount": 1,
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": null
+    },
+    "nodes": [
+     {
+      "number": 12,
+      "title": "Issue 12",
+      "body": "Text of issue 12",
+      "state": "CLOSED",
+      "stateReason": "COMPLETED",
+      "url": "https://github.com/acme/widget/issues/12",
+      "createdAt": "2026-11-19T10:00:00Z",
+      "updatedAt": "2026-11-20T12:00:00Z",
+      "closedAt": "2026-11-20T10:00:00Z",
+      "author": null,
+      "issueType": null,
+      "milestone": null,
+      "labels": {
+       "totalCount": 0,
+       "nodes": []
+      },
+      "parent": null,
+      "comments": {
+       "totalCount": 0
+      },
+      "assignees": {
+       "totalCount": 0,
+       "nodes": []
+      },
+      "blockedBy": {
+       "totalCount": 0,
+       "nodes": []
+      },
+      "subIssues": {
+       "totalCount": 0,
+       "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": null
+       },
+       "nodes": []
+      },
+      "mentions": {
+       "totalCount": 0,
+       "nodes": []
+      },
+      "closers": {
+       "totalCount": 1,
+       "nodes": [
+        {
+         "baseRepository": {
+          "databaseId": 42,
+          "nameWithOwner": "acme/widget"
+         },
+         "number": 21,
+         "title": "Close 21",
+         "url": "https://github.com/acme/widget/pull/21",
+         "state": "MERGED",
+         "isDraft": false,
+         "isCrossRepository": false,
+         "headRefName": "close-21",
+         "headRefOid": "000000000000000000000000000000000000000a",
+         "baseRefName": "main",
+         "baseRefOid": "000000000000000000000000000000000000000a",
+         "mergeable": "MERGEABLE",
+         "mergeStateStatus": "CLEAN",
+         "createdAt": "2026-11-19T11:00:00Z",
+         "updatedAt": "2026-11-20T11:00:00Z",
+         "lastEditedAt": null,
+         "editor": null,
+         "mergedAt": "2026-11-20T10:30:00Z",
+         "closedAt": null,
+         "author": null,
+         "mergedBy": null,
+         "mergeCommit": {
+          "oid": "000000000000000000000000000000000000000a"
+         },
+         "labels": {
+          "totalCount": 0,
+          "nodes": []
+         },
+         "closingIssuesReferences": {
+          "totalCount": 0,
+          "nodes": []
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ }
+}

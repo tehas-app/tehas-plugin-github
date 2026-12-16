@@ -1,0 +1,31 @@
+{
+  "name": "board.target_work",
+  "order": 340,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "BoardTarget",
+      "BoardTargetClosers"
+    ]
+  },
+  "served": [
+    {
+      "port": "board",
+      "method": "target-work",
+      "operation": "BoardTarget",
+      "order": 330,
+      "comment": [
+        "The board realm: a target's tickets every state and the closers",
+        "twin, the component naming the page cursor, the host filling",
+        "the repository and the milestone of the call in flight."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "target-work-closers",
+      "operation": "BoardTargetClosers",
+      "order": 340
+    }
+  ]
+}
