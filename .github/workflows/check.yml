@@ -1,5 +1,6 @@
 # The repository's gate, the jobs repository conventions std4 section 3
-# names, on every pull request and on pushes to main:
+# names, on every pull request, on pushes to main and v22_riphub, and as
+# the gate of every release (release.yml calls it):
 #   architecture  the canonical script's own tests, then the script, with
 #                 --base on a pull request and on a push;
 #   types         mypy --strict on the repository's own Python (tests/
@@ -16,26 +17,30 @@
 #                 bin/build is compared with the first byte for byte by
 #                 diff. dist/ is never tracked;
 #   proofs        cargo kani, every proof of the #[cfg(kani)] modules, at
-#                 the pinned Kani, last: on a push to main only, once
+#                 the pinned Kani, last: on a push to a branch only, once
 #                 every other job has passed (repository conventions std4
 #                 section 7: pull requests do not run the proofs).
 # bin/verify runs the architecture, types and plugin steps on a
 # workstation. No step reaches the network except to install the pinned
 # tools of tests/requirements.txt, and, in the types and package jobs, the
 # pinned toolchain and the locked crates before the offline clippy and
-# build, in the package job the pinned wasm-tools, installed by version
-# from its lockfile before the offline build, and in the proofs job the
+# build, in the package job the pinned wasm-tools, its release archive
+# checked against its sum before the offline build, and in the proofs job the
 # pinned Kani, its checked bundle and the locked crates before the
 # offline proofs.
 name: check
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, v22_riphub]
+  # The release's gate: release.yml runs these jobs on the tagged commit
+  # before it builds, an alpha and a beta included.
+  workflow_call:
 permissions:
   contents: read
 concurrency:
-  group: check-${{ github.event.pull_request.number || github.sha }}
+  # A release's call and a push of the same commit are two runs, not one.
+  group: check-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   architecture:
@@ -125,10 +130,23 @@ jobs:
           cargo fetch --locked
           cargo fetch --locked -Z build-std --target wasm32-wasip2
       - name: the pinned wasm-tools, the reader of the component's world
-        # BUILD.md pins it: the same version reads the world back by hand.
+        # BUILD.md pins the version: the same version reads the world back
+        # by hand. The release's own archive, its sum checked before it is
+        # unpacked, in place of a build of it on every run.
+        env:
+          WASM_TOOLS_VERSION: 1.264.0
+          # The sha256 GitHub gives for wasm-tools-<version>-x86_64-linux.tar.gz.
+          WASM_TOOLS_SHA256: cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1
         run: |
-          cargo install --locked wasm-tools --version 1.264.0
-          wasm-tools --version
+          dir=$RUNNER_TEMP/wasm-tools
+          mkdir -p "$dir"
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors -o "$dir/w.tgz" \
+            "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/wasm-tools-$WASM_TOOLS_VERSION-x86_64-linux.tar.gz"
+          echo "$WASM_TOOLS_SHA256  $dir/w.tgz" | sha256sum -c -
+          tar -xzf "$dir/w.tgz" -C "$dir" --no-same-owner --strip-components=1 "wasm-tools-$WASM_TOOLS_VERSION-x86_64-linux/wasm-tools"
+          rm -f "$dir/w.tgz"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/wasm-tools" --version | grep -qx "wasm-tools $WASM_TOOLS_VERSION.*"
       - name: build and pack, offline
         run: CARGO_NET_OFFLINE=true bin/build check "$RUNNER_TEMP/package"
       - name: a second clean build, byte for byte the same, offline
@@ -179,10 +197,11 @@ jobs:
   proofs:
     # The Kani proofs beside the code they prove, in #[cfg(kani)]
     # modules (BUILD.md, The proofs). They run last and only on a push to
-    # main: the job needs every other job, and a pull request does not
-    # start it. Kani builds with its own nightly, the one
+    # a branch: the job needs every other job, and neither a pull request
+    # nor a release's call starts it (the release runs its own proofs for
+    # an rc and a final). Kani builds with its own nightly, the one
     # rust-toolchain.toml pins.
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref_type == 'branch'
     needs: [architecture, types, plugin, package]
     runs-on: [self-hosted, kani]
     timeout-minutes: 90
