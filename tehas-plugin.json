@@ -150,6 +150,7 @@
           "pullRequest",
           "issues",
           "pullRequests",
+          "issueOrPullRequest",
           "labels",
           "label",
           "milestone",

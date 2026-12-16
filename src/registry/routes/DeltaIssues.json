@@ -1,5 +1,5 @@
 {
-  "operation": "ChangeComments",
+  "operation": "DeltaIssues",
   "kind": "graphql",
   "method": "POST",
   "path": "/graphql",
@@ -20,10 +20,15 @@
       "source": "instance"
     },
     {
-      "name": "ids",
-      "ty": "bigid",
+      "name": "cursor",
+      "ty": "text(255)?",
+      "source": "argument"
+    },
+    {
+      "name": "since",
+      "ty": "datetime?",
       "source": "argument"
     }
   ],
-  "order": 300
+  "order": 374
 }

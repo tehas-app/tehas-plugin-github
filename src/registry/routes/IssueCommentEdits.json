@@ -1,5 +1,5 @@
 {
-  "operation": "CommentEdits",
+  "operation": "IssueCommentEdits",
   "kind": "graphql",
   "method": "POST",
   "path": "/graphql",
@@ -20,10 +20,15 @@
       "source": "instance"
     },
     {
-      "name": "ids",
-      "ty": "bigid",
+      "name": "number",
+      "ty": "number",
+      "source": "argument"
+    },
+    {
+      "name": "cursor",
+      "ty": "text(255)?",
       "source": "argument"
     }
   ],
-  "order": 360
+  "order": 405
 }
