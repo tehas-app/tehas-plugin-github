@@ -1,0 +1,9 @@
+{
+  "name": "identity.account_by_login",
+  "reads": [
+    "identity.user_by_login"
+  ],
+  "entry_rows": [
+    "identity.account-by-login"
+  ]
+}

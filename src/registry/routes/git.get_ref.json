@@ -22,7 +22,7 @@
     {
       "name": "name",
       "ty": "tag",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 845

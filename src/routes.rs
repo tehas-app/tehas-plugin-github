@@ -18,12 +18,20 @@
 //! rest of the map is the host's to read. Each entry
 //! names the words the spec uses: operation, kind, method, path
 //! template, origin and pools, the typed value of every key, and the
-//! `when` of a conditional write's second step. The host fills
-//! `{owner}` and `{repo}` from the instance; on a persisted graphql
-//! route it fills `owner` and `name` from the instance and every other
-//! variable, an argument word, from the typed arguments of the port
-//! call in flight. The adapter names none of a graphql route's
-//! variables, and the composites (`head`, the search string) are the
+//! `when` of a conditional write's second step.
+//!
+//! Every variable says who gives its value, by one word with one
+//! meaning. `instance`: the host fills it from the instance, `owner`
+//! and `repo` on a rest route, `owner` and `name` on a persisted one,
+//! and the component never sends them. `argument`: the host fills it
+//! from the port call in flight, on a persisted route alone. `intent`:
+//! the host fills it from what the call intends, the number or id a
+//! write names what it writes to; the component gives the call's own
+//! value under that name and the host holds the route to it. `adapter`:
+//! the component names the value and the host holds it to its declared
+//! type; a write under a root takes none unless the reach's `chosen`
+//! names its route. A value the host gives is never also demanded
+//! from a caller. The composites (`head`, the search string) are the
 //! host's to build.
 
 use std::collections::BTreeMap;
@@ -61,15 +69,29 @@ pub struct When {
 }
 
 /// One variable of a document, or one key of a rest call: its name, its
-/// typed value, and where its value comes from (`instance` for the words
-/// the host fills from the instance, `argument` for the port call's: the
-/// caller's own on a rest route, and on a persisted graphql route the
-/// typed arguments of the call in flight, which the host fills).
+/// typed value, and where its value comes from. `instance` and `intent`
+/// are words the host fills, from the instance and from what the call
+/// intends; `argument` is a persisted variable the host fills from the
+/// typed arguments of the port call in flight; `adapter` is a value the
+/// component names, which the host holds to its declared type. One
+/// word, one meaning, on every kind of route.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Variable {
     pub name: String,
     pub ty: String,
     pub source: String,
+    /// The port call's word this variable takes, when it is not the
+    /// variable's own name. The host reads it when it fills an
+    /// `argument` word; nothing else reads it.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// The rows that turn the ports' words into the provider's, in
+    /// order: each names one port word and the provider words it
+    /// answers with. A word with no row leaves the route out of the
+    /// call, as the host's filling has always done. The host reads
+    /// them when it fills an `argument` word.
+    #[serde(default)]
+    pub words: Option<Vec<(String, Vec<String>)>>,
 }
 
 /// One route of the mapping: the operation it answers, its kind, method
@@ -161,7 +183,15 @@ pub fn load(text: &str) -> Result<Mapping, String> {
     if !mapping.graphql_words_are_the_hosts() {
         return Err(
             "a graphql route does not keep its source words: owner and name are the \
-             instance's, every other variable the port call's"
+             instance's, every other variable the port call's or the adapter's plain value"
+                .to_string(),
+        );
+    }
+    if !mapping.rest_words_are_the_adapters() {
+        return Err(
+            "a rest route does not keep its source words: owner and repo are the \
+             instance's, a write's item the intent's, every other variable the \
+             adapter's; no rest route asks a value of the caller"
                 .to_string(),
         );
     }
@@ -275,6 +305,17 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
             }
             Ok(())
         }
+        "cursor" => {
+            if value.is_empty()
+                || value.len() > 256
+                || !value.bytes().all(|b| {
+                    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-')
+                })
+            {
+                return bad("a cursor is one to two hundred fifty-six of the page mark's characters");
+            }
+            Ok(())
+        }
         "head" => bad("head is the host's to build"),
         "search" => bad("the search composite with its closed qualifiers is the host's"),
         other => {
@@ -322,25 +363,103 @@ impl Mapping {
 
     /// Whether every graphql route keeps the ruled source words: its
     /// `owner` and `name` are `instance` words the host fills from the
-    /// instance, and every other variable is an `argument` word the host
-    /// fills from the port call in flight; nothing else is an instance
-    /// word. false refuses the whole mapping at [`load`], fail closed: a
-    /// route that hands the caller the repository, or that names a
-    /// call's word as the instance's, is no mapping the host can fill.
+    /// instance; every other variable is an `argument` word the host
+    /// fills from the port call in flight, or an `adapter` word the
+    /// component names when it is a plain value (a scalar type or the
+    /// document's search string, never a locator's name); nothing else
+    /// is an instance word. false refuses
+    /// the whole mapping at [`load`], fail closed: a route that hands the
+    /// caller the repository, or that names a call's word as the
+    /// instance's, is no mapping the host can fill.
     pub fn graphql_words_are_the_hosts(&self) -> bool {
         self.routes
             .iter()
             .filter(|r| r.kind == Kind::Graphql)
             .all(|r| {
-                r.variables.iter().all(|v| {
-                    let want = match v.name.as_str() {
-                        "owner" | "name" => "instance",
-                        _ => "argument",
-                    };
-                    v.source == want
+                r.variables.iter().all(|v| match v.name.as_str() {
+                    "owner" | "name" => v.source == "instance",
+                    _ => match v.source.as_str() {
+                        "argument" => true,
+                        "adapter" => {
+                            !LOCATORS.contains(&v.name.as_str())
+                                && (scalar_word(&v.ty)
+                                    || (text_word(&v.ty) && v.name == search_key()))
+                        }
+                        _ => false,
+                    },
                 })
             })
     }
+
+    /// Whether every rest and sink route keeps the ruled source words:
+    /// `owner` and `repo` are `instance` words the host fills from the
+    /// instance, `intent` is a write route's alone (what the call
+    /// intends names what the write writes to), and every other variable
+    /// is an `adapter` word the component names and the host holds to its
+    /// type. No rest route holds an `argument` word: the caller of the
+    /// port call gives none of a rest route's path, and a value the host
+    /// gives is never also demanded from a caller. false refuses the
+    /// whole mapping at [`load`], fail closed.
+    pub fn rest_words_are_the_adapters(&self) -> bool {
+        self.routes
+            .iter()
+            .filter(|r| r.kind != Kind::Graphql)
+            .all(|r| {
+                let writes = r.method.as_deref().is_some_and(|m| m != "GET");
+                r.variables.iter().all(|v| match v.source.as_str() {
+                    "instance" => matches!(v.name.as_str(), "owner" | "repo"),
+                    "intent" => writes,
+                    "adapter" => true,
+                    _ => false,
+                })
+            })
+    }
+}
+
+/// The words that name a repository or an account: a persisted
+/// variable of no other name may be the adapter's.
+const LOCATORS: [&str; 7] = ["owner", "name", "repo", "org", "user", "account", "login"];
+
+/// Whether `ty` names a plain value the adapter may name on a persisted
+/// route: a number, a bigid, a truth, a datetime, a label or a page
+/// cursor, or a list of one of them, each with a trailing `?` or not.
+fn scalar_word(ty: &str) -> bool {
+    let base = ty.strip_suffix('?').unwrap_or(ty);
+    let base = match base.strip_prefix("list(").and_then(|b| b.strip_suffix(')')) {
+        Some(inner) => inner.strip_suffix('?').unwrap_or(inner),
+        None => base,
+    };
+    matches!(
+        base,
+        "number" | "bigid" | "bool" | "datetime" | "label" | "cursor"
+    )
+}
+
+/// Whether `ty` is a text word: `text(N)`, N a positive integer with no
+/// leading zero, with a trailing `?` or not. The adapter may name a
+/// text on a persisted route alone as the document's search argument,
+/// the search string it composes: [text_word] with [search_key].
+fn text_word(ty: &str) -> bool {
+    let base = ty.strip_suffix('?').unwrap_or(ty);
+    match base.strip_prefix("text(").and_then(|t| t.strip_suffix(')')) {
+        Some(n) => {
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && n.as_bytes()[0] != b'0'
+        }
+        None => false,
+    }
+}
+
+/// The reach's search key, read from the manifest the component
+/// compiles in: the one variable name of a persisted route whose
+/// adapter word may hold text. The word is the manifest's, no word of
+/// code: a manifest that names no key admits no text adapter word.
+fn search_key() -> String {
+    let m: serde_json::Value = serde_json::from_str(include_str!("../tehas-plugin.json"))
+        .expect("the manifest reads as JSON");
+    m["adapter"]["reach"]["search"]["key"]
+        .as_str()
+        .unwrap_or("")
+        .to_string()
 }
 
 /// Whether `writes` goes over a cap of `most`, where `is_write` names the
@@ -407,12 +526,13 @@ use crate::transport::Outbound;
 
 /// The words of one call of the shell's builder: the caller's value of
 /// each template variable that is not the host's, the query keys it asked
-/// for with their values, the variables of a graphql call (which it must
-/// leave empty: the host fills every variable of a persisted operation),
-/// a write's payload, and the answer a conditional write follows. The host
-/// fills its own words (`owner` and `repo`, and every variable of a
-/// persisted route), the credential and the ids of the call: none of them
-/// is the caller's to give.
+/// for with their values, the `adapter` variables of a graphql call (the
+/// plain values the component names for its persisted operation: the
+/// host fills every other variable), a write's payload, and the answer a
+/// conditional write follows. The host fills its own words (`owner` and
+/// `repo`, and every variable of a persisted route that is not the
+/// adapter's), the credential and the ids of the call: none of them is
+/// the caller's to give.
 pub struct Call {
     pub arguments: Vec<(String, String)>,
     pub query: Vec<(String, String)>,
@@ -511,15 +631,17 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
         m.check_query_key(operation, key)?;
     }
     // The body: only a write carries its own; a graphql call names its
-    // persisted operation and gives no variable, never the document
-    // text, never a payload of its own, and never an operation the
-    // corpus does not hold (10.10, the factory's decision 196): the
-    // host holds the text and sends it, and fills every variable of the
-    // persisted operation from the instance and the port call in flight.
-    // A graphql operation with no persisted entry of the same name, byte
-    // and sha256, builds nothing here, before any request. The mapping's
-    // source words are held once, at [`load`]: a mapping that breaks
-    // them never loads, so no request of it is built at all.
+    // persisted operation and only the plain values the mapping declares
+    // as the adapter's, never the document text, never a payload of its
+    // own, and never an operation the corpus does not hold (10.10, the
+    // factory's decision 196): the host holds the text and sends it, and
+    // fills every other variable of the persisted operation from the
+    // instance and the port call in flight, holding each adapter value to
+    // its declared type. A graphql operation with no persisted entry of
+    // the same name, byte and sha256, builds nothing here, before any
+    // request. The mapping's source words are held once, at [`load`]: a
+    // mapping that breaks them never loads, so no request of it is built
+    // at all.
     let body = match route.kind {
         Kind::Graphql => {
             if call.body.is_some() {
@@ -527,15 +649,25 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
                     "{operation} is a graphql call: it carries no payload of its own"
                 ));
             }
-            if let Some((name, _)) = call.variables.first() {
-                return Err(format!(
-                    "{name} is no word of the adapter: the host fills every variable of {operation}"
-                ));
-            }
             let doc = crate::corpus::document(operation)
                 .ok_or_else(|| format!("{operation} names no persisted operation of the corpus"))?;
+            let mut variables = serde_json::Map::new();
+            for (name, value) in &call.variables {
+                let var = route
+                    .variables
+                    .iter()
+                    .find(|v| &v.name == name)
+                    .ok_or_else(|| format!("{name} is no variable of {operation}"))?;
+                if var.source != "adapter" {
+                    return Err(format!(
+                        "{name} is no word of the adapter: the host fills {operation}'s variable {name}"
+                    ));
+                }
+                check_value(&var.ty, value).map_err(|why| format!("{name}: {why}"))?;
+                variables.insert(name.clone(), serde_json::Value::String(value.clone()));
+            }
             Some(
-                serde_json::json!({ "operation": doc.name, "variables": {} })
+                serde_json::json!({ "operation": doc.name, "variables": variables })
                     .to_string()
                     .into_bytes(),
             )
@@ -840,6 +972,408 @@ mod tests {
             &call(&[("number", "1")], &[("state", "open")])
         )
         .is_err());
+    }
+
+    // ------------------------------------------ the adapter's own words
+    //
+    // The table's adapter words all stand on rest and sink templates: a
+    // caller's word of the template, which the host types and encodes.
+    // The body of a persisted call reads the caller's declared
+    // variables instead and holds each to its declared type, and the
+    // table gives no persisted route an adapter word today. The load
+    // laws admit one that is a plain value of a name that is no
+    // locator's (`a_persisted_adapter_word_is_a_plain_value_alone`),
+    // so these laws read a committed route file and stand its own
+    // declaration beside a persisted read the corpus holds, and go
+    // through the request entry. No route of the table is changed.
+
+    /// The committed `AccountById` route file, as the registry carries
+    /// it: one adapter word `id` of `bigid`. Its file is a rest read;
+    /// it names no corpus operation.
+    fn the_committed_bigid_declaration() -> Vec<Variable> {
+        let file: Route = serde_json::from_str(include_str!("registry/routes/AccountById.json"))
+            .expect("the committed AccountById route file reads as a route");
+        assert_eq!(file.operation, "AccountById");
+        assert_eq!(file.kind, Kind::Rest);
+        let declared: Vec<(&str, &str, &str)> = file
+            .variables
+            .iter()
+            .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+            .collect();
+        assert_eq!(declared, [("id", "bigid", "adapter")], "the file's words");
+        file.variables
+    }
+
+    /// The persisted read `Branch` of the table with the committed
+    /// `id` beside its words: the adapter names it, the host fills
+    /// the rest. The load laws admit the standing.
+    fn branch_giving_the_committed_bigid() -> Mapping {
+        let mut route = committed()
+            .route("Branch")
+            .expect("Branch stands in the table")
+            .clone();
+        route.variables.extend(the_committed_bigid_declaration());
+        let m = Mapping {
+            mapping: MAPPING,
+            origins: committed().origins.clone(),
+            routes: vec![route],
+            methods: BTreeMap::new(),
+        };
+        assert!(
+            m.graphql_words_are_the_hosts(),
+            "a plain word of a name that is no locator's stands as the adapter's"
+        );
+        m
+    }
+
+    /// A call that names the adapter words of a graphql call.
+    fn call_variables(variables: &[(&str, &str)]) -> Call {
+        Call {
+            arguments: Vec::new(),
+            query: Vec::new(),
+            variables: pairs(variables),
+            body: None,
+            trigger: None,
+        }
+    }
+
+    /// A declared adapter word of its declared type goes into the
+    /// body: the body of the persisted call names the persisted
+    /// operation and its variables hold that name with exactly that
+    /// value, and nothing else. The committed `AccountById` itself is
+    /// a rest read: its `id` crosses as a template word and the read
+    /// sends no body.
+    #[test]
+    fn a_declared_adapter_value_enters_the_body_of_the_persisted_call() {
+        let value = "12345678901234567890";
+        let sent = request(
+            &branch_giving_the_committed_bigid(),
+            "Branch",
+            &call_variables(&[("id", value)]),
+        )
+        .expect("a request");
+        let body = sent.body.expect("a graphql call names its operation");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).expect("the body reads as JSON"),
+            serde_json::json!({ "operation": "Branch", "variables": { "id": value } }),
+            "the persisted operation with that one variable, no more"
+        );
+        let rest = request(&committed(), "AccountById", &call(&[("id", value)], &[]))
+            .expect("a request");
+        assert_eq!(rest.args, pairs(&[("id", value)]), "the template's word");
+        assert!(rest.body.is_none(), "a read sends no body");
+    }
+
+    /// A variable the route does not declare is refused before the
+    /// body is built, and the reason names it. The committed
+    /// `AccountById`'s adapter word is among them: it names no
+    /// variable of a persisted route, so a persisted call that gives
+    /// it builds nothing.
+    #[test]
+    fn an_undeclared_variable_is_refused_and_named() {
+        let m = committed();
+        for name in ["nope", "id"] {
+            let err = request(&m, "Branch", &call_variables(&[(name, "1")]))
+                .expect_err("a name the route does not declare builds nothing");
+            assert!(err.contains(name), "{err} does not name {name}");
+            assert!(err.contains("Branch"), "{err} does not name the operation");
+        }
+    }
+
+    /// A declared variable whose value the host fills is refused by
+    /// name when the call gives it: on a persisted route, the
+    /// instance words `owner` and `name` and the argument words of
+    /// the port call in flight. A persisted route holds no intent
+    /// word: the load laws admit one on a write alone, and the body
+    /// belongs to a graphql call, so none reaches this branch.
+    #[test]
+    fn a_variable_the_host_fills_is_refused_by_name() {
+        let m = committed();
+        let route = m.route("Branch").expect("Branch stands in the table");
+        let source = |name: &str| {
+            route
+                .variables
+                .iter()
+                .find(|v| v.name == name)
+                .map(|v| v.source.as_str())
+        };
+        assert_eq!(source("owner"), Some("instance"));
+        assert_eq!(source("ref"), Some("argument"));
+        for name in ["owner", "name", "ref"] {
+            let err = request(&m, "Branch", &call_variables(&[(name, "x")]))
+                .expect_err("a word of the host builds nothing when the call gives it");
+            assert!(err.contains(name), "{err} does not name {name}");
+        }
+    }
+
+    /// A value that fails its declared type is refused: the body is
+    /// never built with it, and the reason names the variable, cites
+    /// the value and gives the declared type, as the two refusals
+    /// beside it do.
+    #[test]
+    fn a_value_that_fails_its_declared_type_is_refused() {
+        let err = request(
+            &branch_giving_the_committed_bigid(),
+            "Branch",
+            &call_variables(&[("id", "0x10")]),
+        )
+        .expect_err("a value that fails its bigid builds nothing");
+        assert!(err.starts_with("id: "), "{err} does not name the variable");
+        assert!(err.contains("0x10"), "{err} does not cite the value");
+        assert!(err.contains("bigid"), "{err} does not name the declared type");
+    }
+
+    // ------------------------------------------- the reach of the manifest
+    //
+    // The manifest declares the reach: the roots the adapter opens, the
+    // rows it reads, the one document it keeps, and the words that read
+    // them. The table must fit inside it: every route is some root's,
+    // the persisted endpoint, or an exact row, and a row equals its
+    // route variable for variable. The reach keeps the ports' own laws,
+    // read as the ports read them.
+
+    /// The manifest, taken whole.
+    fn manifest() -> serde_json::Value {
+        serde_json::from_str(include_str!("../tehas-plugin.json"))
+            .expect("the manifest reads as JSON")
+    }
+
+    /// The reach the manifest declares, read as the ports read it.
+    fn reach() -> tehas_ports::Reach {
+        let m = manifest();
+        serde_json::from_value(m["adapter"]["reach"].clone())
+            .expect("the manifest's reach reads as the ports read it")
+    }
+
+    /// Whether the manifest keeps the credential from `origin`.
+    fn origin_holds_no_credential(origin: &str) -> bool {
+        manifest()["origins"][origin]["credential"] == serde_json::Value::Bool(false)
+    }
+
+    /// The reach keeps every law the ports hold it to, whole.
+    #[test]
+    fn the_reach_in_the_manifest_keeps_the_ports_laws() {
+        reach().check().expect("the reach keeps the ports' laws");
+    }
+
+    /// Every route stands in the reach: a rest or sink route fits a root,
+    /// or equals an exact row, or rides an origin the manifest keeps the
+    /// credential from; every graphql route is the persisted endpoint.
+    /// No route of the table stands outside the reach, and none is a
+    /// root's and a row's by accident of a missing barred word.
+    #[test]
+    fn every_route_stands_in_the_reach() {
+        let m = committed();
+        let r = reach();
+        for route in &m.routes {
+            assert!(
+                route.path.is_some() || route.kind == Kind::Graphql,
+                "{} names no path",
+                route.operation
+            );
+            let path = route.path.clone().unwrap_or_default();
+            if route.kind == Kind::Graphql {
+                let p = r.persisted.as_ref().expect("the reach persists");
+                assert_eq!(p.origin, route.origin, "{}", route.operation);
+                assert_eq!(p.path, path, "{}", route.operation);
+                continue;
+            }
+            let method = route.method.as_deref().unwrap_or("GET");
+            // A row is the route's when origin, method and path are one
+            // and the same: the reach's row is then the table's route,
+            // held variable for variable by the law below.
+            if r.exact.iter().any(|row| {
+                row.origin == route.origin
+                    && row.method == method
+                    && row.path == path
+            }) {
+                continue;
+            }
+            // A root is the route's when the root's segments open it:
+            // each literal segment equal, each of the root's variables a
+            // whole one. Past the root no segment is the root's first
+            // literal, a barred word or a percent escape.
+            let given: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+            let mut fitted = false;
+            for root in &r.roots {
+                if root.origin != route.origin {
+                    continue;
+                }
+                let template: Vec<&str> =
+                    root.path.split('/').filter(|s| !s.is_empty()).collect();
+                if given.len() < template.len()
+                    || !template.iter().zip(&given).all(|(t, g)| {
+                        if t.starts_with('{') {
+                            !g.is_empty()
+                        } else {
+                            t == g
+                        }
+                    })
+                {
+                    continue;
+                }
+                fitted = true;
+                for g in &given[template.len()..] {
+                    assert!(
+                        !g.contains('%'),
+                        "{}: {} carries a percent escape",
+                        route.operation,
+                        g
+                    );
+                    assert!(
+                        !root.barred.iter().any(|w| w.eq_ignore_ascii_case(g)),
+                        "{}: {} is a barred word of the root",
+                        route.operation,
+                        g
+                    );
+                    assert!(
+                        !g.eq_ignore_ascii_case(template[0]),
+                        "{}: {} is the root's own first word",
+                        route.operation,
+                        g
+                    );
+                }
+            }
+            assert!(
+                fitted || (route.kind == Kind::Sink && origin_holds_no_credential(&route.origin)),
+                "{} fits no root, no row and no credential-free origin",
+                route.operation
+            );
+        }
+    }
+
+    /// Each exact row of the reach has its route in the table, equal in
+    /// origin, method, path, every variable's name, type and source, the
+    /// keys it takes, and the credential it carries. No row lies idle,
+    /// and no rest route of another path claims a row's shape.
+    #[test]
+    fn the_exact_rows_and_their_routes_are_equal() {
+        let m = committed();
+        let r = reach();
+        for row in &r.exact {
+            let route = m
+                .routes
+                .iter()
+                .find(|x| {
+                    x.origin == row.origin
+                        && x.method.as_deref() == Some(row.method.as_str())
+                        && x.path.as_deref() == Some(row.path.as_str())
+                });
+            assert!(
+                route.is_some(),
+                "{} {} names no route of the table",
+                row.method,
+                row.path
+            );
+            let route = route.expect("the row has its route");
+            let table: Vec<(&str, &str, &str)> = route
+                .variables
+                .iter()
+                .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+                .collect();
+            let mut declared: Vec<(&str, &str, &str)> = row
+                .vars
+                .iter()
+                .map(|(n, v)| (n.as_str(), v.ty.as_str(), source_word(&v.source)))
+                .collect();
+            declared.sort();
+            let mut given = table.clone();
+            given.sort();
+            assert_eq!(given, declared, "{}", row.path);
+            let keys: Vec<(&str, &str)> = route
+                .keys
+                .iter()
+                .map(|(k, t)| (k.as_str(), t.as_str()))
+                .collect();
+            let want: Vec<(&str, &str)> = row
+                .keys
+                .iter()
+                .map(|(k, t)| (k.as_str(), t.as_str()))
+                .collect();
+            assert_eq!(keys, want, "{}", row.path);
+            assert_eq!(
+                route.credential,
+                serde_json::to_string(&row.credential)
+                    .expect("a credential words")
+                    .trim_matches('"'),
+                "{}",
+                row.path
+            );
+        }
+    }
+
+    /// The ports' word for a row's source, spelled as the table spells
+    /// it.
+    fn source_word(source: &tehas_ports::Source) -> &'static str {
+        match source {
+            tehas_ports::Source::Instance => "instance",
+            tehas_ports::Source::Argument => "argument",
+            tehas_ports::Source::Intent => "intent",
+            tehas_ports::Source::Adapter => "adapter",
+        }
+    }
+
+    /// Fail closed, at load: a rest route that holds an `argument` word,
+    /// or a read that binds an intent, or an instance word beside `owner`
+    /// and `repo`, refuses the whole mapping. The component then answers
+    /// every operation as not named, and no request is built of it.
+    #[test]
+    fn a_rest_route_of_foreign_source_words_refuses_the_load() {
+        let text = |source: &str, instance_name: &str| {
+            format!(
+                r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],
+                "routes":[{{"operation":"op","kind":"rest","method":"GET",
+                "path":"/repos/{{owner}}/{{repo}}/x/{{n}}","origin":"api","pools":["calls"],
+                "credential":"factory","variables":[
+                {{"name":"owner","ty":"text(8)","source":"instance"}},
+                {{"name":"repo","ty":"text(8)","source":"instance"}},
+                {{"name":"{instance_name}","ty":"number","source":"{source}"}}]}}]}}"#
+            )
+        };
+        assert!(load(&text("adapter", "n")).is_ok());
+        assert!(load(&text("argument", "n")).is_err());
+        assert!(load(&text("intent", "n")).is_err(), "a read binds an intent");
+        // A word of another name still loads: the check reads the
+        // sources, and the request builder holds every template word to
+        // a variable ({n} with no variable of its name builds nothing).
+        assert!(load(&text("adapter", "other")).is_ok());
+    }
+
+    /// A persisted variable the component names is a plain value alone:
+    /// the search argument, a number, a bool, a datetime, a label or a
+    /// page cursor. A locator's name and a type of no plain word refuse
+    /// the mapping at load.
+    #[test]
+    fn a_persisted_adapter_word_is_a_plain_value_alone() {
+        let text = |name: &str, ty: &str| {
+            format!(
+                r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],
+                "routes":[{{"operation":"X","kind":"graphql","method":"POST","path":"/graphql",
+                "origin":"api","pools":["calls"],"credential":"factory","variables":[
+                {{"name":"owner","ty":"text(8)","source":"instance"}},
+                {{"name":"name","ty":"text(8)","source":"instance"}},
+                {{"name":"{name}","ty":"{ty}","source":"adapter"}}]}}]}}"#
+            )
+        };
+        for ty in ["number", "bigid", "bool", "datetime", "label", "cursor", "text(255)"] {
+            assert!(load(&text("q", ty)).is_ok(), "q of {ty}");
+        }
+        assert!(load(&text("q", "bool?")).is_ok());
+        assert!(load(&text("q", "list(number)")).is_ok());
+        assert!(load(&text("user", "number")).is_err(), "a locator's name");
+        assert!(load(&text("q", "sha")).is_err(), "a sha is no plain value");
+    }
+
+    /// A cursor is one to two hundred fifty-six of the page mark's
+    /// characters, and nothing else.
+    #[test]
+    fn a_cursor_holds_the_page_marks_characters() {
+        assert!(check_value("cursor", "v1abc-DEF_+/=").is_ok());
+        assert!(check_value("cursor", "").is_err());
+        assert!(check_value("cursor", &"c".repeat(257)).is_err());
+        assert!(check_value("cursor", "c=c ").is_err(), "a space is none");
+        assert!(check_value("cursor", "c%c").is_err(), "an escape is none");
+        assert!(check_value("cursor", "v1:abc").is_err(), "a colon is none");
     }
 }
 

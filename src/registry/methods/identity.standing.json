@@ -1,0 +1,26 @@
+{
+  "name": "identity.standing",
+  "order": 41,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "identity.user_by_id",
+      "identity.permission"
+    ]
+  },
+  "served": [
+    {
+      "port": "identity",
+      "method": "standing",
+      "operation": "identity.user_by_id",
+      "order": 31
+    },
+    {
+      "port": "identity",
+      "method": "standing-permission",
+      "operation": "identity.permission",
+      "order": 32
+    }
+  ]
+}

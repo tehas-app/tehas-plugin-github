@@ -22,7 +22,7 @@
     {
       "name": "name",
       "ty": "label",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 90

@@ -1,0 +1,29 @@
+{
+  "operation": "identity.permission",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/collaborators/{login}/permission",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "login",
+      "ty": "login",
+      "source": "adapter"
+    }
+  ],
+  "order": 870
+}

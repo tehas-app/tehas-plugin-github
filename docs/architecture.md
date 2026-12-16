@@ -109,10 +109,11 @@ that the adapter maps the status itself.
 
 | Status | Outcome |
 | --- | --- |
-| 2xx | passes to the body arm, which reads as `Unread(Malformed)` until a reader is served (tehas-app/tehas-factory#3325); a failure status never reads as that arm |
+| 2xx | passes to the body arm, which reads as `Unread(Malformed)` until a reader is served (tehas-app/tehas-factory#3325); no failure status reads as that arm but the 405 of the writes pool |
 | 401 | `SignedOut` |
 | 403, not a limit | `Forbidden` |
 | 404, 410 | `NotFound` |
+| 405, the writes pool | passes to the write's own reader, as a 2xx does: no read asks on that pool, and that 405 is an answer the write reads itself, the merge's `Refused(NotMergeable)` beside its 409; a 405 of every other pool fails closed as an unread answer, and a 404 of the writes pool is still `NotFound` |
 | 429, or 403 with `x-ratelimit-remaining: 0` or GitHub's words of a limit in the body, with a readable `x-ratelimit-reset` | `Spent{pool, until}`: the pool is the first pool the route names, and `until` is the reset as GitHub gave it |
 | the same, with no readable reset | `Unavailable{Server, Maybe}` |
 | 500 to 599 | `Unavailable{Server, Maybe}` |
@@ -160,7 +161,9 @@ proven at the funnel by the named tests
 `an_answer_header_is_read_whatever_its_case` in
 `src/adapter_export.rs`), held in the pure module's own tests and Kani
 proofs (`src/status.rs`): the table's totality, its rows and its
-no-guessing by its three harnesses, and the header reader by the
+no-guessing by its three harnesses, which drive the table at a read
+pool, so the writes pool's 405 row is held by the module's own test
+(`the_405_passes_only_on_the_writes_pool`), and the header reader by the
 exhaustive test `the_reader_reads_every_list_of_the_harness_domain`,
 which lists all 1641 header lists of the reader harness's domain and
 asserts its three claims; run by `cargo test` and the proofs jobs on
