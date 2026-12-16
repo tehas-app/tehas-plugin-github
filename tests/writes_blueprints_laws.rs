@@ -11,11 +11,6 @@
 //! cases are its fixtures, inputs and expected bytes
 //! (`tests/recorded/writes_blueprints/PROVENANCE`).
 
-use std::ptr::NonNull;
-use std::sync::{Mutex, Once};
-
-use github_adapter::adapter_export::BlueprintWrites;
-use github_adapter::bindings::exports::tehas::adapter::site::GuestBlueprintWrites;
 use github_adapter::bindings::tehas::adapter::outcome as wo;
 use github_adapter::markers_edit;
 use github_adapter::routes::{self, Mapping};
@@ -1636,67 +1631,4 @@ fn call_text_with_marker_syntax_is_refused_as_in_tree() {
     for plain in ["", "Plain words.", "<!-- a comment -->", "tehas is a word"] {
         assert!(!markers_edit::foreign_text(plain), "{plain}");
     }
-}
-
-// --------------------------------------------------------- (d) close
-
-static TABLE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-
-unsafe extern "C" fn resource_new(val: *mut u8) -> i32 {
-    let mut table = TABLE.lock().unwrap_or_else(|p| p.into_inner());
-    table.push(val as usize);
-    table.len() as i32
-}
-
-unsafe extern "C" fn resource_rep(handle: i32) -> *mut u8 {
-    let table = TABLE.lock().unwrap_or_else(|p| p.into_inner());
-    table[handle as usize - 1] as *mut u8
-}
-
-unsafe extern "C" fn resource_drop(_handle: i32) {}
-
-/// The world's resource answers for a native linkage, as
-/// tests/writes_open.rs installs them.
-fn install_resolver() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        // SAFETY: the three functions answer exactly the three canonical
-        // resource intrinsics the bindings ask for a guest handle, and
-        // the table lives as long as the process.
-        unsafe {
-            wit_bindgen::rt::register_import_resolver(|module, name| {
-                if !module.starts_with("[export]") {
-                    return None;
-                }
-                let f: unsafe extern "C" fn(*mut u8) -> i32 = resource_new;
-                let r: unsafe extern "C" fn(i32) -> *mut u8 = resource_rep;
-                let d: unsafe extern "C" fn(i32) = resource_drop;
-                match name {
-                    n if n.starts_with("[resource-new]") => NonNull::new(f as *mut ()),
-                    n if n.starts_with("[resource-rep]") => NonNull::new(r as *mut ()),
-                    n if n.starts_with("[resource-drop]") => NonNull::new(d as *mut ()),
-                    _ => None,
-                }
-            });
-        }
-    });
-}
-
-/// Law (d), in-tree :233-235: close answers `Refused(Unsupported)`; it
-/// calls no realm function and makes no request (a request on a native
-/// linkage would reach no host and fail otherwise).
-#[test]
-fn close_is_refused_unsupported_with_no_request() {
-    install_resolver();
-    let handle =
-        <BlueprintWrites as GuestBlueprintWrites>::open(ours(), String::new()).expect("opened");
-    let writes: &BlueprintWrites = handle.get();
-    for done in [true, false] {
-        let got = GuestBlueprintWrites::close(writes, "7".into(), done);
-        assert!(
-            matches!(got, Err(wo::Outcome::Refused(wo::Refusal::Unsupported))),
-            "{got:?}"
-        );
-    }
-    std::mem::forget(handle);
 }

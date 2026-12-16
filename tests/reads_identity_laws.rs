@@ -191,7 +191,19 @@ fn standing_of(role: Option<&str>, word: Option<&str>) -> Result<wit::Standing, 
 
 #[test]
 fn an_account_number_that_is_no_whole_id_is_refused_before_any_request() {
-    for word in ["", "0", "01", "+7", "7x", " 7", "7 ", "-1", "1.0", "7e2", &"7".repeat(21)] {
+    for word in [
+        "",
+        "0",
+        "01",
+        "+7",
+        "7x",
+        " 7",
+        "7 ",
+        "-1",
+        "1.0",
+        "7e2",
+        &"7".repeat(21),
+    ] {
         let mut host = Fake::default().answering(ACCOUNT_BY_ID, recorded("user-102.json"));
         invalid(reads_identity::standing(&mut host, word));
         assert!(host.asked.is_empty(), "{word:?}: a request was still asked");
@@ -230,12 +242,30 @@ fn the_standing_reads_the_grant_through_the_cap() {
     use wit::Standing;
     // The factory's table: the base role at its own rank, held to the
     // highest the legacy word agrees with.
-    assert_eq!(standing_of(Some("admin"), Some("admin")), Ok(Standing::Admin));
-    assert_eq!(standing_of(Some("admin"), Some("write")), Ok(Standing::Maintain));
-    assert_eq!(standing_of(Some("write"), Some("write")), Ok(Standing::Write));
-    assert_eq!(standing_of(Some("maintain"), Some("admin")), Ok(Standing::Maintain));
-    assert_eq!(standing_of(Some("write"), Some("read")), Ok(Standing::Triage));
-    assert_eq!(standing_of(Some("triage"), Some("read")), Ok(Standing::Triage));
+    assert_eq!(
+        standing_of(Some("admin"), Some("admin")),
+        Ok(Standing::Admin)
+    );
+    assert_eq!(
+        standing_of(Some("admin"), Some("write")),
+        Ok(Standing::Maintain)
+    );
+    assert_eq!(
+        standing_of(Some("write"), Some("write")),
+        Ok(Standing::Write)
+    );
+    assert_eq!(
+        standing_of(Some("maintain"), Some("admin")),
+        Ok(Standing::Maintain)
+    );
+    assert_eq!(
+        standing_of(Some("write"), Some("read")),
+        Ok(Standing::Triage)
+    );
+    assert_eq!(
+        standing_of(Some("triage"), Some("read")),
+        Ok(Standing::Triage)
+    );
     assert_eq!(standing_of(Some("read"), Some("admin")), Ok(Standing::Read));
     assert_eq!(standing_of(Some("none"), Some("admin")), Ok(Standing::None));
     assert_eq!(standing_of(Some("none"), None), Ok(Standing::None));
@@ -248,11 +278,23 @@ fn the_standing_reads_the_grant_through_the_cap() {
     assert_eq!(standing_of(None, Some("none")), Ok(Standing::None));
     // A custom role is never above Read: any access answers Read, none
     // answers None, and without a word it is no answer.
-    assert_eq!(standing_of(Some("deployer"), Some("write")), Ok(Standing::Read));
-    assert_eq!(standing_of(Some("deployer"), Some("none")), Ok(Standing::None));
-    assert_eq!(standing_of(Some("deployer"), Some("admin")), Ok(Standing::Read));
+    assert_eq!(
+        standing_of(Some("deployer"), Some("write")),
+        Ok(Standing::Read)
+    );
+    assert_eq!(
+        standing_of(Some("deployer"), Some("none")),
+        Ok(Standing::None)
+    );
+    assert_eq!(
+        standing_of(Some("deployer"), Some("admin")),
+        Ok(Standing::Read)
+    );
     unread(standing_of(Some("deployer"), None), Unread::Malformed);
-    unread(standing_of(Some("deployer"), Some("maybe")), Unread::Malformed);
+    unread(
+        standing_of(Some("deployer"), Some("maybe")),
+        Unread::Malformed,
+    );
     // A base role beside a word not of the four is no answer either.
     unread(standing_of(Some("write"), Some("maybe")), Unread::Malformed);
     unread(standing_of(None, None), Unread::Malformed);
@@ -261,7 +303,10 @@ fn the_standing_reads_the_grant_through_the_cap() {
     let role_is_a_number = bytes(&json!({
         "user": { "id": 102 }, "role_name": 3, "permission": "write"
     }));
-    unread(reads_identity::read_permission(&role_is_a_number, 102), Unread::Malformed);
+    unread(
+        reads_identity::read_permission(&role_is_a_number, 102),
+        Unread::Malformed,
+    );
     // The factory's own recordings: Bob writes, peggy holds a custom
     // role beside the word write, and her answer is peggy's alone.
     assert_eq!(
@@ -313,7 +358,10 @@ fn an_account_answer_that_does_not_read_is_no_holder() {
         reads_identity::read_user(&recorded("user-101.json"), 102),
         Unread::Inconsistent,
     );
-    unread(reads_identity::read_user(b"not json", 101), Unread::Malformed);
+    unread(
+        reads_identity::read_user(b"not json", 101),
+        Unread::Malformed,
+    );
     unread(
         reads_identity::read_user(&bytes(&json!({ "login": "alice" })), 101),
         Unread::Malformed,
@@ -346,9 +394,17 @@ fn an_account_answer_that_does_not_read_is_no_holder() {
 fn a_bot_and_an_organisation_hold_no_standing_and_ask_no_permission() {
     let (host, got) = standing_by("900", recorded("user-900.json"), Err(Outcome::NotFound));
     assert_eq!(got, Ok(wit::Standing::None), "an App holds no standing");
-    assert_eq!(host.operations(), vec![ACCOUNT_BY_ID], "no permission is asked");
+    assert_eq!(
+        host.operations(),
+        vec![ACCOUNT_BY_ID],
+        "no permission is asked"
+    );
     let (host, got) = standing_by("108", recorded("user-108.json"), Err(Outcome::NotFound));
-    assert_eq!(got, Ok(wit::Standing::None), "an organisation holds no standing");
+    assert_eq!(
+        got,
+        Ok(wit::Standing::None),
+        "an organisation holds no standing"
+    );
     assert_eq!(host.operations(), vec![ACCOUNT_BY_ID]);
 }
 
@@ -376,7 +432,10 @@ fn a_login_renamed_between_the_two_reads_is_read_once_more() {
         .answering(ACCOUNT_BY_ID, recorded("user-102.json"))
         .answering(ACCOUNT_BY_ID, bobby)
         .pushing(PERMISSION, Err(Outcome::NotFound))
-        .pushing(PERMISSION, Ok(answered(Vec::new(), recorded("permission-Bob.json"))));
+        .pushing(
+            PERMISSION,
+            Ok(answered(Vec::new(), recorded("permission-Bob.json"))),
+        );
     assert_eq!(
         reads_identity::standing(&mut host, "102"),
         Ok(wit::Standing::Write),
@@ -435,9 +494,12 @@ fn a_bot_is_asked_by_its_whole_login_and_comes_back_without_it() {
     // The whole `<slug>[bot]` is the bot's login: the bare slug is
     // another account's. gh's `app/<slug>` is the same bot.
     let mut host = Fake::default().answering(ACCOUNT_BY_LOGIN, recorded("login-mirror.json"));
-    let account = reads_identity::account_by_login(&mut host, "mirror[bot]")
-        .expect("the bot mirror");
-    assert_eq!(account.login, "mirror", "the bot comes back without its [bot]");
+    let account =
+        reads_identity::account_by_login(&mut host, "mirror[bot]").expect("the bot mirror");
+    assert_eq!(
+        account.login, "mirror",
+        "the bot comes back without its [bot]"
+    );
     assert_eq!(account.kind, wit_out::AccountKind::Bot);
     assert_eq!(account.id.as_deref(), Some("933"));
     assert_eq!(
@@ -476,11 +538,23 @@ fn an_account_answer_naming_someone_else_than_asked_is_refused() {
 fn an_organisation_is_no_account_and_a_login_github_never_gives_is_refused() {
     let mut host = Fake::default().answering(ACCOUNT_BY_LOGIN, recorded("login-tehas-app.json"));
     not_found(reads_identity::account_by_login(&mut host, "tehas-app"));
-    for login in ["", "-", "--", "-a", "a-", "a--b", &"a".repeat(40), "no dots", "app/"] {
-        let mut host =
-            Fake::default().answering(ACCOUNT_BY_LOGIN, recorded("login-alice.json"));
+    for login in [
+        "",
+        "-",
+        "--",
+        "-a",
+        "a-",
+        "a--b",
+        &"a".repeat(40),
+        "no dots",
+        "app/",
+    ] {
+        let mut host = Fake::default().answering(ACCOUNT_BY_LOGIN, recorded("login-alice.json"));
         invalid(reads_identity::account_by_login(&mut host, login));
-        assert!(host.asked.is_empty(), "{login:?}: a request was still asked");
+        assert!(
+            host.asked.is_empty(),
+            "{login:?}: a request was still asked"
+        );
     }
 }
 
@@ -581,7 +655,10 @@ fn a_failing_check_passes_on_and_a_broken_account_answer_refuses_the_check() {
     let mut host = Fake::default()
         .answering(ACCOUNT_BY_ID, recorded("user-102.json"))
         .pushing(ASSIGNEE, Err(Outcome::Forbidden));
-    failed(reads_identity::assignable(&mut host, "102"), Outcome::Forbidden);
+    failed(
+        reads_identity::assignable(&mut host, "102"),
+        Outcome::Forbidden,
+    );
     assert_eq!(host.operations(), vec![ACCOUNT_BY_ID, ASSIGNEE]);
     let mut host = Fake::default().answering(ACCOUNT_BY_ID, b"not json".to_vec());
     failed(

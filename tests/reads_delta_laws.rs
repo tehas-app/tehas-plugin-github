@@ -109,7 +109,10 @@ impl Fake {
 
     /// How many times `operation` was asked.
     fn count(&self, operation: &str) -> usize {
-        self.operations().iter().filter(|op| **op == operation).count()
+        self.operations()
+            .iter()
+            .filter(|op| **op == operation)
+            .count()
     }
 }
 
@@ -274,7 +277,10 @@ fn the_ticket_delta_reads_its_issues_and_marks_the_second_it_got_to() {
         "the mark names the second the list got to, with the item taken in it"
     );
     assert!(!delta.more);
-    assert_eq!(host.asked, vec![("deltas.issues".to_string(), vec![], vec![])]);
+    assert_eq!(
+        host.asked,
+        vec![("deltas.issues".to_string(), vec![], vec![])]
+    );
 }
 
 #[test]
@@ -332,7 +338,11 @@ fn the_ticket_delta_reads_on_past_a_page_by_its_cursor() {
     let delta = reads_delta::tickets(&mut host, None, 5).expect("both pages read");
     assert_eq!(delta.tickets.len(), 2);
     assert!(!delta.more);
-    assert_eq!(host.asked[0].1, Vec::<(String, String)>::new(), "no cursor asked");
+    assert_eq!(
+        host.asked[0].1,
+        Vec::<(String, String)>::new(),
+        "no cursor asked"
+    );
     assert_eq!(
         host.asked[1].1,
         vec![("cursor".to_string(), "C1".to_string())],
@@ -356,7 +366,11 @@ fn the_delta_never_answers_the_cut_outcome_past_the_cap() {
     );
     let delta = reads_delta::tickets(&mut host, None, 500).expect("what it has");
     assert_eq!(host.count("deltas.issues"), 12, "the cap of twelve pages");
-    assert_eq!(delta.tickets.len(), 100, "the second page carried no new ticket");
+    assert_eq!(
+        delta.tickets.len(),
+        100,
+        "the second page carried no new ticket"
+    );
     assert!(delta.more, "more wait past what it gave");
 }
 
@@ -365,8 +379,10 @@ fn an_answer_that_is_no_answer_is_the_ports_unread_word() {
     let mut host = Fake::default().with("deltas.issues", b"not json".to_vec());
     malformed(reads_delta::tickets(&mut host, None, 5));
 
-    let mut host =
-        Fake::default().with("deltas.issues", body(&json!({"errors": [{"message": "x"}]})));
+    let mut host = Fake::default().with(
+        "deltas.issues",
+        body(&json!({"errors": [{"message": "x"}]})),
+    );
     malformed(reads_delta::tickets(&mut host, None, 5));
 
     // A page that says more follows and names no cursor is none the
@@ -387,13 +403,21 @@ fn the_blueprint_delta_takes_issue_comments_and_reads_their_markers() {
     let mut host = Fake::default()
         .with("deltas.issues", recorded("issues-7-open.json"))
         .with("deltas.comments", recorded("comments-on-7.json"));
-    let delta = reads_delta::blueprints(&mut host, &instance(), None, 5).expect("the blueprints read");
+    let delta =
+        reads_delta::blueprints(&mut host, &instance(), None, 5).expect("the blueprints read");
     assert_eq!(delta.blueprints.len(), 1);
     let blueprint = &delta.blueprints[0];
     assert_eq!(blueprint.no, "7");
     assert!(blueprint.open);
-    assert!(!blueprint.body.contains("tehas:"), "the body is read without the markers");
-    assert_eq!(delta.comments.len(), 2, "both comments of the read blueprint");
+    assert!(
+        !blueprint.body.contains("tehas:"),
+        "the body is read without the markers"
+    );
+    assert_eq!(
+        delta.comments.len(),
+        2,
+        "both comments of the read blueprint"
+    );
     assert!(
         delta.comments.iter().all(|(no, _)| no == "7"),
         "each comment stands with its blueprint"
@@ -404,7 +428,11 @@ fn the_blueprint_delta_takes_issue_comments_and_reads_their_markers() {
         .find(|(_, c)| c.id == "500")
         .expect("the marked comment")
         .1;
-    assert_eq!(marked.markers.len(), 1, "the marker of its own blueprint is read");
+    assert_eq!(
+        marked.markers.len(),
+        1,
+        "the marker of its own blueprint is read"
+    );
     assert!(!marked.body.contains("tehas:"));
     assert_eq!(marked.author.as_ref().expect("an author").login, "octo-dev");
     assert_eq!(
@@ -412,7 +440,11 @@ fn the_blueprint_delta_takes_issue_comments_and_reads_their_markers() {
         format!("v1 blueprints i={T2}:7 c={T2}:501 p=-"),
         "both marks moved; only the last comment stands at the comment second"
     );
-    assert_eq!(host.operations(), vec!["deltas.issues", "deltas.comments"], "no probe: every comment names an item this pass read");
+    assert_eq!(
+        host.operations(),
+        vec!["deltas.issues", "deltas.comments"],
+        "no probe: every comment names an item this pass read"
+    );
 }
 
 #[test]
@@ -428,7 +460,10 @@ fn the_delta_gives_oldest_first_and_an_item_before_a_comment_of_its_second() {
         )
         .with(
             "deltas.comments",
-            body(&json!([comment_row(500, 7, "one", S1), comment_row(501, 7, "two", S2)])),
+            body(&json!([
+                comment_row(500, 7, "one", S1),
+                comment_row(501, 7, "two", S2)
+            ])),
         );
     let delta = reads_delta::blueprints(&mut host, &instance(), None, 2).expect("two of three");
     assert_eq!(delta.blueprints.len(), 1);
@@ -440,8 +475,13 @@ fn the_delta_gives_oldest_first_and_an_item_before_a_comment_of_its_second() {
         format!("v1 blueprints i={T2}:7 c={T1}:500 p=-"),
         "the standing comment holds its mark behind"
     );
-    let again = reads_delta::blueprints(&mut host, &instance(), Some(&delta.next), 2).expect("the rest");
-    assert_eq!(again.comments.len(), 1, "the standing comment is told at last");
+    let again =
+        reads_delta::blueprints(&mut host, &instance(), Some(&delta.next), 2).expect("the rest");
+    assert_eq!(
+        again.comments.len(),
+        1,
+        "the standing comment is told at last"
+    );
     assert_eq!(again.comments[0].1.id, "501");
     assert!(!again.more);
 }
@@ -464,17 +504,18 @@ fn the_change_delta_takes_pull_request_comments_matched_by_the_issue_link() {
     let delta = reads_delta::changes(&mut host, &instance(), None, 5).expect("the changes read");
     assert_eq!(delta.changes.len(), 1);
     assert_eq!(delta.changes[0].no, "9");
-    assert_eq!(delta.comments.len(), 1, "the comment on the pull request reads as its own");
+    assert_eq!(
+        delta.comments.len(),
+        1,
+        "the comment on the pull request reads as its own"
+    );
     assert_eq!(delta.comments[0].0, "9");
     assert_eq!(delta.comments[0].1.id, "502");
     assert!(
         !host.operations().contains(&"pulls.get"),
         "the comment names a change this pass read: nothing to ask it for"
     );
-    assert_eq!(
-        delta.next,
-        format!("v1 changes i={T2}:9 c={T3}:502 p=-")
-    );
+    assert_eq!(delta.next, format!("v1 changes i={T2}:9 c={T3}:502 p=-"));
 }
 
 #[test]
@@ -490,11 +531,18 @@ fn a_comment_of_an_unknown_absent_number_is_passed_over_by_one_ask() {
         )
         .with(
             "deltas.comments",
-            body(&json!([comment_row(502, 9, "mine", S3), comment_row(504, 7, "an issue's", S3)])),
+            body(&json!([
+                comment_row(502, 9, "mine", S3),
+                comment_row(504, 7, "an issue's", S3)
+            ])),
         )
         .answer("pulls.get", Err(Outcome::NotFound));
     let delta = reads_delta::changes(&mut host, &instance(), None, 5).expect("the changes read");
-    assert_eq!(delta.comments.len(), 1, "only the comment of the read change");
+    assert_eq!(
+        delta.comments.len(),
+        1,
+        "only the comment of the read change"
+    );
     assert_eq!(delta.comments[0].1.id, "502");
     assert_eq!(host.count("pulls.get"), 1, "one number, one ask");
     assert_eq!(
@@ -527,8 +575,12 @@ fn a_comment_of_another_project_is_passed_over_and_said_once() {
         0,
         "a comment of another project is not even asked after"
     );
-    let again = reads_delta::changes(&mut host, &instance(), Some(&delta.next), 5).expect("the next pass");
-    assert!(again.comments.is_empty(), "the foreign comment is not said twice");
+    let again =
+        reads_delta::changes(&mut host, &instance(), Some(&delta.next), 5).expect("the next pass");
+    assert!(
+        again.comments.is_empty(),
+        "the foreign comment is not said twice"
+    );
 }
 
 #[test]
@@ -544,12 +596,7 @@ fn a_comment_address_that_is_no_issue_address_makes_the_list_no_answer() {
             body(&issues_page(vec![issue_node(7, S2, "a", None)], None)),
         )
         .with("deltas.comments", body(&json!([row])));
-    malformed(reads_delta::blueprints(
-        &mut host,
-        &instance(),
-        None,
-        5,
-    ));
+    malformed(reads_delta::blueprints(&mut host, &instance(), None, 5));
 }
 
 #[test]
@@ -563,7 +610,10 @@ fn a_full_page_of_one_second_reads_on_by_the_link_header() {
         )
         .answer(
             "deltas.comments",
-            Ok(answered(next_link(S1), body(&json!(comment_rows(1, 100, 7, S1))))),
+            Ok(answered(
+                next_link(S1),
+                body(&json!(comment_rows(1, 100, 7, S1))),
+            )),
         )
         .answer(
             "deltas.comments",
@@ -575,7 +625,11 @@ fn a_full_page_of_one_second_reads_on_by_the_link_header() {
     let delta = reads_delta::blueprints(&mut host, &instance(), None, 500).expect("all read");
     assert_eq!(delta.comments.len(), 103);
     assert!(!delta.more);
-    assert_eq!(host.count("deltas.comments"), 2, "the header's page, not a stall");
+    assert_eq!(
+        host.count("deltas.comments"),
+        2,
+        "the header's page, not a stall"
+    );
     assert!(
         host.asked[2]
             .2
@@ -662,7 +716,8 @@ fn the_change_delta_pages_on_by_its_cursor_and_resumes_at_its_page() {
         format!("v1 changes i={T1}:8 c=- p=Y3Vyc29yOjE="),
         "the cursor holds the page it resumes at"
     );
-    let second = reads_delta::changes(&mut host, &instance(), Some(&delta.next), 5).expect("the rest");
+    let second =
+        reads_delta::changes(&mut host, &instance(), Some(&delta.next), 5).expect("the rest");
     let resumes = host
         .asked
         .iter()
@@ -718,8 +773,9 @@ fn a_cursor_not_the_adapters_is_refused_with_nothing_sent() {
         let mut host = Fake::default();
         let got = match *of {
             "tickets" => reads_delta::tickets(&mut host, Some(cursor), 5).map(|_| ()),
-            "blueprints" => reads_delta::blueprints(&mut host, &instance(), Some(cursor), 5)
-                .map(|_| ()),
+            "blueprints" => {
+                reads_delta::blueprints(&mut host, &instance(), Some(cursor), 5).map(|_| ())
+            }
             _ => reads_delta::changes(&mut host, &instance(), Some(cursor), 5).map(|_| ()),
         };
         assert_eq!(
@@ -759,10 +815,7 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
                 body(&changes_page(vec![pr_node(8, S1), pr_node(9, S2)], None)),
             )),
         )
-        .answer(
-            "deltas.comments",
-            Ok(answered(Vec::new(), body(&comment))),
-        )
+        .answer("deltas.comments", Ok(answered(Vec::new(), body(&comment))))
         // Between the reads: the pull request read answers 9 standing
         // at S2, the second its change stood at.
         .answer(
@@ -775,7 +828,10 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
 
     let first = reads_delta::changes(&mut host, &instance(), None, 5).expect("pass one");
     assert_eq!(first.changes.len(), 1, "only the change the read saw");
-    assert!(first.comments.is_empty(), "the standing comment is not told yet");
+    assert!(
+        first.comments.is_empty(),
+        "the standing comment is not told yet"
+    );
     assert!(first.more, "what stands waits past the cursor");
     assert_eq!(
         first.next,
@@ -795,10 +851,7 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
     assert_eq!(second.comments[0].0, "9");
     assert_eq!(second.comments[0].1.id, "502");
     assert!(!second.more);
-    assert_eq!(
-        second.next,
-        format!("v1 changes i={T2}:9 c={T3}:502 p=-")
-    );
+    assert_eq!(second.next, format!("v1 changes i={T2}:9 c={T3}:502 p=-"));
 }
 
 // Fault three of tehas-factory#5006: a read with no cursor applies the
@@ -843,7 +896,11 @@ fn a_read_from_no_cursor_applies_the_page_cap_before_reading_every_page() {
         "the follower's first cursor marks the second the list got to: {cursor}"
     );
     let again = reads_delta::changes(&mut host, &instance(), Some(&cursor), 5000).expect("on");
-    assert_eq!(host.count("deltas.comments"), 20, "the read continues where it stood");
+    assert_eq!(
+        host.count("deltas.comments"),
+        20,
+        "the read continues where it stood"
+    );
     assert!(!again.more, "the list ended on the second pass");
 }
 
@@ -868,26 +925,28 @@ fn a_hundred_pages_of_passed_over_comments_do_not_stall_the_change_delta() {
                 } else {
                     Vec::new()
                 },
-                body(&json!(comment_rows(
-                    u64::from(page) * 100 + 1,
-                    100,
-                    7,
-                    &at
-                ))),
+                body(&json!(comment_rows(u64::from(page) * 100 + 1, 100, 7, &at))),
             )),
         );
     }
     let first = reads_delta::changes(&mut host, &instance(), None, 5000).expect("the first pass");
     assert_eq!(host.count("deltas.comments"), 12, "the cap of twelve pages");
-    assert_eq!(host.count("pulls.get"), 1, "one number, one ask, whole pass");
+    assert_eq!(
+        host.count("pulls.get"),
+        1,
+        "one number, one ask, whole pass"
+    );
     assert!(first.comments.is_empty(), "none of them is a change's");
     let second = reads_delta::changes(&mut host, &instance(), Some(&first.next), 5000)
         .expect("the second pass goes on");
-    assert_eq!(host.count("deltas.comments"), 13, "the last page read at last");
+    assert_eq!(
+        host.count("deltas.comments"),
+        13,
+        "the last page read at last"
+    );
     assert!(!second.more, "the list ended, passed over all the way");
     assert!(
-        second.next.contains(&format!("c={}:1201", T0 + 12))
-            && second.next.ends_with(",1300 p=-"),
+        second.next.contains(&format!("c={}:1201", T0 + 12)) && second.next.ends_with(",1300 p=-"),
         "the mark moved over every passed-over comment: {}",
         second.next
     );

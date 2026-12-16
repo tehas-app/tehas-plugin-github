@@ -9,7 +9,7 @@
 //! marker check (`markers_edit::foreign_text`).
 
 use github_adapter::site_words::{
-    item_at, named, page_link, holds_marker, commit_address, remote_project, Item, Named, Page,
+    commit_address, holds_marker, item_at, named, page_link, remote_project, Item, Named, Page,
 };
 
 /// `named` answers the three forms at once, in the order they stand:
@@ -200,7 +200,11 @@ fn a_remote_of_this_host_gives_its_project() {
         "ssh://git@ssh.github.com:443/acme/widget.git",
         "ssh://git@ssh.github.com/acme/widget.git",
     ] {
-        assert_eq!(remote_project(remote).as_deref(), Some("acme/widget"), "{remote:?}");
+        assert_eq!(
+            remote_project(remote).as_deref(),
+            Some("acme/widget"),
+            "{remote:?}"
+        );
     }
 }
 
@@ -246,7 +250,10 @@ fn each_page_kind_gives_its_address_and_an_unknown_page_none() {
         )
     );
     assert_eq!(page_link("acme/widget", &Page::Unknown), None);
-    assert_eq!(page_link("acme/widget", &Page::Tickets(String::new())), None);
+    assert_eq!(
+        page_link("acme/widget", &Page::Tickets(String::new())),
+        None
+    );
     for page in [Page::Project, Page::Tickets("x".to_string()), Page::Unknown] {
         assert_eq!(page_link("not a repo!!", &page), None, "{page:?}");
     }

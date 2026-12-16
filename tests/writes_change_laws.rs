@@ -24,9 +24,9 @@ use std::path::Path;
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as world;
 use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
+use github_adapter::markers_edit;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Transport};
-use github_adapter::markers_edit;
 use github_adapter::writes_change;
 use github_adapter::writes_rest::{self, Writer};
 use serde_json::Value;
@@ -328,23 +328,13 @@ fn merge(
     head: &str,
     how: wit::MergeHow,
 ) -> Result<(), Outcome> {
-    let mut w = Writer::new(
-        fake,
-        Some(m),
-        None,
-        vec![no.to_string(), head.to_string()],
-    );
+    let mut w = Writer::new(fake, Some(m), None, vec![no.to_string(), head.to_string()]);
     writes_change::merge(&mut w, &no.to_string(), &head.to_string(), how)
 }
 
 /// `tag` of `name` at `at` over `fake`, with the words the export gives.
 fn tag(m: &Mapping, fake: &mut Fake, name: &str, at: &str) -> Result<(), Outcome> {
-    let mut w = Writer::new(
-        fake,
-        Some(m),
-        None,
-        vec![name.to_string(), at.to_string()],
-    );
+    let mut w = Writer::new(fake, Some(m), None, vec![name.to_string(), at.to_string()]);
     writes_change::tag(&mut w, &name.to_string(), &at.to_string())
 }
 
@@ -1193,8 +1183,15 @@ fn an_edit_reads_the_change_then_patches_what_differs() {
     let mut fake = Fake::new(&m)
         .on("pulls.get", answer(200, "pull-8-open.json"))
         .on("pulls.update", answer(200, "pull-8-edited.json"));
-    let link = edit(&m, &mut fake, "8", Some(NEW_TITLE), Some(NEW_BODY), &no_markers())
-        .expect("edited");
+    let link = edit(
+        &m,
+        &mut fake,
+        "8",
+        Some(NEW_TITLE),
+        Some(NEW_BODY),
+        &no_markers(),
+    )
+    .expect("edited");
     assert_eq!(link, "https://github.com/acme/widget/pull/8");
     assert_eq!(fake.operations(), ["pulls.get", "pulls.update"]);
     let patch = fake.of("pulls.update")[0];
@@ -1383,7 +1380,10 @@ fn an_edit_refuses_a_bad_word_before_any_request_and_a_body_it_cannot_send_after
             ),
             Err(INVALID),
         );
-        assert!(f.asked.is_empty(), "a non-writable marker, before any request");
+        assert!(
+            f.asked.is_empty(),
+            "a non-writable marker, before any request"
+        );
     }
     // The module's marker-syntax rule holds a body that itself reads as
     // marker syntax refused, marker edit or none, before any request.
@@ -1400,7 +1400,10 @@ fn an_edit_refuses_a_bad_word_before_any_request_and_a_body_it_cannot_send_after
             ),
             Err(INVALID),
         );
-        assert!(f.asked.is_empty(), "marker syntax in the body, before any request");
+        assert!(
+            f.asked.is_empty(),
+            "marker syntax in the body, before any request"
+        );
     }
     for title in ["", "   "] {
         let mut f = fake();
@@ -1411,7 +1414,10 @@ fn an_edit_refuses_a_bad_word_before_any_request_and_a_body_it_cannot_send_after
         );
         assert!(f.asked.is_empty(), "{title:?}");
     }
-    for body in ["Done <!-- tehas:park issue=7 -->", "<!--tehas:hold-cleared-->"] {
+    for body in [
+        "Done <!-- tehas:park issue=7 -->",
+        "<!--tehas:hold-cleared-->",
+    ] {
         let mut f = fake();
         assert_eq!(
             edit(&m, &mut f, "8", None, Some(body), &no_markers()),
@@ -1547,8 +1553,14 @@ fn an_edit_answer_that_did_not_apply_is_forbidden_and_a_maybe_settles_once() {
         Err(Outcome::Forbidden)
     );
     for (found, want) in [
-        (answer(200, "pull-8-edited.json"), Ok("https://github.com/acme/widget/pull/8".to_string())),
-        (answer(200, "pull-8-open.json"), Err(not_sent(Passing::Timeout))),
+        (
+            answer(200, "pull-8-edited.json"),
+            Ok("https://github.com/acme/widget/pull/8".to_string()),
+        ),
+        (
+            answer(200, "pull-8-open.json"),
+            Err(not_sent(Passing::Timeout)),
+        ),
         (raw(500, ""), Err(maybe(Passing::Timeout))),
     ] {
         let mut fake = Fake::new(&m)
@@ -1612,7 +1624,10 @@ fn a_close_answer_not_closed_is_forbidden_and_a_maybe_settles_once() {
     assert_eq!(close(&m, &mut fake, "8"), Err(Outcome::Forbidden));
     for (found, want) in [
         (answer(200, "pull-8-closed.json"), Ok(())),
-        (answer(200, "pull-8-open.json"), Err(not_sent(Passing::Timeout))),
+        (
+            answer(200, "pull-8-open.json"),
+            Err(not_sent(Passing::Timeout)),
+        ),
         (raw(500, ""), Err(maybe(Passing::Timeout))),
     ] {
         let mut fake = Fake::new(&m)
@@ -1682,7 +1697,11 @@ fn what_a_merge_refuses_before_asking_is_refused_by_the_read_or_the_words() {
     };
     let mut fake = reading("pull-8-merged.json");
     assert_eq!(merge(&m, &mut fake, "8", AT, wit::MergeHow::Merge), Ok(()));
-    assert_eq!(fake.writes(), 0, "a merge at the head is done with nothing sent");
+    assert_eq!(
+        fake.writes(),
+        0,
+        "a merge at the head is done with nothing sent"
+    );
     let at_other = "b".repeat(40);
     let mut fake = reading("pull-8-merged.json");
     assert_eq!(
@@ -1723,7 +1742,12 @@ fn what_a_merge_refuses_before_asking_is_refused_by_the_read_or_the_words() {
         "an unknown way is no way at all"
     );
     assert!(fake.asked.is_empty(), "Unknown");
-    for head in ["a".repeat(39), "a".repeat(41), "z".repeat(40), String::new()] {
+    for head in [
+        "a".repeat(39),
+        "a".repeat(41),
+        "z".repeat(40),
+        String::new(),
+    ] {
         let mut fake = reading("pull-8-open.json");
         assert_eq!(
             merge(&m, &mut fake, "8", &head, wit::MergeHow::Merge),
@@ -1823,7 +1847,11 @@ fn a_merge_409_is_the_race_and_a_maybe_settles_by_one_read() {
     // second send cannot stand either.)
     for (found, want, retry) in [
         (answer(200, "pull-8-merged.json"), Ok(()), false),
-        (answer(200, "pull-8-open.json"), Err(maybe(Passing::Timeout)), true),
+        (
+            answer(200, "pull-8-open.json"),
+            Err(maybe(Passing::Timeout)),
+            true,
+        ),
         (raw(500, ""), Err(maybe(Passing::Timeout)), false),
     ] {
         let mut fake = Fake::new(&m)
@@ -1952,9 +1980,10 @@ fn a_tag_422_of_no_object_is_not_found_and_a_maybe_settles_by_one_read() {
         .on("git.create_ref", answer(422, "refs-create-422.json"));
     assert_eq!(tag(&m, &mut fake, "v1", AT), Err(Outcome::NotFound));
     assert_eq!(fake.writes(), 1);
-    let mut fake = Fake::new(&m)
-        .on("git.get_ref", raw(404, "{}"))
-        .on("git.create_ref", raw(422, r#"{"message":"Reference already exists"}"#));
+    let mut fake = Fake::new(&m).on("git.get_ref", raw(404, "{}")).on(
+        "git.create_ref",
+        raw(422, r#"{"message":"Reference already exists"}"#),
+    );
     assert_eq!(
         tag(&m, &mut fake, "v1", AT),
         Err(Outcome::Unread(Unread::Malformed))
@@ -1977,7 +2006,11 @@ fn a_tag_422_of_no_object_is_not_found_and_a_maybe_settles_by_one_read() {
     // over the standing one, as the comment law's twin holds.)
     for (found, want, retry) in [
         (answer(200, "git-ref-v1.json"), Ok(()), false),
-        (answer(200, "git-ref-v1-other.json"), Err(maybe(Passing::Timeout)), false),
+        (
+            answer(200, "git-ref-v1-other.json"),
+            Err(maybe(Passing::Timeout)),
+            false,
+        ),
         (raw(404, "{}"), Err(maybe(Passing::Timeout)), true),
     ] {
         let mut fake = Fake::new(&m)
@@ -2007,7 +2040,11 @@ fn a_tag_422_of_no_object_is_not_found_and_a_maybe_settles_by_one_read() {
         assert_eq!(fake.writes(), 1, "{found:?}: sent again");
         // The settle read, plus the one read the retried call makes
         // before the standing Maybe stops its send.
-        assert_eq!(fake.of("git.get_ref").len(), 2 + usize::from(retry), "{found:?}");
+        assert_eq!(
+            fake.of("git.get_ref").len(),
+            2 + usize::from(retry),
+            "{found:?}"
+        );
         only_the_instances_routes(&m, &fake);
     }
 }

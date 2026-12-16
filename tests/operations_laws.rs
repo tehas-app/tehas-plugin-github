@@ -723,7 +723,9 @@ fn corpus() -> Vec<Parsed> {
     list.iter()
         .map(|o| {
             let mut r = Reader::new(&o.text);
-            let p = r.operation().unwrap_or_else(|why| panic!("{}: {why}", o.name));
+            let p = r
+                .operation()
+                .unwrap_or_else(|why| panic!("{}: {why}", o.name));
             assert_eq!(p.name, o.name, "{}: names itself {}", o.name, p.name);
             p
         })
@@ -792,8 +794,8 @@ fn word(value: &Value, what: &str) -> String {
 /// The reach answers of the committed manifest. The rules hold the
 /// corpus to these words; one missing fails the law that reads it.
 fn answers() -> Answers {
-    let manifest: Value = serde_json::from_str(include_str!("../tehas-plugin.json"))
-        .expect("the manifest is json");
+    let manifest: Value =
+        serde_json::from_str(include_str!("../tehas-plugin.json")).expect("the manifest is json");
     let reach = &manifest["adapter"]["reach"];
     let a = &reach["answers"];
     let roots = a["roots"]
@@ -937,12 +939,7 @@ fn reference_law(f: &Field, why: &str, a: &Answers) -> Result<(), String> {
 /// account keys and the shape of a connection alone. `root` says the
 /// outermost selection of the operation, whose own keys the root law
 /// has named.
-fn classification_law(
-    sel: &Selection,
-    root: bool,
-    path: &str,
-    a: &Answers,
-) -> Result<(), String> {
+fn classification_law(sel: &Selection, root: bool, path: &str, a: &Answers) -> Result<(), String> {
     for item in sel {
         match item {
             Item::Fragment(fr) => {
@@ -1124,7 +1121,9 @@ fn own_law(p: &Parsed, f: &Field, m: &Mapping) -> Result<(), String> {
     }
     for h in &held {
         if !asked.contains(h) {
-            return why(format!("the own root leaves the instance word {h} unfilled"));
+            return why(format!(
+                "the own root leaves the instance word {h} unfilled"
+            ));
         }
     }
     Ok(())
@@ -1160,7 +1159,10 @@ fn found_law(p: &Parsed, f: &Field, a: &Answers, m: &Mapping) -> Result<(), Stri
         .iter()
         .any(|v| v.name == a.search_key && v.source == "argument")
     {
-        return why(format!("the route holds no searched variable {}", a.search_key));
+        return why(format!(
+            "the route holds no searched variable {}",
+            a.search_key
+        ));
     }
     Ok(())
 }

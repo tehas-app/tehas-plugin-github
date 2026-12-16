@@ -267,7 +267,10 @@ mod tests {
     /// (10.2, the type owner is the world).
     #[test]
     fn every_outcome_of_the_world_reads_as_its_own_case() {
-        assert_eq!(outcome_from_world(world::Outcome::NotFound), Outcome::NotFound);
+        assert_eq!(
+            outcome_from_world(world::Outcome::NotFound),
+            Outcome::NotFound
+        );
         assert_eq!(
             outcome_from_world(world::Outcome::Conflict(world::Lost::HeadMoved)),
             Outcome::Conflict(Lost::HeadMoved)

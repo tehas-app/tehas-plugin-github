@@ -318,16 +318,16 @@ class Imports(unittest.TestCase):
     def test_a_world_import_passes_and_a_wasi_import_does_not(self) -> None:
         printed = (
             "package root:component;\n\nworld root {\n"
-            "  import tehas:adapter/outcome@2.0.0;\n"
-            "  import tehas:adapter/http@2.0.0;\n"
+            "  import tehas:adapter/outcome@3.0.0;\n"
+            "  import tehas:adapter/http@3.0.0;\n"
             "  import wasi:io/streams@0.2.6;\n"
-            "  import tehas:adapter/other@2.0.0;\n"
-            "  import tehas:adapter/http@3.0.0;\n\n"
-            "  export tehas:adapter/site@2.0.0;\n}\n"
+            "  import tehas:adapter/other@3.0.0;\n"
+            "  import tehas:adapter/http@2.0.0;\n\n"
+            "  export tehas:adapter/site@3.0.0;\n}\n"
         )
         self.assertEqual(
             imports_outside_the_world(printed),
-            ["wasi:io/streams@0.2.6", "tehas:adapter/other@2.0.0", "tehas:adapter/http@3.0.0"],
+            ["wasi:io/streams@0.2.6", "tehas:adapter/other@3.0.0", "tehas:adapter/http@2.0.0"],
         )
 
 

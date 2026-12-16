@@ -955,13 +955,18 @@ fn reads_graphql_a_search_answer_that_cannot_be_read_answers_none() {
 #[test]
 fn reads_graphql_the_search_reads_hold_a_repository_that_names_itself() {
     let hit = r#"{"number":1,"title":"x","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/1","createdAt":"2026-02-01T09:00:00Z","updatedAt":"2026-02-01T09:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{"totalCount":0,"nodes":[]},"parent":null,"repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}"#;
-    let body = format!(r#"{{"data":{{"search":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{hit}]}}}}}}"#);
+    let body = format!(
+        r#"{{"data":{{"search":{{"pageInfo":{{"hasNextPage":false}},"nodes":[{hit}]}}}}}}"#
+    );
     let took = reads_graphql::recent(body.as_bytes()).expect("the hit");
     assert_eq!(took.items.len(), 1);
     assert_digest(&took.items[0], "1", "x", "open");
     let hits = reads_graphql::blueprint_hits(body.as_bytes()).expect("the blueprint hit");
     assert_eq!(hits.items.len(), 1);
-    let unnamed = body.replace("\"nameWithOwner\":\"acme/widget\"", "\"nameWithOwner\":\"\"");
+    let unnamed = body.replace(
+        "\"nameWithOwner\":\"acme/widget\"",
+        "\"nameWithOwner\":\"\"",
+    );
     assert!(reads_graphql::recent(unnamed.as_bytes()).is_err());
     assert!(reads_graphql::blueprint_hits(unnamed.as_bytes()).is_err());
     let no_block = body.replace(

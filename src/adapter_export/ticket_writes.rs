@@ -151,7 +151,9 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         if let Some(target) = &new.target {
             given.push(target.clone());
         }
-        self.wrote("ticket-writes.file", given, |w| writes_tickets::file(w, &new))
+        self.wrote("ticket-writes.file", given, |w| {
+            writes_tickets::file(w, &new)
+        })
     }
 
     fn edit(
@@ -170,16 +172,8 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         })
     }
 
-    fn reopen(&self, _key: wit_site::TicketKey) -> Answer<()> {
-        Err(self.answered("ticket_writes", "reopen"))
-    }
-
     fn set_kind(&self, _key: wit_site::TicketKey, _kind: Option<wit_site::Kind>) -> Answer<()> {
         Err(self.answered("ticket_writes", "set-kind"))
-    }
-
-    fn set_priority(&self, _key: wit_site::TicketKey, _p: wit_site::Priority) -> Answer<()> {
-        Err(self.answered("ticket_writes", "set-priority"))
     }
 
     fn wait_on(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
@@ -196,10 +190,6 @@ impl wit_site::GuestTicketWrites for TicketWrites {
 
     fn add_part(&self, _parent: wit_site::TicketKey, _child: wit_site::TicketKey) -> Answer<()> {
         Err(self.answered("ticket_writes", "add-part"))
-    }
-
-    fn remove_part(&self, _parent: wit_site::TicketKey, _child: wit_site::TicketKey) -> Answer<()> {
-        Err(self.answered("ticket_writes", "remove-part"))
     }
 
     fn new_target(&self, _title: String, _due: Option<wit_site::At>) -> Answer<wit_site::TargetId> {

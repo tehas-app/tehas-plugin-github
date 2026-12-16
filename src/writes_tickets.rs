@@ -301,7 +301,10 @@ pub fn apply<T: Transport>(
 ) -> Did<Applied> {
     let has_note = step.note.is_some() || !step.markers.is_empty();
     let planned = u32::try_from(
-        usize::from(has_note) + step.unmark.len() + step.mark.len() + usize::from(step.close.is_some()),
+        usize::from(has_note)
+            + step.unmark.len()
+            + step.mark.len()
+            + usize::from(step.close.is_some()),
     )
     .unwrap_or(u32::MAX);
     if planned > most {
@@ -325,15 +328,21 @@ pub fn apply<T: Transport>(
         .unmark
         .iter()
         .map(|m| wit_site::StepPart::Unmark(m.clone()))
-        .chain(step.mark.iter().map(|m| wit_site::StepPart::Mark(m.clone())))
+        .chain(
+            step.mark
+                .iter()
+                .map(|m| wit_site::StepPart::Mark(m.clone())),
+        )
         .chain(step.close.iter().map(|_| wit_site::StepPart::Close));
     for part in parts {
         let met = match &part {
             wit_site::StepPart::Unmark(m) => unmark(w, key, m),
             wit_site::StepPart::Mark(m) => mark(w, key, m),
-            wit_site::StepPart::Close => {
-                close(w, key, step.close.as_ref().unwrap_or(&wit_site::CloseReason::Done))
-            }
+            wit_site::StepPart::Close => close(
+                w,
+                key,
+                step.close.as_ref().unwrap_or(&wit_site::CloseReason::Done),
+            ),
             // The note was written above.
             wit_site::StepPart::Note => Ok(()),
         };
@@ -387,7 +396,7 @@ pub fn file<T: Transport>(
     if new.title.trim().is_empty() {
         return Err(invalid());
     }
-    if new.priority != wit_site::Priority::Normal || new.parent.is_some() {
+    if new.priority != wit_out::Priority::Normal || new.parent.is_some() {
         return writes_rest::unsupported();
     }
     let labels = new
@@ -588,7 +597,9 @@ fn label_word(mark: &wit_site::Mark) -> Did<String> {
     match mark {
         wit_site::Mark::Project(name) if crate::table::is_mark_name(name) => Ok(name.clone()),
         wit_site::Mark::Project(_) => Err(invalid()),
-        other => crate::table::label(other).map(str::to_string).ok_or_else(invalid),
+        other => crate::table::label(other)
+            .map(str::to_string)
+            .ok_or_else(invalid),
     }
 }
 

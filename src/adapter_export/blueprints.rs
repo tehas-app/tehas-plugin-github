@@ -123,14 +123,6 @@ impl wit_site::GuestBlueprints for Blueprints {
         self.within("blueprints", edits, bound)
     }
 
-    fn comment_edits(
-        &self,
-        _id: wit_site::CommentId,
-        _bound: wit_site::Bound,
-    ) -> Answer<wit_site::WholeEdit> {
-        self.read_words("blueprints", "comment-edits", no_words(), read_note_edits)
-    }
-
     /// The host fills each alias from the numbers asked, alias i the i-th
     /// number; each number has one answer in the order asked, a history
     /// that does not read whole, or one longer than the bound, unread for
@@ -171,31 +163,6 @@ impl wit_site::GuestBlueprints for Blueprints {
             read_body_edits_of,
         )?;
         Ok(edits_within(answers, bound))
-    }
-
-    fn comment_edits_of(
-        &self,
-        ids: Vec<wit_site::CommentId>,
-        _bound: wit_site::Bound,
-    ) -> Vec<(wit_site::CommentId, Answer<wit_site::WholeEdit>)> {
-        // Not served while the document names no comment's repository:
-        // the refusal, recorded once, is each asked id's answer, one
-        // answer per id in the order asked.
-        match self.read_words(
-            "blueprints",
-            "comment-edits-of",
-            no_words(),
-            read_comment_edits_of,
-        ) {
-            Ok(asked) => match comment_edits_by_ids(&ids, asked) {
-                Ok(answers) => answers,
-                Err(outcome) => {
-                    let outcome = self.recorded("blueprints", outcome);
-                    ids.into_iter().map(|id| (id, Err(outcome))).collect()
-                }
-            },
-            Err(outcome) => ids.into_iter().map(|id| (id, Err(outcome))).collect(),
-        }
     }
 
     fn search(
@@ -240,13 +207,6 @@ impl wit_site::GuestBlueprints for Blueprints {
 
     fn fetch(&self, _a: wit_site::AttachmentId, _limit: String) -> Answer<wit_site::Outbound> {
         Err(self.answered("blueprints", "fetch"))
-    }
-
-    fn changed(
-        &self,
-        _since: Option<wit_site::ChangeToken>,
-    ) -> Answer<(bool, wit_site::ChangeToken)> {
-        Err(self.answered("blueprints", "changed"))
     }
 
     fn delta(

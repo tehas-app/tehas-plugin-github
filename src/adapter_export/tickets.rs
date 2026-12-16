@@ -208,10 +208,6 @@ impl wit_site::GuestTickets for Tickets {
         self.no_parent_told("tickets", took)
     }
 
-    fn recently_closed(&self, _first: u32) -> Answer<wit_site::TookClosedTicket> {
-        Err(self.answered("tickets", "recently-closed"))
-    }
-
     fn count(&self, filter: wit_site::Filter) -> Answer<String> {
         self.filtered(&filter, Carries::Search)?;
         self.read_words("tickets", "count", no_words(), read_count)
@@ -435,21 +431,6 @@ impl wit_site::GuestTickets for Tickets {
             crate::reads_rest::milestones,
         )?;
         self.within("tickets", targets, bound)
-    }
-
-    fn members(
-        &self,
-        _target: wit_site::TargetId,
-        _bound: wit_site::Bound,
-    ) -> Answer<wit_site::WholeTicketDigest> {
-        Err(self.answered("tickets", "members"))
-    }
-
-    fn changed(
-        &self,
-        _since: Option<wit_site::ChangeToken>,
-    ) -> Answer<(bool, wit_site::ChangeToken)> {
-        Err(self.answered("tickets", "changed"))
     }
 
     fn delta(

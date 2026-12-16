@@ -51,7 +51,14 @@ const GIT_ROWS: &str = r#"[
 /// holds in the committed text: each appended row of `GIT_ROWS` has a
 /// twin there. The seventh, `git.ref.update`, has none: no committed
 /// row names the move of a standing branch yet.
-const THE_SIX: [&str; 6] = ["git.blob", "git.tree", "git.commit", "git.ref", "git.ref.get", "git.compare"];
+const THE_SIX: [&str; 6] = [
+    "git.blob",
+    "git.tree",
+    "git.commit",
+    "git.ref",
+    "git.ref.get",
+    "git.compare",
+];
 
 /// The row of `operation` in `rows`, read as a route.
 fn the_row(rows: &[Value], operation: &str, where_: &str) -> routes::Route {
@@ -64,7 +71,11 @@ fn the_row(rows: &[Value], operation: &str, where_: &str) -> routes::Route {
 fn committed_row(operation: &str) -> routes::Route {
     let committed: Value =
         serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
-    the_row(committed["routes"].as_array().expect("routes"), operation, "the committed table")
+    the_row(
+        committed["routes"].as_array().expect("routes"),
+        operation,
+        "the committed table",
+    )
 }
 
 /// The row of `operation` as `GIT_ROWS` appends it.
@@ -89,7 +100,11 @@ fn mapping() -> Mapping {
         .extend(rows);
     let m = routes::load(&committed.to_string()).expect("the mapping with the git rows loads");
     for op in THE_SIX {
-        assert_eq!(m.route(op), Some(&committed_row(op)), "{op}: not the committed copy answering");
+        assert_eq!(
+            m.route(op),
+            Some(&committed_row(op)),
+            "{op}: not the committed copy answering"
+        );
     }
     m
 }
@@ -412,7 +427,11 @@ fn press(
 /// the answer.
 fn stopped(
     got: Result<Stood, wit_site::AppliedProposalPart>,
-) -> (Vec<wit_site::ProposalPart>, wit_site::ProposalPart, wit_out::Outcome) {
+) -> (
+    Vec<wit_site::ProposalPart>,
+    wit_site::ProposalPart,
+    wit_out::Outcome,
+) {
     let err = match got {
         Ok(stood) => panic!("the proposal answered {stood:?}"),
         Err(err) => err,
@@ -425,7 +444,10 @@ fn stopped(
 /// it as data): each law reads the case it expects through one of
 /// these.
 fn is_refused_invalid(outcome: &wit_out::Outcome) -> bool {
-    matches!(outcome, wit_out::Outcome::Refused(wit_out::Refusal::Invalid))
+    matches!(
+        outcome,
+        wit_out::Outcome::Refused(wit_out::Refusal::Invalid)
+    )
 }
 
 fn is_refused_exists(outcome: &wit_out::Outcome) -> bool {
@@ -433,15 +455,24 @@ fn is_refused_exists(outcome: &wit_out::Outcome) -> bool {
 }
 
 fn is_refused_unsupported(outcome: &wit_out::Outcome) -> bool {
-    matches!(outcome, wit_out::Outcome::Refused(wit_out::Refusal::Unsupported))
+    matches!(
+        outcome,
+        wit_out::Outcome::Refused(wit_out::Refusal::Unsupported)
+    )
 }
 
 fn is_unread_malformed(outcome: &wit_out::Outcome) -> bool {
-    matches!(outcome, wit_out::Outcome::Unread(wit_out::Unread::Malformed))
+    matches!(
+        outcome,
+        wit_out::Outcome::Unread(wit_out::Unread::Malformed)
+    )
 }
 
 fn is_unread_inconsistent(outcome: &wit_out::Outcome) -> bool {
-    matches!(outcome, wit_out::Outcome::Unread(wit_out::Unread::Inconsistent))
+    matches!(
+        outcome,
+        wit_out::Outcome::Unread(wit_out::Unread::Inconsistent)
+    )
 }
 
 fn is_conflict_changed(outcome: &wit_out::Outcome) -> bool {
@@ -534,9 +565,14 @@ fn the_proposal_uploads_builds_makes_places_and_opens() {
     let p = proposal();
     let mut fake = builds(&m);
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("proposed").proposed;
+    let proposed = press(&m, &mut fake, &mut files, &p)
+        .expect("proposed")
+        .proposed;
     assert_eq!(proposed.change.id, "41");
-    assert_eq!(proposed.change.link, "https://github.com/acme/widget/pull/41");
+    assert_eq!(
+        proposed.change.link,
+        "https://github.com/acme/widget/pull/41"
+    );
     assert_eq!(proposed.head, COMMIT_SHA);
     assert_eq!(
         fake.operations(),
@@ -589,9 +625,14 @@ fn a_change_already_open_answers_the_same_change_with_no_writes() {
         .on("repos.get", answer(200, "repos-get-widget.json"))
         .on("pulls.by_head", answer(200, "pulls-of-head-41.json"));
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("the same change").proposed;
+    let proposed = press(&m, &mut fake, &mut files, &p)
+        .expect("the same change")
+        .proposed;
     assert_eq!(proposed.change.id, "41");
-    assert_eq!(proposed.change.link, "https://github.com/acme/widget/pull/41");
+    assert_eq!(
+        proposed.change.link,
+        "https://github.com/acme/widget/pull/41"
+    );
     assert_eq!(proposed.head, HEAD_SHA);
     assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"]);
     assert_eq!(fake.writes(), 0);
@@ -645,18 +686,16 @@ fn a_standing_change_that_differs_of_title_or_draft_alone_answers_success_and_sa
         assert!(stood.differs, "{name}: the difference went untold");
         assert_eq!(stood.proposed.change.id, "41", "{name}");
         assert_eq!(
-            stood.proposed.change.link,
-            "https://github.com/acme/widget/pull/41",
+            stood.proposed.change.link, "https://github.com/acme/widget/pull/41",
             "{name}"
         );
         assert_eq!(stood.proposed.head, HEAD_SHA, "{name}");
-        assert_eq!(
-            fake.operations(),
-            ["repos.get", "pulls.by_head"],
-            "{name}"
-        );
+        assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"], "{name}");
         assert_eq!(fake.writes(), 0, "{name}");
-        assert!(files.asked.is_empty(), "{name}: a file was read for nothing");
+        assert!(
+            files.asked.is_empty(),
+            "{name}: a file was read for nothing"
+        );
     }
     // Held as asked, the standing change tells nothing of its own.
     let p = proposal();
@@ -665,7 +704,10 @@ fn a_standing_change_that_differs_of_title_or_draft_alone_answers_success_and_sa
         .on("pulls.by_head", answer(200, "pulls-of-head-41.json"));
     let mut files = FakeFiles::one();
     let stood = press(&m, &mut fake, &mut files, &p).expect("the same change");
-    assert!(!stood.differs, "a change held as asked told of a difference");
+    assert!(
+        !stood.differs,
+        "a change held as asked told of a difference"
+    );
 }
 
 /// Two open changes of the branch answer `unread` of `inconsistent`:
@@ -786,7 +828,11 @@ fn a_bad_input_is_refused_before_any_request() {
         assert!(done.is_empty(), "{what}: named parts done");
         assert_eq!(part, wit_site::ProposalPart::Branch, "{what}");
         assert!(is_refused_invalid(&outcome), "{what}: {outcome:?}");
-        assert!(fake.asked.is_empty(), "{what}: {:?} asked", fake.operations());
+        assert!(
+            fake.asked.is_empty(),
+            "{what}: {:?} asked",
+            fake.operations()
+        );
         assert!(files.asked.is_empty(), "{what}: a file was read");
     }
 }
@@ -798,7 +844,10 @@ fn a_bad_input_is_refused_before_any_request() {
 #[test]
 fn a_standing_branch_is_never_moved_by_never_or_own_without_change() {
     let m = mapping();
-    for takeover in [wit_out::Takeover::Never, wit_out::Takeover::OwnWithoutChange] {
+    for takeover in [
+        wit_out::Takeover::Never,
+        wit_out::Takeover::OwnWithoutChange,
+    ] {
         let mut p = proposal();
         p.takeover = takeover.clone();
         let mut fake = standing(&m);
@@ -833,7 +882,9 @@ fn same_shape_moves_only_the_one_commit_the_proposal_made() {
     // The one commit: moved, and pressed on to the change.
     let mut fake = standing(&m).on("git.ref.update", answer(200, "ref-at-commit.json"));
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("moved and opened").proposed;
+    let proposed = press(&m, &mut fake, &mut files, &p)
+        .expect("moved and opened")
+        .proposed;
     assert_eq!(proposed.head, COMMIT_SHA);
     assert_eq!(
         fake.operations(),
@@ -909,11 +960,12 @@ fn a_branch_at_this_proposals_commit_needs_no_move() {
     same_shape(&mut p);
     let mut fake = standing(&m).instead("git.ref.get", answer(200, "ref-at-commit.json"));
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("opened at the standing commit").proposed;
+    let proposed = press(&m, &mut fake, &mut files, &p)
+        .expect("opened at the standing commit")
+        .proposed;
     assert_eq!(proposed.head, COMMIT_SHA);
     assert!(
-        !fake.operations().contains(&"git.ref.update")
-            && !fake.operations().contains(&"git.ref"),
+        !fake.operations().contains(&"git.ref.update") && !fake.operations().contains(&"git.ref"),
         "the branch was written: {:?}",
         fake.operations()
     );
@@ -948,7 +1000,13 @@ fn a_write_that_may_have_landed_stops_the_call_and_is_never_sent_again() {
     let mut fake = builds(&m).instead("pulls.create", timeout());
     let mut files = FakeFiles::one();
     let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
-    assert_eq!(done, [wit_site::ProposalPart::Commit, wit_site::ProposalPart::Branch]);
+    assert_eq!(
+        done,
+        [
+            wit_site::ProposalPart::Commit,
+            wit_site::ProposalPart::Branch
+        ]
+    );
     assert_eq!(part, wit_site::ProposalPart::Change);
     assert!(is_maybe_timeout(&outcome), "{outcome:?}");
     assert_eq!(
@@ -982,7 +1040,9 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
         .on("git.ref.get", answer(200, "ref-at-commit.json"))
         .instead("git.ref.update", timeout());
     let mut files = FakeFiles::one();
-    let proposed = press(&m, &mut fake, &mut files, &p).expect("settled as moved").proposed;
+    let proposed = press(&m, &mut fake, &mut files, &p)
+        .expect("settled as moved")
+        .proposed;
     assert_eq!(proposed.head, COMMIT_SHA);
     assert_eq!(
         fake.operations(),
@@ -1008,7 +1068,11 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
     assert_eq!(part, wit_site::ProposalPart::Branch);
     assert!(is_maybe_timeout(&outcome), "{outcome:?}");
-    assert_eq!(fake.operations().len(), 9, "the settle read is the last ask");
+    assert_eq!(
+        fake.operations().len(),
+        9,
+        "the settle read is the last ask"
+    );
     assert_eq!(fake.of("git.ref.get").len(), 2, "exactly one settle read");
     // A ref that is gone says nothing was sent.
     let mut fake = standing(&m)
@@ -1019,7 +1083,11 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
     assert_eq!(part, wit_site::ProposalPart::Branch);
     assert!(is_not_sent_timeout(&outcome), "{outcome:?}");
-    assert_eq!(fake.of("pulls.create").len(), 0, "no change follows a move that did not land");
+    assert_eq!(
+        fake.of("pulls.create").len(),
+        0,
+        "no change follows a move that did not land"
+    );
 }
 
 /// An answer that does not hold its shape is the named unread, never a
@@ -1097,7 +1165,10 @@ fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
     let m = mapping();
     let p = proposal();
     for operation in ["git.blob", "git.tree", "git.commit"] {
-        let mut fake = builds(&m).instead(operation, raw(422, "{\"message\":\"Unprocessable Entity\"}"));
+        let mut fake = builds(&m).instead(
+            operation,
+            raw(422, "{\"message\":\"Unprocessable Entity\"}"),
+        );
         let mut files = FakeFiles::one();
         let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
         assert!(done.is_empty(), "{operation}");
@@ -1106,7 +1177,10 @@ fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
     }
     // A ref that raced in: the one read finds it, so it exists.
     let mut fake = builds(&m)
-        .instead("git.ref", raw(422, "{\"message\":\"Reference already exists\"}"))
+        .instead(
+            "git.ref",
+            raw(422, "{\"message\":\"Reference already exists\"}"),
+        )
         .on("git.ref.get", answer(200, "ref-there.json"));
     let mut files = FakeFiles::one();
     let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
@@ -1128,8 +1202,10 @@ fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
         "one read of the ref tells the 422 apart"
     );
     // Still gone: it was no race.
-    let mut fake =
-        builds(&m).instead("git.ref", raw(422, "{\"message\":\"Unprocessable Entity\"}"));
+    let mut fake = builds(&m).instead(
+        "git.ref",
+        raw(422, "{\"message\":\"Unprocessable Entity\"}"),
+    );
     let mut files = FakeFiles::one();
     let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
@@ -1140,8 +1216,10 @@ fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
     // module rule names it, with no read of the ref after it.
     let mut q = proposal();
     same_shape(&mut q);
-    let mut fake =
-        standing(&m).instead("git.ref.update", raw(422, "{\"message\":\"Unprocessable Entity\"}"));
+    let mut fake = standing(&m).instead(
+        "git.ref.update",
+        raw(422, "{\"message\":\"Unprocessable Entity\"}"),
+    );
     let mut files = FakeFiles::one();
     let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &q));
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
@@ -1256,7 +1334,8 @@ fn a_word_the_call_did_not_give_is_refused_before_the_send() {
         let words = minus(given(&p), &gone);
         let mut fake = builds(&m);
         let mut files = FakeFiles::one();
-        let (done, part, outcome) = stopped(propose(&mut fake, &m, &words, &p, &mut files, u32::MAX));
+        let (done, part, outcome) =
+            stopped(propose(&mut fake, &m, &words, &p, &mut files, u32::MAX));
         assert!(is_refused_invalid(&outcome), "{gone:?}: {outcome:?}");
         assert_eq!(fake.writes(), writes, "{gone:?}: {:?}", fake.operations());
         if writes <= 2 {
@@ -1315,7 +1394,10 @@ fn a_write_past_the_cap_is_refused_before_the_send() {
     let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 4));
     assert_eq!(
         done,
-        [wit_site::ProposalPart::Commit, wit_site::ProposalPart::Branch]
+        [
+            wit_site::ProposalPart::Commit,
+            wit_site::ProposalPart::Branch
+        ]
     );
     assert_eq!(part, wit_site::ProposalPart::Change);
     assert!(is_refused_unsupported(&outcome), "{outcome:?}");
@@ -1358,12 +1440,23 @@ fn without_the_git_routes_the_realm_fails_closed() {
 #[test]
 fn every_appended_git_row_equals_its_committed_twin() {
     for op in THE_SIX {
-        assert_eq!(appended_row(op), committed_row(op), "{op}: the law file and the committed table drifted apart");
+        assert_eq!(
+            appended_row(op),
+            committed_row(op),
+            "{op}: the law file and the committed table drifted apart"
+        );
     }
     let committed: Value =
         serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
-    let holds_the_move = committed["routes"].as_array().expect("routes").iter().any(|r| r["operation"] == json!("git.ref.update"));
-    assert!(!holds_the_move, "the move has a committed row: the helper, the header and this law need retelling");
+    let holds_the_move = committed["routes"]
+        .as_array()
+        .expect("routes")
+        .iter()
+        .any(|r| r["operation"] == json!("git.ref.update"));
+    assert!(
+        !holds_the_move,
+        "the move has a committed row: the helper, the header and this law need retelling"
+    );
 }
 
 /// The conservative side of the standing change's reading, pinned: an
@@ -1376,8 +1469,18 @@ fn every_appended_git_row_equals_its_committed_twin() {
 fn a_standing_change_that_names_no_draft_is_held_to_differ_and_says_so() {
     let m = mapping();
     for (what, pull) in [
-        ("no draft field", edited("pulls-of-head-41.json", |v| { v[0].as_object_mut().expect("a pull").remove("draft"); })),
-        ("a null draft field", edited("pulls-of-head-41.json", |v| { v[0]["draft"] = Value::Null; })),
+        (
+            "no draft field",
+            edited("pulls-of-head-41.json", |v| {
+                v[0].as_object_mut().expect("a pull").remove("draft");
+            }),
+        ),
+        (
+            "a null draft field",
+            edited("pulls-of-head-41.json", |v| {
+                v[0]["draft"] = Value::Null;
+            }),
+        ),
     ] {
         let p = proposal();
         let mut fake = Fake::new(&m)
@@ -1390,6 +1493,9 @@ fn a_standing_change_that_names_no_draft_is_held_to_differ_and_says_so() {
         assert_eq!(stood.proposed.head, HEAD_SHA, "{what}");
         assert_eq!(fake.operations(), ["repos.get", "pulls.by_head"], "{what}");
         assert_eq!(fake.writes(), 0, "{what}");
-        assert!(files.asked.is_empty(), "{what}: a file was read for nothing");
+        assert!(
+            files.asked.is_empty(),
+            "{what}: a file was read for nothing"
+        );
     }
 }

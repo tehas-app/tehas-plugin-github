@@ -90,8 +90,11 @@ fn the_five_reads_that_asked_by_node_id_are_gone() {
 fn the_joining_documents_stand_with_their_declared_variables() {
     corpus::persisted().expect("the persisted list validates");
     for (name, extra) in JOININGS {
-        let document = corpus::document(name).unwrap_or_else(|| panic!("{name} joined and is gone"));
-        let mut want: BTreeSet<String> = ["owner".to_string(), "name".to_string()].into_iter().collect();
+        let document =
+            corpus::document(name).unwrap_or_else(|| panic!("{name} joined and is gone"));
+        let mut want: BTreeSet<String> = ["owner".to_string(), "name".to_string()]
+            .into_iter()
+            .collect();
         want.extend(extra.iter().map(|word| (*word).to_string()));
         assert_eq!(
             variables(&document.text),
@@ -106,7 +109,11 @@ fn no_document_holds_an_id_typed_variable_anywhere() {
     let list = corpus::persisted().expect("the persisted list validates");
     for operation in list {
         let params = parameters(&operation.text);
-        for word in params.split(',').map(str::trim).filter(|word| !word.is_empty()) {
+        for word in params
+            .split(',')
+            .map(str::trim)
+            .filter(|word| !word.is_empty())
+        {
             let (_name, kind) = word
                 .split_once(':')
                 .unwrap_or_else(|| panic!("{}: {word} declares no type", operation.name));

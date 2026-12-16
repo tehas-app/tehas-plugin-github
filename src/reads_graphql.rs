@@ -177,15 +177,15 @@ const RATE_LIMITED: &str = "RATE_LIMITED";
 /// rule.
 pub fn spent_budget(headers: &[(String, String)], body: &[u8]) -> Option<Outcome> {
     let answer: Value = serde_json::from_slice(body).ok()?;
-    let errors = answer.as_object()?.get("errors").and_then(Value::as_array)?;
+    let errors = answer
+        .as_object()?
+        .get("errors")
+        .and_then(Value::as_array)?;
     errors
         .iter()
         .any(|error| text(error, "type") == Some(RATE_LIMITED))
         .then(|| {
-            crate::status::spent_or_passing(
-                &crate::status::read_headers(headers),
-                Pool::Priced,
-            )
+            crate::status::spent_or_passing(&crate::status::read_headers(headers), Pool::Priced)
         })
 }
 
@@ -1105,7 +1105,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
         title: title.to_string(),
         state,
         kind,
-        priority: wit_site::Priority::Normal,
+        priority: wit::Priority::Normal,
         marks,
         labels,
         marks_held,
