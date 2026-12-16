@@ -1,0 +1,15 @@
+{
+  "name": "ticket-writes.assign",
+  "order": 516,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "identity.user_by_id",
+      "issues.assignees"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}
