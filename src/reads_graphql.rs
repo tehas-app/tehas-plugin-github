@@ -81,7 +81,7 @@ macro_rules! take {
 /// page; any other difference is a count that disagrees. Where the page
 /// size is the host's to fill from the call (`None`), a larger count is
 /// the list cut past what the call took.
-fn counted(total: u64, given: usize, first: Option<usize>) -> Got<()> {
+pub(crate) fn counted(total: u64, given: usize, first: Option<usize>) -> Got<()> {
     let full = first.is_none_or(|first| given >= first);
     if total == given as u64 {
         Ok(())
@@ -148,7 +148,7 @@ pub(crate) const TAGS: &str = "refs/tags/";
 
 /// The data of a whole answer: JSON that is an object, no `errors` that
 /// says anything, and a `data` that is not null. None is the refusal.
-fn data(body: &[u8]) -> Option<Value> {
+pub(crate) fn data(body: &[u8]) -> Option<Value> {
     let v: Value = serde_json::from_slice(body).ok()?;
     let answer = v.as_object()?;
     if answer
@@ -195,7 +195,7 @@ fn commit_ok(s: &str) -> bool {
 /// Unix seconds of 2026-10-15T18:38:44Z, the one strict reading of the
 /// form GitHub writes: every byte of the shape checked, every field
 /// digits and no sign, and each value in range. None for any other.
-fn from_iso(s: &str) -> Option<i64> {
+pub(crate) fn from_iso(s: &str) -> Option<i64> {
     let [y, m, d, hh, mm, ss] = iso_fields(s)?;
     if !(1..=12).contains(&m) || !(1..=days_in_month(y, m)).contains(&d) {
         return None;
@@ -842,7 +842,7 @@ fn actor_of(node: &Value) -> Option<wit_site::Account> {
 
 /// The number a node names, as the port carries it: a decimal word of
 /// a positive number.
-fn number_of(node: &Value) -> Option<String> {
+pub(crate) fn number_of(node: &Value) -> Option<String> {
     Some(positive_number(node)?.to_string())
 }
 
@@ -1221,7 +1221,7 @@ pub(crate) fn relation_of(word: &str) -> wit::Relation {
 /// and their relation, the fork and draft words, the merge state, its
 /// marks, the blueprints it says it closes, its size and the newest of
 /// its edits. `here` names the answered project, as in the digests.
-fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
+pub(crate) fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
     pull_with(node, here, false)
 }
 
@@ -1505,7 +1505,7 @@ fn aliased_edits(answer: &Value) -> Option<Vec<(String, Got<wit_site::WholeEdit>
 /// The last page of a list the document asks whole, `first` at a time:
 /// the page info's word that nothing follows, and the nodes, each a whole
 /// object, no more than `first`. A page that says more follows is cut.
-fn last_page(conn: &Value, first: usize) -> Read<Vec<&Value>> {
+pub(crate) fn last_page(conn: &Value, first: usize) -> Read<Vec<&Value>> {
     let page = conn.get("pageInfo").filter(|p| !p.is_null())?;
     let more = page.get("hasNextPage").and_then(Value::as_bool)?;
     let nodes = nodes_of(conn, first)?;
@@ -1520,7 +1520,7 @@ fn last_page(conn: &Value, first: usize) -> Read<Vec<&Value>> {
 /// name outside the rule is no label of ours); every other unreadable
 /// word is the refusal. The twelve kinds the document selects, each with
 /// its actor, its time and, where the document selects one, its ids.
-fn event_of(
+pub(crate) fn event_of(
     node: &Value,
     milestone: Option<(u64, &str)>,
     here: Option<u64>,
@@ -1623,7 +1623,7 @@ fn event_of(
 /// A removal after its addition: an unmarking, an unassignment and a
 /// blocker removed stand after the events that did the same thing, in
 /// one second, the removal second (the order the site's own list gives).
-fn is_removal(what: &wit::Happened) -> bool {
+pub(crate) fn is_removal(what: &wit::Happened) -> bool {
     matches!(
         what,
         wit::Happened::Unmarked(_)
@@ -2543,7 +2543,7 @@ fn mentions_of(mentions: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo
 /// document does not ask, so they stand as lists not read: empty, with the
 /// word for more, the factory's own `not_read`. The board reads the label
 /// ids, so a label the marks read cannot hold fails the item (#4049).
-fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::WorkItem> {
+pub(crate) fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::WorkItem> {
     let digest = take!(digest_of(node, here));
     if !matches!(digest.state, wit::TicketState::Open) {
         return None;
@@ -3430,4 +3430,98 @@ fn change_edits_answer(body: &[u8]) -> Read<ChangeGives> {
         edited,
         editor,
     }))
+}
+
+// The delta pages. The three deltas (crate::reads_delta) ask the issues
+// connection and the pull requests connection page by page; each answer
+// names the cursor of the next page beside the page, which is what the
+// delta carries in its cursor while it reads on.
+
+/// One issue of the deltas' issues question: the digest as [`digest_of`]
+/// reads it, its text as it stands (the delta strips its markers), the
+/// time it closed where it did, and the time the site last saw it
+/// change, which the delta's cursor marks by.
+#[derive(Clone)]
+pub struct DeltaIssue {
+    /// The number the node names, as the delta's cursor holds it.
+    pub number: u64,
+    /// The ticket, read whole but for its notes and history.
+    pub digest: wit_site::TicketDigest,
+    /// Its text as it stands, markers and all.
+    pub body: String,
+    /// When it closed, None while it stands open.
+    pub closed: Option<i64>,
+    /// When the site last saw it change.
+    pub updated: i64,
+}
+
+/// One page of the deltas' issues question: the issues it gives and the
+/// cursor of the next page, None where the list ends with this page.
+pub fn delta_issues(body: &[u8]) -> Got<(Vec<DeltaIssue>, Option<String>)> {
+    worded(delta_issues_read(body))
+}
+
+/// [`delta_issues`]: None is an answer that does not parse.
+fn delta_issues_read(body: &[u8]) -> Read<(Vec<DeltaIssue>, Option<String>)> {
+    let data = data(body)?;
+    let repository = data.get("repository").filter(|r| !r.is_null())?;
+    let issues = repository.get("issues").filter(|i| i.is_object())?;
+    let (nodes, next) = take!(delta_page(issues));
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        let digest = take!(digest_of(node, None));
+        let number = positive_number(node)?;
+        let body = text(node, "body")?.to_string();
+        let closed = match node.get("closedAt") {
+            None | Some(Value::Null) => None,
+            Some(at) => Some(from_iso(at.as_str()?)?),
+        };
+        let updated = from_iso(text(node, "updatedAt")?)?;
+        out.push(DeltaIssue {
+            number,
+            digest,
+            body,
+            closed,
+            updated,
+        });
+    }
+    Some(Ok((out, next)))
+}
+
+/// One page of the deltas' pull requests question: the digests and the
+/// cursor of the next page, None where the list ends with this page.
+/// Each digest is as [`pull_of`] reads it, without the body.
+pub fn delta_changes(body: &[u8]) -> Got<(Vec<wit_site::ChangeDigest>, Option<String>)> {
+    worded(delta_changes_read(body))
+}
+
+/// [`delta_changes`]: None is an answer that does not parse.
+fn delta_changes_read(body: &[u8]) -> Read<(Vec<wit_site::ChangeDigest>, Option<String>)> {
+    let data = data(body)?;
+    let repository = data.get("repository").filter(|r| !r.is_null())?;
+    let pulls = repository.get("pullRequests").filter(|p| p.is_object())?;
+    let (nodes, next) = take!(delta_page(pulls));
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        out.push(take!(pull_of(node, None)));
+    }
+    Some(Ok((out, next)))
+}
+
+/// One connection page of a delta question: its nodes, held to the one
+/// page the document asks, and the cursor the answer names for the next
+/// page. A page that says more follows and names no cursor is no answer
+/// the document can give.
+fn delta_page(conn: &Value) -> Read<(Vec<&Value>, Option<String>)> {
+    let info = conn.get("pageInfo").filter(|p| p.is_object())?;
+    let more = info.get("hasNextPage").and_then(Value::as_bool)?;
+    let nodes = nodes_of(conn, ONE_PAGE)?;
+    let end = match info.get("endCursor") {
+        None | Some(Value::Null) => None,
+        Some(c) => Some(c.as_str().filter(|s| !s.is_empty())?.to_string()),
+    };
+    if more && end.is_none() {
+        return None;
+    }
+    Some(Ok((nodes.iter().collect(), end)))
 }
