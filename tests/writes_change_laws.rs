@@ -26,8 +26,9 @@ use github_adapter::bindings::tehas::adapter::outcome as world;
 use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Transport};
+use github_adapter::markers_edit;
 use github_adapter::writes_change;
-use github_adapter::writes_rest::Writer;
+use github_adapter::writes_rest::{self, Writer};
 use serde_json::Value;
 use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
 
@@ -304,6 +305,10 @@ fn edit(
     let mut given = vec![no.to_string()];
     given.extend(title.iter().map(|t| t.to_string()));
     given.extend(body.iter().map(|b| b.to_string()));
+    given.extend(writes_rest::marker_words(
+        &markers.set,
+        markers_edit::render_words,
+    ));
     let mut w = Writer::new(fake, Some(m), None, given);
     writes_change::edit_change(&mut w, &no.to_string(), title, body, markers)
 }
@@ -1165,6 +1170,14 @@ fn no_markers() -> wit::MarkerEdit {
     }
 }
 
+/// The marker edit that sets `set` and drops `drop`.
+fn marker_edit(
+    set: Vec<wit::Marker>,
+    drop: Vec<(world::MarkerKind, Option<String>)>,
+) -> wit::MarkerEdit {
+    wit::MarkerEdit { set, drop }
+}
+
 /// The title and body of `pull-8-edited.json`, the edit that applies.
 const NEW_TITLE: &str = "The settings page, in the new frame";
 const NEW_BODY: &str = "The settings page, in the new frame, with the plan's notes.\n\nCloses #7";
@@ -1317,11 +1330,14 @@ fn the_edit_keeps_the_closing_lines_the_old_body_held() {
     only_the_instances_routes(&m, &fake);
 }
 
-/// A marker edit is `Refused(Unsupported)`, a blank title and a body
-/// with marker syntax `Refused(Invalid)`, and a number that is no change
-/// number `Refused(Invalid)`, all before any request (edit_of:655-668).
+/// A marker the call sets that the one render cannot write, a blank
+/// title, a body with marker syntax, and a number that is no change
+/// number are `Refused(Invalid)` before any request; a marker edit
+/// whose body the send cannot carry, bytes the read held, is
+/// `Refused(Unsupported)` after the one read and before the send, with
+/// nothing sent (edit_of:655-668; src/writes_rest.rs).
 #[test]
-fn an_edit_refuses_markers_and_bad_words_before_any_request() {
+fn an_edit_refuses_a_bad_word_before_any_request_and_a_body_it_cannot_send_after() {
     let m = mapping();
     let fake = || {
         Fake::new(&m)
@@ -1332,18 +1348,60 @@ fn an_edit_refuses_markers_and_bad_words_before_any_request() {
         set: vec![wit::Marker::HoldCleared],
         drop: Vec::new(),
     };
-    let mut f = fake();
-    assert_eq!(
-        edit(&m, &mut f, "8", Some("T"), None, &markers),
-        Err(Outcome::Refused(Refusal::Unsupported))
-    );
-    assert!(f.asked.is_empty());
-    let mut f = fake();
-    assert_eq!(
-        edit(&m, &mut f, "8", None, None, &markers),
-        Err(Outcome::Refused(Refusal::Unsupported))
-    );
-    assert!(f.asked.is_empty(), "a drop alone is no edit of words");
+    // The held body holds text the send cannot carry beside a marker
+    // the call sets: refused after the one read, nothing sent.
+    for (title, body) in [(Some("T"), None), (None, None)] {
+        let mut f = fake();
+        assert_eq!(
+            edit(&m, &mut f, "8", title, body, &markers),
+            Err(Outcome::Refused(Refusal::Unsupported)),
+            "{title:?} {body:?}"
+        );
+        assert_eq!(f.operations(), ["pulls.get"], "the read, then refusal");
+        assert_eq!(f.writes(), 0, "nothing sent");
+    }
+    // A marker the render cannot write is no marker to set: refused
+    // before any request.
+    for set in [
+        vec![wit::Marker::Unknown],
+        vec![wit::Marker::Unreadable(world::MarkerUnreadable {
+            kind: world::MarkerKind::Park,
+        })],
+    ] {
+        let mut f = fake();
+        assert_eq!(
+            edit(
+                &m,
+                &mut f,
+                "8",
+                None,
+                None,
+                &wit::MarkerEdit {
+                    set,
+                    drop: Vec::new(),
+                }
+            ),
+            Err(INVALID),
+        );
+        assert!(f.asked.is_empty(), "a non-writable marker, before any request");
+    }
+    // The module's marker-syntax rule holds a body that itself reads as
+    // marker syntax refused, marker edit or none, before any request.
+    for markers in [&markers, &no_markers()] {
+        let mut f = fake();
+        assert_eq!(
+            edit(
+                &m,
+                &mut f,
+                "8",
+                None,
+                Some("Done <!-- tehas:park issue=7 -->"),
+                markers
+            ),
+            Err(INVALID),
+        );
+        assert!(f.asked.is_empty(), "marker syntax in the body, before any request");
+    }
     for title in ["", "   "] {
         let mut f = fake();
         assert_eq!(
@@ -1370,6 +1428,106 @@ fn an_edit_refuses_markers_and_bad_words_before_any_request() {
             "{no}"
         );
         assert!(f.asked.is_empty(), "{no}");
+    }
+}
+
+/// A marker edit rewrites the held body's markers through the module's
+/// one render: a marker the call sets goes beside the text the call
+/// gave, as the render writes it; a marker the call drops by kind and
+/// key goes out of the body; and an edit that changes nothing sends
+/// nothing, a drop of no such marker, by another key or another kind,
+/// and a set of the very marker the body holds already (the built-in
+/// adapter's `edit_of` and its `rewritten`).
+#[test]
+fn a_marker_edit_rewrites_the_held_markers_by_kind_and_key() {
+    let m = mapping();
+    // The set of a writable marker goes beside the text the call gave.
+    let answered = edited(
+        "pull-8-edited.json",
+        &[(
+            r#"The settings page, in the new frame, with the plan's notes.\n\nCloses #7"#,
+            r"New text.\n\n<!-- tehas:hold-cleared -->",
+        )],
+    );
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", bytes(200, answered));
+    let link = edit(
+        &m,
+        &mut fake,
+        "8",
+        None,
+        Some("New text."),
+        &marker_edit(vec![wit::Marker::HoldCleared], Vec::new()),
+    )
+    .expect("marker set");
+    assert_eq!(link, "https://github.com/acme/widget/pull/8");
+    assert_eq!(fake.operations(), ["pulls.get", "pulls.update"]);
+    assert_eq!(
+        json(fake.of("pulls.update")[0]),
+        serde_json::json!({ "body": "New text.\n\n<!-- tehas:hold-cleared -->" })
+    );
+    only_the_instances_routes(&m, &fake);
+    // The drop of a marker by kind and key takes it out of the body.
+    let emptied = edited(
+        "pull-8-edited.json",
+        &[(
+            r#"The settings page, in the new frame, with the plan's notes.\n\nCloses #7"#,
+            "",
+        )],
+    );
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-marked.json"))
+        .on("pulls.update", bytes(200, emptied.clone()));
+    let link = edit(
+        &m,
+        &mut fake,
+        "8",
+        None,
+        None,
+        &marker_edit(
+            Vec::new(),
+            vec![(world::MarkerKind::Declined, Some("question=12".to_string()))],
+        ),
+    )
+    .expect("marker dropped");
+    assert_eq!(link, "https://github.com/acme/widget/pull/8");
+    assert_eq!(fake.operations(), ["pulls.get", "pulls.update"]);
+    assert_eq!(
+        json(fake.of("pulls.update")[0]),
+        serde_json::json!({ "body": "" })
+    );
+    only_the_instances_routes(&m, &fake);
+    // An edit that changes nothing sends nothing.
+    for (name, markers) in [
+        (
+            "a drop of another key",
+            marker_edit(
+                Vec::new(),
+                vec![(world::MarkerKind::Declined, Some("question=13".to_string()))],
+            ),
+        ),
+        (
+            "a drop of another kind",
+            marker_edit(Vec::new(), vec![(world::MarkerKind::HoldCleared, None)]),
+        ),
+        (
+            "a set of the held marker",
+            marker_edit(
+                vec![wit::Marker::Declined(world::MarkerDeclined {
+                    question: "12".to_string(),
+                })],
+                Vec::new(),
+            ),
+        ),
+    ] {
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-marked.json"))
+            .on("pulls.update", bytes(200, emptied.clone()));
+        let link = edit(&m, &mut fake, "8", None, None, &markers).expect("nothing changed");
+        assert_eq!(link, "https://github.com/acme/widget/pull/8", "{name}");
+        assert_eq!(fake.operations(), ["pulls.get"], "{name}");
+        assert_eq!(fake.writes(), 0, "{name}");
     }
 }
 

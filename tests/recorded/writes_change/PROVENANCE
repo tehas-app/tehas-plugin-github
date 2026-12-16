@@ -37,5 +37,6 @@ pull-8-head-moved.json: made by hand from pull-8-open.json: pull request 8 with 
 pull-8-mergeable-false.json: made by hand from pull-8-open.json: pull request 8 the site says it cannot merge; the factory's samples hold none
 pull-8-merged.json: made by hand from pull-8-open.json: pull request 8 merged, closed with `merged` true as GitHub's REST answers it
 pull-7-open.json: made by hand from pull-8-open.json: pull request 7, open, its body ending in the closing line the edit keeps; the factory's samples hold no pull request whose body closes one of its own lines
+pull-8-marked.json: made by hand from pull-8-open.json: pull request 8 whose body is the one declined marker a drop takes off; the factory's samples hold no pull request whose body is markers alone
 refs-created-v1.json: made by hand: GitHub's answer to the tag ref v1 made at pull request 8's head commit; the factory's writer kept no answer
 refs-create-422.json: made by hand: GitHub's 422 words to a ref made at a commit it does not hold; the factory's writer kept no answer

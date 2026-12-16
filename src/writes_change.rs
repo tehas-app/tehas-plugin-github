@@ -39,20 +39,29 @@
 //!   the read before counted (`tickets.notes`), as the tickets realm
 //!   settles a note; anything else stays `sent: Maybe`.
 //! - An edit reads the change first (`pulls.get`, the in-tree
-//!   `pull_held`); a marker edit is `Refused(Unsupported)` before any
-//!   request, as the component writes no markers beside a change body
-//!   yet, and a blank title or a body with marker syntax
-//!   `Refused(Invalid)`. When the call gives a body, the closing lines
+//!   `pull_held`). Before any request a marker the call sets that the
+//!   one render cannot write is `Refused(Invalid)`: not writable, as
+//!   `markers_edit::render` names it, is a marker the ports do not
+//!   write, one whose words do not read back as themselves, a block
+//!   whose note holds marker syntax, and a project's own marker whose
+//!   words the table does not hold; so a blank title and a body that
+//!   holds marker syntax. An edit setting and dropping nothing leaves
+//!   the held body's markers alone; else the held body's markers are
+//!   rewritten through the module's one render (`markers_edit`,
+//!   `edit_body`), what the call sets set and what it drops dropped by
+//!   kind and key, and the body text beside them follows the module's
+//!   marker-syntax rule. When the call gives a body, the closing lines
 //!   the old body held come back on the sent text as [`with_closes`]
 //!   writes them, and a line GitHub reads that the new text holds
 //!   already is not doubled (the built-in adapter's `edit_of`,
 //!   `closes_tail` and `with_closes`). What does not differ from what
-//!   was read is not sent, and nothing to send is done with the read
-//!   link. Else one `PATCH` of `pulls.update` carries the new title and
-//!   body, every word of them the call's own or the code's own: a
-//!   closing line the composition adds whose number no word of the call
-//!   holds is `Refused(Unsupported)` with nothing sent, as the send
-//!   holds no bytes the component read (src/writes_rest.rs).
+//!   was read is not sent, markers and words alike, and nothing to
+//!   send is done with the read link. Else one `PATCH` of
+//!   `pulls.update` carries the new title and body, every word of them
+//!   the call's own or the code's own: bytes the read held pass no
+//!   write of a pull request, and a composition that would send them,
+//!   or a closing line whose number no word of the call holds, is
+//!   `Refused(Unsupported)` with nothing sent (src/writes_rest.rs).
 //! - A close reads the change: closed is done with nothing sent, merged
 //!   is `Refused(Invalid)` (tehas-ports' fake); else one `PATCH` of
 //!   `pulls.update` sets the state `closed`.
@@ -77,7 +86,7 @@ use tehas_ports::{Lost, Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
-use crate::markers_edit::foreign_text;
+use crate::markers_edit::{self, foreign_text};
 use crate::routes::{self, Call};
 use crate::transport::Transport;
 use crate::writes_rest::{self, unsent, Did, Field, Piece, Settled, Settler, Write, Writer};
@@ -155,19 +164,22 @@ pub fn comment_change<T: Transport>(
     w.send_settled(&write, read, settle)
 }
 
-/// `code_host_writes.edit-change`: the change `no`'s title and body
-/// edited (code_host_writes.rs:654-698, `edit_of`). A marker edit is
-/// `Refused(Unsupported)` before any request, as here the component
-/// writes no markers beside a change body; a blank title and a body
-/// with marker syntax are `Refused(Invalid)`; when the call gives a
-/// body, the closing lines the old body held come back on the sent
-/// text as [`with_closes`] writes them, and the edit is
-/// `Refused(Unsupported)` with nothing sent when such a line's number
-/// is no word of the call and the send cannot carry it; the pull
-/// request read, then one `PATCH` of what differs from what was read.
-/// A `PATCH` that leaves the change as it was is `Forbidden` (the
-/// built-in adapter's `NOT_APPLIED`); one that may have landed is
-/// settled by one read.
+/// `code_host_writes.edit-change`: the change `no`'s title, body and
+/// markers edited (code_host_writes.rs:654-698, `edit_of`). Before any
+/// request a marker the call sets that
+/// [`markers_edit::render`] cannot write and a blank title and a body
+/// with marker syntax are `Refused(Invalid)`; the pull request read,
+/// then the held body's markers rewritten through that one render
+/// ([`markers_edit::edit_body`]), set by kind and key and dropped by
+/// kind and key, and when the call gives a body the closing lines the
+/// old body held come back on the sent text as [`with_closes`] writes
+/// them. A composition the send cannot carry, bytes the read held or a
+/// closing line of a number no word of the call holds, is
+/// `Refused(Unsupported)` with nothing sent; what does not differ from
+/// what was read is not sent, and nothing to send is done with the
+/// read link. Then one `PATCH` of what differs. A `PATCH` that leaves
+/// the change as it was is `Forbidden` (the built-in adapter's
+/// `NOT_APPLIED`); one that may have landed is settled by one read.
 pub fn edit_change<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::ChangeNo,
@@ -175,8 +187,18 @@ pub fn edit_change<T: Transport>(
     body: Option<&str>,
     markers: &wit_site::MarkerEdit,
 ) -> Did<wit_site::WebLink> {
-    if !markers.set.is_empty() || !markers.drop.is_empty() {
-        return writes_rest::unsupported();
+    // The guards, before any request (the built-in adapter's `edit_of`
+    // and tehas-ports' `MarkerEdit::check`). Not writable, as
+    // `markers_edit::render` names it, is a marker the ports do not
+    // write, one whose words do not read back as themselves, a block
+    // whose note holds marker syntax, and a project's own marker whose
+    // words the table does not hold.
+    if markers
+        .set
+        .iter()
+        .any(|m| markers_edit::render_words(m).is_none())
+    {
+        return Err(invalid());
     }
     if title.is_some_and(|t| t.trim().is_empty()) {
         return Err(invalid());
@@ -193,27 +215,43 @@ pub fn edit_change<T: Transport>(
     let closes = closing_lines(&now.body);
     let closes: Vec<&str> = closes.iter().map(String::as_str).collect();
     let want_title = title.filter(|t| *t != now.title).map(str::to_string);
-    let new_body = body.map(|b| with_closes(b, &closes));
-    let sent_body = new_body
-        .as_ref()
-        .map(|pieces| joined(pieces))
-        .filter(|bytes| *bytes != now.body);
+    let text: Option<String> = body.map(|b| joined(&with_closes(b, &closes)));
     let mut fields = Vec::new();
     if let Some(t) = &want_title {
         fields.push(("title", Field::Given(t.clone())));
     }
-    if let Some(pieces) = &new_body {
-        if sent_body.is_some() {
+    let edited = if markers.set.is_empty() && markers.drop.is_empty() {
+        // No marker edit: the body goes as one text of the call's own
+        // words and the code's own.
+        body.map(|b| {
+            let pieces = with_closes(b, &closes);
+            (joined(&pieces), Field::Text(pieces))
+        })
+    } else {
+        // The held body's markers rewritten through the module's one
+        // render: what the call sets set and what it drops dropped by
+        // kind and key, the text beside them as the module's own rule
+        // holds it. The markers of a change are read on the change's
+        // own number.
+        let item = number.parse::<u64>().map_err(|_| invalid())?;
+        markers_edit::edit_body(&now.body, text.as_deref(), markers, item)?
+    };
+    let sent_body = match edited {
+        Some((bytes, field)) if bytes != now.body => {
             // The send carries only the words of the call and the
-            // words of the code's own (src/writes_rest.rs): a closing
-            // line the composition adds whose number no word of the
-            // call holds cannot go, and the edit with it.
-            if !carried(&Field::Text(pieces.clone()), w.given()) {
+            // words of the code's own (src/writes_rest.rs): bytes the
+            // read held pass no write of a pull request, and a
+            // composition that would send one, or carry a closing line
+            // whose number no word of the call holds, is refused with
+            // nothing sent.
+            if !carried(&field, w.given()) {
                 return writes_rest::unsupported();
             }
-            fields.push(("body", Field::Text(pieces.clone())));
+            fields.push(("body", field));
+            Some(bytes)
         }
-    }
+        _ => None,
+    };
     if fields.is_empty() {
         return Ok(now.link);
     }
