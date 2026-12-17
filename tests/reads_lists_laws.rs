@@ -151,21 +151,28 @@ fn at(hour: u64) -> String {
 /// One issue node of an answer: open or closed, with its marks, its
 /// type, and its target, and its parent of no project named.
 fn node(number: u64, state: &str, created: &str, updated: &str, marks: &[&str]) -> Value {
-    node_of(number, state, created, updated, marks, None, None, None)
+    node_of(number, state, created, updated, marks, Spec::default())
 }
 
-/// The same with its type word and target number, and its parent held
-/// to the project named.
+/// The extras a node may carry beyond its words: its type, its target,
+/// and its parent held to the project named.
+#[derive(Default)]
+struct Spec {
+    kind: Option<&'static str>,
+    target: Option<u64>,
+    parent: Option<(Option<u64>, &'static str, u64)>,
+}
+
+/// The same with its extras.
 fn node_of(
     number: u64,
     state: &str,
     created: &str,
     updated: &str,
     marks: &[&str],
-    kind: Option<&str>,
-    target: Option<u64>,
-    parent: Option<(Option<u64>, &str, u64)>,
+    spec: Spec,
 ) -> Value {
+    let Spec { kind, target, parent } = spec;
     json!({
         "number": number,
         "title": format!("Issue {number}"),
@@ -250,7 +257,7 @@ fn hit_of(
     marks: &[&str],
     repo_id: u64,
     repo_name: &str,
-    parent: Option<(Option<u64>, &str, u64)>,
+    parent: Option<(Option<u64>, &'static str, u64)>,
 ) -> Value {
     let mut n = node_of(
         number,
@@ -258,9 +265,7 @@ fn hit_of(
         &at(8),
         updated,
         marks,
-        None,
-        None,
-        parent,
+        Spec { kind: None, target: None, parent },
     );
     n["repository"] = json!({ "databaseId": repo_id, "nameWithOwner": repo_name });
     n
