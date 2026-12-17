@@ -75,6 +75,9 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_batch_read_of_a_project_the_site_holds_not_fails_not_found",
     "a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request",
     "a_filter_the_document_cannot_express_is_refused_before_any_request",
+    // The filtered walks of `src/reads_lists.rs` answer with composed
+    // pages: the kept filter, the page words and the search string.
+    "the_filtered_walks_answer_what_the_documents_now_carry",
     "a_history_answers_the_kinds_asked_and_every_event_for_none",
     "a_history_keeps_its_only_and_refuses_a_kind_no_item_type_gives",
     "a_keyed_read_asks_only_a_number_and_answers_only_that_number",

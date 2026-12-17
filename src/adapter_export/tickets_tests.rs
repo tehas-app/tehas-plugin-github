@@ -28,6 +28,9 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "blockers", "IssueBlockers"),
         ("tickets", "parts", "IssueParts"),
         ("tickets", "recent", "SearchIssues"),
+        // The walked pages the recent read rides, registered beside the
+        // one page it starts on.
+        ("tickets", "recent-pages", "SearchIssuesPage"),
         ("tickets", "search", "SearchIssues"),
         ("tickets", "closed-since", "ClosedSince"),
         ("tickets", "kinds", "IssueTypes"),

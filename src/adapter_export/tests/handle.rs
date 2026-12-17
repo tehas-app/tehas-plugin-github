@@ -2434,19 +2434,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
     let running = || wit_site::Mark::State(State::Running);
     let all = || change_filter(world::ChangeStates::All);
     let open = || change_filter(world::ChangeStates::Open);
-    let any_of = || filter_of(None, Vec::new(), vec![epic(), running()], None, None);
-    let kind = || {
-        filter_of(
-            None,
-            Vec::new(),
-            Vec::new(),
-            Some(wit_site::Kind::Bug),
-            None,
-        )
-    };
-    let target = || filter_of(None, Vec::new(), Vec::new(), None, Some("3".to_string()));
-    let one = || filter_of(None, vec![epic()], Vec::new(), None, None);
-    let two = || filter_of(None, vec![epic(), running()], Vec::new(), None, None);
     let key = || wit_site::TicketKey::Key("ABC-1".to_string());
     let before: Vec<(&str, bool)> = vec![
             (
@@ -2555,30 +2542,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
                 }),
             ),
             (
-                "tickets.list with any of several marks, a kind or more than one mark",
-                [any_of(), kind(), two()]
-                    .into_iter()
-                    .all(|filter| refused_unasked(|| Tickets::default().list(filter, 50))),
-            ),
-            (
-                "tickets.recent with any of several marks, a kind or a target",
-                [any_of(), kind(), target()]
-                    .into_iter()
-                    .all(|filter| refused_unasked(|| Tickets::default().recent(filter, 10))),
-            ),
-            (
-                "tickets.count with any of several marks, a kind or a target",
-                [any_of(), kind(), target()]
-                    .into_iter()
-                    .all(|filter| refused_unasked(|| Tickets::default().count(filter))),
-            ),
-            (
-                "tickets.closed-since with a mark, a kind or a target",
-                [one(), any_of(), kind(), target()].into_iter().all(|filter| {
-                    refused_unasked(|| Tickets::default().closed_since(filter, 0, 50))
-                }),
-            ),
-            (
                 "tickets.history with an `only` of a kind no item type gives, or of no kind",
                 [
                     vec![wit_site::HappenedKind::Priority],
@@ -2619,8 +2582,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
             // the_boards_siblings_and_files_refuse_a_page_they_cannot_read_on
             "board.open-changes with siblings, on a page that says more follows",
             "board.open-changes with files that run to a second page",
-            // a_search_hit_with_a_parent_is_refused
-            "tickets.recent and tickets.search with a hit that names a parent",
             // find_marked_refuses_the_whole_call_on_an_edited_body_marker
             "tickets.find-marked with an edited marker",
             // comments_of_a_touched_page_are_refused_and_of_a_pull_request_not_found

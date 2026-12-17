@@ -20,12 +20,15 @@
 //! text this component never wrote is the ports' `Refused(Invalid)`
 //! before the ask that would carry it.
 //!
-//! The words of the two documents that are not the port call's are the
-//! component's own, named as the mapping declares them: the closed
-//! stamp, the asked second written the way the site reads it, and the
-//! page cursor the last page answered. An unstamppable time is
-//! `Refused(Invalid)` with nothing asked. More items than the bound and
-//! more pages than the cap are `Unread(Cut)`, never a short list; a
+//! The words of the four documents that are not the port call's are
+//! the component's own, named as each document's mapping declares
+//! them: the closed pair declares the page cursor the last page
+//! answered beside the closed stamp, the asked second written the way
+//! the site reads it, and the target pair the cursor alone, the
+//! milestone staying the host's word of the call in flight. An
+//! unstamppable time is `Refused(Invalid)` with nothing asked. More
+//! items than the bound and more pages than the cap are
+//! `Unread(Cut)`, never a short list; a
 //! count that disagrees with the nodes it gives, a number answered
 //! twice, and a list that ends short of its own count are
 //! `Unread(Inconsistent)`; a body that does not decode and a field

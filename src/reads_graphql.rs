@@ -2483,6 +2483,186 @@ fn count_of(body: &[u8]) -> Option<String> {
     )
 }
 
+/// One page of a walked connection: its own count where the widened
+/// text gives one, the page info's words, and the mark to continue
+/// from. The walks of `reads_lists` hold the count page to page.
+#[derive(Debug)]
+pub struct PageWord {
+    /// The count the connection stands by, where its text gives one.
+    pub total: Option<u64>,
+    /// Whether the page says more follows.
+    pub more: bool,
+    /// The cursor the page names to continue from, where it names one.
+    pub cursor: Option<String>,
+}
+
+/// The count and page words of one connection: `totalCount` where the
+/// text selects it (its absence is no count, never no answer), the
+/// page info whole, and its end cursor. A page info that is no page
+/// info, a count that is no number, and a node that is no object are
+/// no answer the document gives.
+fn page_words(conn: &Value) -> Option<PageWord> {
+    let total = match conn.get("totalCount") {
+        None | Some(Value::Null) => None,
+        Some(count) => Some(count.as_u64()?),
+    };
+    let page = conn.get("pageInfo").filter(|p| !p.is_null())?;
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
+    let cursor = page
+        .get("endCursor")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    conn.get("nodes").and_then(Value::as_array)?;
+    Some(PageWord {
+        total,
+        more,
+        cursor,
+    })
+}
+
+/// One page of the narrowed list (`IssueList`): the digests of the
+/// page beside the project the answer answers and the count, page
+/// word and cursor the walked connection gives. The walks keep what
+/// the filter takes; the parse keeps what the document gives.
+#[derive(Debug)]
+pub struct IssuePage {
+    /// The project the answer answers, by its stable id.
+    pub here: Option<u64>,
+    /// The count, page word and cursor of the walked connection.
+    pub page: PageWord,
+    /// Each node's digest, or the word for why the node is no value.
+    pub nodes: Vec<Got<wit_site::TicketDigest>>,
+}
+
+/// One page of the narrowed list read (`IssueList`).
+pub fn issue_page(body: &[u8]) -> Got<IssuePage> {
+    worded(issue_page_answer(body))
+}
+
+/// The narrowed list page read, None where it does not parse.
+fn issue_page_answer(body: &[u8]) -> Read<IssuePage> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issues = repository.get("issues").filter(|i| !i.is_null())?;
+    let page = page_words(issues)?;
+    let mut nodes = Vec::new();
+    for node in nodes_of(issues, ONE_PAGE)? {
+        match digest_of(node, here) {
+            Some(read) => nodes.push(read),
+            None => return Some(Err(Unread::Malformed)),
+        }
+    }
+    Some(Ok(IssuePage { here, page, nodes }))
+}
+
+/// One page of the closed list (`ClosedSince`): the closed tickets of
+/// the page beside the project and the walked connection's words.
+#[derive(Debug)]
+pub struct ClosedPage {
+    /// The project the answer answers, by its stable id.
+    pub here: Option<u64>,
+    /// The count, page word and cursor of the walked connection.
+    pub page: PageWord,
+    /// Each node's closed ticket, or the word for why it is no value.
+    pub tickets: Vec<Got<wit_site::ClosedTicket>>,
+}
+
+/// One page of the closed-since read (`ClosedSince`).
+pub fn closed_page(body: &[u8]) -> Got<ClosedPage> {
+    worded(closed_page_answer(body))
+}
+
+/// The closed-since page read, None where it does not parse.
+fn closed_page_answer(body: &[u8]) -> Read<ClosedPage> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let here = repository.get("databaseId").and_then(Value::as_u64);
+    let issues = repository.get("issues").filter(|i| !i.is_null())?;
+    let page = page_words(issues)?;
+    let mut tickets = Vec::new();
+    for node in nodes_of(issues, CLOSED_PAGE)? {
+        match closed_ticket_of(node, here) {
+            Some(read) => tickets.push(read),
+            None => return Some(Err(Unread::Malformed)),
+        }
+    }
+    Some(Ok(ClosedPage {
+        here,
+        page,
+        tickets,
+    }))
+}
+
+/// One hit of a walked search page: its number and last update, the
+/// project whose issue it is where the hit names one, and its digest
+/// held to that project (a parent of the hit's own project reads
+/// here, another reads where the site names it).
+#[derive(Debug)]
+pub struct SearchHit {
+    /// The number the site names the hit by.
+    pub number: String,
+    /// The second the hit was last updated at.
+    pub updated: i64,
+    /// The project of the hit: its stable id and whole name.
+    pub project: (Option<u64>, String),
+    /// The digest, or the word for why the hit is no value.
+    pub digest: Got<wit_site::TicketDigest>,
+}
+
+/// One page of the walked search (`SearchIssuesPage`): the hits in the
+/// site's order beside the walked connection's own words.
+#[derive(Debug)]
+pub struct SearchPage {
+    /// The count, page word and cursor of the walked connection.
+    pub page: PageWord,
+    /// How many raw nodes the page gave, held to the document's own
+    /// page by the walk.
+    pub given: usize,
+    /// The hits, in the site's order; a node of another kind is no hit.
+    pub hits: Vec<SearchHit>,
+}
+
+/// One page of the walked search read (`SearchIssuesPage`).
+pub fn search_page(body: &[u8]) -> Got<SearchPage> {
+    worded(search_page_answer(body))
+}
+
+/// The walked search page read, None where it does not parse.
+fn search_page_answer(body: &[u8]) -> Read<SearchPage> {
+    let answer = data(body)?;
+    let search = answer.get("search").filter(|s| !s.is_null())?;
+    let page = page_words(search)?;
+    let nodes = search.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > ONE_PAGE || nodes.iter().any(|n| !n.is_object() && !n.is_null()) {
+        return None;
+    }
+    let mut hits = Vec::new();
+    for node in nodes {
+        if node.is_null() || node.get("number").is_none() {
+            continue;
+        }
+        let number = number_of(node)?;
+        let updated = from_iso(text(node, "updatedAt")?)?;
+        let (id, name) = repo_of(node)?;
+        let digest = match digest_of(node, id) {
+            Some(read) => read,
+            None => return Some(Err(Unread::Malformed)),
+        };
+        hits.push(SearchHit {
+            number,
+            updated,
+            project: (id, name.to_string()),
+            digest,
+        });
+    }
+    Some(Ok(SearchPage {
+        page,
+        given: nodes.len(),
+        hits,
+    }))
+}
+
 /// What one alias of a batch answer holds.
 #[derive(Debug)]
 pub enum Slot<V> {
