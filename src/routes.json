@@ -4474,6 +4474,34 @@
       ]
     },
     {
+      "operation": "identity.standing_permission",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{name}/collaborators/{account-login}/permission",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "taken",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "word",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "word",
+          "source": "instance"
+        },
+        {
+          "name": "account-login",
+          "ty": "login",
+          "source": "taken"
+        }
+      ]
+    },
+    {
       "operation": "identity.assignee_check",
       "kind": "rest",
       "method": "GET",
@@ -4594,6 +4622,24 @@
       ],
       "credential": "app",
       "variables": []
+    },
+    {
+      "operation": "credentials.is_group",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/users/{group}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "taken",
+      "variables": [
+        {
+          "name": "group",
+          "ty": "login",
+          "source": "argument"
+        }
+      ]
     },
     {
       "operation": "credentials.bot",
