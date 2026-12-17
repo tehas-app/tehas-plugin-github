@@ -1,0 +1,16 @@
+{
+  "name": "ticket-writes.stop_waiting",
+  "order": 519,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issues.get",
+      "issues.blocked_by",
+      "issues.unwait"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

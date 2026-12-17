@@ -41,9 +41,10 @@ SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
 # The factory's bytes of api/adapter-routes.schema.json, as
 # tehas-factory#4432 left them, with the reach's variable words added:
 # a source of `adapter`, a `from` word, `words` rows, and the `cursor`
-# type. Take the factory's own copy when it carries them (see
-# tests/routes_schema/README.md).
-SCHEMA_SHA256 = "1cc7e8fa745de36276002b53fe6ec1d3ac4b79f7bcd15915d3896990c4c12946"
+# type, and since tehas-app/tehas-plugin-github#208 the source word
+# `carried` beside the other four. Take the factory's own copy when it
+# carries them (see tests/routes_schema/README.md).
+SCHEMA_SHA256 = "8c0d913546a829ec02d6e6a63bb3844a0055f0f184fb187b8b3aba4420024d5c"
 MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
@@ -607,8 +608,14 @@ class OnTheReach(unittest.TestCase):
         # The item of a write under a root is what the call intends,
         # never a word the component picks, unless the reach's `chosen`
         # names the route: those the component reads first, a label by
-        # its name and a wait taken off by its id. A route that is
-        # neither is no table the host loads.
+        # its name and a wait taken off by its id. The one exception is
+        # the carried figure of the carrier table's single path row,
+        # tehas-app/tehas-plugin-github#208: the blocking figure of the
+        # waiting list's remove, which the component reads first and
+        # the fold in src/writes_rest.rs holds to that one reading, the
+        # load in src/routes.rs admitting the source on that route and
+        # variable alone. A route that is none of these is no table the
+        # host loads.
         r = reach()
         roots = reach_list(r, "roots")
         rows = reach_list(r, "exact")
@@ -637,11 +644,29 @@ class OnTheReach(unittest.TestCase):
                         ("intent", "adapter"),
                         f"{op}: {name} is neither the intent's nor a chosen adapter word",
                     )
+                elif (op, name, v.get("ty")) == ("issues.unwait", "issue_id", "number"):
+                    self.assertEqual(
+                        v.get("source"), "carried", f"{op}: {name} is not the carried figure"
+                    )
                 else:
                     self.assertEqual(
                         v.get("source"), "intent", f"{op}: {name} names a word the component picks"
                     )
         self.assertGreater(bound, 0, "no write route names an item past its root")
+        # The one exception, whole: a single carried figure, of the one
+        # route and variable the carrier table names. A second figure
+        # stands nowhere.
+        carried = [
+            (text(route.get("operation")), text(v.get("name")))
+            for route in routes_of(table())
+            for v in variables_of(route)
+            if v.get("source") == "carried"
+        ]
+        self.assertEqual(
+            carried,
+            [("issues.unwait", "issue_id")],
+            "a figure stands carried beside the table's one",
+        )
 
 
 class GateWords(unittest.TestCase):

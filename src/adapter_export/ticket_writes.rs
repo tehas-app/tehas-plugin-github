@@ -196,8 +196,15 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         })
     }
 
-    fn stop_waiting(&self, _key: wit_site::TicketKey, _on: wit_site::Item) -> Answer<()> {
-        Err(self.answered("ticket_writes", "stop-waiting"))
+    /// The ticket taken off its wait by its realm function, one `DELETE`
+    /// after both issues and both waiting lists are read; the words the
+    /// call gives are the key and, for a ticket, the key of the item it
+    /// waited on.
+    fn stop_waiting(&self, key: wit_site::TicketKey, on: wit_site::Item) -> Answer<()> {
+        let given = vec![key_word(&key), item_word(&on)];
+        self.wrote("ticket-writes.stop_waiting", given, |w| {
+            writes_tickets::stop_waiting(w, &key, &on)
+        })
     }
 
     /// The ticket assigned by its realm function, one `POST` after the
