@@ -4500,6 +4500,7 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
+        "issues.get",
         "tickets.notes"
       ]
     },
@@ -4586,7 +4587,8 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "IssueEvents"
+        "IssueEvents",
+        "IssueEventsLast"
       ]
     },
     "tickets.blockers": {
@@ -4763,7 +4765,8 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "PullEvents"
+        "PullEvents",
+        "PullEventsLast"
       ]
     },
     "code-host.facts": {
@@ -4836,6 +4839,9 @@
       "operations": [
         "issues.get",
         "IssueFirst",
+        "IssueFirstWhole",
+        "IssueFirstLast",
+        "IssueEventsLast",
         "repos.get"
       ]
     },

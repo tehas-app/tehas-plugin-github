@@ -1,0 +1,3 @@
+{"data":{"repository":{"databaseId":1,"issue":{"number":7,"milestone":null,"events":{"pageInfo":{"hasPreviousPage":false,"startCursor":null},"nodes":[
+{"__typename":"RenamedTitleEvent","previousTitle":"Old","currentTitle":"New","actor":{"__typename":"User","login":"octo-person","databaseId":11},"createdAt":"2026-02-01T09:00:00Z","id":"TE_0"}
+]}}}}}
