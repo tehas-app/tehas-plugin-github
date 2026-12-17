@@ -1,0 +1,16 @@
+{
+  "name": "ticket-writes.stop_waiting",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.get",
+      "issues.blocked_by",
+      "issues.unwait"
+    ]
+  },
+  "shim_values": [
+    "key",
+    "on",
+    "no"
+  ]
+}

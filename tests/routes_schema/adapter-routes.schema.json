@@ -83,7 +83,7 @@
                   "description": "The variable's type, a word of the contract's list (host/docs/contract.md): number, bigid, sha, ref, tag, label, login, datetime, text(max), bool, id, cursor (one to two hundred fifty-six of the page mark's characters, 1 to 256 of [A-Za-z0-9+/=_-]), list(ty), and any of them with ? after it for a value that may be null.",
                   "type": "string"
                 },
-                "source": {"enum": ["instance", "argument", "intent", "adapter"]},
+                "source": {"enum": ["instance", "argument", "intent", "adapter", "carried"]},
                 "from": {
                   "description": "The port call's word this variable takes, when it is not the variable's own name.",
                   "type": "string",
