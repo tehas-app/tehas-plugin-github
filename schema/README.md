@@ -1,7 +1,9 @@
 # schema/
 
 A byte copy of tehas's manifest schema, `api/plugin-manifest.schema.json`
-from tehas-factory at the interface pass A revision `608934e48f5c04c567750baf2e4bfd227f2c2f97`. The
+from tehas-factory, as it landed with its pull request
+tehas-app/tehas-factory#5419 and refreshed for this plugin's issue
+tehas-app/tehas-plugin-github#131. The
 manifest test (`tests/test_manifest.py`) reads the manifest against it,
 as coding standard std4 R14 asks of a plugin's own tests.
 
