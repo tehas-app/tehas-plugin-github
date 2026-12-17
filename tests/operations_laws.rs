@@ -565,6 +565,79 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
     );
 }
 
+/// The six history reads, each of which names the site's item types
+/// for what happened on a work item by its `types` variable.
+const HISTORY_READS: [&str; 6] = [
+    "IssueEvents",
+    "IssueEventsLast",
+    "IssueFirstLast",
+    "IssueFirstWhole",
+    "OpenWorkEvents",
+    "OpenWorkEventsChanges",
+];
+
+/// The fourteen kinds of the history with the site's word for each, in
+/// the table's order: the kinds the caller's own kebab words, the
+/// words the site's upper form. The rows are closed.
+const HISTORY_ROWS: [(&str, &str); 14] = [
+    ("marked", "LABELED_EVENT"),
+    ("unmarked", "UNLABELED_EVENT"),
+    ("assigned", "ASSIGNED_EVENT"),
+    ("unassigned", "UNASSIGNED_EVENT"),
+    ("targeted", "MILESTONED_EVENT"),
+    ("targeted", "DEMILESTONED_EVENT"),
+    ("retitled", "RENAMED_TITLE_EVENT"),
+    ("closed", "CLOSED_EVENT"),
+    ("reopened", "REOPENED_EVENT"),
+    ("kind", "ISSUE_TYPE_ADDED_EVENT"),
+    ("kind", "ISSUE_TYPE_CHANGED_EVENT"),
+    ("kind", "ISSUE_TYPE_REMOVED_EVENT"),
+    ("blocker-added", "BLOCKED_BY_ADDED_EVENT"),
+    ("blocker-removed", "BLOCKED_BY_REMOVED_EVENT"),
+];
+
+/// The law of the history's item type rows: each of the six history
+/// reads carries the fourteen kinds as `words` rows of its `types`
+/// variable, the same rows in the same order, and no other variable of
+/// the table carries rows. The host turns the caller's words by them
+/// once both halves stand: a named kind the rows do not carry leaves
+/// that route out of the call (tehas-app/tehas-plugin-github#230).
+#[test]
+fn the_history_reads_carry_the_fourteen_rows() {
+    let m = committed();
+    let mut carried = 0;
+    for name in HISTORY_READS {
+        let route = m
+            .routes
+            .iter()
+            .find(|r| r.operation == name)
+            .unwrap_or_else(|| panic!("{name} stands in no route of the table"));
+        let types: Vec<&Variable> = route.variables.iter().filter(|v| v.name == "types").collect();
+        let [types] = types.as_slice() else {
+            panic!("{name}: its types variable is not exactly one");
+        };
+        let rows: Vec<(&str, &str)> = types
+            .words
+            .as_ref()
+            .unwrap_or_else(|| panic!("{name}: its types variable carries no rows"))
+            .iter()
+            .map(|row| (row.kind.as_str(), row.word.as_str()))
+            .collect();
+        assert_eq!(rows, HISTORY_ROWS.to_vec(), "{name}: its types rows differ");
+        carried += 1;
+    }
+    let holding = m
+        .routes
+        .iter()
+        .flat_map(|r| r.variables.iter())
+        .filter(|v| v.words.is_some())
+        .count();
+    assert_eq!(
+        holding, carried,
+        "a variable beside the six history reads carries rows"
+    );
+}
+
 // ---------------------------------------------------------------- the
 // corpus laws: the corpus as these laws read it. The tokenizer is the
 // factory's, ported: fields, aliases, arguments, inline fragments and

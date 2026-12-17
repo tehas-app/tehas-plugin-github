@@ -89,13 +89,23 @@ pub struct Variable {
     /// `argument` word; nothing else reads it.
     #[serde(default)]
     pub from: Option<String>,
-    /// The rows that turn the ports' words into the provider's, in
-    /// order: each names one port word and the provider words it
-    /// answers with. A word with no row leaves the route out of the
-    /// call, as the host's filling has always done. The host reads
-    /// them when it fills an `argument` word.
+    /// The rows that turn the caller's words into the site's for this
+    /// variable, in the table's order: each names a kind the caller's
+    /// rule makes, by the word the call gives it, and the site's word
+    /// it stands for. A word no row names leaves the route out of the
+    /// call, as a value the call does not give does; a variable of no
+    /// rows fills verbatim. The host reads them when it fills an
+    /// `argument` word.
     #[serde(default)]
-    pub words: Option<Vec<(String, Vec<String>)>>,
+    pub words: Option<Vec<WordsRow>>,
+}
+
+/// One `words` row of a variable: the kind the caller's rule makes, in
+/// its own word, and the site's word it stands for.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct WordsRow {
+    pub kind: String,
+    pub word: String,
 }
 
 /// One route of the mapping: the operation it answers, its kind, method

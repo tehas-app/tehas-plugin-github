@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The shipped table carries the history's item type rows beside the caller's words: the fourteen kinds answer by their row on each of the six history reads, the schema copy takes the factory's new rows shape, and the laws hold the named words as they hold every other variable (tehas-app/tehas-plugin-github#230)
 - The three standing rows arrive with the registry: the standing permission read of the taken account's own word, the group read beside it, and the standing entry's carve-out as its own named law (tehas-app/tehas-plugin-github#238)
 
 ## v2.0.0-alpha.6 (2026-12-17)
