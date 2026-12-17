@@ -116,9 +116,10 @@ The checks run at `v2` and every later version, in order:
   `plugin-provider` in a plugin. Files under a `vendor` or `node_modules`
   directory, and a plugin's `dist/`, say nothing of what is written here.
 - a plugin is a repository with `tehas-plugin.json` tracked at the root.
-  There R11 to R14's checks and reports count in `src/` only: `dist/` is
-  the host's to vet and the `plugin` job's to compare. Other rules read
-  the whole repository.
+  There R11 to R14's checks and reports count in `src/` only, and are
+  required only where `src/` holds what they read: `dist/` is the host's
+  to vet and the `plugin` job's to compare. Other rules read the whole
+  repository.
 - from v3, `AGENTS.md` names the same version as `[standard] version`: its
   first "tehas-standard vN" (or "vN.M") is that version, exactly.
 - from v3, each exact pin of a toolchain (`PINS`) is within the major its
@@ -1243,7 +1244,7 @@ def run(root, config_path, base, summary, notes=(), level=ENFORCED, platform=Non
             else:
                 notes.append(f"Warning: {said} From v3 this fails.")
     if rank(level) >= rank("v3"):
-        failures += required(doc, files, plugin, level, config_path)
+        failures += required(doc, files, own_src, plugin, level, config_path)
         failures += agents_named(root, level, named)
         pinned, said = pins(files, read, platform)
         failures += pinned
@@ -1296,17 +1297,22 @@ def present(files, plugin):
     return found
 
 
-def required(doc, files, plugin, level, config_path):
+def required(doc, files, own_src, plugin, level, config_path):
     """The checks `level` requires where they apply, each there as a
     [[check]] under its rule. A max above 0 is the ratchet's business (its
-    why); a check that is missing is a failure."""
+    why); a check that is missing is a failure. In a plugin, R11 to R14
+    are required only where `src/` holds what they read: the same scope
+    their counts read, so a shell outside `src/` requires no check that
+    could count nothing."""
     here = {c["id"]: c for c in doc.get("check", [])}
     found, failures = present(files, plugin), []
+    found_src = present(own_src, plugin)
     for version, entries in REQUIRED.items():
         if rank(version) > rank(level):
             continue
         for cid, rule, where in entries:
-            if where not in found:
+            scopes = found_src if plugin and rule in PLUGIN_RULES else found
+            if where not in scopes:
                 continue
             c = here.get(cid)
             if c is None:

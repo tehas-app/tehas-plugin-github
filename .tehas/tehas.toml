@@ -23,5 +23,5 @@ rust = "1.x"
 profiles = []
 
 [sha256]
-"scripts/architecture.py" = "1b9ccd939e121564b18ea315e4816a4b625265677ba23dcab0447ea4cafee9ee"
+"scripts/architecture.py" = "0bd7b9b9d0ffe007ccedfedc6cc77802a74d962b2163528522292257b08cabd8"
 "scripts/architecture_test.py" = "2ba94f661b81bb5c19671a0c33bbbe8e5f31d4ad684595a59b2cf48537a5f5a3"
