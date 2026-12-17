@@ -140,6 +140,18 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_recent_tags_page_saying_more_with_nothing_to_say_so_is_the_reads_word",
     // A refused page fails the call, never a short list.
     "a_failing_recent_tags_read_fails_the_call",
+    // The windows last walk the walked documents page by page under the
+    // component's own cursor: no recording of a two-page answer of
+    // IssueEventsLast or PullEventsLast stands here yet, and the marks
+    // the pages hand on are what no single recording gives.
+    "the_history_last_window_walks_the_last_document_under_the_pages_marks",
+    "the_history_last_window_says_more_on_the_overshoot_and_asks_no_second_page",
+    "the_history_last_window_keeps_only_the_kinds_asked",
+    // The digest and the first history page in one answer, the walk on
+    // from that page's mark: the recording holds the beside, not the
+    // page the window walks.
+    "the_ticket_with_a_window_of_history_pages_beside_the_digest",
+    "the_activity_last_window_walks_the_last_document_under_the_pages_marks",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

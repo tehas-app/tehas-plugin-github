@@ -386,6 +386,14 @@ const SERVED_READS: &[ServedRead] = &[
         method: "history",
         operation: "IssueEvents",
     },
+    // The window last of the history: the last document's own
+    // cursor is the component's word, the walk carrying the mark
+    // the page before answered, and no other word of its own.
+    ServedRead {
+        port: "tickets",
+        method: "history-last",
+        operation: "IssueEventsLast",
+    },
     ServedRead {
         port: "tickets",
         method: "blockers",
@@ -579,6 +587,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "changes-numbers-viewer",
         operation: "PullsByNumberViewer",
     },
+    // The window last of the activity: same, the walk of the
+    // change's events carrying its own page mark.
+    ServedRead {
+        port: "code_host",
+        method: "activity-last",
+        operation: "PullEventsLast",
+    },
     ServedRead {
         port: "code_host",
         method: "activity",
@@ -646,10 +661,33 @@ const SERVED_READS: &[ServedRead] = &[
         method: "ticket",
         operation: "issues.get",
     },
+    // The count the window last of the notes starts its walk on:
+    // the issue's rest read, whose comment count says the page.
+    ServedRead {
+        port: "tickets",
+        method: "notes-last",
+        operation: "issues.get",
+    },
     ServedRead {
         port: "tickets",
         method: "ticket-beside",
         operation: "IssueFirst",
+    },
+    // The digest's beside with the whole window's one history
+    // page, one answer; the pages document's cursor stays the
+    // host's null, as the ticket call carries none.
+    ServedRead {
+        port: "tickets",
+        method: "ticket-pages-whole",
+        operation: "IssueFirstWhole",
+    },
+    // The digest's beside with the last window's newest page,
+    // one answer; the walk of the history carries the mark from
+    // there on the walked document.
+    ServedRead {
+        port: "tickets",
+        method: "ticket-pages-last",
+        operation: "IssueFirstLast",
     },
     // Each comment by its REST number, the number the comment writes
     // take.

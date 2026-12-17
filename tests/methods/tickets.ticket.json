@@ -3,11 +3,17 @@
   "reads": [
     "issues.get",
     "IssueFirst",
+    "IssueFirstWhole",
+    "IssueFirstLast",
+    "IssueEventsLast",
     "repos.get"
   ],
   "entry_rows": [
     "tickets.ticket",
     "tickets.ticket-beside",
-    "tickets.ticket-seen"
+    "tickets.ticket-seen",
+    "tickets.ticket-pages-whole",
+    "tickets.ticket-pages-last",
+    "tickets.history-last"
   ]
 }

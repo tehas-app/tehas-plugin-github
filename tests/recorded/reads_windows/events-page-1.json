@@ -1,0 +1,4 @@
+{"data":{"repository":{"databaseId":1,"issue":{"number":7,"milestone":null,"events":{"pageInfo":{"hasPreviousPage":true,"startCursor":"Y3Vyc29yLXAx"},"nodes":[
+{"__typename":"LabeledEvent","label":{"name":"tehas:doing","id":"LA_1"},"actor":{"__typename":"User","login":"Octo-Person","databaseId":11},"createdAt":"2026-02-02T10:00:00Z","id":"TE_1"},
+{"__typename":"ReopenedEvent","actor":{"__typename":"Bot","login":"tehas-ci","databaseId":9},"createdAt":"2026-02-02T11:00:00Z","id":"TE_2"}
+]}}}}}

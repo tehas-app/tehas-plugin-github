@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "PullEvents"
+      "PullEvents",
+      "PullEventsLast"
     ]
   },
   "served": [
@@ -14,6 +15,16 @@
       "method": "activity",
       "operation": "PullEvents",
       "order": 350
+    },
+    {
+      "port": "code_host",
+      "method": "activity-last",
+      "operation": "PullEventsLast",
+      "order": 345,
+      "comment": [
+        "The window last of the activity: same, the walk of the",
+        "change's events carrying its own page mark."
+      ]
     }
   ]
 }
