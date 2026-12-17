@@ -23,15 +23,14 @@
 //!   in-tree tests' :1023).
 //! - `edit_comment` edits only the factory's own comment, through a
 //!   handle of `ours`, known by its account id (bw.rs:189-197). It is
-//!   built behind one switch, [`EDIT_COMMENT_SERVED`], which is off in
-//!   this release: the method answers `Refused(Unsupported)` with no
-//!   request. The reads refuse a comment edited since it was written,
-//!   since who edited it is no word of the rest answer, so a served edit
-//!   would make its own comment and its blueprint's comment page
-//!   unreadable; the edit is served once tehas-app/tehas-plugin-github#57
-//!   serves the read of a comment's editor. [`edit_comment_switched`]
-//!   holds the built path, and [`edit_comment_as`] the in-tree path for a
-//!   handle given the id.
+//!   built behind one switch, [`EDIT_COMMENT_SERVED`], which is on in
+//!   this release: the read of a comment's editor is served
+//!   (tehas-app/tehas-plugin-github#57), so an edited comment reads whole
+//!   and a served edit leaves neither its own comment nor its
+//!   blueprint's comment page unreadable; tests/replay/NOT_SERVED.md no
+//!   longer names the method. [`edit_comment_switched`] holds the built
+//!   path, and [`edit_comment_as`] the in-tree path for a handle given
+//!   the id.
 //!
 //! The comment edit's body is the one marker render's
 //! (`markers_edit::edit_body`): the
@@ -463,15 +462,15 @@ pub fn edit<T: Transport>(
     )
 }
 
-/// The one switch of `blueprint_writes.edit-comment`: `true` serves it
-/// as [`edit_comment_switched`] says; `false`, as in this release,
+/// The one switch of `blueprint_writes.edit-comment`: `true`, as in
+/// this release, serves it as [`edit_comment_switched`] says; `false`
 /// answers `Refused(Unsupported)` with no request, and
 /// tests/replay/NOT_SERVED.md names it (a law holds the two together).
-/// It stays off until tehas-app/tehas-plugin-github#57 serves the read
-/// of a comment's editor: the reads refuse a comment edited since it was
-/// written, so a served edit would leave its own comment and its
-/// blueprint's comment page unreadable.
-pub const EDIT_COMMENT_SERVED: bool = false;
+/// It is on since tehas-app/tehas-plugin-github#57 served the read of a
+/// comment's editor: an edited comment reads whole, so a served edit
+/// leaves neither its own comment nor its blueprint's comment page
+/// unreadable.
+pub const EDIT_COMMENT_SERVED: bool = true;
 
 /// `blueprint_writes.edit-comment`, as the one switch
 /// [`EDIT_COMMENT_SERVED`] sets it.
