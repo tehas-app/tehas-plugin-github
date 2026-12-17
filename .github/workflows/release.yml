@@ -183,6 +183,19 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/package/*.plugin.tgz
+      - name: the release notes, from the changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The tag's own section, or for a prerelease without one what is
+          # new since the tag before it; never the whole of Unreleased. The
+          # notes come from scripts/release-notes.sh, and a failure here
+          # publishes nothing.
+          notes=$(scripts/release-notes.sh "$TAG") || {
+            echo "no release notes for $TAG, as said above; nothing was published" >&2
+            exit 1
+          }
+          printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
       - name: the release, with its one asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -194,4 +207,4 @@ jobs:
           # --verify-tag refuses a tag that is not on the remote; create
           # fails when a release of the tag exists, so none is replaced.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "$TAG" --notes "" "${pre[@]}" "$1"
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}" "$1"

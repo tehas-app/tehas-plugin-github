@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The three standing rows arrive with the registry: the standing permission read of the taken account's own word, the group read beside it, and the standing entry's carve-out as its own named law (tehas-app/tehas-plugin-github#238)
+- The release runs publish their notes from the changelog section of the tag, so a release page carries the plugin's own words (tehas-app/tehas-plugin-github#239)
 
 ## v2.0.0-alpha.6 (2026-12-17)
 
