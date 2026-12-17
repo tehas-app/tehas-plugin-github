@@ -612,7 +612,11 @@ fn the_history_reads_carry_the_fourteen_rows() {
             .iter()
             .find(|r| r.operation == name)
             .unwrap_or_else(|| panic!("{name} stands in no route of the table"));
-        let types: Vec<&Variable> = route.variables.iter().filter(|v| v.name == "types").collect();
+        let types: Vec<&Variable> = route
+            .variables
+            .iter()
+            .filter(|v| v.name == "types")
+            .collect();
         let [types] = types.as_slice() else {
             panic!("{name}: its types variable is not exactly one");
         };
