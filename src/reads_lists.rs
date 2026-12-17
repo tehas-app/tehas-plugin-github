@@ -354,11 +354,12 @@ pub fn recent_took<A: Ask>(
     if given > wanted {
         return Err(Outcome::Unread(Unread::Malformed));
     }
+    let mut overlap: BTreeSet<u64> = BTreeSet::new();
     let mut seen: BTreeSet<u64> = BTreeSet::new();
     let mut kept: Vec<wit_site::TicketDigest> = Vec::new();
     for digest in took.items {
         if let Some(number) = number_of(&digest) {
-            seen.insert(number);
+            overlap.insert(number);
         }
         if takes(filter, &digest) {
             kept.push(digest);
@@ -393,6 +394,14 @@ pub fn recent_took<A: Ask>(
                 Ok(number) => number,
                 Err(_) => return Err(Outcome::Unread(Unread::Malformed)),
             };
+            // The walked string asks the same query as the first page,
+            // so the first page's tickets may stand in the walked
+            // pages too: they are held once, never counted twice, and
+            // never told as a repeat. A number twice within the walked
+            // pages themselves is the inconsistent word.
+            if overlap.contains(&number) {
+                continue;
+            }
             if !seen.insert(number) {
                 return Err(Outcome::Unread(Unread::Inconsistent));
             }
