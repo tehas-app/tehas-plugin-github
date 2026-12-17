@@ -1,11 +1,11 @@
 # Building the component
 
 The component builds here, reproducibly, and nowhere else (plugin
-specification 10.10). `wit/` holds the `tehas:adapter@2.0.0` world as
+specification 10.10). `wit/` holds the `tehas:adapter@3.0.0` world as
 the factory's adapter world freeze (tehas-factory#4527, on its `main`)
 has it: four byte copies of the factory's `api/adapter/`,
 `adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`. The factory's
-`shapes-2.0.0.txt` beside them is its own
+`shapes-3.0.0.txt` beside them is its own
 drift list and is not copied. The world imports `outcome`, `http`, `log`
 and `blobs`, and its `http` is the request of tehas-factory#4335: the
 adapter names an origin id, a method, a route's path template with its
@@ -92,8 +92,8 @@ reads the released copy by its vetted hash alone.
    wasm-tools component wit dist/wasm/adapter.wasm
    ```
 
-   The world it prints is `import tehas:adapter/outcome@2.0.0`,
-   `import tehas:adapter/http@2.0.0` and `export tehas:adapter/site@2.0.0`:
+   The world it prints is `import tehas:adapter/outcome@3.0.0`,
+   `import tehas:adapter/http@3.0.0` and `export tehas:adapter/site@3.0.0`:
    two of the world's four imports and no wasi import at all. The world
    allows `log` and `blobs` and never owes them, and nothing here logs
    or reads a blob yet, so the component imports neither.
