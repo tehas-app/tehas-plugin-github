@@ -15,7 +15,7 @@ use std::path::Path;
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as wit_out;
 use github_adapter::reads_identity::{
-    self as reads_identity, Holder, ACCOUNT_BY_ID, ACCOUNT_BY_LOGIN, ASSIGNEE, PERMISSION,
+    self as reads_identity, Holder, ACCOUNT_BY_ID, ACCOUNT_BY_LOGIN, ASSIGNEE, STANDING_PERMISSION,
 };
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
@@ -154,7 +154,7 @@ fn standing_by(
 ) -> (Fake, Result<wit::Standing, Outcome>) {
     let host = Fake::default()
         .answering(ACCOUNT_BY_ID, account)
-        .pushing(PERMISSION, permission);
+        .pushing(STANDING_PERMISSION, permission);
     let mut host = host;
     let got = reads_identity::standing(&mut host, who);
     (host, got)
@@ -230,11 +230,14 @@ fn the_standing_asks_the_account_then_the_permission_of_the_login_it_names() {
     assert_eq!(got, Ok(wit::Standing::Write), "Bob writes");
     assert_eq!(
         host.operations(),
-        vec![ACCOUNT_BY_ID, PERMISSION],
+        vec![ACCOUNT_BY_ID, STANDING_PERMISSION],
         "the account read, then the permission of its login"
     );
     assert_eq!(host.args(0), &[("id".to_string(), "102".to_string())]);
-    assert_eq!(host.args(1), &[("login".to_string(), "Bob".to_string())]);
+    assert!(
+        host.args(1).is_empty(),
+        "the standing permission call carries no word: its taken login is the call's own"
+    );
 }
 
 #[test]
@@ -326,14 +329,19 @@ fn the_permission_answer_must_name_the_account_asked() {
     // the account 111. The read asks twice and still refuses.
     let mut host = Fake::default()
         .answering(ACCOUNT_BY_ID, recorded("user-110.json"))
-        .answering(PERMISSION, recorded("permission-grace.json"));
+        .answering(STANDING_PERMISSION, recorded("permission-grace.json"));
     failed(
         reads_identity::standing(&mut host, "110"),
         Outcome::Unread(Unread::Inconsistent),
     );
     assert_eq!(
         host.operations(),
-        vec![ACCOUNT_BY_ID, PERMISSION, ACCOUNT_BY_ID, PERMISSION],
+        vec![
+            ACCOUNT_BY_ID,
+            STANDING_PERMISSION,
+            ACCOUNT_BY_ID,
+            STANDING_PERMISSION
+        ],
         "an inconsistent account read is made once more, then the answer stands"
     );
     unread(
@@ -414,7 +422,12 @@ fn a_permission_that_finds_nothing_twice_under_one_login_is_not_found() {
     not_found(got);
     assert_eq!(
         host.operations(),
-        vec![ACCOUNT_BY_ID, PERMISSION, ACCOUNT_BY_ID, PERMISSION],
+        vec![
+            ACCOUNT_BY_ID,
+            STANDING_PERMISSION,
+            ACCOUNT_BY_ID,
+            STANDING_PERMISSION
+        ],
         "the same login twice is GitHub's nothing, not a rename"
     );
 }
@@ -431,9 +444,9 @@ fn a_login_renamed_between_the_two_reads_is_read_once_more() {
     let mut host = Fake::default()
         .answering(ACCOUNT_BY_ID, recorded("user-102.json"))
         .answering(ACCOUNT_BY_ID, bobby)
-        .pushing(PERMISSION, Err(Outcome::NotFound))
+        .pushing(STANDING_PERMISSION, Err(Outcome::NotFound))
         .pushing(
-            PERMISSION,
+            STANDING_PERMISSION,
             Ok(answered(Vec::new(), recorded("permission-Bob.json"))),
         );
     assert_eq!(
@@ -443,16 +456,24 @@ fn a_login_renamed_between_the_two_reads_is_read_once_more() {
     );
     assert_eq!(
         host.operations(),
-        vec![ACCOUNT_BY_ID, PERMISSION, ACCOUNT_BY_ID, PERMISSION]
+        vec![
+            ACCOUNT_BY_ID,
+            STANDING_PERMISSION,
+            ACCOUNT_BY_ID,
+            STANDING_PERMISSION
+        ]
     );
-    assert_eq!(host.args(3), &[("login".to_string(), "Bobby".to_string())]);
+    assert!(
+        host.args(3).is_empty(),
+        "the retry asks the standing permission whole again: the rename rides the account read, never a caller word"
+    );
 }
 
 #[test]
 fn a_failure_of_either_read_passes_on_and_stays_a_failure() {
     let (host, got) = standing_with(recorded("user-102.json"), Err(Outcome::Forbidden));
     failed(got, Outcome::Forbidden);
-    assert_eq!(host.operations(), vec![ACCOUNT_BY_ID, PERMISSION]);
+    assert_eq!(host.operations(), vec![ACCOUNT_BY_ID, STANDING_PERMISSION]);
     let mut host = Fake::default().pushing(
         ACCOUNT_BY_ID,
         Err(Outcome::Unavailable {

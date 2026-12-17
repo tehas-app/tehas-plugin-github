@@ -24,9 +24,10 @@ impl wit_site::GuestIdentity for Identity {
     }
 
     /// A served read of two questions (`reads_identity::standing`): the
-    /// account read of the id, then the collaborator permission read by
-    /// the login that id has now, its grant word read through the cap;
-    /// the whole number rule of the id holds before any request.
+    /// account read of the id, then the collaborator permission read of
+    /// that account under the credential the call took, its login the
+    /// host's own word, its grant word read through the cap; the whole
+    /// number rule of the id holds before any request.
     fn standing(&self, who: wit_site::AccountId) -> Answer<wit_site::Standing> {
         let mut host = IssueAsk {
             port: "identity",
