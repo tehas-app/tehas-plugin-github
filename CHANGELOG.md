@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.5 (2026-12-17)
+
+The fifth alpha of the plugin line for the 2.2 cores. It serves more of
+the port methods landed for them, the closed and target board lists
+page by page, the newest tags whole on their own page, the comment
+editors page by page, two further ticket writes and the blueprint
+comment edit, and still refuses the rest, named in the not served
+list. Do not run a factory on it yet.
+
+- The board answers its closed work and its target work page by page (tehas-app/tehas-plugin-github#204)
+- The newest tags answer whole on the time-ordered document's own page (tehas-app/tehas-plugin-github#206)
+- Ticket writes: the wait begun (tehas-app/tehas-plugin-github#209)
+- Ticket writes: the reach cross check and the part answer hold (tehas-app/tehas-plugin-github#211)
+- The notes page answers who edited each comment, page by page (tehas-app/tehas-plugin-github#214)
+- Registry tidy: the milestone routes carry orders of their own (tehas-app/tehas-plugin-github#215)
+- Ticket writes: the waiting list remove (tehas-app/tehas-plugin-github#217)
+- Blueprint writes: the comment edit served (tehas-app/tehas-plugin-github#219)
+
 ## v2.0.0-alpha.4 (2026-12-16)
 
 The fourth alpha of the plugin line for the 2.2 cores. It carries the
