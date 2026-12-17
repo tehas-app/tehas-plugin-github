@@ -5,7 +5,10 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "OpenWork"
+      "OpenWork",
+      "OpenWorkEvents",
+      "OpenWorkChanges",
+      "OpenWorkEventsChanges"
     ]
   },
   "served": [
@@ -19,6 +22,24 @@
         "changes, each on its persisted operation, the host filling every",
         "variable."
       ]
+    },
+    {
+      "port": "board",
+      "method": "open-work-events",
+      "operation": "OpenWorkEvents",
+      "order": 271
+    },
+    {
+      "port": "board",
+      "method": "open-work-changes",
+      "operation": "OpenWorkChanges",
+      "order": 272
+    },
+    {
+      "port": "board",
+      "method": "open-work-events-changes",
+      "operation": "OpenWorkEventsChanges",
+      "order": 273
     }
   ]
 }

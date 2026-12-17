@@ -4765,7 +4765,10 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "OpenWork"
+        "OpenWork",
+        "OpenWorkEvents",
+        "OpenWorkChanges",
+        "OpenWorkEventsChanges"
       ]
     },
     "board.as_blockers": {
@@ -5271,7 +5274,10 @@
         "issues.get",
         "IssueFirst",
         "BodyEdit",
-        "repos.get"
+        "repos.get",
+        "OpenWorkEvents",
+        "OpenWorkChanges",
+        "OpenWorkEventsChanges"
       ]
     },
     "code-host-writes.edit_change": {
