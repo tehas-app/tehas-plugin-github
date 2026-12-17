@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The plugin carries the factory's manifest schema anew, so manifests may name the identity value types (tehas-app/tehas-plugin-github#231)
+
 ## v2.0.0-alpha.5 (2026-12-17)
 
 The fifth alpha of the plugin line for the 2.2 cores. It serves more of
