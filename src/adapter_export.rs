@@ -409,6 +409,14 @@ const SERVED_READS: &[ServedRead] = &[
         method: "recent",
         operation: "SearchIssues",
     },
+    // The walked pages of the recent read: the hundred a
+    // page stands in the document's own text, the cursor and
+    // the search string words the component gives itself.
+    ServedRead {
+        port: "tickets",
+        method: "recent-pages",
+        operation: "SearchIssuesPage",
+    },
     ServedRead {
         port: "tickets",
         method: "search",

@@ -1460,13 +1460,13 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "since",
           "ty": "datetime",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -1856,8 +1856,8 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "states",
@@ -3503,7 +3503,7 @@
         {
           "name": "q",
           "ty": "text(255)",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -3544,12 +3544,12 @@
         {
           "name": "q",
           "ty": "text(255)",
-          "source": "argument"
+          "source": "adapter"
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         }
       ]
     },
@@ -4642,7 +4642,8 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "SearchIssues"
+        "SearchIssues",
+        "SearchIssuesPage"
       ]
     },
     "tickets.search": {
