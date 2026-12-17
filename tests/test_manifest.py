@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "8b1511a8c7aa3c4e44063ae68b30d98860ffb9f4f9f57e12d486214df998d140"
+ROUTES_SHA256 = "3dc5ba4350a87bab77ac33ef562f9aa99e2493a7fdee8a13b49675914a100708"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -334,6 +334,20 @@ class Data(unittest.TestCase):
                     route.get("operation")
                     in ("IssueEventsLast", "PullEventsLast")
                     and name == "cursor"
+                ) or (
+                    # The walks of the filtered tickets reads: the page
+                    # mark the walked pages carry, the stamp of the
+                    # closed walk, and the search string of the walked
+                    # search and of the count.
+                    route.get("operation")
+                    in ("IssueList", "SearchIssuesPage", "ClosedSince")
+                    and name == "cursor"
+                ) or (
+                    route.get("operation") == "ClosedSince" and name == "since"
+                ) or (
+                    route.get("operation")
+                    in ("SearchIssuesPage", "SearchCount")
+                    and name == "q"
                 )
                 if variable.get("source") == "adapter":
                     self.assertIn(
@@ -351,6 +365,12 @@ class Data(unittest.TestCase):
                             ("BoardTarget", "since", "datetime"),
                             ("BoardTargetClosers", "after", "cursor"),
                             ("BoardTargetClosers", "since", "datetime"),
+                            ("IssueList", "cursor", "cursor"),
+                            ("SearchIssuesPage", "cursor", "cursor"),
+                            ("SearchIssuesPage", "q", "text(255)"),
+                            ("SearchCount", "q", "text(255)"),
+                            ("ClosedSince", "cursor", "cursor"),
+                            ("ClosedSince", "since", "datetime"),
                         ),
                         f"{route.get('operation')}: {name} is no ruled adapter word",
                     )
