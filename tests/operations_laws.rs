@@ -104,13 +104,17 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
             if variable.source == "adapter" {
                 // The component's own plain values, by ruling: the
                 // issue number and the page mark the by-number comment
-                // edits walk carries, and the board's own page cursor
-                // and closed stamp on its four documents.
+                // edits walk carries, the page marks the walks of the
+                // last window carry on the two last-page documents,
+                // and the board's own page cursor and closed stamp on
+                // its four documents.
                 assert!(
                     matches!(
                         (route.operation.as_str(), variable.name.as_str(), variable.ty.as_str()),
                         ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
+                            | ("IssueEventsLast", "cursor", "cursor")
+                            | ("PullEventsLast", "cursor", "cursor")
                             | ("BoardClosed", "after", "cursor")
                             | ("BoardClosed", "since", "datetime")
                             | ("BoardClosedClosers", "after", "cursor")
@@ -316,11 +320,16 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
     ("CommentsHistory", "ids"),
 ];
 
-/// The one page-mark word kept by ruling, beside the `ids` above: the
+/// The page-mark words kept by ruling, beside the `ids` above: the
 /// document declares `String` and the table answers with the committed
 /// word `cursor`, the page mark's own shape, the word the by-number
-/// comment edits walk carries between pages.
-const MARK_EXCEPTIONS: [(&str, &str); 1] = [("IssueCommentEdits", "cursor")];
+/// comment edits walk carries between pages, and the walks of the last
+/// window carry on the two last-page documents.
+const MARK_EXCEPTIONS: [(&str, &str); 3] = [
+    ("IssueCommentEdits", "cursor"),
+    ("IssueEventsLast", "cursor"),
+    ("PullEventsLast", "cursor"),
+];
 
 /// The ruled deviations of the board's closed and target reads, beside
 /// [`ID_EXCEPTIONS`]: the paging cursor of the four documents, each a

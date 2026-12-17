@@ -295,18 +295,36 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// A served persisted read: the body names `PullEvents` and gives no
     /// variable (the host fills the number and the cursor from the port
     /// call in flight), and the 2xx answer reads into the ports' took of
-    /// change events, in the site's order. The window whole alone, one
-    /// page: a page that says more follows, or more events than the
-    /// bound, is `Unread(Cut)`. The window last is refused: the last
-    /// document stays unregistered (tehas-factory#4540). The number is
-    /// checked before any request and the pull request answered held to
-    /// it ([`Handle::asked_number`], [`Handle::read_numbered`]).
+    /// change events, in the site's order. The window whole, one page: a
+    /// page that says more follows, or more events than the bound, is
+    /// `Unread(Cut)`. The window last walks the last document back from
+    /// the newest, the pages carrying the component's cursor and the
+    /// events keeping the site's order
+    /// ([`pull_events_back`](crate::reads_windows::pull_events_back)),
+    /// `more` told from the overshoot. The number is checked before any
+    /// request and the pull request answered held to it
+    /// ([`Handle::asked_number`], [`Handle::read_numbered`]).
     fn activity(
         &self,
         no: wit_site::ChangeNo,
         window: wit_site::Window,
     ) -> Answer<wit_site::TookChangeEvent> {
         let number = self.asked_number("code_host", Some(&no))?;
+        if let wit_site::Window::Last(wanted) = window {
+            let mut host = IssueAsk {
+                port: "code_host",
+                caller: self.caller.clone(),
+            };
+            let (items, more) = crate::reads_windows::pull_events_back(
+                &mut host,
+                crate::reads_windows::PULL_EVENTS_LAST,
+                number,
+                wanted as usize,
+                crate::reads_graphql::Asked::Vouched(&["repository", "pullRequest"]),
+            )
+            .map_err(|outcome| self.recorded("code_host", outcome))?;
+            return Ok(wit_site::TookChangeEvent { items, more });
+        }
         let bound = self.whole_window("code_host", &window)?;
         let took =
             self.read_numbered("code_host", "activity", number, ASKED_PULL, read_activity)?;

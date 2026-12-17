@@ -7,6 +7,9 @@
     "operations": [
       "issues.get",
       "IssueFirst",
+      "IssueFirstWhole",
+      "IssueFirstLast",
+      "IssueEventsLast",
       "repos.get"
     ]
   },
@@ -31,6 +34,28 @@
       "comment": [
         "The one read of the repository a ticket's 404 takes, to tell the",
         "issue's absence from a refused read (tehas-app/tehas-factory#4083)."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-pages-whole",
+      "operation": "IssueFirstWhole",
+      "order": 475,
+      "comment": [
+        "The digest's beside with the whole window's one history",
+        "page, one answer; the pages document's cursor stays the",
+        "host's null, as the ticket call carries none."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-pages-last",
+      "operation": "IssueFirstLast",
+      "order": 478,
+      "comment": [
+        "The digest's beside with the last window's newest page,",
+        "one answer; the walk of the history carries the mark from",
+        "there on the walked document."
       ]
     }
   ]

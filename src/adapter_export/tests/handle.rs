@@ -894,32 +894,6 @@ fn activity_answer(n: usize, more: bool) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The window last is refused where the forward documents cannot read
-/// the newest: the history and the activity (the last documents stay
-/// unregistered) and the notes (the comments list reads oldest first,
-/// and no last page is read). Each answers `Refused(Unsupported)`
-/// through its handle and asks no host.
-#[test]
-fn a_window_last_the_documents_cannot_read_is_refused() {
-    let key = || wit_site::TicketKey::Number("7".to_string());
-    let ok = || answered(200, &[], b"{}");
-    let (got, asked) = through(vec![ok()], || {
-        Tickets::default().history(key(), wit_site::Window::Last(3), None)
-    });
-    refused(&got.expect_err("history last"));
-    assert!(asked.is_empty());
-    let (got, asked) = through(vec![ok()], || {
-        CodeHost::default().activity("5".to_string(), wit_site::Window::Last(50))
-    });
-    refused(&got.expect_err("activity last"));
-    assert!(asked.is_empty());
-    let (got, asked) = through(vec![ok()], || {
-        Tickets::default().notes(key(), wit_site::Window::Last(1))
-    });
-    refused(&got.expect_err("notes last"));
-    assert!(asked.is_empty());
-}
-
 /// The window whole answers the one page whole, within its bound: the
 /// history and the activity read the forward document's one page, and
 /// a page that says more follows, or more events than the bound, is
@@ -2475,16 +2449,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
     let two = || filter_of(None, vec![epic(), running()], Vec::new(), None, None);
     let key = || wit_site::TicketKey::Key("ABC-1".to_string());
     let before: Vec<(&str, bool)> = vec![
-            (
-                "tickets.ticket with a window of history",
-                refused_unasked(|| {
-                    Tickets::default().ticket(
-                        wit_site::TicketKey::Number("7".to_string()),
-                        wit_site::Depth::All,
-                        None,
-                    )
-                }),
-            ),
             (
                 "code_host.changes carrying more than one mark",
                 refused_unasked(|| {

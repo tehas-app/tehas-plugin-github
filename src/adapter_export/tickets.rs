@@ -139,20 +139,89 @@ impl wit_site::GuestTickets for Tickets {
 
     /// The issue's rest read and the one question beside it
     /// (`reads_rest::issue::ticket`), at depth cut with no window of
-    /// history; a window of history is the ports' `Refused(Unsupported)`
-    /// before any request.
+    /// history. With a window of history — `history` when given, else
+    /// the window the depth gives, whole of the ports' bound at depth
+    /// all — the one question is the pages document: the digest's beside
+    /// and the first history page are one answer, and the whole window
+    /// is that one page (a page that says more, or more events than the
+    /// bound, is `Unread(Cut)`), while the last window walks the walked
+    /// document on from the first page's mark
+    /// ([`events_back`](crate::reads_windows::events_back)). The 404 of
+    /// the digest is judged for absence by the one repository read
+    /// before the pages question is asked.
     fn ticket(
         &self,
         key: wit_site::TicketKey,
         depth: wit_site::Depth,
         history: Option<wit_site::Window>,
     ) -> Answer<wit_site::Ticket> {
+        let window = match history {
+            Some(window) => Some(window),
+            None => match depth {
+                wit_site::Depth::Cut(_) => None,
+                wit_site::Depth::Last(last) => Some(wit_site::Window::Last(last.notes)),
+                wit_site::Depth::All => Some(wit_site::Window::Whole(tehas_ports::ALL_MAX.get())),
+            },
+        };
         let mut host = IssueAsk {
             port: "tickets",
             caller: self.caller.clone(),
         };
-        crate::reads_rest::issue::ticket(&mut host, &key, &depth, history.as_ref())
-            .map_err(|outcome| self.recorded("tickets", outcome))
+        let Some(window) = window else {
+            return crate::reads_rest::issue::ticket(&mut host, &key, &depth, None)
+                .map_err(|outcome| self.recorded("tickets", outcome));
+        };
+        let number = self.asked_number("tickets", ticket_number(&key))?;
+        let answer = host
+            .ask(crate::reads_rest::issue::ISSUES_GET, notes_count_call(number))
+            .map_err(|why| windowed_visible_or(&mut host, why))
+            .map_err(|outcome| self.recorded("tickets", outcome))?;
+        let issue = crate::reads_rest::issue::read_issue(number, &answer.body)
+            .map_err(|outcome| self.recorded("tickets", outcome))?;
+        let question = match window {
+            wit_site::Window::Whole(_) => crate::reads_windows::ISSUE_FIRST_WHOLE,
+            wit_site::Window::Last(_) => crate::reads_windows::ISSUE_FIRST_LAST,
+        };
+        let answer = host
+            .ask(question, no_words())
+            .map_err(|outcome| self.recorded("tickets", outcome))?;
+        if crate::reads_graphql::holds_none(&answer.body, ASKED_ISSUE) {
+            return Err(self.recorded("tickets", Outcome::NotFound));
+        }
+        let (answered, beside) = crate::reads_graphql::issue_first(&answer.body)
+            .map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
+        self.held_to("tickets", &number, &answered)?;
+        let beside = beside.map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
+        let history = match window {
+            wit_site::Window::Whole(bound) => {
+                let (answered, events, more) = crate::reads_windows::whole_page(&answer.body)
+                    .map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
+                self.held_to("tickets", &number, &answered)?;
+                if more {
+                    return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
+                }
+                let items = events.into_iter().map(|(_, event)| event).collect();
+                let items = self.within("tickets", items, bound)?;
+                wit_site::TookTicketEvent { items, more: false }
+            }
+            wit_site::Window::Last(wanted) => {
+                let first = crate::reads_windows::events_page(&answer.body)
+                    .map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
+                let (events, more) = crate::reads_windows::events_back(
+                    &mut host,
+                    crate::reads_windows::ISSUE_EVENTS_LAST,
+                    number,
+                    wanted as usize,
+                    Some(first),
+                    ASKED_ISSUE,
+                    &mut |_| true,
+                )
+                .map_err(|outcome| self.recorded("tickets", outcome))?;
+                let items = events.into_iter().map(|(_, event)| event).collect();
+                wit_site::TookTicketEvent { items, more }
+            }
+        };
+        Ok(windowed_ticket(&issue, beside, &depth, history))
     }
 
     /// A served persisted read: the body names `Items` and gives no
@@ -240,16 +309,20 @@ impl wit_site::GuestTickets for Tickets {
         each_key(&keys, answers)
     }
 
-    /// The window whole alone, read in the forward document's one page:
-    /// a page that says more follows, or more events than the bound, is
-    /// `Unread(Cut)`. The window last is refused: the last document
-    /// stays unregistered (tehas-factory#4540). `only` is kept: the host
-    /// fills the document's `$types` from the call's `only` with the
-    /// factory port's kind table, and the read keeps the events of the
-    /// kinds asked alone: an event of an item type `only` names that
-    /// reads as no kind asked (the unknown among them) is not answered.
-    /// A kind no item type gives (the priority, the unknown) and an empty
-    /// `only` are refused before any request
+    /// The window whole, read in the forward document's one page: a page
+    /// that says more follows, or more events than the bound, is
+    /// `Unread(Cut)`. The window last walks the last document back from
+    /// the newest: the pages carry the component's cursor, the walk
+    /// stops when it has found more than the window asks or the history
+    /// began, and `more` tells the overshoot
+    /// ([`events_back`](crate::reads_windows::events_back)). `only` is
+    /// kept on both arms: the host fills the document's `$types` from
+    /// the call's `only` with the factory port's kind table, and the
+    /// read keeps the events of the kinds asked alone: an event of an
+    /// item type `only` names that reads as no kind asked (the unknown
+    /// among them) is not answered. A kind no item type gives (the
+    /// priority, the unknown) and an empty `only` are refused before any
+    /// request
     /// ([`history_item_types`](crate::reads_graphql::history_item_types)).
     /// With no `only` every event is answered, of any type. The key is
     /// checked before any request and the issue answered held to it
@@ -261,7 +334,6 @@ impl wit_site::GuestTickets for Tickets {
         only: Option<Vec<wit_site::HappenedKind>>,
     ) -> Answer<wit_site::TookTicketEvent> {
         let number = self.asked_number("tickets", ticket_number(&key))?;
-        let bound = self.whole_window("tickets", &window)?;
         let Some(types) = crate::reads_graphql::history_item_types(only.as_deref()) else {
             return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
         };
@@ -269,10 +341,6 @@ impl wit_site::GuestTickets for Tickets {
             .iter()
             .map(|item| crate::reads_graphql::typename_of(item))
             .collect();
-        let took = self.read_numbered("tickets", "history", number, ASKED_ISSUE, read_history)?;
-        if took.more {
-            return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
-        }
         let asked = |typename: &String, event: &wit_site::TicketEvent| match &only {
             None => true,
             Some(kinds) => {
@@ -280,6 +348,29 @@ impl wit_site::GuestTickets for Tickets {
                     && kinds.contains(&crate::reads_graphql::kind_of_happening(&event.what))
             }
         };
+        if let wit_site::Window::Last(wanted) = window {
+            let mut host = IssueAsk {
+                port: "tickets",
+                caller: self.caller.clone(),
+            };
+            let (events, more) = crate::reads_windows::events_back(
+                &mut host,
+                crate::reads_windows::ISSUE_EVENTS_LAST,
+                number,
+                wanted as usize,
+                None,
+                ASKED_ISSUE,
+                &mut |(typename, event)| asked(typename, event),
+            )
+            .map_err(|outcome| self.recorded("tickets", outcome))?;
+            let items = events.into_iter().map(|(_, event)| event).collect();
+            return Ok(wit_site::TookTicketEvent { items, more });
+        }
+        let bound = self.whole_window("tickets", &window)?;
+        let took = self.read_numbered("tickets", "history", number, ASKED_ISSUE, read_history)?;
+        if took.more {
+            return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
+        }
         let kept = took
             .events
             .into_iter()
@@ -293,16 +384,43 @@ impl wit_site::GuestTickets for Tickets {
     /// A served read: the caller's words go to the funnel, the number
     /// of the ticket and the window's page size; the 2xx answer reads
     /// into the ports' took of comments, and every other arm reads by
-    /// the two tables. The window whole alone, one page: a Link that
-    /// names a next page, or more notes than the bound, is
-    /// `Unread(Cut)`. The window last is refused until the last page
-    /// can be read: the comments list reads oldest first. The edited
-    /// notes of the page carry their editors, by [`fill_editors`].
+    /// the two tables. The window whole, one page: a Link that names a
+    /// next page, or more notes than the bound, is `Unread(Cut)`. The
+    /// window last reads the issue's count first and walks the rest
+    /// pages from the count's page
+    /// ([`notes_back`](crate::reads_windows::notes_back)): the key is
+    /// then a number like the count's. The edited notes carry their
+    /// editors, by [`fill_editors`].
     fn notes(
         &self,
         key: wit_site::TicketKey,
         window: wit_site::Window,
     ) -> Answer<wit_site::TookComment> {
+        if let wit_site::Window::Last(wanted) = window {
+            let number = self.asked_number("tickets", ticket_number(&key))?;
+            let mut host = IssueAsk {
+                port: "tickets",
+                caller: self.caller.clone(),
+            };
+            let answer = host
+                .ask(
+                    crate::reads_rest::issue::ISSUES_GET,
+                    notes_count_call(number),
+                )
+                .map_err(|outcome| self.recorded("tickets", outcome))?;
+            let issue = crate::reads_rest::issue::read_issue(number, &answer.body)
+                .map_err(|outcome| self.recorded("tickets", outcome))?;
+            let (mut items, more) = crate::reads_windows::notes_back(
+                &mut host,
+                crate::reads_rest::issue::NOTES,
+                number,
+                issue.comments,
+                wanted as usize,
+            )
+            .map_err(|outcome| self.recorded("tickets", outcome))?;
+            fill_editors(&mut host, number, &mut items);
+            return Ok(wit_site::TookComment { items, more });
+        }
         let bound = self.whole_window("tickets", &window)?;
         let took = self.read_words(
             "tickets",
@@ -605,6 +723,116 @@ fn edits_call(number: u64, cursor: Option<&str>) -> Call {
         arguments: Vec::new(),
         query: Vec::new(),
         variables,
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The outcome of the windowed ticket's digest read that failed, judged
+/// for absence as the standing read judges it
+/// (`reads_rest::issue::visible_or`, the factory's `visible_or`): the
+/// 404 of a credential that cannot see the repository is no answer that
+/// the ticket is gone, and one read of the repository tells them apart.
+fn windowed_visible_or<A: Ask>(host: &mut A, why: Outcome) -> Outcome {
+    if why != Outcome::NotFound {
+        return why;
+    }
+    match host.ask(crate::reads_rest::issue::REPOS_GET, no_words()) {
+        Ok(_) => Outcome::NotFound,
+        Err(Outcome::NotFound) => Outcome::Forbidden,
+        Err(other) => other,
+    }
+}
+
+/// The ticket of an issue read, what stands beside it and its history
+/// window, assembled as the standing read assembles it
+/// (`reads_rest::issue::ticket_of`), the history of the window answered
+/// in place of the empty one: at depth cut the text keeps the factory's
+/// bound, the rest of the parts come from the same two answers.
+fn windowed_ticket(
+    issue: &crate::reads_rest::issue::Issue,
+    beside: crate::reads_graphql::Beside,
+    depth: &wit_site::Depth,
+    history: wit_site::TookTicketEvent,
+) -> wit_site::Ticket {
+    let state = match issue.open {
+        true => world::TicketState::Open,
+        false => world::TicketState::Closed(match issue.reason.as_deref() {
+            Some("not_planned" | "duplicate") => world::CloseReason::NotPlanned,
+            _ => world::CloseReason::Done,
+        }),
+    };
+    let mut marks = Vec::new();
+    let mut labels = Vec::new();
+    let mut marks_held = Vec::new();
+    for (name, id) in &issue.labels {
+        labels.push(name.clone());
+        if let Some(mark) = crate::reads_graphql::mark_of(name) {
+            if let Some(id) = id {
+                marks_held.push(wit_site::MarkHeld {
+                    mark: mark.clone(),
+                    id: id.clone(),
+                });
+            }
+            marks.push(mark);
+        }
+    }
+    let digest = wit_site::TicketDigest {
+        key: wit_site::TicketKey::Number(issue.number.to_string()),
+        title: issue.title.clone(),
+        state,
+        kind: issue.kind.as_deref().map(crate::reads_graphql::kind_of),
+        priority: world::Priority::Normal,
+        marks,
+        labels,
+        marks_held,
+        target: issue.milestone.clone(),
+        author: issue.author.clone(),
+        author_relation: issue.relation,
+        parent: beside.parent,
+        stable_id: None,
+        url: Some(issue.link.clone()),
+        parent_stable_id: None,
+        created: issue.created,
+        updated: issue.updated,
+        revision: crate::reads_graphql::revision_of(&issue.title, &issue.raw),
+        link: issue.link.clone(),
+    };
+    let (text, markers) = crate::reads_rest::read_markers_of(&issue.raw, Some(issue.number));
+    let text = match depth {
+        wit_site::Depth::Cut(_) => text.chars().take(CUT_WINDOW_TEXT).collect(),
+        _ => text,
+    };
+    wit_site::Ticket {
+        digest,
+        text,
+        raw: Some(issue.raw.clone()),
+        closed: issue.closed,
+        closer: match issue.open {
+            true => None,
+            false => beside.closer,
+        },
+        parts: beside.parts,
+        blockers: beside.blockers,
+        assignees: issue.assignees.clone(),
+        markers,
+        mentioned_by: beside.mentioned_by,
+        history,
+    }
+}
+
+/// How much of a text depth cut keeps, in characters: the same bound as
+/// the standing read's `CUT_TEXT`.
+const CUT_WINDOW_TEXT: usize = 200;
+
+/// The words of the count read beside the notes walk: the issue's rest
+/// read, its own number and no query, the count of comments coming from
+/// the body.
+fn notes_count_call(number: u64) -> Call {
+    Call {
+        arguments: vec![("number".to_string(), number.to_string())],
+        query: Vec::new(),
+        variables: Vec::new(),
         body: None,
         trigger: None,
     }

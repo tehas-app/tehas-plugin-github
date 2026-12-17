@@ -29,8 +29,6 @@ the issue named in full by its repository and number.
 | subject | reason | issue |
 | --- | --- | --- |
 | code_host.branch-checks with no check name | `BranchChecks` requires a check name, so every check of a branch cannot be asked | tehas-app/tehas-factory#4602 |
-| tickets.history with a window of the last n | the last document stays unregistered until the factory change lands | tehas-app/tehas-factory#4540 |
-| code_host.activity with a window of the last n | the last document stays unregistered until the factory change lands | tehas-app/tehas-factory#4540 |
 | blueprints.comment-edits | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | blueprints.comment-edits-of | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | identity.account | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
@@ -80,7 +78,6 @@ cannot read whole. Each widens when a document carries what it refuses.
 | tickets.history with an `only` of a kind no item type gives, or of no kind | `IssueEvents` asks item types, and no item type gives the priority or the unknown; an empty `$types` cannot be told apart from every type | tehas-app/tehas-plugin-github#57 |
 | tickets.recent and tickets.search with a hit that names a parent | `SearchIssues` selects no repository of a hit, so a parent of this project cannot be told from one of another | tehas-app/tehas-plugin-github#57 |
 | tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number | the documents ask an issue by its number alone | tehas-app/tehas-plugin-github#57 |
-| tickets.ticket with a window of history | the ticket is read at depth cut alone, its history empty with more: the history's pages (`IssueFirstLast`, `IssueFirstWhole`) are not read beside it yet | tehas-app/tehas-plugin-github#57 |
 | tickets.find-marked with an edited marker | our marker whose own text an answer says was edited stands in an answer whose editor no rest answer names, and the edit questions (`BodyEdit`, `CommentEdits`) take the marker's node, which no word of the port call carries for the host to fill; the whole call answers the ports' unsupported word before any further ask, no editor is guessed; the editor half of the vouch stands filed as tehas-app/tehas-plugin-github#196 | tehas-app/tehas-plugin-github#57 |
 | blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it (`CommentEdits`) takes the comments' node ids, which no word of the port call carries for the host to fill; a comment read by id answers `Refused(Unsupported)` alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
 | code_host.change with a conversation comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it takes the comments' node ids, which no word of the port call carries for the host to fill; the read is refused whole, as the blueprints' comments are | tehas-app/tehas-plugin-github#57 |

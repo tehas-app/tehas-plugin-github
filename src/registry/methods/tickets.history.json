@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "IssueEvents"
+      "IssueEvents",
+      "IssueEventsLast"
     ]
   },
   "served": [
@@ -23,6 +24,17 @@
         "with the factory port's kind table; the component maps the same",
         "table to refuse what no item type gives and to keep the kinds",
         "asked, and sends no `$types` of its own."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "history-last",
+      "operation": "IssueEventsLast",
+      "order": 85,
+      "comment": [
+        "The window last of the history: the last document's own",
+        "cursor is the component's word, the walk carrying the mark",
+        "the page before answered, and no other word of its own."
       ]
     }
   ]
