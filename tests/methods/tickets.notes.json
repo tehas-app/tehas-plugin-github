@@ -1,9 +1,11 @@
 {
   "name": "tickets.notes",
   "reads": [
+    "issues.get",
     "tickets.notes"
   ],
   "entry_rows": [
-    "tickets.notes"
+    "tickets.notes",
+    "tickets.notes-last"
   ]
 }

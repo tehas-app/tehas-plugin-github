@@ -5,6 +5,7 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
+      "issues.get",
       "tickets.notes"
     ]
   },
@@ -14,6 +15,16 @@
       "method": "notes",
       "operation": "tickets.notes",
       "order": 10
+    },
+    {
+      "port": "tickets",
+      "method": "notes-last",
+      "operation": "issues.get",
+      "order": 465,
+      "comment": [
+        "The count the window last of the notes starts its walk on:",
+        "the issue's rest read, whose comment count says the page."
+      ]
     }
   ]
 }

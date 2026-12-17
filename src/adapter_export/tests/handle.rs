@@ -894,32 +894,6 @@ fn activity_answer(n: usize, more: bool) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The window last is refused where the forward documents cannot read
-/// the newest: the history and the activity (the last documents stay
-/// unregistered) and the notes (the comments list reads oldest first,
-/// and no last page is read). Each answers `Refused(Unsupported)`
-/// through its handle and asks no host.
-#[test]
-fn a_window_last_the_documents_cannot_read_is_refused() {
-    let key = || wit_site::TicketKey::Number("7".to_string());
-    let ok = || answered(200, &[], b"{}");
-    let (got, asked) = through(vec![ok()], || {
-        Tickets::default().history(key(), wit_site::Window::Last(3), None)
-    });
-    refused(&got.expect_err("history last"));
-    assert!(asked.is_empty());
-    let (got, asked) = through(vec![ok()], || {
-        CodeHost::default().activity("5".to_string(), wit_site::Window::Last(50))
-    });
-    refused(&got.expect_err("activity last"));
-    assert!(asked.is_empty());
-    let (got, asked) = through(vec![ok()], || {
-        Tickets::default().notes(key(), wit_site::Window::Last(1))
-    });
-    refused(&got.expect_err("notes last"));
-    assert!(asked.is_empty());
-}
-
 /// The window whole answers the one page whole, within its bound: the
 /// history and the activity read the forward document's one page, and
 /// a page that says more follows, or more events than the bound, is
@@ -2476,16 +2450,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
     let key = || wit_site::TicketKey::Key("ABC-1".to_string());
     let before: Vec<(&str, bool)> = vec![
             (
-                "tickets.ticket with a window of history",
-                refused_unasked(|| {
-                    Tickets::default().ticket(
-                        wit_site::TicketKey::Number("7".to_string()),
-                        wit_site::Depth::All,
-                        None,
-                    )
-                }),
-            ),
-            (
                 "code_host.changes carrying more than one mark",
                 refused_unasked(|| {
                     CodeHost::default().changes(
@@ -2589,82 +2553,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
                         50,
                     )
                 }),
-            ),
-            (
-                "board.open-work with a mark, a kind or a target",
-                [one(), any_of(), kind(), target()]
-                    .into_iter()
-                    .all(|filter| refused_unasked(|| Board::default().open_work(board_ask(filter), 50))),
-            ),
-            (
-                "board.open-work with notes, a history, a history by kind, the closing changes or a control ticket",
-                [
-                    wit_site::BoardAsk {
-                        depth: world::Depth::All,
-                        ..board_ask(any_filter())
-                    },
-                    wit_site::BoardAsk {
-                        history: Some(wit_site::Window::Whole(100)),
-                        ..board_ask(any_filter())
-                    },
-                    wit_site::BoardAsk {
-                        history_by_kind: vec![(
-                            wit_site::HappenedKind::Marked,
-                            wit_site::Window::Whole(50),
-                        )],
-                        ..board_ask(any_filter())
-                    },
-                    wit_site::BoardAsk {
-                        changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(10))),
-                        ..board_ask(any_filter())
-                    },
-                    wit_site::BoardAsk {
-                        control: Some(wit_site::TicketKey::Number("1".to_string())),
-                        ..board_ask(any_filter())
-                    },
-                ]
-                .into_iter()
-                .all(|ask| refused_unasked(|| Board::default().open_work(ask, 50))),
-            ),
-            (
-                "board.work-item with notes, a history, a history by kind, the closing changes or a control ticket, and by a key that is no number",
-                [
-                    wit_site::BoardAsk {
-                        depth: world::Depth::All,
-                        ..board_ask(any_filter())
-                    },
-                    wit_site::BoardAsk {
-                        history: Some(wit_site::Window::Whole(100)),
-                        ..board_ask(any_filter())
-                    },
-                    wit_site::BoardAsk {
-                        history_by_kind: vec![(
-                            wit_site::HappenedKind::Marked,
-                            wit_site::Window::Whole(50),
-                        )],
-                        ..board_ask(any_filter())
-                    },
-                    wit_site::BoardAsk {
-                        changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(10))),
-                        ..board_ask(any_filter())
-                    },
-                    wit_site::BoardAsk {
-                        control: Some(wit_site::TicketKey::Number("1".to_string())),
-                        ..board_ask(any_filter())
-                    },
-                ]
-                .into_iter()
-                .all(|ask| {
-                    refused_unasked(|| {
-                        Board::default().work_item(
-                            wit_site::TicketKey::Number("7".to_string()),
-                            ask,
-                        )
-                    })
-                })
-                    && refused_unasked(|| {
-                        Board::default().work_item(key(), board_ask(any_filter()))
-                    }),
             ),
             (
                 "tickets.list with any of several marks, a kind or more than one mark",

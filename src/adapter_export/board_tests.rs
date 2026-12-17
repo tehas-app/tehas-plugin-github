@@ -15,9 +15,12 @@ use wit_site::GuestBoard;
 #[test]
 fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
-        // The board realm: the queue page, the aliased blockers and
-        // the open changes.
+        // The board realm: the queue page with its events and closers
+        // pages, the aliased blockers and the open changes.
         ("board", "open-work", "OpenWork"),
+        ("board", "open-work-events", "OpenWorkEvents"),
+        ("board", "open-work-changes", "OpenWorkChanges"),
+        ("board", "open-work-events-changes", "OpenWorkEventsChanges"),
         ("board", "as-blockers", "ItemsWithState"),
         ("board", "open-changes", "BoardPulls"),
         ("board", "open-changes-files", "BoardPullsFiles"),
@@ -31,6 +34,9 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "work-item-beside", "IssueFirst"),
         ("board", "work-item-edit", "BodyEdit"),
         ("board", "work-item-seen", "repos.get"),
+        ("board", "work-item-events", "OpenWorkEvents"),
+        ("board", "work-item-changes", "OpenWorkChanges"),
+        ("board", "work-item-events-changes", "OpenWorkEventsChanges"),
     ];
     let got = served_of("board");
     assert_eq!(got, want);

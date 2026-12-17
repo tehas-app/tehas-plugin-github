@@ -2775,3 +2775,22 @@ fn reads_graphql_a_whole_answer_with_a_spent_header_reads_its_value() {
     let account = reads_graphql::viewer(&body).expect("the viewer reads");
     assert_eq!(account.login, "tehas-ci");
 }
+
+/// An answer whose `errors` is not a readable list at all says no
+/// spent-budget word — the reading reads the errors as a list and finds
+/// none — and is no answer a reader may read either: the reader gives
+/// exactly one named refusal, whichever way the component settles it,
+/// and the pool is not spent on a body that is no answer of its
+/// document.
+#[test]
+fn reads_graphql_errors_of_another_type_refuse_once_and_spend_nothing() {
+    let (headers, body) = response("rate/graphql/errors-not-a-list.answer");
+    assert_eq!(reads_graphql::spent_budget(&headers, &body), None);
+    let refused = reads_graphql::viewer(&body)
+        .expect_err("an answer whose errors are no list is no answer");
+    assert_eq!(
+        refused,
+        tehas_ports::Unread::Malformed,
+        "the reader's one named refusal is not the unread word for a body that does not read"
+    );
+}

@@ -576,6 +576,9 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("code_host", "changes-viewer", "PullsListViewer"),
         ("code_host", "changes-numbers", "PullsByNumber"),
         ("code_host", "changes-numbers-viewer", "PullsByNumberViewer"),
+        // The window last of the activity walks the last document
+        // under its own mark, the events keeping the site's order.
+        ("code_host", "activity-last", "PullEventsLast"),
         ("code_host", "activity", "PullEvents"),
         // The changes with their bodies.
         ("code_host", "changes-bodies", "PullsListBodies"),
@@ -646,4 +649,135 @@ fn the_reads_without_a_reader_refuse() {
             .delta(None, 5)
             .expect_err("no document answers the changes a cursor resumes after"),
     );
+}
+
+// ------------------------------------------- the activity window last
+//
+// The last window of a change's activity walks the last document back
+// from the newest under the component's own mark: the first page asks
+// with no word, only a continued page names the mark, the events keep
+// the site's order across the pages, and the times never reorder them.
+
+/// The answer of one page of the walked activity document: the change
+/// `no`, the page's word on earlier events, its mark where named.
+fn walked_activity(
+    no: u64,
+    earlier: bool,
+    cursor: Option<&str>,
+    nodes: Vec<serde_json::Value>,
+) -> Vec<u8> {
+    serde_json::json!({"data": {"repository": {"pullRequest": {
+        "number": no,
+        "events": {
+            "pageInfo": {"hasPreviousPage": earlier, "startCursor": cursor},
+            "nodes": nodes,
+        },
+    }}}})
+    .to_string()
+    .into_bytes()
+}
+
+/// One timeline node of a walked activity page.
+fn walked_activity_node(kind: &str, at: &str, extra: serde_json::Value) -> serde_json::Value {
+    let mut node = serde_json::json!({
+        "__typename": kind,
+        "actor": {"__typename": "User", "login": "octo-person", "databaseId": 11},
+        "createdAt": at,
+    });
+    if let (Some(base), Some(more)) = (node.as_object_mut(), extra.as_object()) {
+        for (key, value) in more {
+            base.insert(key.clone(), value.clone());
+        }
+    }
+    node
+}
+
+/// The body the walk sends: the document by name, and the mark of the
+/// page it rides, none on the first.
+fn walked_activity_wanted(variables: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"operation": "PullEventsLast", "variables": variables})
+}
+
+/// The window last of the activity walks the last document back from
+/// the newest: the pages carry the component's cursor, the events keep
+/// the site's order across them, a review still pending is not listed,
+/// and the walk that met the activity's beginning says no more.
+#[test]
+fn the_activity_last_window_walks_the_last_document_under_the_pages_marks() {
+    let page_one = walked_activity(
+        5,
+        true,
+        Some("Y3Vyc29yLXBwMQ"),
+        vec![
+            walked_activity_node("MergedEvent", "2026-11-20T11:00:00Z", serde_json::json!({})),
+            walked_activity_node(
+                "PullRequestReview",
+                "2026-11-20T10:30:00Z",
+                serde_json::json!({"state": "PENDING", "submittedAt": "2026-11-20T10:30:00Z"}),
+            ),
+            walked_activity_node("IssueComment", "2026-11-20T10:00:00Z", serde_json::json!({})),
+        ],
+    );
+    let page_two = walked_activity(
+        5,
+        false,
+        None,
+        vec![
+            walked_activity_node(
+                "PullRequestCommit",
+                "2026-11-20T09:00:00Z",
+                serde_json::json!({"commit": {"committedDate": "2026-11-20T08:00:00Z"}}),
+            ),
+            walked_activity_node(
+                "LabeledEvent",
+                "2026-11-20T09:30:00Z",
+                serde_json::json!({"label": {"name": "tehas:doing", "id": "LA_1"}}),
+            ),
+        ],
+    );
+    let (got, asked) = through(
+        vec![ok(&page_one), ok(&page_two)],
+        || CodeHost::default().activity("5".to_string(), wit_site::Window::Last(4)),
+    );
+    assert_eq!(asked.len(), 2, "the walk turns the two pages the activity holds");
+    let first: serde_json::Value =
+        serde_json::from_slice(asked[0].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        first,
+        walked_activity_wanted(serde_json::json!({})),
+        "the first page asks the walked document with no word of its own"
+    );
+    let second: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        second,
+        walked_activity_wanted(serde_json::json!({"cursor": "Y3Vyc29yLXBwMQ"})),
+        "the continued page names the mark alone"
+    );
+    let took = got.expect("the activity whole");
+    assert!(!took.more, "the walk met the activity's beginning");
+    let words = took
+        .items
+        .iter()
+        .map(|event| match &event.what {
+            world::ChangeHappened::Pushed => "pushed",
+            world::ChangeHappened::Commented => "commented",
+            world::ChangeHappened::Reviewed => "reviewed",
+            world::ChangeHappened::Marked(_) => "marked",
+            world::ChangeHappened::Unmarked(_) => "unmarked",
+            world::ChangeHappened::Merged => "merged",
+            world::ChangeHappened::Closed => "closed",
+            world::ChangeHappened::Reopened => "reopened",
+            world::ChangeHappened::Unknown => "unknown",
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        words,
+        vec!["pushed", "marked", "merged", "commented"],
+        "the site's order across the pages, the pending review not listed: {words:?}"
+    );
+    let push = &took.items[0];
+    assert_eq!(push.committed, Some(1_795_161_600), "the push carries its commit's own time");
 }

@@ -26,8 +26,8 @@
     },
     {
       "name": "cursor",
-      "ty": "text(255)?",
-      "source": "argument"
+      "ty": "cursor",
+      "source": "adapter"
     },
     {
       "name": "types",

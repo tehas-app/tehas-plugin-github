@@ -386,6 +386,14 @@ const SERVED_READS: &[ServedRead] = &[
         method: "history",
         operation: "IssueEvents",
     },
+    // The window last of the history: the last document's own
+    // cursor is the component's word, the walk carrying the mark
+    // the page before answered, and no other word of its own.
+    ServedRead {
+        port: "tickets",
+        method: "history-last",
+        operation: "IssueEventsLast",
+    },
     ServedRead {
         port: "tickets",
         method: "blockers",
@@ -498,6 +506,21 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "board",
+        method: "open-work-events",
+        operation: "OpenWorkEvents",
+    },
+    ServedRead {
+        port: "board",
+        method: "open-work-changes",
+        operation: "OpenWorkChanges",
+    },
+    ServedRead {
+        port: "board",
+        method: "open-work-events-changes",
+        operation: "OpenWorkEventsChanges",
+    },
+    ServedRead {
+        port: "board",
         method: "as-blockers",
         operation: "ItemsWithState",
     },
@@ -563,6 +586,13 @@ const SERVED_READS: &[ServedRead] = &[
         port: "code_host",
         method: "changes-numbers-viewer",
         operation: "PullsByNumberViewer",
+    },
+    // The window last of the activity: same, the walk of the
+    // change's events carrying its own page mark.
+    ServedRead {
+        port: "code_host",
+        method: "activity-last",
+        operation: "PullEventsLast",
     },
     ServedRead {
         port: "code_host",
@@ -631,10 +661,33 @@ const SERVED_READS: &[ServedRead] = &[
         method: "ticket",
         operation: "issues.get",
     },
+    // The count the window last of the notes starts its walk on:
+    // the issue's rest read, whose comment count says the page.
+    ServedRead {
+        port: "tickets",
+        method: "notes-last",
+        operation: "issues.get",
+    },
     ServedRead {
         port: "tickets",
         method: "ticket-beside",
         operation: "IssueFirst",
+    },
+    // The digest's beside with the whole window's one history
+    // page, one answer; the pages document's cursor stays the
+    // host's null, as the ticket call carries none.
+    ServedRead {
+        port: "tickets",
+        method: "ticket-pages-whole",
+        operation: "IssueFirstWhole",
+    },
+    // The digest's beside with the last window's newest page,
+    // one answer; the walk of the history carries the mark from
+    // there on the walked document.
+    ServedRead {
+        port: "tickets",
+        method: "ticket-pages-last",
+        operation: "IssueFirstLast",
     },
     // Each comment by its REST number, the number the comment writes
     // take.
@@ -823,14 +876,29 @@ const SERVED_READS: &[ServedRead] = &[
         operation: "identity.permission",
     },
     ServedRead {
+        port: "board",
+        method: "work-item-events",
+        operation: "OpenWorkEvents",
+    },
+    ServedRead {
         port: "tickets",
         method: "filed-by",
         operation: "tickets.filed_by",
     },
     ServedRead {
+        port: "board",
+        method: "work-item-changes",
+        operation: "OpenWorkChanges",
+    },
+    ServedRead {
         port: "tickets",
         method: "find-marked",
         operation: "tickets.find_marked",
+    },
+    ServedRead {
+        port: "board",
+        method: "work-item-events-changes",
+        operation: "OpenWorkEventsChanges",
     },
     ServedRead {
         port: "tickets",
@@ -1423,6 +1491,34 @@ fn read_open_work(
     body: &[u8],
 ) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
     crate::reads_graphql::open_work(body)
+}
+
+/// The reader of the open work page with each item's newest hundred
+/// events beside it: the same items, the history vouched whole by the
+/// queue reader's own rules.
+fn read_open_work_events(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
+    crate::reads_open_work::open_work_events(body)
+}
+
+/// The reader of the open work page with each item's open closing
+/// changes beside it: the same items, the closers vouched whole by the
+/// queue reader's own rules.
+fn read_open_work_changes(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
+    crate::reads_open_work::open_work_changes(body)
+}
+
+/// The reader of the open work page carrying both at once.
+fn read_open_work_events_changes(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
+    crate::reads_open_work::open_work_events_changes(body)
 }
 
 /// The reader of the as-blockers read: each number the site names, with

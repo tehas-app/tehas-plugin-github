@@ -4,12 +4,18 @@
     "issues.get",
     "IssueFirst",
     "BodyEdit",
-    "repos.get"
+    "repos.get",
+    "OpenWorkEvents",
+    "OpenWorkChanges",
+    "OpenWorkEventsChanges"
   ],
   "entry_rows": [
     "board.work-item",
     "board.work-item-beside",
     "board.work-item-edit",
-    "board.work-item-seen"
+    "board.work-item-seen",
+    "board.work-item-events",
+    "board.work-item-changes",
+    "board.work-item-events-changes"
   ]
 }

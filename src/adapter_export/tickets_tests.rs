@@ -19,8 +19,12 @@ fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
         ("tickets", "notes", "tickets.notes"),
         // The ticket realm: the history, the edits, the links, the
-        // lists, the vocabulary, the search and the closers.
+        // lists, the vocabulary, the search and the closers. The
+        // window last of the history walks the last document under
+        // its own mark, and the window last of the notes starts on
+        // the page the issue's count gives.
         ("tickets", "history", "IssueEvents"),
+        ("tickets", "history-last", "IssueEventsLast"),
         ("tickets", "blockers", "IssueBlockers"),
         ("tickets", "parts", "IssueParts"),
         ("tickets", "recent", "SearchIssues"),
@@ -37,7 +41,13 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "what-is", "Items"),
         ("tickets", "what-are", "Items"),
         ("tickets", "ticket", "issues.get"),
+        ("tickets", "notes-last", "issues.get"),
         ("tickets", "ticket-beside", "IssueFirst"),
+        // The one pages answer beside the digest: the beside and the
+        // first history page, whole and last, the walk carrying the
+        // mark on the walked document.
+        ("tickets", "ticket-pages-whole", "IssueFirstWhole"),
+        ("tickets", "ticket-pages-last", "IssueFirstLast"),
         ("tickets", "ticket-seen", "repos.get"),
         // The targets, and the change whole and its three lists.
         ("tickets", "targets", "tickets.targets"),
@@ -1398,4 +1408,385 @@ fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
     assert_eq!(editor.id.as_deref(), Some("9"));
     assert!(took.items[1].editor.is_none(), "the plain note answers unedited");
     assert_eq!(took.items[1].edited, Some(1_795_169_400));
+}
+
+// ------------------------------------------- the windows last
+//
+// The last windows ask the walked documents, whose pages the component
+// carries the cursor of itself: the first page asks with no word of its
+// own, only a continued page names the mark the page before answered,
+// and the pages join oldest first. The notes window first asks the
+// issue's own count, and the count says which page to start on.
+
+/// One timeline node of a walked page: the item type, the event id, the
+/// site's time, and the node's own extra words.
+fn walked_node(kind: &str, id: &str, at: &str, extra: serde_json::Value) -> serde_json::Value {
+    let mut node = json!({
+        "__typename": kind,
+        "actor": {"__typename": "User", "login": "octo-person", "databaseId": 11},
+        "createdAt": at,
+        "id": id,
+    });
+    if let (Some(base), Some(more)) = (node.as_object_mut(), extra.as_object()) {
+        for (key, value) in more {
+            base.insert(key.clone(), value.clone());
+        }
+    }
+    node
+}
+
+/// The answer of one page of the walked history document: the issue
+/// `no`, the page's word on earlier events, its mark where named.
+fn walked_page(no: u64, earlier: bool, cursor: Option<&str>, nodes: Vec<serde_json::Value>) -> Vec<u8> {
+    json!({"data": {"repository": {"databaseId": 7001, "issue": {
+        "number": no,
+        "milestone": null,
+        "events": {
+            "pageInfo": {"hasPreviousPage": earlier, "startCursor": cursor},
+            "nodes": nodes,
+        },
+    }}}})
+    .to_string()
+    .into_bytes()
+}
+
+/// The body the walk sends: the document by name, and the mark of the
+/// page it rides, none on the first.
+fn walked_wanted(variables: serde_json::Value) -> serde_json::Value {
+    json!({"operation": "IssueEventsLast", "variables": variables})
+}
+
+/// The window last of the history walks the last document back from
+/// the newest: the first page asks with no word of its own, the second
+/// carries the mark the first answered, the pages join oldest first,
+/// and the walk that met the history's beginning says no more.
+#[test]
+fn the_history_last_window_walks_the_last_document_under_the_pages_marks() {
+    let page_one = walked_page(
+        NOTE_ISSUE,
+        true,
+        Some("Y3Vyc29yLXAx"),
+        vec![
+            walked_node("ReopenedEvent", "TE_B", "2026-11-20T11:00:00Z", json!({})),
+            walked_node("ReopenedEvent", "TE_A", "2026-11-20T10:00:00Z", json!({})),
+        ],
+    );
+    let page_two = walked_page(
+        NOTE_ISSUE,
+        false,
+        None,
+        vec![walked_node(
+            "ReopenedEvent",
+            "TE_0",
+            "2026-11-20T09:00:00Z",
+            json!({}),
+        )],
+    );
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &page_one),
+            answered(200, &[], &page_two),
+        ],
+        || {
+            Tickets::default().history(
+                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+                wit_site::Window::Last(3),
+                None,
+            )
+        },
+    );
+    assert_eq!(asked.len(), 2, "the walk turns the two pages the history holds");
+    let first: serde_json::Value =
+        serde_json::from_slice(asked[0].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        first,
+        walked_wanted(json!({})),
+        "the first page asks the walked document with no word of its own"
+    );
+    let second: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        second,
+        walked_wanted(json!({"cursor": "Y3Vyc29yLXAx"})),
+        "the continued page names the mark alone"
+    );
+    let took = got.expect("the history whole");
+    assert!(!took.more, "the walk met the history's beginning");
+    assert_eq!(
+        took.items
+            .iter()
+            .map(|event| event.event_id.as_deref())
+            .collect::<Vec<_>>(),
+        vec![Some("TE_0"), Some("TE_A"), Some("TE_B")],
+        "the pages join oldest first"
+    );
+}
+
+/// The overshoot ends the walk where it stands: a page already holding
+/// more than the window asked needs no second page, the newest of the
+/// found answer, and `more` says the whole holds more.
+#[test]
+fn the_history_last_window_says_more_on_the_overshoot_and_asks_no_second_page() {
+    let page = walked_page(
+        NOTE_ISSUE,
+        true,
+        Some("Y3Vyc29yLXAx"),
+        vec![
+            walked_node("ReopenedEvent", "TE_C", "2026-11-20T12:00:00Z", json!({})),
+            walked_node("ReopenedEvent", "TE_B", "2026-11-20T11:00:00Z", json!({})),
+            walked_node("ReopenedEvent", "TE_A", "2026-11-20T10:00:00Z", json!({})),
+        ],
+    );
+    let (got, asked) = through(
+        vec![answered(200, &[], &page)],
+        || {
+            Tickets::default().history(
+                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+                wit_site::Window::Last(2),
+                None,
+            )
+        },
+    );
+    assert_eq!(asked.len(), 1, "the overshoot ends the walk on the first page");
+    let took = got.expect("the window from one page");
+    assert!(took.more, "the found past the window is the word of more");
+    assert_eq!(
+        took.items
+            .iter()
+            .map(|event| event.event_id.as_deref())
+            .collect::<Vec<_>>(),
+        vec![Some("TE_B"), Some("TE_C")],
+        "the newest of the found are the window's"
+    );
+}
+
+/// `only` stands on the last arm as it does on the whole one: events
+/// of an item type the ask does not name are passed over, and the
+/// count of what the read keeps alone decides when the window is full.
+#[test]
+fn the_history_last_window_keeps_only_the_kinds_asked() {
+    let page = walked_page(
+        NOTE_ISSUE,
+        true,
+        Some("Y3Vyc29yLXAx"),
+        vec![
+            walked_node("ReopenedEvent", "TE_R2", "2026-11-20T12:00:00Z", json!({})),
+            walked_node(
+                "LabeledEvent",
+                "TE_L",
+                "2026-11-20T11:00:00Z",
+                json!({"label": {"name": "tehas:doing", "id": "LA_1"}}),
+            ),
+            walked_node("ReopenedEvent", "TE_R1", "2026-11-20T10:00:00Z", json!({})),
+        ],
+    );
+    let page_two = walked_page(
+        NOTE_ISSUE,
+        false,
+        None,
+        vec![walked_node(
+            "ReopenedEvent",
+            "TE_R0",
+            "2026-11-20T09:00:00Z",
+            json!({}),
+        )],
+    );
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &page),
+            answered(200, &[], &page_two),
+        ],
+        || {
+            Tickets::default().history(
+                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+                wit_site::Window::Last(2),
+                Some(vec![wit_site::HappenedKind::Reopened]),
+            )
+        },
+    );
+    assert_eq!(
+        asked.len(),
+        2,
+        "the labeling does not count toward the window of two reopenings"
+    );
+    let took = got.expect("the kinds asked, whole");
+    assert!(took.more, "the third kept reopening stands past the window");
+    assert_eq!(
+        took.items
+            .iter()
+            .map(|event| event.event_id.as_deref())
+            .collect::<Vec<_>>(),
+        vec![Some("TE_R1"), Some("TE_R2")],
+        "the markings the page held beside them are passed over"
+    );
+}
+
+/// One note of a walked page, the fields the rest list reads.
+fn walked_note(id: u64) -> serde_json::Value {
+    json!({
+        "id": id,
+        "user": {"login": "octo-person", "type": "User"},
+        "body": format!("note {id}"),
+        "created_at": "2026-11-20T09:00:00Z",
+        "updated_at": "2026-11-20T09:00:00Z",
+        "html_url": format!("https://github.com/acme/widget/issues/{NOTE_ISSUE}#issuecomment-{id}"),
+    })
+}
+
+/// The answer of one page of the issue's notes.
+fn walked_notes(ids: impl IntoIterator<Item = u64>) -> Vec<u8> {
+    serde_json::Value::Array(ids.into_iter().map(walked_note).collect())
+        .to_string()
+        .into_bytes()
+}
+
+/// The window last of the notes reads the issue's count first and
+/// walks the rest pages from the page the count gives: the page number
+/// rides the query, the number rides the path, and the newest of what
+/// the pages held answer oldest first, `more` beside them.
+#[test]
+fn the_notes_last_window_reads_the_count_and_walks_from_its_page() {
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_issue(7, "Text of 7", 250, false, false)),
+            answered(200, &[], &walked_notes(201..=250)),
+        ],
+        || {
+            Tickets::default().notes(
+                wit_site::TicketKey::Number("7".to_string()),
+                wit_site::Window::Last(3),
+            )
+        },
+    );
+    assert_eq!(asked.len(), 2, "the count, then the page the count names");
+    assert_eq!(
+        asked[0].path, "/repos/{owner}/{repo}/issues/{number}",
+        "the count is the issue's own rest read"
+    );
+    assert_eq!(asked[0].query, Vec::new(), "the count read asks no page words");
+    assert_eq!(
+        asked[1].query,
+        vec![
+            ("per_page".to_string(), "100".to_string()),
+            ("page".to_string(), "3".to_string()),
+        ],
+        "a count of 250 starts the walk on the third page"
+    );
+    assert_eq!(asked[1].args, vec![("number".to_string(), "7".to_string())]);
+    assert!(asked[1].body.is_none(), "a rest page sends no payload");
+    let took = got.expect("the window from the count's page");
+    assert!(took.more, "two hundred notes stood before the window");
+    assert_eq!(
+        took.items
+            .iter()
+            .map(|note| note.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["248", "249", "250"],
+        "the newest three, oldest first"
+    );
+}
+
+/// At zero asked the notes window reads no page at all: the items are
+/// empty and `more` is the count's own word.
+#[test]
+fn the_notes_last_window_of_zero_asks_reads_no_page() {
+    let (got, asked) = through(
+        vec![answered(200, &[], &marked_issue(7, "Text of 7", 3, false, false))],
+        || {
+            Tickets::default().notes(
+                wit_site::TicketKey::Number("7".to_string()),
+                wit_site::Window::Last(0),
+            )
+        },
+    );
+    assert_eq!(asked.len(), 1, "only the count is read");
+    let took = got.expect("an empty window");
+    assert!(took.items.is_empty());
+    assert!(took.more, "the count says the issue holds notes");
+}
+
+/// The ticket with a window of history asks the pages document beside
+/// its digest: the count read, the one question of the digest and the
+/// first history page together, and the walk on from that page's mark;
+/// the history of the ticket answers oldest first.
+#[test]
+fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
+    let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../tests/recorded/reads_issue/issue-first-20.json"
+    ))
+    .expect("the recording reads");
+    first["data"]["repository"]["issue"]["events"] = json!({
+        "pageInfo": {"hasPreviousPage": true, "startCursor": "Y3Vyc29yLWYx"},
+        "nodes": [
+            walked_node("ReopenedEvent", "TE_1", "2026-11-20T11:00:00Z", json!({})),
+            walked_node("ReopenedEvent", "TE_0", "2026-11-20T10:00:00Z", json!({})),
+        ],
+    });
+    let continuation = walked_page(
+        20,
+        false,
+        None,
+        vec![walked_node(
+            "ReopenedEvent",
+            "TE_M",
+            "2026-11-20T09:00:00Z",
+            json!({}),
+        )],
+    );
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_issue(20, "Text of 20", 3, false, false)),
+            answered(200, &[], first.to_string().as_bytes()),
+            answered(200, &[], &continuation),
+        ],
+        || {
+            Tickets::default().ticket(
+                wit_site::TicketKey::Number("20".to_string()),
+                wit_site::Depth::Cut(world::DepthCut { notes: 0 }),
+                Some(wit_site::Window::Last(3)),
+            )
+        },
+    );
+    assert_eq!(
+        asked.len(),
+        3,
+        "the count, the one question beside the digest, the walk on"
+    );
+    let question: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        question,
+        json!({"operation": "IssueFirstLast", "variables": {}}),
+        "the last window asks the back document with no word of its own"
+    );
+    let on: serde_json::Value =
+        serde_json::from_slice(asked[2].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        on,
+        json!({"operation": "IssueEventsLast", "variables": {"cursor": "Y3Vyc29yLWYx"}}),
+        "the walk carries the first page's mark alone"
+    );
+    let ticket = got.expect("the ticket with its window");
+    assert!(!ticket.history.more, "the walk met the history's beginning");
+    assert_eq!(
+        ticket
+            .history
+            .items
+            .iter()
+            .map(|event| event.event_id.as_deref())
+            .collect::<Vec<_>>(),
+        vec![Some("TE_M"), Some("TE_0"), Some("TE_1")],
+        "the pages join oldest first"
+    );
+    assert!(
+        matches!(&ticket.digest.key, wit_site::TicketKey::Number(no) if no == "20"),
+        "the digest is the ticket asked: {:?}",
+        ticket.digest.key
+    );
+    assert_eq!(ticket.digest.title, "Issue 20");
+    assert_eq!(ticket.text, "Text of 20");
 }

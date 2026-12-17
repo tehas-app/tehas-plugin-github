@@ -1714,8 +1714,8 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "types",
@@ -2757,8 +2757,8 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         }
       ]
     },
@@ -4533,6 +4533,7 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
+        "issues.get",
         "tickets.notes"
       ]
     },
@@ -4619,7 +4620,8 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "IssueEvents"
+        "IssueEvents",
+        "IssueEventsLast"
       ]
     },
     "tickets.blockers": {
@@ -4752,7 +4754,10 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "OpenWork"
+        "OpenWork",
+        "OpenWorkEvents",
+        "OpenWorkChanges",
+        "OpenWorkEventsChanges"
       ]
     },
     "board.as_blockers": {
@@ -4796,7 +4801,8 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "PullEvents"
+        "PullEvents",
+        "PullEventsLast"
       ]
     },
     "code-host.facts": {
@@ -4869,6 +4875,9 @@
       "operations": [
         "issues.get",
         "IssueFirst",
+        "IssueFirstWhole",
+        "IssueFirstLast",
+        "IssueEventsLast",
         "repos.get"
       ]
     },
@@ -5254,7 +5263,10 @@
         "issues.get",
         "IssueFirst",
         "BodyEdit",
-        "repos.get"
+        "repos.get",
+        "OpenWorkEvents",
+        "OpenWorkChanges",
+        "OpenWorkEventsChanges"
       ]
     },
     "code-host-writes.edit_change": {
