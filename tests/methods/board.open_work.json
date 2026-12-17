@@ -1,9 +1,15 @@
 {
   "name": "board.open_work",
   "reads": [
-    "OpenWork"
+    "OpenWork",
+    "OpenWorkEvents",
+    "OpenWorkChanges",
+    "OpenWorkEventsChanges"
   ],
   "entry_rows": [
-    "board.open-work"
+    "board.open-work",
+    "board.open-work-events",
+    "board.open-work-changes",
+    "board.open-work-events-changes"
   ]
 }
