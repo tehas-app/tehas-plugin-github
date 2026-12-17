@@ -33,7 +33,6 @@ the issue named in full by its repository and number.
 | blueprints.comment-edits-of | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | identity.account | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | identity.is-organisation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| identity.sign-in-link | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.recently-closed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.members | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
