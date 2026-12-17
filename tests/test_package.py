@@ -398,6 +398,144 @@ class Skills(unittest.TestCase):
             self.assertEqual(tops, {MANIFEST, "dist", INDEX})
 
 
+class Kit(unittest.TestCase):
+    """The container kit: when the manifest carries its kit fields the
+    package also carries the kit at dist/kit/, whole and as the row
+    holds it; a kit that breaks its rules is refused and nothing is
+    written. A manifest with no kit changes nothing: a plugin with no
+    forge command line ships no kit. The kit's test file and the test
+    fixture are test files and never reach the package."""
+
+    program: bytes = b"#!/bin/sh\n# the kit's gh\n"
+
+    def kit_fields(self) -> dict[str, object]:
+        return {"name": "fake", "adapter": {"kit_names": ["gh"], "kit_sha256": "0" * 64}}
+
+    def kit_json(self, program_sha: str | None = None, extra: dict[str, object] | None = None) -> str:
+        digest = program_sha if program_sha is not None else hashlib.sha256(self.program).hexdigest()
+        doc: dict[str, object] = {
+            "kit": 1,
+            "programs": [{"name": "gh", "path": "dist/kit/bin/gh", "sha256": digest}],
+            "tools": [
+                {
+                    "name": "gh",
+                    "url": "https://example.invalid/gh.tgz",
+                    "sha256": "0" * 64,
+                    "member": "gh_linux/bin/gh",
+                }
+            ],
+            "git_user": "x-access-token",
+            "env_prefixes": ["GH_"],
+        }
+        if extra is not None:
+            doc.update(extra)
+        return json.dumps(doc)
+
+    def kit_root(
+        self,
+        base: Path,
+        *,
+        fields: dict[str, object] | None = None,
+        kit_json: str | None = None,
+        program: bytes | None = None,
+        with_kit_files: bool = True,
+    ) -> Path:
+        """A plugin tree with the manifest and a small dist/, plus the kit
+        sources as the repository holds them: kit/kit.json, kit/bin/gh
+        and the kit's own test file."""
+        root = fake_root(base, self.kit_fields() if fields is None else fields)
+        if not with_kit_files:
+            return root
+        (root / "kit" / "bin").mkdir(parents=True)
+        (root / "kit" / "kit.json").write_text(
+            self.kit_json() if kit_json is None else kit_json, encoding="utf-8"
+        )
+        (root / "kit" / "bin" / "gh").write_bytes(self.program if program is None else program)
+        (root / "kit" / "gh_test.sh").write_bytes(b"#!/bin/sh\n# a test file\n")
+        return root
+
+    def refused(self, root: Path, tag: str = TAG) -> None:
+        out = root.parent / "out"
+        out.mkdir(exist_ok=True)
+        with self.assertRaises(pack.PackError):
+            pack.pack(root, tag, out)
+        self.assertEqual(list(out.iterdir()), [], "a refused pack left a file behind")
+
+    def test_a_kit_packs_whole_at_dist_kit_with_the_manifest_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_root(Path(tmp))
+            result = pack.pack(root, TAG, Path(tmp))
+            files = contents(result.archive)
+            self.assertEqual(files["dist/kit/kit.json"], (root / "kit" / "kit.json").read_bytes())
+            self.assertEqual(files["dist/kit/bin/gh"], self.program)
+            modes = {entry_path(info): info.mode for info in members(result.archive)}
+            self.assertEqual(modes["dist/kit/bin/gh"], 0o755, "the program is not mode 755")
+            self.assertEqual(modes["dist/kit/kit.json"], 0o644, "kit.json is not mode 644")
+            rows = {
+                line.split("  ", 1)[1]: line.split("  ", 1)[0]
+                for line in files[INDEX].decode("utf-8").splitlines()
+            }
+            self.assertEqual(rows["dist/kit/kit.json"], hashlib.sha256(files["dist/kit/kit.json"]).hexdigest())
+            self.assertEqual(rows["dist/kit/bin/gh"], hashlib.sha256(self.program).hexdigest())
+            tops = {entry_path(info).split("/")[0] for info in members(result.archive)}
+            self.assertEqual(tops, {MANIFEST, "dist", INDEX})
+
+    def test_a_hash_mismatch_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_root(Path(tmp), kit_json=self.kit_json("f" * 64))
+            self.refused(root)
+
+    def test_a_missing_program_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_root(Path(tmp), program=b"")
+            (root / "kit" / "bin" / "gh").unlink()
+            self.refused(root)
+
+    def test_a_missing_kit_json_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_root(Path(tmp))
+            (root / "kit" / "kit.json").unlink()
+            self.refused(root)
+
+    def test_an_unknown_kit_json_key_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_root(Path(tmp), kit_json=self.kit_json(extra={"shells": ["/bin/sh"]}))
+            self.refused(root)
+
+    def test_an_oversize_kit_json_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_root(Path(tmp), kit_json=self.kit_json(extra={"env_prefixes": ["GH_" * 8000]}))
+            self.refused(root)
+
+    def test_a_program_with_a_wrong_first_line_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            program = b"#!/usr/bin/python3\nprint('not a shell program')\n"
+            root = self.kit_root(
+                Path(tmp),
+                kit_json=self.kit_json(hashlib.sha256(program).hexdigest()),
+                program=program,
+            )
+            self.refused(root)
+
+    def test_a_manifest_with_no_kit_packs_as_before_with_no_dist_kit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_root(Path(tmp), fields={"name": "fake"})
+            result = pack.pack(root, TAG, Path(tmp))
+            tops = {entry_path(info).split("/")[0] for info in members(result.archive)}
+            self.assertEqual(tops, {MANIFEST, "dist", INDEX})
+            self.assertNotIn("dist/kit/kit.json", contents(result.archive))
+
+    def test_the_kit_test_file_and_the_fixture_never_appear_in_the_package(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.kit_root(Path(tmp))
+            (root / "tests" / "fixtures").mkdir(parents=True)
+            (root / "tests" / "fixtures" / "tehas-ask").write_bytes(b"#!/bin/sh\n# a fixture\n")
+            result = pack.pack(root, TAG, Path(tmp))
+            names = " ".join(entry_path(info) for info in members(result.archive))
+            self.assertNotIn("gh_test.sh", names)
+            self.assertNotIn("tehas-ask", names)
+
+
 class Refusals(unittest.TestCase):
     """The packer writes nothing a host would refuse: it stops instead."""
 

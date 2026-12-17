@@ -1681,6 +1681,20 @@ class Plugin(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("kit-dist (R11): its files match no tracked file it may count", out)
 
+    def test_the_requirement_reads_the_same_src_scope_the_counts_read(self):
+        # A plugin's kit shell outside src/ is the host's to vet: it can
+        # require no R11 to R14 check that counts src/ and nothing else.
+        r = self.plugin(self.all_checks())
+        r.write("kit/run.sh", "echo hi\n")
+        code, out = r.run()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("sh-escape", out)
+        # Inside src/ the same file still requires its check by name.
+        r.write("src/run.sh", "echo hi\n")
+        code, out = r.run()
+        self.assertEqual(code, 1, out)
+        self.assertIn("sh-escape (R12): required at v3.0, since it holds shell scripts", out)
+
 
 class Agents(unittest.TestCase):
     """At v3, AGENTS.md names the version tehas.toml names (item 7)."""
