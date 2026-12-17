@@ -7,9 +7,9 @@
 The fifth alpha of the plugin line for the 2.2 cores. It serves more of
 the port methods landed for them, the closed and target board lists
 page by page, the newest tags whole on their own page, the comment
-editors page by page, and three further ticket writes, and still
-refuses the rest, named in the not served list. Do not run a factory
-on it yet.
+editors page by page, two further ticket writes and the blueprint
+comment edit, and still refuses the rest, named in the not served
+list. Do not run a factory on it yet.
 
 - The board answers its closed work and its target work page by page (tehas-app/tehas-plugin-github#204)
 - The newest tags answer whole on the time-ordered document's own page (tehas-app/tehas-plugin-github#206)
