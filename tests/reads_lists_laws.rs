@@ -781,6 +781,110 @@ fn the_any_of_string_joins_its_marks_in_one_qualifier_word() {
     );
 }
 
+/// Every string sent carries the repository qualifier of the host's
+/// instance words, first and whole: it is the first word of the string
+/// and no other word names a repository, because no mark, kind or
+/// target word may widen it or stand in its place. A mark or a kind of
+/// more than one word, and a read while the host names no instance,
+/// are refused before any request.
+#[test]
+fn every_string_sent_carries_the_repository_qualifier_first_and_whole() {
+    let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
+    let wide = filter(None, vec![mark("two words")], Vec::new(), None, None);
+    let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &wide);
+    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    assert_eq!(host.asked_count(), 0, "a mark word of two words asks nothing");
+
+    let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
+    let wide_any = filter(None, Vec::new(), vec![mark("two words")], None, None);
+    let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &wide_any);
+    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    assert_eq!(host.asked_count(), 0, "an any-of word of two words asks nothing");
+
+    let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
+    let wide_kind = filter(
+        None,
+        Vec::new(),
+        Vec::new(),
+        Some(wit::Kind::Other("two words".to_string())),
+        None,
+    );
+    let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &wide_kind);
+    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    assert_eq!(host.asked_count(), 0, "a kind word of two words asks nothing");
+
+    let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
+    let outcome = reads_lists::site_count(
+        &mut host,
+        None,
+        &filter(Some(true), Vec::new(), Vec::new(), None, None),
+    );
+    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    assert_eq!(host.asked_count(), 0, "no named instance asks nothing");
+
+    let mut host = Fake::default()
+        .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &["acme:triage"])]))
+        .with(
+            SEARCH_ISSUES_PAGE,
+            search_page(Some(1), false, None, vec![hit(21, &at(5), &["acme:triage"])]),
+        )
+        .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &["acme:triage"])]));
+    let asked = filter(
+        Some(true),
+        vec![mark("acme:triage")],
+        vec![mark("acme:one")],
+        Some(wit::Kind::Bug),
+        Some("3"),
+    );
+    reads_lists::recent_took(&mut host, Some(PROJECT), &asked, 5).expect("the recent took");
+    let words = host
+        .variables(1)
+        .into_iter()
+        .find(|(name, _)| name == "q")
+        .expect("the search string")
+        .1;
+    let first = words.split(' ').next().expect("a first word");
+    assert_eq!(first, format!("repo:{PROJECT}"), "the repository qualifier stands first");
+    assert_eq!(
+        words.split(' ').filter(|word| word.starts_with("repo:")).count(),
+        1,
+        "no mark, kind or target word stands in its place"
+    );
+}
+
+/// The whole string of the search read composes with the repository
+/// qualifier first and whole: the caller's words stand after it one
+/// word apiece, a word the site could read as syntax stands quoted so
+/// it never widens the qualifier nor stands in its place, and a search
+/// of no word is no string.
+#[test]
+fn the_composed_search_string_carries_the_repository_qualifier_first_and_whole() {
+    let q = reads_lists::compose_search(PROJECT, "docker pull", wit::Within::Titles, Some(true))
+        .expect("a string for the words");
+    assert_eq!(
+        q,
+        format!("repo:{PROJECT} is:issue in:title is:open docker pull"),
+        "the qualifier stands first and the caller's words after"
+    );
+    let q = reads_lists::compose_search(
+        PROJECT,
+        "repo:other/x \"OR\" \"\" 2FA",
+        wit::Within::Everything,
+        None,
+    )
+    .expect("a string for the syntax words");
+    assert_eq!(
+        q,
+        format!("repo:{PROJECT} is:issue in:title,body \"repo:other/x\" \"OR\" 2FA"),
+        "a word the site could read as syntax stands quoted, never widening the qualifier"
+    );
+    assert_eq!(
+        reads_lists::compose_search(PROJECT, "\"\"", wit::Within::Titles, Some(false)),
+        None,
+        "a search of no word asks nothing"
+    );
+}
+
 /// The closed walk asks the stamp before the first ask and carries the
 /// cursor the last page answered, and the component's stamp stands on
 /// every page.
@@ -930,8 +1034,10 @@ fn the_closed_walk_refuses_a_bad_mark_before_the_next_ask() {
 }
 
 /// The search string of a filter with no named instance carries no
-/// project word, and a mark of no word, and a kind of no word, are no
-/// string at all: `None` says what the reads answer as refusals.
+/// project word and names no repository: no count and no walked page
+/// is sent with it, as the other law holds. A mark of no word, and a
+/// kind of no word, are no string at all: `None` says what the reads
+/// answer as refusals.
 #[test]
 fn a_string_of_no_project_names_no_repository_and_no_wordless_mark_stands() {
     let asked = filter(None, vec![mark("acme:triage")], Vec::new(), None, None);

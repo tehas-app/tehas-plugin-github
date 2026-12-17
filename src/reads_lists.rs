@@ -163,16 +163,23 @@ pub fn kind_word(kind: &wit_site::Kind) -> Option<&str> {
 }
 
 /// The search string of the filter, as the site reads it, for `project`
-/// (`owner/name`): the project word and the item kind word, the state
-/// word beside them where the filter names a state, one mark qualifier
-/// word per mark of `carrying` (every mark asked), the marks of
-/// `carrying_any` joined with commas inside one qualifier word (any of
-/// several asked), the kind word where the filter names a kind, the
-/// target word where it names one, and the update sort where `sorted`
-/// asks the newest updated first. `None` when a mark is of no word, a
-/// kind is the unknown, or the whole string breaks the mapping's rule
-/// for the search word: what even the search words cannot say is
-/// refused before any request, never filtered away afterwards.
+/// (`owner/name`, the repository words the host's instance gives): the
+/// repository qualifier of that project first and whole, the item kind
+/// word beside it, the state word where the filter names a state, one
+/// mark qualifier word per mark of `carrying` (every mark asked), the
+/// marks of `carrying_any` joined with commas inside one qualifier word
+/// (any of several asked), the kind word where the filter names a kind,
+/// the target word where it names one, and the update sort where
+/// `sorted` asks the newest updated first. `None` when the instance
+/// names no repository, a mark is of no word or of more than one word,
+/// a kind is the unknown or of more than one word, or the whole string
+/// breaks the mapping's rule for the search word: what even the search
+/// words cannot say is refused before any request, never filtered away
+/// afterwards. No mark, kind or target word can widen the repository
+/// qualifier or stand in its place: each word of the string stands as
+/// one word. A string of no named repository names no repository, and
+/// none is sent: the count and the walked pages answer the unsupported
+/// word before any request while the host names no instance.
 pub fn search_words(
     project: Option<&str>,
     filter: &wit_site::Filter,
@@ -190,7 +197,7 @@ pub fn search_words(
     }
     for mark in &filter.carrying {
         let name = crate::table::mark_name(mark);
-        if name.is_empty() {
+        if name.is_empty() || name.contains(' ') {
             return None;
         }
         words.push(format!("label:{name}"));
@@ -199,7 +206,7 @@ pub fn search_words(
         let mut joined = Vec::with_capacity(filter.carrying_any.len());
         for mark in &filter.carrying_any {
             let name = crate::table::mark_name(mark);
-            if name.is_empty() {
+            if name.is_empty() || name.contains(' ') {
                 return None;
             }
             joined.push(name);
@@ -207,7 +214,11 @@ pub fn search_words(
         words.push(format!("label:{}", joined.join(",")));
     }
     if let Some(kind) = &filter.kind {
-        words.push(format!("type:{}", kind_word(kind)?));
+        let word = kind_word(kind)?;
+        if word.is_empty() || word.contains(' ') {
+            return None;
+        }
+        words.push(format!("type:{word}"));
     }
     if let Some(target) = &filter.target {
         routes::check_value("number", target).ok()?;
@@ -219,6 +230,64 @@ pub fn search_words(
     let q = words.join(" ");
     routes::check_value("text(255)", &q).ok()?;
     Some(q)
+}
+
+/// The whole search string of the search read for `project`
+/// (`owner/name`, the repository words the host's instance gives), the
+/// caller's `words`, the place of `within` and the state of `open`:
+/// the repository qualifier first and whole, the item kind word beside
+/// it, the place and state words where named, and each word of the
+/// caller after, one word apiece. A word the site could read as
+/// syntax — a qualifier, an exclusion, an operator, a group — stands
+/// quoted, so it never widens the repository qualifier nor stands in
+/// its place; the caller's own quotes are dropped. `None` when no word
+/// of the caller stands: nothing is asked of a search that names
+/// nothing to look for. The body of the factory's compose search, kept
+/// here as one plain function so the factory side ports it by name.
+pub fn compose_search(
+    project: &str,
+    words: &str,
+    within: wit_site::Within,
+    open: Option<bool>,
+) -> Option<String> {
+    let mut q = format!("repo:{project} is:issue");
+    q.push_str(match within {
+        wit_site::Within::Titles => " in:title",
+        wit_site::Within::Everything => " in:title,body",
+    });
+    match open {
+        Some(true) => q.push_str(" is:open"),
+        Some(false) => q.push_str(" is:closed"),
+        None => {}
+    }
+    let mut any = false;
+    for word in words.split_whitespace() {
+        let word = word.replace('"', "");
+        if word.is_empty() {
+            continue;
+        }
+        any = true;
+        q.push(' ');
+        if site_syntax(&word) {
+            q.push('"');
+            q.push_str(&word);
+            q.push('"');
+        } else {
+            q.push_str(&word);
+        }
+    }
+    any.then_some(q)
+}
+
+/// Whether the site could read `word` as more than a word: a qualifier,
+/// an exclusion, an operator or a group. Such a word of the caller
+/// stands quoted, never widening the repository qualifier.
+fn site_syntax(word: &str) -> bool {
+    word.contains([':', '(', ')', '\\'])
+        || word.starts_with(['-', '+', '@', '#', '>', '<'])
+        || ["AND", "OR", "NOT"]
+            .iter()
+            .any(|op| word.eq_ignore_ascii_case(op))
 }
 
 /// The words of one call of the component alone: the arguments, query
@@ -376,6 +445,12 @@ pub fn recent_took<A: Ask>(
             more: false,
         });
     }
+    // The walked pages carry the component's own string, and no string
+    // of no named repository names a repository: the walk refuses
+    // before the ask that would send one.
+    if project.is_none() {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
     let mut total: Option<u64> = None;
     let mut cursor: Option<String> = None;
     for _ in 1..=PAGES_MAX {
@@ -480,7 +555,11 @@ pub fn site_count<A: Ask>(
     project: Option<&str>,
     filter: &wit_site::Filter,
 ) -> Result<String, Outcome> {
-    let q = search_words(project, filter, false)
+    // The count asks with the component's own string alone, so the
+    // repository qualifier must stand in it: a read of no named
+    // instance is refused before this ask, never asked site-wide.
+    let project = project.ok_or(Outcome::Refused(Refusal::Unsupported))?;
+    let q = search_words(Some(project), filter, false)
         .ok_or(Outcome::Refused(Refusal::Unsupported))?;
     let answer = host.ask(SEARCH_COUNT, call(vec![(Q.to_string(), q)]))?;
     reads_graphql::count(&answer.body).map_err(bad)
