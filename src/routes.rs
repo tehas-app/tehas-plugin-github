@@ -416,7 +416,12 @@ impl Mapping {
     /// elsewhere, a second carried variable, a carried value of another
     /// type or a carried word on a read refuses the whole mapping at
     /// [`load`], fail closed, the false answer of this check being the
-    /// one gate there.
+    /// one gate there. Beside these rules the credential rows spell
+    /// their own words through [`CREDENTIAL_WORDS`]: the instance word
+    /// `name`, the `taken` figure and login a call took from its own
+    /// earlier answer, and the `holder` pair and the two `argument`
+    /// words of the writes the rows send, each pinned to its route, its
+    /// name, its type and its position, and refused everywhere else.
     pub fn rest_words_are_the_adapters(&self) -> bool {
         self.routes
             .iter()
@@ -429,10 +434,15 @@ impl Mapping {
                 let carried = r.variables.iter().filter(|v| v.source == "carried").count();
                 carried <= 1
                     && r.variables.iter().all(|v| match v.source.as_str() {
-                        "instance" => matches!(v.name.as_str(), "owner" | "repo"),
+                        "instance" => {
+                            matches!(v.name.as_str(), "owner" | "repo") || credential_word(r, v)
+                        }
                         "intent" => writes,
                         "adapter" => true,
-                        "argument" => !writes && !LOCATORS.contains(&v.name.as_str()),
+                        "argument" => {
+                            (!writes && !LOCATORS.contains(&v.name.as_str()))
+                                || credential_word(r, v)
+                        }
                         "carried" => {
                             writes
                                 && path_row(&r.operation).is_some_and(|row| {
@@ -441,6 +451,13 @@ impl Mapping {
                                         && !LOCATORS.contains(&v.name.as_str())
                                 })
                         }
+                        // The credential rows' host words: the figure
+                        // and the login a call took from its own
+                        // earlier answer, and the holder's client pair,
+                        // which the host fills on a write alone (H19),
+                        // each on its route and position alone.
+                        "taken" => credential_word(r, v),
+                        "holder" => writes && credential_word(r, v),
                         _ => false,
                     })
             })
@@ -580,6 +597,67 @@ pub fn path_row(write: &str) -> Option<&'static Carrier> {
         .find(|c| c.write == write && matches!(c.position, Position::Path(_)))
 }
 
+// ------------------------------------------- the credential rows' own words
+//
+// The eight rows of the credential ports spell words the ruled rest
+// words above do not admit: the instance word `name` naming the
+// repository beside its owner, the figure and the login a call took
+// from its own earlier answer (`taken`), the holder's client pair the
+// host fills at the last trusted hop (`holder`), and the caller's
+// words of the two writes the rows send. They stand here, beside the
+// carrier table and for the same reason (R1): the table is a second
+// statement of what the manifest's rows already spell, and the law in
+// `tests/app_setup_laws.rs` holds each entry to its row, so a word on
+// another route, of another type, or of a position the row does not
+// spell refuses the whole mapping at [`load`], fail closed.
+
+/// One word a credential row spells: the route it stands on, the
+/// name, its type, its source word, and whether the route's template
+/// holds it as a path segment (a word the row sends in its body
+/// stands outside the template).
+const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 9] = [
+    ("credentials.installation", "name", "word", "instance", true),
+    ("credentials.token", "grant", "number", "taken", true),
+    ("credentials.token", "name", "text(100)", "instance", false),
+    ("credentials.bot", "account-login", "login", "taken", true),
+    (
+        "credentials.exchange",
+        "client-id",
+        "client",
+        "holder",
+        false,
+    ),
+    (
+        "credentials.exchange",
+        "client-secret",
+        "client",
+        "holder",
+        false,
+    ),
+    ("credentials.exchange", "code", "code", "argument", false),
+    ("credentials.exchange", "back", "link", "argument", false),
+    ("credentials.manifest", "code", "code", "argument", true),
+];
+
+/// Whether the route and variable stand in [`CREDENTIAL_WORDS`]: the
+/// row spells route, name, type and source whole, and the template
+/// holds the word as a path segment exactly where the row does.
+fn credential_word(route: &Route, v: &Variable) -> bool {
+    let holds = route.path.as_deref().is_some_and(|p| {
+        p.split('/')
+            .any(|s| s.strip_prefix('{').and_then(|s| s.strip_suffix('}')) == Some(v.name.as_str()))
+    });
+    CREDENTIAL_WORDS
+        .iter()
+        .any(|(op, name, ty, source, in_path)| {
+            route.operation == *op
+                && v.name == *name
+                && v.ty == *ty
+                && v.source == *source
+                && holds == *in_path
+        })
+}
+
 /// Whether `ty` names a plain value the adapter may name on a persisted
 /// route: a number, a bigid, a truth, a datetime, a label or a page
 /// cursor, or a list of one of them, each with a trailing `?` or not.
@@ -665,7 +743,7 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
 /// proof code alone, and no build of the component sees it or the code
 /// that reads it.
 #[cfg(any(test, kani))]
-const WRITE_SET: [(&str, bool); 22] = [
+const WRITE_SET: [(&str, bool); 25] = [
     ("labels.create", false),
     ("labels.update", true),
     ("issues.create", false),
@@ -688,6 +766,9 @@ const WRITE_SET: [(&str, bool); 22] = [
     ("git.tree", false),
     ("git.commit", false),
     ("git.ref", false),
+    ("credentials.token", false),
+    ("credentials.exchange", false),
+    ("credentials.manifest", false),
 ];
 
 // ------------------------------------------- the shell's one request builder
@@ -779,7 +860,11 @@ pub fn request(m: &Mapping, operation: &str, call: &Call) -> Result<Outbound, St
             .iter()
             .find(|v| v.name == name)
             .ok_or_else(|| format!("{{{name}}} in {operation}'s template names no variable"))?;
-        if var.source == "instance" {
+        // The host's words are left to the host, and a caller value
+        // for one of them is refused below as a word of no template:
+        // the instance words, and the credential rows' taken and
+        // holder words, which the host fills at the last trusted hop.
+        if matches!(var.source.as_str(), "instance" | "taken" | "holder") {
             continue;
         }
         let value = word(&call.arguments, name).ok_or_else(|| {
@@ -1480,8 +1565,10 @@ mod tests {
             tehas_ports::Source::Adapter => "adapter",
             // The two sources of the credential ports' rows: the
             // holder's word and the word a call took from its own
-            // earlier answer. No row of this plugin's reach carries them
-            // yet, so no route of the table is spelled with either.
+            // earlier answer. The eight credential rows spell them,
+            // the loader admits them on those rows alone beside
+            // [`CREDENTIAL_WORDS`], and the laws in
+            // `tests/app_setup_laws.rs` name the pairing.
             tehas_ports::Source::Holder => "holder",
             tehas_ports::Source::Taken => "taken",
         }

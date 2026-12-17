@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "2f65af7624e2cc36c3f807285ed8ab831ac59b69bfc04f2bea46e42b7260a68d"
+ROUTES_SHA256 = "32744f9f57158ca108256bc424411ba804847b05fa7ac7b863b6c95b54d829bd"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -120,7 +120,11 @@ ROUTES_SHA256 = "2f65af7624e2cc36c3f807285ed8ab831ac59b69bfc04f2bea46e42b7260a68
 # BASE_WORDS or text(N) with N a positive integer with no leading 0; a
 # word is a base word or list( one base word, itself with an optional
 # ? ), the whole with an optional trailing ?.
-BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "id", "cursor")
+# Beside the host's own list the four words the credential rows spell
+# (tehas-app/tehas-plugin-github#131), which the vendored ports hold:
+# `word`, the word of the instance, and the edge's `code`, `link` and
+# `client` shapes.
+BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "id", "cursor", "word", "code", "link", "client")
 BASE_WORD = "(?:" + "|".join(BASE_WORDS) + r"|text\([1-9][0-9]*\))"
 TYPED_WORD = re.compile(rf"(?:{BASE_WORD}|list\({BASE_WORD}\??\))\??")
 HOST_COMPOSITES = frozenset({"head", "search"})
