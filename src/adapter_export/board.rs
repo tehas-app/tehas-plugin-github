@@ -54,26 +54,248 @@ fn every_open(filter: &wit_site::ChangeFilter) -> bool {
         && !filter.bodies
 }
 
-/// Whether the open work document can fill `ask`, decided before any
-/// request. `OpenWork` reads each open ticket cut, with no note, no
-/// history and no closing change, and no control ticket beside them: a
-/// depth past a cut of no note, a history window, a window kept per
-/// kind of happening, the closing changes and a control ticket are the
-/// ports' `Refused(Unsupported)`, not an answer of empty lists the ask
-/// never meant. The marks not read narrow nothing it reads. The filter
-/// is held by [`filter_carried`].
+/// Whether the open work page can fill `ask`, decided before any
+/// request. The page answers every open ticket read cut with no note,
+/// with its marks, kind and target beside it, with its newest history of
+/// the kinds the site keeps an item type of where the ask asks a
+/// history, and with the open closing changes of this project where the
+/// ask asks them: the marks, the kind and the target narrow the whole
+/// page itself, and the events and the closers come from the page's own
+/// document, each held to the ask's window. A depth past the cut of no
+/// note asks comments the page does not read, a control ticket what no
+/// reader vouches whole, a kind no item type gives and closing changes
+/// of a state but the open what no document selects: the ports'
+/// `Refused(Unsupported)`, not an answer of empty lists the ask never
+/// meant. A mark of no word is the caller's bad input,
+/// `Refused(Invalid)`. The marks not read narrow nothing it reads.
 fn open_work_carried(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
+    let unnamed = ask
+        .filter
+        .carrying
+        .iter()
+        .chain(&ask.filter.carrying_any)
+        .any(|mark| crate::table::mark_name(mark).is_empty());
+    if unnamed {
+        return Err(Refusal::Invalid);
+    }
+    if let Some(target) = &ask.filter.target {
+        if crate::routes::check_value("number", target).is_err() {
+            return Err(Refusal::Invalid);
+        }
+    }
+    board_arms(ask)
+}
+
+/// The guard of the work item: the ticket read answers the queue page's
+/// shape under its filter alone (the queue page carries no mark, kind
+/// or target, so [`filter_carried`] keeps them off the ticket read), and
+/// the ask's arms as the page holds them ([`board_arms`]).
+fn work_item_carried(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
     filter_carried(&ask.filter, Carries::OpenWork)?;
+    board_arms(ask)
+}
+
+/// Whether two kinds of happening are the one kind: the binding's own
+/// identity, the ports' enums carrying no equality of their own.
+fn same_happening(held: &wit_site::HappenedKind, asked: &wit_site::HappenedKind) -> bool {
+    std::mem::discriminant(held) == std::mem::discriminant(asked)
+}
+
+/// Whether a ticket's kind is the one asked: the named kinds by their
+/// identity, a kind of a word of its own by that word.
+fn same_kind(held: &wit_site::Kind, asked: &wit_site::Kind) -> bool {
+    match (held, asked) {
+        (wit_site::Kind::Other(held), wit_site::Kind::Other(asked)) => held == asked,
+        (wit_site::Kind::Other(_), _) | (_, wit_site::Kind::Other(_)) => false,
+        _ => std::mem::discriminant(held) == std::mem::discriminant(asked),
+    }
+}
+
+/// Whether a mark the item carries is the one asked, by the label word
+/// behind it: the marks of no word stand refused before the page is
+/// read, and the mapping names each mark by its one label.
+fn carries_mark(marks: &[world::Mark], asked: &world::Mark) -> bool {
+    let asked = crate::table::mark_name(asked);
+    !asked.is_empty()
+        && marks
+            .iter()
+            .any(|held| crate::table::mark_name(held) == asked)
+}
+
+/// The guard of the ask's arms, shared by the queue page and the work
+/// item, decided before any request: the plain cut of no note alone, no
+/// control ticket (the factory reads it whole and no reader here vouches
+/// its history yet), a history of the kinds an item type gives, and the
+/// closing changes open alone. Each is the ports'
+/// `Refused(Unsupported)`, not an answer of empty lists the ask never
+/// meant.
+fn board_arms(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
     let cut_alone = matches!(ask.depth, world::Depth::Cut(world::DepthCut { notes: 0 }));
-    if !cut_alone
-        || ask.history.is_some()
-        || !ask.history_by_kind.is_empty()
-        || ask.changes.is_some()
-        || ask.control.is_some()
+    if !cut_alone || ask.control.is_some() {
+        return Err(Refusal::Unsupported);
+    }
+    if ask.history_by_kind.iter().any(|(kind, _)| {
+        crate::reads_graphql::history_item_types(Some(std::slice::from_ref(kind))).is_none()
+    }) {
+        return Err(Refusal::Unsupported);
+    }
+    if ask
+        .changes
+        .as_ref()
+        .is_some_and(|(states, _)| !matches!(states, world::ChangeStates::Open))
     {
         return Err(Refusal::Unsupported);
     }
     Ok(())
+}
+
+/// Whether the ask reads the history: a window of it, or a window kept
+/// per kind of happening. The page holds both, the newest hundred events
+/// of the kinds it asks.
+fn history_asked(ask: &wit_site::BoardAsk) -> bool {
+    ask.history.is_some() || !ask.history_by_kind.is_empty()
+}
+
+/// The page selector's pair: the method of the read and its reader.
+type QueuePage = (&'static str, Reader<Vec<(String, Got<wit_site::WorkItem>)>>);
+
+/// Which queue page the ask reads: the plain one, the page with the
+/// newest hundred events where it asks a history, the page with the open
+/// closing changes where it asks them, and the page with both.
+fn open_work_page(ask: &wit_site::BoardAsk) -> QueuePage {
+    match (history_asked(ask), ask.changes.is_some()) {
+        (false, false) => ("open-work", read_open_work),
+        (true, false) => ("open-work-events", read_open_work_events),
+        (false, true) => ("open-work-changes", read_open_work_changes),
+        (true, true) => ("open-work-events-changes", read_open_work_events_changes),
+    }
+}
+
+/// The window of a list the page holds, oldest first: the whole window
+/// alone, a longer list being that item's `Unread(Cut)`, never a short
+/// list handed over as the whole; and the newest n of it, `more` naming
+/// the older ones dropped.
+fn window_items<T: Clone>(items: &[T], window: &wit_site::Window) -> Got<(Vec<T>, bool)> {
+    match window {
+        wit_site::Window::Whole(bound) => {
+            if items.len() > *bound as usize {
+                return Err(Unread::Cut);
+            }
+            Ok((items.to_vec(), false))
+        }
+        wit_site::Window::Last(n) => {
+            let keep = (*n as usize).min(items.len());
+            let skip = items.len() - keep;
+            Ok((items[skip..].to_vec(), skip > 0))
+        }
+    }
+}
+
+/// The history the page holds, kept to the ask: of the kinds asked alone
+/// where a window stands kept per kind, each kind its own window and
+/// each kind once by its first, the windows merged oldest first, a
+/// removal standing after the addition it answers as the page ordered
+/// them; else the whole window of the ask. A window past what the page
+/// vouches is the item's own `Unread(Cut)`.
+fn take_history(
+    took: &wit_site::TookTicketEvent,
+    ask: &wit_site::BoardAsk,
+) -> Got<wit_site::TookTicketEvent> {
+    if ask.history_by_kind.is_empty() {
+        let Some(window) = &ask.history else {
+            return Ok(wit_site::TookTicketEvent {
+                items: took.items.clone(),
+                more: took.more,
+            });
+        };
+        let (items, dropped) = window_items(&took.items, window)?;
+        return Ok(wit_site::TookTicketEvent {
+            items,
+            more: took.more || dropped,
+        });
+    }
+    let mut asked: Vec<(wit_site::HappenedKind, wit_site::Window)> = Vec::new();
+    for (kind, window) in &ask.history_by_kind {
+        if !asked.iter().any(|(kept, _)| same_happening(kept, kind)) {
+            asked.push((*kind, *window));
+        }
+    }
+    let mut items: Vec<wit_site::TicketEvent> = Vec::new();
+    let mut more = took.more;
+    for (kind, window) in &asked {
+        let each: Vec<wit_site::TicketEvent> = took
+            .items
+            .iter()
+            .filter(|event| same_happening(&crate::reads_graphql::kind_of_happening(&event.what), kind))
+            .cloned()
+            .collect();
+        let (kept, dropped) = window_items(&each, window)?;
+        items.extend(kept);
+        more |= dropped;
+    }
+    items.sort_by(|a, b| {
+        a.at.cmp(&b.at).then_with(|| {
+            crate::reads_graphql::is_removal(&a.what).cmp(&crate::reads_graphql::is_removal(&b.what))
+        })
+    });
+    Ok(wit_site::TookTicketEvent { items, more })
+}
+
+/// The closing changes the page holds, kept within the window the ask
+/// keeps: more open changes of this project than the window takes is the
+/// item's own `Unread(Cut)`, a last window drops the older numbers and
+/// answers `more` for them.
+fn take_closers(
+    took: &world::TookChangeDigest,
+    window: &wit_site::Window,
+) -> Got<world::TookChangeDigest> {
+    let (items, dropped) = window_items(&took.items, window)?;
+    Ok(world::TookChangeDigest {
+        items,
+        more: took.more || dropped,
+    })
+}
+
+/// The page's history and closers kept to the ask, on one item: what
+/// stands unasked is what the document answered beside the plain item,
+/// not read or vouched whole as its reader vouched it.
+fn holds(item: Got<wit_site::WorkItem>, ask: &wit_site::BoardAsk) -> Got<wit_site::WorkItem> {
+    let mut work = item?;
+    if history_asked(ask) {
+        work.ticket.history = take_history(&work.ticket.history, ask)?;
+    }
+    if let Some((_, window)) = &ask.changes {
+        work.changes = take_closers(&work.changes, window)?;
+    }
+    Ok(work)
+}
+
+/// Whether an item of the page stands where the ask narrows: every mark
+/// of `carrying` among its marks, one of `carrying_any` where it names
+/// any, its kind and its target as asked. An item the answer does not
+/// vouch keeps its entry: the page cannot say it stands out.
+fn keeps(item: &Got<wit_site::WorkItem>, filter: &wit_site::Filter) -> bool {
+    let Ok(work) = item else {
+        return true;
+    };
+    let digest = &work.ticket.digest;
+    filter
+        .carrying
+        .iter()
+        .all(|mark| carries_mark(&digest.marks, mark))
+        && (filter.carrying_any.is_empty()
+            || filter
+                .carrying_any
+                .iter()
+                .any(|mark| carries_mark(&digest.marks, mark)))
+        && filter
+            .kind
+            .as_ref()
+            .is_none_or(|kind| digest.kind.as_ref().is_some_and(|held| same_kind(held, kind)))
+        && filter
+            .target
+            .as_ref()
+            .is_none_or(|target| digest.target.as_ref().is_some_and(|held| &held.id == target))
 }
 
 /// The most closers the twins ask for one ticket: the `first` of their
@@ -199,21 +421,28 @@ impl wit_site::GuestBoard for Board {
         self.reports.borrow_mut().drain()
     }
 
-    /// A served persisted read: the body names `OpenWork` and gives no
-    /// variable, the host filling the page; the answer names each issue it
-    /// holds, and an issue it cannot vouch whole is unread, alone. The
-    /// control is none: no host asks it, so a component answers none.
-    /// The ask is kept: the document carries no mark, kind or target and
-    /// reads each ticket cut, with no note, history or closing change, so
-    /// an ask that names one is refused before any request
-    /// ([`open_work_carried`]).
+    /// A served persisted read: the body names the queue page the ask
+    /// needs ([`open_work_page`]) and gives no variable, the host filling
+    /// the page; the answer names each issue it holds, and an issue it
+    /// cannot vouch whole is unread, alone. A mark, a kind or a target
+    /// narrows the whole page itself ([`keeps`]); a history, a history by
+    /// kind and the closing changes are carried by the page's own
+    /// document and held to the ask's window ([`holds`]). The control is
+    /// none: no host asks it, so a component answers none. The ask is
+    /// kept before any request ([`open_work_carried`]).
     fn open_work(
         &self,
         ask: wit_site::BoardAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::OpenWork> {
         checked_on(self, "board", open_work_carried(&ask))?;
-        let items = self.read_words("board", "open-work", no_words(), read_open_work)?;
+        let (method, read) = open_work_page(&ask);
+        let items = self.read_words("board", method, no_words(), read)?;
+        let items = items
+            .into_iter()
+            .filter(|(_, item)| keeps(item, &ask.filter))
+            .map(|(number, item)| (number, holds(item, &ask)))
+            .collect();
         let items = self.within("board", items, bound)?;
         Ok(wit_site::OpenWork {
             items: items
@@ -224,26 +453,58 @@ impl wit_site::GuestBoard for Board {
         })
     }
 
-    /// The one ticket of the queue, held by the queue page's own guard:
-    /// the page reads each item cut, with no note, no history and no
-    /// closing change, so an ask that names one is refused before any
-    /// request ([`open_work_carried`]), and a key that is no number is
-    /// refused with it. The read is the ticket read's own, under the
-    /// board's name
+    /// The one ticket of the queue, under the queue page's own guard
+    /// ([`work_item_carried`]): the ask's filter is the ticket read's
+    /// alone, and its arms are what the page holds. The read is the
+    /// ticket read's own, under the board's name
     /// ([`crate::reads_rest::issue::work_item`]), answering the queue
-    /// page's shape beside the ticket.
+    /// page's shape beside the ticket. Where the ask reads a history or
+    /// the closing changes, the queue page the same ask reads beside it
+    /// carries them: the item the page holds of that number answers, its
+    /// own unread word alone, and a page that does not vouch whole, or
+    /// holds no item of the number, fails the call, recorded: a page
+    /// that cannot vouch cannot say a ticket stands open. A key that is
+    /// no number is refused as the factory answers it.
     fn work_item(
         &self,
         key: wit_site::TicketKey,
         ask: wit_site::BoardAsk,
     ) -> Answer<wit_site::WorkItem> {
-        checked_on(self, "board", open_work_carried(&ask))?;
+        checked_on(self, "board", work_item_carried(&ask))?;
         let mut host = IssueAsk {
             port: "board",
             caller: self.caller.clone(),
         };
-        crate::reads_rest::issue::work_item(&mut host, &key)
-            .map_err(|outcome| self.recorded("board", outcome))
+        let mut work = crate::reads_rest::issue::work_item(&mut host, &key)
+            .map_err(|outcome| self.recorded("board", outcome))?;
+        if !history_asked(&ask) && ask.changes.is_none() {
+            return Ok(work);
+        }
+        let number = match &key {
+            wit_site::TicketKey::Number(number) => number.clone(),
+            wit_site::TicketKey::Key(_) => {
+                return Err(self.recorded("board", Outcome::Refused(Refusal::Unsupported)));
+            }
+        };
+        let (method, read) = open_work_page(&ask);
+        let items = self.read_words("board", method, no_words(), read)?;
+        let page = items
+            .into_iter()
+            .find(|(held, _)| *held == number)
+            .map(|(_, item)| item)
+            .ok_or_else(|| {
+                self.recorded("board", Outcome::Unread(Unread::Inconsistent))
+            })?
+            .map_err(|word| self.recorded("board", Outcome::Unread(word)))?;
+        if history_asked(&ask) {
+            work.ticket.history = take_history(&page.ticket.history, &ask)
+                .map_err(|word| self.recorded("board", Outcome::Unread(word)))?;
+        }
+        if let Some((_, window)) = &ask.changes {
+            work.changes = take_closers(&page.changes, window)
+                .map_err(|word| self.recorded("board", Outcome::Unread(word)))?;
+        }
+        Ok(work)
     }
 
     /// The closed queue: the tickets closed at or after `since`, newest

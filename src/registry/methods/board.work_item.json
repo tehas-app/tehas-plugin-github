@@ -8,7 +8,10 @@
       "issues.get",
       "IssueFirst",
       "BodyEdit",
-      "repos.get"
+      "repos.get",
+      "OpenWorkEvents",
+      "OpenWorkChanges",
+      "OpenWorkEventsChanges"
     ]
   },
   "served": [
@@ -39,6 +42,24 @@
       "method": "work-item-seen",
       "operation": "repos.get",
       "order": 700
+    },
+    {
+      "port": "board",
+      "method": "work-item-events",
+      "operation": "OpenWorkEvents",
+      "order": 710
+    },
+    {
+      "port": "board",
+      "method": "work-item-changes",
+      "operation": "OpenWorkChanges",
+      "order": 720
+    },
+    {
+      "port": "board",
+      "method": "work-item-events-changes",
+      "operation": "OpenWorkEventsChanges",
+      "order": 730
     }
   ]
 }

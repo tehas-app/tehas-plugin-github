@@ -498,6 +498,21 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "board",
+        method: "open-work-events",
+        operation: "OpenWorkEvents",
+    },
+    ServedRead {
+        port: "board",
+        method: "open-work-changes",
+        operation: "OpenWorkChanges",
+    },
+    ServedRead {
+        port: "board",
+        method: "open-work-events-changes",
+        operation: "OpenWorkEventsChanges",
+    },
+    ServedRead {
+        port: "board",
         method: "as-blockers",
         operation: "ItemsWithState",
     },
@@ -823,14 +838,29 @@ const SERVED_READS: &[ServedRead] = &[
         operation: "identity.permission",
     },
     ServedRead {
+        port: "board",
+        method: "work-item-events",
+        operation: "OpenWorkEvents",
+    },
+    ServedRead {
         port: "tickets",
         method: "filed-by",
         operation: "tickets.filed_by",
     },
     ServedRead {
+        port: "board",
+        method: "work-item-changes",
+        operation: "OpenWorkChanges",
+    },
+    ServedRead {
         port: "tickets",
         method: "find-marked",
         operation: "tickets.find_marked",
+    },
+    ServedRead {
+        port: "board",
+        method: "work-item-events-changes",
+        operation: "OpenWorkEventsChanges",
     },
     ServedRead {
         port: "tickets",
@@ -1423,6 +1453,34 @@ fn read_open_work(
     body: &[u8],
 ) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
     crate::reads_graphql::open_work(body)
+}
+
+/// The reader of the open work page with each item's newest hundred
+/// events beside it: the same items, the history vouched whole by the
+/// queue reader's own rules.
+fn read_open_work_events(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
+    crate::reads_open_work::open_work_events(body)
+}
+
+/// The reader of the open work page with each item's open closing
+/// changes beside it: the same items, the closers vouched whole by the
+/// queue reader's own rules.
+fn read_open_work_changes(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
+    crate::reads_open_work::open_work_changes(body)
+}
+
+/// The reader of the open work page carrying both at once.
+fn read_open_work_events_changes(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
+    crate::reads_open_work::open_work_events_changes(body)
 }
 
 /// The reader of the as-blockers read: each number the site names, with
