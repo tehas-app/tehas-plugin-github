@@ -1390,14 +1390,6 @@ fn read_blueprint_hits(
     crate::reads_graphql::blueprint_hits_given(body)
 }
 
-/// The reader of the closed-since read: the closed tickets, whole.
-fn read_closed_since(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<wit_site::WholeClosedTicket> {
-    crate::reads_graphql::closed_since(body)
-}
-
 /// The reader of the kinds read: the types of ticket the site holds.
 fn read_kinds(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeKind> {
     crate::reads_graphql::kinds(body)
@@ -1406,16 +1398,6 @@ fn read_kinds(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::Whole
 /// The reader of the marks read: the marks the site holds, with ids.
 fn read_marks_held(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeMarkHeld> {
     crate::reads_graphql::marks_held(body)
-}
-
-/// The reader of the list read: the filter's tickets, whole.
-fn read_list(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeTicketDigest> {
-    crate::reads_graphql::list(body)
-}
-
-/// The reader of the count read: the site's number, as a plain word.
-fn read_count(_headers: &[(String, String)], body: &[u8]) -> Got<String> {
-    crate::reads_graphql::count(body)
 }
 
 /// The reader of the several-with-closers read: each alias's slot, a

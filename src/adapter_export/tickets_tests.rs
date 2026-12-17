@@ -28,6 +28,9 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "blockers", "IssueBlockers"),
         ("tickets", "parts", "IssueParts"),
         ("tickets", "recent", "SearchIssues"),
+        // The walked pages of the recent read ride the page document,
+        // its cursor and search string words the component's own.
+        ("tickets", "recent-pages", "SearchIssuesPage"),
         ("tickets", "search", "SearchIssues"),
         ("tickets", "closed-since", "ClosedSince"),
         ("tickets", "kinds", "IssueTypes"),
