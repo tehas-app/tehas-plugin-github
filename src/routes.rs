@@ -455,8 +455,13 @@ impl Mapping {
                         // and the login a call took from its own
                         // earlier answer, and the holder's client pair,
                         // which the host fills on a write alone (H19),
-                        // each on its route and position alone.
-                        "taken" => credential_word(r, v),
+                        // each on its route and position alone. A
+                        // taken word is the taken credential's own
+                        // figure, so a route of the factory credential
+                        // carries none: the load fails closed rather
+                        // than let the host fill a taken word from the
+                        // installation account (tehas-plugin-github#238).
+                        "taken" => credential_word(r, v) && r.credential != "factory",
                         "holder" => writes && credential_word(r, v),
                         _ => false,
                     })
@@ -615,11 +620,29 @@ pub fn path_row(write: &str) -> Option<&'static Carrier> {
 /// name, its type, its source word, and whether the route's template
 /// holds it as a path segment (a word the row sends in its body
 /// stands outside the template).
-const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 9] = [
+const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 11] = [
     ("credentials.installation", "name", "word", "instance", true),
     ("credentials.token", "grant", "number", "taken", true),
     ("credentials.token", "name", "text(100)", "instance", false),
     ("credentials.bot", "account-login", "login", "taken", true),
+    // The standing read's own words: the instance pair under the row's
+    // own name and the login of the account the taken person credential
+    // belongs to, admitted on this route alone, the taken word never on
+    // the factory credential (tehas-plugin-github#238).
+    (
+        "identity.standing_permission",
+        "name",
+        "word",
+        "instance",
+        true,
+    ),
+    (
+        "identity.standing_permission",
+        "account-login",
+        "login",
+        "taken",
+        true,
+    ),
     (
         "credentials.exchange",
         "client-id",
@@ -1614,6 +1637,138 @@ mod tests {
         // sources, and the request builder holds every template word to
         // a variable ({n} with no variable of its name builds nothing).
         assert!(load(&text("GET", "adapter", "other")).is_ok());
+    }
+
+    /// The account word of the standing read (tehas-plugin-github#238):
+    /// admitted on its one route and position alone, skipped in the
+    /// request builder beside the instance, taken and holder words, and
+    /// refused from callers by name. The builder never DEMANDS a caller
+    /// value for it: from an empty call the request builds whole, the
+    /// template holding its three host words for the host to fill.
+    #[test]
+    fn the_standing_permission_word_is_the_hosts_alone() {
+        let m = committed();
+        let route = m
+            .route("identity.standing_permission")
+            .expect("the standing permission route stands in the table");
+        let words: Vec<(&str, &str, &str)> = route
+            .variables
+            .iter()
+            .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+            .collect();
+        assert_eq!(
+            words,
+            vec![
+                ("owner", "word", "instance"),
+                ("name", "word", "instance"),
+                ("account-login", "login", "taken"),
+            ],
+            "the route is its three host words and nothing else"
+        );
+        assert_eq!(
+            route.credential, "taken",
+            "the word names the taken account's own login"
+        );
+        let built = request(&m, "identity.standing_permission", &call(&[], &[]))
+            .expect("the host fills every word of the route");
+        assert!(
+            built.args.is_empty(),
+            "no word of the caller stands in the call"
+        );
+        assert_eq!(
+            built.path, "/repos/{owner}/{name}/collaborators/{account-login}/permission",
+            "the template goes to the host whole"
+        );
+        for word in ["account-login", "owner", "name"] {
+            let why = request(
+                &m,
+                "identity.standing_permission",
+                &call(&[(word, "someone")], &[]),
+            )
+            .expect_err("a caller value for a host word builds nothing");
+            assert!(why.contains(word), "{why}");
+        }
+        // The frozen route keeps its shape whole for the code host:
+        // the factory's own, with its adapter-named login beside it.
+        let frozen = m
+            .route("identity.permission")
+            .expect("the frozen route stands");
+        assert_eq!(
+            frozen.credential, "factory",
+            "the frozen route is the factory's"
+        );
+        assert!(
+            frozen
+                .variables
+                .iter()
+                .any(|v| v.name == "login" && v.ty == "login" && v.source == "adapter"),
+            "the frozen route keeps its adapter login"
+        );
+        // And the account word stands on its route alone: no other
+        // route of the table asks the taken account login of the
+        // permission path.
+        for r in m
+            .routes
+            .iter()
+            .filter(|r| r.operation != "identity.standing_permission")
+        {
+            for v in r.variables.iter().filter(|v| v.source == "taken") {
+                assert!(
+                    !(v.name == "account-login"
+                        && v.ty == "login"
+                        && r.credential == "taken"
+                        && r.path
+                            .as_deref()
+                            .is_some_and(|p| p.ends_with("/permission"))),
+                    "{} asks the standing account word too",
+                    r.operation
+                );
+            }
+        }
+    }
+
+    /// The taken word is the taken credential's own figure, so a route
+    /// of the factory credential carries none: the load fails closed on
+    /// that nonsense shape, never falling the host back to the
+    /// installation account (tehas-plugin-github#238). The committed
+    /// mapping loads whole: no committed route carries a taken word on
+    /// the factory credential, and the word pinned to the standing
+    /// permission route is refused on a route of any other name.
+    #[test]
+    fn a_taken_word_on_the_factory_credential_refuses_the_load() {
+        let committed_text = include_str!("routes.json");
+        let mut table: serde_json::Value =
+            serde_json::from_str(committed_text).expect("the committed table reads");
+        {
+            let routes = table["routes"]
+                .as_array_mut()
+                .expect("the routes of the table");
+            let route = routes
+                .iter_mut()
+                .find(|r| r["operation"] == "identity.standing_permission")
+                .expect("the standing permission route");
+            route["credential"] = serde_json::Value::String("factory".to_string());
+        }
+        assert!(
+            load(&table.to_string()).is_err(),
+            "a taken word on the factory credential fails the load closed"
+        );
+        assert!(
+            load(committed_text).is_ok(),
+            "the committed mapping loads whole"
+        );
+        let text = r#"{"mapping":1,"origins":[{"id":"api","host":"h","credential":"factory"}],
+            "routes":[{"operation":"op","kind":"rest","method":"GET",
+            "path":"/repos/{owner}/{repo}/collaborators/{account-login}/permission",
+            "origin":"api","pools":["calls"],
+            "credential":"taken","variables":[
+            {"name":"owner","ty":"word","source":"instance"},
+            {"name":"repo","ty":"word","source":"instance"},
+            {"name":"account-login","ty":"login","source":"taken"}]}]}"#;
+        assert!(
+            load(text).is_err(),
+            "the word stands on its pinned route alone"
+        );
     }
 
     /// A persisted variable the component names is a plain value alone:
