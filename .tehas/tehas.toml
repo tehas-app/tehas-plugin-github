@@ -24,4 +24,4 @@ profiles = []
 
 [sha256]
 "scripts/architecture.py" = "0bd7b9b9d0ffe007ccedfedc6cc77802a74d962b2163528522292257b08cabd8"
-"scripts/architecture_test.py" = "2ba94f661b81bb5c19671a0c33bbbe8e5f31d4ad684595a59b2cf48537a5f5a3"
+"scripts/architecture_test.py" = "607f0d2d94d487ea02983ac882e80ac713b185c6fc47d585ffa247e2d6f3ca5c"
