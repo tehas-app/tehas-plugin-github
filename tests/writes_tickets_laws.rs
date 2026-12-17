@@ -26,7 +26,8 @@ use github_adapter::bindings::tehas::adapter::outcome as out;
 use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
-use github_adapter::writes_rest::{self, Writer};
+use github_adapter::routes::Call;
+use github_adapter::writes_rest::{self, Field, Write, Writer};
 use github_adapter::{markers_edit, writes_marks, writes_tickets};
 use serde_json::Value;
 use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
@@ -54,6 +55,7 @@ const PARENT: &str = "issues.parent";
 const SUB_ISSUES: &str = "issues.sub_issues";
 const BLOCKED_BY: &str = "issues.blocked_by";
 const WAIT: &str = "issues.wait";
+const UNWAIT: &str = "issues.unwait";
 
 // --------------------------------------------------------- the recordings
 
@@ -1877,6 +1879,7 @@ const WRITE_METHODS: &[&str] = &[
     "ticket-writes.prepare_one",
     "ticket-writes.set_kind",
     "ticket-writes.set_target",
+    "ticket-writes.stop_waiting",
     "ticket-writes.unmark",
     "ticket-writes.wait_on",
 ];
@@ -3171,4 +3174,337 @@ fn a_wait_begun_holds_to_the_one_write_its_entry_names() {
         ],
         "a second post went past the cap"
     );
+}
+
+// ============================================ taking a wait off
+
+/// The answer of the remove that takes a wait off: GitHub names both
+/// issues, the one that waited and the one it waited on.
+fn wait_removed(no: u64, on: u64) -> Result<Answer, Error> {
+    raw(
+        200,
+        &serde_json::json!({
+            "issue": { "number": no },
+            "blocking_issue": { "number": on },
+        })
+        .to_string(),
+    )
+}
+
+/// The read of the issue `n` the fold laws ask by hand.
+fn issue_read(n: &str) -> Call {
+    Call {
+        arguments: vec![("number".to_string(), n.to_string())],
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The account read the fold laws ask by hand, by the id `id`.
+fn account_read(id: &str) -> Call {
+    Call {
+        arguments: vec![("id".to_string(), id.to_string())],
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The remove of the waiting list the fold laws send by hand: issue 7
+/// dropping a figure, with any arguments and body the laws add.
+fn remove_write(
+    figure: &str,
+    extra: &[(&str, &str)],
+    body: Option<Vec<(&'static str, Field)>>,
+) -> Write {
+    let mut arguments = vec![
+        ("no".to_string(), "7".to_string()),
+        ("issue_id".to_string(), figure.to_string()),
+    ];
+    arguments.extend(
+        extra
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string())),
+    );
+    Write {
+        operation: UNWAIT,
+        arguments,
+        body,
+        trigger: None,
+        taken: None,
+    }
+}
+
+/// The take off of a wait reads both issues and both waiting lists
+/// before any send, and sends once to the waiting list, its path
+/// carrying the figure the other issue's read answered its `id` by: a
+/// wait that is not there is done with the reads alone, and the
+/// remove's answer must name both numbers — another number is
+/// `Unread(Inconsistent)`, an answer that holds neither figure
+/// `Unread(Malformed)`, both past the send.
+#[test]
+fn the_take_off_reads_both_issues_and_removes_the_figure_the_other_answered() {
+    let m = mapping();
+    let remove_ready = || {
+        Fake::new(&m)
+            .under(&[GET, BLOCKED_BY, UNWAIT])
+            .on(GET, answer(200, "issue-7.json"))
+            .on(GET, answer(200, "issue-12.json"))
+            .on(BLOCKED_BY, waiting(&[12]))
+            .on(BLOCKED_BY, waiting(&[]))
+    };
+    // The reads go in order: the waiting issue, the blocking issue, and
+    // each one's list; the remove carries the figure of the blocking
+    // one on its path, whole, with no body.
+    let mut fake = remove_ready().on(UNWAIT, wait_removed(7, 12));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, UNWAIT]);
+    let sent = fake.of(UNWAIT);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method, "DELETE");
+    assert_eq!(
+        sent[0].path,
+        "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by/{issue_id}"
+    );
+    assert!(sent[0].body.is_none(), "the remove carries a body");
+    // A wait that is not there is done with nothing sent, the reads of
+    // both issues and both lists having gone.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, UNWAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(BLOCKED_BY, waiting(&[7]));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY],
+        "a remove went for a wait that is not there"
+    );
+    // The answer that names another issue than the one asked, and the
+    // answer that names no issue at all: refused past the send, the
+    // write never resting on its status alone.
+    for (answer_, want) in [
+        (wait_removed(7, 9), Outcome::Unread(Unread::Inconsistent)),
+        (
+            wait_removed(12, 12),
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (raw(200, "{}"), Outcome::Unread(Unread::Malformed)),
+    ] {
+        let mut fake = remove_ready().on(UNWAIT, answer_);
+        let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+        assert_eq!(
+            writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
+            Err(want.clone()),
+            "{want:?}"
+        );
+        assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, UNWAIT]);
+    }
+}
+
+/// The refusals of the take off, all of them before any request: a
+/// change is `Refused(Unsupported)` before even the first read; a
+/// ticket named as its own wait is `Refused(Cycle)`; a key that is no
+/// number is `Refused(Invalid)`. Nothing is asked of the host.
+#[test]
+fn a_take_off_refused_before_the_reads_asks_nothing() {
+    let m = mapping();
+    let mut fake = Fake::new(&m);
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "31"));
+    assert_eq!(
+        writes_tickets::stop_waiting(&mut w, &key("7"), &wit::Item::Change("31".to_string())),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert!(fake.asked.is_empty(), "the change asked the host");
+    let mut fake = Fake::new(&m);
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "7"));
+    assert_eq!(
+        writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("7")),
+        Err(Outcome::Refused(Refusal::Cycle))
+    );
+    assert!(fake.asked.is_empty(), "the self-wait asked the host");
+    for (no, on) in [("v2", "12"), ("7", "0"), ("7", "07"), ("7", "x")] {
+        let mut fake = Fake::new(&m);
+        let mut w = Writer::new(&mut fake, Some(&m), None, wait_words(no, on));
+        assert_eq!(
+            writes_tickets::stop_waiting(&mut w, &key(no), &ticket_on(on)),
+            invalid(),
+            "{no} {on}"
+        );
+        assert!(fake.asked.is_empty(), "{no} {on}: a request went out");
+    }
+}
+
+/// The cap of the take off: the entry names one write; the second
+/// call's remove is refused before the request, its reads alone having
+/// gone.
+#[test]
+fn a_take_off_holds_to_the_one_write_its_entry_names() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, UNWAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[12]))
+        .on(UNWAIT, wait_removed(7, 12));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12")).capped(1);
+    assert_eq!(
+        writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Refused(Refusal::Unsupported))
+    );
+    assert_eq!(
+        fake.operations(),
+        [
+            GET,
+            GET,
+            BLOCKED_BY,
+            BLOCKED_BY,
+            UNWAIT,
+            GET,
+            GET,
+            BLOCKED_BY,
+            BLOCKED_BY
+        ],
+        "a second remove went past the cap"
+    );
+}
+
+/// The fold of the carried figure at the laws' own seam: the remove
+/// carries only the whole decimal word its row-named reading answered,
+/// of the other item alone. The bound item's own reading, a second
+/// reading asked by the same arguments and answering another figure, a
+/// word that is no canonical figure above zero, an argument beside the
+/// pair and a body each refuse the send whole; and the three body rows
+/// bind their word to their row-named reading the same way, so a
+/// reading of the item the write itself binds answers none.
+#[test]
+fn the_carried_figure_binds_to_its_reading_at_the_laws_seam() {
+    let m = mapping();
+    let taken = |_: u16, _: &[(String, String)], _: &[u8]| Ok(());
+    // The figure the bound item's own reading answered: the word of
+    // one item never travels the other item's remove.
+    let mut fake = Fake::new(&m).on(GET, answer(200, "issue-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "7"));
+    assert!(w.read(GET, &issue_read("7"), taken).is_ok());
+    assert_eq!(
+        w.send(&remove_write("3001230007", &[], None), taken),
+        Err(Outcome::Refused(Refusal::Invalid)),
+        "the bound item's own figure travelled"
+    );
+    assert_eq!(fake.operations(), [GET], "the remove went after all");
+    // Two readings the row names, asked by the same arguments and
+    // answering different figures: no send, whichever is asked.
+    let mut fake = Fake::new(&m)
+        .on(GET, answer(200, "issue-12.json"))
+        .on(GET, raw(200, r#"{"id": 3001230013, "number": 12}"#));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert!(w.read(GET, &issue_read("12"), taken).is_ok());
+    assert!(w.read(GET, &issue_read("12"), taken).is_ok());
+    for figure in ["3001230012", "3001230013"] {
+        assert_eq!(
+            w.send(&remove_write(figure, &[], None), taken),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "{figure} travelled on a disputed reading"
+        );
+    }
+    assert_eq!(fake.operations(), [GET, GET], "the remove went after all");
+    // A word that is no canonical decimal figure above zero, though a
+    // reading held it: a string id, a zero, and a leading zero all
+    // refuse, the path admits the word of a JSON number alone.
+    for (answer_, figure) in [
+        (raw(200, r#"{"id": "3001230012", "number": 12}"#), "3001230012"),
+        (raw(200, r#"{"id": 0, "number": 12}"#), "0"),
+        (answer(200, "issue-12.json"), "03001230012"),
+    ] {
+        let mut fake = Fake::new(&m).on(GET, answer_);
+        let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+        assert!(w.read(GET, &issue_read("12"), taken).is_ok());
+        assert_eq!(
+            w.send(&remove_write(figure, &[], None), taken),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "{figure}"
+        );
+        assert_eq!(fake.operations(), [GET], "{figure} went out after all");
+    }
+    // An argument beside the pair, though the call gave it, and a
+    // body, refuse the remove whole: the row's argument set is the
+    // whole write.
+    let mut fake = Fake::new(&m).on(GET, answer(200, "issue-12.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert!(w.read(GET, &issue_read("12"), taken).is_ok());
+    assert_eq!(
+        w.send(&remove_write("3001230012", &[("number", "12")], None), taken),
+        Err(Outcome::Refused(Refusal::Invalid)),
+        "a third argument travelled"
+    );
+    assert_eq!(
+        w.send(
+            &remove_write(
+                "3001230012",
+                &[],
+                Some(vec![("issue_id", Field::Given("3001230012".to_string()))])
+            ),
+            taken
+        ),
+        Err(Outcome::Refused(Refusal::Invalid)),
+        "a body travelled on the remove"
+    );
+    assert_eq!(fake.operations(), [GET], "the remove went after all");
+    // The three body rows bind their word to their row-named reading:
+    // a reading of the very item the write binds answers none, and the
+    // read it holds is all the host ever sees.
+    let mut fake = Fake::new(&m)
+        .under(&[ACCOUNT])
+        .on(ACCOUNT, raw(200, r#"{"id": 7, "login": "Bob", "type": "User"}"#));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "102"));
+    assert!(w.read(ACCOUNT, &account_read("7"), taken).is_ok());
+    let assign = Write {
+        operation: ASSIGNEES,
+        arguments: vec![("no".to_string(), "7".to_string())],
+        body: Some(vec![("assignees", Field::Login("Bob".to_string()))]),
+        trigger: None,
+        taken: None,
+    };
+    assert_eq!(
+        w.send(&assign, taken),
+        Err(Outcome::Refused(Refusal::Invalid)),
+        "a login answered by a reading of the bound item travelled"
+    );
+    assert_eq!(fake.operations(), [ACCOUNT], "the post went after all");
+    for (operation, key) in [(SUB_ISSUES, "sub_issue_id"), (WAIT, "issue_id")] {
+        let mut fake = Fake::new(&m).on(GET, answer(200, "issue-7.json"));
+        let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+        assert!(w.read(GET, &issue_read("7"), taken).is_ok());
+        let post = Write {
+            operation,
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![(key, Field::Figure(3001230007))]),
+            trigger: None,
+            taken: None,
+        };
+        assert_eq!(
+            w.send(&post, taken),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "{operation} took a figure answered by a reading of the item it binds"
+        );
+        assert_eq!(fake.operations(), [GET], "{operation} went after all");
+    }
 }

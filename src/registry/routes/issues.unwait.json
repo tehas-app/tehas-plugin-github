@@ -1,0 +1,34 @@
+{
+  "operation": "issues.unwait",
+  "kind": "rest",
+  "method": "DELETE",
+  "path": "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by/{issue_id}",
+  "origin": "api",
+  "pools": [
+    "writes"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "no",
+      "ty": "number",
+      "source": "intent"
+    },
+    {
+      "name": "issue_id",
+      "ty": "number",
+      "source": "carried"
+    }
+  ],
+  "order": 164
+}
