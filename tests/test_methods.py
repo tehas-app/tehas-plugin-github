@@ -615,9 +615,11 @@ class OnTheReach(unittest.TestCase):
         # gives is never also demanded from a caller. src/routes.rs
         # refuses the whole mapping at load when this breaks; this pins
         # the committed bytes. The rows of the credential ports are the
-        # exception the reach spells: the host fills their taken and
-        # holder words, gives their write's caller its two words from
-        # the entry's page, and holds every one to the row.
+        # exception the reach spells: the host fills every one of their
+        # words, the taken ones — among them the sign-in's code and
+        # callback and the setup code, taken at the entry's own pages
+        # (tehas-app/tehas-plugin-github#254) — and the holder's client
+        # pair, and holds every one to the row.
         rows = reach_list(reach(), "exact")
         for route in routes_of(table()):
             if route.get("kind") != "rest":

@@ -298,8 +298,8 @@
           "vars": {
             "client-id": { "ty": "client", "source": "holder" },
             "client-secret": { "ty": "client", "source": "holder" },
-            "code": { "ty": "code", "source": "argument" },
-            "back": { "ty": "link", "source": "argument" }
+            "code": { "ty": "code", "source": "taken" },
+            "back": { "ty": "link", "source": "taken" }
           },
           "keys": {},
           "body": {
@@ -338,7 +338,7 @@
           "method": "POST",
           "path": "/app-manifests/{code}/conversions",
           "vars": {
-            "code": { "ty": "code", "source": "argument" }
+            "code": { "ty": "code", "source": "taken" }
           },
           "keys": {},
           "credential": "none",
