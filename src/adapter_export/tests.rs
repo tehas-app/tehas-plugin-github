@@ -1117,13 +1117,6 @@ pub(crate) fn text() -> world::Body {
     world::Body::Text("text".to_string())
 }
 
-pub(crate) fn edit() -> wit_site::MarkerEdit {
-    wit_site::MarkerEdit {
-        set: Vec::new(),
-        drop: Vec::new(),
-    }
-}
-
 pub(crate) fn change() -> wit_site::NewChange {
     wit_site::NewChange {
         head: "topic".to_string(),
@@ -1141,32 +1134,4 @@ pub(crate) fn created() -> Result<Answer, Error> {
         headers: Vec::new(),
         body: b"{}".to_vec(),
     })
-}
-
-pub(crate) type Asks<H> = Box<dyn Fn(&H) -> Option<wit_site::Outcome>>;
-
-pub(crate) type RefusedCall<H> = (&'static str, Asks<H>);
-
-pub(crate) fn held<H, V>(f: impl Fn(&H) -> Result<V, wit_site::Outcome> + 'static) -> Asks<H> {
-    Box::new(move |h| f(h).err())
-}
-
-pub(crate) fn law<H: Writes>(
-    handle: &H,
-    calls: Vec<RefusedCall<H>>,
-    take: impl Fn(&H) -> Vec<wit_site::Report>,
-    created: impl Fn() -> Result<Answer, Error>,
-) {
-    for (name, call) in &calls {
-        let (got, asked) = through(vec![created()], || call(handle));
-        let got = got.expect("an answer that is refused");
-        refused(&got);
-        assert!(asked.is_empty(), "{name} asked the host: {asked:?}");
-    }
-    let rows = take(handle);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    // A write resource's row names the port of the realm it writes.
-    assert_eq!(rows[0].port, port_word(H::PORT));
-    refused(&rows[0].outcome);
-    assert_eq!(rows[0].calls as usize, calls.len(), "{rows:?}");
 }
