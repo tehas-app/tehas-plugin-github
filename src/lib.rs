@@ -49,6 +49,7 @@ pub mod reads_graphql;
 pub mod reads_identity;
 pub mod reads_open_work;
 pub mod reads_rest;
+pub mod reads_windows;
 pub mod routes;
 pub mod site_words;
 pub mod status;
