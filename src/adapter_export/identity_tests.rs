@@ -1,6 +1,7 @@
 use super::recorded_transport::{answer_of, Form};
 use super::tests::{served_of, through};
 use super::*;
+use crate::bindings::exports::tehas::adapter::credential as wit_credential;
 use crate::transport::{Answer, Error};
 use wit_site::GuestIdentity;
 
@@ -264,4 +265,44 @@ fn a_failure_crosses_whole_and_writes_one_row_on_the_tally() {
     );
     assert_eq!(word(&got.unwrap_err()), worlds(Outcome::NotFound));
     assert_eq!(asked.len(), 4, "the same login twice is GitHub's nothing");
+}
+
+/// The credential exports answer the one refusal: the plugin never
+/// answers a credential call itself, every one of the five gives the
+/// ports' `Refused(Unsupported)` as its whole answer, no value crosses
+/// any of them, and the host is asked for none.
+#[test]
+fn the_credential_exports_answer_the_one_refusal_and_ask_no_one() {
+    let refused = worlds(Outcome::Refused(Refusal::Unsupported));
+    let (answers, asked) = through(Vec::new(), || {
+        vec![
+            word(&<Site as wit_credential::Guest>::app().unwrap_err()),
+            word(&<Site as wit_credential::Guest>::is_group().unwrap_err()),
+            word(&<Site as wit_credential::Guest>::mint().unwrap_err()),
+            word(&<Site as wit_credential::Guest>::signed_in().unwrap_err()),
+            word(&<Site as wit_credential::Guest>::app_made().unwrap_err()),
+        ]
+    });
+    assert_eq!(answers, vec![refused.as_str(); answers.len()]);
+    assert!(asked.is_empty(), "a refused credential call asks no host");
+}
+
+/// The identity exports answer what they kept after the tokens left:
+/// the tally of a handle made now drains empty, the login read still
+/// answers the account in its one question, and the six served reads
+/// of the realm stand in the list the component answers whole.
+#[test]
+fn the_identity_exports_answer_what_they_kept() {
+    let (got, _) = through(Vec::new(), || Identity::default().take_reports());
+    assert!(got.is_empty(), "a handle made now has met no call");
+    let (got, asked) = through(vec![recording("reads_identity/login-alice.json")], || {
+        Identity::default().account_by_login("alice".to_string())
+    });
+    assert_eq!(
+        got.expect("the kept read still answers").login,
+        "alice",
+        "the account of the kept login read"
+    );
+    assert_eq!(asked.len(), 1, "the kept read asks its one question");
+    assert_eq!(served_of("identity").len(), 6, "the reads the realm keeps");
 }
