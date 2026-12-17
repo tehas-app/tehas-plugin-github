@@ -28,6 +28,16 @@
       "name": "since",
       "ty": "datetime",
       "source": "adapter"
+    },
+    {
+      "name": "labels",
+      "ty": "list(text(255))?",
+      "source": "argument"
+    },
+    {
+      "name": "milestone",
+      "ty": "text(255)?",
+      "source": "argument"
     }
   ],
   "order": 350
