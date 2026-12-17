@@ -1,92 +1,6 @@
 use super::super::wit_site::GuestTickets;
 use super::*;
 
-/// Each filtered read keeps its filter and answers the ports'
-/// `Refused(Unsupported)`, through its handle and before any request,
-/// for a filter its document cannot express. The rules: `count` and
-/// `recent` ask the site's search, which carries open or closed and
-/// every mark of `carrying`, and no kind, target or `carrying_any`;
-/// `list` asks the issues list, which carries open or closed, one
-/// mark (its labels take any of several, never every one) and the
-/// target, and no kind or `carrying_any`; `closed-since` asks the
-/// closed issues since a time, which carries no mark, kind or target,
-/// and a filter that asks for open tickets is `Refused(Invalid)`. A
-/// mark of no word is the caller's bad input, `Refused(Invalid)`. A
-/// filter each read can express asks the host once.
-#[test]
-fn a_filter_the_document_cannot_express_is_refused_before_any_request() {
-    use crate::bindings::tehas::adapter::outcome::State;
-    let epic = || wit_site::Mark::Epic;
-    let running = || wit_site::Mark::State(State::Running);
-    let any_of = || filter_of(None, Vec::new(), vec![epic(), running()], None, None);
-    let kind = || {
-        filter_of(
-            None,
-            Vec::new(),
-            Vec::new(),
-            Some(wit_site::Kind::Bug),
-            None,
-        )
-    };
-    let target = || filter_of(None, Vec::new(), Vec::new(), None, Some("3".to_string()));
-    let two = || filter_of(None, vec![epic(), running()], Vec::new(), None, None);
-    let one = || filter_of(Some(true), vec![epic()], Vec::new(), None, None);
-    let at = 1_770_000_000;
-    let none = || answered(200, &[], b"{}");
-    for filter in [any_of(), kind(), target()] {
-        let (got, asked) = through(vec![none()], || Tickets::default().count(filter.clone()));
-        refused(&got.expect_err("count refused"));
-        assert!(asked.is_empty(), "count asked for {filter:?}");
-        let (got, asked) = through(vec![none()], || {
-            Tickets::default().recent(filter.clone(), 10)
-        });
-        refused(&got.expect_err("recent refused"));
-        assert!(asked.is_empty(), "recent asked for {filter:?}");
-    }
-    for filter in [any_of(), kind(), two()] {
-        let (got, asked) = through(vec![none()], || Tickets::default().list(filter.clone(), 50));
-        refused(&got.expect_err("list refused"));
-        assert!(asked.is_empty(), "list asked for {filter:?}");
-    }
-    for filter in [
-        any_of(),
-        kind(),
-        target(),
-        two(),
-        filter_of(None, vec![epic()], Vec::new(), None, None),
-    ] {
-        let (got, asked) = through(vec![none()], || {
-            Tickets::default().closed_since(filter.clone(), at, 50)
-        });
-        refused(&got.expect_err("closed-since refused"));
-        assert!(asked.is_empty(), "closed-since asked for {filter:?}");
-    }
-    let open = filter_of(Some(true), Vec::new(), Vec::new(), None, None);
-    let (got, asked) = through(vec![none()], || {
-        Tickets::default().closed_since(open, at, 50)
-    });
-    assert!(invalid(&got.expect_err("closed-since of open tickets")));
-    assert!(asked.is_empty());
-    let unknown = filter_of(None, vec![wit_site::Mark::Unknown], Vec::new(), None, None);
-    let (got, asked) = through(vec![none()], || Tickets::default().count(unknown));
-    assert!(invalid(&got.expect_err("a mark of no word")));
-    assert!(asked.is_empty());
-    // What each document expresses asks the host, once.
-    let (_, asked) = through(vec![none()], || Tickets::default().count(two()));
-    assert_eq!(asked.len(), 1, "count of every one of two marks");
-    let (_, asked) = through(vec![none()], || Tickets::default().recent(two(), 10));
-    assert_eq!(asked.len(), 1, "recent of every one of two marks");
-    let (_, asked) = through(vec![none()], || Tickets::default().list(one(), 50));
-    assert_eq!(asked.len(), 1, "list of one mark");
-    let (_, asked) = through(vec![none()], || Tickets::default().list(target(), 50));
-    assert_eq!(asked.len(), 1, "list of a target");
-    let closed = filter_of(Some(false), Vec::new(), Vec::new(), None, None);
-    let (_, asked) = through(vec![none()], || {
-        Tickets::default().closed_since(closed, at, 50)
-    });
-    assert_eq!(asked.len(), 1, "closed-since of every close");
-}
-
 /// One closed ticket node of the ClosedSince document's shape, closed
 /// and last updated at the times given.
 fn closed_node(number: u64, closed: &str, updated: &str) -> String {
@@ -582,33 +496,6 @@ fn a_notes_number_that_is_no_number_is_refused_before_any_request() {
         assert!(invalid(&got.expect_err("refused")), "{number:?}");
         assert!(asked.is_empty(), "{number:?} asked the host");
     }
-}
-
-/// The search document selects no repository of a hit, so a hit's
-/// parent cannot be told here or elsewhere: the recent and search
-/// reads refuse, `Refused(Unsupported)`, any answer in which a hit
-/// names a parent, rather than name a parent of this project as one
-/// of another. A hit with no parent answers.
-#[test]
-fn a_search_hit_with_a_parent_is_refused() {
-    let parent = r#"{"number":20,"repository":{"databaseId":7101,"nameWithOwner":"acme/widget"}}"#;
-    let with = || answered(200, &[], &search_answer(parent));
-    let (got, asked) = through(vec![with()], || Tickets::default().recent(any_filter(), 10));
-    refused(&got.expect_err("refused"));
-    assert_eq!(asked.len(), 1);
-    let (got, _) = through(vec![with()], || {
-        Tickets::default().search("importer".to_string(), wit_site::Within::Titles, None, 10)
-    });
-    refused(&got.expect_err("refused"));
-    let without = || answered(200, &[], &search_answer("null"));
-    let (got, _) = through(vec![without()], || {
-        Tickets::default().recent(any_filter(), 10)
-    });
-    assert_eq!(got.expect("the hit").items.len(), 1);
-    let (got, _) = through(vec![without()], || {
-        Tickets::default().search("importer".to_string(), wit_site::Within::Titles, None, 10)
-    });
-    assert_eq!(got.expect("the hit").items.len(), 1);
 }
 
 #[test]

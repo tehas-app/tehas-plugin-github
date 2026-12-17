@@ -1,9 +1,11 @@
 {
   "name": "tickets.recent",
   "reads": [
-    "SearchIssues"
+    "SearchIssues",
+    "SearchIssuesPage"
   ],
   "entry_rows": [
-    "tickets.recent"
+    "tickets.recent",
+    "tickets.recent-pages"
   ]
 }

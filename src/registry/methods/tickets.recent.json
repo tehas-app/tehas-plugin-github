@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "SearchIssues"
+      "SearchIssues",
+      "SearchIssuesPage"
     ]
   },
   "served": [
@@ -14,6 +15,17 @@
       "method": "recent",
       "operation": "SearchIssues",
       "order": 110
+    },
+    {
+      "port": "tickets",
+      "method": "recent-pages",
+      "operation": "SearchIssuesPage",
+      "order": 115,
+      "comment": [
+        "The walked pages of the recent read: the hundred a",
+        "page stands in the document's own text, the cursor and",
+        "the search string words the component gives itself."
+      ]
     }
   ]
 }

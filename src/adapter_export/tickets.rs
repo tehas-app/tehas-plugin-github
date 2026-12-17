@@ -3,30 +3,40 @@ use super::*;
 /// The document a filtered read asks, by what of a filter it carries.
 #[derive(Clone, Copy)]
 pub(crate) enum Carries {
-    /// The site's search (`SearchCount`, `SearchIssues`): open or
-    /// closed, and every mark of `carrying` as a word a hit must hold.
-    /// No kind, no target, and no `carrying_any`.
+    /// The site's search (`SearchCount`, `SearchIssues`,
+    /// `SearchIssuesPage`): the whole filter rides the component's own
+    /// search string — state, marks, kind and target alike — and the
+    /// walk keeps what the filter takes from every page.
     Search,
-    /// The issues list (`IssueList`): open or closed, one mark (its
-    /// labels take a ticket carrying any of several, never every one),
-    /// and the target. No kind, and no `carrying_any`.
+    /// The issues list (`IssueList`): the host fills state, marks and
+    /// target from the call, and the walk keeps what the filter takes
+    /// from every page, the kind alone among them.
     IssueList,
-    /// The closed issues since a time (`ClosedSince`): no mark, no kind
-    /// and no target; it lists closed tickets alone.
+    /// The closed issues since a time, for the board's closed read
+    /// (`ClosedSince`): no mark, no kind and no target; it lists
+    /// closed tickets alone.
     ClosedSince,
+    /// The closed issues since a time, for the ports' closed-since
+    /// walk (`ClosedSince`): closed tickets alone, the host's mark and
+    /// milestone words beside the component's stamp, and the walk
+    /// keeps what the filter takes.
+    ClosedWalk,
     /// The open work page (`OpenWork`): every open ticket, no mark, no
     /// kind and no target. Its `open` narrows nothing: the board's open
     /// work is open tickets alone, whatever `open` says.
     OpenWork,
 }
 
-/// Whether `by` can express `filter`, decided before any request: the
-/// ports' `Refused(Unsupported)` for what the document cannot carry,
-/// and `Refused(Invalid)` for the caller's own bad input (a mark of no
-/// word, a target that is no number, open tickets asked of the closed
-/// read). The filter is kept: the host fills the document's variables
-/// from the port call in flight, and only what this rule lets pass is
-/// asked at all.
+/// The whole filter is asked of the walked documents now: the host
+/// fills the words of the filter the widened texts carry, and the
+/// component keeps what the filter takes from every page it read. So
+/// this gate holds only what no read can answer at all, decided before
+/// any request: `Refused(Invalid)` for the caller's own bad input (a
+/// mark of no word, a target that is no number, open tickets asked of
+/// the closed read), and the ports' `Refused(Unsupported)` for the
+/// open-work page alone, whose read carries no filter words at all. A
+/// kind the search words cannot spell (the unknown) is refused by the
+/// walks themselves, before their first ask.
 pub(crate) fn filter_carried(filter: &wit_site::Filter, by: Carries) -> Result<(), Refusal> {
     let unnamed = filter
         .carrying
@@ -38,15 +48,7 @@ pub(crate) fn filter_carried(filter: &wit_site::Filter, by: Carries) -> Result<(
     }
     let any = !filter.carrying_any.is_empty();
     match by {
-        Carries::Search => {
-            if any || filter.kind.is_some() || filter.target.is_some() {
-                return Err(Refusal::Unsupported);
-            }
-        }
-        Carries::IssueList => {
-            if any || filter.kind.is_some() || filter.carrying.len() > 1 {
-                return Err(Refusal::Unsupported);
-            }
+        Carries::Search | Carries::IssueList => {
             if let Some(target) = &filter.target {
                 if routes::check_value("number", target).is_err() {
                     return Err(Refusal::Invalid);
@@ -63,6 +65,16 @@ pub(crate) fn filter_carried(filter: &wit_site::Filter, by: Carries) -> Result<(
                 || filter.target.is_some()
             {
                 return Err(Refusal::Unsupported);
+            }
+        }
+        Carries::ClosedWalk => {
+            if filter.open == Some(true) {
+                return Err(Refusal::Invalid);
+            }
+            if let Some(target) = &filter.target {
+                if routes::check_value("number", target).is_err() {
+                    return Err(Refusal::Invalid);
+                }
             }
         }
         Carries::OpenWork => {
@@ -84,23 +96,17 @@ impl Tickets {
     fn filtered(&self, filter: &wit_site::Filter, by: Carries) -> Answer<()> {
         checked_on(self, "tickets", filter_carried(filter, by))
     }
+}
 
-    /// A search's hits, only where no hit names a parent: the search
-    /// document selects no repository of a hit, so whether a parent is
-    /// of this project or another cannot be told, and the read refuses,
-    /// `Refused(Unsupported)`, recorded, rather than name a parent of
-    /// this project as one of another. The rule: any hit with a parent
-    /// refuses the whole answer; a page of hits with none answers.
-    fn no_parent_told(
-        &self,
-        port: &str,
-        took: wit_site::TookTicketDigest,
-    ) -> Answer<wit_site::TookTicketDigest> {
-        if took.items.iter().any(|digest| digest.parent.is_some()) {
-            return Err(self.recorded(port, Outcome::Refused(Refusal::Unsupported)));
-        }
-        Ok(took)
-    }
+/// The instance's project as the search words spell it (`owner/name`),
+/// `None` while the host has named no instance: a search string of no
+/// project word then, which the walks answer as the sources answer a
+/// search of no named repository.
+fn project_word() -> Option<String> {
+    instance().map(|held| {
+        let (owner, name) = held.words();
+        format!("{owner}/{name}")
+    })
 }
 
 impl wit_site::GuestTickets for Tickets {
@@ -266,20 +272,32 @@ impl wit_site::GuestTickets for Tickets {
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTicketDigest> {
         self.filtered(&filter, Carries::IssueList)?;
-        let list = self.read_words("tickets", "list", no_words(), read_list)?;
-        self.within("tickets", list, bound)
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        crate::reads_lists::narrowed_list(&mut host, &filter, bound as usize)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     fn recent(&self, filter: wit_site::Filter, first: u32) -> Answer<wit_site::TookTicketDigest> {
         self.filtered(&filter, Carries::Search)?;
-        let (took, given) = self.read_words("tickets", "recent", no_words(), read_recent)?;
-        self.at_most("tickets", given, first)?;
-        self.no_parent_told("tickets", took)
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        crate::reads_lists::recent_took(&mut host, project_word().as_deref(), &filter, first)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     fn count(&self, filter: wit_site::Filter) -> Answer<String> {
         self.filtered(&filter, Carries::Search)?;
-        self.read_words("tickets", "count", no_words(), read_count)
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        crate::reads_lists::site_count(&mut host, project_word().as_deref(), &filter)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     /// The host fills each number of the aliased question from the keys
@@ -537,13 +555,13 @@ impl wit_site::GuestTickets for Tickets {
         since: wit_site::At,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeClosedTicket> {
-        self.filtered(&filter, Carries::ClosedSince)?;
-        let read = self.read_words("tickets", "closed-since", no_words(), read_closed_since)?;
-        let closed = read
-            .into_iter()
-            .filter(|ticket| ticket.closed >= since)
-            .collect();
-        self.within("tickets", closed, bound)
+        self.filtered(&filter, Carries::ClosedWalk)?;
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        crate::reads_lists::closed_since(&mut host, &filter, since, bound as usize)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     fn search(
@@ -555,7 +573,7 @@ impl wit_site::GuestTickets for Tickets {
     ) -> Answer<wit_site::TookTicketDigest> {
         let (took, given) = self.read_words("tickets", "search", no_words(), read_recent)?;
         self.at_most("tickets", given, first)?;
-        self.no_parent_told("tickets", took)
+        Ok(took)
     }
 
     /// The issues the account opened at or after `since`, so a press
