@@ -745,7 +745,7 @@ fn an_open_work_filter_the_page_narrows_is_answered_from_the_page() {
 /// closers; a page that does not vouch whole, or holds no item of that
 /// number, fails the call, recorded: it cannot say the ticket stands
 /// open. A key that is no number is refused as the factory answers it,
-/// before any request.
+/// recorded once, before the ticket or the page is ever asked.
 #[test]
 fn a_work_item_carries_the_pages_history_and_closers_when_asked() {
     let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
@@ -869,16 +869,63 @@ fn a_work_item_carries_the_pages_history_and_closers_when_asked() {
     let got = got.expect_err("a page that says a further page follows");
     assert!(unread_as(&got, Unread::Cut), "{got:?}");
     assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
-    assert!(
-        refused_unasked(|| Board::default().work_item(
+    let handle = Board::default();
+    let (got, asked) = through(Vec::new(), || {
+        handle.work_item(
             wit_site::TicketKey::Key("ABC-1".to_string()),
             wit_site::BoardAsk {
                 history: Some(wit_site::Window::Whole(10)),
                 ..board_ask(any_filter())
             },
-        )),
-        "a key that is no number cannot be asked by number"
+        )
+    });
+    refused(&got.expect_err("a key that is no number cannot be asked by number"));
+    assert!(
+        asked.is_empty(),
+        "a key that is no number is refused before the ticket and the page are ever asked"
     );
+    assert!(
+        tallied_unsupported(&Board::take_reports(&handle)),
+        "the refusal of a key that is no number is recorded once on the tally"
+    );
+}
+
+/// `board.closed_work` and `board.target_work` keep the closers twin's
+/// word: the twin asks the changes that closed each ticket of every
+/// state, so an ask whose closers name a state but the open is beyond
+/// what the twin expresses — the ports' `Refused(Unsupported)`,
+/// recorded once on the handle's tally, before any request.
+#[test]
+fn the_lists_refuse_closers_that_name_a_state_but_the_open() {
+    for (name, states) in [
+        ("the closed", world::ChangeStates::Closed),
+        ("the merged", world::ChangeStates::Merged),
+    ] {
+        let asked_changes = || wit_site::BoardAsk {
+            changes: Some((states, wit_site::Window::Whole(10))),
+            ..board_ask(any_filter())
+        };
+        let handle = Board::default();
+        let (got, asked) = through(Vec::new(), || {
+            handle.closed_work(asked_changes(), 0, 5)
+        });
+        refused(&got.expect_err("closers of a state but the open"));
+        assert!(asked.is_empty(), "the closed list asked for {name} closers");
+        assert!(
+            tallied_unsupported(&Board::take_reports(&handle)),
+            "{name} closers are not on the closed list's tally"
+        );
+        let handle = Board::default();
+        let (got, asked) = through(Vec::new(), || {
+            handle.target_work(asked_changes(), "3".to_string(), 5)
+        });
+        refused(&got.expect_err("closers of a state but the open"));
+        assert!(asked.is_empty(), "the target list asked for {name} closers");
+        assert!(
+            tallied_unsupported(&Board::take_reports(&handle)),
+            "{name} closers are not on the target list's tally"
+        );
+    }
 }
 
 #[test]

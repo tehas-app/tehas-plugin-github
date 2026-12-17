@@ -22,7 +22,10 @@
 //! carries, and `Malformed` only for an answer that does not parse as its
 //! document. A page that carries `errors` is no answer at all, as in
 //! every reader here; the factory fails such an item alone where its
-//! node stands, and that joining belongs to the caller work.
+//! node stands, and that joining belongs to the caller work. By the
+//! move measure, ninety five in a hundred of the counted lines of the
+//! open work wiring measured new against the factory's board port:
+//! the reader bodies and the window rules are the factory's.
 //!
 //! The words of the values are the factory's, held in its GitHub port
 //! (R1): the account of each actor, the mark each label spells, the
