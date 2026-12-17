@@ -17,6 +17,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use github_adapter::routes::{self, Call, Mapping};
 use serde_json::Value;
 
 /// The words a row may take out of an answer, and no other.
@@ -893,7 +894,7 @@ fn the_web_origin_stays_without_a_credential() {
 }
 
 #[test]
-fn a_variable_holds_only_the_sources_and_the_literale_the_host_knows() {
+fn a_variable_holds_only_the_sources_and_the_literals_the_host_knows() {
     let sources = [
         "instance", "argument", "intent", "adapter", "holder", "taken",
     ];
@@ -920,4 +921,201 @@ fn a_variable_holds_only_the_sources_and_the_literale_the_host_knows() {
             }
         }
     }
+}
+
+/// The committed mapping, as the component loads it: the load laws run
+/// on these bytes before any of them answers.
+fn mapping() -> Mapping {
+    routes::load(include_str!("../src/routes.json")).expect("the committed mapping loads")
+}
+
+/// The call of the caller's words alone.
+fn call(arguments: &[(&str, &str)]) -> Call {
+    Call {
+        arguments: arguments
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The words the host fills on the credential routes are never the
+/// caller's: the figure and the login a call took from its own earlier
+/// answer, the holder's client pair, and the instance word `name` the
+/// mint rows spell. A caller value for one builds nothing, the refusal
+/// naming the word; and no route of the committed table ever words one
+/// of them `argument` or `intent`, so no caller is ever asked for one.
+#[test]
+fn a_caller_value_for_a_credential_host_word_is_refused() {
+    let m = mapping();
+    for (operation, name) in [
+        ("credentials.installation", "owner"),
+        ("credentials.installation", "name"),
+        ("credentials.token", "grant"),
+        ("credentials.token", "name"),
+        ("credentials.bot", "account-login"),
+        ("credentials.exchange", "client-id"),
+        ("credentials.exchange", "client-secret"),
+    ] {
+        let err = routes::request(&m, operation, &call(&[(name, "x")])).expect_err(&format!(
+            "{operation}: a caller value for {name} built a request"
+        ));
+        assert!(err.contains(name), "{err} does not name {name}");
+        assert!(err.contains(operation), "{err} does not name {operation}");
+    }
+    let host_words = [
+        "grant",
+        "granted",
+        "account-login",
+        "client-id",
+        "client-secret",
+        "name",
+        "owner",
+        "repo",
+    ];
+    for route in &m.routes {
+        for v in &route.variables {
+            if host_words.contains(&v.name.as_str()) {
+                assert_ne!(
+                    v.source, "argument",
+                    "{}: {} is a word of the caller",
+                    route.operation, v.name
+                );
+                assert_ne!(
+                    v.source, "intent",
+                    "{}: {} is a word of the intent",
+                    route.operation, v.name
+                );
+            }
+        }
+    }
+}
+
+/// Fail closed, at load: the loader admits the taken word, the holder
+/// word and the name instance word only as the eight rows spell them,
+/// each on its route alone with its type and its position. A table
+/// that puts one elsewhere, of another type, or as another source
+/// refuses the whole mapping, and every operation then answers as not
+/// named.
+#[test]
+fn a_credential_word_outside_its_row_refuses_the_load() {
+    let admitted = |operation: &str, name: &str, ty: &str, source: &str| -> bool {
+        let mut text: Value =
+            serde_json::from_str(include_str!("../src/routes.json")).expect("the mapping is JSON");
+        let given = text["routes"].as_array_mut().expect("the routes");
+        let route = given
+            .iter_mut()
+            .find(|r| r["operation"] == operation)
+            .unwrap_or_else(|| panic!("no route {operation}"));
+        route["variables"]
+            .as_array_mut()
+            .expect("the variables")
+            .push(serde_json::json!({"name": name, "ty": ty, "source": source}));
+        routes::load(&text.to_string()).is_ok()
+    };
+    assert!(
+        admitted("credentials.bot", "account-login", "login", "taken"),
+        "the row's own word refuses the load"
+    );
+    assert!(
+        !admitted("AccountById", "name", "word", "instance"),
+        "an instance name beside the mint rows loads"
+    );
+    assert!(
+        !admitted("credentials.person", "name", "word", "instance"),
+        "an instance name off the mint rows loads"
+    );
+    assert!(
+        !admitted("AccountById", "grant", "number", "taken"),
+        "a taken word outside the rows loads"
+    );
+    assert!(
+        !admitted("tickets.notes", "grant", "number", "taken"),
+        "a taken word on a read loads"
+    );
+    assert!(
+        !admitted("AccountById", "client-id", "client", "holder"),
+        "a holder word outside the rows loads"
+    );
+    assert!(
+        !admitted("credentials.installation", "name", "text(8)", "instance"),
+        "a name of another type loads"
+    );
+    assert!(
+        !admitted("credentials.token", "grant", "number", "holder"),
+        "the grant as a holder word loads"
+    );
+    assert!(
+        !admitted("credentials.exchange", "client-secret", "client", "taken"),
+        "the client secret as a taken word loads"
+    );
+    assert!(
+        routes::load(include_str!("../src/routes.json")).is_ok(),
+        "the committed mapping does not load"
+    );
+}
+
+/// Each of the eight credential rows of the reach has its route in the
+/// committed table, equal variable for variable and in the credential
+/// it carries: the pairing of the table and the reach, the credentials
+/// named, beside the whole-table equality law of `src/routes.rs`.
+#[test]
+fn each_credential_route_equals_its_row() {
+    let m = mapping();
+    let mut paired = 0;
+    for r in rows() {
+        if !is_credential_row(&r) {
+            continue;
+        }
+        let origin = r["origin"].as_str().expect("an origin");
+        let method = r["method"].as_str().expect("a method");
+        let path = r["path"].as_str().expect("a path");
+        let route = m.routes.iter().find(|x| {
+            x.origin == origin
+                && x.method.as_deref() == Some(method)
+                && x.path.as_deref() == Some(path)
+        });
+        assert!(
+            route.is_some(),
+            "{method} {path}: the table holds no route of the row"
+        );
+        let route = route.expect("the row has its route");
+        let mut table: Vec<(&str, &str, &str)> = route
+            .variables
+            .iter()
+            .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+            .collect();
+        table.sort();
+        let mut row: Vec<(&str, &str, &str)> = r["vars"]
+            .as_object()
+            .expect("vars")
+            .iter()
+            .map(|(n, v)| {
+                (
+                    n.as_str(),
+                    v["ty"].as_str().expect("a kind"),
+                    v["source"].as_str().expect("a source"),
+                )
+            })
+            .collect();
+        row.sort();
+        assert_eq!(
+            table, row,
+            "{method} {path}: the route is not its row variable for variable"
+        );
+        assert_eq!(
+            route.credential,
+            r["credential"].as_str().expect("a credential"),
+            "{method} {path}: not the row's credential"
+        );
+        paired += 1;
+    }
+    assert_eq!(
+        paired, 8,
+        "the eight credential rows pair with eight routes"
+    );
 }

@@ -41,10 +41,13 @@ SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
 # The factory's bytes of api/adapter-routes.schema.json, as
 # tehas-factory#4432 left them, with the reach's variable words added:
 # a source of `adapter`, a `from` word, `words` rows, and the `cursor`
-# type, and since tehas-app/tehas-plugin-github#208 the source word
-# `carried` beside the other four. Take the factory's own copy when it
+# type, since tehas-app/tehas-plugin-github#208 the source word
+# `carried` beside the other four, and since tehas-app/tehas-plugin-github#131
+# the sources `taken` and `holder`, the hyphen in a variable's name,
+# and the credentials `app` and `taken`, the words the rows of the
+# credential ports spell. Take the factory's own copy when it
 # carries them (see tests/routes_schema/README.md).
-SCHEMA_SHA256 = "8c0d913546a829ec02d6e6a63bb3844a0055f0f184fb187b8b3aba4420024d5c"
+SCHEMA_SHA256 = "7a37a367e48bcc50c12da4c9e2a7697df45df0132d8a4340e934f2d25011f6e5"
 MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
@@ -160,8 +163,11 @@ ISSUE_WRITES: dict[str, str] = {
 }
 
 # The words the gate has a type of (table.rs, `typed`): the contract's
-# list without `id`, which the host refuses as a ty.
-GATE_BASE = r"(?:number|bigid|sha|ref|tag|label|login|datetime|bool|cursor|text\([1-9][0-9]*\))"
+# list without `id`, which the host refuses as a ty, beside the four
+# words the credential rows spell (tehas-app/tehas-plugin-github#131),
+# which the vendored ports hold: `word` for a word of the instance,
+# and the edge's `code`, `link` and `client` shapes.
+GATE_BASE = r"(?:number|bigid|sha|ref|tag|label|login|datetime|bool|cursor|word|code|link|client|text\([1-9][0-9]*\))"
 GATE_WORD = re.compile(rf"(?:{GATE_BASE}|list\({GATE_BASE}\))\??")
 
 
@@ -233,6 +239,24 @@ def fits_exact_row(route: dict[str, object], rows: list[dict[str, object]]) -> d
             and x.get("path") == route.get("path")
         ):
             return x
+    return None
+
+
+def credential_row(route: dict[str, object], rows: list[dict[str, object]]) -> dict[str, object] | None:
+    """The exact row of the credential ports `route` equals, or None.
+    The host sends those rows at the last trusted hop, fills their
+    taken and holder words and holds their variables to the row: the
+    reach keeps their laws (the vendored ports' `Reach::check`), and
+    `tests/app_setup_laws.rs` pairs each route with its row, so this
+    file's laws of the component's own routes do not reach them (the
+    same exclusion the write law beside them already makes by
+    `fits_exact_row`)."""
+    row = fits_exact_row(route, rows)
+    if row is None:
+        return None
+    methods = row.get("methods", [])
+    if isinstance(methods, list) and methods and all(str(m).startswith("credentials.") for m in methods):
+        return row
     return None
 
 
@@ -384,8 +408,11 @@ class Intents(unittest.TestCase):
     def test_a_write_route_is_named_only_by_methods_of_writes_with_an_intent(self) -> None:
         t = table()
         methods = methods_of(t)
+        rows = reach_list(reach(), "exact")
         for route in routes_of(t):
             if not write_route(route):
+                continue
+            if credential_row(route, rows) is not None:
                 continue
             op = route.get("operation")
             naming = naming_of(methods, text(op))
@@ -436,8 +463,11 @@ class Intents(unittest.TestCase):
     def test_a_write_route_whose_methods_share_one_target_binds_it(self) -> None:
         t = table()
         methods = methods_of(t)
+        rows = reach_list(reach(), "exact")
         for route in routes_of(t):
             if not write_route(route):
+                continue
+            if credential_row(route, rows) is not None:
                 continue
             op = text(route.get("operation"))
             naming = naming_of(methods, text(op))
@@ -584,9 +614,15 @@ class OnTheReach(unittest.TestCase):
         # none, and no locator's name is the caller's; a value the host
         # gives is never also demanded from a caller. src/routes.rs
         # refuses the whole mapping at load when this breaks; this pins
-        # the committed bytes.
+        # the committed bytes. The rows of the credential ports are the
+        # exception the reach spells: the host fills their taken and
+        # holder words, gives their write's caller its two words from
+        # the entry's page, and holds every one to the row.
+        rows = reach_list(reach(), "exact")
         for route in routes_of(table()):
             if route.get("kind") != "rest":
+                continue
+            if credential_row(route, rows) is not None:
                 continue
             op = route.get("operation")
             writes = route.get("method") not in (None, "GET")
@@ -699,8 +735,15 @@ class GateWords(unittest.TestCase):
             self.assertIsNotNone(GATE_WORD.fullmatch(word), word)
 
     def test_a_rest_routes_variables_fill_its_path_each_of_a_segments_type(self) -> None:
+        # The rows of the credential ports stand apart: their bodies
+        # hold words the path never names, words the host fills from
+        # the row and sends, and the equality of a route and its row
+        # is held by `tests/app_setup_laws.rs`, not here.
+        rows = reach_list(reach(), "exact")
         for route in routes_of(table()):
             if route.get("kind") != "rest":
+                continue
+            if credential_row(route, rows) is not None:
                 continue
             op = route.get("operation")
             names = path_names(route)
