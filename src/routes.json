@@ -4536,6 +4536,157 @@
           "source": "adapter"
         }
       ]
+    },
+    {
+      "operation": "credentials.installation",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{name}/installation",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "app",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "word",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "word",
+          "source": "instance"
+        }
+      ]
+    },
+    {
+      "operation": "credentials.token",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/app/installations/{grant}/access_tokens",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "app",
+      "variables": [
+        {
+          "name": "grant",
+          "ty": "number",
+          "source": "taken"
+        },
+        {
+          "name": "name",
+          "ty": "text(100)",
+          "source": "instance"
+        }
+      ]
+    },
+    {
+      "operation": "credentials.app",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/app",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "app",
+      "variables": []
+    },
+    {
+      "operation": "credentials.bot",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/users/{account-login}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "none",
+      "variables": [
+        {
+          "name": "account-login",
+          "ty": "login",
+          "source": "taken"
+        }
+      ]
+    },
+    {
+      "operation": "credentials.installations",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/app/installations",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "app",
+      "variables": []
+    },
+    {
+      "operation": "credentials.exchange",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/login/oauth/access_token",
+      "origin": "web",
+      "pools": [
+        "writes"
+      ],
+      "credential": "none",
+      "variables": [
+        {
+          "name": "client-id",
+          "ty": "client",
+          "source": "holder"
+        },
+        {
+          "name": "client-secret",
+          "ty": "client",
+          "source": "holder"
+        },
+        {
+          "name": "code",
+          "ty": "code",
+          "source": "argument"
+        },
+        {
+          "name": "back",
+          "ty": "link",
+          "source": "argument"
+        }
+      ]
+    },
+    {
+      "operation": "credentials.person",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/user",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "taken",
+      "variables": []
+    },
+    {
+      "operation": "credentials.manifest",
+      "kind": "rest",
+      "method": "POST",
+      "path": "/app-manifests/{code}/conversions",
+      "origin": "api",
+      "pools": [
+        "writes"
+      ],
+      "credential": "none",
+      "variables": [
+        {
+          "name": "code",
+          "ty": "code",
+          "source": "argument"
+        }
+      ]
     }
   ],
   "methods": {
