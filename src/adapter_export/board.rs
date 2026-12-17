@@ -464,13 +464,26 @@ impl wit_site::GuestBoard for Board {
     /// own unread word alone, and a page that does not vouch whole, or
     /// holds no item of the number, fails the call, recorded: a page
     /// that cannot vouch cannot say a ticket stands open. A key that is
-    /// no number is refused as the factory answers it.
+    /// no number is refused as the factory answers it, before the
+    /// ticket is read.
     fn work_item(
         &self,
         key: wit_site::TicketKey,
         ask: wit_site::BoardAsk,
     ) -> Answer<wit_site::WorkItem> {
         checked_on(self, "board", work_item_carried(&ask))?;
+        // The number the page is searched by, held before the read: a
+        // key that is no number is the ports' `Refused(Unsupported)`,
+        // recorded, the word and the outcome the ticket read's own
+        // number check answers it with — held here, no key the read
+        // refused can stand past it, and the read itself answers under
+        // a number alone.
+        let number = match &key {
+            wit_site::TicketKey::Number(number) => number.clone(),
+            wit_site::TicketKey::Key(_) => {
+                return Err(self.recorded("board", Outcome::Refused(Refusal::Unsupported)));
+            }
+        };
         let mut host = IssueAsk {
             port: "board",
             caller: self.caller.clone(),
@@ -480,12 +493,6 @@ impl wit_site::GuestBoard for Board {
         if !history_asked(&ask) && ask.changes.is_none() {
             return Ok(work);
         }
-        let number = match &key {
-            wit_site::TicketKey::Number(number) => number.clone(),
-            wit_site::TicketKey::Key(_) => {
-                return Err(self.recorded("board", Outcome::Refused(Refusal::Unsupported)));
-            }
-        };
         let (method, read) = open_work_page(&ask);
         let items = self.read_words("board", method, no_words(), read)?;
         let page = items
