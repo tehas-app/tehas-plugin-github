@@ -6,7 +6,7 @@
     "writes": 0,
     "operations": [
       "identity.user_by_id",
-      "identity.permission"
+      "identity.standing_permission"
     ]
   },
   "served": [
@@ -19,7 +19,7 @@
     {
       "port": "identity",
       "method": "standing-permission",
-      "operation": "identity.permission",
+      "operation": "identity.standing_permission",
       "order": 32
     }
   ]

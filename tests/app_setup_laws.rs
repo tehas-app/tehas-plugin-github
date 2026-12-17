@@ -587,12 +587,12 @@ fn the_sign_in_exchanges_then_reads_the_person() {
         "the holder gives the client secret"
     );
     assert_eq!(
-        vars["code"]["source"], "argument",
-        "the code comes from the caller"
+        vars["code"]["source"], "taken",
+        "the host fills the code it took at the sign-in page"
     );
     assert_eq!(
-        vars["back"]["source"], "argument",
-        "the callback comes from the caller"
+        vars["back"]["source"], "taken",
+        "the host fills the callback it gave the sign-in page"
     );
     assert_eq!(
         vars["client-id"]["ty"], "client",
@@ -672,8 +672,8 @@ fn the_conversion_row_shows_nothing_and_keeps_no_answer_member() {
     );
     let vars = made["vars"].as_object().expect("vars");
     assert_eq!(
-        vars["code"]["source"], "argument",
-        "the code comes from the caller"
+        vars["code"]["source"], "taken",
+        "the host fills the setup code it took at the new-app page"
     );
     assert_eq!(
         vars["code"]["ty"], "code",
@@ -945,8 +945,9 @@ fn call(arguments: &[(&str, &str)]) -> Call {
 
 /// The words the host fills on the credential routes are never the
 /// caller's: the figure and the login a call took from its own earlier
-/// answer, the holder's client pair, and the instance word `name` the
-/// mint rows spell. A caller value for one builds nothing, the refusal
+/// answer, the codes and the callback the host took at its own pages,
+/// the holder's client pair, and the instance word `name` the mint
+/// rows spell. A caller value for one builds nothing, the refusal
 /// naming the word; and no route of the committed table ever words one
 /// of them `argument` or `intent`, so no caller is ever asked for one.
 #[test]
@@ -960,6 +961,9 @@ fn a_caller_value_for_a_credential_host_word_is_refused() {
         ("credentials.bot", "account-login"),
         ("credentials.exchange", "client-id"),
         ("credentials.exchange", "client-secret"),
+        ("credentials.exchange", "code"),
+        ("credentials.exchange", "back"),
+        ("credentials.manifest", "code"),
     ] {
         let err = routes::request(&m, operation, &call(&[(name, "x")])).expect_err(&format!(
             "{operation}: a caller value for {name} built a request"
@@ -973,6 +977,8 @@ fn a_caller_value_for_a_credential_host_word_is_refused() {
         "account-login",
         "client-id",
         "client-secret",
+        "code",
+        "back",
         "name",
         "owner",
         "repo",
@@ -1115,4 +1121,155 @@ fn each_credential_route_equals_its_row() {
         paired += 1;
     }
     assert_eq!(paired, 10, "the ten credential rows pair with ten routes");
+}
+
+/// (G-254.) The exchange takes its words from the host: the sign-in's
+/// code is a word the host took at its own sign-in page and fills into
+/// the vetted row at the last trusted hop, never a word of the export's
+/// caller. So the export of `credentials.signed_in` answers on an empty
+/// call: the request builds whole, the template going unfiled, with no
+/// argument, no query word, no variable and no body asked of the
+/// caller; and a caller value for the code builds nothing, the refusal
+/// naming the word.
+#[test]
+fn the_exchanged_code_is_the_hosts_alone() {
+    let m = mapping();
+    let route = m
+        .route("credentials.exchange")
+        .expect("the exchange route stands in the table");
+    let words: Vec<(&str, &str, &str)> = route
+        .variables
+        .iter()
+        .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+        .collect();
+    assert_eq!(
+        words,
+        vec![
+            ("client-id", "client", "holder"),
+            ("client-secret", "client", "holder"),
+            ("code", "code", "taken"),
+            ("back", "link", "taken"),
+        ],
+        "the route is its four host words and nothing else"
+    );
+    assert_eq!(
+        route.credential, "none",
+        "the exchange asks with no credential of its own"
+    );
+    let built = routes::request(&m, "credentials.exchange", &call(&[]))
+        .expect("the empty call builds the row whole");
+    assert!(built.args.is_empty(), "no argument is asked of the caller");
+    assert!(
+        built.query.is_empty(),
+        "no query word is asked of the caller"
+    );
+    assert!(built.body.is_none(), "no body is asked of the caller");
+    assert_eq!(built.method, "POST", "the exchange goes as its row");
+    assert_eq!(
+        built.path, "/login/oauth/access_token",
+        "the template goes to the host whole, unfiled"
+    );
+    // The code is no word of the caller, under any of the four shapes.
+    let why = routes::request(&m, "credentials.exchange", &call(&[("code", "x")]))
+        .expect_err("a caller value for the code builds nothing");
+    assert!(why.contains("code"), "{why}");
+    assert!(why.contains("credentials.exchange"), "{why}");
+    let mut c = call(&[]);
+    c.query = vec![("code".to_string(), "x".to_string())];
+    routes::request(&m, "credentials.exchange", &c)
+        .expect_err("no query key stands on the exchange row");
+    let mut c = call(&[]);
+    c.variables = vec![("code".to_string(), "x".to_string())];
+    routes::request(&m, "credentials.exchange", &c)
+        .expect("a rest call asks no variable of the caller");
+}
+
+/// (G-254.) The callback of the sign-in is the host's word beside its
+/// code: the export of `credentials.signed_in` answers on an empty
+/// call, the row's `back` filled by the host from the address it gave
+/// the sign-in page. From the empty call the request builds whole and
+/// asks nothing of the caller; a caller value for the callback builds
+/// nothing, the refusal naming the word.
+#[test]
+fn the_exchanged_back_is_the_hosts_alone() {
+    let m = mapping();
+    let route = m
+        .route("credentials.exchange")
+        .expect("the exchange route stands in the table");
+    let words: Vec<(&str, &str, &str)> = route
+        .variables
+        .iter()
+        .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+        .collect();
+    assert!(
+        words.contains(&("back", "link", "taken")),
+        "the callback is a taken word, filled by the host: {words:?}"
+    );
+    let built = routes::request(&m, "credentials.exchange", &call(&[]))
+        .expect("the empty call builds the row whole");
+    assert!(built.args.is_empty(), "no argument is asked of the caller");
+    assert!(built.body.is_none(), "no body is asked of the caller");
+    let why = routes::request(&m, "credentials.exchange", &call(&[("back", "https://x")]))
+        .expect_err("a caller value for the callback builds nothing");
+    assert!(why.contains("back"), "{why}");
+    assert!(why.contains("credentials.exchange"), "{why}");
+}
+
+/// (G-254.) The making of a new App takes its code from the host: the
+/// setup code is a word the host took at its own new-app page and
+/// fills into the vetted conversion row at the last trusted hop, never
+/// a word of the export's caller. So the export of
+/// `credentials.app_made` answers on an empty call: the request builds
+/// whole, the template's one word going unfiled for the host, with no
+/// argument, no query word, no variable and no body asked of the
+/// caller; and a caller value for the code builds nothing, the refusal
+/// naming the word.
+#[test]
+fn the_converted_code_is_the_hosts_alone() {
+    let m = mapping();
+    let route = m
+        .route("credentials.manifest")
+        .expect("the conversion route stands in the table");
+    let words: Vec<(&str, &str, &str)> = route
+        .variables
+        .iter()
+        .map(|v| (v.name.as_str(), v.ty.as_str(), v.source.as_str()))
+        .collect();
+    assert_eq!(
+        words,
+        vec![("code", "code", "taken")],
+        "the route is its one host word and nothing else"
+    );
+    assert_eq!(
+        route.credential, "none",
+        "the conversion asks with no credential of its own"
+    );
+    let built = routes::request(&m, "credentials.manifest", &call(&[]))
+        .expect("the empty call builds the row whole");
+    assert!(
+        built.args.is_empty(),
+        "no argument is asked of the caller: the code segment goes to the host unfiled"
+    );
+    assert!(
+        built.query.is_empty(),
+        "no query word is asked of the caller"
+    );
+    assert!(built.body.is_none(), "no body is asked of the caller");
+    assert_eq!(built.method, "POST", "the conversion goes as its row");
+    assert_eq!(
+        built.path, "/app-manifests/{code}/conversions",
+        "the template goes to the host whole, unfiled"
+    );
+    let why = routes::request(&m, "credentials.manifest", &call(&[("code", "x")]))
+        .expect_err("a caller value for the code builds nothing");
+    assert!(why.contains("code"), "{why}");
+    assert!(why.contains("credentials.manifest"), "{why}");
+    let mut c = call(&[]);
+    c.query = vec![("code".to_string(), "x".to_string())];
+    routes::request(&m, "credentials.manifest", &c)
+        .expect_err("no query key stands on the conversion row");
+    let mut c = call(&[]);
+    c.variables = vec![("code".to_string(), "x".to_string())];
+    routes::request(&m, "credentials.manifest", &c)
+        .expect("a rest call asks no variable of the caller");
 }

@@ -419,8 +419,9 @@ impl Mapping {
     /// one gate there. Beside these rules the credential rows spell
     /// their own words through [`CREDENTIAL_WORDS`]: the instance word
     /// `name`, the `taken` figure and login a call took from its own
-    /// earlier answer, and the `holder` pair and the two `argument`
-    /// words of the writes the rows send, each pinned to its route, its
+    /// earlier answer with the sign-in's code and callback and the
+    /// setup code the host took at its own pages, and the `holder` pair
+    /// of the writes the rows send, each pinned to its route, its
     /// name, its type and its position, and refused everywhere else.
     pub fn rest_words_are_the_adapters(&self) -> bool {
         self.routes
@@ -453,7 +454,9 @@ impl Mapping {
                         }
                         // The credential rows' host words: the figure
                         // and the login a call took from its own
-                        // earlier answer, and the holder's client pair,
+                        // earlier answer, with the codes and the
+                        // callback the host took at its own pages,
+                        // and the holder's client pair,
                         // which the host fills on a write alone (H19),
                         // each on its route and position alone. A
                         // taken word is the taken credential's own
@@ -607,9 +610,11 @@ pub fn path_row(write: &str) -> Option<&'static Carrier> {
 // The eight rows of the credential ports spell words the ruled rest
 // words above do not admit: the instance word `name` naming the
 // repository beside its owner, the figure and the login a call took
-// from its own earlier answer (`taken`), the holder's client pair the
-// host fills at the last trusted hop (`holder`), and the caller's
-// words of the two writes the rows send. They stand here, beside the
+// from its own earlier answer (`taken`) — among them the sign-in's
+// code and callback and the setup code, which the host took at its own
+// pages and fills at the last trusted hop (tehas-plugin-github#254) —
+// and the holder's client pair the host fills at the same hop
+// (`holder`). They stand here, beside the
 // carrier table and for the same reason (R1): the table is a second
 // statement of what the manifest's rows already spell, and the law in
 // `tests/app_setup_laws.rs` holds each entry to its row, so a word on
@@ -657,9 +662,13 @@ const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 11] = [
         "holder",
         false,
     ),
-    ("credentials.exchange", "code", "code", "argument", false),
-    ("credentials.exchange", "back", "link", "argument", false),
-    ("credentials.manifest", "code", "code", "argument", true),
+    // The sign-in's code and callback and the setup code, admitted as
+    // taken words on their write alone: the host took each at its own
+    // page and fills it at the last trusted hop, and the export of the
+    // row asks the caller for nothing (tehas-plugin-github#254).
+    ("credentials.exchange", "code", "code", "taken", false),
+    ("credentials.exchange", "back", "link", "taken", false),
+    ("credentials.manifest", "code", "code", "taken", true),
 ];
 
 /// Whether the route and variable stand in [`CREDENTIAL_WORDS`]: the

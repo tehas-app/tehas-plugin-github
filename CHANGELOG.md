@@ -2,7 +2,19 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.7 (2026-12-18)
+
+The seventh alpha of the plugin line for the 2.2 cores. It refreshes the
+vendored factory ports, brings the credential rows, their routes and the
+loader that reads them, adds the three standing rows with the registry,
+publishes release pages from the changelog section of the tag, and moves the
+standing read onto the new standing operation. Do not run a factory on it yet.
+
+- The vendored copy of the factory ports crate is refreshed (tehas-app/tehas-plugin-github#240)
+- The credential rows, their routes and the loader that reads them (tehas-app/tehas-plugin-github#242)
 - The three standing rows arrive with the registry: the standing permission read of the taken account's own word, the group read beside it, and the standing entry's carve-out as its own named law (tehas-app/tehas-plugin-github#238)
+- The release runs publish their notes from the changelog section of the tag, so a release page carries the plugin's own words (tehas-app/tehas-plugin-github#239)
+- The standing read moves to the new standing operation (tehas-app/tehas-plugin-github#244)
 
 ## v2.0.0-alpha.6 (2026-12-17)
 

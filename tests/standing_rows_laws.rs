@@ -5,8 +5,10 @@
 //! the rows cannot be held by the manifest's pairing law while the
 //! vendored standing-row law stands: it admits `identity.standing` into
 //! a row of itself alone, and this reach opens no such row, so the
-//! account read rides the factory row's route and the permission read
-//! stands under the root. The probe below reads the vendored rule itself,
+//! account read rides the factory row's route and, since the standing
+//! read moved onto the new operation with
+//! tehas-app/tehas-plugin-github#244, the permission read rides the
+//! unit's own taken row. The probe below reads the vendored rule itself,
 //! so a re-vendor that lifts the cause breaks the law and forces a
 //! revisit. Everything here is names and shapes: no value of any
 //! credential, real or invented, stands in a row, a law or a fixture of
@@ -145,8 +147,9 @@ fn no_row_of_the_reach_lists_the_standing_method() {
 
 /// (Row one.) The entry's two reads classify as proved: the account read
 /// answers at the factory row's route `/user/{id}`, held by the ports as
-/// an exact row of credential factory, and the permission read stands
-/// under the root, no row of the reach owning its path.
+/// an exact row of credential factory, and the permission read is the
+/// unit's own taken read, whose path shape the reach holds to the taken
+/// credential alone.
 #[test]
 fn the_standing_entry_reads_the_factory_row_and_the_root() {
     let reach: tehas_ports::Reach = serde_json::from_value(manifest()["adapter"]["reach"].clone())
@@ -163,10 +166,11 @@ fn the_standing_entry_reads_the_factory_row_and_the_root() {
         tehas_ports::Class::Factory,
         "the account read rides the factory row"
     );
-    // The permission read stands under the root: no exact row of the
-    // reach holds its path under the factory credential. The only row
-    // of that shape is the unit's own, of the taken credential, and it
-    // answers the taken account's own read alone.
+    // The frozen arbitrary-account path stands under the root: no exact
+    // row of the reach holds its path under the factory credential. The
+    // only row of that shape is the unit's own, of the taken credential,
+    // and it answers the taken account's own read, which the standing
+    // entry now sends.
     let shape_of = |p: &str| -> Vec<String> {
         p.split('/')
             .map(|s| {
@@ -202,8 +206,8 @@ fn the_standing_entry_reads_the_factory_row_and_the_root() {
     let operations = entry_operations("identity.standing");
     assert!(
         operations.contains(&"identity.user_by_id".to_string())
-            && operations.contains(&"identity.permission".to_string()),
-        "the standing entry sends its two reads"
+            && operations.contains(&"identity.standing_permission".to_string()),
+        "the standing entry sends its two reads: the account read and the permission read of the taken account"
     );
 }
 
@@ -264,10 +268,13 @@ fn a_shared_row_for_the_standing_method_is_refused_by_the_vendored_law() {
 /// (Rows two and three, and BC1 and BC2 on the row side.) The standing
 /// permission row exists, names its route alone, is of the taken
 /// credential, holds no answer, no show and no page, and its account
-/// word is the host's: the operation it reads is named by no entry of
-/// the table and stands in no served read, its method names no other
-/// row. The group row is of the taken credential too, its group the
-/// call's own word outside the locator list.
+/// word is the host's; its method names no other row. Since the standing
+/// read stands (tehas-app/tehas-plugin-github#244), the operation it
+/// reads is named by the standing entry and carried by exactly one
+/// served read: the laws that held it out of the entries and the served
+/// rows retired with the move, and their follow stands below. The group
+/// row is of the taken credential too, its group the call's own word
+/// outside the locator list.
 #[test]
 fn the_standing_permission_row_is_the_hosts_alone() {
     let standing: Vec<Value> = rows()
@@ -301,26 +308,22 @@ fn the_standing_permission_row_is_the_hosts_alone() {
         words(&route("identity.standing_permission")),
         "the row is its route variable for variable"
     );
-    // The operation the row reads is named nowhere else: no entry of
-    // the table, no method file, no served read of the export.
-    for (_name, entry) in table()["methods"].as_object().expect("the methods map") {
+    // The read that asks this operation now stands
+    // (tehas-app/tehas-plugin-github#244): the standing entry sends it,
+    // and exactly one served read of the export carries it. The laws
+    // that held it out of both retired with the move; this is their
+    // follow: named on its entry alone, and on one served row.
+    for (name, entry) in table()["methods"].as_object().expect("the methods map") {
         if let Some(operations) = entry["operations"].as_array() {
-            assert!(
-                !operations
-                    .iter()
-                    .any(|o| o == "identity.standing_permission"),
-                "the table names the standing permission operation"
+            let names = operations
+                .iter()
+                .any(|o| o == "identity.standing_permission");
+            assert_eq!(
+                names,
+                name == "identity.standing",
+                "{name}: names the standing permission operation, which the standing entry alone sends"
             );
         }
-    }
-    for p in fs::read_dir("src/registry/methods").expect("the method files") {
-        let p = p.expect("a method file").path();
-        let text = fs::read_to_string(&p).expect("a method file reads");
-        assert!(
-            !text.contains("identity.standing_permission"),
-            "{}: names the standing permission operation, which its row alone owns",
-            p.display()
-        );
     }
     let export = fs::read_to_string("src/adapter_export.rs").expect("the export reads");
     let body = export
@@ -328,9 +331,10 @@ fn the_standing_permission_row_is_the_hosts_alone() {
         .nth(1)
         .unwrap_or("const SERVED_READS");
     let body = body.split("];").next().unwrap_or("");
-    assert!(
-        !body.contains("identity.standing_permission"),
-        "a served read names the standing permission operation before its reader stands"
+    assert_eq!(
+        body.matches("identity.standing_permission").count(),
+        1,
+        "the standing permission operation rides exactly one served read"
     );
     // No other row answers the standing read's method.
     for row in rows() {
@@ -438,10 +442,10 @@ fn one_operation_per_path_per_source() {
 }
 
 /// (BC3.) The frozen route stands whole: its file byte-identical, the
-/// code host's `may_write` entry still naming its operation, and the
-/// standing entry still sending it — the standing read's own account
-/// question is untouched code, and its row of the export keeps serving
-/// it; what the unit adds beside it is the taken-credential read above.
+/// code host's `may_write` entry still naming its operation and its row
+/// of the export still serving it; the standing entry has moved its own
+/// permission half onto the taken-credential read above, and names the
+/// frozen operation no more.
 #[test]
 fn the_frozen_permission_route_stands_whole() {
     let bytes =
@@ -468,9 +472,10 @@ fn the_frozen_permission_route_stands_whole() {
     );
     let standing = entry_operations("identity.standing");
     assert!(
-        standing.contains(&"identity.permission".to_string())
-            && standing.contains(&"identity.user_by_id".to_string()),
-        "the standing entry still sends the two reads its untouched code asks"
+        standing.contains(&"identity.user_by_id".to_string())
+            && standing.contains(&"identity.standing_permission".to_string())
+            && !standing.contains(&"identity.permission".to_string()),
+        "the standing entry sends the account read and the taken permission read, and the frozen operation no more"
     );
 }
 

@@ -331,7 +331,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "identity",
         method: "standing-permission",
-        operation: "identity.permission",
+        operation: "identity.standing_permission",
     },
     ServedRead {
         port: "identity",
