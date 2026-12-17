@@ -1114,8 +1114,5 @@ fn each_credential_route_equals_its_row() {
         );
         paired += 1;
     }
-    assert_eq!(
-        paired, 8,
-        "the eight credential rows pair with eight routes"
-    );
+    assert_eq!(paired, 10, "the ten credential rows pair with ten routes");
 }

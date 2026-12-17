@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The three standing rows arrive with the registry: the standing permission read of the taken account's own word, the group read beside it, and the standing entry's carve-out as its own named law (tehas-app/tehas-plugin-github#238)
+
 ## v2.0.0-alpha.6 (2026-12-17)
 
 The sixth alpha of the plugin line for the 2.2 cores. It serves the last
