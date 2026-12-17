@@ -795,8 +795,8 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
     );
     assert_eq!(got, Err(Outcome::Forbidden));
     assert_eq!(methods(&fake), ["GET"]);
-    // The switch off: no comment edit is served and nothing is asked,
-    // through any handle.
+    // The switch's own `false` arm, lawful as it stands: the refusal is
+    // answered and nothing is asked, through any handle.
     for by in [ours(), wo::Actor::Operator] {
         let mut fake = host(vec![ok(200, &plain_question())]);
         let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
@@ -831,6 +831,64 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
         assert_eq!(got, Err(Outcome::Forbidden), "{user}");
         assert_eq!(methods(&fake), ["GET"], "{user}");
     }
+}
+
+/// The law back from the park (tehas-app/tehas-plugin-github#57, the
+/// factory's rule tehas-app/tehas-factory#4681): only the factory's own
+/// comment is edited. The recorded read answers the comment as written
+/// by the factory's own bot under the id the caller gives (a `Bot`
+/// account of that id), and through [`wb::edit_comment_as`] given that
+/// id the edit goes, one GET and the one PATCH of the rendered body; a
+/// second case records a person's comment under that same id (a `User`
+/// account) and reads the refusal, `Forbidden` after the read with no
+/// PATCH.
+#[test]
+fn only_its_own_comment_is_edited() {
+    let m = mapping();
+    let by = ours();
+    let text = "Which defaults: the shipped ones.";
+    let want =
+        "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones.";
+    // The factory's own bot under the id the caller gives: the edit
+    // goes, one GET and the one PATCH of the body the render makes.
+    let bot = serde_json::json!({"login": "tehas-bot[bot]", "id": BOT, "type": "Bot"});
+    let mut fake = host(vec![
+        ok(200, &with("comment-7-question.json", &[("user", bot)])),
+        ok(
+            200,
+            &with("comment-7-question.json", &[("body", want.into())]),
+        ),
+    ]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &marked_at(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+    // A person's comment under that same id is no comment of ours:
+    // `Forbidden` after the read, with no PATCH.
+    let person = serde_json::json!({"login": "octo-dev", "id": BOT, "type": "User"});
+    let mut fake = host(vec![ok(200, &with("comment-7-question.json", &[("user", person)]))]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &marked_at(),
+    );
+    assert_eq!(got, Err(Outcome::Forbidden));
+    assert_eq!(methods(&fake), ["GET"]);
 }
 
 /// Law (b), in-tree :198-200 and :1379: a comment no longer at `since`
@@ -1041,10 +1099,10 @@ fn our_comment_is_read_then_patched_once() {
 /// author is missing or is no App account (a person's) is `Forbidden`
 /// with no PATCH; the factory's comment is edited by one PATCH of the
 /// body the one render makes, its marker kept; one that may have landed
-/// is settled by one read. The switch, `EDIT_COMMENT_SERVED`, is off in
-/// this release (tehas-app/tehas-plugin-github#57): the method answers
-/// `Refused(Unsupported)` with no request, and NOT_SERVED.md names it
-/// exactly when it is off.
+/// is settled by one read. The switch, `EDIT_COMMENT_SERVED`, is on in
+/// this release (tehas-app/tehas-plugin-github#57 served the read of a
+/// comment's editor): the method is served, and NOT_SERVED.md no longer
+/// names it.
 #[test]
 fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
     let m = mapping();
@@ -1115,21 +1173,16 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
         &none(),
         &marked_at(),
     );
-    if wb::EDIT_COMMENT_SERVED {
-        assert_eq!(
-            got.as_deref(),
-            Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
-        );
-        assert_eq!(methods(&fake), ["GET", "PATCH"]);
-        assert_eq!(
-            fake.asked[1].path,
-            "/repos/{owner}/{repo}/issues/comments/{id}"
-        );
-        assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
-    } else {
-        assert_eq!(got, unsupported());
-        assert!(fake.asked.is_empty());
-    }
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        fake.asked[1].path,
+        "/repos/{owner}/{repo}/issues/comments/{id}"
+    );
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
     // A PATCH that may have landed is settled by one read: the body
     // sent read back is done.
     let mut fake = host(vec![
@@ -1155,7 +1208,7 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
     );
     assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
 
-    // The switch and NOT_SERVED.md agree.
+    // The switch is on, and NOT_SERVED.md no longer names the method.
     let not_served = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/replay/NOT_SERVED.md"),
     )
@@ -1163,7 +1216,7 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
     let row = not_served
         .lines()
         .any(|l| l.starts_with("| blueprint_writes.edit-comment |"));
-    assert_eq!(row, !wb::EDIT_COMMENT_SERVED);
+    assert!(!row, "NOT_SERVED.md still names the served method");
 }
 
 /// The question comment, its marker in, edited (in-tree :1350): the body
