@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "32744f9f57158ca108256bc424411ba804847b05fa7ac7b863b6c95b54d829bd"
+ROUTES_SHA256 = "7d8394774c8f1b75ce67ea12679bea3326e57840242f9f5eef5f12252091d252"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -642,18 +642,21 @@ class Reach(unittest.TestCase):
                     listed.add(paths(row))
             checked += 1 if sent or listed else 0
             if name == "identity.standing":
-                # H15's one exception (the vendored ports' law,
-                # crates/tehas-ports/src/reach.rs): identity.standing
-                # answers only in a row of its own. This plugin's reach
-                # opens no such row: its account read rides the account
-                # row's /user/{id}, which the law forbids to list the
-                # method, and its permission read stands under the root.
-                # What still holds, and is held here: every row that
-                # lists the method must be a route the entry sends.
-                self.assertTrue(
-                    listed <= sent,
-                    f"{name}: a row lists it for a route it does not send",
-                )
+                # The standing entry is proved by its own named law,
+                # not by this pair: tests/standing_rows_laws.rs,
+                # no_row_of_the_reach_lists_the_standing_method, holds
+                # that no row of this reach lists the standing method,
+                # that every row listing it (there are none today) is a
+                # route the entry sends, and that the entry's two reads
+                # classify as proved: the account read at the factory
+                # row's route /user/{id}, the permission read under the
+                # root. The vendored standing-row law of
+                # crates/tehas-ports/src/reach.rs (H15) admits the
+                # method into a row of itself alone and the reach opens
+                # no such row, so the equality of sends and listings
+                # cannot hold for this entry; the law's probe fails
+                # loudly once a re-vendor lifts that cause.
+                continue
             else:
                 self.assertEqual(
                     sorted(sent),
