@@ -360,6 +360,42 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             },
         ),
     );
+    add(
+        "ticket-writes.stop_waiting",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.stop_waiting")
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-7.json")),
+                )
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-12.json")),
+                )
+                .on(
+                    "issues.blocked_by",
+                    ok(200, br#"[{"id":3001230012,"number":12}]"#.to_vec()),
+                )
+                .on(
+                    "issues.unwait",
+                    ok(
+                        200,
+                        br#"{"issue":{"number":7},"blocking_issue":{"number":12}}"#.to_vec(),
+                    ),
+                ),
+            None,
+            strings(&["7", "12"]),
+            |w| {
+                let _ = writes_tickets::stop_waiting(
+                    w,
+                    &seven(),
+                    &wit::Item::Ticket(wit::TicketKey::Number("12".to_string())),
+                );
+            },
+        ),
+    );
 
     // The step: four drives, one part each, held together by the entry:
     // the note's POST timing out settles on the notes, the mark and the
