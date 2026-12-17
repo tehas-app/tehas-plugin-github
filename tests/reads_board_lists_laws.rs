@@ -7,8 +7,11 @@
 //! queue of recorded answers and keeps what it was asked — every
 //! variable named, so a law holds the read to one ask where one
 //! suffices. The answers are the recordings of
-//! `tests/recorded/reads_board_lists/`, save the page-cap law, whose
-//! forty pages no recording holds. The world's records answer `Debug`
+//! `tests/recorded/reads_board_lists/`, save the laws that compose
+//! their answers in code, whose shapes no recording holds: the page-cap
+//! law's forty pages, the page that says more and names no cursor, the
+//! number a later page repeats, and the closed row the site stamps
+//! with nothing. The world's records answer `Debug`
 //! and not `PartialEq`, so a whole value is held by its fields.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -177,6 +180,45 @@ fn target(
     reads_board_lists::target_work(host, closers, bound)
 }
 
+/// One closed row of the composed pages, of the shape the recordings
+/// give, number `number`, closed at the time these laws keep.
+fn closed_row(number: u64) -> Value {
+    json!({
+        "number": number,
+        "title": format!("Issue {number}"),
+        "body": format!("Text of issue {number}"),
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "url": format!("https://github.com/acme/widget/issues/{number}"),
+        "createdAt": "2026-11-19T10:00:00Z",
+        "updatedAt": "2026-11-20T12:00:00Z",
+        "closedAt": "2026-11-20T10:00:00Z",
+        "author": null,
+        "issueType": null,
+        "milestone": null,
+        "labels": {"totalCount": 0, "nodes": []},
+        "parent": null,
+        "comments": {"totalCount": 0},
+        "assignees": {"totalCount": 0, "nodes": []},
+        "blockedBy": {"totalCount": 0, "nodes": []},
+        "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+        "mentions": {"totalCount": 0, "nodes": []},
+    })
+}
+
+/// One page answer of the closed list: `nodes` under the count it
+/// stands by, the page info saying whether more follows and naming the
+/// cursor to continue from, if it names one.
+fn closed_page(total: u64, nodes: Vec<Value>, more: bool, cursor: Option<&str>) -> Vec<u8> {
+    json!({"data": {"repository": {"databaseId": 42, "issues": {
+        "totalCount": total,
+        "pageInfo": {"hasNextPage": more, "endCursor": cursor},
+        "nodes": nodes,
+    }}}})
+        .to_string()
+        .into_bytes()
+}
+
 /// The closed queue is asked at the stamp, once, and answers its ticket
 /// whole: the one ask names the asked second written the way the site
 /// reads it and no cursor on a first page, the item answers its digest
@@ -307,6 +349,37 @@ fn an_item_that_cannot_be_vouched_is_unread_alone_and_the_others_stay() {
     assert!(item(&got, "5").is_none());
 }
 
+/// The closed field intent of the target list, pinned beside the
+/// parity reference: a row the site calls closed whose closed stamp is
+/// null is no disagreement for a list that holds its rows whatever
+/// their state and holds none to an asked time — the row answers whole
+/// with the closed field empty, the time the site never gave standing
+/// unwritten, nothing guessed.
+#[test]
+fn a_closed_target_row_with_no_stamp_answers_whole_with_the_field_empty() {
+    let mut row = closed_row(9);
+    row["closedAt"] = Value::Null;
+    let mut host = Fake::default();
+    host.answer(BOARD_TARGET, Ok(answered(closed_page(1, vec![row], false, None))));
+    let got = target(&mut host, false, 5).expect("the closed row answers whole");
+    assert_eq!(host.operations(), vec![BOARD_TARGET], "one ask where one suffices");
+    assert!(
+        host.variables(0).is_empty(),
+        "the milestone is the port call's word: the component names none of its own"
+    );
+    assert_eq!(entries(&got), vec![("9".to_string(), "ok".to_string())]);
+    let work = item(&got, "9").expect("the closed row whole");
+    assert!(
+        matches!(work.ticket.digest.state, world::TicketState::Closed(_)),
+        "{:?} is not the closed word of the row",
+        work.ticket.digest.state
+    );
+    assert_eq!(
+        work.ticket.closed, None,
+        "the site called the row closed and gave no stamp: the closed field stands empty"
+    );
+}
+
 /// A cursor text this component never wrote is the ports'
 /// `Refused(Invalid)` before the ask that would carry it: the page
 /// that says more follows and names a text outside the table's rule
@@ -324,6 +397,69 @@ fn a_cursor_this_component_never_wrote_is_refused_before_the_ask() {
         host.operations(),
         vec![BOARD_CLOSED],
         "the ask that would carry the cursor is never made"
+    );
+}
+
+/// A page that says more follows yet names no cursor to continue from
+/// is the ports' `Refused(Invalid)`, recorded for the whole read and
+/// persisted as nothing: the read holds no text its next ask could
+/// carry, so the ask that would continue is never made and no part of
+/// the list is handed over as the whole.
+#[test]
+fn a_page_that_says_more_with_no_cursor_to_name_is_refused_and_persists_nothing() {
+    let mut host = Fake::default();
+    host.answer(BOARD_CLOSED, Ok(answered(closed_page(0, Vec::new(), true, None))));
+    let err = closed(&mut host, SINCE, false, 5)
+        .expect_err("more follows under a cursor the page never named");
+    assert!(
+        matches!(err, Outcome::Refused(Refusal::Invalid)),
+        "{err:?} is not the ports' Refused(Invalid)"
+    );
+    assert_eq!(
+        host.operations(),
+        vec![BOARD_CLOSED],
+        "the ask that would carry the missing cursor is never made"
+    );
+    assert_eq!(
+        host.variables(0),
+        vec![("since".to_string(), STAMP.to_string())],
+        "the one page asked named the stamp and no cursor"
+    );
+}
+
+/// The seen-set across pages: a number a later page repeats is no
+/// list, the same ticket answered twice under one count. The read is
+/// `Unread(Inconsistent)` on the page that repeats it, each page it
+/// walked held to its own ask: the stamp on the first, the stamp and
+/// the answered cursor on the second.
+#[test]
+fn a_number_a_later_page_repeats_is_inconsistent() {
+    let mut host = Fake::default();
+    host.answer(BOARD_CLOSED, Ok(answered(closed_page(2, vec![closed_row(12)], true, Some(CURSOR)))));
+    host.answer(BOARD_CLOSED, Ok(answered(closed_page(2, vec![closed_row(12)], false, None))));
+    let err = closed(&mut host, SINCE, false, 5)
+        .expect_err("a number answered twice is no list");
+    assert!(
+        matches!(err, Outcome::Unread(Unread::Inconsistent)),
+        "{err:?} is not the ports' Inconsistent"
+    );
+    assert_eq!(
+        host.operations(),
+        vec![BOARD_CLOSED, BOARD_CLOSED],
+        "the read failed on the page that repeated the number"
+    );
+    assert_eq!(
+        host.variables(0),
+        vec![("since".to_string(), STAMP.to_string())],
+        "the first page named no cursor"
+    );
+    assert_eq!(
+        host.variables(1),
+        vec![
+            ("since".to_string(), STAMP.to_string()),
+            ("after".to_string(), CURSOR.to_string()),
+        ],
+        "the second page carried the stamp and the cursor the first answered"
     );
 }
 
