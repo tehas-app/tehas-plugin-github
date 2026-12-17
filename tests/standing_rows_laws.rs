@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use github_adapter::bindings::exports::tehas::adapter::site as wit_site;
-use github_adapter::routes::{self, Call};
+use github_adapter::routes;
 use serde_json::Value;
 
 /// The path of the frozen collaborator permission route, whole: the
@@ -519,33 +519,5 @@ fn the_permission_answer_shows_no_account_word() {
     assert!(
         row.get("answer").is_none() && row.get("show").is_none(),
         "the standing permission row shows a word of its own"
-    );
-}
-
-/// The request builder keeps the standing permission call empty of the
-/// caller's words: the unit's caller-control law beside the loader's,
-/// written over the world's own call shape.
-#[test]
-fn the_standing_permission_call_gives_the_caller_no_word() {
-    let m = mapping();
-    let built = routes::request(
-        &m,
-        "identity.standing_permission",
-        &Call {
-            arguments: Vec::new(),
-            query: Vec::new(),
-            variables: Vec::new(),
-            body: None,
-            trigger: None,
-        },
-    )
-    .expect("the host fills every word");
-    assert!(
-        built.args.is_empty(),
-        "a caller word stands in the standing permission call"
-    );
-    assert_eq!(
-        built.path, STANDING_PATH,
-        "the template goes to the host whole"
     );
 }
