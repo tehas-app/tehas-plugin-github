@@ -4,15 +4,24 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::spec::{BlueprintSpec, ChangeSpec, TicketSpec};
-use super::state::{lock, nz, split_key, AccountRec, ChangeRec, Layout, ReleaseRec, State};
+use super::state::{
+    lock, nz, split_key, AccountRec, ChangeRec, CommitRec, Layout, ReleaseRec, State,
+};
+
+/// The rows the credential port reads, and the port over them. Beside
+/// this file, named for the port it answers.
+#[path = "credential.rs"]
+mod credential;
+pub use credential::{FAKE_APP, FAKE_CLIENT, FAKE_KEY};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Account, AccountId, AccountKind, Actor, At, BlueprintNo, Branch, ChangeEvent, ChangeNo,
-    ChangeState, Check, CommentId, CommitId, DeployCredential, Edit, Got, Keyring, Kind, Links,
-    Mark, MarkId, Mergeable, PersonKey, ProjectId, ProjectName, Realm, Release, RepoPath, Scope,
-    Secret, SignInCode, Standing, Tag, TagName, Target, TargetId, TicketKey, Token, Write,
+    Account, AccountId, AccountKind, Actor, At, BlueprintNo, Branch, ChangeEvent, ChangeHappened,
+    ChangeNo, ChangeState, Check, CommentId, CommitId, DeployCredential, Edit, Got, Keyring, Kind,
+    Links, Mark, MarkId, Mergeable, PersonKey, ProjectId, ProjectName, Realm, Release, RepoPath,
+    Scope, Secret, SetupCode, SignInCode, Standing, Tag, TagName, Target, TargetId, TicketKey,
+    Token, Write,
 };
 
 /// A status tehas posts on a commit, as a plugin's hook does. The fake's
@@ -98,6 +107,9 @@ pub struct Wrote {
 #[derive(Debug, Clone)]
 pub struct World {
     pub(crate) state: Arc<Mutex<State>>,
+    /// The rows of the credential port: the App, its installations,
+    /// its codes and its minted tokens, made with the world and empty.
+    pub(crate) credential: Arc<Mutex<credential::CredRows>>,
     clock: Clock,
 }
 
@@ -129,6 +141,7 @@ impl World {
     fn of(layout: Layout) -> Self {
         Self {
             state: Arc::new(Mutex::new(State::new(layout))),
+            credential: Arc::new(Mutex::new(credential::CredRows::default())),
             clock: Clock::new(At::new(1_000_000)),
         }
     }
@@ -552,8 +565,11 @@ impl World {
                     c
                 }
             };
-            let author =
-                Some(s.account(spec.author.as_deref().unwrap_or(FACTORY), Realm::CodeHost));
+            let author = if spec.authorless {
+                None
+            } else {
+                Some(s.account(spec.author.as_deref().unwrap_or(FACTORY), Realm::CodeHost))
+            };
             let base_commit = s.branch_at(&base).unwrap_or_else(|| head_commit.clone());
             let seq = s.bump();
             let no = ChangeNo::from(nz(n));
@@ -650,6 +666,178 @@ impl World {
         let c = s.new_commit(parents, message, by, Vec::new());
         s.set_branch(&name, c.clone());
         c
+    }
+
+    /// End change `no` as a person does on the site, between two reads:
+    /// an open change becomes closed now and its events say so. It writes
+    /// nothing to the record of writes. No such change, or one already
+    /// ended: nothing changes.
+    pub fn close_change(&self, no: u64) {
+        let no = ChangeNo::from(nz(no));
+        let mut s = self.lock();
+        let Some(at) = s.change_at(no) else {
+            return;
+        };
+        if s.changes[at].state != ChangeState::Open {
+            return;
+        }
+        let now = self.now();
+        let seq = s.bump();
+        let by = Some(s.account(OPERATOR, Realm::CodeHost));
+        s.changes[at].state = ChangeState::Closed { at: now };
+        s.changes[at].seq = seq;
+        s.changes[at].events.push(ChangeEvent {
+            what: ChangeHappened::Closed,
+            by,
+            at: now,
+            committed: None,
+        });
+    }
+
+    /// Merge change `no` as a person does on the site, between two reads:
+    /// its base branch gains a merge commit of its head made by `by`, and
+    /// the change becomes merged. It closes nothing it closes and writes
+    /// nothing to the record of writes: the law it serves is the change's
+    /// state between reads. No such change, or one not open: nothing
+    /// changes.
+    pub fn merge_change(&self, no: u64, by: &str) {
+        let no = ChangeNo::from(nz(no));
+        let mut s = self.lock();
+        let Some(at) = s.change_at(no) else {
+            return;
+        };
+        if s.changes[at].state != ChangeState::Open {
+            return;
+        }
+        let (head, base, title) = (
+            s.changes[at].head_commit.clone(),
+            s.changes[at].base.clone(),
+            s.changes[at].title.clone(),
+        );
+        let Some(base_tip) = s.branch_at(&base) else {
+            return;
+        };
+        let files = s.commit(&head).map(|k| k.files.clone()).unwrap_or_default();
+        let commit = s.new_commit(vec![base_tip, head], &title, by, files);
+        s.set_branch(&base, commit.clone());
+        let now = self.now();
+        let seq = s.bump();
+        let account = Some(s.account(by, Realm::CodeHost));
+        s.changes[at].state = ChangeState::Merged {
+            at: now,
+            by: account.clone(),
+            commit: Some(commit),
+        };
+        s.changes[at].seq = seq;
+        s.changes[at].events.push(ChangeEvent {
+            what: ChangeHappened::Merged,
+            by: account,
+            at: now,
+            committed: None,
+        });
+    }
+
+    /// Open change `no` again, as a person does on the site between two
+    /// reads: the list and the question answer it open now, and its
+    /// activity says so. The test side twin of `close_change`: it writes
+    /// nothing to the record of writes. No such change, or one already
+    /// open: nothing changes.
+    pub fn reopen_change(&self, no: u64) {
+        let no = ChangeNo::from(nz(no));
+        let mut s = self.lock();
+        let Some(at) = s.change_at(no) else {
+            return;
+        };
+        if s.changes[at].state == ChangeState::Open {
+            return;
+        }
+        let now = self.now();
+        let seq = s.bump();
+        let by = Some(s.account(OPERATOR, Realm::CodeHost));
+        s.changes[at].state = ChangeState::Open;
+        s.changes[at].seq = seq;
+        s.changes[at].events.push(ChangeEvent {
+            what: ChangeHappened::Reopened,
+            by,
+            at: now,
+            committed: None,
+        });
+    }
+
+    /// The site forgets change `no`: lists and questions about it answer
+    /// as they do for a number it knows nothing of. The test side move a
+    /// person's deletion leaves behind, which no method of the port has.
+    pub fn remove_change(&self, no: u64) {
+        let no = ChangeNo::from(nz(no));
+        let mut s = self.lock();
+        s.changes.retain(|c| c.no != no);
+    }
+
+    /// Put a commit with exactly the id `sha` on `branch` and move the
+    /// branch to it: the law's way to answer a read with the very commit
+    /// id its own git made, so the head the host answers and the head of
+    /// the checkout are one and the same commit. An open change from the
+    /// branch follows the head, as `push` moves it.
+    pub fn head_at(&self, branch: &str, sha: &str) -> CommitId {
+        let name = Branch::new(branch).expect("a branch");
+        let id = CommitId::new(sha).expect("forty hex digits");
+        let mut s = self.lock();
+        if !s.commits.iter().any(|c| c.id == id) {
+            let parent = s.branch_at(&name).into_iter().collect();
+            s.commits.push(CommitRec {
+                id: id.clone(),
+                parents: parent,
+                message: "as the host made it".to_string(),
+                by: FACTORY.to_string(),
+                files: Vec::new(),
+            });
+        }
+        s.set_branch(&name, id.clone());
+        id
+    }
+
+    /// Edit change `no` as a person does on the site between two reads:
+    /// its title, its description, and the time the site gives for the
+    /// edit, taken from the clock. A title alone is what the fixtures of
+    /// a rename held: the time stays where it was. It writes nothing to
+    /// the record of writes: this is the site's own edit, not the caller's.
+    /// No such change: nothing changes.
+    pub fn edit_change(&self, no: u64, title: Option<&str>, body: Option<&str>) {
+        let no = ChangeNo::from(nz(no));
+        let mut s = self.lock();
+        let Some(at) = s.change_at(no) else {
+            return;
+        };
+        if let Some(t) = title {
+            s.changes[at].title = t.to_string();
+        }
+        if let Some(b) = body {
+            s.changes[at].body = b.to_string();
+            let now = self.now();
+            s.changes[at].edited = Some(now);
+            let seq = s.bump();
+            s.changes[at].seq = seq;
+        }
+    }
+
+    /// The site loses the author of a change: its answer carries none, as
+    /// a host does for an account it no longer names.
+    pub fn unauthor_change(&self, no: u64) {
+        let no = ChangeNo::from(nz(no));
+        let mut s = self.lock();
+        if let Some(at) = s.change_at(no) {
+            s.changes[at].author = None;
+        }
+    }
+
+    /// The site loses `branch`: reads of it answer the `None` they give
+    /// for a branch there is no more, whatever the default branch is
+    /// called. The test side move behind the answer already in the port's
+    /// shape.
+    pub fn forget_branch(&self, branch: &str) {
+        let name = Branch::new(branch).expect("a branch");
+        let mut s = self.lock();
+        s.branches.retain(|(b, _)| *b != name);
     }
 
     /// Write a file at a new commit on `branch`.
@@ -915,6 +1103,108 @@ impl World {
     pub fn clear_broken_comments(&self) {
         self.lock().broken_comments.clear();
     }
+
+    /// The App installed on `project`, the site recording its id as `id`:
+    /// a mint of that project answers its `id`, and `Credentials::app`
+    /// counts it among the installed.
+    pub fn install(self, project: &str, id: &str) -> Self {
+        let name = ProjectName::new(project);
+        {
+            let mut rows = lock(&self.credential);
+            rows.installs.retain(|(p, _)| *p != name);
+            rows.installs.push((name, ProjectId::new(id)));
+        }
+        self
+    }
+
+    /// The App of the world: its account, and each permission it holds
+    /// with its level, in the site's words. Without it the site knows
+    /// no App.
+    pub fn with_app(self, login: &str, grants: &[(&str, &str)]) -> Self {
+        self.lock()
+            .add_account(login, AccountKind::Bot, Standing::None);
+        {
+            let mut rows = lock(&self.credential);
+            rows.app = Some((
+                login.to_string(),
+                grants
+                    .iter()
+                    .map(|(permission, level)| (permission.to_string(), level.to_string()))
+                    .collect(),
+            ));
+        }
+        self
+    }
+
+    /// A finished sign-in that hands back `account` for `code`, good
+    /// once: the credential port's exchange, `Credentials::signed_in`.
+    pub fn with_code(self, code: &str, account: &str) -> Self {
+        {
+            let mut s = self.lock();
+            if !s.accounts.iter().any(|a| a.login == account) {
+                s.add_account(account, AccountKind::Person, Standing::Read);
+            }
+        }
+        {
+            let mut rows = lock(&self.credential);
+            rows.codes
+                .push((SignInCode::new(code), account.to_string(), false));
+        }
+        self
+    }
+
+    /// A setup code the page handed out, good once: what
+    /// `Credentials::app_made` is asked for.
+    pub fn with_setup_code(self, code: &str) -> Self {
+        {
+            let mut rows = lock(&self.credential);
+            rows.setup.push((SetupCode::new(code), false));
+        }
+        self
+    }
+
+    /// Spend `code`, an exchange's or a setup's, away from the port:
+    /// the next exchange answers as one that may already be spent.
+    pub fn spend_code(&self, code: &str) {
+        let sign_in = SignInCode::new(code);
+        let setup = SetupCode::new(code);
+        let mut rows = lock(&self.credential);
+        for (c, _, spent) in &mut rows.codes {
+            if *c == sign_in {
+                *spent = true;
+            }
+        }
+        for (c, spent) in &mut rows.setup {
+            if *c == setup {
+                *spent = true;
+            }
+        }
+    }
+
+    /// Take the App's grant for `scope` away: its mint answers
+    /// `Forbidden`, every other scope whole.
+    pub fn lose_grant(&self, scope: Scope) {
+        let mut rows = lock(&self.credential);
+        if !rows.lost_grants.contains(&scope) {
+            rows.lost_grants.push(scope);
+        }
+    }
+
+    /// Take the permission `name` away from the App: its facts no longer
+    /// hold it. A `full` mint still answers: a full token may lack what
+    /// the caller's need does not name.
+    pub fn lose_permission(&self, name: &str) {
+        let mut rows = lock(&self.credential);
+        if !rows.lost_permissions.contains(&name.to_string()) {
+            rows.lost_permissions.push(name.to_string());
+        }
+    }
+
+    /// Every token the world's sites minted, by scope and project,
+    /// oldest first.
+    pub fn minted(&self) -> Vec<(Scope, ProjectName)> {
+        lock(&self.credential).minted.clone()
+    }
 }
 
 impl Links for World {
@@ -947,12 +1237,15 @@ impl Links for World {
 /// The world is its own keyring: the persons, deploy credentials and given
 /// tokens its builders added, and the keys it was told were signed out.
 impl Keyring for World {
-    fn secret(&self, key: &PersonKey) -> Option<Secret> {
+    fn secret(&self, key: &PersonKey) -> Option<Token> {
         let s = self.lock();
-        s.persons
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, login)| Secret::new(format!("secret-{login}")))
+        let login = s.persons.iter().find(|(k, _)| k == key)?.1.clone();
+        drop(s);
+        let now = self.now();
+        Some(Token::new(
+            Secret::new(format!("secret-{login}")),
+            At::new(now.secs() + super::site::TOKEN_LIFE),
+        ))
     }
 
     fn deploy(&self, key: &PersonKey) -> Option<DeployCredential> {
