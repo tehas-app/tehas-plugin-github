@@ -54,7 +54,11 @@ fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
         ("identity", "me", "Viewer"),
         ("identity", "standing", "identity.user_by_id"),
-        ("identity", "standing-permission", "identity.permission"),
+        (
+            "identity",
+            "standing-permission",
+            "identity.standing_permission",
+        ),
         ("identity", "account-by-login", "identity.user_by_login"),
         ("identity", "assignable", "identity.user_by_id"),
         ("identity", "assignable-check", "identity.assignee_check"),
@@ -64,9 +68,11 @@ fn the_served_reads_are_the_reads_the_component_answers() {
 }
 
 /// The standing read through the bound fake host: the account read
-/// of the id asks `/user/{id}` with the one word, and the
-/// permission read follows with the login that answer gives; Bob's
-/// grant, `write` by role and word alike, answers `Write`.
+/// of the id asks `/user/{id}` with the one word, and the permission
+/// read follows on the standing route, whole and wordless: its three
+/// words are the host's, the instance pair and the login of the
+/// account whose credential the call took (tehas-plugin-github#244);
+/// Bob's grant, `write` by role and word alike, answers `Write`.
 #[test]
 fn the_standing_read_asks_the_account_then_the_permission_of_its_login() {
     let (got, asked) = through(
@@ -82,11 +88,11 @@ fn the_standing_read_asks_the_account_then_the_permission_of_its_login() {
     assert_eq!(asked[0].args, vec![("id".to_string(), "102".to_string())]);
     assert_eq!(
         asked[1].path,
-        "/repos/{owner}/{repo}/collaborators/{login}/permission"
+        "/repos/{owner}/{name}/collaborators/{account-login}/permission"
     );
-    assert_eq!(
-        asked[1].args,
-        vec![("login".to_string(), "Bob".to_string())]
+    assert!(
+        asked[1].args.is_empty(),
+        "the standing permission call carries no word of the caller: the taken login is the call's own"
     );
 }
 
