@@ -2434,18 +2434,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
     let running = || wit_site::Mark::State(State::Running);
     let all = || change_filter(world::ChangeStates::All);
     let open = || change_filter(world::ChangeStates::Open);
-    let any_of = || filter_of(None, Vec::new(), vec![epic(), running()], None, None);
-    let kind = || {
-        filter_of(
-            None,
-            Vec::new(),
-            Vec::new(),
-            Some(wit_site::Kind::Bug),
-            None,
-        )
-    };
-    let target = || filter_of(None, Vec::new(), Vec::new(), None, Some("3".to_string()));
-    let one = || filter_of(None, vec![epic()], Vec::new(), None, None);
     let key = || wit_site::TicketKey::Key("ABC-1".to_string());
     let before: Vec<(&str, bool)> = vec![
             (
