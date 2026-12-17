@@ -47,9 +47,16 @@ pub const ACCOUNT_BY_ID: &str = "identity.user_by_id";
 /// The account read of a login.
 pub const ACCOUNT_BY_LOGIN: &str = "identity.user_by_login";
 
-/// The collaborator permission read of one account on the instance's
-/// repository.
+/// The frozen collaborator permission read of one arbitrary account on
+/// the instance's repository: the code host's may-write reader still
+/// asks this route, its login named by the component.
 pub const PERMISSION: &str = "identity.permission";
+
+/// The collaborator permission read of the very account whose
+/// credential the call took, the standing read's own permission half
+/// (tehas-plugin-github#238, standing with #244). The route's three
+/// words are all the host's, so the call that asks it carries none.
+pub const STANDING_PERMISSION: &str = "identity.standing_permission";
 
 /// GitHub's check whether an account may be assigned on the instance's
 /// repository.
@@ -71,6 +78,21 @@ fn unread(word: Unread) -> Outcome {
 fn word_call(name: &str, value: &str) -> Call {
     Call {
         arguments: vec![(name.to_string(), value.to_string())],
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The call of a route whose every word is the host's: no argument, no
+/// query, nothing of the caller. The standing permission route is that
+/// call's own: the taken login stands in the template for the host to
+/// fill, and a caller value for it builds nothing (the `taken` arms of
+/// [`crate::routes`], tehas-plugin-github#238).
+fn host_call() -> Call {
+    Call {
+        arguments: Vec::new(),
         query: Vec::new(),
         variables: Vec::new(),
         body: None,
@@ -307,10 +329,14 @@ enum Pass {
 }
 
 /// One pass of [`standing`] (the factory's `standing_once`): the
-/// account read, then the permission read. An organisation holds no
-/// standing of its own on a repository, and an App no collaborator
-/// permission: both answer `Standing::None` from the account read
-/// alone, without the permission read.
+/// account read, then the permission read of the same account under the
+/// credential the call took. Its route gives the component no word to
+/// name: the taken login is the call's own, and a caller value for it
+/// builds nothing ([`host_call`]). An organisation holds no standing of
+/// its own on a repository, and an App no collaborator permission: both
+/// answer `Standing::None` from the account read alone, without the
+/// permission read. The login the account read gives still carries the
+/// retry: the two passes are held to one login below.
 fn standing_once<A: Ask>(host: &mut A, id: u64) -> Pass {
     let answer = match host.ask(ACCOUNT_BY_ID, word_call("id", &id.to_string())) {
         Ok(answer) => answer,
@@ -323,7 +349,7 @@ fn standing_once<A: Ask>(host: &mut A, id: u64) -> Pass {
         }
         Err(word) => return Pass::Answer(Err(unread(word))),
     };
-    match host.ask(PERMISSION, word_call("login", &login)) {
+    match host.ask(STANDING_PERMISSION, host_call()) {
         Ok(answer) => Pass::Answer(read_permission(&answer.body, id).map_err(unread)),
         Err(Outcome::NotFound) => Pass::Unfound(login),
         Err(other) => Pass::Answer(Err(other)),
@@ -332,8 +358,9 @@ fn standing_once<A: Ask>(host: &mut A, id: u64) -> Pass {
 
 /// The standing of the account `who` on the instance's repository, as
 /// the factory's `standing`: the account read of the id, then the
-/// permission read by the login that id has now, the answer's grant
-/// word read through the cap. `NotFound` when no account has the id,
+/// permission read of that account under the credential the call took,
+/// its login the host's own word, the answer's grant word read through
+/// the cap. `NotFound` when no account has the id,
 /// or when the permission read finds nothing twice under the same
 /// login (a repository the token cannot see); an account with no access
 /// answers `Standing::None` (on a public repository GitHub answers

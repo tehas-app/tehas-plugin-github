@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "7d8394774c8f1b75ce67ea12679bea3326e57840242f9f5eef5f12252091d252"
+ROUTES_SHA256 = "47d2ea09e981ddedc1f646b008d6f90151d7a03f2f954339ea36d72cd3cabd4e"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -649,8 +649,8 @@ class Reach(unittest.TestCase):
                 # that every row listing it (there are none today) is a
                 # route the entry sends, and that the entry's two reads
                 # classify as proved: the account read at the factory
-                # row's route /user/{id}, the permission read under the
-                # root. The vendored standing-row law of
+                # row's route /user/{id}, the permission read on the
+                # unit's own taken row. The vendored standing-row law of
                 # crates/tehas-ports/src/reach.rs (H15) admits the
                 # method into a row of itself alone and the reach opens
                 # no such row, so the equality of sends and listings
