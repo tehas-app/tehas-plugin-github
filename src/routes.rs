@@ -426,11 +426,7 @@ impl Mapping {
                 // The word is no general licence: at most one variable
                 // of a route may ask it, and only the route the single
                 // path row of the carrier table names.
-                let carried = r
-                    .variables
-                    .iter()
-                    .filter(|v| v.source == "carried")
-                    .count();
+                let carried = r.variables.iter().filter(|v| v.source == "carried").count();
                 carried <= 1
                     && r.variables.iter().all(|v| match v.source.as_str() {
                         "instance" => matches!(v.name.as_str(), "owner" | "repo"),
@@ -569,9 +565,9 @@ pub fn read_field(operation: &str) -> Option<&'static str> {
 /// The row that carries a word into the body field `key` of a write of
 /// `write`: None where no row pairs the two.
 pub fn body_row(write: &str, key: &str) -> Option<&'static Carrier> {
-    CARRIED.iter().find(|c| {
-        c.write == write && matches!(c.position, Position::Body(k) if k == key)
-    })
+    CARRIED
+        .iter()
+        .find(|c| c.write == write && matches!(c.position, Position::Body(k) if k == key))
 }
 
 /// The row that carries a word into the path of a write of `write`:
@@ -579,7 +575,9 @@ pub fn body_row(write: &str, key: &str) -> Option<&'static Carrier> {
 /// path row, and its route word rule admits the `carried` source on its
 /// write alone.
 pub fn path_row(write: &str) -> Option<&'static Carrier> {
-    CARRIED.iter().find(|c| c.write == write && matches!(c.position, Position::Path(_)))
+    CARRIED
+        .iter()
+        .find(|c| c.write == write && matches!(c.position, Position::Path(_)))
 }
 
 /// Whether `ty` names a plain value the adapter may name on a persisted
@@ -1480,6 +1478,12 @@ mod tests {
             tehas_ports::Source::Argument => "argument",
             tehas_ports::Source::Intent => "intent",
             tehas_ports::Source::Adapter => "adapter",
+            // The two sources of the credential ports' rows: the
+            // holder's word and the word a call took from its own
+            // earlier answer. No row of this plugin's reach carries them
+            // yet, so no route of the table is spelled with either.
+            tehas_ports::Source::Holder => "holder",
+            tehas_ports::Source::Taken => "taken",
         }
     }
 
@@ -1603,10 +1607,9 @@ mod tests {
         assert_eq!(path.len(), 1, "the table carries one path figure");
         assert_eq!(path[0].write, "issues.unwait");
         assert!(
-            !CARRIED
-                .iter()
-                .any(|row| row.write == "issues.unwait"
-                    && matches!(row.position, Position::Body(_))),
+            !CARRIED.iter().any(
+                |row| row.write == "issues.unwait" && matches!(row.position, Position::Body(_))
+            ),
             "a body of the remove would put a foreign figure past the gate"
         );
     }
@@ -1638,20 +1641,24 @@ mod tests {
         let on_another = remove("").replace("issues.unwait", "issues.wait");
         assert!(load(&on_another).is_err(), "only the remove carries");
         // A second carried figure on the same route.
-        let second = remove(
-            r#",{"name":"blocker_id","ty":"number","source":"carried"}"#,
-        );
+        let second = remove(r#",{"name":"blocker_id","ty":"number","source":"carried"}"#);
         assert!(load(&second).is_err(), "one figure stands on the path");
         // A figure of no number type, of another name, of a locator's
         // name, and a figure on a read, all refuse alike.
-        let soft = remove("").replace(r#""issue_id","ty":"number""#, r#""issue_id","ty":"text(8)""#);
+        let soft = remove("").replace(
+            r#""issue_id","ty":"number""#,
+            r#""issue_id","ty":"text(8)""#,
+        );
         assert!(load(&soft).is_err(), "the path holds a number alone");
         let renamed = remove("").replace(r#""name":"issue_id""#, r#""name":"blocker""#);
         assert!(load(&renamed).is_err(), "the figure is the position's name");
         let locator = remove("").replace(r#""name":"issue_id""#, r#""name":"user""#);
         assert!(load(&locator).is_err(), "a locator's name is no figure");
         let read = remove("").replace(r#""method":"DELETE""#, r#""method":"GET""#);
-        assert!(load(&read).is_err(), "a read is no place for a foreign figure");
+        assert!(
+            load(&read).is_err(),
+            "a read is no place for a foreign figure"
+        );
     }
 }
 
