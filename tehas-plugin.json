@@ -353,6 +353,30 @@
             },
             "show": []
           }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/repos/{owner}/{name}/collaborators/{account-login}/permission",
+          "vars": {
+            "owner": { "ty": "word", "source": "instance" },
+            "name": { "ty": "word", "source": "instance" },
+            "account-login": { "ty": "login", "source": "taken" }
+          },
+          "keys": {},
+          "credential": "taken",
+          "methods": ["credentials.standing_permission"]
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/users/{group}",
+          "vars": {
+            "group": { "ty": "login", "source": "argument" }
+          },
+          "keys": {},
+          "credential": "taken",
+          "methods": ["credentials.is_group"]
         }
       ],
       "chosen": [
