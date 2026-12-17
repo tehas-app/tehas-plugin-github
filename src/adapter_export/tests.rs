@@ -1117,13 +1117,6 @@ pub(crate) fn text() -> world::Body {
     world::Body::Text("text".to_string())
 }
 
-pub(crate) fn edit() -> wit_site::MarkerEdit {
-    wit_site::MarkerEdit {
-        set: Vec::new(),
-        drop: Vec::new(),
-    }
-}
-
 pub(crate) fn change() -> wit_site::NewChange {
     wit_site::NewChange {
         head: "topic".to_string(),
