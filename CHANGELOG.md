@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.6 (2026-12-17)
+
+The sixth alpha of the plugin line for the 2.2 cores. It serves the last
+windows from walked pages, the open board and the work item with notes,
+history and closers, the filtered ticket reads from walked pages, the
+container kit with its neutral client and pack rules, and carries the
+factory's manifest schema anew so manifests may name the identity value
+types. Do not run a factory on it yet.
+
+- The last windows answer from walked pages (tehas-app/tehas-plugin-github#221)
+- The board answers open work and the work item with notes, history and closers (tehas-app/tehas-plugin-github#224)
+- The board list laws close their untested arms and the closed field intent stands (tehas-app/tehas-plugin-github#227)
+- The filtered ticket reads answer from walked pages (tehas-app/tehas-plugin-github#228)
+- The container kit arrives: the command line, its neutral client, and the pack rules (tehas-app/tehas-plugin-github#232)
+- The plugin carries the factory's manifest schema anew, so manifests may name the identity value types (tehas-app/tehas-plugin-github#234)
+
 - The plugin carries the factory's manifest schema anew, so manifests may name the identity value types (tehas-app/tehas-plugin-github#231)
 
 ## v2.0.0-alpha.5 (2026-12-17)
