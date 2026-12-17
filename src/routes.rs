@@ -1480,6 +1480,12 @@ mod tests {
             tehas_ports::Source::Argument => "argument",
             tehas_ports::Source::Intent => "intent",
             tehas_ports::Source::Adapter => "adapter",
+            // The two sources of the credential ports' rows (H19, 3.2):
+            // the holder's word and the word a call took from its own
+            // earlier answer. No row of this plugin's reach carries them
+            // yet, so no route of the table is spelled with either.
+            tehas_ports::Source::Holder => "holder",
+            tehas_ports::Source::Taken => "taken",
         }
     }
 

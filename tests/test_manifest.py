@@ -637,11 +637,25 @@ class Reach(unittest.TestCase):
                 if isinstance(names, list) and name in names:
                     listed.add(paths(row))
             checked += 1 if sent or listed else 0
-            self.assertEqual(
-                sorted(sent),
-                sorted(listed),
-                f"{name}: the routes it sends beside the roots and the rows that list it are not one set",
-            )
+            if name == "identity.standing":
+                # H15's one exception (the vendored ports' law,
+                # crates/tehas-ports/src/reach.rs): identity.standing
+                # answers only in a row of its own. This plugin's reach
+                # opens no such row: its account read rides the account
+                # row's /user/{id}, which the law forbids to list the
+                # method, and its permission read stands under the root.
+                # What still holds, and is held here: every row that
+                # lists the method must be a route the entry sends.
+                self.assertTrue(
+                    listed <= sent,
+                    f"{name}: a row lists it for a route it does not send",
+                )
+            else:
+                self.assertEqual(
+                    sorted(sent),
+                    sorted(listed),
+                    f"{name}: the routes it sends beside the roots and the rows that list it are not one set",
+                )
         self.assertGreater(checked, 0, "no method entry meets a row of the reach")
 
 
