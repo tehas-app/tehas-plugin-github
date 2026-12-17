@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "a296b182c3f04fc18cda29590d1c017070570d009b5c356792889235ccbba9db"
+ROUTES_SHA256 = "4ca3dd7a4ef5db093162924169bbe425e223d986ad6be9e4e2a613f2e71a5a5e"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -314,8 +314,10 @@ class Data(unittest.TestCase):
                 # documents alone the paging cursor and the closed
                 # stamp are the component's own words, of the kinds
                 # `cursor` and `datetime` (the runtime law is in
-                # tests/operations_laws.rs), and the by-number comment
-                # edits walk carries its issue number and its page mark.
+                # tests/operations_laws.rs), the by-number comment
+                # edits walk carries its issue number and its page
+                # mark, and the walks of the last window carry their
+                # page mark on the two last-page documents.
                 adapter_word = (
                     route.get("operation")
                     in (
@@ -328,6 +330,10 @@ class Data(unittest.TestCase):
                 ) or (
                     route.get("operation") == "IssueCommentEdits"
                     and name in ("number", "cursor")
+                ) or (
+                    route.get("operation")
+                    in ("IssueEventsLast", "PullEventsLast")
+                    and name == "cursor"
                 )
                 if variable.get("source") == "adapter":
                     self.assertIn(
@@ -335,6 +341,8 @@ class Data(unittest.TestCase):
                         (
                             ("IssueCommentEdits", "number", "number"),
                             ("IssueCommentEdits", "cursor", "cursor"),
+                            ("IssueEventsLast", "cursor", "cursor"),
+                            ("PullEventsLast", "cursor", "cursor"),
                             ("BoardClosed", "after", "cursor"),
                             ("BoardClosed", "since", "datetime"),
                             ("BoardClosedClosers", "after", "cursor"),
