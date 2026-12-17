@@ -78,6 +78,281 @@
           "keys": {},
           "credential": "factory",
           "methods": ["identity.account_by_login"]
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/repos/{owner}/{name}/installation",
+          "vars": {
+            "owner": { "ty": "word", "source": "instance" },
+            "name": { "ty": "word", "source": "instance" }
+          },
+          "keys": {},
+          "credential": "app",
+          "methods": ["credentials.mint", "credentials.app"],
+          "answer": {
+            "take": {
+              "grant": ["id"],
+              "granted": ["permissions"],
+              "account-id": ["account", "id"],
+              "account-login": ["account", "login"]
+            },
+            "equal": { "repository_selection": "selected" }
+          },
+          "app": {
+            "assertion": "jwt-rs256",
+            "levels": ["read", "write", "admin"],
+            "beside": { "metadata": "read" }
+          },
+          "grants": {
+            "full": {
+              "contents": "write",
+              "issues": "write",
+              "pull_requests": "write",
+              "metadata": "read",
+              "actions": "read",
+              "checks": "read",
+              "statuses": "read"
+            },
+            "session": {
+              "contents": "write",
+              "pull_requests": "write",
+              "issues": "read"
+            },
+            "read": {
+              "contents": "read",
+              "pull_requests": "read",
+              "issues": "read"
+            },
+            "files": { "contents": "read" },
+            "agent": {
+              "issues": "write",
+              "pull_requests": "write",
+              "contents": "read"
+            }
+          },
+          "needs": {
+            "contents": "write",
+            "issues": "write",
+            "pull_requests": "write"
+          },
+          "pages": {
+            "sign-in": {
+              "origin": "github.com",
+              "path": "/login/oauth/authorize",
+              "query": {
+                "client_id": "{client-id}",
+                "redirect_uri": "{back}",
+                "state": "{state}",
+                "allow_signup": "false"
+              }
+            },
+            "new-app": {
+              "origin": "github.com",
+              "path": "/settings/apps/new"
+            },
+            "new-app-group": {
+              "origin": "github.com",
+              "path": "/organizations/{owner}/settings/apps/new"
+            },
+            "install": {
+              "origin": "github.com",
+              "path": "/apps/{login}/installations/new"
+            },
+            "app": {
+              "origin": "github.com",
+              "path": "/settings/apps/{login}"
+            },
+            "app-group": {
+              "origin": "github.com",
+              "path": "/organizations/{owner}/settings/apps/{login}"
+            },
+            "home": {
+              "origin": "github.com",
+              "path": "/"
+            }
+          },
+          "form": {
+            "field": "config",
+            "state": "state",
+            "body": {
+              "name": "tehas",
+              "default_permissions": "{scope}"
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "POST",
+          "path": "/app/installations/{grant}/access_tokens",
+          "vars": {
+            "grant": { "ty": "number", "source": "taken" },
+            "name": { "ty": "text(100)", "source": "instance" }
+          },
+          "keys": {},
+          "body": {
+            "repository": "{name}",
+            "permissions": "{scope}"
+          },
+          "credential": "app",
+          "methods": ["credentials.mint"],
+          "answer": {
+            "take": {
+              "token": ["token"],
+              "until": ["expires_at"],
+              "project": ["repository", "full_name"],
+              "project-id": ["repository", "id"],
+              "permissions": ["permissions"]
+            },
+            "equal": { "repository_selection": "selected" },
+            "show": ["expires_at"]
+          },
+          "app": {
+            "assertion": "jwt-rs256",
+            "levels": ["read", "write", "admin"],
+            "beside": { "metadata": "read" }
+          },
+          "grants": {
+            "full": {
+              "contents": "write",
+              "issues": "write",
+              "pull_requests": "write",
+              "metadata": "read",
+              "actions": "read",
+              "checks": "read",
+              "statuses": "read"
+            },
+            "session": {
+              "contents": "write",
+              "pull_requests": "write",
+              "issues": "read"
+            },
+            "read": {
+              "contents": "read",
+              "pull_requests": "read",
+              "issues": "read"
+            },
+            "files": { "contents": "read" },
+            "agent": {
+              "issues": "write",
+              "pull_requests": "write",
+              "contents": "read"
+            }
+          },
+          "needs": {
+            "contents": "write",
+            "issues": "write",
+            "pull_requests": "write"
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/app",
+          "vars": {},
+          "keys": {},
+          "credential": "app",
+          "methods": ["credentials.app"],
+          "answer": {
+            "take": {
+              "login": ["slug"],
+              "account-id": ["id"],
+              "account-login": ["slug"]
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/users/{account-login}",
+          "vars": {
+            "account-login": {
+              "ty": "login",
+              "source": "taken",
+              "after": "[bot]"
+            }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["credentials.app"],
+          "answer": {
+            "take": {
+              "account-id": ["id"],
+              "account-login": ["login"]
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/app/installations",
+          "vars": {},
+          "keys": {},
+          "credential": "app",
+          "methods": ["credentials.app"]
+        },
+        {
+          "origin": "web",
+          "method": "POST",
+          "path": "/login/oauth/access_token",
+          "vars": {
+            "client-id": { "ty": "client", "source": "holder" },
+            "client-secret": { "ty": "client", "source": "holder" },
+            "code": { "ty": "code", "source": "argument" },
+            "back": { "ty": "link", "source": "argument" }
+          },
+          "keys": {},
+          "body": {
+            "client_id": "{client-id}",
+            "client_secret": "{client-secret}",
+            "code": "{code}",
+            "redirect_uri": "{back}"
+          },
+          "credential": "none",
+          "methods": ["credentials.signed_in"],
+          "answer": {
+            "take": {
+              "token": ["access_token"],
+              "lasts": ["expires_in"]
+            },
+            "show": ["error"]
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/user",
+          "vars": {},
+          "keys": {},
+          "credential": "taken",
+          "methods": ["credentials.signed_in"],
+          "answer": {
+            "take": {
+              "account-id": ["id"],
+              "account-login": ["login"]
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "POST",
+          "path": "/app-manifests/{code}/conversions",
+          "vars": {
+            "code": { "ty": "code", "source": "argument" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["credentials.app_made"],
+          "answer": {
+            "take": {
+              "key": ["pem"],
+              "client-id": ["client_id"],
+              "client-secret": ["client_secret"],
+              "app": ["id"],
+              "login": ["slug"]
+            },
+            "show": []
+          }
         }
       ],
       "chosen": [

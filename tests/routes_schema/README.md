@@ -7,8 +7,12 @@ the factory: a route variable says who gives its value with one word of
 a closed list that now holds `adapter` beside `instance`, `argument`
 and `intent`, and since tehas-app/tehas-plugin-github#208 `carried`
 beside those four, the figure one of the call's readings answered, and
-may carry `from`, the port call's word it takes, and `words`, the rows
-that turn the ports' words into the provider's. A variable's type may
+since tehas-app/tehas-plugin-github#131 `taken` and `holder` beside
+them all, the words the rows of the credential ports spell, and a
+variable's name may hold a hyphen, the words `{client-id}`,
+`{client-secret}` and `{account-login}` spelling theirs; a route's
+credential word likewise holds `app` and `taken` beside the factory's
+three, the classes those rows carry. A variable's type may
 name `cursor`, the page mark's word. `tests/test_methods.py`
 reads `src/routes.json` against the copy, so the table and its `methods`
 map are held to the host's own words here, not first at the host's
