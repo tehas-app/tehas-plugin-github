@@ -123,12 +123,6 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("BoardTarget", "since", "datetime")
                             | ("BoardTargetClosers", "after", "cursor")
                             | ("BoardTargetClosers", "since", "datetime")
-                            | ("IssueList", "cursor", "cursor")
-                            | ("SearchIssuesPage", "cursor", "cursor")
-                            | ("SearchIssuesPage", "q", "text(255)")
-                            | ("SearchCount", "q", "text(255)")
-                            | ("ClosedSince", "cursor", "cursor")
-                            | ("ClosedSince", "since", "datetime")
                     ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
@@ -147,22 +141,6 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | "BoardTargetClosers"
                     ) =>
                 {
-                    "adapter"
-                }
-                // The walks of the filtered tickets reads: the page
-                // mark the walked pages carry, the stamp of the closed
-                // walk, and the search string of the walked search and
-                // of the count, all words the component names itself.
-                "cursor"
-                    if matches!(
-                        route.operation.as_str(),
-                        "IssueList" | "SearchIssuesPage" | "ClosedSince"
-                    ) =>
-                {
-                    "adapter"
-                }
-                "since" if route.operation == "ClosedSince" => "adapter",
-                "q" if matches!(route.operation.as_str(), "SearchIssuesPage" | "SearchCount") => {
                     "adapter"
                 }
                 _ => "argument",
@@ -347,13 +325,10 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
 /// word `cursor`, the page mark's own shape, the word the by-number
 /// comment edits walk carries between pages, and the walks of the last
 /// window carry on the two last-page documents.
-const MARK_EXCEPTIONS: [(&str, &str); 6] = [
+const MARK_EXCEPTIONS: [(&str, &str); 3] = [
     ("IssueCommentEdits", "cursor"),
     ("IssueEventsLast", "cursor"),
     ("PullEventsLast", "cursor"),
-    ("IssueList", "cursor"),
-    ("SearchIssuesPage", "cursor"),
-    ("ClosedSince", "cursor"),
 ];
 
 /// The ruled deviations of the board's closed and target reads, beside
@@ -1268,7 +1243,7 @@ fn found_law(p: &Parsed, f: &Field, a: &Answers, m: &Mapping) -> Result<(), Stri
     if !route
         .variables
         .iter()
-        .any(|v| v.name == a.search_key && v.source != "instance")
+        .any(|v| v.name == a.search_key && v.source == "argument")
     {
         return why(format!(
             "the route holds no searched variable {}",
