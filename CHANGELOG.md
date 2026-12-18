@@ -4,6 +4,7 @@
 
 ### Changes
 
+- The plugin refuses its route table when a row, a variable or the table itself holds a key it does not know. A misspelt key was ignored before (tehas-app/tehas-plugin-github#185)
 - A file that GitHub answers as a blob is read when that answer names no size. Its bytes are held to the size of the first answer, as before (tehas-app/tehas-plugin-github#194)
 
 ## v2.0.0-alpha.11 (2026-12-18)
