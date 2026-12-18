@@ -2,13 +2,26 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.12 (2026-12-18)
+
+The twelfth alpha of the plugin line for the 2.2 cores. The plugin answers the five credential calls: it asks for a token, reads the App and its groups, completes a sign in and takes over a new App. It is made for the tehas-factory alpha that follows v2.2.0-alpha.13, whose host fills these requests. For test hosts only: interfaces may still change between alphas.
+
 ### Changes
 
+- The five credential calls ask GitHub. Until now each of them refused before it sent anything. The plugin names the row alone; the host fills every value and keeps every token, key and code to itself (tehas-app/tehas-plugin-github#120)
 - The plugin refuses its route table when a row, a variable or the table itself holds a key it does not know. A misspelt key was ignored before (tehas-app/tehas-plugin-github#185)
 - A file that GitHub answers as a blob is read when that answer names no size. Its bytes are held to the size of the first answer, as before (tehas-app/tehas-plugin-github#194)
 - The row that mints a token names its one project in a list of one, and reads the project back from that list. Before, the request named no project in words GitHub reads (tehas-app/tehas-factory#5533)
 - The row that reads the installation takes the grant and its permissions alone. It took the account of the owner as well, which would have stood in the place of the bot's account, and it refused an installation that covers all repositories (tehas-app/tehas-factory#5533)
 - The row that reads the App takes its login alone, and the row that asks for the bot takes the account. Both took the account before, so the id of the App stood where the id of the bot belongs until the second answer came (tehas-app/tehas-factory#5533)
+
+### Known issues
+
+- Signing in and the other credential calls need the tehas-factory alpha that follows v2.2.0-alpha.13. An earlier host refuses them (tehas-app/tehas-factory#5533).
+- The search for the tickets an account filed finds none: it asks GitHub with the number of the account where a login belongs (tehas-app/tehas-plugin-github#104).
+- The release carries no kit for the containers yet (tehas-app/tehas-plugin-github#125).
+- No download arrives yet, neither a release file nor an attachment: the host's part is tehas-app/tehas-factory#5557 and tehas-app/tehas-factory#5526.
+- A project whose name begins with a dot, as `.github`, gets no token.
 
 ## v2.0.0-alpha.11 (2026-12-18)
 
