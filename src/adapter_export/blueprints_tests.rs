@@ -155,6 +155,13 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("blueprints", "comments-by-id", "comments.get"),
         ("blueprints", "several", "issues.get"),
         ("blueprints", "attachments", "issues.get"),
+        // The attachment fetch: five sink reads, one per shape of the
+        // site's own stores, their rows written by the tool.
+        ("blueprints", "fetch-assets", "blueprints.user_asset"),
+        ("blueprints", "fetch-files", "blueprints.user_file"),
+        ("blueprints", "fetch-repo-assets", "blueprints.repo_asset"),
+        ("blueprints", "fetch-repo-files", "blueprints.repo_file"),
+        ("blueprints", "fetch-images", "blueprints.image"),
     ];
     let got = served_of("blueprints");
     assert_eq!(got, want);

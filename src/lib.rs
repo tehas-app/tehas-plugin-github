@@ -45,6 +45,7 @@ pub mod reads_board_lists;
 pub mod reads_changes;
 pub mod reads_checks;
 pub mod reads_delta;
+pub mod reads_fetch;
 pub mod reads_file;
 pub mod reads_filed_by;
 pub mod reads_graphql;

@@ -20,6 +20,16 @@
       "id": "assets",
       "host": "release-assets.githubusercontent.com",
       "credential": "none"
+    },
+    {
+      "id": "images",
+      "host": "user-images.githubusercontent.com",
+      "credential": "none"
+    },
+    {
+      "id": "user-asset",
+      "host": "github-production-user-asset-6210df.s3.amazonaws.com",
+      "credential": "none"
     }
   ],
   "routes": [
@@ -4955,6 +4965,203 @@
       ]
     },
     {
+      "operation": "blueprints.user_asset",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/user-attachments/assets/{id}",
+      "origin": "web",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "id",
+          "ty": "tag",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "blueprints.user_file",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/user-attachments/files/{no}/{file}",
+      "origin": "web",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "no",
+          "ty": "bigid",
+          "source": "adapter"
+        },
+        {
+          "name": "file",
+          "ty": "tag",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "blueprints.repo_asset",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/{owner}/{name}/assets/{no}/{id}",
+      "origin": "web",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "login",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "tag",
+          "source": "instance"
+        },
+        {
+          "name": "no",
+          "ty": "bigid",
+          "source": "adapter"
+        },
+        {
+          "name": "id",
+          "ty": "tag",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "blueprints.repo_file",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/{owner}/{name}/files/{no}/{file}",
+      "origin": "web",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "login",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "tag",
+          "source": "instance"
+        },
+        {
+          "name": "no",
+          "ty": "bigid",
+          "source": "adapter"
+        },
+        {
+          "name": "file",
+          "ty": "tag",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "blueprints.image",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/{uid}/{file}",
+      "origin": "images",
+      "pools": [
+        "calls"
+      ],
+      "credential": "none",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "uid",
+          "ty": "number",
+          "source": "adapter"
+        },
+        {
+          "name": "file",
+          "ty": "tag",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "blueprints.user_asset_s3",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/{no}/{file}",
+      "origin": "user-asset",
+      "pools": [
+        "calls"
+      ],
+      "credential": "none",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "no",
+          "ty": "bigid",
+          "source": "adapter"
+        },
+        {
+          "name": "file",
+          "ty": "tag",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "blueprints.file_objects",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/github-production-repository-file-5c1aeb/{no}/{at}",
+      "origin": "objects",
+      "pools": [
+        "calls"
+      ],
+      "credential": "none",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "no",
+          "ty": "bigid",
+          "source": "adapter"
+        },
+        {
+          "name": "at",
+          "ty": "bigid",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
       "operation": "credentials.installation",
       "kind": "rest",
       "method": "GET",
@@ -5634,6 +5841,17 @@
       "intent": {
         "no": "number"
       }
+    },
+    "blueprints.fetch": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "blueprints.user_asset",
+        "blueprints.user_file",
+        "blueprints.repo_asset",
+        "blueprints.repo_file",
+        "blueprints.image"
+      ]
     },
     "ticket-writes.edit": {
       "credential": "factory",

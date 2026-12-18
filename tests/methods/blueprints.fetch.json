@@ -1,0 +1,17 @@
+{
+  "name": "blueprints.fetch",
+  "reads": [
+    "blueprints.user_asset",
+    "blueprints.user_file",
+    "blueprints.repo_asset",
+    "blueprints.repo_file",
+    "blueprints.image"
+  ],
+  "entry_rows": [
+    "blueprints.fetch-assets",
+    "blueprints.fetch-files",
+    "blueprints.fetch-repo-assets",
+    "blueprints.fetch-repo-files",
+    "blueprints.fetch-images"
+  ]
+}

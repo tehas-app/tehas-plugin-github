@@ -790,6 +790,34 @@ const SERVED_READS: &[ServedRead] = &[
         method: "change",
         operation: "pulls.get",
     },
+    // The file of the site's own store: the sink answers the request
+    // that fetches the bytes and never holds them, on the factory's
+    // credential, for a private project's file answers to it alone.
+    ServedRead {
+        port: "blueprints",
+        method: "fetch-assets",
+        operation: "blueprints.user_asset",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "fetch-files",
+        operation: "blueprints.user_file",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "fetch-repo-assets",
+        operation: "blueprints.repo_asset",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "fetch-repo-files",
+        operation: "blueprints.repo_file",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "fetch-images",
+        operation: "blueprints.image",
+    },
     ServedRead {
         port: "code_host",
         method: "change-comments",

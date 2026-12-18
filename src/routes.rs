@@ -203,10 +203,11 @@ pub fn load(text: &str) -> Result<Mapping, String> {
     }
     if !mapping.rest_words_are_the_adapters() {
         return Err(
-            "a rest route does not keep its source words: owner and repo are the \
-             instance's, a write's item the intent's, every other variable the \
-             adapter's; no rest route asks a value of the caller, and the carried \
-             figure stands on the one remove route of the carrier table alone"
+            "a rest route does not keep its source words: owner, repo and the \
+             project folder word name are the instance's, a write's item the \
+             intent's, every other variable the adapter's; no rest route asks a \
+             value of the caller, and the carried figure stands on the one remove \
+             route of the carrier table alone"
                 .to_string(),
         );
     }
@@ -409,8 +410,17 @@ impl Mapping {
     }
 
     /// Whether every rest and sink route keeps the ruled source words:
-    /// `owner` and `repo` are `instance` words the host fills from the
-    /// instance, `intent` is a write route's alone (what the call
+    /// `owner`, `repo` and the project folder word `name` are `instance`
+    /// words the host fills from the instance, `name` typed `tag` among
+    /// them on the two own-project fetch routes [`PROJECT_FOLDER_ROUTES`]
+    /// names and nowhere else the loader reaches (the credential rows
+    /// spell their own instance `name` through [`CREDENTIAL_WORDS`], and
+    /// the persisted routes keep theirs as the graphql law pins it): the
+    /// folder word names the project the host serves and is never a
+    /// caller's word, while a `name` the component names stays what the
+    /// standing routes hold it to be, a label, a file or a ref, whose
+    /// rows the ports' law keeps out of a manifest reach,
+    /// `intent` is a write route's alone (what the call
     /// intends names what the write writes to), and every other variable
     /// is an `adapter` word the component names and the host holds to its
     /// type. A read may hold an `argument` word: the value the port call
@@ -446,7 +456,17 @@ impl Mapping {
                 carried <= 1
                     && r.variables.iter().all(|v| match v.source.as_str() {
                         "instance" => {
-                            matches!(v.name.as_str(), "owner" | "repo") || credential_word(r, v)
+                            matches!(v.name.as_str(), "owner" | "repo")
+                                // The project folder word is no general
+                                // licence either: the instance fills it
+                                // typed `tag` on the two own-project
+                                // fetch routes alone, the credential
+                                // rows spelling theirs through
+                                // [`CREDENTIAL_WORDS`].
+                                || (v.name == "name"
+                                    && v.ty == "tag"
+                                    && PROJECT_FOLDER_ROUTES.contains(&r.operation.as_str()))
+                                || credential_word(r, v)
                         }
                         "intent" => writes,
                         "adapter" => true,
@@ -485,6 +505,13 @@ impl Mapping {
 /// The words that name a repository or an account: a persisted
 /// variable of no other name may be the adapter's.
 const LOCATORS: [&str; 7] = ["owner", "name", "repo", "org", "user", "account", "login"];
+
+/// The routes whose whole answer is a file of the project the host
+/// serves: the two own-project fetch routes of the attachment fetch
+/// (tehas-app/tehas-plugin-github#144). Their folder word `name`, typed
+/// `tag`, is the third word the instance fills; the loader admits it on
+/// these two alone, as the carrier table names its one carried route.
+const PROJECT_FOLDER_ROUTES: [&str; 2] = ["blueprints.repo_asset", "blueprints.repo_file"];
 
 // ---------------------------------------------------------- the carriers
 //
@@ -1656,6 +1683,66 @@ mod tests {
         // sources, and the request builder holds every template word to
         // a variable ({n} with no variable of its name builds nothing).
         assert!(load(&text("GET", "adapter", "other")).is_ok());
+    }
+
+    /// The project folder word (tehas-app/tehas-plugin-github#144):
+    /// the source instance fills `name` beside `owner` and `repo`, as
+    /// the two own-project fetch rows and the standing permission row
+    /// already spell it. A route of the committed mapping holds it.
+    #[test]
+    fn the_instance_fills_the_project_folder_word() {
+        let m = committed();
+        for operation in ["blueprints.repo_asset", "blueprints.repo_file"] {
+            let route = m
+                .route(operation)
+                .expect("the own-project fetch route stands in the table");
+            assert!(
+                route
+                    .variables
+                    .iter()
+                    .any(|v| v.name == "name" && v.ty == "tag" && v.source == "instance"),
+                "{operation}: the project folder is not the instance's word"
+            );
+        }
+        let text = |source: &str| {
+            format!(
+                r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],
+                "routes":[{{"operation":"blueprints.repo_asset","kind":"rest","method":"GET",
+                "path":"/{{owner}}/{{name}}/assets/{{no}}","origin":"api","pools":["calls"],
+                "credential":"factory","variables":[
+                {{"name":"owner","ty":"login","source":"instance"}},
+                {{"name":"name","ty":"tag","source":"{source}"}},
+                {{"name":"no","ty":"bigid","source":"adapter"}}]}}]}}"#
+            )
+        };
+        assert!(
+            load(&text("instance")).is_ok(),
+            "the instance fills the folder word beside the project words"
+        );
+    }
+
+    /// The same word is no caller's: the component and the caller of a
+    /// port call name no project, the folder word of the instance is
+    /// the host's alone (tehas-app/tehas-plugin-github#144). The law at
+    /// the row itself, refusing a manifest row whose folder word the
+    /// component would fill, stands in `tests/reads_fetch_laws.rs`.
+    #[test]
+    fn a_folder_word_from_the_caller_refuses_the_mapping() {
+        let text = |source: &str| {
+            format!(
+                r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],
+                "routes":[{{"operation":"blueprints.repo_asset","kind":"rest","method":"GET",
+                "path":"/{{owner}}/{{name}}/assets/{{no}}","origin":"api","pools":["calls"],
+                "credential":"factory","variables":[
+                {{"name":"owner","ty":"login","source":"instance"}},
+                {{"name":"name","ty":"tag","source":"{source}"}},
+                {{"name":"no","ty":"bigid","source":"adapter"}}]}}]}}"#
+            )
+        };
+        assert!(
+            load(&text("argument")).is_err(),
+            "nor does the caller of the port call name the project"
+        );
     }
 
     /// The account word of the standing read (tehas-plugin-github#238):

@@ -906,18 +906,56 @@ fn the_entry_holds_its_pages_and_its_form_once() {
     );
 }
 
+/// The four whole paths decision 1055 rules for the attachment fetch
+/// (tehas-app/tehas-plugin-github#144): the site's own store and the
+/// named project's folder, the assets and the files each. These alone
+/// may speak the factory word on an origin the manifest keeps the
+/// credential from; the host's gate of tehas-app/tehas-factory#5515
+/// attaches the token by these rows, the first hop alone.
+const FETCHED: [(&str, &str); 4] = [
+    ("GET", "/user-attachments/assets/{id}"),
+    ("GET", "/user-attachments/files/{no}/{file}"),
+    ("GET", "/{owner}/{name}/assets/{no}/{id}"),
+    ("GET", "/{owner}/{name}/files/{no}/{file}"),
+];
+
 #[test]
 fn the_web_origin_stays_without_a_credential() {
     let web = &manifest()["origins"]["web"];
     assert_eq!(web["credential"], false, "web stays without a credential");
+    let mut ruled = 0;
     for r in rows() {
-        if r["origin"] == "web" {
+        if r["origin"] != "web" {
+            continue;
+        }
+        let named = FETCHED
+            .iter()
+            .any(|(method, path)| r["method"] == *method && r["path"] == *path);
+        if named {
+            assert_eq!(
+                r["credential"], "factory",
+                "a row of the ruled four must carry the factory credential: {}",
+                r["path"]
+            );
+            assert_eq!(
+                r["methods"],
+                Value::Array(vec![Value::String("blueprints.fetch".to_string())]),
+                "a row of the ruled four answers blueprints.fetch alone: {}",
+                r["path"]
+            );
+            ruled += 1;
+        } else {
             assert_eq!(
                 r["credential"], "none",
-                "an origin without a credential takes a row of none alone"
+                "an origin without a credential takes a row of none alone: {}",
+                r["path"]
             );
         }
     }
+    assert_eq!(
+        ruled, 4,
+        "the ruled four stand whole: no fifth, none missing"
+    );
 }
 
 #[test]

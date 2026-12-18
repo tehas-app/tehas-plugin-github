@@ -1,0 +1,52 @@
+{
+  "name": "blueprints.fetch",
+  "order": 510,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "blueprints.user_asset",
+      "blueprints.user_file",
+      "blueprints.repo_asset",
+      "blueprints.repo_file",
+      "blueprints.image"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "fetch-assets",
+      "operation": "blueprints.user_asset",
+      "order": 511,
+      "comment": [
+        "The file of the site's own store: the sink answers the request",
+        "that fetches the bytes and never holds them, on the factory's",
+        "credential, for a private project's file answers to it alone."
+      ]
+    },
+    {
+      "port": "blueprints",
+      "method": "fetch-files",
+      "operation": "blueprints.user_file",
+      "order": 512
+    },
+    {
+      "port": "blueprints",
+      "method": "fetch-repo-assets",
+      "operation": "blueprints.repo_asset",
+      "order": 513
+    },
+    {
+      "port": "blueprints",
+      "method": "fetch-repo-files",
+      "operation": "blueprints.repo_file",
+      "order": 514
+    },
+    {
+      "port": "blueprints",
+      "method": "fetch-images",
+      "operation": "blueprints.image",
+      "order": 515
+    }
+  ]
+}
