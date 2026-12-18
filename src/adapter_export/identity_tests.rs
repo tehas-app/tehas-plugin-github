@@ -273,24 +273,208 @@ fn a_failure_crosses_whole_and_writes_one_row_on_the_tally() {
     assert_eq!(asked.len(), 4, "the same login twice is GitHub's nothing");
 }
 
-/// The credential exports answer the one refusal: the plugin never
-/// answers a credential call itself, every one of the five gives the
-/// ports' `Refused(Unsupported)` as its whole answer, no value crosses
-/// any of them, and the host is asked for none.
+/// The whole answer of a row whose body the realm may read: a 200 of
+/// this text.
+fn whole(body: &str) -> Result<Answer, Error> {
+    Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: body.as_bytes().to_vec(),
+    })
+}
+
+/// The mint export drives its two rows through the shell: the
+/// installation of the instance's project, then the token of it, each
+/// named by its bare template, and the whole end answers the minted
+/// nothing. The denial of the first row crosses in the world's words
+/// and stops the export before the token row.
 #[test]
-fn the_credential_exports_answer_the_one_refusal_and_ask_no_one() {
-    let refused = worlds(Outcome::Refused(Refusal::Unsupported));
-    let (answers, asked) = through(Vec::new(), || {
+fn the_mint_export_asks_the_installation_then_the_token() {
+    let (got, asked) = through(
+        vec![whole("{}"), whole("{}")],
+        || <Site as wit_credential::Guest>::mint(),
+    );
+    assert!(got.is_ok(), "the mint answers nothing");
+    assert_eq!(asked.len(), 2, "the installation, then the token");
+    assert_eq!(asked[0].origin, "api");
+    assert_eq!(asked[0].method, "GET");
+    assert_eq!(asked[0].path, "/repos/{owner}/{name}/installation");
+    assert_eq!(asked[1].method, "POST");
+    assert_eq!(asked[1].path, "/app/installations/{grant}/access_tokens");
+    let (got, asked) = through(
+        vec![status_of(403), whole("{}")],
+        || <Site as wit_credential::Guest>::mint(),
+    );
+    assert_eq!(word(&got.unwrap_err()), worlds(Outcome::Forbidden));
+    assert_eq!(
+        asked.len(),
+        1,
+        "the refusal stopped the export before the token row"
+    );
+}
+
+/// The facts export drives its four rows through the shell, in order,
+/// each named by its bare template, and gives the facts whole: the
+/// permissions with their levels, the accounts, and the stay.
+#[test]
+fn the_facts_export_asks_its_four_rows_in_order() {
+    let (got, asked) = through(
         vec![
-            word(&<Site as wit_credential::Guest>::app().unwrap_err()),
-            word(&<Site as wit_credential::Guest>::is_group().unwrap_err()),
-            word(&<Site as wit_credential::Guest>::mint().unwrap_err()),
-            word(&<Site as wit_credential::Guest>::signed_in().unwrap_err()),
-            word(&<Site as wit_credential::Guest>::app_made().unwrap_err()),
-        ]
+            whole(r#"{"slug":"tehas-bot","permissions":{"contents":"write","metadata":"read"}}"#),
+            whole(r#"{"login":"tehas-bot[bot]"}"#),
+            whole(r#"[{"account":{"login":"acme"}}]"#),
+            whole("{}"),
+        ],
+        || <Site as wit_credential::Guest>::app(),
+    );
+    let facts = got.expect("the facts of a whole site");
+    assert_eq!(
+        facts.grants,
+        vec![
+            ("contents".to_string(), "write".to_string()),
+            ("metadata".to_string(), "read".to_string()),
+        ],
+        "the permissions and their levels, in the site's words"
+    );
+    assert_eq!(facts.on, vec!["acme".to_string()]);
+    assert!(facts.here, "the App is installed on this project");
+    let rows: Vec<(&str, &str)> = asked
+        .iter()
+        .map(|row| (row.method.as_str(), row.path.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("GET", "/app"),
+            ("GET", "/users/{bot}"),
+            ("GET", "/app/installations"),
+            ("GET", "/repos/{owner}/{name}/installation"),
+        ],
+        "the four rows, in order, each by its bare template"
+    );
+}
+
+/// The group export asks the one account row by its bare template:
+/// the organisation's word answers true, every other kind word false,
+/// and each call ends on the read it asked.
+#[test]
+fn the_group_export_asks_the_account_by_its_template() {
+    for (kind, group) in [("Organization", true), ("User", false)] {
+        let (got, asked) = through(
+            vec![whole(&format!(r#"{{"type":"{kind}"}}"#))],
+            || <Site as wit_credential::Guest>::is_group(),
+        );
+        assert_eq!(got.expect("the account answered"), group, "{kind}");
+        assert_eq!(asked.len(), 1, "{kind}: the one account row");
+        assert_eq!(asked[0].origin, "api");
+        assert_eq!(asked[0].method, "GET");
+        assert_eq!(asked[0].path, "/users/{group}");
+    }
+}
+
+/// The sign-in export drives the exchange, then the person, each by
+/// its bare template, and the whole end answers nothing; the code's
+/// own refusal answers forbidden in the world's words and never asks
+/// the person row.
+#[test]
+fn the_sign_in_export_asks_the_exchange_then_the_person() {
+    let (got, asked) = through(
+        vec![whole("{}"), whole("{}")],
+        || <Site as wit_credential::Guest>::signed_in(),
+    );
+    assert!(got.is_ok(), "the person came through");
+    assert_eq!(asked.len(), 2, "the exchange, then the person");
+    assert_eq!(asked[0].method, "POST");
+    assert_eq!(asked[0].path, "/login/oauth/access_token");
+    assert_eq!(asked[1].method, "GET");
+    assert_eq!(asked[1].path, "/user");
+    let (got, asked) = through(
+        vec![whole(r#"{"error":"bad_verification_code"}"#)],
+        || <Site as wit_credential::Guest>::signed_in(),
+    );
+    assert_eq!(word(&got.unwrap_err()), worlds(Outcome::Forbidden));
+    assert_eq!(
+        asked.len(),
+        1,
+        "the refusal stopped the export before the person row"
+    );
+}
+
+/// The making export asks the conversion once, by its bare template:
+/// the 201 answers the made App with no value crossing, and a 422 of
+/// a spent code answers forbidden in the world's words.
+#[test]
+fn the_making_export_asks_the_conversion_once() {
+    let (got, asked) = through(vec![status_of(201)], || {
+        <Site as wit_credential::Guest>::app_made()
     });
-    assert_eq!(answers, vec![refused.as_str(); answers.len()]);
-    assert!(asked.is_empty(), "a refused credential call asks no host");
+    assert!(got.is_ok(), "the App was made");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].origin, "api");
+    assert_eq!(asked[0].method, "POST");
+    assert_eq!(asked[0].path, "/app-manifests/{code}/conversions");
+    let (got, _) = through(vec![status_of(422)], || {
+        <Site as wit_credential::Guest>::app_made()
+    });
+    assert_eq!(word(&got.unwrap_err()), worlds(Outcome::Forbidden));
+}
+
+/// No argument, no query key, no header and no body ever leaves with a
+/// credential row: over the whole realm, nine requests, every one of
+/// them the row's bare template and nothing beside.
+#[test]
+fn no_word_of_a_credential_call_ever_leaves() {
+    let mut asked = Vec::new();
+    asked.extend(
+        through(
+            vec![whole("{}"), whole("{}")],
+            || <Site as wit_credential::Guest>::mint(),
+        )
+        .1,
+    );
+    asked.extend(
+        through(
+            vec![
+                whole(r#"{"slug":"tehas-bot","permissions":{}}"#),
+                whole(r#"{"login":"tehas-bot[bot]"}"#),
+                whole("[]"),
+                whole("{}"),
+            ],
+            || <Site as wit_credential::Guest>::app(),
+        )
+        .1,
+    );
+    asked.extend(
+        through(vec![whole(r#"{"type":"User"}"#)], || {
+            <Site as wit_credential::Guest>::is_group()
+        })
+        .1,
+    );
+    asked.extend(
+        through(
+            vec![whole("{}"), whole("{}")],
+            || <Site as wit_credential::Guest>::signed_in(),
+        )
+        .1,
+    );
+    asked.extend(
+        through(vec![status_of(201)], || {
+            <Site as wit_credential::Guest>::app_made()
+        })
+        .1,
+    );
+    assert_eq!(asked.len(), 9, "every row of the realm, asked once");
+    for row in &asked {
+        assert!(
+            row.args.is_empty()
+                && row.query.is_empty()
+                && row.headers.is_empty()
+                && row.body.is_none(),
+            "{} {}: a word left with the row",
+            row.method,
+            row.path
+        );
+    }
 }
 
 /// The identity exports answer what they kept after the tokens left:

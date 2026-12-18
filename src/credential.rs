@@ -48,12 +48,14 @@
 //!   or a 422 is a code never taken or spent already, `Forbidden`,
 //!   and every other answer says the conversion may have landed.
 //!
-//! Nothing calls this module yet: the export wiring of the world's
-//! credential interface is the only way the world reaches it, and it
-//! answers its exports refused whole until the socket that serves
-//! these calls joins with the caller work (tehas-factory#3325); until
-//! then the laws below are the caller, driving each export over the
-//! recorded transport as the other realms' laws drive their readers.
+//! The five exports of the world's credential interface call this
+//! module (`src/adapter_export/identity.rs`): each export drives its
+//! rows in order over an asker that names each row by its template
+//! alone, through the component's one shell, and reads only the arms
+//! above. The laws below are the realm's own caller, driving each read
+//! over a fake of [`Ask`] as the other realms' laws drive their
+//! readers, and the export laws hold the five exports to the rows
+//! they send and the ends they give.
 
 use serde_json::Value;
 use tehas_ports::{Outcome, Passing, Refusal, Sent, Unread};
