@@ -2131,7 +2131,10 @@ fn edits_page_of(body: &[u8]) -> Read<Option<EditsPage>> {
         if last_edited.is_some() != editor.is_some() {
             return Some(Err(Unread::Inconsistent));
         }
-        let versions = node.get("userContentEdits").filter(|c| !c.is_null())?.clone();
+        let versions = node
+            .get("userContentEdits")
+            .filter(|c| !c.is_null())?
+            .clone();
         read.push(EditsNode {
             id,
             editor,

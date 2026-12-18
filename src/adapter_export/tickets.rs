@@ -179,7 +179,10 @@ impl wit_site::GuestTickets for Tickets {
         };
         let number = self.asked_number("tickets", ticket_number(&key))?;
         let answer = host
-            .ask(crate::reads_rest::issue::ISSUES_GET, notes_count_call(number))
+            .ask(
+                crate::reads_rest::issue::ISSUES_GET,
+                notes_count_call(number),
+            )
             .map_err(|why| windowed_visible_or(&mut host, why))
             .map_err(|outcome| self.recorded("tickets", outcome))?;
         let issue = crate::reads_rest::issue::read_issue(number, &answer.body)
@@ -917,9 +920,7 @@ fn marked_tickets(
         let answer = host.ask("tickets.find_marked", marked_list_call(label, state, page))?;
         let root: serde_json::Value =
             serde_json::from_slice(&answer.body).map_err(|_| Outcome::Unread(Unread::Malformed))?;
-        let items = root
-            .as_array()
-            .ok_or(Outcome::Unread(Unread::Malformed))?;
+        let items = root.as_array().ok_or(Outcome::Unread(Unread::Malformed))?;
         if items.len() > MARKED_PER_PAGE {
             return Err(Outcome::Unread(Unread::Inconsistent));
         }
@@ -1084,9 +1085,7 @@ fn marked_ours(author: &Option<wit_site::Account>) -> bool {
 fn edited_notes(body: &[u8]) -> Result<Vec<String>, Outcome> {
     let root: serde_json::Value =
         serde_json::from_slice(body).map_err(|_| Outcome::Unread(Unread::Malformed))?;
-    let items = root
-        .as_array()
-        .ok_or(Outcome::Unread(Unread::Malformed))?;
+    let items = root.as_array().ok_or(Outcome::Unread(Unread::Malformed))?;
     Ok(items
         .iter()
         .filter(|item| {

@@ -897,11 +897,7 @@ fn note_node(
 
 /// The body of one page of the by-number document: the nodes it holds,
 /// whether more comments follow and the mark of the next page.
-fn edits_body(
-    nodes: Vec<serde_json::Value>,
-    more: bool,
-    cursor: Option<&str>,
-) -> Vec<u8> {
+fn edits_body(nodes: Vec<serde_json::Value>, more: bool, cursor: Option<&str>) -> Vec<u8> {
     json!({
         "data": {
             "repository": {
@@ -1039,10 +1035,7 @@ fn note_edits_asks_the_single_comment_read_then_the_document_by_the_number() {
     );
     assert_eq!(asked.len(), 2, "the rest read and the one document page");
     assert_eq!(asked[0].method, "GET");
-    assert_eq!(
-        asked[0].path,
-        "/repos/{owner}/{repo}/issues/comments/{id}"
-    );
+    assert_eq!(asked[0].path, "/repos/{owner}/{repo}/issues/comments/{id}");
     assert_eq!(asked[0].args, vec![("id".to_string(), NOTE.to_string())]);
     assert!(asked[0].body.is_none(), "a read sends no body");
     assert_eq!(asked[1].method, "POST");
@@ -1221,7 +1214,12 @@ fn note_edits_refuses_a_comment_the_pages_do_not_answer() {
 #[test]
 fn note_edits_cuts_a_history_past_the_hundred_the_document_holds() {
     let versions: Vec<serde_json::Value> = (0..100)
-        .map(|i| note_version(&format!("2026-11-20T00:{:02}:{:02}Z", i / 60, i % 60), "octo-dev"))
+        .map(|i| {
+            note_version(
+                &format!("2026-11-20T00:{:02}:{:02}Z", i / 60, i % 60),
+                "octo-dev",
+            )
+        })
         .collect();
     let mut node = note_node(
         NOTE,
@@ -1336,10 +1334,7 @@ fn note_edits_a_failing_read_is_the_answer_and_no_further_page_is_asked() {
     assert_eq!(asked.len(), 2, "the failing page is the last ask");
     let outcome = got.expect_err("the page does not read");
     assert!(
-        matches!(
-            outcome,
-            wit_site::Outcome::Unread(world::Unread::Malformed)
-        ),
+        matches!(outcome, wit_site::Outcome::Unread(world::Unread::Malformed)),
         "{outcome:?}"
     );
     let rows = handle.take_reports();
@@ -1395,7 +1390,11 @@ fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
             )
         },
     );
-    assert_eq!(asked.len(), 2, "one question an edited item, none a plain one");
+    assert_eq!(
+        asked.len(),
+        2,
+        "one question an edited item, none a plain one"
+    );
     let body: serde_json::Value =
         serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
             .expect("the body reads");
@@ -1406,10 +1405,16 @@ fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
     );
     let took = got.expect("the notes with their editors");
     assert_eq!(took.items.len(), 2);
-    let editor = took.items[0].editor.as_ref().expect("the edited note names its editor");
+    let editor = took.items[0]
+        .editor
+        .as_ref()
+        .expect("the edited note names its editor");
     assert_eq!(editor.login, "tehas-bot");
     assert_eq!(editor.id.as_deref(), Some("9"));
-    assert!(took.items[1].editor.is_none(), "the plain note answers unedited");
+    assert!(
+        took.items[1].editor.is_none(),
+        "the plain note answers unedited"
+    );
     assert_eq!(took.items[1].edited, Some(1_795_169_400));
 }
 
@@ -1440,7 +1445,12 @@ fn walked_node(kind: &str, id: &str, at: &str, extra: serde_json::Value) -> serd
 
 /// The answer of one page of the walked history document: the issue
 /// `no`, the page's word on earlier events, its mark where named.
-fn walked_page(no: u64, earlier: bool, cursor: Option<&str>, nodes: Vec<serde_json::Value>) -> Vec<u8> {
+fn walked_page(
+    no: u64,
+    earlier: bool,
+    cursor: Option<&str>,
+    nodes: Vec<serde_json::Value>,
+) -> Vec<u8> {
     json!({"data": {"repository": {"databaseId": 7001, "issue": {
         "number": no,
         "milestone": null,
@@ -1486,10 +1496,7 @@ fn the_history_last_window_walks_the_last_document_under_the_pages_marks() {
         )],
     );
     let (got, asked) = through(
-        vec![
-            answered(200, &[], &page_one),
-            answered(200, &[], &page_two),
-        ],
+        vec![answered(200, &[], &page_one), answered(200, &[], &page_two)],
         || {
             Tickets::default().history(
                 wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
@@ -1498,7 +1505,11 @@ fn the_history_last_window_walks_the_last_document_under_the_pages_marks() {
             )
         },
     );
-    assert_eq!(asked.len(), 2, "the walk turns the two pages the history holds");
+    assert_eq!(
+        asked.len(),
+        2,
+        "the walk turns the two pages the history holds"
+    );
     let first: serde_json::Value =
         serde_json::from_slice(asked[0].body.as_ref().expect("a persisted body"))
             .expect("the body reads");
@@ -1542,17 +1553,18 @@ fn the_history_last_window_says_more_on_the_overshoot_and_asks_no_second_page() 
             walked_node("ReopenedEvent", "TE_A", "2026-11-20T10:00:00Z", json!({})),
         ],
     );
-    let (got, asked) = through(
-        vec![answered(200, &[], &page)],
-        || {
-            Tickets::default().history(
-                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
-                wit_site::Window::Last(2),
-                None,
-            )
-        },
+    let (got, asked) = through(vec![answered(200, &[], &page)], || {
+        Tickets::default().history(
+            wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+            wit_site::Window::Last(2),
+            None,
+        )
+    });
+    assert_eq!(
+        asked.len(),
+        1,
+        "the overshoot ends the walk on the first page"
     );
-    assert_eq!(asked.len(), 1, "the overshoot ends the walk on the first page");
     let took = got.expect("the window from one page");
     assert!(took.more, "the found past the window is the word of more");
     assert_eq!(
@@ -1597,10 +1609,7 @@ fn the_history_last_window_keeps_only_the_kinds_asked() {
         )],
     );
     let (got, asked) = through(
-        vec![
-            answered(200, &[], &page),
-            answered(200, &[], &page_two),
-        ],
+        vec![answered(200, &[], &page), answered(200, &[], &page_two)],
         || {
             Tickets::default().history(
                 wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
@@ -1668,7 +1677,11 @@ fn the_notes_last_window_reads_the_count_and_walks_from_its_page() {
         asked[0].path, "/repos/{owner}/{repo}/issues/{number}",
         "the count is the issue's own rest read"
     );
-    assert_eq!(asked[0].query, Vec::new(), "the count read asks no page words");
+    assert_eq!(
+        asked[0].query,
+        Vec::new(),
+        "the count read asks no page words"
+    );
     assert_eq!(
         asked[1].query,
         vec![
@@ -1696,7 +1709,11 @@ fn the_notes_last_window_reads_the_count_and_walks_from_its_page() {
 #[test]
 fn the_notes_last_window_of_zero_asks_reads_no_page() {
     let (got, asked) = through(
-        vec![answered(200, &[], &marked_issue(7, "Text of 7", 3, false, false))],
+        vec![answered(
+            200,
+            &[],
+            &marked_issue(7, "Text of 7", 3, false, false),
+        )],
         || {
             Tickets::default().notes(
                 wit_site::TicketKey::Number("7".to_string()),
