@@ -679,12 +679,37 @@ impl wit_site::GuestTickets for Tickets {
         self.within("tickets", targets, bound)
     }
 
+    /// The tickets since a cursor, oldest first up to the bound, on the
+    /// realm half of the cursor and readers ([`crate::reads_delta`]):
+    /// the issues the site lists, each whole but for its notes and
+    /// history, none of them given twice and none lost when several
+    /// change in one second. Notes are none: on the site a ticket and
+    /// its blueprint are one item and its comments are the blueprint's,
+    /// so this delta asks no list of its own. A cursor this module did
+    /// not write is the ports' `Refused(Invalid)`, recorded, before any
+    /// request; past the pages one list may read in a pass the read
+    /// answers what it has, with `more`, never the cut. With no naming
+    /// the read answers the ports' `Refused(Unsupported)` before any
+    /// ask: a pass reads for the named project, and nothing is asked of
+    /// a site whose project this copy does not know.
     fn delta(
         &self,
-        _from: Option<wit_site::Cursor>,
-        _bound: wit_site::Bound,
+        from: Option<wit_site::Cursor>,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::TicketDelta> {
-        Err(self.answered("tickets", "delta"))
+        if instance().is_none() {
+            return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
+        }
+        let mut asker = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        let mut host = |operation: &str, call: Call| {
+            let (route, call) = delta_words(operation, call);
+            asker.ask(&route, call)
+        };
+        crate::reads_delta::tickets(&mut host, from.as_deref(), bound)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     /// The page that files a ticket on the named project with the
@@ -700,6 +725,42 @@ impl wit_site::GuestTickets for Tickets {
             |words| crate::web_words::new_ticket_link(&words, &title, &text),
         )
     }
+}
+
+// ------------------------------------------------------------ the deltas
+
+/// What of a delta question reaches the builder, and as what: the two
+/// connections of the persisted documents take their paging words as
+/// the component's own variables of the document, the `after` of the
+/// changes connection naming the document's `$cursor`; the comments
+/// list asks the rest route of the name the read asks it by, and the
+/// probes of the standing reads ask their routes as they stand.
+pub(crate) fn delta_words(operation: &str, mut call: Call) -> (String, Call) {
+    match operation {
+        crate::reads_delta::DELTA_ISSUES => {
+            move_words(&mut call, &[("since", "since"), ("cursor", "cursor")]);
+            ("DeltaIssues".to_string(), call)
+        }
+        crate::reads_delta::DELTA_CHANGES => {
+            move_words(&mut call, &[("after", "cursor")]);
+            ("DeltaPullsOldest".to_string(), call)
+        }
+        other => (other.to_string(), call),
+    }
+}
+
+/// The paging words of a connection call, out of the arguments (which
+/// only the template's own variables may fill) and into the variables
+/// the builder names for the document.
+fn move_words(call: &mut Call, taken: &[(&str, &str)]) {
+    let mut kept = Vec::new();
+    for (name, value) in call.arguments.drain(..) {
+        match taken.iter().find(|(from, _)| *from == name) {
+            Some((_, to)) => call.variables.push(((*to).to_string(), value)),
+            None => kept.push((name, value)),
+        }
+    }
+    call.arguments = kept;
 }
 
 // ------------------------------------------------------- the marked read

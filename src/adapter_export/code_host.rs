@@ -1,4 +1,5 @@
 use super::*;
+use crate::reads_rest::issue::Ask;
 use serde_json::Value;
 
 /// The reader of the may-write read: whether the account may write,
@@ -597,12 +598,39 @@ impl wit_site::GuestCodeHost for CodeHost {
         Ok(got)
     }
 
+    /// The changes since a cursor, oldest first up to the bound, on the
+    /// realm half of the cursor and readers ([`crate::reads_delta`]):
+    /// the pull requests the site lists, resuming at the page the
+    /// cursor holds, and the comments on them from the repository's
+    /// comments list. A comment stands on a change when the issue link
+    /// its list row carries names one, and a change made between the
+    /// two reads with a newer comment behind it stands for the next
+    /// pass, which re-reads the items list whole: the cursor never
+    /// moves past it (tehas-factory#5006). A cursor this module did not
+    /// write is the ports' `Refused(Invalid)`, recorded, before any
+    /// request; past the pages one list may read in a pass the read
+    /// answers what it has, with `more`, never the cut. With no naming
+    /// the read answers the ports' `Refused(Unsupported)` before any
+    /// ask: whose items the comments stand on is a word of the named
+    /// project.
     fn delta(
         &self,
-        _from: Option<wit_site::Cursor>,
-        _bound: wit_site::Bound,
+        from: Option<wit_site::Cursor>,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::ChangeDelta> {
-        Err(self.answered("code_host", "delta"))
+        let Some(words) = instance() else {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let mut asker = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        let mut host = |operation: &str, call: Call| {
+            let (route, call) = super::tickets::delta_words(operation, call);
+            asker.ask(&route, call)
+        };
+        crate::reads_delta::changes(&mut host, &words, from.as_deref(), bound)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// A sink: the component answers the request that fetches the

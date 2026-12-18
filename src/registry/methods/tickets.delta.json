@@ -1,0 +1,29 @@
+{
+  "name": "tickets.delta",
+  "order": 12,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "DeltaIssues"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "delta",
+      "operation": "DeltaIssues",
+      "order": 12,
+      "comment": [
+        "The three deltas answer through the cursor and readers of",
+        "`src/reads_delta.rs`: the tickets on the issues document alone,",
+        "their notes being the blueprints' comments, the changes on the",
+        "pull requests document beside the comments list, and the",
+        "blueprints on both. The paging words of the two documents are",
+        "the component's own, the `after` of the changes connection",
+        "naming the document's `$cursor`; the comments list and the",
+        "probes of the standing reads ask their routes as they stand."
+      ]
+    }
+  ]
+}

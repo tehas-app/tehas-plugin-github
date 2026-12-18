@@ -3,6 +3,7 @@
 ## Unreleased
 - The shipped table carries the history's item type rows beside the caller's words: the fourteen kinds answer by their row on each of the six history reads, the schema copy takes the host's file whole, and the laws hold the named words as they hold every other variable (tehas-app/tehas-plugin-github#230, tehas-app/tehas-factory#5432)
 - The five answers of the site now answer from the site, and adopters hear the plugin's own words instead of the safe words of a copy that keeps none: the items a text names, each with the page a person opens it at, the project a git remote names on the site's host, the project's own page and its list of tickets narrowed as a filter says, the check of whether a text holds one of our markers, and the noreply address the site records for an account's commits (tehas-app/tehas-plugin-github#142)
+- The three deltas answer: the tickets take the issues that changed since the moment their cursor holds, the blueprints take those issues with their comments, and the changes take the pull requests oldest first with their comments alone, each carrying on by its own cursor, each held to the comment list that comes back empty of items it never names, to a change made while the reads run, and to the page cap before the walk ends (tehas-app/tehas-plugin-github#143)
 
 ## v2.0.0-alpha.8 (2026-12-18)
 

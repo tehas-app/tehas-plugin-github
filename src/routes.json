@@ -1503,13 +1503,54 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "since",
-          "ty": "datetime?",
-          "source": "argument"
+          "ty": "datetime",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "deltas.comments",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/issues/comments",
+      "origin": "api",
+      "keys": [
+        [
+          "sort",
+          "text(7)"
+        ],
+        [
+          "direction",
+          "text(4)"
+        ],
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "since",
+          "datetime"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
         }
       ]
     },
@@ -1536,8 +1577,8 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         }
       ]
     },
@@ -5092,11 +5133,36 @@
         "tickets.notes"
       ]
     },
+    "tickets.delta": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "DeltaIssues"
+      ]
+    },
+    "code-host.delta": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "DeltaPullsOldest",
+        "deltas.comments",
+        "pulls.get"
+      ]
+    },
     "tickets.targets": {
       "credential": "factory",
       "writes": 0,
       "operations": [
         "tickets.targets"
+      ]
+    },
+    "blueprints.delta": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "DeltaIssues",
+        "deltas.comments",
+        "issues.get"
       ]
     },
     "code-host.releases": {
