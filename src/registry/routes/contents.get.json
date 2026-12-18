@@ -28,7 +28,7 @@
     {
       "name": "path",
       "ty": "text(1024)",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 856

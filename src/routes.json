@@ -9,7 +9,7 @@
     {
       "id": "web",
       "host": "github.com",
-      "credential": "person"
+      "credential": "none"
     },
     {
       "id": "objects",
@@ -4442,7 +4442,7 @@
         {
           "name": "path",
           "ty": "text(1024)",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -5021,7 +5021,7 @@
       "pools": [
         "calls"
       ],
-      "credential": "taken",
+      "credential": "none",
       "variables": [
         {
           "name": "group",

@@ -287,16 +287,32 @@ fn every_row_holds_only_the_fields_the_host_reads() {
             "a row holds a field the host has none of: {keys:?}"
         );
     }
-    let seen: BTreeSet<(String, String)> = rows()
-        .iter()
-        .map(|r| {
-            (
-                r["method"].as_str().expect("a method").to_string(),
-                r["path"].as_str().expect("a path").to_string(),
-            )
-        })
-        .collect();
-    assert_eq!(seen.len(), rows().len(), "two rows are one route");
+    // The reach keeps its rows apart the way the ports' law now holds
+    // them: rows of one place stand side by side when their methods are
+    // apart, so each place may name no method twice, and one row written
+    // whole twice is still the one row refused twice told.
+    let mut rides: BTreeSet<(String, String, String)> = BTreeSet::new();
+    let mut seen: BTreeSet<(String, String, Vec<String>)> = BTreeSet::new();
+    for r in rows() {
+        let method = r["method"].as_str().expect("a method").to_string();
+        let path = r["path"].as_str().expect("a path").to_string();
+        let listing: Vec<String> = r["methods"]
+            .as_array()
+            .expect("methods")
+            .iter()
+            .map(|m| m.as_str().expect("a port name").to_string())
+            .collect();
+        for m in &listing {
+            assert!(
+                rides.insert((method.clone(), path.clone(), m.clone())),
+                "one method rides two rows of one place: {m} {path}"
+            );
+        }
+        assert!(
+            seen.insert((method, path, listing)),
+            "two rows are one route"
+        );
+    }
     assert!(rows().len() <= 32, "the reach holds too many rows");
 }
 
@@ -695,6 +711,8 @@ fn the_conversion_row_shows_nothing_and_keeps_no_answer_member() {
 
 #[test]
 fn a_credential_row_answers_the_credential_ports_alone() {
+    let mapping =
+        routes::load(include_str!("../src/routes.json")).expect("the committed mapping loads");
     for r in rows() {
         let methods: Vec<&str> = r["methods"]
             .as_array()
@@ -704,8 +722,17 @@ fn a_credential_row_answers_the_credential_ports_alone() {
             .collect();
         let answers_a_credential = methods.iter().any(|m| m.starts_with("credentials."));
         if answers_a_credential {
+            // The row's credential follows its route: the group read asks
+            // with none in its route, so its row may hold none either.
+            // Every other credential row holds a credential of its own.
+            let route_asks_none = methods.iter().all(|m| {
+                mapping
+                    .routes
+                    .iter()
+                    .any(|x| x.operation == **m && x.credential == "none")
+            });
             assert!(
-                is_credential_row(&r),
+                is_credential_row(&r) || route_asks_none,
                 "a row answers a credential port with no credential of its own: {}",
                 r["path"]
             );
