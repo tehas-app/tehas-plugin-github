@@ -2,6 +2,7 @@
 
 ## Unreleased
 - The shipped table carries the history's item type rows beside the caller's words: the fourteen kinds answer by their row on each of the six history reads, the schema copy takes the host's file whole, and the laws hold the named words as they hold every other variable (tehas-app/tehas-plugin-github#230, tehas-app/tehas-factory#5432)
+- The five answers of the site now answer from the site, and adopters hear the plugin's own words instead of the safe words of a copy that keeps none: the items a text names, each with the page a person opens it at, the project a git remote names on the site's host, the project's own page and its list of tickets narrowed as a filter says, the check of whether a text holds one of our markers, and the noreply address the site records for an account's commits (tehas-app/tehas-plugin-github#142)
 
 ## v2.0.0-alpha.7 (2026-12-18)
 
