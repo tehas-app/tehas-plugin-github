@@ -1580,45 +1580,12 @@ fn read_open_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site
     crate::reads_graphql::open_changes(body)
 }
 
-/// The reader of the changes read: the changes the filter took, whole.
-fn read_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeChangeDigest> {
-    crate::reads_graphql::changes(body)
-}
-
-/// The reader of the changes read on the Bodies list, each change with its
-/// body.
-fn read_changes_bodies(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<wit_site::WholeChangeDigest> {
-    crate::reads_graphql::changes_bodies(body)
-}
-
-/// The reader of a changes read the component filters itself, on a Bodies
-/// list.
-fn read_pulls_page_bodies(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<crate::reads_graphql::PullsPage> {
-    crate::reads_graphql::pulls_page_bodies(body)
-}
-
 /// The reader of the changes by number, on a Bodies document.
 fn read_pulls_by_number_bodies(
     _headers: &[(String, String)],
     body: &[u8],
 ) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
     crate::reads_graphql::pulls_by_number_bodies(body)
-}
-
-/// The reader of a changes read the component filters itself: the page,
-/// whether more follow, and the account asking where the document asks
-/// it.
-fn read_pulls_page(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<crate::reads_graphql::PullsPage> {
-    crate::reads_graphql::pulls_page(body)
 }
 
 /// The reader of the changes by number: the account asking where the
@@ -2500,9 +2467,11 @@ impl wit_site::Guest for Site {
 /// carries.
 #[derive(Clone, Copy)]
 enum ChangesCarry {
-    /// The pulls list (`PullsList`): the states, the head and one mark
-    /// (its labels take a change carrying any of several, where the
-    /// filter's `carrying` means every one).
+    /// The pulls list (`PullsList`): the states, the head and the marks,
+    /// any number of them (its labels take a change carrying any of
+    /// several, where the filter's `carrying` means every one, so more
+    /// marks than one are filtered here, [`change_taken`] holding each
+    /// page's changes to every mark asked).
     PullsList,
     /// The board's open changes (`BoardPulls`): the states and the head
     /// alone; it asks no mark.
@@ -2527,7 +2496,7 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> R
         return Err(Refusal::Invalid);
     }
     let (marks, filtered_here) = match by {
-        ChangesCarry::PullsList => (1, true),
+        ChangesCarry::PullsList => (usize::MAX, true),
         ChangesCarry::BoardPulls => (0, false),
     };
     if filter.carrying.len() > marks
@@ -2541,14 +2510,18 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> R
 
 /// Whether the component filters a change filter's list itself: an
 /// author, closing blueprints, a merge time or an update time, which no
-/// pulls document carries as a variable. Such a list is answered only
-/// from a whole page: a page that says more follows is refused
-/// ([`CodeHost::changes`]).
+/// pulls document carries as a variable, and more marks than one, whose
+/// every-one meaning the site's labels word cannot express (it takes a
+/// change carrying any of several). Such a list is answered by the walk
+/// of its pages ([`crate::reads_changes::changes`]): the component keeps
+/// from every page what [`change_taken`] takes, the site narrowing the
+/// pages by what its words can say.
 fn filtered_by_the_component(filter: &wit_site::ChangeFilter) -> bool {
     filter.author.is_some()
         || !filter.closing.is_empty()
         || filter.merged_since.is_some()
         || filter.updated_since.is_some()
+        || filter.carrying.len() > 1
 }
 
 /// Whether a change filter takes `change`, as the factory's GitHub port

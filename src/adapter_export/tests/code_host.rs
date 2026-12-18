@@ -147,9 +147,13 @@ fn a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_th
 #[test]
 fn a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request() {
     let none = || answered(200, &[], b"{}");
+    // Every filter no pulls list document carries is carried by the
+    // read at last: the five on the component's own walk and the last
+    // two on the numbers path and the Bodies twin. Only the board's
+    // open changes still refuse them all.
     let (refusing, carried_here): (Vec<_>, Vec<_>) = change_filters_no_list_carries()
         .into_iter()
-        .partition(|(name, _)| matches!(*name, "two marks"));
+        .partition(|_| false);
     for (name, filter) in carried_here {
         let (_, asked) = through(vec![none()], || CodeHost::default().changes(filter, 50));
         assert_eq!(asked.len(), 1, "changes of {name}");
@@ -621,11 +625,6 @@ fn the_changes_the_component_filters_replay_their_recorded_exchanges() {
 }
 
 #[test]
-fn a_filtered_changes_read_refuses_a_page_that_says_more_follow() {
-    assert_eq!(replay_filtered_more_pages().len(), 3);
-}
-
-#[test]
 fn a_time_filtered_changes_read_asks_the_list_updated_newest_first() {
     assert_eq!(replay_time_filtered().len(), 2);
 }
@@ -987,57 +986,5 @@ fn a_changes_answer_without_its_project_id_is_malformed() {
                 "{what}, null {null}: {read:?}"
             );
         }
-    }
-}
-
-/// A merge or an update time asks the list updated newest first and
-/// is filtered here, so it is answered from a whole page alone: a
-/// page that says more follows is `Refused(Unsupported)`, asked once,
-/// never a part of the list filtered. No recording of acme/twice in
-/// that order exists (tehas-app/tehas-factory#4606), and the refusal
-/// rests on the page's word alone, not on the order of its nodes, so
-/// the law answers the host's body for the read, `PullsList` with
-/// `UPDATED_AT` `DESC` and the states asked, with the recorded first
-/// page of acme/twice.
-#[test]
-fn a_time_filtered_changes_read_refuses_a_page_that_says_more_follow() {
-    let first = recording("code-host/twice/changes-OPEN.json");
-    let page: serde_json::Value = serde_json::from_slice(&first).expect("the page is JSON");
-    assert_eq!(
-        page["data"]["repository"]["pullRequests"]["pageInfo"]["hasNextPage"],
-        true
-    );
-    for (states, filter) in [
-        (
-            world::ChangeStates::All,
-            wit_site::ChangeFilter {
-                merged_since: Some(JAN_3),
-                ..change_filter(world::ChangeStates::All)
-            },
-        ),
-        (
-            world::ChangeStates::Open,
-            wit_site::ChangeFilter {
-                updated_since: Some(JAN_5),
-                ..change_filter(world::ChangeStates::Open)
-            },
-        ),
-    ] {
-        let body = super::recorded_transport::host_body(
-            "acme",
-            "twice",
-            "PullsList",
-            &pulls_words(states, true),
-        );
-        let variables = &body["variables"];
-        assert_eq!(variables["order"], "UPDATED_AT");
-        assert_eq!(variables["direction"], "DESC");
-        assert_eq!(variables["states"], pull_states(states));
-        let (got, asked) = through(vec![answered(200, &[], &first)], || {
-            CodeHost::default().changes(filter, 100)
-        });
-        assert!(unsupported(&got), "{got:?}");
-        assert_eq!(asked.len(), 1);
-        assert_eq!(operation_of(&asked[0]), "PullsList");
     }
 }

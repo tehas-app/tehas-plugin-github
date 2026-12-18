@@ -108,8 +108,13 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_change_of_another_state_or_head_than_asked_is_inconsistent",
     // Malformed: an answer without the project id its document selects.
     "a_changes_answer_without_its_project_id_is_malformed",
-    // A page that says more follow, no recording under this key.
-    "a_time_filtered_changes_read_refuses_a_page_that_says_more_follow",
+    // The walked pulls list: pages no recording of these keys holds,
+    // the cursor the walk carries and the keeps across the pages.
+    "the_changes_walk_pages_a_busy_project_to_its_end",
+    "a_filtered_changes_read_walks_a_page_that_says_more_follow",
+    "a_time_filtered_changes_read_walks_to_the_stamp_and_stops",
+    "a_changes_page_saying_more_with_no_cursor_is_malformed",
+    "a_multi_mark_changes_read_holds_every_mark_across_the_pages",
     // The what read: no recording of the aliased question of items
     // stands here yet, and its answer side cases hold what no
     // recording gives.
@@ -730,7 +735,6 @@ fn replay_every_law() -> Keys {
     keys.extend(replay_changes_closing());
     keys.extend(replay_changes_merged_since());
     keys.extend(replay_changes_updated_since());
-    keys.extend(replay_filtered_more_pages());
     keys.extend(replay_board_files());
     keys.extend(replay_board_siblings());
     keys.extend(replay_board_more_pages());
@@ -862,40 +866,6 @@ fn unsupported<V>(answer: &Result<V, wit_site::Outcome>) -> bool {
             crate::bindings::tehas::adapter::outcome::Refusal::Unsupported
         ))
     )
-}
-
-/// A read the component filters itself fails closed on a page that
-/// says more follows: it asks once and refuses, never a part of the
-/// list filtered. Recorded: the handle's own changes of a project of
-/// a hundred and one (`PullsListViewer`), and another account's and
-/// a blueprint's closers on a list of two pages (`PullsList`).
-fn replay_filtered_more_pages() -> Keys {
-    let mut keys = Vec::new();
-    let me = wit_site::ChangeFilter {
-        author: Some(world::Author::Me),
-        ..change_filter(world::ChangeStates::All)
-    };
-    let words = pulls_words(world::ChangeStates::All, false);
-    let (got, asked) = replay_filtered("acme", "many", words, me);
-    assert!(unsupported(&got), "{got:?}");
-    assert_eq!(asked.len(), 1);
-    keys.extend(asked);
-    let account = wit_site::ChangeFilter {
-        author: Some(world::Author::Account("101".to_string())),
-        ..change_filter(world::ChangeStates::Open)
-    };
-    let closing = wit_site::ChangeFilter {
-        closing: vec!["7".to_string()],
-        ..change_filter(world::ChangeStates::Open)
-    };
-    for filter in [account, closing] {
-        let words = pulls_words(world::ChangeStates::Open, false);
-        let (got, asked) = replay_filtered("acme", "twice", words, filter);
-        assert!(unsupported(&got), "{got:?}");
-        assert_eq!(asked.len(), 1);
-        keys.extend(asked);
-    }
-    keys
 }
 
 /// A merge or an update time asks the list updated newest first

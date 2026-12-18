@@ -42,6 +42,7 @@ pub mod corpus;
 pub mod credential;
 pub mod markers_edit;
 pub mod reads_board_lists;
+pub mod reads_changes;
 pub mod reads_checks;
 pub mod reads_delta;
 pub mod reads_file;

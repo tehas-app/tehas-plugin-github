@@ -55,9 +55,7 @@ cannot read whole. Each widens when a document carries what it refuses.
 
 | subject | reason | issue |
 | --- | --- | --- |
-| code_host.changes carrying more than one mark | `PullsList` takes the labels of a change carrying any of several, where the filter means every one, so it carries one mark alone | tehas-app/tehas-plugin-github#57 |
 | code_host.changes with more than ten numbers | `PullsByNumber` and `PullsByNumberViewer` ask ten aliases, `s0` to `s9`, in one question | tehas-app/tehas-plugin-github#57 |
-| code_host.changes with an author, closing blueprints, a merge time or an update time, on a page that says more follows | the component filters such a list itself, from a whole page alone; the next page's cursor is no word the host fills, so a part of the list is never answered as the whole | tehas-app/tehas-plugin-github#57 |
 | board.open-changes with closing blueprints | `BoardPulls` and `BoardPullsFiles` select no closing blueprints | tehas-app/tehas-plugin-github#57 |
 | board.open-changes with activity | `BoardPulls` and `BoardPullsFiles` select no activity | tehas-app/tehas-plugin-github#57 |
 | board.open-changes with a filter past the states and the head | `BoardPulls` and `BoardPullsFiles` carry the states and the head alone: no body, mark, author, closing blueprints, merge or update time, or numbers | tehas-app/tehas-plugin-github#57 |

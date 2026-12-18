@@ -1007,3 +1007,292 @@ fn the_change_delta_resumes_at_the_page_its_cursor_holds() {
         "the next pass asks the document from the page the cursor holds: {body}"
     );
 }
+
+// ------------------------------------------- the walked changes read
+//
+// The pulls list read to its end on the component's own cursor
+// (`crate::reads_changes`): pages no recording of these keys holds,
+// answers composed as the walks of the last window compose theirs.
+
+/// 2026-01-03T00:00:00Z, the asked second the time laws stand at.
+const WALK_JAN_3: i64 = 1_767_398_400;
+
+/// A page cursor of the site's own alphabet, of the shape a page
+/// hands to the next ask.
+const WALK_CURSOR: &str = "Y3Vyc29yOnYyOpHOAAAAAg==";
+
+/// One page of the walked pulls list: the project the answer answers,
+/// the count the connection stands by, the page words, the nodes, and
+/// the asking account where the document names the viewer.
+fn walked_page(
+    total: u64,
+    more: bool,
+    cursor: Option<&str>,
+    nodes: Vec<serde_json::Value>,
+) -> Vec<u8> {
+    serde_json::json!({"data": {
+        "repository": {
+            "databaseId": 7,
+            "pullRequests": {
+                "totalCount": total,
+                "pageInfo": {"hasNextPage": more, "endCursor": cursor},
+                "nodes": nodes,
+            },
+        },
+        "viewer": null,
+    }})
+    .to_string()
+    .into_bytes()
+}
+
+/// One change node of a walked page: open, authored by `author`,
+/// updated at the site's word `updated`.
+fn walked_node(number: u64, author: Option<u64>, updated: &str) -> serde_json::Value {
+    serde_json::json!({"number": number,
+        "title": format!("Change {number}"),
+        "url": format!("https://github.com/acme/widget/pull/{number}"),
+        "state": "OPEN", "isDraft": false, "isCrossRepository": false,
+        "headRefName": format!("feature/issue-{number}"),
+        "headRefOid": "0123456789abcdef0123456789abcdef01234567",
+        "baseRefName": "main",
+        "baseRefOid": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+        "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+        "createdAt": "2026-01-01T00:00:00Z", "updatedAt": updated,
+        "lastEditedAt": null, "mergedAt": null, "closedAt": null,
+        "additions": 1, "deletions": 0, "changedFiles": 1,
+        "author": author.map(|id| serde_json::json!(
+            {"__typename": "User", "login": format!("u{id}"), "databaseId": id})),
+        "editor": null, "mergedBy": null, "mergeCommit": null,
+        "renames": {"nodes": []},
+        "labels": {"totalCount": 0, "nodes": []},
+        "closingIssuesReferences": {"totalCount": 0, "nodes": []}})
+}
+
+/// The same node carrying every one of `marks`.
+fn walked_marked_node(number: u64, marks: &[&str]) -> serde_json::Value {
+    let mut node = walked_node(number, Some(101), "2026-01-02T00:00:00Z");
+    node["labels"] = serde_json::json!({
+        "totalCount": marks.len(),
+        "nodes": marks
+            .iter()
+            .map(|m| serde_json::json!({"name": m, "id": format!("L-{m}")}))
+            .collect::<Vec<_>>(),
+    });
+    node
+}
+
+/// The operation a walked request names and the variables its body
+/// carries: the walk gives only the cursor the page before answered,
+/// the first page asks with no word of its own.
+fn walk_body(request: &transport::Outbound) -> (String, serde_json::Value) {
+    let body: serde_json::Value =
+        serde_json::from_slice(request.body.as_deref().expect("a graphql body"))
+            .expect("the adapter's body is JSON");
+    (
+        body["operation"]
+            .as_str()
+            .expect("an operation")
+            .to_string(),
+        body["variables"].clone(),
+    )
+}
+
+/// The changes of a project of a hundred and one: the walk turns both
+/// pages on the cursor the first answered, asks the next document with
+/// no word but that one, and hands back every change in the order of
+/// its number, the plain read paging to the count at last.
+#[test]
+fn the_changes_walk_pages_a_busy_project_to_its_end() {
+    name_the_project();
+    let first = recording_of("many/changes-OPEN_CLOSED_MERGED-me.json");
+    let second =
+        recording_of("many/changes-OPEN_CLOSED_MERGED-me-after=Y3Vyc29yOnYyOpHOAAAAZA==.json");
+    let (got, asked) = through(
+        vec![
+            super::tests::answered(200, &[], &first),
+            super::tests::answered(200, &[], &second),
+        ],
+        || CodeHost::default().changes(walk_filter(world::ChangeStates::All), 200),
+    );
+    let changes = got.expect("the walked hundred and one");
+    assert_eq!(changes.len(), 101, "the walk turns both pages");
+    assert_eq!(changes.first().expect("the first").no, "1");
+    assert_eq!(changes.last().expect("the last").no, "101");
+    assert_eq!(asked.len(), 2);
+    let (operation, variables) = walk_body(&asked[0]);
+    assert_eq!(operation, "PullsList");
+    assert_eq!(
+        variables,
+        serde_json::json!({}),
+        "the first page asks no word of its own"
+    );
+    let (operation, variables) = walk_body(&asked[1]);
+    assert_eq!(operation, "PullsList");
+    assert_eq!(
+        variables,
+        serde_json::json!({"after": "Y3Vyc29yOnYyOpHOAAAAZA=="}),
+        "the next page rides the cursor the first answered"
+    );
+}
+
+/// A read the component filters itself follows a page that says more
+/// follows at last: the ask that was refused is now the walk's second
+/// page, and the keeps are the author's alone across both pages, in
+/// the order of their numbers.
+#[test]
+fn a_filtered_changes_read_walks_a_page_that_says_more_follow() {
+    name_the_project();
+    let first = walked_page(
+        3,
+        true,
+        Some(WALK_CURSOR),
+        vec![
+            walked_node(1, Some(102), "2026-01-02T00:00:00Z"),
+            walked_node(2, Some(101), "2026-01-02T00:00:00Z"),
+        ],
+    );
+    let second = walked_page(
+        3,
+        false,
+        None,
+        vec![walked_node(3, Some(102), "2026-01-02T00:00:00Z")],
+    );
+    let filter = wit_site::ChangeFilter {
+        author: Some(world::Author::Account("102".to_string())),
+        ..walk_filter(world::ChangeStates::All)
+    };
+    let (got, asked) = through(
+        vec![
+            super::tests::answered(200, &[], &first),
+            super::tests::answered(200, &[], &second),
+        ],
+        || CodeHost::default().changes(filter, 100),
+    );
+    let changes = got.expect("the filtered walk");
+    let nos: Vec<&str> = changes.iter().map(|c| c.no.as_str()).collect();
+    assert_eq!(nos, ["1", "3"], "the author's own across both pages");
+    assert_eq!(
+        asked.len(),
+        2,
+        "the page that says more is asked, not refused"
+    );
+    let (operation, variables) = walk_body(&asked[1]);
+    assert_eq!(operation, "PullsList");
+    assert_eq!(variables, serde_json::json!({"after": WALK_CURSOR}));
+}
+
+/// A merge time asks the list newest-edits first: the walk pages past
+/// the changes that stand at or after the stamp and ends at the first
+/// older one, though the page it stopped on still says more follows.
+#[test]
+fn a_time_filtered_changes_read_walks_to_the_stamp_and_stops() {
+    name_the_project();
+    let mut merged = walked_node(21, Some(101), "2026-01-03T15:00:00Z");
+    merged["state"] = serde_json::json!("MERGED");
+    merged["mergedAt"] = serde_json::json!("2026-01-03T15:00:00Z");
+    let first = walked_page(4, true, Some(WALK_CURSOR), vec![merged]);
+    let second = walked_page(
+        4,
+        false,
+        None,
+        vec![walked_node(19, Some(101), "2026-01-01T12:00:00Z")],
+    );
+    let filter = wit_site::ChangeFilter {
+        merged_since: Some(WALK_JAN_3),
+        ..walk_filter(world::ChangeStates::All)
+    };
+    let (got, asked) = through(
+        vec![
+            super::tests::answered(200, &[], &first),
+            super::tests::answered(200, &[], &second),
+        ],
+        || CodeHost::default().changes(filter, 100),
+    );
+    let changes = got.expect("the walked stamp");
+    let nos: Vec<&str> = changes.iter().map(|c| c.no.as_str()).collect();
+    assert_eq!(nos, ["21"], "the merge at or after the stamp, none older");
+    assert_eq!(asked.len(), 2, "the walk pages before the stamp");
+    let (operation, variables) = walk_body(&asked[1]);
+    assert_eq!(operation, "PullsList");
+    assert_eq!(variables, serde_json::json!({"after": WALK_CURSOR}));
+}
+
+/// A page that says more follows and names no cursor to continue from
+/// is no answer the document gives: the read fails malformed with no
+/// second ask.
+#[test]
+fn a_changes_page_saying_more_with_no_cursor_is_malformed() {
+    name_the_project();
+    let mut page: serde_json::Value = serde_json::from_slice(&walked_page(
+        3,
+        true,
+        Some(WALK_CURSOR),
+        vec![walked_node(1, None, "2026-01-02T00:00:00Z")],
+    ))
+    .expect("the page is JSON");
+    page["data"]["repository"]["pullRequests"]["pageInfo"]["endCursor"] = serde_json::Value::Null;
+    let body = page.to_string().into_bytes();
+    let (got, asked) = through(vec![super::tests::answered(200, &[], &body)], || {
+        CodeHost::default().changes(walk_filter(world::ChangeStates::Open), 100)
+    });
+    assert_eq!(
+        word(&got.expect_err("no cursor to continue from")),
+        as_unread(Unread::Malformed)
+    );
+    assert_eq!(asked.len(), 1);
+}
+
+/// More marks than one answer at last: the site narrows the pages by
+/// any of them, and the component holds every page's changes to the
+/// every-one the filter asks, so a change carrying one mark of two is
+/// no change of the list.
+#[test]
+fn a_multi_mark_changes_read_holds_every_mark_across_the_pages() {
+    name_the_project();
+    let page = walked_page(
+        2,
+        false,
+        None,
+        vec![
+            walked_marked_node(1, &["bug", "ready-for-review"]),
+            walked_marked_node(2, &["bug"]),
+        ],
+    );
+    let filter = wit_site::ChangeFilter {
+        carrying: vec![
+            wit_site::Mark::Project("bug".to_string()),
+            wit_site::Mark::Project("ready-for-review".to_string()),
+        ],
+        ..walk_filter(world::ChangeStates::All)
+    };
+    let (got, asked) = through(vec![super::tests::answered(200, &[], &page)], || {
+        CodeHost::default().changes(filter, 100)
+    });
+    let changes = got.expect("the multi-mark walk");
+    let nos: Vec<&str> = changes.iter().map(|c| c.no.as_str()).collect();
+    assert_eq!(nos, ["1"], "every mark asked, not any of them");
+    assert_eq!(asked.len(), 1);
+    let (operation, _) = walk_body(&asked[0]);
+    assert_eq!(operation, "PullsList");
+}
+
+/// A filter of the states alone: the list the site filtered, no word
+/// of its own asked.
+fn walk_filter(states: world::ChangeStates) -> wit_site::ChangeFilter {
+    wit_site::ChangeFilter {
+        states,
+        author: None,
+        head: None,
+        carrying: Vec::new(),
+        closing: Vec::new(),
+        merged_since: None,
+        updated_since: None,
+        numbers: Vec::new(),
+        bodies: false,
+    }
+}
+
+/// The bytes of a code host recording of the body form.
+fn recording_of(name: &str) -> Vec<u8> {
+    answer_of(&format!("code-host/{name}"), Form::Body).body
+}

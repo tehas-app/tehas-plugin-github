@@ -106,8 +106,12 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 // issue number and the page mark the by-number comment
                 // edits walk carries, the page marks the walks of the
                 // last window carry on the two last-page documents,
-                // and the board's own page cursor and closed stamp on
-                // its four documents.
+                // issue number and the page mark the by-number comment
+                // edits walk carries, the page marks the walks of the
+                // last window carry on the two last-page documents,
+                // the board's own page cursor and closed stamp on its
+                // four documents, and the page cursor the changes walk
+                // carries on the four pulls-list documents.
                 assert!(
                     matches!(
                         (
@@ -136,6 +140,10 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("DeltaIssues", "cursor", "cursor")
                             | ("DeltaIssues", "since", "datetime")
                             | ("DeltaPullsOldest", "cursor", "cursor")
+                            | ("PullsList", "after", "cursor")
+                            | ("PullsListBodies", "after", "cursor")
+                            | ("PullsListViewer", "after", "cursor")
+                            | ("PullsListViewerBodies", "after", "cursor")
                     ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
@@ -376,14 +384,20 @@ const MARK_EXCEPTIONS: [(&str, &str); 6] = [
 /// two documents of the deltas, whose paging cursors are likewise plain
 /// `String`s of their documents held to the table's word `cursor`, the
 /// words the component gives itself as it pages the lists over (the
-/// deltas' own passes, tehas-app/tehas-plugin-github#143).
-const CURSOR_EXCEPTIONS: [(&str, &str); 6] = [
+/// deltas' own passes, tehas-app/tehas-plugin-github#143), and the
+/// paging cursor of the four pulls-list documents, the word the changes
+/// walk carries page to page (tehas-app/tehas-plugin-github#145).
+const CURSOR_EXCEPTIONS: [(&str, &str); 10] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
     ("BoardTargetClosers", "after"),
     ("DeltaIssues", "cursor"),
     ("DeltaPullsOldest", "cursor"),
+    ("PullsList", "after"),
+    ("PullsListBodies", "after"),
+    ("PullsListViewer", "after"),
+    ("PullsListViewerBodies", "after"),
 ];
 
 /// The ruled deviation of the deltas' issues document: the stamp of the
