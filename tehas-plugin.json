@@ -119,8 +119,8 @@
           "method": "GET",
           "path": "/repos/{owner}/{name}/installation",
           "vars": {
-            "owner": { "ty": "word", "source": "instance" },
-            "name": { "ty": "word", "source": "instance" }
+            "owner": { "ty": "login", "source": "instance" },
+            "name": { "ty": "tag", "source": "instance" }
           },
           "keys": {},
           "credential": "app",
@@ -394,8 +394,8 @@
           "method": "GET",
           "path": "/repos/{owner}/{name}/collaborators/{account-login}/permission",
           "vars": {
-            "owner": { "ty": "word", "source": "instance" },
-            "name": { "ty": "word", "source": "instance" },
+            "owner": { "ty": "login", "source": "instance" },
+            "name": { "ty": "tag", "source": "instance" },
             "account-login": { "ty": "login", "source": "taken" }
           },
           "keys": {},

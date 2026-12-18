@@ -10,11 +10,14 @@
 //! decoded value: the host encodes what it sends, so the walk hands
 //! the host the word plain with no percent of the link left in it,
 //! and a name that begins with a dot, ends with a dot or ends with
-//! .lock, holds a slash, a space or a control byte, or decodes to
-//! nothing at all, is no file of the stores. A percent written into
-//! the name itself, as the whole escape of one, is no refusal: the
-//! decoded word carries it plain and the host encodes it on its way to
-//! the store. A project whose name begins with a dot gets
+//! .lock, holds a slash, a space, a control byte, a question mark, a
+//! hash or a percent, or decodes to nothing at all, is no file of the
+//! stores. The last three refusals came with
+//! tehas-app/tehas-plugin-github#97: on a fetch the host encodes what
+//! it sends, and the host refuses a question mark, a hash and a
+//! percent in a part of a path, so a decoded name that holds one of
+//! the three is refused before any request; none of them is a word
+//! of the stores. A project whose name begins with a dot gets
 //! its plain refusal for the attachments of its own folder. The two
 //! project words of a repository link are held to the words the host
 //! named, and the store of pasted images answers its one shape alone:
@@ -104,17 +107,18 @@ fn words2(first: &str, second: &str) -> Vec<(String, String)> {
 /// so the walk answers the word plain and never with an escape still
 /// in it. Every escape must be a whole one, and the DECODED value is
 /// held to what the segment's type refuses, in plain words: a slash,
-/// a space, a control byte, a dot in front, a dot at the end, the
-/// lock word, or nothing at all. A percent written into the name
-/// itself (as the whole escape of one) is none of these refusals: the
-/// decoded word carries it plain and the host encodes it on the way
-/// to the store.
+/// a space, a control byte, a question mark, a hash, a percent, a dot
+/// in front, a dot at the end, the lock word, or nothing at all. The
+/// host refuses a question mark, a hash and a percent in a part of a
+/// path, so those three separators of an address are refusals of the
+/// decoded name as much as the slash is
+/// (tehas-app/tehas-plugin-github#97).
 fn tag_value(word: &str) -> Option<String> {
     if !text(word) {
         return None;
     }
     let value = decoded(word)?;
-    let holds = |b: u8| b.is_ascii_control() || b == b' ' || b == 0x7f;
+    let holds = |b: u8| b.is_ascii_control() || b == 0x7f || matches!(b, b' ' | b'?' | b'#' | b'%');
     if value.is_empty()
         || value == "."
         || value == ".."

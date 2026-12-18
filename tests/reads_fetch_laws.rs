@@ -507,13 +507,15 @@ fn a_folder_word_the_component_would_fill_is_refused_by_the_vendored_law() {
     );
 }
 
-// The name goes to the host decoded, as the manager ruled for
-// tehas-app/tehas-plugin-github#278: the host encodes what it sends,
-// and the walk refuses a word only where its DECODED value is none of
-// the type: a slash, a space, a control byte or a dot in front, each
-// in plain words. The escapes of the factory's walk stand as they were
-// read (tehas-app/tehas-plugin-github#144): only whole escapes, and
-// none of a slash, a backslash or a dot.
+// The name goes to the host decoded, as tehas-app/tehas-plugin-github#278
+// settled, and the walk refuses a word only where its DECODED value
+// is none of the type: a slash, a space, a control byte, a dot in
+// front, and since tehas-app/tehas-plugin-github#97 also a question
+// mark, a hash or a percent, each in plain words: the host refuses
+// those three in a part of a path, so a decoded name is held to the
+// same refusal as the slash is. The escapes of the factory's walk
+// stand as they were read (tehas-app/tehas-plugin-github#144): only
+// whole escapes, and none of a slash, a backslash or a dot.
 
 /// A whole escape of a harmless byte names the file plainly, and the
 /// plan hands the host the decoded word, no percent of the link left
@@ -568,22 +570,58 @@ fn a_decoded_control_byte_refuses_whole() {
     }
 }
 
-/// A percent written into the name itself is not a refusal: the link
-/// spells it whole, the decoded word carries it plain, and the host
-/// encodes it on its way to the store.
+/// A name whose decoded value holds a percent is none of the type and
+/// refuses whole: the host refuses a percent in a part of a path, so
+/// the walk answers it before any request
+/// (tehas-app/tehas-plugin-github#97).
 #[test]
-fn a_percent_written_in_the_name_goes_on_decoded() {
-    let got = arguments("https://github.com/acme/widget/files/7/100%25.md");
-    assert_eq!(
-        got[1].1, "100%.md",
-        "the whole escape of the percent names the file with one percent"
-    );
+fn a_decoded_percent_refuses_whole() {
+    for link in [
+        "https://github.com/acme/widget/files/7/100%25.md",
+        "https://github.com/user-attachments/files/7/a%25b.png",
+    ] {
+        assert!(
+            reads_fetch::plan(link, OWNER, REPO).is_none(),
+            "{link} decodes to a name with a percent"
+        );
+    }
+}
+
+/// A name whose decoded value holds a question mark is none of the
+/// type and refuses whole: the host refuses a question mark in a part
+/// of a path.
+#[test]
+fn a_decoded_question_refuses_whole() {
+    for link in [
+        "https://github.com/acme/widget/files/7/a%3Fb.txt",
+        "https://user-images.githubusercontent.com/123/a%3Fb.png",
+    ] {
+        assert!(
+            reads_fetch::plan(link, OWNER, REPO).is_none(),
+            "{link} decodes to a name with a question mark"
+        );
+    }
+}
+
+/// A name whose decoded value holds a hash is none of the type and
+/// refuses whole: the host refuses a hash in a part of a path.
+#[test]
+fn a_decoded_hash_refuses_whole() {
+    for link in [
+        "https://github.com/acme/widget/files/7/a%23b.txt",
+        "https://github.com/user-attachments/files/7/a%23b.png",
+    ] {
+        assert!(
+            reads_fetch::plan(link, OWNER, REPO).is_none(),
+            "{link} decodes to a name with a hash"
+        );
+    }
 }
 
 /// The word the plan hands the host is the decoded one: whatever
-/// escapes the link wrote, the answer holds the name plain, and only
-/// the whole escape of a percent leaves one standing in it (the host
-/// encodes what it sends).
+/// escapes the link wrote, the answer holds the name plain, and no
+/// escape leaves an address byte standing behind it (a harmless
+/// escape names the plain file; the separators are refused whole).
 #[test]
 fn every_answered_name_is_handed_on_decoded() {
     let cases = [
@@ -600,8 +638,8 @@ fn every_answered_name_is_handed_on_decoded() {
             "photo-1.png",
         ),
         (
-            "https://github.com/acme/widget/files/7/100%25.md",
-            "100%.md",
+            "https://github.com/acme/widget/files/7/report%5Fname.md",
+            "report_name.md",
         ),
     ];
     for (link, plain) in cases {
