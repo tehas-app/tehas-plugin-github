@@ -1018,7 +1018,13 @@ fn find_marked_asks_one_standing_for_an_account_that_edits_several_hits() {
             answered(
                 200,
                 &[],
-                &marked_issue(4, &MARKED_WORDS.replace("issue=7", "issue=4"), 0, true, true),
+                &marked_issue(
+                    4,
+                    &MARKED_WORDS.replace("issue=7", "issue=4"),
+                    0,
+                    true,
+                    true,
+                ),
             ),
             answered(
                 200,
