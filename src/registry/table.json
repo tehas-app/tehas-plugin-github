@@ -9,7 +9,7 @@
     {
       "id": "web",
       "host": "github.com",
-      "credential": "person"
+      "credential": "none"
     },
     {
       "id": "objects",

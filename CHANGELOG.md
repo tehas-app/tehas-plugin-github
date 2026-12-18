@@ -4,12 +4,16 @@
 
 ## v2.0.0-alpha.9 (2026-12-18)
 
-The ninth alpha of the plugin line for the 2.2 cores. The plugin answers five questions about the site that it refused before, and tells what changed since a moment instead of reading everything again. For test hosts only: interfaces may still change between alphas. No factory runs on it yet: tehas-factory v2.2.0-alpha.10 pins v2.0.0-alpha.8.
+The ninth alpha of the plugin line for the 2.2 cores. The plugin answers five questions about the site that it refused before, and tells what changed since a moment instead of reading everything again. For test hosts only: interfaces may still change between alphas. It is made for tehas-factory v2.2.0-alpha.10; no earlier factory alpha runs on it.
 
 ### Changes
 
 - The plugin answers which items a text names, which project a remote belongs to, the address of a page of the project, whether a text holds a marker, and the address to write a commit author from (tehas-app/tehas-plugin-github#142)
 - The reads of what changed since a moment answer for tickets, blueprints and changes, oldest first, and go on from where the last read stopped (tehas-app/tehas-plugin-github#143)
+- The manifest says which figure a call to take an issue out of a waiting list carries, and which read gives it, so the host can check the call (tehas-app/tehas-factory#5177)
+- The question whether a name is a group is asked with no credential, for it is a public one (tehas-app/tehas-factory#5177)
+- The manifest names the fields the host takes from the two reads of a person's permission and account, so the host reads them itself and the plugin never holds them (tehas-app/tehas-factory#5177)
+- The manifest names the fields that say which project an answer belongs to: its repository, and the head and base repository of a change (tehas-app/tehas-factory#5177)
 
 ### Known issues
 

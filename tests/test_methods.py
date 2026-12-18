@@ -604,8 +604,9 @@ class OnTheReach(unittest.TestCase):
         # One word, one meaning: `instance` and `intent` the host fills,
         # `adapter` the component names and the host holds to its type,
         # and `argument` the port call in flight gives. The caller's own
-        # word is a read's alone: the file read's path comes from the
-        # call, as the manager's approved row words it. A write holds
+        # word is a read's alone: the file read's path is the
+        # component's word, the value it read first, held to its type
+        # under the root (H14a). A write holds
         # none, and no locator's name is the caller's; a value the host
         # gives is never also demanded from a caller. src/routes.rs
         # refuses the whole mapping at load when this breaks; this pins
@@ -671,15 +672,15 @@ class OnTheReach(unittest.TestCase):
                 if name in ("owner", "repo"):
                     continue
                 bound += 1
-                if (text(route.get("method")), path) in chosen:
+                if (op, name, v.get("ty")) == ("issues.unwait", "issue_id", "number"):
+                    self.assertEqual(
+                        v.get("source"), "carried", f"{op}: {name} is not the carried figure"
+                    )
+                elif (text(route.get("method")), path) in chosen:
                     self.assertIn(
                         v.get("source"),
                         ("intent", "adapter"),
                         f"{op}: {name} is neither the intent's nor a chosen adapter word",
-                    )
-                elif (op, name, v.get("ty")) == ("issues.unwait", "issue_id", "number"):
-                    self.assertEqual(
-                        v.get("source"), "carried", f"{op}: {name} is not the carried figure"
                     )
                 else:
                     self.assertEqual(
@@ -750,10 +751,19 @@ class GateWords(unittest.TestCase):
                 self.assertFalse(ty.startswith("list("), f"{op}: {name} is a list the gate cannot fill")
                 if v.get("source") == "adapter":
                     bare = ty.rstrip("?")
-                    self.assertFalse(
-                        bare.startswith("text(") or bare in ("ref", "bool"),
-                        f"{op}: {name} is not a segment's type",
-                    )
+                    if (op, name) == ("contents.get", "path"):
+                        # The ruled exception, whole: the file read's
+                        # path is the value the component read first,
+                        # the whole way under the root, held to its
+                        # type (H14a, the comment at planned_of).
+                        self.assertEqual(
+                            ty, "text(1024)", f"{op}: {name} is no longer the whole read path"
+                        )
+                    else:
+                        self.assertFalse(
+                            bare.startswith("text(") or bare in ("ref", "bool"),
+                            f"{op}: {name} is not a segment's type",
+                        )
             for name in names:
                 self.assertTrue(any(v.get("name") == name for v in variables_of(route)), f"{op}: {name}")
 

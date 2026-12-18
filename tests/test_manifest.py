@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "7328a7e504f9e8edebe01bf42eef988e73878e87da574715b40dce68976d9644"
+ROUTES_SHA256 = "7dfa0a79b2b80d8b52209f88cb89d23e3a1469d904c0300dc8db87ea24d9ba2c"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -654,17 +654,18 @@ class Reach(unittest.TestCase):
             if name == "identity.standing":
                 # The standing entry is proved by its own named law,
                 # not by this pair: tests/standing_rows_laws.rs,
-                # no_row_of_the_reach_lists_the_standing_method, holds
-                # that no row of this reach lists the standing method,
-                # that every row listing it (there are none today) is a
-                # route the entry sends, and that the entry's two reads
-                # classify as proved: the account read at the factory
-                # row's route /user/{id}, the permission read on the
-                # unit's own taken row. The vendored standing-row law of
-                # crates/tehas-ports/src/reach.rs (H15) admits the
-                # method into a row of itself alone and the reach opens
-                # no such row, so the equality of sends and listings
-                # cannot hold for this entry; the law's probe fails
+                # the_standing_method_rides_its_own_row_alone, holds
+                # that exactly one row of this reach lists the standing
+                # method, that it lists it alone and of the factory
+                # credential (the standing-row law of the copied
+                # reach laws, H15), on the route of
+                # the account read the entry sends. Every route the entry
+                # sends that binds no taken value is listed there; a
+                # route that binds a taken value (the unit's own taken
+                # permission read) needs no listing, for a method of the
+                # component may name a route that binds a taken value.
+                # The equality of sends and listings cannot hold whole
+                # for this entry while H15 stands; the law's probe fails
                 # loudly once a re-vendor lifts that cause.
                 continue
             else:

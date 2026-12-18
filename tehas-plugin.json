@@ -66,7 +66,24 @@
           },
           "keys": {},
           "credential": "factory",
-          "methods": ["identity.account", "identity.assignable", "ticket-writes.assign"]
+          "methods": ["identity.assignable", "ticket-writes.assign"]
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/user/{id}",
+          "vars": {
+            "id": { "ty": "bigid", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["identity.standing"],
+          "answer": {
+            "take": {
+              "account-id": ["id"],
+              "account-login": ["login"]
+            }
+          }
         },
         {
           "origin": "api",
@@ -365,7 +382,14 @@
           },
           "keys": {},
           "credential": "taken",
-          "methods": ["credentials.standing_permission"]
+          "methods": ["credentials.standing_permission"],
+          "answer": {
+            "take": {
+              "level": ["role_name"],
+              "account-id": ["user", "id"],
+              "account-login": ["user", "login"]
+            }
+          }
         },
         {
           "origin": "api",
@@ -375,13 +399,24 @@
             "group": { "ty": "login", "source": "argument" }
           },
           "keys": {},
-          "credential": "taken",
+          "credential": "none",
           "methods": ["credentials.is_group"]
         }
       ],
       "chosen": [
         { "method": "PATCH", "path": "/repos/{owner}/{repo}/labels/{name}" },
-        { "method": "DELETE", "path": "/repos/{owner}/{repo}/issues/{no}/labels/{name}" }
+        { "method": "DELETE", "path": "/repos/{owner}/{repo}/issues/{no}/labels/{name}" },
+        {
+          "method": "DELETE",
+          "path": "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by/{issue_id}",
+          "carried": {
+            "variable": "issue_id",
+            "read": "issues.get",
+            "field": "id",
+            "read_arg": "number",
+            "write_arg": "no"
+          }
+        }
       ],
       "persisted": { "origin": "api", "path": "/graphql" },
       "search": {
@@ -414,7 +449,7 @@
           "nodes": "ids"
         },
         "identity": {
-          "at": ["url", "nameWithOwner"],
+          "at": ["repository", "headRepository", "baseRepository"],
           "number": "databaseId",
           "name": "nameWithOwner"
         },
@@ -469,6 +504,7 @@
           "target",
           "checkSuites",
           "checkRuns",
+          "app",
           "workflowRun",
           "workflow",
           "status",

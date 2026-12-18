@@ -1,7 +1,8 @@
 //! The standing rows of tehas-app/tehas-plugin-github#238: the carve-out
-//! of the standing entry, the group read of the taken credential and the
-//! collaborator permission read of the account the taken credential
-//! belongs to. These are the unit's own named laws. The entry's pair with
+//! of the standing entry, the group read the port asks with no
+//! credential at all, and the collaborator permission read of the
+//! account the taken credential belongs to, whose answer the host reads
+//! from the row. These are the unit's own named laws. The entry's pair with
 //! the rows cannot be held by the manifest's pairing law while the
 //! vendored standing-row law stands: it admits `identity.standing` into
 //! a row of itself alone, and this reach opens no such row, so the
@@ -100,14 +101,19 @@ fn words(value: &Value) -> BTreeSet<(String, String, String)> {
     out
 }
 
-/// (Row one.) No row of this reach lists the standing method: the
-/// vendored standing-row law admits `identity.standing` into a row of
-/// itself alone, and the reach opens no such row. Every row that does
-/// list it (there are none today) is a route the standing entry sends,
-/// and the entry's two reads classify as proved below. The temporary
-/// branch this law replaces lived in `tests/test_manifest.py`.
+/// (Row one.) The standing method rides its own row alone: the vendored
+/// standing-row law admits `identity.standing` into a row of itself
+/// alone, and the reach opens exactly that row: the account read of the
+/// standing entry rides a factory row of the standing method alone, no
+/// other method listed beside it. Every rest route the standing entry
+/// sends that binds no taken value is listed by that row; a route that
+/// binds a taken value (the unit's own taken permission read does) needs
+/// no listing, for a method of the component may name a route that binds
+/// a taken value and the row of that route answers the credential port.
+/// The entry's two reads classify as proved below. The temporary branch
+/// this law replaces lived in `tests/test_manifest.py`.
 #[test]
-fn no_row_of_the_reach_lists_the_standing_method() {
+fn the_standing_method_rides_its_own_row_alone() {
     let sent: BTreeSet<(String, String, String)> = entry_operations("identity.standing")
         .iter()
         .filter_map(|op| {
@@ -121,7 +127,26 @@ fn no_row_of_the_reach_lists_the_standing_method() {
             })
         })
         .collect();
-    let mut listed = 0;
+    // Which sent routes bind a taken value: their table routes hold one.
+    let binds_taken = |at: &(String, String, String)| -> bool {
+        table()["routes"]
+            .as_array()
+            .expect("the routes")
+            .iter()
+            .find(|r| {
+                r["kind"] == "rest"
+                    && r["origin"] == at.0
+                    && r["method"] == at.1
+                    && r["path"] == at.2
+            })
+            .is_some_and(|r| {
+                r["variables"]
+                    .as_array()
+                    .is_some_and(|vs| vs.iter().any(|v| v["source"] == "taken"))
+            })
+    };
+    let mut own_rows = 0;
+    let mut listed: BTreeSet<(String, String, String)> = BTreeSet::new();
     for row in rows() {
         let names: Vec<String> = row["methods"]
             .as_array()
@@ -130,7 +155,16 @@ fn no_row_of_the_reach_lists_the_standing_method() {
             .map(|m| m.as_str().expect("a port word").to_string())
             .collect();
         if names.iter().any(|m| m == "identity.standing") {
-            listed += 1;
+            own_rows += 1;
+            assert_eq!(
+                names,
+                vec!["identity.standing".to_string()],
+                "the standing method may not share a row: the copied reach law of the factory (H15) admits it into a row of itself alone"
+            );
+            assert_eq!(
+                row["credential"], "factory",
+                "the row of the standing method alone is of the factory credential (H15)"
+            );
             let at = (
                 row["origin"].as_str().expect("an origin").to_string(),
                 row["method"].as_str().expect("a method").to_string(),
@@ -140,9 +174,26 @@ fn no_row_of_the_reach_lists_the_standing_method() {
                 sent.contains(&at),
                 "a row lists the standing entry for {at:?}, which the entry does not send"
             );
+            listed.insert(at);
         }
     }
-    assert_eq!(listed, 0, "a row lists the standing method: the vendored law of crates/tehas-ports/src/reach.rs (H15) admits it into a row of itself alone; revisit the pairing law of tests/test_manifest.py");
+    assert_eq!(
+        own_rows, 1,
+        "the reach opens its one row of the standing method alone"
+    );
+    for at in &sent {
+        if binds_taken(at) {
+            assert!(
+                !listed.contains(at),
+                "the taken-binding route {at:?} is listed by a row, yet its own row answers the credential port"
+            );
+            continue;
+        }
+        assert!(
+            listed.contains(at),
+            "the standing entry sends {at:?}, which binds no taken value, and no row of the reach lists it"
+        );
+    }
 }
 
 /// (Row one.) The entry's two reads classify as proved: the account read
@@ -267,13 +318,16 @@ fn a_shared_row_for_the_standing_method_is_refused_by_the_vendored_law() {
 
 /// (Rows two and three, and BC1 and BC2 on the row side.) The standing
 /// permission row exists, names its route alone, is of the taken
-/// credential, holds no answer, no show and no page, and its account
-/// word is the host's; its method names no other row. Since the standing
-/// read stands (tehas-app/tehas-plugin-github#244), the operation it
-/// reads is named by the standing entry and carried by exactly one
-/// served read: the laws that held it out of the entries and the served
-/// rows retired with the move, and their follow stands below. The group
-/// row is of the taken credential too, its group the call's own word
+/// credential, holds its answer, no show and no page, and its account
+/// word is the host's; its method names no other row. The row's answer
+/// is how the standing reads reach the host: the level the permission
+/// read answers under `role_name`, and the account as its id and login
+/// whole, so the host reads the answer and never the component. Since
+/// the standing read stands (tehas-app/tehas-plugin-github#244), the
+/// operation it reads is named by the standing entry and carried by
+/// exactly one served read: the laws that held it out of the entries and
+/// the served rows retired with the move, and their follow stands below.
+/// The group row asks with no credential, its group the call's own word
 /// outside the locator list.
 #[test]
 fn the_standing_permission_row_is_the_hosts_alone() {
@@ -292,7 +346,19 @@ fn the_standing_permission_row_is_the_hosts_alone() {
         serde_json::json!(["credentials.standing_permission"]),
         "the row answers the standing read's own credential port alone"
     );
-    for field in ["answer", "show", "pages", "form", "grants", "app", "at"] {
+    // The answer the standing read reads: the level the read answers as
+    // the port words it, the account id and login whole as the other
+    // account rows hold theirs.
+    assert_eq!(
+        row["answer"]["take"],
+        serde_json::json!({
+            "level": ["role_name"],
+            "account-id": ["user", "id"],
+            "account-login": ["user", "login"]
+        }),
+        "the row holds the standing answer the host reads, level and account whole"
+    );
+    for field in ["show", "pages", "form", "grants", "app", "at"] {
         assert!(
             row.get(field).is_none(),
             "the standing permission row carries a {field} of its own"
@@ -356,8 +422,13 @@ fn the_standing_permission_row_is_the_hosts_alone() {
         .collect();
     assert_eq!(group.len(), 1, "one row reads the group");
     assert_eq!(
-        group[0]["credential"], "taken",
-        "the group read asks under the taken credential"
+        group[0]["credential"], "none",
+        "the port asks the group question with no credential: a person's token may not ride a public question, in the row as in the route"
+    );
+    assert_eq!(
+        route("credentials.is_group")["credential"].as_str(),
+        Some("none"),
+        "the group route asks no credential either, so row and route stand as one"
     );
     assert_eq!(
         words(&group[0]),
@@ -515,14 +586,15 @@ fn the_permission_answer_shows_no_account_word() {
         format!("{malformed:?}").contains("Malformed"),
         "the answer is not failed closed"
     );
-    // And the row of the standing permission read shows nothing: it is
-    // the row above, held here to its silence.
+    // And the row of the standing permission read shows nothing of its
+    // own: its answer is the level and the account the host reads, held
+    // whole by the host law above, and the row shows no word beside it.
     let row = rows()
         .into_iter()
         .find(|r| r["path"] == STANDING_PATH)
         .expect("the standing permission row stands");
     assert!(
-        row.get("answer").is_none() && row.get("show").is_none(),
+        row.get("show").is_none(),
         "the standing permission row shows a word of its own"
     );
 }
