@@ -290,10 +290,9 @@ fn whole(body: &str) -> Result<Answer, Error> {
 /// and stops the export before the token row.
 #[test]
 fn the_mint_export_asks_the_installation_then_the_token() {
-    let (got, asked) = through(
-        vec![whole("{}"), whole("{}")],
-        || <Site as wit_credential::Guest>::mint(),
-    );
+    let (got, asked) = through(vec![whole("{}"), whole("{}")], || {
+        <Site as wit_credential::Guest>::mint()
+    });
     assert!(got.is_ok(), "the mint answers nothing");
     assert_eq!(asked.len(), 2, "the installation, then the token");
     assert_eq!(asked[0].origin, "api");
@@ -301,10 +300,9 @@ fn the_mint_export_asks_the_installation_then_the_token() {
     assert_eq!(asked[0].path, "/repos/{owner}/{name}/installation");
     assert_eq!(asked[1].method, "POST");
     assert_eq!(asked[1].path, "/app/installations/{grant}/access_tokens");
-    let (got, asked) = through(
-        vec![status_of(403), whole("{}")],
-        || <Site as wit_credential::Guest>::mint(),
-    );
+    let (got, asked) = through(vec![status_of(403), whole("{}")], || {
+        <Site as wit_credential::Guest>::mint()
+    });
     assert_eq!(word(&got.unwrap_err()), worlds(Outcome::Forbidden));
     assert_eq!(
         asked.len(),
@@ -360,10 +358,9 @@ fn the_facts_export_asks_its_four_rows_in_order() {
 #[test]
 fn the_group_export_asks_the_account_by_its_template() {
     for (kind, group) in [("Organization", true), ("User", false)] {
-        let (got, asked) = through(
-            vec![whole(&format!(r#"{{"type":"{kind}"}}"#))],
-            || <Site as wit_credential::Guest>::is_group(),
-        );
+        let (got, asked) = through(vec![whole(&format!(r#"{{"type":"{kind}"}}"#))], || {
+            <Site as wit_credential::Guest>::is_group()
+        });
         assert_eq!(got.expect("the account answered"), group, "{kind}");
         assert_eq!(asked.len(), 1, "{kind}: the one account row");
         assert_eq!(asked[0].origin, "api");
@@ -378,20 +375,18 @@ fn the_group_export_asks_the_account_by_its_template() {
 /// the person row.
 #[test]
 fn the_sign_in_export_asks_the_exchange_then_the_person() {
-    let (got, asked) = through(
-        vec![whole("{}"), whole("{}")],
-        || <Site as wit_credential::Guest>::signed_in(),
-    );
+    let (got, asked) = through(vec![whole("{}"), whole("{}")], || {
+        <Site as wit_credential::Guest>::signed_in()
+    });
     assert!(got.is_ok(), "the person came through");
     assert_eq!(asked.len(), 2, "the exchange, then the person");
     assert_eq!(asked[0].method, "POST");
     assert_eq!(asked[0].path, "/login/oauth/access_token");
     assert_eq!(asked[1].method, "GET");
     assert_eq!(asked[1].path, "/user");
-    let (got, asked) = through(
-        vec![whole(r#"{"error":"bad_verification_code"}"#)],
-        || <Site as wit_credential::Guest>::signed_in(),
-    );
+    let (got, asked) = through(vec![whole(r#"{"error":"bad_verification_code"}"#)], || {
+        <Site as wit_credential::Guest>::signed_in()
+    });
     assert_eq!(word(&got.unwrap_err()), worlds(Outcome::Forbidden));
     assert_eq!(
         asked.len(),
@@ -426,10 +421,9 @@ fn the_making_export_asks_the_conversion_once() {
 fn no_word_of_a_credential_call_ever_leaves() {
     let mut asked = Vec::new();
     asked.extend(
-        through(
-            vec![whole("{}"), whole("{}")],
-            || <Site as wit_credential::Guest>::mint(),
-        )
+        through(vec![whole("{}"), whole("{}")], || {
+            <Site as wit_credential::Guest>::mint()
+        })
         .1,
     );
     asked.extend(
@@ -451,10 +445,9 @@ fn no_word_of_a_credential_call_ever_leaves() {
         .1,
     );
     asked.extend(
-        through(
-            vec![whole("{}"), whole("{}")],
-            || <Site as wit_credential::Guest>::signed_in(),
-        )
+        through(vec![whole("{}"), whole("{}")], || {
+            <Site as wit_credential::Guest>::signed_in()
+        })
         .1,
     );
     asked.extend(

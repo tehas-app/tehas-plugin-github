@@ -82,15 +82,13 @@ impl wit_credential::Guest for Site {
     /// answers read by the realm's own arms. The host reads the App's
     /// account beside them for itself.
     fn app() -> Answer<wit_credential::AppFacts> {
-        crate::credential::app(&mut CredentialAsk)
-            .map_err(crate::bindings::outcome_to_world)
+        crate::credential::app(&mut CredentialAsk).map_err(crate::bindings::outcome_to_world)
     }
 
     /// Whether the name the account row names is a group: the one
     /// account read, its type word the answer.
     fn is_group() -> Answer<bool> {
-        crate::credential::is_group(&mut CredentialAsk)
-            .map_err(crate::bindings::outcome_to_world)
+        crate::credential::is_group(&mut CredentialAsk).map_err(crate::bindings::outcome_to_world)
     }
 
     /// A token of the App for this project alone: the installation of
@@ -99,24 +97,21 @@ impl wit_credential::Guest for Site {
     /// which the host reads; the export gives back that nothing
     /// refused.
     fn mint() -> Answer<()> {
-        crate::credential::mint(&mut CredentialAsk)
-            .map_err(crate::bindings::outcome_to_world)
+        crate::credential::mint(&mut CredentialAsk).map_err(crate::bindings::outcome_to_world)
     }
 
     /// The person behind a finished sign-in, and their token for the
     /// host's keyring: the exchange, then the person. The code never
     /// crosses this export, and no token does.
     fn signed_in() -> Answer<()> {
-        crate::credential::signed_in(&mut CredentialAsk)
-            .map_err(crate::bindings::outcome_to_world)
+        crate::credential::signed_in(&mut CredentialAsk).map_err(crate::bindings::outcome_to_world)
     }
 
     /// The long-lived credentials of a new App, for the setup code
     /// that made it: the conversion alone. No key, client or secret is
     /// ever held by the component to give.
     fn app_made() -> Answer<()> {
-        crate::credential::app_made(&mut CredentialAsk)
-            .map_err(crate::bindings::outcome_to_world)
+        crate::credential::app_made(&mut CredentialAsk).map_err(crate::bindings::outcome_to_world)
     }
 }
 
@@ -132,11 +127,7 @@ impl wit_credential::Guest for Site {
 struct CredentialAsk;
 
 impl crate::credential::Ask for CredentialAsk {
-    fn ask(
-        &mut self,
-        operation: &str,
-        call: Call,
-    ) -> Result<transport::Answer, transport::Error> {
+    fn ask(&mut self, operation: &str, call: Call) -> Result<transport::Answer, transport::Error> {
         // The realm asks every row with no words of its own: a word
         // here is the export filling a row of the host's, which the
         // world refuses.
