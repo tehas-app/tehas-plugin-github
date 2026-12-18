@@ -15,7 +15,10 @@
 #                 over the dist/ it wrote, and reads the component's
 #                 imports back with the pinned wasm-tools; a second clean
 #                 bin/build is compared with the first byte for byte by
-#                 diff. dist/ is never tracked;
+#                 diff; on a pull request and on a push the package it
+#                 built, with its sum, is kept for seven days under a
+#                 name that says it is no release. dist/ is never
+#                 tracked;
 #   proofs        cargo kani, every proof of the #[cfg(kani)] modules, at
 #                 the pinned Kani, last: on a push to a branch only, once
 #                 every other job has passed (repository conventions std4
@@ -27,7 +30,9 @@
 # build, in the package job the pinned wasm-tools, its release archive
 # checked against its sum before the offline build, and in the proofs job the
 # pinned Kani, its checked bundle and the locked crates before the
-# offline proofs.
+# offline proofs. On a pull request and on a push the package job also
+# hands the package it built, with its sum, to the artifact service of
+# the run, for seven days; the release's call uploads nothing.
 name: check
 on:
   pull_request:
@@ -193,6 +198,25 @@ jobs:
             fi
           done < <(sed -n 's/^  import \([^;]*\);$/\1/p' "$RUNNER_TEMP/world.wit")
           test "$found" = 1
+      - name: the package and its sum, kept for seven days
+        # The bytes a pull request or a push was checked with must
+        # survive the run: the vetting before a tag reads the package of
+        # the branch's own run, and nothing else. The release's call comes
+        # from the push of a tag and uploads nothing; a release ships the
+        # package built from its own tagged commit.
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
+        run: |
+          cd "$RUNNER_TEMP/package"
+          sha256sum ./*.plugin.tgz > package.sha256
+          cat package.sha256
+      - name: the upload of the kept package, its own name says no release
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: not-a-release-plugin-package
+          path: ${{ runner.temp }}/package
+          retention-days: 7
+          if-no-files-found: error
 
   proofs:
     # The Kani proofs beside the code they prove, in #[cfg(kani)]
