@@ -153,10 +153,10 @@ impl crate::credential::Ask for CredentialAsk {
         };
         // Only the credential rows of the committed mapping answer
         // here, asked by the realm's own names.
-        let Some(route) = mapping
-            .route(operation)
-            .filter(|route| operation.starts_with("credentials."))
-        else {
+        if !operation.starts_with("credentials.") {
+            return Err(refused());
+        }
+        let Some(route) = mapping.route(operation) else {
             return Err(refused());
         };
         // A row of another shape names no method and no template to
