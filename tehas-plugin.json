@@ -532,7 +532,12 @@
     },
     "docs": "https://github.com/tehas-app/tehas-plugin-github/blob/v2.0.0/docs/app-setup.md",
     "git_root": "https://github.com/",
-    "container_hosts": ["github.com", "api.github.com"],
+    "container_hosts": [
+      "github.com",
+      "api.github.com",
+      "codeload.github.com",
+      "objects.githubusercontent.com"
+    ],
     "token_shapes": [
       { "prefix": "ghp_", "rest": "alnum", "least": 16 },
       { "prefix": "gho_", "rest": "alnum", "least": 16 },
