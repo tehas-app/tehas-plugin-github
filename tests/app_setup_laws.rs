@@ -359,8 +359,13 @@ fn the_grant_is_read_before_the_token_is_minted() {
         "the grant is the installation's permissions"
     );
     assert_eq!(
-        installation["answer"]["equal"]["repository_selection"], "selected",
-        "the installation of the instance names its repositories"
+        take.len(),
+        2,
+        "the installation row takes the grant and the grant's permissions alone: the account words of the owner write over the account of the bot in the call app"
+    );
+    assert!(
+        installation["answer"].get("equal").is_none(),
+        "the grant row proves nothing of its own: the selection of the one repository is proved at the token"
     );
     let path_vars = installation["vars"].as_object().expect("vars");
     for name in ["owner", "name"] {
@@ -380,9 +385,14 @@ fn the_grant_is_read_before_the_token_is_minted() {
     assert_eq!(take["until"], serde_json::json!(["expires_at"]));
     assert_eq!(
         take["project"],
-        serde_json::json!(["repository", "full_name"])
+        serde_json::json!(["repositories", 0, "full_name"]),
+        "the token row names its project through the one element of the list it sent"
     );
-    assert_eq!(take["project-id"], serde_json::json!(["repository", "id"]));
+    assert_eq!(
+        take["project-id"],
+        serde_json::json!(["repositories", 0, "id"]),
+        "the token row proves the project's number through that same element"
+    );
     assert_eq!(
         token["answer"]["equal"]["repository_selection"], "selected",
         "a token of every repository is no token of one"
@@ -788,7 +798,11 @@ fn answers_take_named_words_and_the_account_whole() {
                     Value::String(w) => assert!(is_word(w), "a row takes {word} by no word: {w}"),
                     Value::Number(z) => {
                         assert_eq!(z.as_u64(), Some(0), "a zero member is only ever a zero");
-                        assert_eq!(path.len(), 1, "a zero is no member beside others");
+                        assert_ne!(
+                            path.first(),
+                            Some(member),
+                            "a row takes {word} with a 0 that opens no member"
+                        );
                     }
                     other => panic!("a take member that is no word and no zero: {other}"),
                 }

@@ -766,6 +766,88 @@ class Reach(unittest.TestCase):
         self.assertGreater(checked, 0, "no method entry meets a row of the reach")
 
 
+ANSWER_SHAPES = ROOT / "tests" / "answer-shapes.json"
+
+
+class AnswerShapes(unittest.TestCase):
+    """The recorded answer shape of every row that answers: each take
+    path of the row walks its shape to a value, each equal word holds
+    there, and each word the row shows is a word the shape speaks. The
+    shapes are the site's own answer words of these addresses, held
+    here so a row that reaches for a word the site never answers, or
+    walks a list that is no list of one, fails here first."""
+
+    def test_every_answered_row_walks_its_recorded_shape(self) -> None:
+        shapes = read_object(ANSWER_SHAPES)
+        answered = 0
+        for row in exact_rows():
+            answer = row.get("answer")
+            if not isinstance(answer, dict):
+                continue
+            answered += 1
+            key = f"{row.get('method')} {row.get('path')}"
+            self.assertIn(key, shapes, f"{key}: no recorded shape")
+            shape: object = shapes[key]
+            self.assertIsInstance(shape, dict, f"{key}: the recorded shape is no object")
+            take = answer.get("take")
+            if not isinstance(take, dict):
+                raise AssertionError(f"{key}: an answer with nothing to take")
+            for word, raw in take.items():
+                if not isinstance(raw, list) or not raw:
+                    raise AssertionError(f"{key}: {word} takes by no path of one to four")
+                value = shape
+                for depth, member in enumerate(raw):
+                    if isinstance(member, int):
+                        self.assertEqual(member, 0, f"{key}: {word} walks no single element")
+                        self.assertGreater(
+                            depth, 0, f"{key}: {word} walks a 0 that opens no member"
+                        )
+                        if not isinstance(value, list) or len(value) != 1:
+                            raise AssertionError(f"{key}: {word} walks no list of one")
+                        value = value[0]
+                    elif isinstance(member, str):
+                        if not isinstance(value, dict) or member not in value:
+                            raise AssertionError(
+                                f"{key}: {word} walks a word the shape does not answer: {member}"
+                            )
+                        value = value[member]
+                    else:
+                        raise AssertionError(f"{key}: {word} walks no member: {member}")
+            equal = answer.get("equal")
+            if isinstance(equal, dict):
+                assert isinstance(shape, dict)
+                for word, want in equal.items():
+                    self.assertIn(word, shape, f"{key}: the shape answers no {word} to equal")
+                    self.assertEqual(shape[word], want, f"{key}: the shape's {word} is no {want}")
+            show = answer.get("show")
+            if isinstance(show, list):
+                assert isinstance(shape, dict)
+                for word in show:
+                    self.assertIn(word, shape, f"{key}: the shape speaks no shown word {word}")
+        self.assertGreater(answered, 0, "no row of the reach answers")
+
+    def test_only_the_rows_that_take_a_token_name_a_project(self) -> None:
+        # The project a row names out of an answer is the project the
+        # row's token stands for: a mint that names no project mints
+        # for every project of the installation, and a row that walks
+        # the one element of a list reads one project out of an answer
+        # that named several. A row that takes no token therefore
+        # names no project and walks no list of one.
+        for row in exact_rows():
+            answer = row.get("answer")
+            if not isinstance(answer, dict):
+                continue
+            take = answer.get("take")
+            if not isinstance(take, dict) or "token" in take:
+                continue
+            key = f"{row.get('method')} {row.get('path')}"
+            for word in ("project", "project-id"):
+                self.assertNotIn(word, take, f"{key}: a row that takes no token names no project")
+            for word, raw in take.items():
+                if isinstance(raw, list):
+                    self.assertNotIn(0, raw, f"{key}: {word} walks a list of one that no token proves")
+
+
 class Tree(unittest.TestCase):
     """dist/ is built, never tracked (plugin standard std4 section 3): the
     release workflow runs bin/build and ships the package, and the host

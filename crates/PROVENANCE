@@ -15,6 +15,6 @@
 # crate of the named revision is a workspace member no build outside
 # the factory can take.
 tehas-ports.source = tehas-factory console/ports
-tehas-ports.rev = 518d945d6e42025b0d1335abee17a5d430cbbd48
+tehas-ports.rev = b92f33a4057acd96d72b2adf05abf7057cf18e48
 tehas-core.source = tehas-factory console/core
-tehas-core.rev = 518d945d6e42025b0d1335abee17a5d430cbbd48
+tehas-core.rev = b92f33a4057acd96d72b2adf05abf7057cf18e48
