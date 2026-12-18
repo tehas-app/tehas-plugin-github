@@ -4,17 +4,17 @@
 # dist/PROVENANCE, where the package index holds it. A vendoring change
 # rewrites these rows and rebuilds (BUILD.md) before it ships. The
 # rules' owner stays the factory: a copy moves whole or not at all.
-# Both rows below name one revision of the factory, and the bytes of
-# both copies were taken from it whole. The row of before was wrong in
-# its core rows: the manifest and the header there named a state those
-# bytes never held, and the ports copy ran ahead of the row recorded
-# for it. The core copy holds the one pure rule of the factory's core;
-# that rule file stands byte the same in the state the old row named
-# and in the revision named below, so the core moves no file. The
-# manifest and the header of the copy are vendored glue: the factory
-# crate of the named revision is a workspace member no build outside
-# the factory can take.
+# Both rows below name one released revision of the factory, tagged
+# for the world to fetch, and the bytes of both copies were taken from
+# it whole. The row of before named an unlanded state: the row it
+# carried was a working head of the factory that no release holds, and
+# the bytes of the copies never stood together in it. The core copy
+# holds the one pure rule of the factory's core at the revision named
+# below, so the core moves no file beyond the row. The manifest and
+# the header of the copy are vendored glue: the factory crate of the
+# named revision is a workspace member no build outside the factory
+# can take.
 tehas-ports.source = tehas-factory console/ports
-tehas-ports.rev = b92f33a4057acd96d72b2adf05abf7057cf18e48
+tehas-ports.rev = 26425dc4720a55227defc1c94be01fa2849c7a24
 tehas-core.source = tehas-factory console/core
-tehas-core.rev = b92f33a4057acd96d72b2adf05abf7057cf18e48
+tehas-core.rev = 26425dc4720a55227defc1c94be01fa2849c7a24

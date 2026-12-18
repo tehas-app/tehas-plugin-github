@@ -467,7 +467,7 @@ fn no_word_of_a_credential_call_ever_leaves() {
         )
         .1,
     );
-    assert_eq!(asked.len(), 10, "every row of the realm, asked once");
+    assert_eq!(asked.len(), 10, "every row of the realm, asked bare");
     for row in &asked {
         assert!(
             row.args.is_empty()

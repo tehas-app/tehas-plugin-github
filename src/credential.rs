@@ -40,10 +40,10 @@
 //!   site that knows no such account answers `NotFound`.
 //! - the sign-in asks the exchange, then the person: a 200 that names
 //!   the code's own refusal is `Forbidden`, any other refusal it
-//!   names is the ports' `Refused(Unsupported)` before the code is
-//!   spent again, an answer that is no 200 says the code may have
-//!   been spent, and a person read that fails after a whole exchange
-//!   sends nothing further.
+//!   names is the ports' `Refused(Unsupported)` while the code stands
+//!   unspent, an answer that is no 200 says the code may have been
+//!   spent, and a person read that fails after a whole exchange is
+//!   the site passing with nothing sent.
 //! - the making asks the conversion alone: 201 is the made App, a 404
 //!   or a 422 is a code never taken or spent already, `Forbidden`,
 //!   and every other answer says the conversion may have landed.
