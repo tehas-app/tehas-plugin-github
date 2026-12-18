@@ -1002,11 +1002,13 @@ fn a_caller_value_for_a_credential_host_word_is_refused() {
 }
 
 /// Fail closed, at load: the loader admits the taken word, the holder
-/// word and the name instance word only as the eight rows spell them,
-/// each on its route alone with its type and its position. A table
-/// that puts one elsewhere, of another type, or as another source
-/// refuses the whole mapping, and every operation then answers as not
-/// named.
+/// word and the name instance word only as the credential rows spell
+/// them, each word on its route alone with its type and its position.
+/// The loader's list counts word entries and the reach counts the
+/// paired credential rows: two counts, and one row may spell more
+/// than one word. A table that puts one elsewhere, of another type,
+/// or as another source refuses the whole mapping, and every
+/// operation then answers as not named.
 #[test]
 fn a_credential_word_outside_its_row_refuses_the_load() {
     let admitted = |operation: &str, name: &str, ty: &str, source: &str| -> bool {
@@ -1065,10 +1067,12 @@ fn a_credential_word_outside_its_row_refuses_the_load() {
     );
 }
 
-/// Each of the eight credential rows of the reach has its route in the
-/// committed table, equal variable for variable and in the credential
-/// it carries: the pairing of the table and the reach, the credentials
-/// named, beside the whole-table equality law of `src/routes.rs`.
+/// Each credential row of the reach has its route in the committed
+/// table, equal variable for variable and in the credential it
+/// carries: the pairing of the table and the reach, the credentials
+/// named, beside the whole-table equality law of `src/routes.rs`. The
+/// assertion counts the paired rows, a different count from any word
+/// list, which counts words.
 #[test]
 fn each_credential_route_equals_its_row() {
     let m = mapping();

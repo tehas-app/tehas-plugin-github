@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The shipped table carries the history's item type rows beside the caller's words: the fourteen kinds answer by their row on each of the six history reads, the schema copy takes the host's file whole, and the laws hold the named words as they hold every other variable (tehas-app/tehas-plugin-github#230, tehas-app/tehas-factory#5432)
 
 ## v2.0.0-alpha.8 (2026-12-18)
 
@@ -11,7 +12,7 @@ The eighth alpha of the plugin line for the 2.2 cores. It speaks the adapter int
 - The credential port stands in the plugin's interface, and the plugin refuses each of its calls (tehas-app/tehas-plugin-github#119)
 - One module answers the five credential calls from their rows; it is not wired to them yet (tehas-app/tehas-plugin-github#120)
 - The five new answers of the site stand in the interface, each refused, and the four new fields of the ticket reads are empty (tehas-app/tehas-plugin-github#141)
-- The shipped table carries the item type rows beside the caller's words, and the plugin's schema copy is the factory's file whole (tehas-app/tehas-plugin-github#230)
+- The shipped table carries the item type rows beside the caller's words, and the plugin's copy of the route table's schema is the factory's file whole (tehas-app/tehas-plugin-github#230)
 
 ### Known issues
 
