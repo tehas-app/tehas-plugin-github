@@ -387,8 +387,8 @@ pub(super) fn exchange_row() -> Exact {
     let mut vars = BTreeMap::new();
     vars.insert("client-id".to_string(), var("client", Source::Holder));
     vars.insert("client-secret".to_string(), var("client", Source::Holder));
-    vars.insert("code".to_string(), var("code", Source::Argument));
-    vars.insert("back".to_string(), var("link", Source::Argument));
+    vars.insert("code".to_string(), var("code", Source::Taken));
+    vars.insert("back".to_string(), var("link", Source::Taken));
     Exact {
         origin: "depot".to_string(),
         method: "POST".to_string(),
@@ -427,7 +427,7 @@ pub(super) fn exchange_row() -> Exact {
 /// path holds the code, so the record is the template alone (3.6).
 pub(super) fn conversion_row() -> Exact {
     let mut vars = BTreeMap::new();
-    vars.insert("code".to_string(), var("code", Source::Argument));
+    vars.insert("code".to_string(), var("code", Source::Taken));
     Exact {
         origin: "depot".to_string(),
         method: "POST".to_string(),
