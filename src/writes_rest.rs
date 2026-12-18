@@ -1565,10 +1565,24 @@ mod tests {
     fn unwait_mapping() -> Mapping {
         routes::load(&format!(
             r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],"routes":[{},{}]}}"#,
-            include_str!("registry/routes/issues.get.json"),
-            include_str!("registry/routes/issues.unwait.json"),
+            registry_route(include_str!("registry/routes/issues.get.json")),
+            registry_route(include_str!("registry/routes/issues.unwait.json")),
         ))
         .expect("the read and the remove the path row pairs")
+    }
+
+    /// A registry source file shown to the mapping reader sheds the
+    /// generator's placement word `order`: the committed table holds
+    /// routes of the shared keys alone, and the reader takes them at
+    /// their word (tehas-app/tehas-plugin-github#185).
+    fn registry_route(file: &str) -> String {
+        let mut value: serde_json::Value =
+            serde_json::from_str(file).expect("a registry route file reads");
+        value
+            .as_object_mut()
+            .expect("a route object")
+            .remove("order");
+        value.to_string()
     }
 
     /// The remove of issue 7 dropping a figure: the write the path row
