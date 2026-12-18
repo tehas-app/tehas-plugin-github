@@ -1793,3 +1793,116 @@ fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
     assert_eq!(ticket.digest.title, "Issue 20");
     assert_eq!(ticket.text, "Text of 20");
 }
+
+// ---------------------------------------------- the copied answers and fields
+//
+// The interface pass copied five pure answers of the site and four
+// fields onto the reads. The plugin never answers one of the five
+// itself: each stands with its safe word and asks no one. The four
+// fields keep their shapes and answer empty, so no word the site did
+// not hand this copy answers from it.
+
+/// The five answers the site holds from state it carries: all refuse.
+/// A copy that reads no text names nothing and never lets a marker
+/// through as it stands; a copy with no host rule names no project and
+/// gives no email; a copy that keeps no page answers none; and none of
+/// the five asks the host, the one law the credential refusals keep.
+#[test]
+fn the_copied_site_answers_refuse_and_ask_no_one() {
+    let account = wit_site::Account {
+        realm: world::Realm::Tickets,
+        login: "someone".to_string(),
+        id: None,
+        kind: world::AccountKind::Person,
+    };
+    let (got, asked) = through(Vec::new(), || {
+        (
+            <Site as wit_site::Guest>::names_in("fix acme/widget#7".to_string()),
+            <Site as wit_site::Guest>::project_of("https://github.com/acme/widget.git".to_string()),
+            <Site as wit_site::Guest>::page(wit_site::SitePage::Project),
+            <Site as wit_site::Guest>::holds_marker("a text of ours".to_string()),
+            <Site as wit_site::Guest>::commit_email(account),
+        )
+    });
+    assert!(got.0.is_empty(), "a copy that reads no text names nothing");
+    assert!(got.1.is_none(), "a copy with no host rule names no project");
+    assert!(got.2.is_none(), "a copy that keeps no page answers none");
+    assert!(got.3, "a text the copy cannot tell holds a marker");
+    assert!(got.4.is_none(), "a copy with no rule gives no email");
+    assert!(asked.is_empty(), "a refused site answer asks no host");
+}
+
+/// The fields answer empty where the site gives their words: a part
+/// keeps its key and open word and holds neither title nor link though
+/// the node carries both, and a mark-held keeps its mark and id and
+/// holds no making time though the node says one. The readers ask no
+/// one: no request leaves while these read.
+#[test]
+fn the_copied_fields_answer_empty() {
+    let parts_body = json!({
+        "data": {"repository": {"databaseId": 7001, "issue": {"number": 20, "subIssues": {
+            "totalCount": 2, "pageInfo": {"hasNextPage": false}, "nodes": [
+                {"number": 21, "state": "OPEN", "title": "a part",
+                 "url": "https://github.com/acme/widget/issues/21",
+                 "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+                {"number": 22, "state": "CLOSED", "title": "another part",
+                 "url": "https://github.com/acme/widget/issues/22",
+                 "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+            ],
+        }}}}
+    })
+    .to_string()
+    .into_bytes();
+    let (number, parts) =
+        crate::reads_graphql::parts_numbered(&parts_body).expect("the parts answer reads");
+    assert_eq!(number, 20, "the number the answer gave");
+    let parts = parts.expect("the parts read whole");
+    assert_eq!(parts.len(), 2, "both parts stand");
+    assert!(
+        parts
+            .iter()
+            .all(|part| part.title.is_none() && part.link.is_none()),
+        "a part answers empty where the site gives its words: {parts:?}"
+    );
+    let marks_body = json!({
+        "data": {"repository": {"labels": {
+            "pageInfo": {"hasNextPage": false}, "nodes": [
+                {"id": "LA_1", "name": "epic", "createdAt": "2026-02-02T09:00:00Z"},
+            ],
+        }}}
+    })
+    .to_string()
+    .into_bytes();
+    let marks = crate::reads_graphql::marks_held(&marks_body).expect("the marks answer reads");
+    assert_eq!(marks.len(), 1, "the mark stands");
+    assert_eq!(marks[0].id, "LA_1", "the id the answer gave");
+    assert!(
+        marks[0].created.is_none(),
+        "a mark-held answers empty where the site says a time: {:?}",
+        marks[0].created
+    );
+}
+
+/// What stood before stands: the delta read keeps refusing with no
+/// request, holding no parts on the change it never answers; the realm
+/// keeps the thirty served reads its table names; and the copied
+/// answers came with no read served beside them.
+#[test]
+fn the_tickets_realm_answers_what_it_kept() {
+    let (got, asked) = through(Vec::new(), || Tickets::default().delta(None, 100));
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(
+                crate::bindings::tehas::adapter::outcome::Refusal::Unsupported
+            ))
+        ),
+        "the delta read keeps its refusal: {got:?}"
+    );
+    assert!(asked.is_empty(), "a refused read asks no host");
+    assert_eq!(
+        served_of("tickets").len(),
+        30,
+        "the reads the realm keeps, none joined and none left"
+    );
+}

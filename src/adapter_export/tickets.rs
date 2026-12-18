@@ -790,6 +790,9 @@ fn windowed_ticket(
                 marks_held.push(wit_site::MarkHeld {
                     mark: mark.clone(),
                     id: id.clone(),
+                    // The making time is the site's to keep; the read
+                    // does not ask for it and never holds one.
+                    created: None,
                 });
             }
             marks.push(mark);

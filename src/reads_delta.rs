@@ -890,6 +890,9 @@ pub fn tickets<A: Ask>(
                 digest: issue.digest,
                 text,
                 closed: issue.closed,
+                // The parts are read whole only where the parts read
+                // answers them; this read asks none and holds none.
+                parts: Vec::new(),
             }
         })
         .collect();
