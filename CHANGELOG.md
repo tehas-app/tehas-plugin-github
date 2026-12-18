@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.8 (2026-12-18)
+
+The eighth alpha of the plugin line for the 2.2 cores. It speaks the adapter interface as the factory has it after the credential and the site changes, carries the rules for the five credential calls, and moves the item type rows into the shipped table. For test hosts only: interfaces may still change between alphas. No factory runs on it before tehas-factory v2.2.0-alpha.10.
+
+### Changes
+
+- The credential port stands in the plugin's interface, and the plugin refuses each of its calls (tehas-app/tehas-plugin-github#119)
+- One module answers the five credential calls from their rows; it is not wired to them yet (tehas-app/tehas-plugin-github#120)
+- The five new answers of the site stand in the interface, each refused, and the four new fields of the ticket reads are empty (tehas-app/tehas-plugin-github#141)
+- The shipped table carries the item type rows beside the caller's words, and the plugin's schema copy is the factory's file whole (tehas-app/tehas-plugin-github#230)
+
+### Known issues
+
+- Signing in and every other credential call are refused; the links, names and commit emails the new answers would give are not there yet.
+
 ## v2.0.0-alpha.7 (2026-12-18)
 
 The seventh alpha of the plugin line for the 2.2 cores. It refreshes the
