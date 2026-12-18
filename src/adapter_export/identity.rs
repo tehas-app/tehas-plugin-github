@@ -1,4 +1,5 @@
 use super::*;
+use crate::bindings::exports::tehas::adapter::credential as wit_credential;
 
 impl wit_site::GuestIdentity for Identity {
     /// The identity realm's handle opens: the opening makes the handle
@@ -61,8 +62,56 @@ impl wit_site::GuestIdentity for Identity {
         crate::reads_identity::assignable(&mut host, &who)
             .map_err(|outcome| self.recorded("identity", outcome))
     }
+}
 
-    fn sign_in_link(&self, _state: wit_site::SignInState) -> Answer<wit_site::WebLink> {
-        Err(self.answered("identity", "sign-in-link"))
+/// The realm of a person's standing keeps no tokens and no sign-in:
+/// those left the identity port with the credential port, which answers
+/// them from its own rows. The realm below stands beside the site on
+/// this export, and the plugin never answers one of its calls itself:
+/// each export is the ports' `Refused(Unsupported)`, the one answer the
+/// gates give an operation they do not serve, with no request and no
+/// value. Nothing on them is recorded: a credential call opens no
+/// handle, and the host that fills the rows and holds the credential
+/// keeps the tally of its own call.
+impl wit_credential::Guest for Site {
+    /// What the site says of the App: refused here, never read. The
+    /// host answers this call on the App's rows, and the App's account
+    /// it reads for itself.
+    fn app() -> Answer<wit_credential::AppFacts> {
+        Err(credential_refused())
     }
+
+    /// Whether the name the row names is a group: refused here, and
+    /// asks no credential anywhere on this export.
+    fn is_group() -> Answer<bool> {
+        Err(credential_refused())
+    }
+
+    /// A token of the App for this project alone: refused here. The
+    /// token, its scope, its project and the project's id come out of
+    /// the host's answer, which the component never sees.
+    fn mint() -> Answer<()> {
+        Err(credential_refused())
+    }
+
+    /// The person behind a finished sign-in, and their token for the
+    /// host's keyring: refused here. The code never crosses this
+    /// export, and no token does.
+    fn signed_in() -> Answer<()> {
+        Err(credential_refused())
+    }
+
+    /// The long-lived credentials of a new App, for the setup code
+    /// that made it: refused here. No key, client or secret is ever
+    /// held by the component to give.
+    fn app_made() -> Answer<()> {
+        Err(credential_refused())
+    }
+}
+
+/// The one answer of every credential export: the ports'
+/// `Refused(Unsupported)`, in the world's words, made fresh for the
+/// call that asks it.
+fn credential_refused() -> wit_site::Outcome {
+    crate::bindings::outcome_to_world(Outcome::Refused(Refusal::Unsupported))
 }
