@@ -657,8 +657,8 @@ class Reach(unittest.TestCase):
                 # the_standing_method_rides_its_own_row_alone, holds
                 # that exactly one row of this reach lists the standing
                 # method, that it lists it alone and of the factory
-                # credential (the vendored standing-row law of
-                # crates/tehas-ports/src/reach.rs, H15), on the route of
+                # credential (the standing-row law of the copied
+                # reach laws, H15), on the route of
                 # the account read the entry sends. Every route the entry
                 # sends that binds no taken value is listed there; a
                 # route that binds a taken value (the unit's own taken

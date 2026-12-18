@@ -103,7 +103,7 @@ fn words(value: &Value) -> BTreeSet<(String, String, String)> {
 
 /// (Row one.) The standing method rides its own row alone: the vendored
 /// standing-row law admits `identity.standing` into a row of itself
-/// alone, and the reach opens exactly that row — the account read of the
+/// alone, and the reach opens exactly that row: the account read of the
 /// standing entry rides a factory row of the standing method alone, no
 /// other method listed beside it. Every rest route the standing entry
 /// sends that binds no taken value is listed by that row; a route that
@@ -159,7 +159,7 @@ fn the_standing_method_rides_its_own_row_alone() {
             assert_eq!(
                 names,
                 vec!["identity.standing".to_string()],
-                "the standing method may not share a row: the vendored law of crates/tehas-ports/src/reach.rs (H15) admits it into a row of itself alone"
+                "the standing method may not share a row: the copied reach law of the factory (H15) admits it into a row of itself alone"
             );
             assert_eq!(
                 row["credential"], "factory",
@@ -322,7 +322,7 @@ fn a_shared_row_for_the_standing_method_is_refused_by_the_vendored_law() {
 /// word is the host's; its method names no other row. The row's answer
 /// is how the standing reads reach the host: the level the permission
 /// read answers under `role_name`, and the account as its id and login
-/// whole — so the host reads the answer and never the component. Since
+/// whole, so the host reads the answer and never the component. Since
 /// the standing read stands (tehas-app/tehas-plugin-github#244), the
 /// operation it reads is named by the standing entry and carried by
 /// exactly one served read: the laws that held it out of the entries and
