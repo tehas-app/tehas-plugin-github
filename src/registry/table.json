@@ -20,6 +20,16 @@
       "id": "assets",
       "host": "release-assets.githubusercontent.com",
       "credential": "none"
+    },
+    {
+      "id": "images",
+      "host": "user-images.githubusercontent.com",
+      "credential": "none"
+    },
+    {
+      "id": "user-asset",
+      "host": "github-production-user-asset-6210df.s3.amazonaws.com",
+      "credential": "none"
     }
   ]
 }

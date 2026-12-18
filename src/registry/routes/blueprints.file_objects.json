@@ -1,0 +1,27 @@
+{
+  "operation": "blueprints.file_objects",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/github-production-repository-file-5c1aeb/{no}/{at}",
+  "origin": "objects",
+  "pools": [
+    "calls"
+  ],
+  "credential": "none",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "no",
+      "ty": "bigid",
+      "source": "adapter"
+    },
+    {
+      "name": "at",
+      "ty": "bigid",
+      "source": "adapter"
+    }
+  ],
+  "order": 898
+}

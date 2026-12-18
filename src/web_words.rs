@@ -6,10 +6,11 @@
 //! `console/github/src/port/mod.rs`, `cite` and `link`;
 //! `console/github/src/port/tickets.rs`, `new_ticket_link`;
 //! `console/github/src/attachments.rs`, `read` and `name_of`), held to
-//! the ports' web link rule, with one exception the manifest writes:
-//! the in-tree adapter also reads the store of pasted images from the
-//! older site, and the manifest grants this component no origin there,
-//! so this copy names no file of that store.
+//! the ports' web link rule and to the manifest's grant: this copy
+//! names the files of the two stores the manifest grants an origin
+//! for, the site and the store of pasted images from the older site,
+//! each held to the shapes its rows answer, as the in-tree adapter
+//! named them.
 //!
 //! Pure: no request and no clock. Nothing here answers on its own: the
 //! export reads the instance words here and answers only once the host
@@ -142,10 +143,14 @@ pub fn new_ticket_link(instance: &Instance, title: &str, text: &str) -> wit_site
 }
 
 /// The host of the site's own file store, the one an upload's link
-/// stands on: the site alone, the origin the manifest grants. The store
-/// of pasted images from the older site stands under no origin the
-/// manifest grants, so no link of it names a file.
+/// stands on: the site, an origin the manifest grants.
 const STORE: &str = "https://github.com/";
+
+/// The host of images pasted before the attachment folders, the other
+/// origin the manifest grants for a file's bytes. Its links name a
+/// file too, held to the one shape its row answers: a number and a
+/// name.
+const IMAGES: &str = "https://user-images.githubusercontent.com/";
 
 /// The files `text` links to on the site's own store, in the order the
 /// text links them, each once: the id is the link as it stands in the
@@ -156,10 +161,19 @@ const STORE: &str = "https://github.com/";
 pub fn attachments_in(text: &str) -> Vec<wit_site::Attachment> {
     let mut found: Vec<wit_site::Attachment> = Vec::new();
     for run in text.split(|c: char| c.is_whitespace() || "()<>[]{}\"'`,;|".contains(c)) {
-        let Some(rest) = run.strip_prefix(STORE) else {
-            continue;
+        let (rest, image) = match run.strip_prefix(STORE) {
+            Some(rest) => (rest, false),
+            None => match run.strip_prefix(IMAGES) {
+                Some(rest) => (rest, true),
+                None => continue,
+            },
         };
-        let Some(name) = shape(rest) else {
+        let held = if image {
+            image_shape(rest)
+        } else {
+            shape(rest)
+        };
+        let Some(name) = held else {
             continue;
         };
         if WebLink::new(run).is_err() || found.iter().any(|a| a.id == run) {
@@ -173,6 +187,18 @@ pub fn attachments_in(text: &str) -> Vec<wit_site::Attachment> {
         });
     }
     found
+}
+
+/// What the store of pasted images makes of a link's path: the name of
+/// the file its one shape spells, a number and a name, the shape the
+/// manifest's row of the store answers and the fetch's walk holds; any
+/// other path of that host is no file.
+fn image_shape(rest: &str) -> Option<Option<String>> {
+    let parts: Vec<&str> = rest.split('/').collect();
+    match parts.as_slice() {
+        [user, name] if digits(user) && user.len() < 10 => file(name).map(Some),
+        _ => None,
+    }
 }
 
 /// What the store makes of a link's path: None for a link of no store

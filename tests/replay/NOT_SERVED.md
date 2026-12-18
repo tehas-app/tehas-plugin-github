@@ -38,7 +38,7 @@ the issue named in full by its repository and number.
 | tickets.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| blueprints.fetch | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
+| blueprints.fetch of a user-attachments files link | the redirect the site answers for this form is not measured: it answers 404 without an account, so the form is written as the repository files form and waits for a live recording | tehas-app/tehas-plugin-github#144 |
 | blueprints.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.cite, code_host.cite, blueprints.cite | answered unwired, an empty cite: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
 | tickets.link, code_host.link, blueprints.link | answered unwired, no link: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |

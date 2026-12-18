@@ -2044,27 +2044,25 @@ fn naming_the_instance_files_tickets_on_the_projects_page() {
     assert_eq!(link, "https://github.com/acme/widget/issues/new");
 }
 
-/// Once named, the files a text links to on the site's store answer
-/// by the site's link shapes: a file link carries its name and an
-/// image link carries none, each once in the order the text links
-/// them, its id the link as it stands in the text. The store is the
-/// site alone: a link of no store shape, and a link of a store the
-/// manifest grants no origin, name no file.
+/// Once named, the files a text links to on the site's stores answer
+/// by the stores' link shapes: a file link carries its name and an
+/// asset link carries none, each once in the order the text links
+/// them, its id the link as it stands in the text. The stores are the
+/// site and the store of pasted images, the two origins the manifest
+/// grants: a link of no store shape, a link of the image store of
+/// another shape than its one number and one name, and a link of a
+/// store the manifest grants no origin, name no file.
 #[test]
 fn naming_the_instance_names_the_files_a_text_links_to() {
     name_the_instance();
     let text = "see https://github.com/acme/widget/files/12/report%20one.pdf, \
                     https://github.com/acme/widget/assets/7/deadbeef, \
                     https://github.com/user-attachments/files/3/log.txt, \
+                    https://user-images.githubusercontent.com/12345/x.png, \
                     https://user-images.githubusercontent.com/assets/7/deadbeef and \
                     https://example.com/acme/widget/files/1/skip.png";
     let got = Blueprints::attachments_in(&Blueprints::default(), text.to_string());
-    assert_eq!(got.len(), 3, "{got:?}");
-    assert!(
-        got.iter()
-            .all(|a| !a.id.contains("user-images.githubusercontent.com")),
-        "a store the manifest grants no origin names no file: {got:?}"
-    );
+    assert_eq!(got.len(), 4, "{got:?}");
     assert_eq!(
         got[0].id,
         "https://github.com/acme/widget/files/12/report%20one.pdf"
@@ -2081,11 +2079,21 @@ fn naming_the_instance_names_the_files_a_text_links_to() {
         "https://github.com/user-attachments/files/3/log.txt"
     );
     assert_eq!(got[2].name.as_deref(), Some("log.txt"));
+    assert_eq!(
+        got[3].id,
+        "https://user-images.githubusercontent.com/12345/x.png"
+    );
+    assert_eq!(got[3].name.as_deref(), Some("x.png"));
+    assert!(
+        got.iter()
+            .all(|a| !a.id.contains("assets/7/deadbeef") || a.id.starts_with("https://github.com/")),
+        "the image store holds one number and one name alone: {got:?}"
+    );
     assert!(got.iter().all(|a| a.size.is_none()));
     let twice = format!("{text} and again {text}");
     assert_eq!(
         Blueprints::attachments_in(&Blueprints::default(), twice).len(),
-        3,
+        4,
         "each file once"
     );
 }

@@ -74,6 +74,22 @@ ORIGINS: dict[str, object] = {
         "methods": ["GET"],
         "body": "none",
     },
+    # The store of images pasted before the attachment folders, and the
+    # storage the site sends asset fetches on to: both stand under no
+    # credential, and their exact rows name the only addresses the fetch
+    # may reach (tehas-app/tehas-plugin-github#144).
+    "images": {
+        "url": "https://user-images.githubusercontent.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
+    "user-asset": {
+        "url": "https://github-production-user-asset-6210df.s3.amazonaws.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
 }
 CREDENTIALED = ["api"]
 
@@ -111,7 +127,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "339be1c7cc41e3408f4ac66e408a1cac6e2fc129a9cb1686eee19e7a116f6033"
+ROUTES_SHA256 = "350bf198e47669814cffad8b04d6b79cb2e6ad4ae9a207ba029252d1681a3696"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -489,9 +505,15 @@ class Data(unittest.TestCase):
 
     def test_no_route_carries_a_credential_to_an_origin_the_manifest_keeps_it_from(self) -> None:
         # The manifest's flag says whether an origin takes the credential
-        # at all, and the host's gate attaches one only where the flag is
-        # true; a route's credential word names the kind. A route on an
-        # origin the manifest keeps the credential from names none.
+        # as its own; a route's credential word names the kind. A route
+        # on an origin the manifest keeps the credential from names none,
+        # except on its exact row: the gate of the host attaches the
+        # factory's token to a first hop by the exact row it names it on
+        # (the ruling of 2026-12-18 on tehas-app/tehas-factory#5515, the
+        # design's DS5 G-BP3), so a route of the factory credential may
+        # stand on a credential-free origin only where the reach holds
+        # its row, whole, of that credential. No other kind reaches an
+        # origin the manifest keeps the credential from.
         declared = read_object(MANIFEST)["origins"]
         assert isinstance(declared, dict)
         value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
@@ -504,10 +526,33 @@ class Data(unittest.TestCase):
             self.assertIsInstance(origin, dict, f"{route.get('operation')}: an origin the manifest does not name")
             assert isinstance(origin, dict)
             if origin.get("credential") is False:
+                credential = route.get("credential")
+                if credential == "none":
+                    continue
                 self.assertEqual(
-                    route.get("credential"),
-                    "none",
-                    f"{route.get('operation')}: a credential on an origin the manifest keeps it from",
+                    credential,
+                    "factory",
+                    f"{route.get('operation')}: {credential!r} on an origin the manifest keeps the credential from",
+                )
+                row = next(
+                    (
+                        r
+                        for r in exact_rows()
+                        if r.get("origin") == route.get("origin")
+                        and r.get("method") == route.get("method")
+                        and r.get("path") == route.get("path")
+                    ),
+                    None,
+                )
+                self.assertIsNotNone(
+                    row,
+                    f"{route.get('operation')}: a credential on an origin the manifest keeps it from, with no exact row",
+                )
+                assert isinstance(row, dict)
+                self.assertEqual(
+                    row.get("credential"),
+                    "factory",
+                    f"{route.get('operation')}: its exact row does not carry the factory credential",
                 )
 
     def test_every_typed_value_names_a_closed_typed_word_and_never_a_host_composite(self) -> None:
@@ -667,7 +712,18 @@ class Reach(unittest.TestCase):
                 if isinstance(names, list) and name in names:
                     listed.add(paths(row))
             checked += 1 if sent or listed else 0
-            if name == "identity.standing":
+            if name == "blueprints.fetch":
+                # The fetch entry answers sinks: the five routes it may
+                # send and the rows of the stores a redirect goes on to
+                # are sinks, not rest reads, and this pair is a pair of
+                # rest reads. The five routes and their rows are held
+                # equal by the exact row law, and every sink is held to
+                # its row or its credential-free origin by the sink law
+                # of tests/test_methods.py; the fetch's own laws name
+                # the stores the one hop may reach
+                # (tehas-app/tehas-plugin-github#144).
+                continue
+            elif name == "identity.standing":
                 # The standing entry is proved by its own named law,
                 # not by this pair: tests/standing_rows_laws.rs,
                 # the_standing_method_rides_its_own_row_alone, holds

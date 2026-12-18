@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- The fetch answers for a file a text links to on the site's own stores: the five shapes of the site's store and the store of pasted images, each asked of its own read, on the factory's credential where a private project's file answers to it alone (tehas-app/tehas-plugin-github#144)
+- A link with more parts than its shape, or standing in a folder of another project, is refused in plain words: 2.1 took a folder of any project (tehas-app/tehas-plugin-github#144)
+
 ## v2.0.0-alpha.10 (2026-12-18)
 
 The tenth alpha of the plugin line for the 2.2 cores. A factory's containers reach the same GitHub hosts again as in 2.1, and long lists of changes are read to their end. It is made for tehas-factory v2.2.0-alpha.10. For test hosts only: interfaces may still change between alphas.

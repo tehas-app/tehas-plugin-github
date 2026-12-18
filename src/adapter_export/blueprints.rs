@@ -206,8 +206,43 @@ impl wit_site::GuestBlueprints for Blueprints {
         instance().map_or_else(Vec::new, |_| crate::web_words::attachments_in(&text))
     }
 
-    fn fetch(&self, _a: wit_site::AttachmentId, _limit: String) -> Answer<wit_site::Outbound> {
-        Err(self.answered("blueprints", "fetch"))
+    /// A sink like [`download`](wit_site::GuestCodeHost::download): the
+    /// file a text linked to on the site's own stores, answered by the
+    /// read of its shape. Before any request: the walk of the factory's
+    /// link rule ([`crate::reads_fetch`]) holds the link to one of the
+    /// five whole shapes, refusing in the ports' `Refused(Invalid)` a
+    /// link of no shape, of more segments than its shape, of a part
+    /// that would leave the folder, and of a folder of another project
+    /// than the named one, the project words of a repository link held
+    /// to the naming; the caller's limit must be a size within the
+    /// sink route's own byte limit, the same refusal. With no naming
+    /// the ports' `Refused(Unsupported)` stands before any ask: whose
+    /// files a link stands on is a word of the named project. The
+    /// request then goes through the shell with the walk's words alone:
+    /// no token (the credential is the gate's), no query of the link,
+    /// and no hop followed by the component, the gate holding the
+    /// redirect to the storage origins the manifest names.
+    fn fetch(&self, a: wit_site::AttachmentId, limit: String) -> Answer<wit_site::Outbound> {
+        let Some(words) = instance() else {
+            return Err(self.recorded("blueprints", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let (owner, repo) = words.words();
+        let Some(plan) = crate::reads_fetch::plan(&a, owner, repo) else {
+            return Err(self.recorded("blueprints", Outcome::Refused(Refusal::Invalid)));
+        };
+        let Serving::Ask { mapping, operation } = serving("blueprints", plan.method) else {
+            return Err(self.answered("blueprints", plan.method));
+        };
+        checked_on(self, "blueprints", sink_limit(mapping, &operation, &limit))?;
+        let call = Call {
+            arguments: plan.arguments,
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        routes::request(mapping, &operation, &call)
+            .map_err(|_| self.recorded("blueprints", Outcome::Refused(Refusal::Invalid)))
     }
 
     /// The blueprints since a cursor, oldest first up to the bound, on
