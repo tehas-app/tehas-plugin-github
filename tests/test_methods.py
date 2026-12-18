@@ -38,16 +38,11 @@ ROOT = Path(__file__).resolve().parent.parent
 ROUTES = ROOT / "src" / "routes.json"
 OPERATIONS = ROOT / "src" / "operations.json"
 SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
-# The factory's bytes of api/adapter-routes.schema.json, as
-# tehas-factory#4432 left them, with the reach's variable words added:
-# a source of `adapter`, a `from` word, `words` rows, and the `cursor`
-# type, since tehas-app/tehas-plugin-github#208 the source word
-# `carried` beside the other four, and since tehas-app/tehas-plugin-github#131
-# the sources `taken` and `holder`, the hyphen in a variable's name,
-# and the credentials `app` and `taken`, the words the rows of the
-# credential ports spell. Take the factory's own copy when it
-# carries them (see tests/routes_schema/README.md).
-SCHEMA_SHA256 = "7a37a367e48bcc50c12da4c9e2a7697df45df0132d8a4340e934f2d25011f6e5"
+# The host's file api/adapter-routes.schema.json whole, with no words
+# of our own ahead of it, pinned by the digest of its bytes. To take a
+# newer copy: copy the host's file again, move this pin, and name the
+# issue that changed it (see tests/routes_schema/README.md).
+SCHEMA_SHA256 = "7b4807f2fa37bc7a75a21401f0c3c188f3f5efdf8969053ce93513bd03621eb1"
 MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
@@ -779,6 +774,70 @@ class GateWords(unittest.TestCase):
                     )
 
 
+# The six history reads: each names the site's item types for what
+# happened on a work item, by its `types` variable. The fourteen kinds
+# and the site's word for each, in the table's order, as the registry
+# writes them and the host's replay table carries them: the kinds are
+# the caller's own kebab words and the words the site's upper form.
+# The rows are closed.
+HISTORY_READS = (
+    "IssueEvents",
+    "IssueEventsLast",
+    "IssueFirstLast",
+    "IssueFirstWhole",
+    "OpenWorkEvents",
+    "OpenWorkEventsChanges",
+)
+HISTORY_ROWS: list[dict[str, str]] = [
+    {"kind": "marked", "word": "LABELED_EVENT"},
+    {"kind": "unmarked", "word": "UNLABELED_EVENT"},
+    {"kind": "assigned", "word": "ASSIGNED_EVENT"},
+    {"kind": "unassigned", "word": "UNASSIGNED_EVENT"},
+    {"kind": "targeted", "word": "MILESTONED_EVENT"},
+    {"kind": "targeted", "word": "DEMILESTONED_EVENT"},
+    {"kind": "retitled", "word": "RENAMED_TITLE_EVENT"},
+    {"kind": "closed", "word": "CLOSED_EVENT"},
+    {"kind": "reopened", "word": "REOPENED_EVENT"},
+    {"kind": "kind", "word": "ISSUE_TYPE_ADDED_EVENT"},
+    {"kind": "kind", "word": "ISSUE_TYPE_CHANGED_EVENT"},
+    {"kind": "kind", "word": "ISSUE_TYPE_REMOVED_EVENT"},
+    {"kind": "blocker-added", "word": "BLOCKED_BY_ADDED_EVENT"},
+    {"kind": "blocker-removed", "word": "BLOCKED_BY_REMOVED_EVENT"},
+]
+
+
+class HistoryRows(unittest.TestCase):
+    """(h) The history reads name the site's item types for what
+    happened: each of the six carries the fourteen kinds as rows of
+    its `types` variable, the same rows in the same order, so the host
+    turns the caller's words by them and a kind no row names leaves
+    that route out of the call."""
+
+    def test_each_history_read_carries_the_fourteen_rows(self) -> None:
+        for route in routes_of(table()):
+            op = text(route.get("operation"))
+            if op not in HISTORY_READS:
+                continue
+            types = [v for v in variables_of(route) if v.get("name") == "types"]
+            self.assertEqual(len(types), 1, f"{op}: not exactly one types variable")
+            (types_variable,) = types
+            self.assertEqual(types_variable.get("ty"), "list(text(32))", f"{op}: types is no list of words")
+            self.assertEqual(types_variable.get("source"), "argument", f"{op}: types is no caller's word")
+            self.assertEqual(types_variable.get("words"), HISTORY_ROWS, f"{op}: its types rows differ")
+        held = {text(route.get("operation")) for route in routes_of(table()) if text(route.get("operation")) in HISTORY_READS}
+        self.assertEqual(held, set(HISTORY_READS), "a history read is not in the table")
+
+    def test_the_history_rows_are_the_closed_fourteen(self) -> None:
+        # The rows the six reads carry are closed: fourteen kinds, each
+        # with its one word, the kinds the caller's kebab words and the
+        # words the site's upper forms, and no kind or word repeats.
+        self.assertEqual(len(HISTORY_ROWS), 14, "the history holds fourteen kinds")
+        for row in HISTORY_ROWS:
+            self.assertRegex(row["kind"], r"^[a-z][a-z-]*$", row["kind"])
+            self.assertRegex(row["word"], r"^[A-Z][A-Z0-9_]*$", row["word"])
+        self.assertEqual(len({row["word"] for row in HISTORY_ROWS}), 14, "a word stands twice")
+
+
 class HostSchema(unittest.TestCase):
     """(g) The table passes the host's own schema, and the schema is
     enforced, not skipped."""
@@ -796,6 +855,11 @@ class HostSchema(unittest.TestCase):
         ]
 
     def test_the_schema_is_the_factorys_copy(self) -> None:
+        self.assertEqual(hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), SCHEMA_SHA256)
+
+    def test_the_copy_equals_the_pin(self) -> None:
+        # A silent drift of the vendored bytes fails here: the sha256 of
+        # the file's bytes read from disk is the pinned constant.
         self.assertEqual(hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), SCHEMA_SHA256)
 
     def test_the_table_passes_the_hosts_schema(self) -> None:
@@ -828,26 +892,31 @@ class HostSchema(unittest.TestCase):
         return self.errors(t)
 
     def test_the_schema_holds_the_new_variable_words(self) -> None:
-        # `from` is a word of the call's grammar, `words` rows each a
-        # port word and the provider words it answers with, and the
-        # item is closed: a word it does not name is refused, so the
-        # new shapes are enforced, not merely allowed.
+        # `words` rows are objects: each names a kind the caller's rule
+        # makes and the site's word it stands for, and the row is
+        # closed: a row without its word is refused, a row carrying a
+        # key the closed object does not name is refused, and the two
+        # words keep their shapes: the kind the caller's kebab word,
+        # the word the site's upper form. The exact rows of our shipped
+        # table's history reads are the sample. The shapes are
+        # enforced, not merely allowed.
         good: dict[str, object] = {
-            "name": "marked",
-            "ty": "list(label)",
-            "source": "adapter",
-            "from": "only",
-            "words": [["marked", ["is:open"]], ["blocker-added", ["label:blocked"]]],
+            "name": "types",
+            "ty": "list(text(32))",
+            "source": "argument",
+            "words": copy.deepcopy(HISTORY_ROWS),
         }
         self.assertEqual(self.with_account_variable(good), [])
         broken: list[dict[str, object]] = [
-            {**good, "from": "Only"},
-            {**good, "from": "or other"},
-            {**good, "words": []},
-            {**good, "words": [["marked"]]},
-            {**good, "words": [["marked", []]]},
-            {**good, "words": [["Marked", ["x"]]]},
-            {**good, "words": [["marked", ["x"], "extra"]]},
+            {**good, "words": [{"kind": "marked"}]},
+            {**good, "words": [{"word": "LABELED_EVENT"}]},
+            {**good, "words": [{"kind": "marked", "word": "LABELED_EVENT", "extra": 1}]},
+            {**good, "words": [{"kind": "Marked", "word": "LABELED_EVENT"}]},
+            {**good, "words": [{"kind": "marked-dup_", "word": "LABELED_EVENT"}]},
+            {**good, "words": [{"kind": "marked", "word": "labeled_event"}]},
+            {**good, "words": [{"kind": "marked", "word": "1EVENT"}]},
+            {**good, "words": ["marked"]},
+            {**good, "words": [["marked", ["LABELED_EVENT"]]]},
             {**good, "source": "host"},
             {**good, "holder": "taken"},
         ]
@@ -859,7 +928,10 @@ class HostSchema(unittest.TestCase):
         for broken in (
             {"Tickets.notes": {"credential": "factory", "writes": 0, "operations": ["tickets.notes"]}},
             {"tickets.notes": {"credential": "factory", "writes": 0, "operations": ["tickets.notes"], "intent": {}}},
-            {"tickets.notes": {"credential": "app", "writes": 0, "operations": ["tickets.notes"]}},
+            # A credential word no schema admits anywhere: the copy must
+            # refuse it, so the pass above proves enforcement, not a
+            # skipped schema.
+            {"tickets.notes": {"credential": "guest", "writes": 0, "operations": ["tickets.notes"]}},
             {"tickets.notes": {"credential": "factory", "writes": 0, "operations": []}},
         ):
             b = copy.deepcopy(t)
