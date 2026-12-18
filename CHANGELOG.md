@@ -4,12 +4,12 @@
 
 ## v2.0.0-alpha.9 (2026-12-18)
 
-The ninth alpha of the plugin line for the 2.2 cores. The five answers of the site answer from the site, and the three reads of what changed answer on their cursors. For test hosts only: interfaces may still change between alphas. No factory runs on it yet: tehas-factory v2.2.0-alpha.10 pins alpha.8.
+The ninth alpha of the plugin line for the 2.2 cores. The plugin answers five questions about the site that it refused before, and tells what changed since a moment instead of reading everything again. For test hosts only: interfaces may still change between alphas. No factory runs on it yet: tehas-factory v2.2.0-alpha.10 pins v2.0.0-alpha.8.
 
 ### Changes
 
-- The five answers of the site answer instead of refusing: the items a text names, the project a remote spells, the project's pages, the marker check and the commit address (tehas-app/tehas-plugin-github#142)
-- The three reads of what changed answer on cursors: the ticket delta, the blueprint delta and the changes delta, each with the comment list that names only items it returns (tehas-app/tehas-plugin-github#143)
+- The plugin answers which items a text names, which project a remote belongs to, the address of a page of the project, whether a text holds a marker, and the address to write a commit author from (tehas-app/tehas-plugin-github#142)
+- The reads of what changed since a moment answer for tickets, blueprints and changes, oldest first, and go on from where the last read stopped (tehas-app/tehas-plugin-github#143)
 
 ### Known issues
 
