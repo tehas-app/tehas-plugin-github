@@ -1,0 +1,42 @@
+{
+  "operation": "deltas.comments",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/issues/comments",
+  "origin": "api",
+  "keys": [
+    [
+      "sort",
+      "text(7)"
+    ],
+    [
+      "direction",
+      "text(4)"
+    ],
+    [
+      "per_page",
+      "number"
+    ],
+    [
+      "since",
+      "datetime"
+    ]
+  ],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    }
+  ],
+  "order": 375
+}

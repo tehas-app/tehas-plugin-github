@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "8888af89a4ca56a671439b5c57d50988f7288ea632026c48ac5ef4003274c7be"
+ROUTES_SHA256 = "7328a7e504f9e8edebe01bf42eef988e73878e87da574715b40dce68976d9644"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -344,10 +344,17 @@ class Data(unittest.TestCase):
                     # closed walk, and the search string of the walked
                     # search and of the count.
                     route.get("operation")
-                    in ("IssueList", "SearchIssuesPage", "ClosedSince")
+                    in (
+                        "IssueList",
+                        "SearchIssuesPage",
+                        "ClosedSince",
+                        "DeltaIssues",
+                        "DeltaPullsOldest",
+                    )
                     and name == "cursor"
                 ) or (
-                    route.get("operation") == "ClosedSince" and name == "since"
+                    route.get("operation") in ("ClosedSince", "DeltaIssues")
+                    and name == "since"
                 ) or (
                     route.get("operation")
                     in ("SearchIssuesPage", "SearchCount")
@@ -375,6 +382,9 @@ class Data(unittest.TestCase):
                             ("SearchCount", "q", "text(255)"),
                             ("ClosedSince", "cursor", "cursor"),
                             ("ClosedSince", "since", "datetime"),
+                            ("DeltaIssues", "cursor", "cursor"),
+                            ("DeltaIssues", "since", "datetime"),
+                            ("DeltaPullsOldest", "cursor", "cursor"),
                         ),
                         f"{route.get('operation')}: {name} is no ruled adapter word",
                     )

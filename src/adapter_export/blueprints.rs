@@ -1,4 +1,5 @@
 use super::*;
+use crate::reads_rest::issue::Ask;
 
 impl wit_site::GuestBlueprints for Blueprints {
     /// The blueprints realm's handle opens, bound to the host's
@@ -209,11 +210,37 @@ impl wit_site::GuestBlueprints for Blueprints {
         Err(self.answered("blueprints", "fetch"))
     }
 
+    /// The blueprints since a cursor, oldest first up to the bound, on
+    /// the realm half of the cursor and readers
+    /// ([`crate::reads_delta`]): the issues the site lists beside the
+    /// comments on them from the repository's comments list, each
+    /// comment's markers read apart from its body. A comment stands on
+    /// a blueprint when the issue link its list row carries names one
+    /// (the list holds no pull request link, tehas-factory#5006), and a
+    /// comment of another project is passed over and said once. A
+    /// cursor this module did not write is the ports'
+    /// `Refused(Invalid)`, recorded, before any request; past the pages
+    /// one list may read in a pass the read answers what it has, with
+    /// `more`, never the cut. With no naming the read answers the
+    /// ports' `Refused(Unsupported)` before any ask: whose items the
+    /// comments stand on is a word of the named project.
     fn delta(
         &self,
-        _from: Option<wit_site::Cursor>,
-        _bound: wit_site::Bound,
+        from: Option<wit_site::Cursor>,
+        bound: wit_site::Bound,
     ) -> Answer<wit_site::BlueprintDelta> {
-        Err(self.answered("blueprints", "delta"))
+        let Some(words) = instance() else {
+            return Err(self.recorded("blueprints", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let mut asker = IssueAsk {
+            port: "blueprints",
+            caller: self.caller.clone(),
+        };
+        let mut host = |operation: &str, call: Call| {
+            let (route, call) = super::tickets::delta_words(operation, call);
+            asker.ask(&route, call)
+        };
+        crate::reads_delta::blueprints(&mut host, &words, from.as_deref(), bound)
+            .map_err(|outcome| self.recorded("blueprints", outcome))
     }
 }

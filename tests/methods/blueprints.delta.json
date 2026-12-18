@@ -1,0 +1,19 @@
+{
+  "name": "blueprints.delta",
+  "reads": [
+    "DeltaIssues",
+    "deltas.comments",
+    "issues.get"
+  ],
+  "entry_rows": [
+    "blueprints.delta",
+    "blueprints.delta-comments",
+    "blueprints.blueprint"
+  ],
+  "entry_rows_comment": [
+    "The blueprints delta: the issues document, the comments list of",
+    "the two deltas that carry comments, and the standing issue read",
+    "the probe of a comment's unseen item rides (the row the blueprint",
+    "read asks beside its own)."
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "tickets.delta",
+  "reads": [
+    "DeltaIssues"
+  ],
+  "entry_rows": [
+    "tickets.delta"
+  ],
+  "entry_rows_comment": [
+    "The tickets delta on the issues document alone: a ticket's notes",
+    "are the blueprints' comments, so this delta asks no list of its",
+    "own."
+  ]
+}

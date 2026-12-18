@@ -320,10 +320,33 @@ const SERVED_READS: &[ServedRead] = &[
         method: "notes",
         operation: "tickets.notes",
     },
+    // The three deltas answer through the cursor and readers of
+    // `src/reads_delta.rs`: the tickets on the issues document alone,
+    // their notes being the blueprints' comments, the changes on the
+    // pull requests document beside the comments list, and the
+    // blueprints on both. The paging words of the two documents are
+    // the component's own, the `after` of the changes connection
+    // naming the document's `$cursor`; the comments list and the
+    // probes of the standing reads ask their routes as they stand.
+    ServedRead {
+        port: "tickets",
+        method: "delta",
+        operation: "DeltaIssues",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "delta",
+        operation: "DeltaPullsOldest",
+    },
     ServedRead {
         port: "code_host",
         method: "releases",
         operation: "code_host.releases",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "delta",
+        operation: "DeltaIssues",
     },
     ServedRead {
         port: "identity",
@@ -683,10 +706,28 @@ const SERVED_READS: &[ServedRead] = &[
         method: "notes-last",
         operation: "issues.get",
     },
+    // The comments list of the two deltas that carry comments, and
+    // the issue read a comment's item is probed by when the pages
+    // this pass read did not carry it: the standing rows of the
+    // blueprint read answer the probe itself.
+    ServedRead {
+        port: "blueprints",
+        method: "delta-comments",
+        operation: "deltas.comments",
+    },
     ServedRead {
         port: "tickets",
         method: "ticket-beside",
         operation: "IssueFirst",
+    },
+    // The comments list of the changes delta, and the pull request
+    // read a comment's item is probed by when the pages this pass
+    // read did not carry it: the standing row of the change read
+    // answers the probe itself.
+    ServedRead {
+        port: "code_host",
+        method: "delta-comments",
+        operation: "deltas.comments",
     },
     // The digest's beside with the whole window's one history
     // page, one answer; the pages document's cursor stays the

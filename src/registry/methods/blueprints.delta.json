@@ -1,0 +1,33 @@
+{
+  "name": "blueprints.delta",
+  "order": 27,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "DeltaIssues",
+      "deltas.comments",
+      "issues.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "delta",
+      "operation": "DeltaIssues",
+      "order": 27
+    },
+    {
+      "port": "blueprints",
+      "method": "delta-comments",
+      "operation": "deltas.comments",
+      "order": 470,
+      "comment": [
+        "The comments list of the two deltas that carry comments, and",
+        "the issue read a comment's item is probed by when the pages",
+        "this pass read did not carry it: the standing rows of the",
+        "blueprint read answer the probe itself."
+      ]
+    }
+  ]
+}
