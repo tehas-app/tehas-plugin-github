@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/tehas-app/tehas-factory/api/adapter-routes.schema.json",
   "title": "The adapter's port mapping",
-  "description": "The route table of an adapter: mapping 1 of the adapter's ports. The plugin renders it, and its release carries it as dist/routes.json. The factory reads it only from the released package, by its vetted hash (#3345), never a hand-written copy. Every object is closed. The shape ships in 2.1, is frozen at 2.1.0 and is only added to after it, so a field the plugin adds is added here first. Its enums are closed and fail closed, with no room for a value they do not name: a table with a new value needs a newer factory. tehas plugin check accepts it at dist/routes.json and nowhere else (console/core/src/plugin/dist.rs). A route that persists names a persisted operation: its document is in dist/operations.json under api/adapter-operations.schema.json, with the same name.",
+  "description": "The route table of an adapter: mapping 1 of the adapter's ports. The plugin renders it, and its release carries it as dist/routes.json. The factory reads it only from the released package, by its vetted hash (#3345), never a hand-written copy. Every object is closed. The shape ships in 2.1, is frozen at 2.1.0 and is only added to after it, so a field the plugin adds is added here first. Its enums are closed and fail closed, with no room for a value they do not name: a table with a new value needs a newer factory. tehas plugin check accepts it at dist/routes.json and nowhere else (console/core/src/plugin/dist.rs). A route that persists names a persisted operation: its document is in dist/operations.json under api/adapter-operations.schema.json, with the same name. The source word `carried` names the one figure a write takes from the answer of a read this very call made: it stands alone, typed number, on a write alone, on the one remove route and variable the vetted entry's reach names as the carrier of its chosen row, and never on a read and never on a read route. It is no general licence: a second carrier, a carrier of another type, a carrier named by no reach, or a carrier anywhere else refuses the table, and the host holds every carried send to the call's own reading and refuses it whole, before the send, when that reading does not answer this very figure.",
   "type": "object",
   "required": [
     "mapping",
@@ -205,11 +205,6 @@
                     "holder"
                   ]
                 },
-                "from": {
-                  "description": "The port call's word this variable takes, when it is not the variable's own name.",
-                  "type": "string",
-                  "pattern": "^[a-z][a-z0-9_]*$"
-                },
                 "words": {
                   "description": "The rows that turn the caller's words into the site's for this variable: each row names a kind the caller's rule makes, by the word the call gives it, and the site's word it stands for. A variable with rows fills every word of the call through them, in the table's order: a word no row names leaves the route out of the call, as a value the call does not give does. A variable of none fills verbatim, as it always did. Only a variable the call fills has rows: the instance's word and the component's are turned by no table.",
                   "type": "array",
@@ -232,8 +227,7 @@
                         "pattern": "^[A-Z][A-Z0-9_]*$"
                       }
                     }
-                  },
-                  "minItems": 1
+                  }
                 }
               }
             }
@@ -274,7 +268,9 @@
             "enum": [
               "factory",
               "person",
-              "none"
+              "none",
+              "app",
+              "taken"
             ]
           },
           "writes": {

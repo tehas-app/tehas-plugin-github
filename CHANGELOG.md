@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- The shipped table carries the history's item type rows beside the caller's words: the fourteen kinds answer by their row on each of the six history reads, the schema copy takes the factory's new rows shape, and the laws hold the named words as they hold every other variable (tehas-app/tehas-plugin-github#230)
+- The shipped table carries the history's item type rows beside the caller's words: the fourteen kinds answer by their row on each of the six history reads, the schema copy takes the host's file whole, and the laws hold the named words as they hold every other variable (tehas-app/tehas-plugin-github#230, tehas-app/tehas-factory#5432)
 
 ## v2.0.0-alpha.7 (2026-12-18)
 

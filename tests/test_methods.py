@@ -38,20 +38,11 @@ ROOT = Path(__file__).resolve().parent.parent
 ROUTES = ROOT / "src" / "routes.json"
 OPERATIONS = ROOT / "src" / "operations.json"
 SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
-# The factory's bytes of api/adapter-routes.schema.json from the commit
-# that let a variable carry `words` rows, its rows objects that each
-# name a kind the caller's rule makes and the site's word it stands
-# for, taken for tehas-app/tehas-plugin-github#230. It still carries
-# the reach's variable words ahead of the factory: a source of
-# `adapter`, a `from` word and the `cursor` type, the source word
-# `carried` since tehas-app/tehas-plugin-github#208, and since
-# tehas-app/tehas-plugin-github#131 the sources `taken` and `holder`
-# and the hyphen in a variable's name, the words the rows of the
-# credential ports spell; its `words` rows never stand empty, and a
-# method carries no credential but the factory's, the person's or
-# none, until a served method asks otherwise. Take the factory's own
-# copy when it carries them (see tests/routes_schema/README.md).
-SCHEMA_SHA256 = "1648318ab6067259fb30c4b6e97f344b4047b0ab71d32922432fca50c83f5acd"
+# The host's file api/adapter-routes.schema.json whole, with no words
+# of our own ahead of it, pinned by the digest of its bytes. To take a
+# newer copy: copy the host's file again, move this pin, and name the
+# issue that changed it (see tests/routes_schema/README.md).
+SCHEMA_SHA256 = "7b4807f2fa37bc7a75a21401f0c3c188f3f5efdf8969053ce93513bd03621eb1"
 MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
@@ -866,6 +857,11 @@ class HostSchema(unittest.TestCase):
     def test_the_schema_is_the_factorys_copy(self) -> None:
         self.assertEqual(hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), SCHEMA_SHA256)
 
+    def test_the_copy_equals_the_pin(self) -> None:
+        # A silent drift of the vendored bytes fails here: the sha256 of
+        # the file's bytes read from disk is the pinned constant.
+        self.assertEqual(hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), SCHEMA_SHA256)
+
     def test_the_table_passes_the_hosts_schema(self) -> None:
         t = table()
         self.assertIn("methods", t, "the table names no methods")
@@ -896,37 +892,31 @@ class HostSchema(unittest.TestCase):
         return self.errors(t)
 
     def test_the_schema_holds_the_new_variable_words(self) -> None:
-        # `from` is a word of the call's grammar, `words` rows each
-        # name a kind the caller's rule makes and the site's word it
-        # stands for, and the row is closed: a field it does not name
-        # is refused, the pair is not a row, an empty list is no rows,
-        # and the two words keep their shapes: the kind the caller's
-        # kebab word, the word the site's upper form. The shapes are
+        # `words` rows are objects: each names a kind the caller's rule
+        # makes and the site's word it stands for, and the row is
+        # closed: a row without its word is refused, a row carrying a
+        # key the closed object does not name is refused, and the two
+        # words keep their shapes: the kind the caller's kebab word,
+        # the word the site's upper form. The exact rows of our shipped
+        # table's history reads are the sample. The shapes are
         # enforced, not merely allowed.
         good: dict[str, object] = {
             "name": "types",
             "ty": "list(text(32))",
             "source": "argument",
-            "from": "kinds",
-            "words": [
-                {"kind": "marked", "word": "LABELED_EVENT"},
-                {"kind": "blocker-added", "word": "BLOCKED_BY_ADDED_EVENT"},
-            ],
+            "words": copy.deepcopy(HISTORY_ROWS),
         }
         self.assertEqual(self.with_account_variable(good), [])
         broken: list[dict[str, object]] = [
-            {**good, "from": "Only"},
-            {**good, "from": "or other"},
-            {**good, "words": []},
-            {**good, "words": ["marked"]},
-            {**good, "words": [["marked", ["LABELED_EVENT"]]]},
+            {**good, "words": [{"kind": "marked"}]},
+            {**good, "words": [{"word": "LABELED_EVENT"}]},
+            {**good, "words": [{"kind": "marked", "word": "LABELED_EVENT", "extra": 1}]},
             {**good, "words": [{"kind": "Marked", "word": "LABELED_EVENT"}]},
             {**good, "words": [{"kind": "marked-dup_", "word": "LABELED_EVENT"}]},
             {**good, "words": [{"kind": "marked", "word": "labeled_event"}]},
             {**good, "words": [{"kind": "marked", "word": "1EVENT"}]},
-            {**good, "words": [{"kind": "marked"}]},
-            {**good, "words": [{"word": "LABELED_EVENT"}]},
-            {**good, "words": [{"kind": "marked", "word": "LABELED_EVENT", "extra": 1}]},
+            {**good, "words": ["marked"]},
+            {**good, "words": [["marked", ["LABELED_EVENT"]]]},
             {**good, "source": "host"},
             {**good, "holder": "taken"},
         ]
@@ -938,7 +928,10 @@ class HostSchema(unittest.TestCase):
         for broken in (
             {"Tickets.notes": {"credential": "factory", "writes": 0, "operations": ["tickets.notes"]}},
             {"tickets.notes": {"credential": "factory", "writes": 0, "operations": ["tickets.notes"], "intent": {}}},
-            {"tickets.notes": {"credential": "app", "writes": 0, "operations": ["tickets.notes"]}},
+            # A credential word no schema admits anywhere: the copy must
+            # refuse it, so the pass above proves enforcement, not a
+            # skipped schema.
+            {"tickets.notes": {"credential": "guest", "writes": 0, "operations": ["tickets.notes"]}},
             {"tickets.notes": {"credential": "factory", "writes": 0, "operations": []}},
         ):
             b = copy.deepcopy(t)
