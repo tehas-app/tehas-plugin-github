@@ -1,8 +1,10 @@
 //! The laws of the filed read (`src/reads_filed_by.rs`): the issues an
 //! account opened since a time, read from the rest list of the
-//! repository's issues with the account's word under `creator`, every
-//! state, newest created first, page by page until one older than the
-//! time, and answered oldest first. Each law drives the reader over a
+//! repository's issues with the account's login under `creator`, the
+//! account read by its stable id first since GitHub's filter takes a
+//! login, every state, newest created first, page by page until one
+//! older than the time, and answered oldest first. Each law drives the
+//! reader over a
 //! fake `Ask` keyed by operation name, which answers from its queue of
 //! recorded answers and keeps what it was asked; the answers are
 //! composed here in GitHub's list shape. The world's records answer
@@ -12,10 +14,11 @@ use std::collections::{BTreeMap, VecDeque};
 
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::reads_filed_by::{self, FILED_BY};
+use github_adapter::reads_identity::ACCOUNT_BY_ID;
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
 use serde_json::{json, Value};
-use tehas_ports::{Outcome, Unread};
+use tehas_ports::{Outcome, Refusal, Unread};
 
 /// The operations asked, with the arguments and query of each call.
 type Asked = (String, Vec<(String, String)>, Vec<(String, String)>);
@@ -110,6 +113,24 @@ fn by() -> String {
     ID.to_string()
 }
 
+/// The account answer of `id`: the login it has now and the type
+/// GitHub gives it.
+fn account(id: u64, login: &str, kind: &str) -> Vec<u8> {
+    json!({ "id": id, "login": login, "type": kind })
+        .to_string()
+        .into_bytes()
+}
+
+/// The fake of a law that only reads a page: the account read of `ID`
+/// answered with its login, then the list answered with `body`. The
+/// read asks the account first, GitHub's `creator` filter taking a
+/// login (tehas-app/tehas-plugin-github#104).
+fn asked_host(page: Vec<u8>) -> Fake {
+    Fake::default()
+        .with(ACCOUNT_BY_ID, account(ID, LOGIN, "User"))
+        .with(FILED_BY, page)
+}
+
 /// `at` seconds as GitHub writes a time, within the day of `SINCE`.
 fn stamp(at: i64) -> String {
     let day = at - DAY;
@@ -172,8 +193,9 @@ fn read(host: &mut Fake, bound: u32) -> Result<wit::WholeFiled, Outcome> {
 /// A page of the account's issues, asked once and answered whole: every
 /// item, oldest first, each with its key, its address, its title and
 /// the first line of its text read through the marker reading, and the
-/// one ask the read makes, the account's word under `creator`, every
-/// state, newest created first, a page of a hundred.
+/// two asks the read makes, the account by its id and the list under
+/// the login it gave in `creator`, every state, newest created first,
+/// a page of a hundred.
 #[test]
 fn the_whole_page_of_the_accounts_issues_is_answered_whole() {
     let mut body = json!([
@@ -185,13 +207,13 @@ fn the_whole_page_of_the_accounts_issues_is_answered_whole() {
     body[0]["body"] = json!(
         "<!-- tehas:question kind=plan issue=12 turn=1 -->\nWhich page, the settings or the help?"
     );
-    let mut host = Fake::default().with(FILED_BY, page(body.as_array().expect("the page")));
+    let mut host = asked_host(page(body.as_array().expect("the page")));
     let got = read(&mut host, 30).expect("the account's issues");
-    assert_eq!(host.operations(), vec![FILED_BY]);
+    assert_eq!(host.operations(), vec![ACCOUNT_BY_ID, FILED_BY]);
     assert_eq!(
         host.last_query(),
         vec![
-            ("creator".to_string(), by()),
+            ("creator".to_string(), LOGIN.to_string()),
             ("state".to_string(), "all".to_string()),
             ("sort".to_string(), "created".to_string()),
             ("direction".to_string(), "desc".to_string()),
@@ -222,14 +244,18 @@ fn the_read_stops_at_the_first_item_older_than_the_time() {
         listed(8, SINCE + 1, ID, false),
         listed(7, SINCE - 1, ID, false),
     ];
-    let mut host = Fake::default().with(FILED_BY, page(&items));
+    let mut host = asked_host(page(&items));
     let got = read(&mut host, 30).expect("the issues since the time");
     assert_eq!(
         numbers(&got),
         ["8", "9"],
         "oldest first, the older item left"
     );
-    assert_eq!(host.operations(), vec![FILED_BY], "no second page is asked");
+    assert_eq!(
+        host.operations(),
+        vec![ACCOUNT_BY_ID, FILED_BY],
+        "no second page is asked"
+    );
 }
 
 /// A pull request is no ticket: the list answers it among the issues,
@@ -241,7 +267,7 @@ fn a_pull_request_in_the_list_is_left_out() {
         listed(5, SINCE + 2, ID, true),
         listed(4, SINCE + 1, ID, false),
     ];
-    let mut host = Fake::default().with(FILED_BY, page(&items));
+    let mut host = asked_host(page(&items));
     let got = read(&mut host, 30).expect("the issues without the pull request");
     assert_eq!(numbers(&got), ["4", "6"]);
 }
@@ -254,7 +280,7 @@ fn an_item_of_another_account_is_inconsistent() {
         listed(4, SINCE + 1, ID, false),
         listed(3, SINCE + 1, ID + 1, false),
     ];
-    let mut host = Fake::default().with(FILED_BY, page(&items));
+    let mut host = asked_host(page(&items));
     assert_eq!(
         read(&mut host, 30).err(),
         Some(Outcome::Unread(Unread::Inconsistent))
@@ -265,10 +291,10 @@ fn an_item_of_another_account_is_inconsistent() {
 /// page asked, no cut and no failure.
 #[test]
 fn the_empty_list_answers_the_empty_whole() {
-    let mut host = Fake::default().with(FILED_BY, page(&[]));
+    let mut host = asked_host(page(&[]));
     let got = read(&mut host, 30).expect("nothing filed is still a whole");
     assert!(got.is_empty(), "{:?}", numbers(&got));
-    assert_eq!(host.operations(), vec![FILED_BY]);
+    assert_eq!(host.operations(), vec![ACCOUNT_BY_ID, FILED_BY]);
 }
 
 /// Past the bound it is `Unread(Cut)`, never a short list: the item
@@ -280,9 +306,9 @@ fn a_filed_list_past_the_bound_is_cut() {
         listed(2, SINCE + 2, ID, false),
         listed(1, SINCE + 1, ID, false),
     ];
-    let mut host = Fake::default().with(FILED_BY, page(&items));
+    let mut host = asked_host(page(&items));
     assert_eq!(read(&mut host, 2).err(), Some(Outcome::Unread(Unread::Cut)));
-    let mut host = Fake::default().with(FILED_BY, page(&items));
+    let mut host = asked_host(page(&items));
     let got = read(&mut host, 3).expect("the bound held, for one item it fits");
     assert_eq!(numbers(&got), ["1", "2", "3"]);
 }
@@ -292,15 +318,20 @@ fn a_filed_list_past_the_bound_is_cut() {
 #[test]
 fn a_list_past_the_page_ceiling_is_cut() {
     let items = full_page(300);
-    let mut host = Fake::default().with(FILED_BY, page(&items));
+    let mut host = asked_host(page(&items));
     assert_eq!(
         read(&mut host, 1_000).err(),
         Some(Outcome::Unread(Unread::Cut))
     );
-    assert_eq!(host.operations().len(), 10, "ten pages, never an eleventh");
+    assert_eq!(
+        host.operations().len(),
+        11,
+        "the account, then ten pages, never an eleventh"
+    );
     let pages: Vec<String> = host
         .asked
         .iter()
+        .filter(|(operation, _, _)| operation == FILED_BY)
         .map(|(_, _, query)| {
             query
                 .iter()
@@ -323,17 +354,125 @@ fn the_answer_rises_oldest_first_across_pages() {
         listed(40, SINCE + 1, ID, false),
     ]);
     let mut host = Fake::default();
+    host.answer(
+        ACCOUNT_BY_ID,
+        Ok(answered(Vec::new(), account(ID, LOGIN, "User"))),
+    );
     host.answer(FILED_BY, Ok(answered(Vec::new(), page(&first))));
     host.answer(FILED_BY, Ok(answered(Vec::new(), second)));
     let got = read(&mut host, 200).expect("the pages join");
     assert_eq!(
         host.operations(),
-        vec![FILED_BY, FILED_BY],
-        "two pages, then the stop"
+        vec![ACCOUNT_BY_ID, FILED_BY, FILED_BY],
+        "the account, then two pages, then the stop"
     );
     let want: Vec<String> = std::iter::once("40".to_string())
         .chain(std::iter::once("50".to_string()))
         .chain((201..=300).map(|n| n.to_string()))
         .collect();
     assert_eq!(numbers(&got), want, "oldest first, across both pages");
+}
+
+/// The account is read first, by the id under the route's one word,
+/// and the list is asked by the login that read gave: GitHub's
+/// `creator` filter takes a login, never the id
+/// (tehas-app/tehas-plugin-github#104).
+#[test]
+fn the_account_is_read_by_the_id_and_the_list_asked_by_its_login() {
+    let mut host = asked_host(page(&[listed(3, SINCE + 1, ID, false)]));
+    read(&mut host, 30).expect("the account's issue");
+    let (operation, arguments, _) = &host.asked[0];
+    assert_eq!(operation, ACCOUNT_BY_ID, "the account is read first");
+    assert_eq!(
+        *arguments,
+        vec![("id".to_string(), ID.to_string())],
+        "the id rides the route's one word"
+    );
+    assert_eq!(
+        host.last_query().first(),
+        Some(&("creator".to_string(), LOGIN.to_string())),
+        "the list is asked by the login, not the id"
+    );
+}
+
+/// A bot files tickets too: its whole `<slug>[bot]` login stands as
+/// the account read gives it, and the list is asked with it
+/// (tehas-app/tehas-plugin-github#104).
+#[test]
+fn a_bot_is_asked_with_its_whole_bracketed_login() {
+    let mut host = Fake::default()
+        .with(ACCOUNT_BY_ID, account(ID, "octo-bot[bot]", "Bot"))
+        .with(FILED_BY, page(&[listed(4, SINCE + 1, ID, false)]));
+    let got = read(&mut host, 30).expect("the bot's issues");
+    assert_eq!(numbers(&got), ["4"]);
+    assert_eq!(
+        host.last_query().first(),
+        Some(&("creator".to_string(), "octo-bot[bot]".to_string())),
+        "the bot's whole login, bracket and all"
+    );
+}
+
+/// An account GitHub does not have refuses, never an empty answer:
+/// the account read's `NotFound` is the ports' `Refused(Invalid)`,
+/// with the account read the only request
+/// (tehas-app/tehas-plugin-github#104).
+#[test]
+fn a_gone_account_is_refused_with_no_list_asked() {
+    let mut host = Fake::default();
+    host.answer(ACCOUNT_BY_ID, Err(Outcome::NotFound));
+    assert_eq!(
+        read(&mut host, 30).err(),
+        Some(Outcome::Refused(Refusal::Invalid))
+    );
+    assert_eq!(
+        host.operations(),
+        vec![ACCOUNT_BY_ID],
+        "a gone account asked no list"
+    );
+}
+
+/// An account answer of another id is `Unread(Inconsistent)`: the
+/// answer stands for no account, and no list is asked
+/// (tehas-app/tehas-plugin-github#104).
+#[test]
+fn an_account_answer_of_another_id_is_inconsistent_with_no_list_asked() {
+    let mut host = Fake::default()
+        .with(ACCOUNT_BY_ID, account(ID + 1, LOGIN, "User"))
+        .with(FILED_BY, page(&[listed(4, SINCE + 1, ID, false)]));
+    assert_eq!(
+        read(&mut host, 30).err(),
+        Some(Outcome::Unread(Unread::Inconsistent))
+    );
+    assert_eq!(
+        host.operations(),
+        vec![ACCOUNT_BY_ID],
+        "the list was asked under an answer that named another"
+    );
+}
+
+/// An account answer whose login could never fill a path, and one
+/// whose type GitHub never gives, are `Unread(Malformed)`: no value
+/// is made up here, and no list is asked (tehas-app/tehas-plugin-github#104).
+#[test]
+fn an_account_answer_that_does_not_read_is_malformed_with_no_list_asked() {
+    for (login, kind) in [
+        ("", "User"),
+        ("two words", "User"),
+        ("-lead", "User"),
+        (LOGIN, "Alien"),
+    ] {
+        let mut host = Fake::default()
+            .with(ACCOUNT_BY_ID, account(ID, login, kind))
+            .with(FILED_BY, page(&[listed(4, SINCE + 1, ID, false)]));
+        assert_eq!(
+            read(&mut host, 30).err(),
+            Some(Outcome::Unread(Unread::Malformed)),
+            "login {login:?}, type {kind:?}"
+        );
+        assert_eq!(
+            host.operations(),
+            vec![ACCOUNT_BY_ID],
+            "login {login:?}, type {kind:?}: the list was asked"
+        );
+    }
 }

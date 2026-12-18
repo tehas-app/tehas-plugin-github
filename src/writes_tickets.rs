@@ -847,7 +847,9 @@ fn item_id_of(body: &[u8], number: &str) -> Did<u64> {
 /// blocked-by list carries the figure the other issue's read answered
 /// its `id` by, as the seam's [`Field::Figure`], whose answer must name
 /// both numbers ([`wait_answered`]) or the write is
-/// `Unread(Inconsistent)`.
+/// `Unread(Inconsistent)`. A post GitHub will not make, answered 422,
+/// is the ports' `Refused(Invalid)` (tehas-plugin-github#290), taken
+/// by the write itself.
 pub fn wait_on<T: Transport>(
     w: &mut Writer<'_, T>,
     key: &wit_site::TicketKey,
@@ -893,9 +895,18 @@ pub fn wait_on<T: Transport>(
         arguments: bound(&no),
         body: Some(vec![("issue_id", Field::Figure(theirs))]),
         trigger: None,
-        taken: None,
+        // GitHub's description of the post names 422 for a wait it
+        // will not make (tehas-plugin-github#290): the write takes it
+        // and reads it itself, as the label writes take theirs, the
+        // shared table never seeing it.
+        taken: Some(422),
     };
-    w.send(&write, |_, _, b| wait_answered(b, &no, &on_no))
+    w.send(&write, |status, _, b| {
+        if status == 422 {
+            return Err(invalid());
+        }
+        wait_answered(b, &no, &on_no)
+    })
 }
 
 /// `ticket_writes.stop-waiting`: the ticket `key` stops waiting on the
@@ -910,7 +921,10 @@ pub fn wait_on<T: Transport>(
 /// list carries the figure the other issue's read answered its `id`
 /// by, on the path the seam's carried word holds to that very reading
 /// ([`crate::routes::CARRIED`]); its answer must name both numbers
-/// ([`wait_answered`]) or the write is `Unread(Inconsistent)`.
+/// ([`wait_answered`]) or the write is `Unread(Inconsistent)`. A
+/// remove GitHub will not make, answered 400, is the ports'
+/// `Refused(Invalid)` (tehas-plugin-github#290), taken by the write
+/// itself.
 pub fn stop_waiting<T: Transport>(
     w: &mut Writer<'_, T>,
     key: &wit_site::TicketKey,
@@ -953,9 +967,18 @@ pub fn stop_waiting<T: Transport>(
         arguments,
         body: None,
         trigger: None,
-        taken: None,
+        // GitHub's description of the remove names 400, and no 422,
+        // for a wait it will not take off
+        // (tehas-plugin-github#290): the write takes it and reads it
+        // itself, as the label writes take theirs.
+        taken: Some(400),
     };
-    w.send(&write, |_, _, b| wait_answered(b, &no, &on_no))
+    w.send(&write, |status, _, b| {
+        if status == 400 {
+            return Err(invalid());
+        }
+        wait_answered(b, &no, &on_no)
+    })
 }
 
 /// Whether the issues `frontier` wait on, at any remove, reach the
