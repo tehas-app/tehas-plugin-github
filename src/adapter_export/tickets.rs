@@ -1193,7 +1193,7 @@ fn body_vouch(
     standing: &mut std::collections::HashMap<u64, bool>,
     number: u64,
 ) -> Result<bool, Outcome> {
-    let (edited, editor) = crate::reads_issue::ask_body_edit(host, number)?;
+    let (edited, editor) = crate::reads_rest::issue::ask_body_edit(host, number)?;
     if edited.is_none() {
         return Ok(true);
     }
@@ -1258,7 +1258,7 @@ fn editor_marks(
 ) -> Result<bool, Outcome> {
     let id = match editor.id.as_deref() {
         Some(id) => match id.parse::<u64>() {
-            Ok(id) if crate::markers_edit::number(id, BIGID_DIGITS) => id,
+            Ok(asked) if crate::markers_edit::number(id, BIGID_DIGITS) => asked,
             _ => return Err(Outcome::Refused(Refusal::Unsupported)),
         },
         None => return Err(Outcome::Refused(Refusal::Unsupported)),
