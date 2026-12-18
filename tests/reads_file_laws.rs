@@ -10,10 +10,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::reads_file::{self, BLOB, CONTENTS};
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
-use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use serde_json::json;
 use tehas_ports::{Outcome, Refusal, Unread};
 
@@ -169,7 +169,10 @@ fn the_file_kind_answers_its_inline_bytes() {
     let got = read(&mut host, LIMIT).expect("the inline answer decodes straight");
     assert_eq!(got, BYTES, "the decoded bytes, no more and no less");
     assert_eq!(host.operations(), vec![CONTENTS], "no blob is asked");
-    assert_eq!(host.arguments(0), vec![("path".to_string(), PATH.to_string())]);
+    assert_eq!(
+        host.arguments(0),
+        vec![("path".to_string(), PATH.to_string())]
+    );
     assert_eq!(
         host.query(0),
         vec![("ref".to_string(), head_ref())],
@@ -183,7 +186,11 @@ fn the_file_kind_answers_its_inline_bytes() {
 fn a_folders_list_is_not_found() {
     let mut host = Fake::default().with(CONTENTS, json!([]).to_string().into_bytes());
     assert_eq!(read(&mut host, LIMIT).err(), Some(Outcome::NotFound));
-    assert_eq!(host.operations(), vec![CONTENTS], "one ask when one suffices");
+    assert_eq!(
+        host.operations(),
+        vec![CONTENTS],
+        "one ask when one suffices"
+    );
 }
 
 /// A symlink form is no file at that path: `NotFound`, one ask.
@@ -332,7 +339,13 @@ fn a_body_that_does_not_decode_is_refused_malformed() {
 #[test]
 fn a_sha_the_table_cannot_name_asks_no_blob() {
     let mut host = Fake::default().with(CONTENTS, contents("file", SIZE, "nope", None));
-    host.answer(BLOB, Ok(answered(Vec::new(), blob("nope", Some("base64"), Some(INLINE)))));
+    host.answer(
+        BLOB,
+        Ok(answered(
+            Vec::new(),
+            blob("nope", Some("base64"), Some(INLINE)),
+        )),
+    );
     assert_eq!(
         read(&mut host, LIMIT).err(),
         Some(Outcome::Unread(Unread::Malformed))
@@ -376,11 +389,20 @@ fn a_revision_the_table_cannot_name_is_refused_before_any_call() {
     for commit in commits {
         let mut host = Fake::default().with(CONTENTS, contents("file", SIZE, AT, Some(INLINE)));
         assert_eq!(
-            reads_file::file(&mut host, PATH, &wit::Rev::Commit(commit.to_string()), LIMIT).err(),
+            reads_file::file(
+                &mut host,
+                PATH,
+                &wit::Rev::Commit(commit.to_string()),
+                LIMIT
+            )
+            .err(),
             Some(Outcome::Refused(Refusal::Invalid)),
             "commit {commit:?}"
         );
-        assert!(host.asked.is_empty(), "commit {commit:?}: a request was made");
+        assert!(
+            host.asked.is_empty(),
+            "commit {commit:?}: a request was made"
+        );
     }
     for name in ["bad~name", "bad name", ""] {
         let mut host = Fake::default().with(CONTENTS, contents("file", SIZE, AT, Some(INLINE)));

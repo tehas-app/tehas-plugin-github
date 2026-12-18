@@ -24,9 +24,9 @@ use std::path::Path;
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as out;
 use github_adapter::bindings::tehas::adapter::outcome::Sent as WorldSent;
+use github_adapter::routes::Call;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
-use github_adapter::routes::Call;
 use github_adapter::writes_rest::{self, Field, Write, Writer};
 use github_adapter::{markers_edit, writes_marks, writes_tickets};
 use serde_json::Value;
@@ -197,10 +197,7 @@ impl Transport for Fake {
         let operation = self
             .only
             .as_ref()
-            .and_then(|only| {
-                rows.iter()
-                    .find(|(_, _, op)| only.iter().any(|o| o == op))
-            })
+            .and_then(|only| rows.iter().find(|(_, _, op)| only.iter().any(|o| o == op)))
             .or_else(|| rows.first())
             .map(|(_, _, op)| op.clone())
             .unwrap_or_else(|| format!("{} {}", request.method, request.path));
@@ -2634,7 +2631,9 @@ fn an_assign_reads_the_account_and_posts_the_login_it_answered() {
         ("900", answer(200, "user-900.json")),
         ("102", account_of(102, "tehas-co", "Organization")),
     ] {
-        let mut fake = Fake::new(&m).under(&[ACCOUNT, ASSIGNEES]).on(ACCOUNT, holder);
+        let mut fake = Fake::new(&m)
+            .under(&[ACCOUNT, ASSIGNEES])
+            .on(ACCOUNT, holder);
         let mut w = Writer::new(&mut fake, Some(&m), None, assign_words("7", who));
         assert_eq!(
             writes_tickets::assign(&mut w, &key("7"), who),
@@ -2657,10 +2656,7 @@ fn an_assign_reads_the_account_and_posts_the_login_it_answered() {
     // A key that is no number: refused before any request.
     let mut fake = Fake::new(&m);
     let mut w = Writer::new(&mut fake, Some(&m), None, assign_words("v2", "102"));
-    assert_eq!(
-        writes_tickets::assign(&mut w, &key("v2"), "102"),
-        invalid()
-    );
+    assert_eq!(writes_tickets::assign(&mut w, &key("v2"), "102"), invalid());
     assert!(fake.asked.is_empty());
 }
 
@@ -2716,7 +2712,9 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
         serde_json::json!({ "sub_issue_id": 3001230012u64 })
     );
     // The parent asked is already the parent: done with the read alone.
-    let mut fake = Fake::new(&m).under(&[PARENT, GET, SUB_ISSUES]).on(PARENT, parent_of_no(7));
+    let mut fake = Fake::new(&m)
+        .under(&[PARENT, GET, SUB_ISSUES])
+        .on(PARENT, parent_of_no(7));
     let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
     assert_eq!(
         writes_tickets::add_part(&mut w, &key("7"), &key("12")),
@@ -2732,7 +2730,9 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
             r#"{"number":9,"pull_request":{"url":"https://github.com/acme/widget/pull/9"}}"#,
         ),
     ] {
-        let mut fake = Fake::new(&m).under(&[PARENT, GET, SUB_ISSUES]).on(PARENT, other);
+        let mut fake = Fake::new(&m)
+            .under(&[PARENT, GET, SUB_ISSUES])
+            .on(PARENT, other);
         let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
         assert_eq!(
             writes_tickets::add_part(&mut w, &key("7"), &key("12")),
@@ -2743,7 +2743,9 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
     }
     // A failure of the parent read that is no absence: its outcome,
     // with nothing sent.
-    let mut fake = Fake::new(&m).under(&[PARENT, GET, SUB_ISSUES]).on(PARENT, timeout());
+    let mut fake = Fake::new(&m)
+        .under(&[PARENT, GET, SUB_ISSUES])
+        .on(PARENT, timeout());
     let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
     assert_eq!(
         writes_tickets::add_part(&mut w, &key("7"), &key("12")),
@@ -2932,17 +2934,13 @@ fn a_wait_begun_reads_both_issues_and_posts_the_figure_the_other_answered() {
     // answer that names no issue at all: refused past the send, the
     // write never resting on its status alone.
     for (answer_, want) in [
-        (
-            wait_posted(7, 9),
-            Outcome::Unread(Unread::Inconsistent),
-        ),
-        (
-            wait_posted(12, 12),
-            Outcome::Unread(Unread::Inconsistent),
-        ),
+        (wait_posted(7, 9), Outcome::Unread(Unread::Inconsistent)),
+        (wait_posted(12, 12), Outcome::Unread(Unread::Inconsistent)),
         (raw(201, "{}"), Outcome::Unread(Unread::Malformed)),
     ] {
-        let mut fake = no_waits().on(GET, answer(200, "issue-12.json")).on(WAIT, answer_);
+        let mut fake = no_waits()
+            .on(GET, answer(200, "issue-12.json"))
+            .on(WAIT, answer_);
         let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
         assert_eq!(
             writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
@@ -3020,7 +3018,10 @@ fn a_wait_that_would_close_a_loop_is_refused_and_never_posts() {
         writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
         Err(Outcome::Refused(Refusal::Cycle))
     );
-    assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, BLOCKED_BY]);
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, BLOCKED_BY]
+    );
     // The walk of more issues than it goes: a hundred and one issues at
     // the first remove cut it before their lists are asked.
     let many: Vec<u64> = (100..201).collect();
@@ -3100,15 +3101,13 @@ fn a_read_of_the_wait_begun_fails_closed_with_nothing_sent() {
     assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY]);
     // An issue read whose answer holds no figure of its `id`: refused,
     // the read before the send never reaching a word for the body.
-    let mut fake = Fake::new(&m)
-        .under(&[GET, BLOCKED_BY, WAIT])
-        .on(
-            GET,
-            raw(
-                200,
-                r#"{"number":7,"html_url":"https://github.com/acme/widget/issues/7"}"#,
-            ),
-        );
+    let mut fake = Fake::new(&m).under(&[GET, BLOCKED_BY, WAIT]).on(
+        GET,
+        raw(
+            200,
+            r#"{"number":7,"html_url":"https://github.com/acme/widget/issues/7"}"#,
+        ),
+    );
     let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
     assert_eq!(
         writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
@@ -3161,17 +3160,7 @@ fn a_wait_begun_holds_to_the_one_write_its_entry_names() {
     );
     assert_eq!(
         fake.operations(),
-        [
-            GET,
-            GET,
-            BLOCKED_BY,
-            BLOCKED_BY,
-            WAIT,
-            GET,
-            GET,
-            BLOCKED_BY,
-            BLOCKED_BY
-        ],
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, WAIT, GET, GET, BLOCKED_BY, BLOCKED_BY],
         "a second post went past the cap"
     );
 }
@@ -3265,7 +3254,10 @@ fn the_take_off_reads_both_issues_and_removes_the_figure_the_other_answered() {
         writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
         Ok(())
     );
-    assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, UNWAIT]);
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, UNWAIT]
+    );
     let sent = fake.of(UNWAIT);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].method, "DELETE");
@@ -3297,10 +3289,7 @@ fn the_take_off_reads_both_issues_and_removes_the_figure_the_other_answered() {
     // write never resting on its status alone.
     for (answer_, want) in [
         (wait_removed(7, 9), Outcome::Unread(Unread::Inconsistent)),
-        (
-            wait_removed(12, 12),
-            Outcome::Unread(Unread::Inconsistent),
-        ),
+        (wait_removed(12, 12), Outcome::Unread(Unread::Inconsistent)),
         (raw(200, "{}"), Outcome::Unread(Unread::Malformed)),
     ] {
         let mut fake = remove_ready().on(UNWAIT, answer_);
@@ -3310,7 +3299,10 @@ fn the_take_off_reads_both_issues_and_removes_the_figure_the_other_answered() {
             Err(want.clone()),
             "{want:?}"
         );
-        assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, UNWAIT]);
+        assert_eq!(
+            fake.operations(),
+            [GET, GET, BLOCKED_BY, BLOCKED_BY, UNWAIT]
+        );
     }
 }
 
@@ -3372,17 +3364,7 @@ fn a_take_off_holds_to_the_one_write_its_entry_names() {
     );
     assert_eq!(
         fake.operations(),
-        [
-            GET,
-            GET,
-            BLOCKED_BY,
-            BLOCKED_BY,
-            UNWAIT,
-            GET,
-            GET,
-            BLOCKED_BY,
-            BLOCKED_BY
-        ],
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, UNWAIT, GET, GET, BLOCKED_BY, BLOCKED_BY],
         "a second remove went past the cap"
     );
 }
@@ -3430,7 +3412,10 @@ fn the_carried_figure_binds_to_its_reading_at_the_laws_seam() {
     // reading held it: a string id, a zero, and a leading zero all
     // refuse, the path admits the word of a JSON number alone.
     for (answer_, figure) in [
-        (raw(200, r#"{"id": "3001230012", "number": 12}"#), "3001230012"),
+        (
+            raw(200, r#"{"id": "3001230012", "number": 12}"#),
+            "3001230012",
+        ),
         (raw(200, r#"{"id": 0, "number": 12}"#), "0"),
         (answer(200, "issue-12.json"), "03001230012"),
     ] {
@@ -3451,7 +3436,10 @@ fn the_carried_figure_binds_to_its_reading_at_the_laws_seam() {
     let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
     assert!(w.read(GET, &issue_read("12"), taken).is_ok());
     assert_eq!(
-        w.send(&remove_write("3001230012", &[("number", "12")], None), taken),
+        w.send(
+            &remove_write("3001230012", &[("number", "12")], None),
+            taken
+        ),
         Err(Outcome::Refused(Refusal::Invalid)),
         "a third argument travelled"
     );
@@ -3471,9 +3459,10 @@ fn the_carried_figure_binds_to_its_reading_at_the_laws_seam() {
     // The three body rows bind their word to their row-named reading:
     // a reading of the very item the write binds answers none, and the
     // read it holds is all the host ever sees.
-    let mut fake = Fake::new(&m)
-        .under(&[ACCOUNT])
-        .on(ACCOUNT, raw(200, r#"{"id": 7, "login": "Bob", "type": "User"}"#));
+    let mut fake = Fake::new(&m).under(&[ACCOUNT]).on(
+        ACCOUNT,
+        raw(200, r#"{"id": 7, "login": "Bob", "type": "User"}"#),
+    );
     let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "102"));
     assert!(w.read(ACCOUNT, &account_read("7"), taken).is_ok());
     let assign = Write {

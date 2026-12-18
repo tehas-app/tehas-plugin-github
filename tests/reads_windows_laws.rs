@@ -111,11 +111,15 @@ impl Fake {
                 saw.operation
             );
             assert!(
-                saw.query.contains(&("per_page".to_string(), "100".to_string())),
+                saw.query
+                    .contains(&("per_page".to_string(), "100".to_string())),
                 "{}: a page of the walk holds a hundred",
                 saw.operation
             );
-            assert!(saw.variables.is_empty(), "{saw:?}: a rest page rides no variable");
+            assert!(
+                saw.variables.is_empty(),
+                "{saw:?}: a rest page rides no variable"
+            );
         }
     }
 }
@@ -196,12 +200,7 @@ fn mark_node() -> Value {
 /// The answer of one page of the walked history document: the issue
 /// `number`, the page's word on earlier events, its mark where named,
 /// and the nodes it gives in the site's order.
-fn history_page(
-    number: u64,
-    earlier: bool,
-    cursor: Option<&str>,
-    nodes: Vec<Value>,
-) -> Vec<u8> {
+fn history_page(number: u64, earlier: bool, cursor: Option<&str>, nodes: Vec<Value>) -> Vec<u8> {
     json!({"data": {"repository": {"databaseId": 1, "issue": {
         "number": number,
         "milestone": null,
@@ -273,7 +272,11 @@ fn the_walk_carries_only_the_mark_the_last_page_answered() {
                 Some("TE_0".to_string()),
                 kept[0].1.at
             ),
-            ("LabeledEvent".to_string(), Some("TE_1".to_string()), kept[1].1.at),
+            (
+                "LabeledEvent".to_string(),
+                Some("TE_1".to_string()),
+                kept[1].1.at
+            ),
             (
                 "ReopenedEvent".to_string(),
                 Some("TE_2".to_string()),
@@ -282,8 +285,14 @@ fn the_walk_carries_only_the_mark_the_last_page_answered() {
         ],
         "the pages join oldest first: {kept:?}"
     );
-    assert_eq!(fake.operations(), vec![ISSUE_EVENTS_LAST, ISSUE_EVENTS_LAST]);
-    assert!(fake.variables(0).is_empty(), "the first page asks with no word");
+    assert_eq!(
+        fake.operations(),
+        vec![ISSUE_EVENTS_LAST, ISSUE_EVENTS_LAST]
+    );
+    assert!(
+        fake.variables(0).is_empty(),
+        "the first page asks with no word"
+    );
     assert_eq!(
         fake.variables(1),
         vec![("cursor".to_string(), "Y3Vyc29yLXAx".to_string())],
@@ -322,8 +331,16 @@ fn the_walk_stops_at_the_overshoot_and_says_more() {
     assert_eq!(
         kept_events(&kept),
         vec![
-            ("AssignedEvent".to_string(), Some("TE_B".to_string()), kept[0].1.at),
-            ("AssignedEvent".to_string(), Some("TE_C".to_string()), kept[1].1.at),
+            (
+                "AssignedEvent".to_string(),
+                Some("TE_B".to_string()),
+                kept[0].1.at
+            ),
+            (
+                "AssignedEvent".to_string(),
+                Some("TE_C".to_string()),
+                kept[1].1.at
+            ),
         ],
         "the newest of the found are the window's"
     );
@@ -340,8 +357,18 @@ fn an_unmarking_stands_after_its_marking_in_one_second() {
         false,
         None,
         vec![
-            event_node("UnlabeledEvent", "2026-02-02T10:00:00Z", "TE_OFF", json!({"label": mark_node()})),
-            event_node("LabeledEvent", "2026-02-02T10:00:00Z", "TE_ON", json!({"label": mark_node()})),
+            event_node(
+                "UnlabeledEvent",
+                "2026-02-02T10:00:00Z",
+                "TE_OFF",
+                json!({"label": mark_node()}),
+            ),
+            event_node(
+                "LabeledEvent",
+                "2026-02-02T10:00:00Z",
+                "TE_ON",
+                json!({"label": mark_node()}),
+            ),
         ],
     );
     let mut fake = Fake::default().with(ISSUE_EVENTS_LAST, vec![page]);
@@ -375,7 +402,12 @@ fn the_keep_rule_counts_only_what_the_read_keeps() {
         Some("Y3Vyc29yLXAx"),
         vec![
             event_node("AssignedEvent", "2026-02-02T12:00:00Z", "TE_A2", json!({})),
-            event_node("LabeledEvent", "2026-02-02T11:00:00Z", "TE_L1", json!({"label": mark_node()})),
+            event_node(
+                "LabeledEvent",
+                "2026-02-02T11:00:00Z",
+                "TE_L1",
+                json!({"label": mark_node()}),
+            ),
             event_node("AssignedEvent", "2026-02-02T10:00:00Z", "TE_A1", json!({})),
         ],
     );
@@ -410,7 +442,10 @@ fn the_keep_rule_counts_only_what_the_read_keeps() {
         vec![Some("TE_L1")],
         "the newest marking is the window's alone"
     );
-    assert!(more, "the second marking is the overshoot the window did not ask");
+    assert!(
+        more,
+        "the second marking is the overshoot the window did not ask"
+    );
     assert_eq!(
         fake.operations(),
         vec![ISSUE_EVENTS_LAST, ISSUE_EVENTS_LAST],
@@ -426,7 +461,12 @@ fn a_page_that_says_more_and_names_no_mark_is_malformed() {
         NUMBER,
         true,
         None,
-        vec![event_node("AssignedEvent", "2026-02-02T10:00:00Z", "TE_A", json!({}))],
+        vec![event_node(
+            "AssignedEvent",
+            "2026-02-02T10:00:00Z",
+            "TE_A",
+            json!({}),
+        )],
     );
     let mut fake = Fake::default().with(ISSUE_EVENTS_LAST, vec![page]);
     let got = reads_windows::events_back(
@@ -450,7 +490,12 @@ fn a_mark_outside_the_tables_rule_is_refused_before_the_next_ask() {
         NUMBER,
         true,
         Some("not a cursor!"),
-        vec![event_node("AssignedEvent", "2026-02-02T10:00:00Z", "TE_A", json!({}))],
+        vec![event_node(
+            "AssignedEvent",
+            "2026-02-02T10:00:00Z",
+            "TE_A",
+            json!({}),
+        )],
     );
     let mut fake = Fake::default().with(ISSUE_EVENTS_LAST, vec![page]);
     let got = reads_windows::events_back(
@@ -475,7 +520,12 @@ fn a_walk_still_running_at_the_page_cap_is_inconsistent() {
         NUMBER,
         true,
         Some("Y3Vyc29yLXAx"),
-        vec![event_node("AssignedEvent", "2026-02-02T10:00:00Z", "TE_A", json!({}))],
+        vec![event_node(
+            "AssignedEvent",
+            "2026-02-02T10:00:00Z",
+            "TE_A",
+            json!({}),
+        )],
     );
     let mut fake = Fake::default().with(ISSUE_EVENTS_LAST, vec![page]);
     let got = reads_windows::events_back(
@@ -499,7 +549,12 @@ fn a_page_of_another_number_is_inconsistent() {
         8,
         false,
         None,
-        vec![event_node("AssignedEvent", "2026-02-02T10:00:00Z", "TE_A", json!({}))],
+        vec![event_node(
+            "AssignedEvent",
+            "2026-02-02T10:00:00Z",
+            "TE_A",
+            json!({}),
+        )],
     );
     let mut fake = Fake::default().with(ISSUE_EVENTS_LAST, vec![page]);
     let got = reads_windows::events_back(
@@ -567,12 +622,7 @@ fn a_node_neither_an_event_nor_nothing_is_no_answer() {
     );
     let page = reads_windows::events_page(&good).expect("the null node is skipped");
     assert_eq!(page.events.len(), 1);
-    let bad = history_page(
-        NUMBER,
-        false,
-        None,
-        vec![json!("not a node")],
-    );
+    let bad = history_page(NUMBER, false, None, vec![json!("not a node")]);
     assert_eq!(
         reads_windows::events_page(&bad).err(),
         Some(Unread::Malformed)
@@ -598,7 +648,9 @@ fn the_activity_walk_keeps_the_sites_order() {
     .expect("the walk reads the whole activity");
     assert!(!more, "the walk met the activity's beginning");
     assert_eq!(
-        kept.iter().map(|event| happened(&event.what)).collect::<Vec<_>>(),
+        kept.iter()
+            .map(|event| happened(&event.what))
+            .collect::<Vec<_>>(),
         vec!["pushed", "marked", "commented", "merged", "unknown"],
         "the pages join in the site's order, the pending review left out: {kept:?}"
     );
@@ -674,20 +726,31 @@ fn notes_body(ids: impl IntoIterator<Item = u64>) -> Vec<u8> {
 
 /// The ids the walk kept, oldest first.
 fn kept_notes(got: &[wit::Comment]) -> Vec<u64> {
-    got.iter().map(|note| note.id.parse().expect("a note id")).collect()
+    got.iter()
+        .map(|note| note.id.parse().expect("a note id"))
+        .collect()
 }
 
 /// At zero asked no page is read, and `more` is the count's own word.
 #[test]
 fn zero_asked_reads_no_page_and_trusts_the_count() {
     let mut fake = Fake::default();
-    let (notes, more) =
-        reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 3, 0).expect("zero asks no read");
-    assert!(notes.is_empty() && more, "the count says the list holds notes");
-    let (notes, more) =
-        reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 0, 0).expect("zero asks no read");
-    assert!(notes.is_empty() && !more, "the count says the list holds none");
-    assert!(fake.operations().is_empty(), "a window of zero reads no page");
+    let (notes, more) = reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 3, 0)
+        .expect("zero asks no read");
+    assert!(
+        notes.is_empty() && more,
+        "the count says the list holds notes"
+    );
+    let (notes, more) = reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 0, 0)
+        .expect("zero asks no read");
+    assert!(
+        notes.is_empty() && !more,
+        "the count says the list holds none"
+    );
+    assert!(
+        fake.operations().is_empty(),
+        "a window of zero reads no page"
+    );
 }
 
 /// The issue's own count says which page to start on: the walk reads
@@ -700,20 +763,18 @@ fn the_start_page_comes_from_the_count() {
     let mut fake = Fake::default()
         .with("tickets.notes", vec![notes_body(full)])
         .with("tickets.notes", vec![notes_body(last)]);
-    let (notes, more) = reads_windows::notes_back(
-        &mut fake,
-        "tickets.notes",
-        NUMBER,
-        290,
-        95,
-    )
-    .expect("the count pages fill the window");
+    let (notes, more) = reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 290, 95)
+        .expect("the count pages fill the window");
     assert_eq!(
         fake.operations(),
         vec!["tickets.notes", "tickets.notes"],
         "the count sent the read to the page the window opens on"
     );
-    assert_eq!(fake.page(0), "2", "a count of 290 starts the walk on page 2");
+    assert_eq!(
+        fake.page(0),
+        "2",
+        "a count of 290 starts the walk on page 2"
+    );
     assert_eq!(fake.page(1), "3", "the full page sends the read on");
     assert!(more, "a hundred notes stood before what the window kept");
     assert_eq!(
@@ -732,17 +793,16 @@ fn a_stale_count_restarts_the_walk_at_the_first_page() {
     // The list holds 130; the count of 250 sent the first try to its
     // second page, which answers short and far under the window. The
     // restart reads page 1 whole and page 2 again.
-    let mut fake = Fake::default()
-        .with(
-            "tickets.notes",
-            vec![
-                notes_body(101..=130),
-                notes_body(1..=100),
-                notes_body(101..=130),
-            ],
-        );
-    let (notes, more) =
-        reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 250, 120).expect("the restart fills the window");
+    let mut fake = Fake::default().with(
+        "tickets.notes",
+        vec![
+            notes_body(101..=130),
+            notes_body(1..=100),
+            notes_body(101..=130),
+        ],
+    );
+    let (notes, more) = reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 250, 120)
+        .expect("the restart fills the window");
     assert_eq!(
         fake.page(0),
         "2",
@@ -773,8 +833,8 @@ fn a_stale_count_restarts_the_walk_at_the_first_page() {
 #[test]
 fn the_count_zero_still_reads_the_first_page() {
     let mut fake = Fake::default().with("tickets.notes", vec![notes_body(1..=2)]);
-    let (notes, more) =
-        reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 0, 5).expect("the first page answers");
+    let (notes, more) = reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 0, 5)
+        .expect("the first page answers");
     assert_eq!(fake.page(0), "1");
     assert!(!more, "the short page is the list's end");
     assert_eq!(kept_notes(&notes), vec![1, 2]);
@@ -785,8 +845,8 @@ fn the_count_zero_still_reads_the_first_page() {
 #[test]
 fn a_short_page_ends_the_walk() {
     let mut fake = Fake::default().with("tickets.notes", vec![recorded("notes-page-few.json")]);
-    let (notes, more) =
-        reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 2, 2).expect("the recording answers");
+    let (notes, more) = reads_windows::notes_back(&mut fake, "tickets.notes", NUMBER, 2, 2)
+        .expect("the recording answers");
     assert_eq!(fake.operations(), vec!["tickets.notes"]);
     assert!(!more);
     assert_eq!(kept_notes(&notes), vec![41, 42]);

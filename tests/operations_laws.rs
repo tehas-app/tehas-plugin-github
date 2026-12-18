@@ -110,7 +110,11 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 // its four documents.
                 assert!(
                     matches!(
-                        (route.operation.as_str(), variable.name.as_str(), variable.ty.as_str()),
+                        (
+                            route.operation.as_str(),
+                            variable.name.as_str(),
+                            variable.ty.as_str()
+                        ),
                         ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
                             | ("IssueEventsLast", "cursor", "cursor")
@@ -141,10 +145,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 "after" | "since"
                     if matches!(
                         route.operation.as_str(),
-                        "BoardClosed"
-                            | "BoardClosedClosers"
-                            | "BoardTarget"
-                            | "BoardTargetClosers"
+                        "BoardClosed" | "BoardClosedClosers" | "BoardTarget" | "BoardTargetClosers"
                     ) =>
                 {
                     "adapter"

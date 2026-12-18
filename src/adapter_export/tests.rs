@@ -131,7 +131,6 @@ const COMPOSING_LAWS: &[&str] = &[
     "note_edits_a_page_that_says_more_and_gives_no_mark_is_cut",
     "note_edits_a_failing_read_is_the_answer_and_no_further_page_is_asked",
     "notes_answers_each_edited_item_its_editor_by_one_question_an_item",
-
     // The timed tags in the document's order: no recording of the
     // time-ordered document's answer stands here yet.
     "the_recent_tags_answer_the_timed_tags_in_the_documents_order",

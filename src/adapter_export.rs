@@ -33,6 +33,13 @@
 //! page. The meter is the meter of an instance too: with no naming there
 //! is no instance to meter, and it answers no row.
 //!
+//! The site's five pure answers (`names_in`, `project_of`, `page`,
+//! `holds_marker`, `commit_email`) build no request either: they answer
+//! from the given text, the naming and this copy's own words through
+//! [`crate::site_words`], the one holder of the site's text rules, and
+//! the naming decides only whose short forms and pages a name can
+//! stand on.
+//!
 //! The send path is compiled and linked even while `readable` is empty:
 //! whether an operation asks it is a runtime lookup over the mapping, not
 //! a constant, so the funnel's call of [`crate::routes::request`] and of
@@ -2353,40 +2360,98 @@ impl wit_site::Guest for Site {
         MARKER_RENDER(&marker).unwrap_or_default()
     }
 
-    /// The items `text` names: refused here, no name at all. The
-    /// component reads no text for names and asks no one for a
-    /// standing item: what a copy does not name, it never claims.
-    fn names_in(_text: String) -> Vec<wit_site::Named> {
-        Vec::new()
+    /// The items `text` names, in the order they stand: whole pages on
+    /// the site's host and the site's short forms, each with the page a
+    /// person opens the item at and its byte range in the text. The
+    /// site's own project is the named instance: with no naming there
+    /// is no own project, so a bare `#7` names nothing while an
+    /// `owner/name#7` and a whole page name their own. Nothing is asked
+    /// of the site: a text names what it names, and no answer here says
+    /// an item stands.
+    fn names_in(text: String) -> Vec<wit_site::Named> {
+        let own = instance().map_or_else(String::new, |words| {
+            let (owner, name) = words.words();
+            format!("{owner}/{name}")
+        });
+        // The whole or nothing: a name whose range no word of the
+        // answer can carry leaves the text unnamed, as a name outside
+        // the text does.
+        crate::site_words::named(&text, &own)
+            .into_iter()
+            .map(|name| {
+                Some(wit_site::Named {
+                    project: name.project,
+                    here: name.own,
+                    item: match name.item {
+                        crate::site_words::Item::Ticket(number) => {
+                            wit_site::Item::Ticket(wit_site::TicketKey::Number(number.to_string()))
+                        }
+                        crate::site_words::Item::Change(number) => {
+                            wit_site::Item::Change(number.to_string())
+                        }
+                    },
+                    link: name.link,
+                    at: u32::try_from(name.at).ok()?,
+                    len: u32::try_from(name.len).ok()?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default()
     }
 
-    /// The project a git remote names: refused here, None. The
-    /// component holds no host's reading of a remote and asks no one
-    /// for a project: a remote of no known host names nothing, and no
-    /// remote names one here.
-    fn project_of(_remote: wit_site::GitRemote) -> Option<wit_site::ProjectName> {
-        None
+    /// The project a git remote names on the site's host: the five
+    /// forms the site documents for itself, one trailing `/` and one
+    /// `.git` taken off, white space trimmed and the case of the two
+    /// words kept. A remote of another host, of a port or a user it
+    /// does not document, and of a path that is no `owner/name` names
+    /// nothing: what this copy does not read, it never guesses.
+    fn project_of(remote: wit_site::GitRemote) -> Option<wit_site::ProjectName> {
+        crate::site_words::remote_project(&remote)
     }
 
-    /// The address of a page: refused here, None. The component knows
-    /// the instance's pages only as the web words build them from the
-    /// host's naming, and answers no page of its own.
-    fn page(_page: wit_site::SitePage) -> Option<wit_site::WebLink> {
-        None
+    /// The address of a page of the named instance: the project's own
+    /// page, and its tickets narrowed as the filter says, the filter
+    /// spelled by the one search-word builder the list reads use, so
+    /// the page shows what the reads of the same filter answer. None
+    /// with no naming, for a page this copy does not know, and for a
+    /// filter its page cannot say: the blocker, the parent and the
+    /// mention ask items no page qualifier carries, and a mark, kind or
+    /// target the table and the mapping cannot spell is no page either.
+    fn page(page: wit_site::SitePage) -> Option<wit_site::WebLink> {
+        let words = instance()?;
+        let (owner, name) = words.words();
+        let project = format!("{owner}/{name}");
+        match page {
+            wit_site::SitePage::Project => {
+                crate::site_words::page_link(&project, &crate::site_words::Page::Project)
+            }
+            wit_site::SitePage::Tickets(filter) => {
+                if filter.blocker.is_some() || filter.part.is_some() || filter.mention.is_some() {
+                    return None;
+                }
+                let query = crate::reads_lists::search_words(Some(&project), &filter, false)?;
+                crate::site_words::page_link(&project, &crate::site_words::Page::Tickets(query))
+            }
+            wit_site::SitePage::Unknown => None,
+        }
     }
 
-    /// Whether `text` holds a marker of ours: the safe word, true. The
-    /// component reads no text for markers of its own, and a text it
-    /// cannot tell may not be written out as it stands.
-    fn holds_marker(_text: String) -> bool {
-        true
+    /// Whether `text` holds a marker of ours in any form, so it may not
+    /// be written out as it stands: the crate's one check, a wrapper of
+    /// ours anywhere and anything its reader reports as a marker, bare
+    /// and in code too. The safe word holds where the check cannot read
+    /// the text clean: a text that cannot be told holds one.
+    fn holds_marker(text: String) -> bool {
+        crate::site_words::holds_marker(&text)
     }
 
-    /// The address git records for an account's commits: refused here,
-    /// None. The component keeps no rule of the site for an email and
-    /// asks no one for one.
-    fn commit_email(_who: wit_site::Account) -> Option<String> {
-        None
+    /// The address git records for `who`'s commits: the site's noreply
+    /// form, the account's stable id and its login joined as the site
+    /// spells them. None where the site gives the account no id, as for
+    /// a deleted one: no address stands of no id.
+    fn commit_email(who: wit_site::Account) -> Option<String> {
+        let id = who.id?;
+        Some(crate::site_words::commit_address(&id, &who.login))
     }
 }
 

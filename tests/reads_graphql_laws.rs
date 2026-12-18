@@ -2786,8 +2786,8 @@ fn reads_graphql_a_whole_answer_with_a_spent_header_reads_its_value() {
 fn reads_graphql_errors_of_another_type_refuse_once_and_spend_nothing() {
     let (headers, body) = response("rate/graphql/errors-not-a-list.answer");
     assert_eq!(reads_graphql::spent_budget(&headers, &body), None);
-    let refused = reads_graphql::viewer(&body)
-        .expect_err("an answer whose errors are no list is no answer");
+    let refused =
+        reads_graphql::viewer(&body).expect_err("an answer whose errors are no list is no answer");
     assert_eq!(
         refused,
         tehas_ports::Unread::Malformed,

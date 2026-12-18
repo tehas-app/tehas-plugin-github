@@ -226,7 +226,9 @@ fn take_history(
         let each: Vec<wit_site::TicketEvent> = took
             .items
             .iter()
-            .filter(|event| same_happening(&crate::reads_graphql::kind_of_happening(&event.what), kind))
+            .filter(|event| {
+                same_happening(&crate::reads_graphql::kind_of_happening(&event.what), kind)
+            })
             .cloned()
             .collect();
         let (kept, dropped) = window_items(&each, window)?;
@@ -235,7 +237,8 @@ fn take_history(
     }
     items.sort_by(|a, b| {
         a.at.cmp(&b.at).then_with(|| {
-            crate::reads_graphql::is_removal(&a.what).cmp(&crate::reads_graphql::is_removal(&b.what))
+            crate::reads_graphql::is_removal(&a.what)
+                .cmp(&crate::reads_graphql::is_removal(&b.what))
         })
     });
     Ok(wit_site::TookTicketEvent { items, more })
@@ -288,14 +291,18 @@ fn keeps(item: &Got<wit_site::WorkItem>, filter: &wit_site::Filter) -> bool {
                 .carrying_any
                 .iter()
                 .any(|mark| carries_mark(&digest.marks, mark)))
-        && filter
-            .kind
-            .as_ref()
-            .is_none_or(|kind| digest.kind.as_ref().is_some_and(|held| same_kind(held, kind)))
-        && filter
-            .target
-            .as_ref()
-            .is_none_or(|target| digest.target.as_ref().is_some_and(|held| &held.id == target))
+        && filter.kind.as_ref().is_none_or(|kind| {
+            digest
+                .kind
+                .as_ref()
+                .is_some_and(|held| same_kind(held, kind))
+        })
+        && filter.target.as_ref().is_none_or(|target| {
+            digest
+                .target
+                .as_ref()
+                .is_some_and(|held| &held.id == target)
+        })
 }
 
 /// The most closers the twins ask for one ticket: the `first` of their
@@ -499,9 +506,7 @@ impl wit_site::GuestBoard for Board {
             .into_iter()
             .find(|(held, _)| *held == number)
             .map(|(_, item)| item)
-            .ok_or_else(|| {
-                self.recorded("board", Outcome::Unread(Unread::Inconsistent))
-            })?
+            .ok_or_else(|| self.recorded("board", Outcome::Unread(Unread::Inconsistent)))?
             .map_err(|word| self.recorded("board", Outcome::Unread(word)))?;
         if history_asked(&ask) {
             work.ticket.history = take_history(&page.ticket.history, &ask)
@@ -537,9 +542,8 @@ impl wit_site::GuestBoard for Board {
             port: "board",
             caller: self.caller.clone(),
         };
-        let items =
-            crate::reads_board_lists::closed_work(&mut host, since, most.is_some(), bound)
-                .map_err(|outcome| self.recorded("board", outcome))?;
+        let items = crate::reads_board_lists::closed_work(&mut host, since, most.is_some(), bound)
+            .map_err(|outcome| self.recorded("board", outcome))?;
         Ok(list_items(held_to_window(items, most)))
     }
 

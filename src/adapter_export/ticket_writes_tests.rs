@@ -217,7 +217,9 @@ fn the_assign_reads_the_account_first_and_sends_one_post() {
         headers: Vec::new(),
         body: br#"{"number":7,"assignees":[{"id":102,"login":"Bob"}]}"#.to_vec(),
     });
-    let (got, asked) = through(vec![account, posted], || tickets.assign(key(), "102".to_string()));
+    let (got, asked) = through(vec![account, posted], || {
+        tickets.assign(key(), "102".to_string())
+    });
     got.expect("the ticket assigned");
     assert_eq!(asked.len(), 2, "{asked:?}");
     assert_eq!(asked[1].method, "POST");
@@ -273,7 +275,9 @@ fn an_assign_whose_answer_drops_the_assignee_is_refused() {
         headers: Vec::new(),
         body: br#"{"number":7,"assignees":[]}"#.to_vec(),
     });
-    let (got, asked) = through(vec![account, posted], || tickets.assign(key(), "102".to_string()));
+    let (got, asked) = through(vec![account, posted], || {
+        tickets.assign(key(), "102".to_string())
+    });
     assert!(
         matches!(
             got,
@@ -384,10 +388,7 @@ fn a_ticket_asked_to_be_its_own_part_is_refused_unasked() {
     };
     let (got, asked) = through(Vec::new(), || tickets.add_part(key(), key()));
     assert!(
-        matches!(
-            got,
-            Err(wit_site::Outcome::Refused(world::Refusal::Cycle))
-        ),
+        matches!(got, Err(wit_site::Outcome::Refused(world::Refusal::Cycle))),
         "{got:?}"
     );
     assert!(asked.is_empty(), "the cycle asked the host: {asked:?}");
@@ -512,10 +513,7 @@ fn a_wait_that_would_close_a_loop_is_refused_and_never_posts() {
         },
     );
     assert!(
-        matches!(
-            got,
-            Err(wit_site::Outcome::Refused(world::Refusal::Cycle))
-        ),
+        matches!(got, Err(wit_site::Outcome::Refused(world::Refusal::Cycle))),
         "{got:?}"
     );
     assert_eq!(asked.len(), 4, "the post went after the cycle: {asked:?}");
@@ -539,10 +537,7 @@ fn a_ticket_asked_to_wait_on_itself_or_a_change_is_refused_unasked() {
         )
     });
     assert!(
-        matches!(
-            got,
-            Err(wit_site::Outcome::Refused(world::Refusal::Cycle))
-        ),
+        matches!(got, Err(wit_site::Outcome::Refused(world::Refusal::Cycle))),
         "{got:?}"
     );
     assert!(asked.is_empty(), "the cycle asked the host: {asked:?}");
@@ -669,7 +664,11 @@ fn a_wait_not_there_is_taken_off_with_nothing_sent() {
         },
     );
     got.expect("the wait not there");
-    assert_eq!(asked.len(), 4, "the remove asked beyond the reads: {asked:?}");
+    assert_eq!(
+        asked.len(),
+        4,
+        "the remove asked beyond the reads: {asked:?}"
+    );
     assert!(tickets.take_reports().is_empty());
 }
 
@@ -690,10 +689,7 @@ fn a_ticket_asked_to_stop_waiting_on_itself_or_a_change_is_refused_unasked() {
         )
     });
     assert!(
-        matches!(
-            got,
-            Err(wit_site::Outcome::Refused(world::Refusal::Cycle))
-        ),
+        matches!(got, Err(wit_site::Outcome::Refused(world::Refusal::Cycle))),
         "{got:?}"
     );
     assert!(asked.is_empty(), "the cycle asked the host: {asked:?}");

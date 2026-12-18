@@ -83,7 +83,10 @@ impl Fake {
 
 /// A 2xx answer of no headers and this body.
 fn answered(body: Vec<u8>) -> Answered {
-    Answered { headers: Vec::new(), body }
+    Answered {
+        headers: Vec::new(),
+        body,
+    }
 }
 
 /// An answer of the fake: owned, so a queue can give its last again.
@@ -100,7 +103,10 @@ impl Ask for Fake {
             call.arguments.is_empty(),
             "{operation}: a persisted route fills no template word"
         );
-        assert!(call.query.is_empty(), "{operation}: no query keys of its own");
+        assert!(
+            call.query.is_empty(),
+            "{operation}: no query keys of its own"
+        );
         assert!(call.body.is_none(), "{operation}: a read sends no payload");
         self.asked
             .push((operation.to_string(), call.variables.clone()));
@@ -172,7 +178,11 @@ fn node_of(
     marks: &[&str],
     spec: Spec,
 ) -> Value {
-    let Spec { kind, target, parent } = spec;
+    let Spec {
+        kind,
+        target,
+        parent,
+    } = spec;
     json!({
         "number": number,
         "title": format!("Issue {number}"),
@@ -198,7 +208,13 @@ fn node_of(
 
 /// The same node closed at the given time, with the closings and the
 /// parts the closed document selects.
-fn closed_node(number: u64, created: &str, updated: &str, closed_at: &str, marks: &[&str]) -> Value {
+fn closed_node(
+    number: u64,
+    created: &str,
+    updated: &str,
+    closed_at: &str,
+    marks: &[&str],
+) -> Value {
     let mut n = node(number, "CLOSED", created, updated, marks);
     n["closedAt"] = json!(closed_at);
     n["closes"] = json!({ "nodes": [] });
@@ -219,23 +235,13 @@ fn list_page(total: Option<u64>, more: bool, cursor: Option<&str>, nodes: Vec<Va
 }
 
 /// One page of the closed walk, of the same shape under `issues`.
-fn closed_page(
-    total: Option<u64>,
-    more: bool,
-    cursor: Option<&str>,
-    nodes: Vec<Value>,
-) -> Value {
+fn closed_page(total: Option<u64>, more: bool, cursor: Option<&str>, nodes: Vec<Value>) -> Value {
     list_page(total, more, cursor, nodes)
 }
 
 /// One page of the walked search: the count, the page words, and the
 /// hits, each held to the project named.
-fn search_page(
-    total: Option<u64>,
-    more: bool,
-    cursor: Option<&str>,
-    hits: Vec<Value>,
-) -> Value {
+fn search_page(total: Option<u64>, more: bool, cursor: Option<&str>, hits: Vec<Value>) -> Value {
     let search = json!({
         "totalCount": total,
         "pageInfo": { "hasNextPage": more, "endCursor": cursor },
@@ -265,7 +271,11 @@ fn hit_of(
         &at(8),
         updated,
         marks,
-        Spec { kind: None, target: None, parent },
+        Spec {
+            kind: None,
+            target: None,
+            parent,
+        },
     );
     n["repository"] = json!({ "databaseId": repo_id, "nameWithOwner": repo_name });
     n
@@ -309,12 +319,22 @@ fn the_narrowed_list_walks_under_the_cursor_the_last_page_answered() {
                 ],
             ),
         );
-    let whole = reads_lists::narrowed_list(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), 50)
-        .expect("the whole list");
+    let whole = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    )
+    .expect("the whole list");
     assert_eq!(whole.len(), 3);
     assert_eq!(host.operations(), [ISSUE_LIST, ISSUE_LIST]);
-    assert!(host.variables(0).is_empty(), "the first page carries no mark");
-    assert_eq!(host.variables(1), vec![("cursor".to_string(), MARK.to_string())]);
+    assert!(
+        host.variables(0).is_empty(),
+        "the first page carries no mark"
+    );
+    assert_eq!(
+        host.variables(1),
+        vec![("cursor".to_string(), MARK.to_string())]
+    );
 }
 
 /// The count of every page agrees with the count of the walked
@@ -343,7 +363,11 @@ fn a_walked_page_that_disagrees_with_the_count_is_inconsistent() {
                 ],
             ),
         );
-    let outcome = reads_lists::narrowed_list(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), 50);
+    let outcome = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    );
     assert_eq!(
         outcome.err(),
         Some(Outcome::Unread(Unread::Inconsistent)),
@@ -378,7 +402,11 @@ fn a_number_answered_twice_is_inconsistent() {
                 vec![node(22, "OPEN", &at(2), &at(2), &[])],
             ),
         );
-    let outcome = reads_lists::narrowed_list(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), 50);
+    let outcome = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
     assert_eq!(host.asked_count(), 2, "the walk stops at the repeat");
 }
@@ -401,7 +429,11 @@ fn a_list_past_its_bound_is_cut_with_no_further_page() {
             ),
         )
         .with(ISSUE_LIST, list_page(Some(9), false, None, Vec::new()));
-    let outcome = reads_lists::narrowed_list(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), 1);
+    let outcome = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        1,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Cut)));
     assert_eq!(host.asked_count(), 1, "the cut page asks no further page");
 }
@@ -419,7 +451,11 @@ fn a_page_that_says_more_and_names_no_mark_is_cut() {
             vec![node(21, "OPEN", &at(1), &at(2), &[])],
         ),
     );
-    let outcome = reads_lists::narrowed_list(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), 50);
+    let outcome = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Cut)));
     assert_eq!(host.asked_count(), 1);
 }
@@ -437,9 +473,17 @@ fn a_page_mark_that_breaks_the_rule_refuses_before_the_next_ask() {
             vec![node(21, "OPEN", &at(1), &at(2), &[])],
         ),
     );
-    let outcome = reads_lists::narrowed_list(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), 50);
+    let outcome = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Invalid)));
-    assert_eq!(host.asked_count(), 1, "the bad mark is never carried into a request");
+    assert_eq!(
+        host.asked_count(),
+        1,
+        "the bad mark is never carried into a request"
+    );
 }
 
 /// Past the ten-page cap it is the cut word, never a short list.
@@ -457,9 +501,17 @@ fn the_walk_past_the_tenth_page_is_cut() {
             ),
         );
     }
-    let outcome = reads_lists::narrowed_list(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), 50);
+    let outcome = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Cut)));
-    assert_eq!(host.asked_count(), 10, "the cap holds the walk to ten pages");
+    assert_eq!(
+        host.asked_count(),
+        10,
+        "the cap holds the walk to ten pages"
+    );
 }
 
 /// The whole answers ordered created, then number.
@@ -478,8 +530,12 @@ fn the_whole_list_answers_ordered_created_then_number() {
             ],
         ),
     );
-    let whole = reads_lists::narrowed_list(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), 50)
-        .expect("the whole list");
+    let whole = reads_lists::narrowed_list(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    )
+    .expect("the whole list");
     let keys: Vec<String> = whole
         .iter()
         .map(|digest| match &digest.key {
@@ -518,7 +574,11 @@ fn the_walk_keeps_the_filter_from_every_page_it_read() {
         None,
     );
     let whole = reads_lists::narrowed_list(&mut host, &asked, 50).expect("the kept list");
-    assert_eq!(whole.len(), 2, "the two carrying both marks and of the kind");
+    assert_eq!(
+        whole.len(),
+        2,
+        "the two carrying both marks and of the kind"
+    );
     assert_eq!(host.asked_count(), 2, "the kept filter asks no extra page");
 }
 
@@ -537,9 +597,18 @@ fn a_recent_first_page_given_past_the_first_is_malformed() {
             ],
         ),
     );
-    let outcome = reads_lists::recent_took(&mut host, Some(PROJECT), &filter(None, Vec::new(), Vec::new(), None, None), 2);
+    let outcome = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        2,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Malformed)));
-    assert_eq!(host.asked_count(), 1, "the walk never begins from a false first page");
+    assert_eq!(
+        host.asked_count(),
+        1,
+        "the walk never begins from a false first page"
+    );
 }
 
 /// The recent walk rides the page document with the search string
@@ -569,13 +638,23 @@ fn the_recent_walk_carries_the_string_the_cursor_and_rereads_the_front() {
             SEARCH_ISSUES,
             first_page(true, vec![hit(21, &at(5), &[]), hit(22, &at(4), &[])]),
         );
-    let took = reads_lists::recent_took(&mut host, Some(PROJECT), &filter(Some(true), Vec::new(), Vec::new(), None, None), 2)
-        .expect("the took");
+    let took = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(Some(true), Vec::new(), Vec::new(), None, None),
+        2,
+    )
+    .expect("the took");
     assert!(took.more, "one more than the wanted were kept");
     assert_eq!(took.items.len(), 2, "the answer is truncated to the wanted");
     assert_eq!(
         host.operations(),
-        [SEARCH_ISSUES, SEARCH_ISSUES_PAGE, SEARCH_ISSUES_PAGE, SEARCH_ISSUES],
+        [
+            SEARCH_ISSUES,
+            SEARCH_ISSUES_PAGE,
+            SEARCH_ISSUES_PAGE,
+            SEARCH_ISSUES
+        ],
         "the first page, the walked pages, and the first page again"
     );
     let words = format!("repo:{PROJECT} is:issue is:open sort:updated");
@@ -586,7 +665,10 @@ fn the_recent_walk_carries_the_string_the_cursor_and_rereads_the_front() {
     );
     assert_eq!(
         host.variables(2),
-        vec![("q".to_string(), words), ("cursor".to_string(), MARK.to_string())],
+        vec![
+            ("q".to_string(), words),
+            ("cursor".to_string(), MARK.to_string())
+        ],
         "the next page carries the mark the last answered"
     );
 }
@@ -608,16 +690,29 @@ fn a_walked_search_front_that_moved_is_inconsistent() {
                 Some(4),
                 false,
                 None,
-                vec![hit(21, &at(5), &[]), hit(22, &at(4), &[]), hit(23, &at(3), &[])],
+                vec![
+                    hit(21, &at(5), &[]),
+                    hit(22, &at(4), &[]),
+                    hit(23, &at(3), &[]),
+                ],
             ),
         )
         .with(
             SEARCH_ISSUES,
             first_page(true, vec![moved, hit(22, &at(4), &[])]),
         );
-    let outcome = reads_lists::recent_took(&mut host, Some(PROJECT), &filter(None, Vec::new(), Vec::new(), None, None), 2);
+    let outcome = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        2,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
-    assert_eq!(host.asked_count(), 3, "the moved front asks no further page");
+    assert_eq!(
+        host.asked_count(),
+        3,
+        "the moved front asks no further page"
+    );
 }
 
 /// `more` is told from kept past the wanted, never from a page word
@@ -628,11 +723,21 @@ fn the_recent_more_is_told_from_kept_past_wanted_never_a_page_word() {
         .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &[])]))
         .with(
             SEARCH_ISSUES_PAGE,
-            search_page(Some(2), false, None, vec![hit(21, &at(5), &[]), hit(22, &at(4), &[])]),
+            search_page(
+                Some(2),
+                false,
+                None,
+                vec![hit(21, &at(5), &[]), hit(22, &at(4), &[])],
+            ),
         )
         .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &[])]));
-    let took = reads_lists::recent_took(&mut host, Some(PROJECT), &filter(None, Vec::new(), Vec::new(), None, None), 5)
-        .expect("the took");
+    let took = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        5,
+    )
+    .expect("the took");
     assert!(!took.more, "the pages ended short of the wanted");
     assert_eq!(took.items.len(), 2);
 }
@@ -648,7 +753,12 @@ fn a_walked_search_hit_of_another_project_is_inconsistent() {
             SEARCH_ISSUES_PAGE,
             search_page(Some(2), false, None, vec![hit(22, &at(4), &[]), foreign]),
         );
-    let outcome = reads_lists::recent_took(&mut host, Some(PROJECT), &filter(None, Vec::new(), Vec::new(), None, None), 5);
+    let outcome = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        5,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
 }
 
@@ -685,8 +795,13 @@ fn a_walked_hit_answers_its_parent_held_to_its_own_repository() {
             ),
         )
         .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &[])]));
-    let took = reads_lists::recent_took(&mut host, Some(PROJECT), &filter(None, Vec::new(), Vec::new(), None, None), 5)
-        .expect("the took with its parents");
+    let took = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        5,
+    )
+    .expect("the took with its parents");
     assert_eq!(took.items.len(), 4, "the parents are answered, not refused");
 }
 
@@ -694,10 +809,8 @@ fn a_walked_hit_answers_its_parent_held_to_its_own_repository() {
 /// the wanted cannot tell whether more stands: the inconsistent word.
 #[test]
 fn the_walked_search_past_the_tenth_page_without_overshoot_is_inconsistent() {
-    let mut host = Fake::default().with(
-        SEARCH_ISSUES,
-        first_page(true, vec![hit(21, &at(5), &[])]),
-    );
+    let mut host =
+        Fake::default().with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &[])]));
     for page in 0..10u64 {
         host = host.with(
             SEARCH_ISSUES_PAGE,
@@ -709,24 +822,36 @@ fn the_walked_search_past_the_tenth_page_without_overshoot_is_inconsistent() {
             ),
         );
     }
-    let outcome = reads_lists::recent_took(&mut host, Some(PROJECT), &filter(None, Vec::new(), Vec::new(), None, None), 50);
+    let outcome = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        50,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
-    assert_eq!(host.asked_count(), 11, "the cap holds the walk to ten pages");
+    assert_eq!(
+        host.asked_count(),
+        11,
+        "the cap holds the walk to ten pages"
+    );
 }
 
 /// A walked search page that says more and names no mark is the
 /// inconsistent word: its document always names its mark.
 #[test]
 fn a_walked_search_page_without_its_mark_is_inconsistent() {
-    let mut host = Fake::default().with(
-        SEARCH_ISSUES,
-        first_page(true, vec![hit(21, &at(5), &[])]),
-    );
+    let mut host =
+        Fake::default().with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &[])]));
     host = host.with(
         SEARCH_ISSUES_PAGE,
         search_page(Some(9), true, None, vec![hit(22, &at(4), &[])]),
     );
-    let outcome = reads_lists::recent_took(&mut host, Some(PROJECT), &filter(None, Vec::new(), Vec::new(), None, None), 5);
+    let outcome = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        5,
+    );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
     assert_eq!(host.asked_count(), 2);
 }
@@ -793,13 +918,21 @@ fn every_string_sent_carries_the_repository_qualifier_first_and_whole() {
     let wide = filter(None, vec![mark("two words")], Vec::new(), None, None);
     let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &wide);
     assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
-    assert_eq!(host.asked_count(), 0, "a mark word of two words asks nothing");
+    assert_eq!(
+        host.asked_count(),
+        0,
+        "a mark word of two words asks nothing"
+    );
 
     let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
     let wide_any = filter(None, Vec::new(), vec![mark("two words")], None, None);
     let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &wide_any);
     assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
-    assert_eq!(host.asked_count(), 0, "an any-of word of two words asks nothing");
+    assert_eq!(
+        host.asked_count(),
+        0,
+        "an any-of word of two words asks nothing"
+    );
 
     let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
     let wide_kind = filter(
@@ -811,7 +944,11 @@ fn every_string_sent_carries_the_repository_qualifier_first_and_whole() {
     );
     let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &wide_kind);
     assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
-    assert_eq!(host.asked_count(), 0, "a kind word of two words asks nothing");
+    assert_eq!(
+        host.asked_count(),
+        0,
+        "a kind word of two words asks nothing"
+    );
 
     let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
     let outcome = reads_lists::site_count(
@@ -823,12 +960,23 @@ fn every_string_sent_carries_the_repository_qualifier_first_and_whole() {
     assert_eq!(host.asked_count(), 0, "no named instance asks nothing");
 
     let mut host = Fake::default()
-        .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &["acme:triage"])]))
+        .with(
+            SEARCH_ISSUES,
+            first_page(true, vec![hit(21, &at(5), &["acme:triage"])]),
+        )
         .with(
             SEARCH_ISSUES_PAGE,
-            search_page(Some(1), false, None, vec![hit(21, &at(5), &["acme:triage"])]),
+            search_page(
+                Some(1),
+                false,
+                None,
+                vec![hit(21, &at(5), &["acme:triage"])],
+            ),
         )
-        .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &["acme:triage"])]));
+        .with(
+            SEARCH_ISSUES,
+            first_page(true, vec![hit(21, &at(5), &["acme:triage"])]),
+        );
     let asked = filter(
         Some(true),
         vec![mark("acme:triage")],
@@ -844,9 +992,16 @@ fn every_string_sent_carries_the_repository_qualifier_first_and_whole() {
         .expect("the search string")
         .1;
     let first = words.split(' ').next().expect("a first word");
-    assert_eq!(first, format!("repo:{PROJECT}"), "the repository qualifier stands first");
     assert_eq!(
-        words.split(' ').filter(|word| word.starts_with("repo:")).count(),
+        first,
+        format!("repo:{PROJECT}"),
+        "the repository qualifier stands first"
+    );
+    assert_eq!(
+        words
+            .split(' ')
+            .filter(|word| word.starts_with("repo:"))
+            .count(),
         1,
         "no mark, kind or target word stands in its place"
     );
@@ -909,8 +1064,13 @@ fn the_closed_walk_asks_the_stamp_then_the_cursor() {
                 vec![closed_node(22, &at(2), &at(11), &at(11), &[])],
             ),
         );
-    let closed = reads_lists::closed_since(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), SINCE, 50)
-        .expect("the closed list");
+    let closed = reads_lists::closed_since(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        SINCE,
+        50,
+    )
+    .expect("the closed list");
     assert_eq!(closed.len(), 2);
     assert_eq!(host.operations(), [CLOSED_SINCE, CLOSED_SINCE]);
     assert_eq!(
@@ -944,12 +1104,24 @@ fn the_closed_read_keeps_the_tickets_closed_since_not_those_touched_since() {
             ],
         ),
     );
-    let closed = reads_lists::closed_since(&mut host, &filter(None, Vec::new(), Vec::new(), None, None), SINCE, 50)
-        .expect("the closed list");
+    let closed = reads_lists::closed_since(
+        &mut host,
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        SINCE,
+        50,
+    )
+    .expect("the closed list");
     let early = closed_node(0, &at(1), &at(1), "2026-11-19T18:00:00Z", &[]);
     let kept_before = early["closedAt"].as_str().unwrap() < STAMP;
-    assert!(kept_before, "the law's own first node stands before the time");
-    assert_eq!(closed.len(), 1, "only the ticket closed at or after the time");
+    assert!(
+        kept_before,
+        "the law's own first node stands before the time"
+    );
+    assert_eq!(
+        closed.len(),
+        1,
+        "only the ticket closed at or after the time"
+    );
 }
 
 /// The closed walk past its bound is the cut word with no page more
@@ -1042,12 +1214,21 @@ fn the_closed_walk_refuses_a_bad_mark_before_the_next_ask() {
 fn a_string_of_no_project_names_no_repository_and_no_wordless_mark_stands() {
     let asked = filter(None, vec![mark("acme:triage")], Vec::new(), None, None);
     let words = reads_lists::search_words(None, &asked, false).expect("the string");
-    assert_eq!(words, "is:issue label:acme:triage", "no project word stands");
+    assert_eq!(
+        words, "is:issue label:acme:triage",
+        "no project word stands"
+    );
     let nameless = wit::Mark::Unknown;
     let asked = filter(None, vec![nameless.clone()], Vec::new(), None, None);
-    assert_eq!(reads_lists::search_words(Some(PROJECT), &asked, false), None);
+    assert_eq!(
+        reads_lists::search_words(Some(PROJECT), &asked, false),
+        None
+    );
     let asked = filter(None, Vec::new(), vec![nameless], None, None);
-    assert_eq!(reads_lists::search_words(Some(PROJECT), &asked, false), None);
+    assert_eq!(
+        reads_lists::search_words(Some(PROJECT), &asked, false),
+        None
+    );
     let asked = filter(None, Vec::new(), Vec::new(), Some(wit::Kind::Unknown), None);
     assert_eq!(
         reads_lists::search_words(Some(PROJECT), &asked, false),
@@ -1063,7 +1244,11 @@ fn a_string_of_no_project_names_no_repository_and_no_wordless_mark_stands() {
     let long_name = format!("acme:{}", "x".repeat(300));
     let long = vec![mark(&long_name), mark(&long_name)];
     assert_eq!(
-        reads_lists::search_words(Some(PROJECT), &filter(None, long, Vec::new(), None, None), false),
+        reads_lists::search_words(
+            Some(PROJECT),
+            &filter(None, long, Vec::new(), None, None),
+            false
+        ),
         None,
         "a string past the rule for the word is no string"
     );

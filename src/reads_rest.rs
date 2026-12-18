@@ -307,10 +307,7 @@ pub fn comment_by_id(n: u64, body: &[u8]) -> Result<wit_site::Comment, Outcome> 
 /// `created_at`. The touched refusal of [`comment_by_id`] belongs to
 /// that read alone: the note edits read lifts it where the by-number
 /// question has answered the comment, and stands where it has not.
-fn comment_answer(
-    n: u64,
-    body: &[u8],
-) -> Result<(u64, bool, bool, wit_site::Comment), Outcome> {
+fn comment_answer(n: u64, body: &[u8]) -> Result<(u64, bool, bool, wit_site::Comment), Outcome> {
     let malformed = Outcome::Unread(Unread::Malformed);
     let inconsistent = Outcome::Unread(Unread::Inconsistent);
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
@@ -363,10 +360,7 @@ fn comment_answer(
 /// gives is the number the by-number document is asked with; the second
 /// word says whether the comment was touched, the refusal the by-number
 /// answer lifts and the unanswered read keeps.
-pub fn note_edits_comment<A: issue::Ask>(
-    host: &mut A,
-    id: u64,
-) -> Result<(u64, bool), Outcome> {
+pub fn note_edits_comment<A: issue::Ask>(host: &mut A, id: u64) -> Result<(u64, bool), Outcome> {
     let answer = host.ask(
         issue::COMMENT_GET,
         crate::routes::Call {

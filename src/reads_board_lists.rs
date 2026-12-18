@@ -220,8 +220,7 @@ fn pages<A: Ask>(
             break;
         }
         let next = given.cursor.ok_or(Outcome::Refused(Refusal::Invalid))?;
-        routes::check_value("cursor", &next)
-            .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+        routes::check_value("cursor", &next).map_err(|_| Outcome::Refused(Refusal::Invalid))?;
         cursor = Some(next);
     }
     if !exhausted {
@@ -270,7 +269,10 @@ fn page_of(answer: &Value, page_size: usize) -> Result<Given<'_>, Outcome> {
         .get("hasNextPage")
         .and_then(Value::as_bool)
         .ok_or_else(malformed)?;
-    let nodes = issues.get("nodes").and_then(Value::as_array).ok_or_else(malformed)?;
+    let nodes = issues
+        .get("nodes")
+        .and_then(Value::as_array)
+        .ok_or_else(malformed)?;
     if nodes.len() > page_size || nodes.iter().any(|n| !n.is_object()) {
         return Err(malformed());
     }

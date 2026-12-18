@@ -176,12 +176,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// ports' `Refused(Invalid)`, recorded, with nothing asked. Every
     /// failure of the read is recorded as the port records them,
     /// through the same asker the other rest readers ride.
-    fn file(
-        &self,
-        path: wit_site::RepoPath,
-        at: wit_site::Rev,
-        limit: String,
-    ) -> Answer<Vec<u8>> {
+    fn file(&self, path: wit_site::RepoPath, at: wit_site::Rev, limit: String) -> Answer<Vec<u8>> {
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
