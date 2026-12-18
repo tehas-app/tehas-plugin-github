@@ -33,18 +33,11 @@ the issue named in full by its repository and number.
 | blueprints.comment-edits-of | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | identity.account | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | identity.is-organisation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| tickets.recently-closed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.members | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| blueprints.fetch of a user-attachments files link | the redirect the site answers for this form is not measured: it answers 404 without an account, so the form is written as the repository files form and waits for a live recording | tehas-app/tehas-plugin-github#144 |
 | blueprints.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| tickets.cite, code_host.cite, blueprints.cite | answered unwired, an empty cite: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
-| tickets.link, code_host.link, blueprints.link | answered unwired, no link: no configuration of the instance reaches the component | tehas-app/tehas-plugin-github#58 |
-| tickets.new-ticket-link | answered unwired, the reserved link `https://adapter.invalid/` | tehas-app/tehas-plugin-github#58 |
-| blueprints.attachments-in | answered unwired, no attachment | tehas-app/tehas-plugin-github#58 |
-| site.meter | answered unwired, no row | tehas-app/tehas-plugin-github#58 |
 
 ## Filters and asks of served reads the component refuses
 

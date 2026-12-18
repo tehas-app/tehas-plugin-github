@@ -2,16 +2,24 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.11 (2026-12-18)
+
+The eleventh alpha of the plugin line for the 2.2 cores. The plugin reads the attachments of a text, names the addresses GitHub really sends a download on to, and works for projects with a dot in their name. It is made for tehas-factory v2.2.0-alpha.12. For test hosts only: interfaces may still change between alphas.
+
 ### Changes
 
-- The table names the store paths the site really redirects to, each measured on a public project: a release file is asked at its own rest link and served by `release-assets.githubusercontent.com` under the measured path, and the archive of a commit is served by `codeload.github.com`, now an origin of the manifest (tehas-app/tehas-plugin-github#278)
-- The name of an attachment goes to the host decoded, which encodes what it sends; a name whose decoded value holds a slash, a space or a control byte, or begins with a dot, is refused in plain words before any ask (tehas-app/tehas-plugin-github#278)
-- The three calls that end at a store list its path: the file of a release, the archive of a commit and the file of an attachment each name the store route the site redirects to, so the host may follow the signed address on the download hop alone, and no store route stands in the table unlisted by any call (tehas-app/tehas-plugin-github#278)
+- The plugin reads the files and pictures that a text links to: five shapes of link on GitHub's own stores, each asked with a read of its own. A link with more parts than its shape is refused (tehas-app/tehas-plugin-github#144)
+- A link into the folder of another project is refused. 2.1 fetched it (tehas-app/tehas-plugin-github#144)
+- The route table names the stores that GitHub redirects a download to: `release-assets.githubusercontent.com` for a release file, `codeload.github.com` for the archive of a commit, which is a new origin of the manifest, and the two stores of attachments. Each call lists the store it ends at (tehas-app/tehas-plugin-github#278)
+- The name of an attachment goes to the host decoded. A name that holds a slash, a space, a question mark, a hash, a percent sign or a control character, or begins with a dot, is refused before any request (tehas-app/tehas-plugin-github#278, tehas-app/tehas-plugin-github#97)
+- A project with a dot in its name, or an owner that begins with a digit, gets its token and its sign in. The manifest refused both (tehas-app/tehas-plugin-github#97)
+- The copy of the factory's port crate is the one of today, which checks each value by its declared type (tehas-app/tehas-plugin-github#97)
 
-### Added
+### Known issues
 
-- The fetch answers for a file a text links to on the site's own stores: the five shapes of the site's store and the store of pasted images, each asked of its own read, on the factory's credential where a private project's file answers to it alone (tehas-app/tehas-plugin-github#144)
-- A link with more parts than its shape, or standing in a folder of another project, is refused in plain words: 2.1 took a folder of any project (tehas-app/tehas-plugin-github#144)
+- Signing in and every other credential call are refused by the host: tehas-app/tehas-factory#5533.
+- No download arrives yet, neither a release file nor an attachment: the host's part is tehas-app/tehas-factory#5515 and tehas-app/tehas-factory#5526.
+- A project whose name begins with a dot, as `.github`, gets no token.
 
 ## v2.0.0-alpha.10 (2026-12-18)
 

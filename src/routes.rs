@@ -671,7 +671,7 @@ pub fn path_row(write: &str) -> Option<&'static Carrier> {
 /// holds it as a path segment (a word the row sends in its body
 /// stands outside the template).
 const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 11] = [
-    ("credentials.installation", "name", "word", "instance", true),
+    ("credentials.installation", "name", "tag", "instance", true),
     ("credentials.token", "grant", "number", "taken", true),
     ("credentials.token", "name", "text(100)", "instance", false),
     ("credentials.bot", "account-login", "login", "taken", true),
@@ -682,7 +682,7 @@ const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 11] = [
     (
         "identity.standing_permission",
         "name",
-        "word",
+        "tag",
         "instance",
         true,
     ),
@@ -1491,6 +1491,68 @@ mod tests {
         reach().check().expect("the reach keeps the ports' laws");
     }
 
+    /// The instance pair a row names must take the shapes the host's
+    /// projects really wear: an owner that begins with a digit and a
+    /// name that holds a dot — a project `next.js` under an account
+    /// `9tails`. A `word` begins with a letter and holds no dot, so a
+    /// row typing either of the pair `word` fills nothing for such a
+    /// project: the token mint and the standing permission read would
+    /// answer nothing (tehas-app/tehas-plugin-github#97). Every row
+    /// that names the pair fills when those two values stand in the
+    /// call's project, the row's own declared kinds answering for
+    /// themselves through the ports' fill.
+    #[test]
+    fn a_digit_owner_and_a_dotted_name_fill_every_row_that_names_them() {
+        let m = manifest();
+        let rows = m["adapter"]["reach"]["exact"]
+            .as_array()
+            .expect("the reach holds exact rows");
+        let mut seen = 0;
+        for row in rows {
+            let names_the_pair = row["path"]
+                .as_str()
+                .is_some_and(|p| p.contains("{owner}") && p.contains("{name}"))
+                && row["vars"]["owner"]["source"] == "instance"
+                && row["vars"]["name"]["source"] == "instance";
+            if !names_the_pair {
+                continue;
+            }
+            seen += 1;
+            let reach: tehas_ports::Reach = serde_json::from_value(serde_json::json!({
+                "roots": [],
+                "exact": [{
+                    "origin": row["origin"],
+                    "method": row["method"],
+                    "path": "/{owner}/{name}",
+                    "vars": {
+                        "owner": row["vars"]["owner"],
+                        "name": row["vars"]["name"],
+                    },
+                    "keys": {},
+                    "credential": "none",
+                    "methods": ["identity.me"],
+                }],
+            }))
+            .expect("the probe row reads as the ports read it");
+            let v = tehas_ports::reach::edge::Values {
+                project: "9tails/next.js".to_string(),
+                scope: None,
+                code: None,
+                back: None,
+                name: None,
+                client: None,
+            };
+            let built = reach.exact[0]
+                .render(&reach, &v, &tehas_ports::reach::edge::Taken::default())
+                .expect("a digit owner and a dotted name fill the row's own words");
+            assert_eq!(
+                built.path, "/9tails/next.js",
+                "the pair fills the parts the row names them in"
+            );
+        }
+        assert!(seen >= 4, "too few rows name the instance pair: {seen}");
+    }
+
     /// Every route stands in the reach: a rest or sink route fits a root,
     /// or equals an exact row, or rides an origin the manifest keeps the
     /// credential from; every graphql route is the persisted endpoint.
@@ -1773,8 +1835,8 @@ mod tests {
         assert_eq!(
             words,
             vec![
-                ("owner", "word", "instance"),
-                ("name", "word", "instance"),
+                ("owner", "login", "instance"),
+                ("name", "tag", "instance"),
                 ("account-login", "login", "taken"),
             ],
             "the route is its three host words and nothing else"
@@ -2191,11 +2253,15 @@ mod proofs {
                     name: "o".into(),
                     ty: String::new(),
                     source: "instance".into(),
+                    from: None,
+                    words: None,
                 },
                 Variable {
                     name: "n".into(),
                     ty: String::new(),
                     source: "argument".into(),
+                    from: None,
+                    words: None,
                 },
             ],
         }
