@@ -44,6 +44,148 @@ fn closed_since_keeps_the_tickets_closed_since_not_those_touched_since() {
     assert!(got.iter().all(|ticket| ticket.closed >= since));
 }
 
+/// A closed ticket node of the document's shape, its labels and
+/// milestone as given: the words the walk keeps by.
+fn closed_node_words(number: u64, labels: &str, milestone: Option<u64>) -> String {
+    format!(
+        r#"{{"number":{number},"title":"r","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"https://github.com/acme/widget/issues/{number}","createdAt":"2025-01-01T00:00:00Z","updatedAt":"2026-12-05T00:00:00Z","author":null,"issueType":null,"milestone":{},"labels":{labels},"parent":null,"closedAt":"2026-12-03T00:00:00Z","closes":{{"nodes":[]}},"subIssues":{{"totalCount":0}},"closedByPullRequestsReferences":{{"totalCount":0,"nodes":[]}}}}"#,
+        milestone.map_or("null".to_string(), |n| format!(
+            r#"{{"number":{n},"title":"ship"}}"#
+        ))
+    )
+}
+
+/// A list node of the document's shape, its labels and milestone as
+/// given.
+fn list_node_words(number: u64, labels: &str, milestone: Option<u64>) -> String {
+    format!(
+        r#"{{"number":{number},"title":"t","body":"","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/{number}","createdAt":"2026-02-02T09:00:00Z","updatedAt":"2026-02-03T09:00:00Z","author":null,"issueType":null,"milestone":{},"labels":{labels},"parent":null}}"#,
+        milestone.map_or("null".to_string(), |n| format!(
+            r#"{{"number":{n},"title":"ship"}}"#
+        ))
+    )
+}
+
+/// The epic label word the table gives the epic mark, and a node of
+/// no label at all.
+const EPIC_LABELS: &str = r#"{"totalCount":1,"nodes":[{"id":"LA_1","name":"epic"}]}"#;
+const NO_LABELS: &str = r#"{"totalCount":0,"nodes":[]}"#;
+
+/// The words of a filter that names the epic and the milestone seven.
+fn epic_and_milestone() -> wit_site::Filter {
+    filter_of(
+        None,
+        vec![wit_site::Mark::Epic],
+        Vec::new(),
+        None,
+        Some("7".to_string()),
+    )
+}
+
+/// The closed-since walk holds its filter with teeth of its own: an
+/// open ticket asked of a walk of closed tickets is the caller's bad
+/// input, `Refused(Invalid)`, and so is a mark of no word and a
+/// target that is no number, each refused before any request. The
+/// marks and the target the walk does take narrow the kept answer
+/// itself: of a page whose tickets carry the epic and name the
+/// milestone, only the ticket standing by both is kept.
+#[test]
+fn a_closed_since_walk_refuses_a_broad_ask_and_keeps_only_the_tickets_its_words_name() {
+    let since = 1_796_083_200; // 2026-12-01T00:00:00Z
+    for filter in [
+        filter_of(Some(true), Vec::new(), Vec::new(), None, None),
+        filter_of(None, vec![wit_site::Mark::Unknown], Vec::new(), None, None),
+        filter_of(
+            None,
+            Vec::new(),
+            Vec::new(),
+            None,
+            Some("no-number".to_string()),
+        ),
+    ] {
+        let (got, asked) = through(Vec::new(), || {
+            Tickets::default().closed_since(filter.clone(), since, 2)
+        });
+        assert!(invalid(&got.expect_err("the caller's bad input")));
+        assert!(asked.is_empty(), "closed since refused for {filter:?}");
+    }
+    let body = format!(
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issues":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{},{},{}]}}}}}}}}"#,
+        closed_node_words(4, EPIC_LABELS, Some(7)),
+        closed_node_words(5, NO_LABELS, Some(7)),
+        closed_node_words(6, EPIC_LABELS, None),
+    );
+    let (got, asked) = through(vec![answered(200, &[], body.as_bytes())], || {
+        Tickets::default().closed_since(epic_and_milestone(), since, 2)
+    });
+    assert_eq!(asked.len(), 1);
+    let got = got.expect("the epic tickets of the milestone");
+    let numbers: Vec<String> = got
+        .iter()
+        .map(|ticket| format!("{:?}", ticket.digest.key))
+        .collect();
+    assert_eq!(
+        numbers,
+        [format!(
+            "{:?}",
+            wit_site::TicketKey::Number("4".to_string())
+        )],
+        "only the ticket the words name whole stands kept"
+    );
+}
+
+/// The tickets list asks one operation and keeps its narrowing: the
+/// request the adapter hands the gate names the list operation, and
+/// the operation the release ships fills the labels and the milestone
+/// beside every digest, so the marks and the target a kept ticket
+/// stands by were read, never invented. A filter naming the epic and
+/// the milestone number keeps only the ticket standing by both.
+#[test]
+fn the_tickets_list_asks_the_filling_operation_and_keeps_only_the_tickets_its_words_name() {
+    let body = format!(
+        r#"{{"data":{{"repository":{{"databaseId":1,"issues":{{"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{},{},{}]}}}}}}}}"#,
+        list_node_words(4, EPIC_LABELS, Some(7)),
+        list_node_words(5, NO_LABELS, Some(7)),
+        list_node_words(6, EPIC_LABELS, None),
+    );
+    let (got, asked) = through(vec![answered(200, &[], body.as_bytes())], || {
+        Tickets::default().list(epic_and_milestone(), 5)
+    });
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        operation_of(&asked[0]),
+        "IssueList",
+        "the list asks its one operation"
+    );
+    let got = got.expect("the epic tickets of the milestone");
+    let numbers: Vec<String> = got.iter().map(|t| format!("{:?}", t.key)).collect();
+    assert_eq!(
+        numbers,
+        [format!(
+            "{:?}",
+            wit_site::TicketKey::Number("4".to_string())
+        )],
+        "only the ticket the words name whole stands kept"
+    );
+    let operations: serde_json::Value = serde_json::from_str(include_str!("../../operations.json"))
+        .expect("the shipped operations read");
+    let text = operations["operations"]
+        .as_array()
+        .expect("the operations list")
+        .iter()
+        .find(|o| o["name"] == "IssueList")
+        .and_then(|o| o["text"].as_str())
+        .expect("the list operation stands in the shipped corpus");
+    assert!(
+        text.contains("labels(first: 100)"),
+        "the list document fills the labels"
+    );
+    assert!(
+        text.contains("milestone { number title }"),
+        "the list document fills the milestone"
+    );
+}
+
 /// A history answer of a reopening, a closing and a marking, as a
 /// host that filled every item type would get it.
 fn history_of_three() -> Vec<u8> {

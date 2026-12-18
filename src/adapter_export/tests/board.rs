@@ -222,6 +222,104 @@ fn an_open_work_filter_of_no_word_is_refused_before_any_request() {
     }
 }
 
+/// `board.work_item` keeps its narrowing too: the target list it may
+/// read beside the ticket carries no mark, no kind and no target of
+/// its own, so a mark, a kind or a target asks what that page cannot
+/// carry: the ports' `Refused(Unsupported)`, recorded, before any
+/// request. A mark of no word is the caller's bad input,
+/// `Refused(Invalid)`, as ever. The `open` of the filter narrows
+/// nothing the ticket read takes, so a filter of `open` alone asks
+/// once.
+#[test]
+fn a_work_item_filter_the_page_cannot_carry_is_refused_before_any_request() {
+    let key = || wit_site::TicketKey::Number("7".to_string());
+    for filter in [
+        filter_of(None, vec![wit_site::Mark::Unknown], Vec::new(), None, None),
+        filter_of(None, Vec::new(), vec![wit_site::Mark::Unknown], None, None),
+    ] {
+        let (got, asked) = through(Vec::new(), || {
+            Board::default().work_item(key(), board_ask(filter.clone()))
+        });
+        assert!(invalid(&got.expect_err("the caller's bad input")));
+        assert!(asked.is_empty(), "work item refused for {filter:?}");
+    }
+    for filter in [
+        filter_of(None, vec![wit_site::Mark::Epic], Vec::new(), None, None),
+        filter_of(None, Vec::new(), vec![wit_site::Mark::Epic], None, None),
+        filter_of(
+            None,
+            Vec::new(),
+            Vec::new(),
+            Some(wit_site::Kind::Bug),
+            None,
+        ),
+        filter_of(None, Vec::new(), Vec::new(), None, Some("7".to_string())),
+    ] {
+        let (got, asked) = through(Vec::new(), || {
+            Board::default().work_item(key(), board_ask(filter.clone()))
+        });
+        refused(&got.expect_err("a word the page carries not"));
+        assert!(asked.is_empty(), "work item refused for {filter:?}");
+    }
+    for open in [None, Some(true), Some(false)] {
+        let filter = filter_of(open, Vec::new(), Vec::new(), None, None);
+        let (_, asked) = through(vec![answered(200, &[], b"{}")], || {
+            Board::default().work_item(key(), board_ask(filter))
+        });
+        assert_eq!(asked.len(), 1, "work item of open {open:?}");
+    }
+}
+
+/// `board.closed_work` keeps its narrowing: the closed queue lists
+/// closed tickets alone and carries no mark, no kind and no target,
+/// so a mark, a kind or a target asks what the queue cannot carry:
+/// the ports' `Refused(Unsupported)`, recorded, before any request.
+/// An open ticket asked of the closed queue, and a mark of no word,
+/// are the caller's bad input, `Refused(Invalid)`. A filter that
+/// narrows nothing asks once.
+#[test]
+fn a_closed_work_filter_the_queue_cannot_carry_is_refused_before_any_request() {
+    let since = 1_796_083_200; // 2026-12-01T00:00:00Z
+    for filter in [
+        filter_of(Some(true), Vec::new(), Vec::new(), None, None),
+        filter_of(None, vec![wit_site::Mark::Unknown], Vec::new(), None, None),
+        filter_of(None, Vec::new(), vec![wit_site::Mark::Unknown], None, None),
+    ] {
+        let handle = Board::default();
+        let (got, asked) = through(Vec::new(), || {
+            handle.closed_work(board_ask(filter.clone()), since, 50)
+        });
+        assert!(invalid(&got.expect_err("the caller's bad input")));
+        assert!(asked.is_empty(), "closed work refused for {filter:?}");
+    }
+    for filter in [
+        filter_of(None, vec![wit_site::Mark::Epic], Vec::new(), None, None),
+        filter_of(None, Vec::new(), vec![wit_site::Mark::Epic], None, None),
+        filter_of(
+            None,
+            Vec::new(),
+            Vec::new(),
+            Some(wit_site::Kind::Bug),
+            None,
+        ),
+        filter_of(None, Vec::new(), Vec::new(), None, Some("7".to_string())),
+    ] {
+        let handle = Board::default();
+        let (got, asked) = through(Vec::new(), || {
+            handle.closed_work(board_ask(filter.clone()), since, 50)
+        });
+        refused(&got.expect_err("a word the queue carries not"));
+        assert!(asked.is_empty(), "closed work refused for {filter:?}");
+    }
+    for open in [None, Some(false)] {
+        let filter = filter_of(open, Vec::new(), Vec::new(), None, None);
+        let (_, asked) = through(vec![answered(200, &[], b"{}")], || {
+            Board::default().closed_work(board_ask(filter), since, 50)
+        });
+        assert_eq!(asked.len(), 1, "closed work of open {open:?}");
+    }
+}
+
 /// `board.open_work` keeps the rest of its ask: the page reads each
 /// ticket cut with no note and vouches no control ticket, keeps no
 /// window of a state but the open, and no item type of the site gives
