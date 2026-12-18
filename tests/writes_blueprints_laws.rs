@@ -877,7 +877,10 @@ fn only_its_own_comment_is_edited() {
     // A person's comment under that same id is no comment of ours:
     // `Forbidden` after the read, with no PATCH.
     let person = serde_json::json!({"login": "octo-dev", "id": BOT, "type": "User"});
-    let mut fake = host(vec![ok(200, &with("comment-7-question.json", &[("user", person)]))]);
+    let mut fake = host(vec![ok(
+        200,
+        &with("comment-7-question.json", &[("user", person)]),
+    )]);
     let mut w = comment_edit_writer(&mut fake, &m, &by, text);
     let got = wb::edit_comment_as(
         &mut w,

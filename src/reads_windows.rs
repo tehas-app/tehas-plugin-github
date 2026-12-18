@@ -39,7 +39,10 @@ use tehas_ports::{Outcome, Refusal, Unread};
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
 use crate::reads_graphql::{self, Asked};
-use crate::reads_rest::{self, issue::{Answered, Ask}};
+use crate::reads_rest::{
+    self,
+    issue::{Answered, Ask},
+};
 use crate::routes::{self, Call};
 
 /// The walked page of a ticket's history, newest first under its
@@ -523,8 +526,7 @@ where
             break false;
         }
         let next = page.3.ok_or(Outcome::Unread(Unread::Malformed))?;
-        routes::check_value("cursor", &next)
-            .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+        routes::check_value("cursor", &next).map_err(|_| Outcome::Refused(Refusal::Invalid))?;
         if turned == PAGES_MAX {
             return Err(Outcome::Unread(Unread::Inconsistent));
         }

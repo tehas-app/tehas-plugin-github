@@ -293,11 +293,7 @@ fn b64(text: &[u8]) -> Option<Vec<u8>> {
         }
         let mut bits: u32 = 0;
         for (index, b) in chunk.iter().enumerate() {
-            let value = if index < 4 - pads {
-                b64_byte(*b)?
-            } else {
-                0
-            };
+            let value = if index < 4 - pads { b64_byte(*b)? } else { 0 };
             bits = bits << 6 | value;
         }
         out.push((bits >> 16) as u8);

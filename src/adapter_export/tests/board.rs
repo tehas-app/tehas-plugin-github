@@ -197,7 +197,13 @@ fn an_open_work_filter_of_no_word_is_refused_before_any_request() {
     let invalid_filters = [
         filter_of(None, vec![wit_site::Mark::Unknown], Vec::new(), None, None),
         filter_of(None, Vec::new(), vec![wit_site::Mark::Unknown], None, None),
-        filter_of(None, Vec::new(), Vec::new(), None, Some("no-number".to_string())),
+        filter_of(
+            None,
+            Vec::new(),
+            Vec::new(),
+            None,
+            Some("no-number".to_string()),
+        ),
     ];
     for filter in invalid_filters {
         let handle = Board::default();
@@ -548,9 +554,19 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     assert_eq!(asked.len(), 1, "the page carries the history");
     assert_eq!(operation_of(&asked[0]), "OpenWorkEvents");
     let work = got.items[0].1.as_ref().expect("the item answered");
-    assert_eq!(work.ticket.history.items.len(), 2, "both events, oldest first");
-    assert!(!work.ticket.history.more, "the page holds the whole history");
-    assert!(Board::take_reports(&handle).is_empty(), "an answer records nothing");
+    assert_eq!(
+        work.ticket.history.items.len(),
+        2,
+        "both events, oldest first"
+    );
+    assert!(
+        !work.ticket.history.more,
+        "the page holds the whole history"
+    );
+    assert!(
+        Board::take_reports(&handle).is_empty(),
+        "an answer records nothing"
+    );
     let handle = Board::default();
     let (got, asked) = through(vec![answered(200, &[], &one_page(&history))], || {
         handle.open_work(
@@ -582,7 +598,10 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     });
     let got = got.expect("the page answered, the window did not fit");
     assert_eq!(asked.len(), 1);
-    let entry = got.items[0].1.as_ref().expect_err("more of the kind than the window");
+    let entry = got.items[0]
+        .1
+        .as_ref()
+        .expect_err("more of the kind than the window");
     assert!(unread_as(entry, Unread::Cut), "{entry:?}");
     let handle = Board::default();
     let (got, asked) = through(vec![answered(200, &[], &one_page(&closers))], || {
@@ -598,7 +617,11 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     assert_eq!(asked.len(), 1, "the page carries the closers");
     assert_eq!(operation_of(&asked[0]), "OpenWorkChanges");
     let work = got.items[0].1.as_ref().expect("the item answered");
-    assert_eq!(numbers_of(&work.changes.items), vec!["21", "22"], "in number order");
+    assert_eq!(
+        numbers_of(&work.changes.items),
+        vec!["21", "22"],
+        "in number order"
+    );
     assert!(!work.changes.more);
     assert!(Board::take_reports(&handle).is_empty());
     let both = queue_node(
@@ -677,7 +700,11 @@ fn an_open_work_filter_the_page_narrows_is_answered_from_the_page() {
     let got = got.expect("the carrying page");
     assert_eq!(asked.len(), 1, "the page carries the marks");
     assert_eq!(operation_of(&asked[0]), "OpenWork");
-    assert_eq!(keys_of(&got.items), vec!["7"], "only the ticket carrying the mark");
+    assert_eq!(
+        keys_of(&got.items),
+        vec!["7"],
+        "only the ticket carrying the mark"
+    );
     let (got, asked) = through(vec![answered(200, &[], &body)], || {
         Board::default().open_work(
             board_ask(filter_of(
@@ -707,7 +734,11 @@ fn an_open_work_filter_the_page_narrows_is_answered_from_the_page() {
     });
     let got = got.expect("the page narrowed to the kind");
     assert_eq!(asked.len(), 1);
-    assert_eq!(keys_of(&got.items), vec!["7"], "the ticket of the asked kind");
+    assert_eq!(
+        keys_of(&got.items),
+        vec!["7"],
+        "the ticket of the asked kind"
+    );
     let (got, _) = through(vec![answered(200, &[], &body)], || {
         Board::default().open_work(
             board_ask(filter_of(
@@ -721,7 +752,11 @@ fn an_open_work_filter_the_page_narrows_is_answered_from_the_page() {
         )
     });
     let got = got.expect("the page narrowed to the target");
-    assert_eq!(keys_of(&got.items), vec!["7"], "the ticket under the target");
+    assert_eq!(
+        keys_of(&got.items),
+        vec!["7"],
+        "the ticket under the target"
+    );
     let (got, _) = through(vec![answered(200, &[], &body)], || {
         Board::default().open_work(
             board_ask(filter_of(
@@ -785,70 +820,61 @@ fn a_work_item_carries_the_pages_history_and_closers_when_asked() {
         None,
     );
     let absent = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
-    let (got, asked) = through(
-        replies(&one_page(&history)),
-        || {
-            Board::default().work_item(
-                number(),
-                wit_site::BoardAsk {
-                    history: Some(wit_site::Window::Whole(10)),
-                    ..board_ask(any_filter())
-                },
-            )
-        },
-    );
+    let (got, asked) = through(replies(&one_page(&history)), || {
+        Board::default().work_item(
+            number(),
+            wit_site::BoardAsk {
+                history: Some(wit_site::Window::Whole(10)),
+                ..board_ask(any_filter())
+            },
+        )
+    });
     let got = got.expect("the ticket with the page's history");
     assert_eq!(asked.len(), 3, "the page reads beside the ticket read");
     assert_eq!(operation_of(&asked[2]), "OpenWorkEvents");
     assert_eq!(got.ticket.history.items.len(), 1, "the page's event");
-    assert!(!got.ticket.history.more, "the page vouched the history whole");
-    let (got, asked) = through(
-        replies(&one_page(&closers)),
-        || {
-            Board::default().work_item(
-                number(),
-                wit_site::BoardAsk {
-                    changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
-                    ..board_ask(any_filter())
-                },
-            )
-        },
+    assert!(
+        !got.ticket.history.more,
+        "the page vouched the history whole"
     );
+    let (got, asked) = through(replies(&one_page(&closers)), || {
+        Board::default().work_item(
+            number(),
+            wit_site::BoardAsk {
+                changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
+                ..board_ask(any_filter())
+            },
+        )
+    });
     let got = got.expect("the ticket with the page's closers");
     assert_eq!(asked.len(), 3);
     assert_eq!(operation_of(&asked[2]), "OpenWorkChanges");
     assert_eq!(numbers_of(&got.changes.items), vec!["21"]);
-    let (got, asked) = through(
-        replies(&one_page(&both)),
-        || {
-            Board::default().work_item(
-                number(),
-                wit_site::BoardAsk {
-                    history: Some(wit_site::Window::Whole(10)),
-                    changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
-                    ..board_ask(any_filter())
-                },
-            )
-        },
-    );
+    let (got, asked) = through(replies(&one_page(&both)), || {
+        Board::default().work_item(
+            number(),
+            wit_site::BoardAsk {
+                history: Some(wit_site::Window::Whole(10)),
+                changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
+                ..board_ask(any_filter())
+            },
+        )
+    });
     let got = got.expect("the ticket with both from one page");
     assert_eq!(asked.len(), 3, "one page carries both");
     assert_eq!(operation_of(&asked[2]), "OpenWorkEventsChanges");
     assert_eq!(got.ticket.history.items.len(), 1);
     assert_eq!(numbers_of(&got.changes.items), vec!["21"]);
     let handle = Board::default();
-    let (got, asked) = through(
-        replies(&one_page(&absent)),
-        || {
-            handle.work_item(
-                number(),
-                wit_site::BoardAsk {
-                    history: Some(wit_site::Window::Whole(10)),
-                    ..board_ask(any_filter())
-                },
-            )
-        },
-    );
+    let (got, asked) = through(replies(&one_page(&absent)), || {
+        handle.work_item(
+            number(),
+            wit_site::BoardAsk {
+                history: Some(wit_site::Window::Whole(10)),
+                ..board_ask(any_filter())
+            },
+        )
+    });
     let got = got.expect_err("the page holds no item of the number");
     assert_eq!(asked.len(), 3, "the page was read before it failed");
     assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
@@ -906,9 +932,7 @@ fn the_lists_refuse_closers_that_name_a_state_but_the_open() {
             ..board_ask(any_filter())
         };
         let handle = Board::default();
-        let (got, asked) = through(Vec::new(), || {
-            handle.closed_work(asked_changes(), 0, 5)
-        });
+        let (got, asked) = through(Vec::new(), || handle.closed_work(asked_changes(), 0, 5));
         refused(&got.expect_err("closers of a state but the open"));
         assert!(asked.is_empty(), "the closed list asked for {name} closers");
         assert!(

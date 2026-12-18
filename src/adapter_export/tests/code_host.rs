@@ -482,7 +482,11 @@ fn tag_names(took: &wit_site::TookTag) -> Vec<&str> {
 /// The one ask every recent-tags law takes: the time-ordered document,
 /// the component's body its operation and no variable of its own.
 fn asked_time_ordered_tags(asked: &[Outbound]) {
-    assert_eq!(asked.len(), 1, "the one question of the time-ordered document");
+    assert_eq!(
+        asked.len(),
+        1,
+        "the one question of the time-ordered document"
+    );
     assert_eq!(asked[0].origin, "api");
     assert_eq!(asked[0].method, "POST");
     assert_eq!(asked[0].path, "/graphql");

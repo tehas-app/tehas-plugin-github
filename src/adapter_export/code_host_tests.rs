@@ -359,7 +359,9 @@ fn no_file_at_the_path_is_not_found_with_one_request() {
 fn a_file_past_the_limit_is_too_large_with_the_one_read_it_answers() {
     let contents = contents_of("file", 3, BLOB_SHA, None);
     let blob = blob_of(BLOB_SHA, Some("YWJj"));
-    let (got, asked) = through(vec![ok(&contents), ok(&blob)], || file_at("docs/notes.md", "2"));
+    let (got, asked) = through(vec![ok(&contents), ok(&blob)], || {
+        file_at("docs/notes.md", "2")
+    });
     assert_eq!(
         word(&got.expect_err("three bytes within a limit of two")),
         as_unread(Unread::TooLarge)
@@ -380,7 +382,9 @@ fn a_file_past_the_limit_is_too_large_with_the_one_read_it_answers() {
 fn the_blob_follow_asks_the_sha_the_contents_answered() {
     let contents = contents_of("file", 2, BLOB_SHA, None);
     let blob = blob_of(BLOB_SHA, Some("aGk="));
-    let (got, asked) = through(vec![ok(&contents), ok(&blob)], || file_at("docs/notes.md", "1048576"));
+    let (got, asked) = through(vec![ok(&contents), ok(&blob)], || {
+        file_at("docs/notes.md", "1048576")
+    });
     assert_eq!(got.expect("the blob answers the bytes"), b"hi");
     assert_eq!(asked.len(), 2, "the pair the industry's file_of takes");
     assert_eq!(asked[1].path, "/repos/{owner}/{repo}/git/blobs/{sha}");
@@ -393,7 +397,14 @@ fn the_blob_follow_asks_the_sha_the_contents_answered() {
 /// query mark and no fragment mark reaches the site.
 #[test]
 fn an_unreadable_path_is_refused_before_any_request() {
-    for path in ["", "../secrets", "docs/../secrets", "/etc/passwd", "a?b", "a#b"] {
+    for path in [
+        "",
+        "../secrets",
+        "docs/../secrets",
+        "/etc/passwd",
+        "a?b",
+        "a#b",
+    ] {
         let (got, asked) = through(vec![ok(b"{}")], || file_at(path, "1048576"));
         assert_eq!(
             word(&got.expect_err("no path of the manager's law")),
@@ -442,7 +453,10 @@ fn asked_permission(asked: &[Outbound], login: &str) {
         "/repos/{owner}/{repo}/collaborators/{login}/permission"
     );
     assert_eq!(asked[0].args, pairs(&[("login", login)]));
-    assert!(asked[0].query.is_empty(), "the permission route lists no key");
+    assert!(
+        asked[0].query.is_empty(),
+        "the permission route lists no key"
+    );
 }
 
 /// Whether the account may write answers whole through the funnel: a
@@ -715,7 +729,11 @@ fn the_activity_last_window_walks_the_last_document_under_the_pages_marks() {
                 "2026-11-20T10:30:00Z",
                 serde_json::json!({"state": "PENDING", "submittedAt": "2026-11-20T10:30:00Z"}),
             ),
-            walked_activity_node("IssueComment", "2026-11-20T10:00:00Z", serde_json::json!({})),
+            walked_activity_node(
+                "IssueComment",
+                "2026-11-20T10:00:00Z",
+                serde_json::json!({}),
+            ),
         ],
     );
     let page_two = walked_activity(
@@ -735,11 +753,14 @@ fn the_activity_last_window_walks_the_last_document_under_the_pages_marks() {
             ),
         ],
     );
-    let (got, asked) = through(
-        vec![ok(&page_one), ok(&page_two)],
-        || CodeHost::default().activity("5".to_string(), wit_site::Window::Last(4)),
+    let (got, asked) = through(vec![ok(&page_one), ok(&page_two)], || {
+        CodeHost::default().activity("5".to_string(), wit_site::Window::Last(4))
+    });
+    assert_eq!(
+        asked.len(),
+        2,
+        "the walk turns the two pages the activity holds"
     );
-    assert_eq!(asked.len(), 2, "the walk turns the two pages the activity holds");
     let first: serde_json::Value =
         serde_json::from_slice(asked[0].body.as_ref().expect("a persisted body"))
             .expect("the body reads");
@@ -779,5 +800,9 @@ fn the_activity_last_window_walks_the_last_document_under_the_pages_marks() {
         "the site's order across the pages, the pending review not listed: {words:?}"
     );
     let push = &took.items[0];
-    assert_eq!(push.committed, Some(1_795_161_600), "the push carries its commit's own time");
+    assert_eq!(
+        push.committed,
+        Some(1_795_161_600),
+        "the push carries its commit's own time"
+    );
 }

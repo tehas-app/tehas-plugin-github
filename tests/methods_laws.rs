@@ -314,7 +314,10 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
                 )
                 .on(
                     "issues.sub_issues",
-                    ok(201, br#"[{"id":3001230012,"number":12,"state":"open"}]"#.to_vec()),
+                    ok(
+                        201,
+                        br#"[{"id":3001230012,"number":12,"state":"open"}]"#.to_vec(),
+                    ),
                 ),
             None,
             strings(&["7", "12"]),

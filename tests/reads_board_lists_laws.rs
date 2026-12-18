@@ -74,7 +74,10 @@ impl Fake {
 
 /// A 2xx answer of no headers and this body.
 fn answered(body: Vec<u8>) -> Answered {
-    Answered { headers: Vec::new(), body }
+    Answered {
+        headers: Vec::new(),
+        body,
+    }
 }
 
 /// An answer of the fake: owned, so a queue can give its last again.
@@ -91,7 +94,10 @@ impl Ask for Fake {
             call.arguments.is_empty(),
             "{operation}: a persisted route fills no template word"
         );
-        assert!(call.query.is_empty(), "{operation}: no query keys of its own");
+        assert!(
+            call.query.is_empty(),
+            "{operation}: no query keys of its own"
+        );
         assert!(call.body.is_none(), "{operation}: a read sends no payload");
         self.asked
             .push((operation.to_string(), call.variables.clone()));
@@ -127,10 +133,12 @@ const MANY: &[u8] = include_bytes!("recorded/reads_board_lists/closed-many.json"
 const FOREIGN_CURSOR: &[u8] =
     include_bytes!("recorded/reads_board_lists/closed-foreign-cursor.json");
 const OPEN_ROW: &[u8] = include_bytes!("recorded/reads_board_lists/closed-open-row.json");
-const STRANGE_CLOSED: &[u8] = include_bytes!("recorded/reads_board_lists/closed-strange-state.json");
+const STRANGE_CLOSED: &[u8] =
+    include_bytes!("recorded/reads_board_lists/closed-strange-state.json");
 const CLOSED_CLOSERS: &[u8] = include_bytes!("recorded/reads_board_lists/closed-closers.json");
 const EVERY_STATE: &[u8] = include_bytes!("recorded/reads_board_lists/target-every-state.json");
-const STRANGE_TARGET: &[u8] = include_bytes!("recorded/reads_board_lists/target-strange-state.json");
+const STRANGE_TARGET: &[u8] =
+    include_bytes!("recorded/reads_board_lists/target-strange-state.json");
 const TARGET_CLOSERS: &[u8] = include_bytes!("recorded/reads_board_lists/target-closers.json");
 const ERRORS: &[u8] = include_bytes!("recorded/reads_board_lists/errors.json");
 
@@ -162,21 +170,12 @@ fn item<'a>(
 
 /// One closed read of these laws: `since` held to `bound`, the closers
 /// variant where `closers` says so.
-fn closed(
-    host: &mut Fake,
-    since: i64,
-    closers: bool,
-    bound: u32,
-) -> Result<List, Outcome> {
+fn closed(host: &mut Fake, since: i64, closers: bool, bound: u32) -> Result<List, Outcome> {
     reads_board_lists::closed_work(host, since, closers, bound)
 }
 
 /// One target read of these laws.
-fn target(
-    host: &mut Fake,
-    closers: bool,
-    bound: u32,
-) -> Result<List, Outcome> {
+fn target(host: &mut Fake, closers: bool, bound: u32) -> Result<List, Outcome> {
     reads_board_lists::target_work(host, closers, bound)
 }
 
@@ -215,8 +214,8 @@ fn closed_page(total: u64, nodes: Vec<Value>, more: bool, cursor: Option<&str>) 
         "pageInfo": {"hasNextPage": more, "endCursor": cursor},
         "nodes": nodes,
     }}}})
-        .to_string()
-        .into_bytes()
+    .to_string()
+    .into_bytes()
 }
 
 /// The closed queue is asked at the stamp, once, and answers its ticket
@@ -229,7 +228,11 @@ fn closed_page(total: u64, nodes: Vec<Value>, more: bool, cursor: Option<&str>) 
 fn the_closed_list_is_asked_at_the_stamp_and_answers_its_item_whole() {
     let mut host = Fake::default().with(BOARD_CLOSED, AT_STAMP);
     let got = closed(&mut host, SINCE, false, 5).expect("one closed ticket");
-    assert_eq!(host.operations(), vec![BOARD_CLOSED], "one ask where one suffices");
+    assert_eq!(
+        host.operations(),
+        vec![BOARD_CLOSED],
+        "one ask where one suffices"
+    );
     assert_eq!(
         host.variables(0),
         vec![("since".to_string(), STAMP.to_string())],
@@ -242,9 +245,19 @@ fn the_closed_list_is_asked_at_the_stamp_and_answers_its_item_whole() {
         "{:?} is not the closed word of the recording",
         work.ticket.digest.state
     );
-    assert_eq!(work.ticket.closed, Some(AFTER_CLOSE), "the time the site gave");
-    assert!(!work.blueprints[0].open, "a closed row is no open blueprint");
-    assert!(work.changes.items.is_empty() && work.changes.more, "the plain document asks no closers");
+    assert_eq!(
+        work.ticket.closed,
+        Some(AFTER_CLOSE),
+        "the time the site gave"
+    );
+    assert!(
+        !work.blueprints[0].open,
+        "a closed row is no open blueprint"
+    );
+    assert!(
+        work.changes.items.is_empty() && work.changes.more,
+        "the plain document asks no closers"
+    );
     assert!(work.ticket.history.items.is_empty() && work.ticket.history.more);
     assert!(work.notes.items.is_empty() && work.notes.more);
 }
@@ -266,7 +279,10 @@ fn the_keep_rule_leaves_out_the_ticket_closed_before_the_time() {
         ["12", "10", "9"],
         "the ticket closed before the time is out, the order of the site kept"
     );
-    assert!(!numbers.contains(&"11".to_string()), "the early close takes no entry at all");
+    assert!(
+        !numbers.contains(&"11".to_string()),
+        "the early close takes no entry at all"
+    );
 }
 
 /// A second page continues under the cursor the first page answered,
@@ -307,7 +323,11 @@ fn a_second_page_continues_under_the_cursor_the_last_page_answered() {
 fn the_target_list_answers_open_and_closed_rows_whole() {
     let mut host = Fake::default().with(BOARD_TARGET, EVERY_STATE);
     let got = target(&mut host, false, 5).expect("every state of the target");
-    assert_eq!(host.operations(), vec![BOARD_TARGET], "one ask where one suffices");
+    assert_eq!(
+        host.operations(),
+        vec![BOARD_TARGET],
+        "one ask where one suffices"
+    );
     assert!(
         host.variables(0).is_empty(),
         "the milestone is the port call's word: the component names none of its own"
@@ -319,14 +339,21 @@ fn the_target_list_answers_open_and_closed_rows_whole() {
         open.ticket.digest.state
     );
     assert!(open.blueprints[0].open, "an open row is an open blueprint");
-    assert_eq!(open.ticket.closed, None, "the open row stands no closed time");
+    assert_eq!(
+        open.ticket.closed, None,
+        "the open row stands no closed time"
+    );
     let closed = item(&got, "6").expect("the closed row whole");
     assert!(
         matches!(closed.ticket.digest.state, world::TicketState::Closed(_)),
         "{:?} is not the closed word of the recording",
         closed.ticket.digest.state
     );
-    assert_eq!(closed.ticket.closed, Some(BEFORE_CLOSE), "its own time, read");
+    assert_eq!(
+        closed.ticket.closed,
+        Some(BEFORE_CLOSE),
+        "its own time, read"
+    );
 }
 
 /// One item the one answer cannot vouch whole is the ports' unread
@@ -360,9 +387,16 @@ fn a_closed_target_row_with_no_stamp_answers_whole_with_the_field_empty() {
     let mut row = closed_row(9);
     row["closedAt"] = Value::Null;
     let mut host = Fake::default();
-    host.answer(BOARD_TARGET, Ok(answered(closed_page(1, vec![row], false, None))));
+    host.answer(
+        BOARD_TARGET,
+        Ok(answered(closed_page(1, vec![row], false, None))),
+    );
     let got = target(&mut host, false, 5).expect("the closed row answers whole");
-    assert_eq!(host.operations(), vec![BOARD_TARGET], "one ask where one suffices");
+    assert_eq!(
+        host.operations(),
+        vec![BOARD_TARGET],
+        "one ask where one suffices"
+    );
     assert!(
         host.variables(0).is_empty(),
         "the milestone is the port call's word: the component names none of its own"
@@ -408,7 +442,10 @@ fn a_cursor_this_component_never_wrote_is_refused_before_the_ask() {
 #[test]
 fn a_page_that_says_more_with_no_cursor_to_name_is_refused_and_persists_nothing() {
     let mut host = Fake::default();
-    host.answer(BOARD_CLOSED, Ok(answered(closed_page(0, Vec::new(), true, None))));
+    host.answer(
+        BOARD_CLOSED,
+        Ok(answered(closed_page(0, Vec::new(), true, None))),
+    );
     let err = closed(&mut host, SINCE, false, 5)
         .expect_err("more follows under a cursor the page never named");
     assert!(
@@ -435,10 +472,20 @@ fn a_page_that_says_more_with_no_cursor_to_name_is_refused_and_persists_nothing(
 #[test]
 fn a_number_a_later_page_repeats_is_inconsistent() {
     let mut host = Fake::default();
-    host.answer(BOARD_CLOSED, Ok(answered(closed_page(2, vec![closed_row(12)], true, Some(CURSOR)))));
-    host.answer(BOARD_CLOSED, Ok(answered(closed_page(2, vec![closed_row(12)], false, None))));
-    let err = closed(&mut host, SINCE, false, 5)
-        .expect_err("a number answered twice is no list");
+    host.answer(
+        BOARD_CLOSED,
+        Ok(answered(closed_page(
+            2,
+            vec![closed_row(12)],
+            true,
+            Some(CURSOR),
+        ))),
+    );
+    host.answer(
+        BOARD_CLOSED,
+        Ok(answered(closed_page(2, vec![closed_row(12)], false, None))),
+    );
+    let err = closed(&mut host, SINCE, false, 5).expect_err("a number answered twice is no list");
     assert!(
         matches!(err, Outcome::Unread(Unread::Inconsistent)),
         "{err:?} is not the ports' Inconsistent"
@@ -518,8 +565,8 @@ fn a_list_past_the_page_cap_is_cut() {
             "pageInfo": {"hasNextPage": true, "endCursor": CURSOR},
             "nodes": nodes,
         }}}})
-            .to_string()
-            .into_bytes();
+        .to_string()
+        .into_bytes();
         host.answer(BOARD_CLOSED, Ok(answered(body)));
     }
     let err = closed(&mut host, SINCE, false, 2_000).expect_err("a thousand items ask on forever");
@@ -527,7 +574,11 @@ fn a_list_past_the_page_cap_is_cut() {
         matches!(err, Outcome::Unread(Unread::Cut)),
         "{err:?} is not the ports' Cut"
     );
-    assert_eq!(host.operations().len(), 40, "forty pages, never a forty-first");
+    assert_eq!(
+        host.operations().len(),
+        40,
+        "forty pages, never a forty-first"
+    );
 }
 
 /// A body that does not decode as its document is `Unread(Malformed)`,
@@ -555,7 +606,10 @@ fn an_unstamppable_time_refuses_with_nothing_asked() {
         matches!(err, Outcome::Refused(Refusal::Invalid)),
         "{err:?} is not the ports' Refused(Invalid)"
     );
-    assert!(host.operations().is_empty(), "no ask was made with no stamp");
+    assert!(
+        host.operations().is_empty(),
+        "no ask was made with no stamp"
+    );
 }
 
 /// An open row answered on the closed page is the state outside the
@@ -566,7 +620,11 @@ fn an_open_row_of_the_closed_page_answers_nothing() {
     let mut host = Fake::default().with(BOARD_CLOSED, OPEN_ROW);
     let got = closed(&mut host, SINCE, false, 5).expect("the closed item of the page");
     let numbers: Vec<String> = got.iter().map(|(number, _)| number.clone()).collect();
-    assert_eq!(numbers, ["12"], "the open row of the closed list takes no entry");
+    assert_eq!(
+        numbers,
+        ["12"],
+        "the open row of the closed list takes no entry"
+    );
 }
 
 /// A state word the port does not know on the closed page is an answer
@@ -575,7 +633,8 @@ fn an_open_row_of_the_closed_page_answers_nothing() {
 #[test]
 fn a_state_word_the_closed_list_does_not_answer_is_inconsistent() {
     let mut host = Fake::default().with(BOARD_CLOSED, STRANGE_CLOSED);
-    let err = closed(&mut host, SINCE, false, 5).expect_err("no closed list answers a strange state");
+    let err =
+        closed(&mut host, SINCE, false, 5).expect_err("no closed list answers a strange state");
     assert!(
         matches!(err, Outcome::Unread(Unread::Inconsistent)),
         "{err:?} is not the ports' Inconsistent"
@@ -606,19 +665,34 @@ fn a_state_word_the_port_does_not_know_on_the_target_page_reads_alone() {
 fn the_closed_closers_answer_the_changes_that_closed_the_ticket() {
     let mut host = Fake::default().with(BOARD_CLOSED_CLOSERS, CLOSED_CLOSERS);
     let got = closed(&mut host, SINCE, true, 5).expect("the closed item with its closers");
-    assert_eq!(host.operations(), vec![BOARD_CLOSED_CLOSERS], "the twin, once");
+    assert_eq!(
+        host.operations(),
+        vec![BOARD_CLOSED_CLOSERS],
+        "the twin, once"
+    );
     assert_eq!(
         host.variables(0),
         vec![("since".to_string(), STAMP.to_string())],
         "the twin is asked at the stamp as its plain twin is"
     );
     let work = item(&got, "12").expect("the item whole");
-    assert!(!work.changes.more, "the closers the document holds are the whole list");
-    let no: Vec<&str> = work.changes.items.iter().map(|change| change.no.as_str()).collect();
+    assert!(
+        !work.changes.more,
+        "the closers the document holds are the whole list"
+    );
+    let no: Vec<&str> = work
+        .changes
+        .items
+        .iter()
+        .map(|change| change.no.as_str())
+        .collect();
     assert_eq!(no, ["21"]);
     match &work.changes.items[0].state {
         world::ChangeState::Merged(merged) => {
-            assert_eq!(merged.at, 1_795_170_600, "the merge the recording gives, read");
+            assert_eq!(
+                merged.at, 1_795_170_600,
+                "the merge the recording gives, read"
+            );
         }
         other => panic!("{other:?} is not the merged word of the recording"),
     }
@@ -632,12 +706,27 @@ fn the_target_closers_keep_this_project_and_drop_another_projects() {
     let mut host = Fake::default().with(BOARD_TARGET_CLOSERS, TARGET_CLOSERS);
     let got = target(&mut host, true, 5).expect("the target items with their closers");
     assert_eq!(host.operations(), vec![BOARD_TARGET_CLOSERS]);
-    assert!(host.variables(0).is_empty(), "the milestone stays the call's word");
+    assert!(
+        host.variables(0).is_empty(),
+        "the milestone stays the call's word"
+    );
     let work = item(&got, "3").expect("the closed item whole");
-    let no: Vec<&str> = work.changes.items.iter().map(|change| change.no.as_str()).collect();
-    assert_eq!(no, ["20", "21"], "this project's closers, every state, by number");
+    let no: Vec<&str> = work
+        .changes
+        .items
+        .iter()
+        .map(|change| change.no.as_str())
+        .collect();
+    assert_eq!(
+        no,
+        ["20", "21"],
+        "this project's closers, every state, by number"
+    );
     let other = item(&got, "2").expect("the item the site closed by nothing");
-    assert!(other.changes.items.is_empty() && !other.changes.more, "empty and whole");
+    assert!(
+        other.changes.items.is_empty() && !other.changes.more,
+        "empty and whole"
+    );
 }
 
 // ------------------------------------------- the words of these documents
@@ -693,7 +782,9 @@ fn with_source(operation: &str, name: &str, source: &str) -> String {
 fn the_two_admitted_words_are_declared_of_their_kinds_and_nothing_else_is_the_components() {
     let m = table();
     for operation in [BOARD_CLOSED, BOARD_CLOSED_CLOSERS] {
-        let route = m.route(operation).expect("the closed document stands in the table");
+        let route = m
+            .route(operation)
+            .expect("the closed document stands in the table");
         let words: Vec<(&str, &str, &str)> = route
             .variables
             .iter()
@@ -711,7 +802,9 @@ fn the_two_admitted_words_are_declared_of_their_kinds_and_nothing_else_is_the_co
         );
     }
     for operation in [BOARD_TARGET, BOARD_TARGET_CLOSERS] {
-        let route = m.route(operation).expect("the target document stands in the table");
+        let route = m
+            .route(operation)
+            .expect("the target document stands in the table");
         let words: Vec<(&str, &str, &str)> = route
             .variables
             .iter()

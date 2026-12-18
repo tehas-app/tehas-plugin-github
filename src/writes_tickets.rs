@@ -791,12 +791,9 @@ pub fn add_part<T: Transport>(
     let read = |_: u16, _: &[(String, String)], b: &[u8]| {
         let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
         let list = v.as_array().ok_or_else(malformed)?;
-        let listed = list.iter().any(|i| {
-            i.get("id")
-                .and_then(Value::as_u64)
-                .filter(|n| *n > 0)
-                == Some(figure)
-        });
+        let listed = list
+            .iter()
+            .any(|i| i.get("id").and_then(Value::as_u64).filter(|n| *n > 0) == Some(figure));
         if listed {
             Ok(())
         } else {

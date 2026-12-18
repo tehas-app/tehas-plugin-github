@@ -106,20 +106,22 @@ pub fn takes(filter: &wit_site::Filter, digest: &wit_site::TicketDigest) -> bool
             .iter()
             .all(|mark| digest.marks.iter().any(|held| same_mark(held, mark)))
         && (filter.carrying_any.is_empty()
-            || filter.carrying_any.iter().any(|mark| {
-                digest
-                    .marks
-                    .iter()
-                    .any(|held| same_mark(held, mark))
-            }))
-        && filter
-            .kind
-            .as_ref()
-            .is_none_or(|kind| digest.kind.as_ref().is_some_and(|held| same_kind(held, kind)))
-        && filter
-            .target
-            .as_ref()
-            .is_none_or(|target| digest.target.as_ref().is_some_and(|held| held.id == *target))
+            || filter
+                .carrying_any
+                .iter()
+                .any(|mark| digest.marks.iter().any(|held| same_mark(held, mark))))
+        && filter.kind.as_ref().is_none_or(|kind| {
+            digest
+                .kind
+                .as_ref()
+                .is_some_and(|held| same_kind(held, kind))
+        })
+        && filter.target.as_ref().is_none_or(|target| {
+            digest
+                .target
+                .as_ref()
+                .is_some_and(|held| held.id == *target)
+        })
 }
 
 /// Whether a digested mark is the mark asked: the table's label word
@@ -306,8 +308,7 @@ fn call(variables: Vec<(String, String)>) -> Call {
 /// the word before any ask carries it: a text this component never
 /// wrote is the ports' `Refused(Invalid)` with no further request.
 fn held_cursor(word: &str) -> Result<(), Outcome> {
-    routes::check_value(CURSOR, word)
-        .map_err(|_| Outcome::Refused(Refusal::Invalid))
+    routes::check_value(CURSOR, word).map_err(|_| Outcome::Refused(Refusal::Invalid))
 }
 
 /// The count of every page agreeing with the walked connection's own
@@ -382,7 +383,9 @@ pub fn narrowed_list<A: Ask>(
             }
             all.sort_by(|a, b| {
                 a.created.cmp(&b.created).then_with(|| {
-                    number_of(a).unwrap_or_default().cmp(&number_of(b).unwrap_or_default())
+                    number_of(a)
+                        .unwrap_or_default()
+                        .cmp(&number_of(b).unwrap_or_default())
                 })
             });
             return Ok(all);
@@ -416,8 +419,7 @@ pub fn recent_took<A: Ask>(
     first: u32,
 ) -> Result<wit_site::TookTicketDigest, Outcome> {
     let wanted = usize::try_from(first).unwrap_or(usize::MAX);
-    let q = search_words(project, filter, true)
-        .ok_or(Outcome::Refused(Refusal::Unsupported))?;
+    let q = search_words(project, filter, true).ok_or(Outcome::Refused(Refusal::Unsupported))?;
     let answer = host.ask(SEARCH_ISSUES, call(Vec::new()))?;
     let (took, given) = reads_graphql::recent_given(&answer.body).map_err(bad)?;
     if given > wanted {
@@ -437,7 +439,10 @@ pub fn recent_took<A: Ask>(
     let front = front_of(&kept);
     if kept.len() > wanted {
         kept.truncate(wanted);
-        return Ok(wit_site::TookTicketDigest { items: kept, more: true });
+        return Ok(wit_site::TookTicketDigest {
+            items: kept,
+            more: true,
+        });
     }
     if !took.more {
         return Ok(wit_site::TookTicketDigest {
@@ -490,7 +495,10 @@ pub fn recent_took<A: Ask>(
                 return Err(Outcome::Unread(Unread::Inconsistent));
             }
             kept.truncate(wanted);
-            return Ok(wit_site::TookTicketDigest { items: kept, more: true });
+            return Ok(wit_site::TookTicketDigest {
+                items: kept,
+                more: true,
+            });
         }
         if !page.page.more {
             if front_moved(host, filter, &front)? {
@@ -559,8 +567,8 @@ pub fn site_count<A: Ask>(
     // repository qualifier must stand in it: a read of no named
     // instance is refused before this ask, never asked site-wide.
     let project = project.ok_or(Outcome::Refused(Refusal::Unsupported))?;
-    let q = search_words(Some(project), filter, false)
-        .ok_or(Outcome::Refused(Refusal::Unsupported))?;
+    let q =
+        search_words(Some(project), filter, false).ok_or(Outcome::Refused(Refusal::Unsupported))?;
     let answer = host.ask(SEARCH_COUNT, call(vec![(Q.to_string(), q)]))?;
     reads_graphql::count(&answer.body).map_err(bad)
 }
@@ -599,8 +607,7 @@ pub fn closed_since<A: Ask>(
         same_count(&mut total, page.page.total)?;
         for ticket in page.tickets {
             let ticket = ticket.map_err(bad)?;
-            let number = number_of(&ticket.digest)
-                .ok_or(Outcome::Unread(Unread::Malformed))?;
+            let number = number_of(&ticket.digest).ok_or(Outcome::Unread(Unread::Malformed))?;
             if !seen.insert(number) {
                 return Err(Outcome::Unread(Unread::Inconsistent));
             }

@@ -221,7 +221,8 @@ fn carried_holds(carried: &[Carried], row: &routes::Carrier, write: &Write, word
 /// of digits is not such a word on its own, the answer having to hold
 /// the figure as a JSON number besides (the fold's reading side).
 fn decimal_figure(word: &str) -> bool {
-    word.parse::<u64>().is_ok_and(|n| n > 0 && n.to_string() == word)
+    word.parse::<u64>()
+        .is_ok_and(|n| n > 0 && n.to_string() == word)
 }
 
 /// One value of a write's body.
@@ -486,9 +487,8 @@ impl<'a, T: Transport> Writer<'a, T> {
         if routes::writes_over(|op| mapping.is_write(op), self.most, &planned).is_some() {
             return Err(Outcome::Refused(Refusal::Unsupported));
         }
-        let request =
-            outbound(mapping, write, &self.given, &self.read, &self.carried)
-                .map_err(Outcome::Refused)?;
+        let request = outbound(mapping, write, &self.given, &self.read, &self.carried)
+            .map_err(Outcome::Refused)?;
         self.made.push(would);
         self.asked = self.asked.saturating_add(1);
         let met = match self.host.request(&request) {
@@ -557,11 +557,9 @@ fn outbound(
         routes::Position::Path(var) => var,
         routes::Position::Body(_) => "",
     });
-    if write
-        .arguments
-        .iter()
-        .any(|(name, value)| Some(name.as_str()) != carried_var && !given.iter().any(|g| g == value))
-    {
+    if write.arguments.iter().any(|(name, value)| {
+        Some(name.as_str()) != carried_var && !given.iter().any(|g| g == value)
+    }) {
         return Err(Refusal::Invalid);
     }
     if let Some(row) = path {
@@ -650,9 +648,7 @@ fn body_of(
             {
                 serde_json::Value::from(*figure)
             }
-            Field::Given(_) | Field::Givens(_) | Field::Login(_) | Field::Figure(_) => {
-                return None
-            }
+            Field::Given(_) | Field::Givens(_) | Field::Login(_) | Field::Figure(_) => return None,
         };
         if object.insert((*key).to_string(), value).is_some() {
             return None;
@@ -1432,7 +1428,11 @@ mod tests {
             w.send(&blocked_by(3001230007), landed),
             Err(Outcome::Refused(Refusal::Invalid))
         );
-        assert_eq!(fake.asked.len(), 1, "the blocked-by post was sent after all");
+        assert_eq!(
+            fake.asked.len(),
+            1,
+            "the blocked-by post was sent after all"
+        );
     }
 
     /// The figure arm sends a JSON number of the code's own: the body
@@ -1446,7 +1446,10 @@ mod tests {
         ]);
         let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
         assert!(w.read("issues.get", &issue(), landed).is_ok());
-        assert_eq!(w.send(&sub_issues(3001230007), landed), Ok((201, b"{}".to_vec())));
+        assert_eq!(
+            w.send(&sub_issues(3001230007), landed),
+            Ok((201, b"{}".to_vec()))
+        );
         let sent = String::from_utf8(fake.asked[1].body.clone().unwrap()).expect("text");
         assert_eq!(sent, r#"{"sub_issue_id":3001230007}"#);
         // The figure the read did not answer is refused before the send.
@@ -1509,7 +1512,9 @@ mod tests {
             status(201, "{}"),
         ]);
         let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
-        assert!(w.read("identity.user_by_id", &by("id", "7"), landed).is_ok());
+        assert!(w
+            .read("identity.user_by_id", &by("id", "7"), landed)
+            .is_ok());
         assert_eq!(
             w.send(&assignees("Bob"), landed),
             Err(Outcome::Refused(Refusal::Invalid)),
@@ -1656,10 +1661,7 @@ mod tests {
         // A figure that is no decimal number word above zero, though a
         // reading answered it whole: the path admits the canonical word
         // of a JSON number alone, so zero and a leading zero refuse.
-        for (answer, figure) in [
-            (r#"{"id": 0, "number": 12}"#, "0"),
-            (other, "03001230012"),
-        ] {
+        for (answer, figure) in [(r#"{"id": 0, "number": 12}"#, "0"), (other, "03001230012")] {
             let mut fake = host(vec![status(200, answer), status(204, "")]);
             let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
             assert!(w.read("issues.get", &issue(), landed).is_ok());
@@ -1687,10 +1689,7 @@ mod tests {
             "a third argument travelled"
         );
         let with_body = Write {
-            body: Some(vec![(
-                "issue_id",
-                Field::Given("3001230012".to_string()),
-            )]),
+            body: Some(vec![("issue_id", Field::Given("3001230012".to_string()))]),
             ..unwait("3001230012", &[])
         };
         assert_eq!(

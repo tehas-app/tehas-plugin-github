@@ -96,5 +96,9 @@ fn the_comment_edit_through_ours_goes_with_one_get_and_the_one_patch() {
         serde_json::from_slice(asked[1].body.as_deref().expect("a body")).expect("json");
     assert_eq!(sent, serde_json::json!({"body": "New words."}));
     // A served edit answers, it records nothing: the tally holds.
-    assert!(handle.take_reports().is_empty(), "{:?}", handle.take_reports());
+    assert!(
+        handle.take_reports().is_empty(),
+        "{:?}",
+        handle.take_reports()
+    );
 }
