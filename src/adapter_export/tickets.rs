@@ -1017,7 +1017,7 @@ fn marked_tickets(
     // The standing of an editor that is not ours is asked once per
     // account within one search: the same maintainer mending several
     // hits costs one permission read (tehas-app/tehas-plugin-github#196).
-    let mut standing: std::collections::HashMap<u64, bool> = std::collections::HashMap::new();
+    let mut standing: std::collections::BTreeMap<u64, bool> = std::collections::BTreeMap::new();
     let mut found = Vec::new();
     for number in hits {
         if marked_hit(host, &mut standing, number, kind, key)? {
@@ -1072,7 +1072,7 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// ticket not read is never left out.
 fn marked_hit(
     host: &mut IssueAsk,
-    standing: &mut std::collections::HashMap<u64, bool>,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
     number: u64,
     kind: &wit_site::MarkerKind,
     key: &wit_site::MarkerKey,
@@ -1216,7 +1216,7 @@ fn no_answer_refused(why: Outcome) -> Outcome {
 /// mark, false, and the notes are read yet.
 fn body_vouch(
     host: &mut IssueAsk,
-    standing: &mut std::collections::HashMap<u64, bool>,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
     number: u64,
 ) -> Result<bool, Outcome> {
     let (edited, editor) =
@@ -1286,7 +1286,7 @@ fn note_editor(
 /// account within one search.
 fn editor_marks(
     host: &mut IssueAsk,
-    standing: &mut std::collections::HashMap<u64, bool>,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
     editor: &wit_site::Account,
 ) -> Result<bool, Outcome> {
     let id = match editor.id.as_deref() {
