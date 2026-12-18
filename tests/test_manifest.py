@@ -144,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "dfa468275b6c4648b147b4311246de3e356e55cf627245372fdcdd84d6022561"
+ROUTES_SHA256 = "91864ff0e7e436ecc3b3b52edaff788df9e020cbd90c1fcb95dd6e7db5891fea"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -368,6 +368,12 @@ class Data(unittest.TestCase):
                     route.get("operation") == "IssueCommentEdits"
                     and name in ("number", "cursor")
                 ) or (
+                    # The body edit beside a marked marker: the number
+                    # of the issue whose marker was edited is the
+                    # component's own word, as on the comment walk.
+                    route.get("operation") == "BodyEdit"
+                    and name == "number"
+                ) or (
                     route.get("operation")
                     in ("IssueEventsLast", "PullEventsLast")
                     and name == "cursor"
@@ -411,6 +417,7 @@ class Data(unittest.TestCase):
                         (
                             ("IssueCommentEdits", "number", "number"),
                             ("IssueCommentEdits", "cursor", "cursor"),
+                            ("BodyEdit", "number", "number"),
                             ("IssueEventsLast", "cursor", "cursor"),
                             ("PullEventsLast", "cursor", "cursor"),
                             ("BoardClosed", "after", "cursor"),

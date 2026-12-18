@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Every shape of the route table refuses a key the reader does not know: a misspelt word of the generator falls in the tests, and every methods entry is held to the four keys the component and the host share (tehas-app/tehas-plugin-github#185)
+- A marked search answers an edited marker. A marker whose body was last edited by our own account marks, and one edited by another account marks when that account may save an issue: the site is asked its standing, and an account it answers with none does not mark, as the search goes on. Where nothing is known of the one who edited, the search refuses the whole call rather than answer a short list; an edited note is judged the same way (tehas-app/tehas-plugin-github#196)
 
 ## v2.0.0-alpha.11 (2026-12-18)
 

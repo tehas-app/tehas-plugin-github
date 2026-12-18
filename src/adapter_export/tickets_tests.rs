@@ -73,6 +73,12 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // page until the comment's database id answers it.
         ("tickets", "note-edits", "IssueCommentEdits"),
         ("tickets", "note-edits-comment", "comments.get"),
+        // The edited marker of the marked search, vouched by the
+        // editor the two documents name and the standing of an
+        // account that is not ours (tehas-app/tehas-plugin-github#196).
+        ("tickets", "find-marked-edit", "BodyEdit"),
+        ("tickets", "find-marked-note-edits", "IssueCommentEdits"),
+        ("tickets", "find-marked-standing", "identity.permission"),
     ];
     let got = served_of("tickets");
     assert_eq!(got, want);
