@@ -1257,6 +1257,29 @@ mod tests {
         assert!(request(&committed(), "tickets.notes", &call(&[], &[])).is_err());
     }
 
+    /// The bound of the membership harness covers the write list: one
+    /// more than the longer of its count and its longest name, so the
+    /// count walk and every name comparison of `a_write` unwind in full
+    /// within it. A write added, or a name lengthened, past the bound
+    /// turns this test red before the solver says anything: raise the
+    /// `kani::unwind` line above
+    /// `the_write_cap_admits_the_listed_and_refuses_the_unlisted` to at
+    /// least the number named in the refusal.
+    #[test]
+    fn the_write_bound_covers_the_write_list() {
+        const PROOF_BOUND: usize = 26;
+        let longest = WRITE_SET
+            .iter()
+            .map(|(name, _)| name.len())
+            .max()
+            .unwrap_or(0);
+        let least = (WRITE_SET.len() + 1).max(longest + 1);
+        assert!(
+            least <= PROOF_BOUND,
+            "the write list wants the membership harness bound at least {least}: change its kani::unwind line"
+        );
+    }
+
     /// The writes are the mapping's: the routes on the `writes` pool,
     /// the conditional one among them by its `when`, and nothing else.
     #[test]
@@ -2191,40 +2214,72 @@ mod proofs {
         WRITE_SET.iter().any(|(name, _)| *name == operation)
     }
 
-    /// The write cap: a call goes over exactly when it names an operation
-    /// that is not a write, or makes more writes than the cap, a
-    /// conditional second write counted like any. Every cap, every call
-    /// of up to three writes, each any write of `WRITE_SET` or one
-    /// operation that is no write. This is the rule the writer of every
-    /// write call asks before each write (`writes_rest::Writer`).
-    /// The unwind bound is one more than the longest write name (19 bytes),
-    /// so every name comparison unwinds in full.
+    /// The write cap, one law to each harness, so each costs the solver
+    /// its own small walk. This one is the membership, told of the list
+    /// itself: one chosen write, either any name of `WRITE_SET` or one
+    /// operation outside it, with any conditional, and the cap held
+    /// aside at one; the call goes over exactly when its operation
+    /// stands outside the list. The walk of `a_write` is the loop here:
+    /// the bound is one more than the longer of the list's count
+    /// (twenty five writes today) and its longest name (twenty bytes),
+    /// so the count walk and every name comparison unwind in full. When
+    /// the list grows past the bound, the test
+    /// `the_write_bound_covers_the_write_list` turns red first and names
+    /// the line to raise.
     #[kani::proof]
     #[kani::stub(std::fmt::format, no_message)]
     #[kani::stub(core::slice::memchr::memchr, first_byte)]
-    #[kani::unwind(20)]
-    fn the_write_cap_counts_every_write_and_refuses_the_unlisted() {
+    #[kani::unwind(26)]
+    fn the_write_cap_admits_the_listed_and_refuses_the_unlisted() {
         const UNLISTED: &str = "labels.delete";
+        let at: usize = kani::any_where(|i| *i <= WRITE_SET.len());
+        let (operation, unlisted) = match WRITE_SET.get(at) {
+            Some((name, _)) => (*name, false),
+            None => (UNLISTED, true),
+        };
+        let writes = vec![Write {
+            operation: operation.to_string(),
+            conditional: kani::any(),
+        }];
+        assert!(writes_over(a_write, 1, &writes).is_some() == unlisted);
+    }
+
+    /// The other law of the write cap, told of words: the count, with
+    /// the membership spoken by a stand-in of two short words so the
+    /// verdict must read every write at every place, not the first
+    /// alone. Each write of the call is one of the two words, and the
+    /// stand-in says yes to one and no to the other; the cap runs free.
+    /// Every cap, every call of up to three writes, a conditional second
+    /// write counted like any: the call goes over exactly when some
+    /// write wears the refused word, or makes more writes than the cap.
+    /// This is the rule the writer of every write call asks before each
+    /// write (`writes_rest::Writer`). With the membership harness above
+    /// it proves what the one harness proved: that harness answers what
+    /// `a_write` says of the list, this one what the rule does with any
+    /// refused word at any place of the call.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_message)]
+    #[kani::unwind(4)]
+    fn the_write_cap_refuses_more_writes_than_the_cap() {
+        const OP: &str = "op";
+        const NO: &str = "no";
         let most: u32 = kani::any();
         let n: usize = kani::any_where(|n| *n <= 3);
         let mut writes = Vec::new();
-        let mut unlisted = false;
+        let mut refused = false;
         for _ in 0..n {
-            let at: usize = kani::any_where(|i| *i <= WRITE_SET.len());
-            let operation = match WRITE_SET.get(at) {
-                Some((name, _)) => *name,
-                None => {
-                    unlisted = true;
-                    UNLISTED
-                }
-            };
+            let at: usize = kani::any_where(|i| *i <= 1);
+            let word = if at == 1 { NO } else { OP };
+            refused |= at == 1;
             writes.push(Write {
-                operation: operation.to_string(),
+                operation: word.into(),
                 conditional: kani::any(),
             });
         }
-        let over = n as u64 > u64::from(most);
-        assert!(writes_over(a_write, most, &writes).is_some() == (unlisted || over));
+        assert!(
+            writes_over(|operation| operation == OP, most, &writes).is_some()
+                == (refused || n as u64 > u64::from(most))
+        );
     }
 
     // ---------------------------------------------------- the query keys
