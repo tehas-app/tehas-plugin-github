@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, VecDeque};
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::reads_file::{self, BLOB, CONTENTS};
 use github_adapter::reads_rest::issue::{Answered, Ask};
-use github_adapter::routes::Call;
+use github_adapter::routes::{self, Call};
 use serde_json::json;
 use tehas_ports::{Outcome, Refusal, Unread};
 
@@ -296,6 +296,118 @@ fn a_blob_without_content_is_refused_malformed() {
         Some(Outcome::Unread(Unread::Malformed))
     );
     assert_eq!(host.operations(), vec![CONTENTS, BLOB]);
+}
+
+/// A blob answer of no size field is whole: the blob read holds its
+/// bytes to the size the contents answer gave, so its own size names
+/// nothing this read reads and its absence is no refusal. Seen red
+/// first, where the shared object read refused a size of none for both
+/// reads alike.
+#[test]
+fn the_blob_answer_of_no_size_is_whole() {
+    let mut host = Fake::default()
+        .with(CONTENTS, contents("file", SIZE, AT, None))
+        .with(
+            BLOB,
+            json!({"sha": AT, "encoding": "base64", "content": INLINE})
+                .to_string()
+                .into_bytes(),
+        );
+    let got = read(&mut host, LIMIT).expect("the sizeless blob answers its bytes");
+    assert_eq!(got, BYTES, "held to the size the first answer gave");
+    assert_eq!(host.operations(), vec![CONTENTS, BLOB]);
+}
+
+/// A size the blob answer gives is read as the shape it is and used
+/// for nothing: neither a word of a number nor a number of another
+/// count turns the answer away, for the bytes are held to the size the
+/// contents answer gave alone.
+#[test]
+fn the_size_a_blob_answers_with_is_used_for_nothing() {
+    for size in [json!(SIZE + 40), json!("two")] {
+        let mut host = Fake::default()
+            .with(CONTENTS, contents("file", SIZE, AT, None))
+            .with(
+                BLOB,
+                json!({"sha": AT, "size": size, "encoding": "base64", "content": INLINE})
+                    .to_string()
+                    .into_bytes(),
+            );
+        let got = read(&mut host, LIMIT)
+            .unwrap_or_else(|outcome| panic!("{size}: the blob answer reads, {outcome:?}"));
+        assert_eq!(got, BYTES, "{size}: the first answer's size holds");
+    }
+}
+
+/// A contents answer of no size is refused malformed: that read holds
+/// its bytes by the size it names, so an answer of none is a field it
+/// holds that does not read, and no blob is asked in its place.
+#[test]
+fn the_contents_answer_of_no_size_is_refused_malformed() {
+    let mut host = Fake::default().with(
+        CONTENTS,
+        json!({"type": "file", "sha": AT}).to_string().into_bytes(),
+    );
+    assert_eq!(
+        read(&mut host, LIMIT).err(),
+        Some(Outcome::Unread(Unread::Malformed))
+    );
+    assert_eq!(
+        host.operations(),
+        vec![CONTENTS],
+        "no blob is asked of an answer that does not read"
+    );
+}
+
+/// A percent sign in the path crosses to the request exactly as the
+/// caller gave it, and the refusal of it is the host's alone. The
+/// reader holds the path of its own words (no `..` segment, no leading
+/// slash, no query mark, no fragment mark) and a percent is none of
+/// them, so the encoded dot dot segment travels whole to the request.
+/// The factory's own host refuses it there, in `segment_of` of
+/// `console/adapter-api/src/http/rules.rs`: a value that holds a slash
+/// or a percent, as `.`, `..` and a control character. A file path goes
+/// through the same rule part by part, so an encoded dot dot never
+/// stands on the wire. For a person it follows that a file whose name
+/// holds a percent sign cannot be read through the host today. This
+/// law pins our half, the untouched crossing: a core that decoded the
+/// value itself would hand the host a plain dot dot.
+#[test]
+fn a_percent_sign_crosses_untouched_for_the_host_to_refuse() {
+    const TRICKY: &str = "docs/%2e%2e/secrets.md";
+    let mut host = Fake::default().with(CONTENTS, contents("file", SIZE, AT, Some(INLINE)));
+    let got = reads_file::file(&mut host, TRICKY, &head(), LIMIT)
+        .expect("the reader holds the path, and a percent is none of its refusals");
+    assert_eq!(got, BYTES);
+    assert_eq!(host.operations(), vec![CONTENTS]);
+    assert_eq!(
+        host.arguments(0),
+        vec![("path".to_string(), TRICKY.to_string())],
+        "the path crosses as the caller gave it, percents and all"
+    );
+
+    let mapping = routes::load(include_str!("../src/routes.json")).expect("the committed mapping");
+    let outbound = routes::request(
+        &mapping,
+        CONTENTS,
+        &Call {
+            arguments: vec![("path".to_string(), TRICKY.to_string())],
+            query: vec![("ref".to_string(), head_ref())],
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        },
+    )
+    .expect("the contents call builds its request");
+    assert_eq!(
+        outbound.args,
+        vec![("path".to_string(), TRICKY.to_string())],
+        "the request carries the value as it came, for the host to refuse"
+    );
+    assert!(
+        !outbound.args.iter().any(|(_, v)| v.contains("%25")),
+        "the core escaped the percent, and the host would take it"
+    );
 }
 
 /// Bytes outside the alphabet are no answer: `Unread(Malformed)` from

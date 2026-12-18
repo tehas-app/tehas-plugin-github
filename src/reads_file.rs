@@ -51,13 +51,16 @@ fn invalid() -> Outcome {
 }
 
 /// What the contents read holds of a file, and what the blob read
-/// holds beside it: the kind the contents answer gives, the size both
-/// answers' bytes are held to, the sha that names the blob, and the
-/// encoding and bytes where the answer carries them inline (GitHub
-/// gives none past a megabyte, and a blob of another shape says none).
+/// holds beside it: the kind the contents answer gives, the size the
+/// contents answer gives and which holds the bytes of both reads, the
+/// sha that names the blob, and the encoding and bytes where the
+/// answer carries them inline (GitHub gives none past a megabyte, and
+/// a blob of another shape says none). The size reads only where the
+/// read holds by it: the blob answer carries one in practice and the
+/// blob read gives it no use, so its absence is no refusal there.
 struct Found {
     kind: Option<String>,
-    size: u64,
+    size: Option<u64>,
     sha: String,
     encoding: Option<String>,
     content: Option<String>,
@@ -83,11 +86,15 @@ pub fn file<A: Ask>(
     let (rev, size_max) = asked(path, at, limit)?;
     let answer = host.ask(CONTENTS, contents_call(path, &rev))?;
     let file = contents_file(&answer.body)?;
-    if file.size > size_max {
+    // The size the contents answer gives holds the bytes of both reads;
+    // that read has already refused an answer of none, so the whole of
+    // it is here and the blob answer's own size goes unused.
+    let size = file.size.ok_or_else(malformed)?;
+    if size > size_max {
         return Err(Outcome::Unread(Unread::TooLarge));
     }
     if let (Some("base64"), Some(content)) = (file.encoding.as_deref(), file.content.as_deref()) {
-        return decoded(content, file.size);
+        return decoded(content, size);
     }
     // The sha the second read asks by must be a sha the table can
     // name: an answer naming none is a field that does not read, and
@@ -99,7 +106,7 @@ pub fn file<A: Ask>(
         return Err(Outcome::Unread(Unread::Inconsistent));
     }
     match (blob.encoding.as_deref(), blob.content.as_deref()) {
-        (Some("base64"), Some(content)) => decoded(content, file.size),
+        (Some("base64"), Some(content)) => decoded(content, size),
         _ => Err(malformed()),
     }
 }
@@ -200,6 +207,10 @@ fn contents_file(body: &[u8]) -> Result<Found, Outcome> {
         _ => return Err(malformed()),
     }
     let found = found_of(&v).ok_or_else(malformed)?;
+    // The contents read holds its bytes by the size the answer names:
+    // a size of none, or of no number, is a field this read holds that
+    // does not read. The blob read asks no such field (see `blob_of`).
+    found.size.ok_or_else(malformed)?;
     if found.kind.as_deref() != Some("file") {
         // A symlink form or a submodule: the industry's other `File`
         // arm, and the folder's list beside it. No file at that path.
@@ -221,14 +232,16 @@ fn blob_of(body: &[u8]) -> Result<Found, Outcome> {
 }
 
 /// The object read, None where a field it gives does not read: the
-/// kind of the contents answer, the size as the site writes it, the
-/// sha, and the encoding and the content where they stand.
+/// kind of the contents answer, the size where the site writes one as
+/// a number (the caller that holds by it refuses an answer of none,
+/// the blob read gives it no use), the sha, and the encoding and the
+/// content where they stand.
 fn found_of(v: &Value) -> Option<Found> {
     let kind = match v.get("type") {
         None | Some(Value::Null) => None,
         Some(kind) => Some(kind.as_str()?.to_owned()),
     };
-    let size = v.get("size").and_then(Value::as_u64)?;
+    let size = v.get("size").and_then(Value::as_u64);
     let sha = v.get("sha").and_then(Value::as_str)?.to_owned();
     let encoding = match v.get("encoding") {
         None | Some(Value::Null) => None,
