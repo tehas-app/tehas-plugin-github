@@ -119,8 +119,8 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             variable.name.as_str(),
                             variable.ty.as_str()
                         ),
-                        ("BodyEdit", "number", "number"),
-                        ("IssueCommentEdits", "number", "number")
+                        ("BodyEdit", "number", "number")
+                            | ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
                             | ("IssueEventsLast", "cursor", "cursor")
                             | ("PullEventsLast", "cursor", "cursor")
