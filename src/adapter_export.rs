@@ -996,13 +996,28 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "tickets",
+        method: "find-marked-edit",
+        operation: "BodyEdit",
+    },
+    ServedRead {
+        port: "tickets",
         method: "note-edits",
+        operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "find-marked-note-edits",
         operation: "IssueCommentEdits",
     },
     ServedRead {
         port: "tickets",
         method: "note-edits-comment",
         operation: "comments.get",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "find-marked-standing",
+        operation: "identity.permission",
     },
     // @registry:end served-reads
 ];

@@ -9,6 +9,7 @@
 - The row that mints a token names its one project in a list of one, and reads the project back from that list. Before, the request named no project in words GitHub reads (tehas-app/tehas-factory#5533)
 - The row that reads the installation takes the grant and its permissions alone. It took the account of the owner as well, which would have stood in the place of the bot's account, and it refused an installation that covers all repositories (tehas-app/tehas-factory#5533)
 - The row that reads the App takes its login alone, and the row that asks for the bot takes the account. Both took the account before, so the id of the App stood where the id of the bot belongs until the second answer came (tehas-app/tehas-factory#5533)
+- A marked search answers an edited marker. A marker whose body was last edited by our own account marks, and one edited by another account marks when that account may save an issue: the site is asked its standing, and an account it answers with none does not mark, as the search goes on. Where nothing is known of the one who edited, the search refuses the whole call rather than answer a short list; an edited note is judged the same way (tehas-app/tehas-plugin-github#196)
 
 ## v2.0.0-alpha.11 (2026-12-18)
 

@@ -1313,7 +1313,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -6166,7 +6166,10 @@
       "operations": [
         "tickets.find_marked",
         "tickets.find_marked_issue",
-        "tickets.find_marked_comments"
+        "tickets.find_marked_comments",
+        "BodyEdit",
+        "IssueCommentEdits",
+        "identity.permission"
       ]
     },
     "code-host-writes.close_change": {
