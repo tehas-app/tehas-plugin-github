@@ -39,6 +39,7 @@ pub mod adapter_export;
 pub mod bindings;
 pub mod closing;
 pub mod corpus;
+pub mod credential;
 pub mod markers_edit;
 pub mod reads_board_lists;
 pub mod reads_checks;
