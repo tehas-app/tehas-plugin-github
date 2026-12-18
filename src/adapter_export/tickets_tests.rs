@@ -897,11 +897,7 @@ fn note_node(
 
 /// The body of one page of the by-number document: the nodes it holds,
 /// whether more comments follow and the mark of the next page.
-fn edits_body(
-    nodes: Vec<serde_json::Value>,
-    more: bool,
-    cursor: Option<&str>,
-) -> Vec<u8> {
+fn edits_body(nodes: Vec<serde_json::Value>, more: bool, cursor: Option<&str>) -> Vec<u8> {
     json!({
         "data": {
             "repository": {
@@ -1039,10 +1035,7 @@ fn note_edits_asks_the_single_comment_read_then_the_document_by_the_number() {
     );
     assert_eq!(asked.len(), 2, "the rest read and the one document page");
     assert_eq!(asked[0].method, "GET");
-    assert_eq!(
-        asked[0].path,
-        "/repos/{owner}/{repo}/issues/comments/{id}"
-    );
+    assert_eq!(asked[0].path, "/repos/{owner}/{repo}/issues/comments/{id}");
     assert_eq!(asked[0].args, vec![("id".to_string(), NOTE.to_string())]);
     assert!(asked[0].body.is_none(), "a read sends no body");
     assert_eq!(asked[1].method, "POST");
@@ -1221,7 +1214,12 @@ fn note_edits_refuses_a_comment_the_pages_do_not_answer() {
 #[test]
 fn note_edits_cuts_a_history_past_the_hundred_the_document_holds() {
     let versions: Vec<serde_json::Value> = (0..100)
-        .map(|i| note_version(&format!("2026-11-20T00:{:02}:{:02}Z", i / 60, i % 60), "octo-dev"))
+        .map(|i| {
+            note_version(
+                &format!("2026-11-20T00:{:02}:{:02}Z", i / 60, i % 60),
+                "octo-dev",
+            )
+        })
         .collect();
     let mut node = note_node(
         NOTE,
@@ -1336,10 +1334,7 @@ fn note_edits_a_failing_read_is_the_answer_and_no_further_page_is_asked() {
     assert_eq!(asked.len(), 2, "the failing page is the last ask");
     let outcome = got.expect_err("the page does not read");
     assert!(
-        matches!(
-            outcome,
-            wit_site::Outcome::Unread(world::Unread::Malformed)
-        ),
+        matches!(outcome, wit_site::Outcome::Unread(world::Unread::Malformed)),
         "{outcome:?}"
     );
     let rows = handle.take_reports();
@@ -1395,7 +1390,11 @@ fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
             )
         },
     );
-    assert_eq!(asked.len(), 2, "one question an edited item, none a plain one");
+    assert_eq!(
+        asked.len(),
+        2,
+        "one question an edited item, none a plain one"
+    );
     let body: serde_json::Value =
         serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
             .expect("the body reads");
@@ -1406,10 +1405,16 @@ fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
     );
     let took = got.expect("the notes with their editors");
     assert_eq!(took.items.len(), 2);
-    let editor = took.items[0].editor.as_ref().expect("the edited note names its editor");
+    let editor = took.items[0]
+        .editor
+        .as_ref()
+        .expect("the edited note names its editor");
     assert_eq!(editor.login, "tehas-bot");
     assert_eq!(editor.id.as_deref(), Some("9"));
-    assert!(took.items[1].editor.is_none(), "the plain note answers unedited");
+    assert!(
+        took.items[1].editor.is_none(),
+        "the plain note answers unedited"
+    );
     assert_eq!(took.items[1].edited, Some(1_795_169_400));
 }
 
@@ -1440,7 +1445,12 @@ fn walked_node(kind: &str, id: &str, at: &str, extra: serde_json::Value) -> serd
 
 /// The answer of one page of the walked history document: the issue
 /// `no`, the page's word on earlier events, its mark where named.
-fn walked_page(no: u64, earlier: bool, cursor: Option<&str>, nodes: Vec<serde_json::Value>) -> Vec<u8> {
+fn walked_page(
+    no: u64,
+    earlier: bool,
+    cursor: Option<&str>,
+    nodes: Vec<serde_json::Value>,
+) -> Vec<u8> {
     json!({"data": {"repository": {"databaseId": 7001, "issue": {
         "number": no,
         "milestone": null,
@@ -1486,10 +1496,7 @@ fn the_history_last_window_walks_the_last_document_under_the_pages_marks() {
         )],
     );
     let (got, asked) = through(
-        vec![
-            answered(200, &[], &page_one),
-            answered(200, &[], &page_two),
-        ],
+        vec![answered(200, &[], &page_one), answered(200, &[], &page_two)],
         || {
             Tickets::default().history(
                 wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
@@ -1498,7 +1505,11 @@ fn the_history_last_window_walks_the_last_document_under_the_pages_marks() {
             )
         },
     );
-    assert_eq!(asked.len(), 2, "the walk turns the two pages the history holds");
+    assert_eq!(
+        asked.len(),
+        2,
+        "the walk turns the two pages the history holds"
+    );
     let first: serde_json::Value =
         serde_json::from_slice(asked[0].body.as_ref().expect("a persisted body"))
             .expect("the body reads");
@@ -1542,17 +1553,18 @@ fn the_history_last_window_says_more_on_the_overshoot_and_asks_no_second_page() 
             walked_node("ReopenedEvent", "TE_A", "2026-11-20T10:00:00Z", json!({})),
         ],
     );
-    let (got, asked) = through(
-        vec![answered(200, &[], &page)],
-        || {
-            Tickets::default().history(
-                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
-                wit_site::Window::Last(2),
-                None,
-            )
-        },
+    let (got, asked) = through(vec![answered(200, &[], &page)], || {
+        Tickets::default().history(
+            wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+            wit_site::Window::Last(2),
+            None,
+        )
+    });
+    assert_eq!(
+        asked.len(),
+        1,
+        "the overshoot ends the walk on the first page"
     );
-    assert_eq!(asked.len(), 1, "the overshoot ends the walk on the first page");
     let took = got.expect("the window from one page");
     assert!(took.more, "the found past the window is the word of more");
     assert_eq!(
@@ -1597,10 +1609,7 @@ fn the_history_last_window_keeps_only_the_kinds_asked() {
         )],
     );
     let (got, asked) = through(
-        vec![
-            answered(200, &[], &page),
-            answered(200, &[], &page_two),
-        ],
+        vec![answered(200, &[], &page), answered(200, &[], &page_two)],
         || {
             Tickets::default().history(
                 wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
@@ -1668,7 +1677,11 @@ fn the_notes_last_window_reads_the_count_and_walks_from_its_page() {
         asked[0].path, "/repos/{owner}/{repo}/issues/{number}",
         "the count is the issue's own rest read"
     );
-    assert_eq!(asked[0].query, Vec::new(), "the count read asks no page words");
+    assert_eq!(
+        asked[0].query,
+        Vec::new(),
+        "the count read asks no page words"
+    );
     assert_eq!(
         asked[1].query,
         vec![
@@ -1696,7 +1709,11 @@ fn the_notes_last_window_reads_the_count_and_walks_from_its_page() {
 #[test]
 fn the_notes_last_window_of_zero_asks_reads_no_page() {
     let (got, asked) = through(
-        vec![answered(200, &[], &marked_issue(7, "Text of 7", 3, false, false))],
+        vec![answered(
+            200,
+            &[],
+            &marked_issue(7, "Text of 7", 3, false, false),
+        )],
         || {
             Tickets::default().notes(
                 wit_site::TicketKey::Number("7".to_string()),
@@ -1792,4 +1809,117 @@ fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
     );
     assert_eq!(ticket.digest.title, "Issue 20");
     assert_eq!(ticket.text, "Text of 20");
+}
+
+// ---------------------------------------------- the copied answers and fields
+//
+// The interface pass copied five pure answers of the site and four
+// fields onto the reads. The plugin never answers one of the five
+// itself: each stands with its safe word and asks no one. The four
+// fields keep their shapes and answer empty, so no word the site did
+// not hand this copy answers from it.
+
+/// The five answers the site holds from state it carries: all refuse.
+/// A copy that reads no text names nothing and never lets a marker
+/// through as it stands; a copy with no host rule names no project and
+/// gives no email; a copy that keeps no page answers none; and none of
+/// the five asks the host, the one law the credential refusals keep.
+#[test]
+fn the_copied_site_answers_refuse_and_ask_no_one() {
+    let account = wit_site::Account {
+        realm: world::Realm::Tickets,
+        login: "someone".to_string(),
+        id: None,
+        kind: world::AccountKind::Person,
+    };
+    let (got, asked) = through(Vec::new(), || {
+        (
+            <Site as wit_site::Guest>::names_in("fix acme/widget#7".to_string()),
+            <Site as wit_site::Guest>::project_of("https://github.com/acme/widget.git".to_string()),
+            <Site as wit_site::Guest>::page(wit_site::SitePage::Project),
+            <Site as wit_site::Guest>::holds_marker("a text of ours".to_string()),
+            <Site as wit_site::Guest>::commit_email(account),
+        )
+    });
+    assert!(got.0.is_empty(), "a copy that reads no text names nothing");
+    assert!(got.1.is_none(), "a copy with no host rule names no project");
+    assert!(got.2.is_none(), "a copy that keeps no page answers none");
+    assert!(got.3, "a text the copy cannot tell holds a marker");
+    assert!(got.4.is_none(), "a copy with no rule gives no email");
+    assert!(asked.is_empty(), "a refused site answer asks no host");
+}
+
+/// The fields answer empty where the site gives their words: a part
+/// keeps its key and open word and holds neither title nor link though
+/// the node carries both, and a mark-held keeps its mark and id and
+/// holds no making time though the node says one. The readers ask no
+/// one: no request leaves while these read.
+#[test]
+fn the_copied_fields_answer_empty() {
+    let parts_body = json!({
+        "data": {"repository": {"databaseId": 7001, "issue": {"number": 20, "subIssues": {
+            "totalCount": 2, "pageInfo": {"hasNextPage": false}, "nodes": [
+                {"number": 21, "state": "OPEN", "title": "a part",
+                 "url": "https://github.com/acme/widget/issues/21",
+                 "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+                {"number": 22, "state": "CLOSED", "title": "another part",
+                 "url": "https://github.com/acme/widget/issues/22",
+                 "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+            ],
+        }}}}
+    })
+    .to_string()
+    .into_bytes();
+    let (number, parts) =
+        crate::reads_graphql::parts_numbered(&parts_body).expect("the parts answer reads");
+    assert_eq!(number, 20, "the number the answer gave");
+    let parts = parts.expect("the parts read whole");
+    assert_eq!(parts.len(), 2, "both parts stand");
+    assert!(
+        parts
+            .iter()
+            .all(|part| part.title.is_none() && part.link.is_none()),
+        "a part answers empty where the site gives its words: {parts:?}"
+    );
+    let marks_body = json!({
+        "data": {"repository": {"labels": {
+            "pageInfo": {"hasNextPage": false}, "nodes": [
+                {"id": "LA_1", "name": "epic", "createdAt": "2026-02-02T09:00:00Z"},
+            ],
+        }}}
+    })
+    .to_string()
+    .into_bytes();
+    let marks = crate::reads_graphql::marks_held(&marks_body).expect("the marks answer reads");
+    assert_eq!(marks.len(), 1, "the mark stands");
+    assert_eq!(marks[0].id, "LA_1", "the id the answer gave");
+    assert!(
+        marks[0].created.is_none(),
+        "a mark-held answers empty where the site says a time: {:?}",
+        marks[0].created
+    );
+}
+
+/// What stood before stands: the delta read keeps refusing with no
+/// request, holding no parts on the change it never answers; the realm
+/// keeps the thirty served reads its table names; and the copied
+/// answers came with no read served beside them.
+#[test]
+fn the_tickets_realm_answers_what_it_kept() {
+    let (got, asked) = through(Vec::new(), || Tickets::default().delta(None, 100));
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(
+                crate::bindings::tehas::adapter::outcome::Refusal::Unsupported
+            ))
+        ),
+        "the delta read keeps its refusal: {got:?}"
+    );
+    assert!(asked.is_empty(), "a refused read asks no host");
+    assert_eq!(
+        served_of("tickets").len(),
+        30,
+        "the reads the realm keeps, none joined and none left"
+    );
 }
