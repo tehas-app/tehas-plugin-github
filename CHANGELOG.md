@@ -1,9 +1,19 @@
 # Changelog
 
 ## Unreleased
-- The shipped table carries the history's item type rows beside the caller's words: the fourteen kinds answer by their row on each of the six history reads, the schema copy takes the host's file whole, and the laws hold the named words as they hold every other variable (tehas-app/tehas-plugin-github#230, tehas-app/tehas-factory#5432)
-- The five answers of the site now answer from the site, and adopters hear the plugin's own words instead of the safe words of a copy that keeps none: the items a text names, each with the page a person opens it at, the project a git remote names on the site's host, the project's own page and its list of tickets narrowed as a filter says, the check of whether a text holds one of our markers, and the noreply address the site records for an account's commits (tehas-app/tehas-plugin-github#142)
-- The three deltas answer: the tickets take the issues that changed since the moment their cursor holds, the blueprints take those issues with their comments, and the changes take the pull requests oldest first with their comments alone, each carrying on by its own cursor, each held to the comment list that comes back empty of items it never names, to a change made while the reads run, and to the page cap before the walk ends (tehas-app/tehas-plugin-github#143)
+
+## v2.0.0-alpha.9 (2026-12-18)
+
+The ninth alpha of the plugin line for the 2.2 cores. The plugin answers five questions about the site that it refused before, and tells what changed since a moment instead of reading everything again. For test hosts only: interfaces may still change between alphas. No factory runs on it yet: tehas-factory v2.2.0-alpha.10 pins v2.0.0-alpha.8.
+
+### Changes
+
+- The plugin answers which items a text names, which project a remote belongs to, the address of a page of the project, whether a text holds a marker, and the address to write a commit author from (tehas-app/tehas-plugin-github#142)
+- The reads of what changed since a moment answer for tickets, blueprints and changes, oldest first, and go on from where the last read stopped (tehas-app/tehas-plugin-github#143)
+
+### Known issues
+
+- Signing in and every other credential call are refused.
 
 ## v2.0.0-alpha.8 (2026-12-18)
 
