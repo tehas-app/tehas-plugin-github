@@ -318,6 +318,34 @@ pub fn read_permission(body: &[u8], id: u64) -> Got<wit_site::Standing> {
     standing(lower(role, cap))
 }
 
+/// The standing of the permission answer read for the marked search's
+/// marker (tehas-app/tehas-plugin-github#196): [`read_permission`] of
+/// the held id and the six defined roles, with one difference for a
+/// role name the site does not define. The marker must not drop a
+/// maintainer in silence: the old word `admin` or `write` beside a
+/// custom role counts, the old word `read` leaves the standing not
+/// known at all (`Malformed`, and the caller refuses its whole
+/// search), and `none` holds the account to have no access; a custom
+/// role with no old word, or a word not of the four, is no answer
+/// either. `read_permission` itself stands untouched, the
+/// dispatcher's cap and all.
+pub fn read_permission_of_marker(body: &[u8], id: u64) -> Got<wit_site::Standing> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
+    let role = match v.get("role_name") {
+        None | Some(Value::Null) => return read_permission(body, id),
+        Some(Value::String(role)) => role.as_str(),
+        Some(_) => return Err(Unread::Malformed),
+    };
+    match role {
+        "admin" | "maintain" | "write" | "triage" | "read" | "none" => read_permission(body, id),
+        _ => match v.get("permission").and_then(Value::as_str) {
+            Some("admin") | Some("write") => Ok(wit_site::Standing::Write),
+            Some("none") => Ok(wit_site::Standing::None),
+            _ => Err(Unread::Malformed),
+        },
+    }
+}
+
 /// What one pass of [`standing`] found (the factory's `Pass`).
 enum Pass {
     /// The pass settled on an answer.

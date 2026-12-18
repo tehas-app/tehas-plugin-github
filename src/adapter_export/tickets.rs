@@ -1051,8 +1051,10 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// hit before the notes are asked: ours and the issue never moved it
 /// marks, and no note is asked; where the issue moved, the body's last
 /// edit is asked and settles it (tehas-app/tehas-plugin-github#196):
-/// a body never edited marks, an editor of ours marks, and an editor
-/// of another account marks only of a triage standing or higher, the
+/// a body never edited marks, an editor that is the author of that
+/// very document marks with no standing asked, and an editor of any
+/// other account, a bot of the site too, marks only of a triage
+/// standing or higher, the
 /// maintainer mending a filed report being the ordinary case; below
 /// triage the body does not mark and the notes are read yet, for a
 /// stranger could have planted it. An editor the answer gives no id
@@ -1093,7 +1095,7 @@ fn marked_hit(
         // The issue moved since it opened: the body's own last edit
         // settles the marker, the labels having moved the issue being
         // no edit of the body at all (tehas-app/tehas-plugin-github#196).
-        if body_vouch(host, standing, number)? {
+        if body_vouch(host, standing, number, &whole.author)? {
             return Ok(true);
         }
     }
@@ -1145,7 +1147,7 @@ fn marked_hit(
                     return Err(Outcome::Refused(Refusal::Unsupported));
                 }
             };
-            if ours_of(&editor) {
+            if editor_is_the_author(&editor, &comment.author) {
                 return Ok(true);
             }
             if editor_marks(host, standing, &editor)? {
@@ -1176,31 +1178,63 @@ fn marked_ours(author: &Option<wit_site::Account>) -> bool {
 }
 
 /// Whether an account names the component's own: the site's bot with
-/// a stable id, the author and the editor test alike.
+/// a stable id, the only author the component writes under (the App
+/// rule; `writes_blueprints`'s `held_by_host`). The author test only:
+/// the component knows no id of its own to hold an editor to, so an
+/// editor is judged against the author of that very body or note, by
+/// [`editor_is_the_author`] (tehas-app/tehas-plugin-github#196).
 fn ours_of(account: &wit_site::Account) -> bool {
     account.id.is_some() && account.kind == world::AccountKind::Bot
+}
+
+/// Whether the editor of a body or note is the account that authored
+/// that very document (tehas-app/tehas-plugin-github#196): both ids
+/// must stand and be one. Any other account, a bot of the site too,
+/// is asked its standing by [`editor_marks`] like any person.
+fn editor_is_the_author(editor: &wit_site::Account, author: &Option<wit_site::Account>) -> bool {
+    match (&editor.id, author.as_ref().and_then(|a| a.id.as_ref())) {
+        (Some(editor), Some(author)) => editor == author,
+        _ => false,
+    }
+}
+
+/// The failure of an edit or standing question of the marked search,
+/// judged for the search: one that ends `NotFound` is no answer
+/// either and becomes the refusal of the whole search, never
+/// `NotFound` to the caller, who may read it as "there is none"
+/// (tehas-app/tehas-plugin-github#196). Limits and time outs pass as
+/// they are.
+fn no_answer_refused(why: Outcome) -> Outcome {
+    match why {
+        Outcome::NotFound => Outcome::Refused(Refusal::Unsupported),
+        other => other,
+    }
 }
 
 /// The body's own last edit settles a marker of ours on the body
 /// (tehas-app/tehas-plugin-github#196): a body the answer says was
 /// never edited marks, though the issue itself moved for a label or a
-/// milestone; an edit by our own bot marks; an edit by another
-/// account marks only of a triage standing or higher; an edit with no
-/// editor named is no answer and refuses the whole call. Below triage
-/// the body does not mark, false, and the notes are read yet.
+/// milestone; an edit by the account that authored that very body
+/// marks with no standing asked; an edit by any other account, a bot
+/// of the site too, marks only of a triage standing or higher; an
+/// edit with no editor named is no answer and refuses the whole call.
+/// Below triage the body does not mark, false, and the notes are read
+/// yet.
 fn body_vouch(
     host: &mut IssueAsk,
     standing: &mut std::collections::HashMap<u64, bool>,
     number: u64,
+    author: &Option<wit_site::Account>,
 ) -> Result<bool, Outcome> {
-    let (edited, editor) = crate::reads_rest::issue::ask_body_edit(host, number)?;
+    let (edited, editor) =
+        crate::reads_rest::issue::ask_body_edit(host, number).map_err(no_answer_refused)?;
     if edited.is_none() {
         return Ok(true);
     }
     let Some(editor) = editor else {
         return Err(Outcome::Refused(Refusal::Unsupported));
     };
-    if ours_of(&editor) {
+    if editor_is_the_author(&editor, author) {
         return Ok(true);
     }
     editor_marks(host, standing, &editor)
@@ -1223,8 +1257,14 @@ fn note_editor(
     };
     let mut cursor: Option<String> = None;
     for _page in 1..=EDITS_PAGES {
-        let answer = host.ask("IssueCommentEdits", edits_call(number, cursor.as_deref()))?;
-        let page = crate::reads_graphql::edits_page(&answer.body)
+        let answer = host
+            .ask("IssueCommentEdits", edits_call(number, cursor.as_deref()))
+            .map_err(no_answer_refused)?;
+        // Only this note's own node is held to its words: an edit
+        // with no editor on any other node, a deleted account's note
+        // of no concern here, means nothing (the ruling
+        // tehas-app/tehas-plugin-github#196).
+        let page = crate::reads_graphql::edits_page_of_note(&answer.body, asked)
             .map_err(|_| Outcome::Refused(Refusal::Unsupported))?;
         let Some(page) = page else {
             return Ok(None);
@@ -1269,17 +1309,24 @@ fn editor_marks(
     if editor.login.is_empty() {
         return Err(Outcome::Refused(Refusal::Unsupported));
     }
-    let answer = host.ask(
-        "identity.permission",
-        Call {
-            arguments: vec![("login".to_string(), editor.login.clone())],
-            query: Vec::new(),
-            variables: Vec::new(),
-            body: None,
-            trigger: None,
-        },
-    )?;
-    let marks = crate::reads_identity::read_permission(&answer.body, id)
+    let answer = host
+        .ask(
+            "identity.permission",
+            Call {
+                arguments: vec![("login".to_string(), editor.login.clone())],
+                query: Vec::new(),
+                variables: Vec::new(),
+                body: None,
+                trigger: None,
+            },
+        )
+        .map_err(no_answer_refused)?;
+    // The marker reads the standing its own way: a custom role with
+    // the old word for write or admin counts, one with the old word
+    // for read is not known and refuses (the ruling
+    // tehas-app/tehas-plugin-github#196; the dispatcher's
+    // `read_permission` stands untouched).
+    let marks = crate::reads_identity::read_permission_of_marker(&answer.body, id)
         .map(|s| {
             matches!(
                 s,

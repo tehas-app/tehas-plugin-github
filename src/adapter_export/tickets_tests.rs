@@ -547,6 +547,15 @@ fn standing_of(id: u64, role: &str) -> Vec<u8> {
         .into_bytes()
 }
 
+/// The standing the permission read answers for the account `id` of a
+/// role name beyond the six the site defines, with the old word
+/// `word` beside it: the two words a custom role's answer carries.
+fn standing_said(id: u64, role: &str, word: &str) -> Vec<u8> {
+    json!({"user": {"id": id}, "role_name": role, "permission": word})
+        .to_string()
+        .into_bytes()
+}
+
 /// The path the standing of an editor is asked of.
 const STANDING_PATH: &str = "/repos/{owner}/{repo}/collaborators/{login}/permission";
 
@@ -996,11 +1005,184 @@ fn find_marked_refuses_the_whole_call_when_the_standing_question_gives_no_answer
     assert_eq!(rows.len(), 1, "the refusal is recorded once");
 }
 
-/// The standing of an editor that is not ours is asked once per
-/// account within one search: the same maintainer mending two hits
-/// costs one permission read, and both marks stand.
+/// A bot of the site that is not ours is no editor of ours: the one
+/// that moved the body and the one that moved the note are each asked
+/// their standing like any person (the ruling
+/// tehas-app/tehas-plugin-github#196: only the author of that very
+/// document stands in place of the component).
 #[test]
-fn find_marked_asks_one_standing_for_an_account_that_edits_several_hits() {
+fn find_marked_asks_the_standing_of_a_foreign_bot_that_edited_body_and_note() {
+    let bot = || {
+        json!({
+            "__typename": "Bot",
+            "login": "other-robot[bot]",
+            "databaseId": 1234,
+        })
+    };
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_page(&[marked_listed(7, false)])),
+            answered(200, &[], &marked_issue(7, MARKED_WORDS, 0, true, true)),
+            answered(200, &[], &body_moved(true, Some(bot()))),
+            answered(200, &[], &standing_of(1234, "triage")),
+        ],
+        || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(asked.len(), 4, "the foreign bot is asked its standing");
+    assert_eq!(asked[3].path, STANDING_PATH);
+    let got = got.expect("the foreign bot's standing marks");
+    assert_eq!(marked_keys(&got), ["7"]);
+
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_page(&[marked_listed(7, false)])),
+            answered(200, &[], &marked_issue(7, "Text of 7", 1, false, false)),
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(900, MARKED_WORDS, true, true)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(
+                        900,
+                        Some("2026-11-20T00:20:00Z"),
+                        Some(bot()),
+                        vec![],
+                    )],
+                    false,
+                    None,
+                ),
+            ),
+            answered(200, &[], &standing_of(1234, "read")),
+        ],
+        || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    let standings: Vec<_> = asked.iter().filter(|a| a.path == STANDING_PATH).collect();
+    assert_eq!(standings.len(), 1, "the foreign bot is no editor of ours");
+    assert_eq!(
+        standings[0].args,
+        vec![("login".to_string(), "other-robot[bot]".to_string())]
+    );
+    let got = got.expect("the below-triage bot marks nothing");
+    assert!(got.is_empty(), "{got:?}");
+}
+
+/// An edit with no editor named is judged on the note this search
+/// asks and on no other: the ghost of a deleted account on our own
+/// note refuses the whole call, the same on another note means
+/// nothing and the search reads on (the ruling
+/// tehas-app/tehas-plugin-github#196, against the whole page going
+/// inconsistent for a stranger's note).
+#[test]
+fn find_marked_judges_the_edit_without_an_editor_only_on_its_own_note() {
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_listed(7, false), marked_listed(4, false)]),
+            ),
+            answered(200, &[], &marked_issue(7, "Text of 7", 1, false, false)),
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(900, MARKED_WORDS, true, true)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(900, Some("2026-11-20T00:20:00Z"), None, vec![])],
+                    false,
+                    None,
+                ),
+            ),
+        ],
+        || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(asked.len(), 4, "the second hit is never read");
+    let outcome = got.expect_err("our own note edited by no one is no answer");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Refused(world::Refusal::Unsupported)
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        handle.take_reports().len(),
+        1,
+        "the refusal is recorded once"
+    );
+
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_page(&[marked_listed(7, false)])),
+            answered(200, &[], &marked_issue(7, "Text of 7", 1, false, false)),
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(900, MARKED_WORDS, true, true)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![
+                        note_node(901, Some("2026-11-20T00:15:00Z"), None, vec![]),
+                        note_node(
+                            900,
+                            Some("2026-11-20T00:20:00Z"),
+                            Some(marked_person("octo-tri", 999)),
+                            vec![],
+                        ),
+                    ],
+                    false,
+                    None,
+                ),
+            ),
+            answered(200, &[], &standing_of(999, "triage")),
+        ],
+        || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(
+        asked.len(),
+        5,
+        "the stranger's ghost note spoiled nothing and the search read on"
+    );
+    let got = got.expect("the asked note still marks");
+    assert_eq!(marked_keys(&got), ["7"]);
+}
+
+/// A role name beyond the six the site defines is read by its old
+/// word for the marker (the ruling tehas-app/tehas-plugin-github#196,
+/// the dispatcher's `read_permission` untouched): `write` beside a
+/// custom name counts, `read` beside one leaves the standing not
+/// known and refuses the whole search.
+#[test]
+fn find_marked_reads_a_custom_role_by_its_old_word() {
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_page(&[marked_listed(7, false)])),
+            answered(200, &[], &marked_issue(7, MARKED_WORDS, 0, true, true)),
+            answered(
+                200,
+                &[],
+                &body_moved(true, Some(marked_person("octo-maint", 777))),
+            ),
+            answered(200, &[], &standing_said(777, "Release manager", "write")),
+        ],
+        || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(asked.len(), 4, "the custom role is asked like any role");
+    let got = got.expect("write beside a custom name counts");
+    assert_eq!(marked_keys(&got), ["7"]);
+
+    let handle = Tickets::default();
     let (got, asked) = through(
         vec![
             answered(
@@ -1014,38 +1196,187 @@ fn find_marked_asks_one_standing_for_an_account_that_edits_several_hits() {
                 &[],
                 &body_moved(true, Some(marked_person("octo-maint", 777))),
             ),
-            answered(200, &[], &standing_of(777, "write")),
+            answered(200, &[], &standing_said(777, "Release manager", "read")),
+        ],
+        || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(
+        asked.len(),
+        4,
+        "the unknown standing refuses before the next hit"
+    );
+    let outcome = got.expect_err("read beside a custom name is not known");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Refused(world::Refusal::Unsupported)
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        handle.take_reports().len(),
+        1,
+        "the refusal is recorded once"
+    );
+}
+
+/// A standing question that ends NotFound is no answer either: the
+/// whole search refuses, never `NotFound` to the caller, who may read
+/// it as "there is none" (the ruling
+/// tehas-app/tehas-plugin-github#196).
+#[test]
+fn find_marked_refuses_the_whole_call_on_a_standing_read_that_ends_not_found() {
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![
             answered(
                 200,
                 &[],
-                &marked_issue(
-                    4,
-                    &MARKED_WORDS.replace("issue=7", "issue=4"),
-                    0,
-                    true,
-                    true,
-                ),
+                &marked_page(&[marked_listed(7, false), marked_listed(4, false)]),
             ),
+            answered(200, &[], &marked_issue(7, MARKED_WORDS, 0, true, true)),
             answered(
                 200,
                 &[],
                 &body_moved(true, Some(marked_person("octo-maint", 777))),
             ),
+            answered(404, &[], b"{\"message\":\"Not Found\"}"),
+        ],
+        || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(asked.len(), 4, "the second hit is never read");
+    let outcome = got.expect_err("the standing was not found, which is no answer");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Refused(world::Refusal::Unsupported)
+        ),
+        "{outcome:?} must be a refusal, never NotFound"
+    );
+    assert_eq!(
+        handle.take_reports().len(),
+        1,
+        "the refusal is recorded once"
+    );
+}
+
+/// Our own note settled by the page of edits the walk reached only on
+/// its second page: the walk carries the mark the first page gave,
+/// the author's own edit marks with no standing asked.
+#[test]
+fn find_marked_vouches_our_note_found_on_the_second_page_of_edits() {
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_page(&[marked_listed(7, false)])),
+            answered(200, &[], &marked_issue(7, "Text of 7", 1, false, false)),
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(900, MARKED_WORDS, true, true)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(
+                        555,
+                        Some("2026-11-20T00:12:00Z"),
+                        Some(marked_person("octo-x", 12)),
+                        vec![],
+                    )],
+                    true,
+                    Some("c1"),
+                ),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(
+                        900,
+                        Some("2026-11-20T00:20:00Z"),
+                        Some(json!({
+                            "__typename": "Bot",
+                            "login": "Tehas-Factory[bot]",
+                            "databaseId": 42
+                        })),
+                        vec![],
+                    )],
+                    false,
+                    None,
+                ),
+            ),
         ],
         || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
     );
+    assert_eq!(
+        asked.len(),
+        5,
+        "the walk carries the mark to the second page"
+    );
+    let body: serde_json::Value =
+        serde_json::from_slice(asked[4].body.as_ref().expect("a persisted body")).expect("reads");
+    assert_eq!(
+        body["variables"]["cursor"], "c1",
+        "the second ask carries the mark the first page gave"
+    );
+    assert!(
+        !asked.iter().any(|a| a.path == STANDING_PATH),
+        "the author's own edit is asked no standing"
+    );
+    let got = got.expect("our note on the second page marks");
+    assert_eq!(marked_keys(&got), ["7"]);
+}
+
+/// The standing of an editor that is not ours is asked once per
+/// account within one search: one hit whose body and note were both
+/// moved by the same account costs one permission read, the second
+/// document served from the cache, and below triage neither marks
+/// (the marker of the question stands on this one hit: two hits of
+/// one asked marker the site's own blueprint word forbids).
+#[test]
+fn find_marked_asks_one_standing_for_an_account_that_edits_body_and_note() {
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &marked_page(&[marked_listed(7, false)])),
+            answered(200, &[], &marked_issue(7, MARKED_WORDS, 1, true, true)),
+            answered(
+                200,
+                &[],
+                &body_moved(true, Some(marked_person("octo-maint", 777))),
+            ),
+            answered(200, &[], &standing_of(777, "read")),
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(900, MARKED_WORDS, true, true)]),
+            ),
+            answered(
+                200,
+                &[],
+                &edits_body(
+                    vec![note_node(
+                        900,
+                        Some("2026-11-20T00:20:00Z"),
+                        Some(marked_person("octo-maint", 777)),
+                        vec![],
+                    )],
+                    false,
+                    None,
+                ),
+            ),
+        ],
+        || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(asked.len(), 6, "both documents were asked");
     let standings: Vec<_> = asked.iter().filter(|a| a.path == STANDING_PATH).collect();
     assert_eq!(
         standings.len(),
         1,
-        "the same maintainer is asked once in one search"
+        "the account behind both documents is asked once"
     );
-    let got = got.expect("both edits mark");
-    assert_eq!(
-        marked_keys(&got),
-        ["7", "4"],
-        "the cached standing marks the second hit too"
-    );
+    let got = got.expect("the search reads on");
+    assert!(got.is_empty(), "below triage neither marks: {got:?}");
 }
 
 /// The body-only cut fallback, from the whole read's own words before

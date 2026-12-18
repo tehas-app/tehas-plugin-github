@@ -2090,14 +2090,28 @@ pub struct EditsPage {
 /// connection of the issue or change the number names, each node read
 /// as [`EditsNode`] reads it. None is the site holding no issue or
 /// change of that number; a connection that does not read as the
-/// document gives it is `Unread(Malformed)`.
+/// document gives it is `Unread(Malformed)`. Every node is held to
+/// its words together; the marked search's own walk holds only the one
+/// node it asks, by `edits_page_of_note`.
 pub fn edits_page(body: &[u8]) -> Got<Option<EditsPage>> {
-    worded(edits_page_of(body))
+    worded(edits_page_of(body, None))
+}
+
+/// One page of the by-number comment edits document judged for the
+/// one comment a marked search is about (tehas-app/tehas-plugin-github#196,
+/// the ruling that a stranger's edit may not stop the search): the
+/// node of `ours` alone is held to its words together, so an answer
+/// that gives an edit time and withholds the editor on any other node
+/// (a deleted account's note) means nothing, while the same on the
+/// node asked is `Unread(Inconsistent)` and the caller refuses.
+pub(crate) fn edits_page_of_note(body: &[u8], ours: u64) -> Got<Option<EditsPage>> {
+    worded(edits_page_of(body, Some(ours)))
 }
 
 /// The by-number page answer read, None where it does not read as the
-/// document gives it.
-fn edits_page_of(body: &[u8]) -> Read<Option<EditsPage>> {
+/// document gives it. `judge` names the one node whose words must
+/// stand together; None holds every node to them.
+fn edits_page_of(body: &[u8], judge: Option<u64>) -> Read<Option<EditsPage>> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let item = match repository.get("issueOrPullRequest") {
@@ -2127,8 +2141,12 @@ fn edits_page_of(body: &[u8]) -> Read<Option<EditsPage>> {
         };
         // The site says a comment was edited by its editor and its last
         // edit together: an answer that gives one and withholds the
-        // other disagrees with itself.
-        if last_edited.is_some() != editor.is_some() {
+        // other disagrees with itself. The marked search judges only
+        // the node it asks (tehas-app/tehas-plugin-github#196), so a
+        // stranger's note edited by a deleted account means nothing
+        // there; every other reader of this page holds every node to
+        // its words.
+        if last_edited.is_some() != editor.is_some() && judge.is_none_or(|ours| id == ours) {
             return Some(Err(Unread::Inconsistent));
         }
         let versions = node
