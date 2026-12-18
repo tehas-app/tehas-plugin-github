@@ -1145,5 +1145,439 @@
       "recording": "find_marked/comments-22.json",
       "form": "body"
     }
+  ],
+  "redirects": [
+    {
+      "name": "release file",
+      "method": "code-host.download",
+      "first": {
+        "operation": "code_host.release_file",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "asset",
+            "796197977"
+          ]
+        ],
+        "query": [],
+        "outbound": {
+          "origin": "api",
+          "method": "GET",
+          "path": "/repos/{owner}/{repo}/releases/assets/{asset}",
+          "args": [
+            [
+              "asset",
+              "796197977"
+            ]
+          ],
+          "query": []
+        },
+        "sent": {
+          "path": "/repos/acme/widget/releases/assets/796197977",
+          "query": ""
+        },
+        "recording": "stores/release-302.http",
+        "form": "http"
+      },
+      "follow": {
+        "operation": "code_host.release_download",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "no",
+            "212613049"
+          ],
+          [
+            "id",
+            "547c02e8-7776-4811-9a41-92b9623dc9dc"
+          ]
+        ],
+        "query": [
+          [
+            "jwt",
+            "eyJhbGciOiJIUzI1Ni0xMjM0NQ"
+          ],
+          [
+            "response-content-disposition",
+            "attachment-filename-tehas-v1.1.0-linux-x86_64.tar.gz"
+          ],
+          [
+            "response-content-type",
+            "application-octet-stream"
+          ],
+          [
+            "rscd",
+            "YW1zLXJzY2QtdmFsdWU"
+          ],
+          [
+            "rsct",
+            "YW1zLXJzY3QtdmFsdWU"
+          ],
+          [
+            "se",
+            "1892160000"
+          ],
+          [
+            "sig",
+            "3f9a1c6d8e0b2a4c5d6e7f8091a2b3c4d5e6f708"
+          ],
+          [
+            "ske",
+            "1892160000"
+          ],
+          [
+            "skoid",
+            "6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b"
+          ],
+          [
+            "sks",
+            "Zm9vYmFyYmF6c2lnbmluZ3NlY3JldA"
+          ],
+          [
+            "skt",
+            "2026-12-18T000000Z"
+          ],
+          [
+            "sktid",
+            "6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b"
+          ],
+          [
+            "skv",
+            "2021-08-06"
+          ],
+          [
+            "sp",
+            "Zm9yZ2V0dGFib3V0cGFkZGluZw"
+          ],
+          [
+            "spr",
+            "https"
+          ],
+          [
+            "sr",
+            "b3RoZXJzaWduZWRyZXNvdXJjZQ"
+          ],
+          [
+            "sv",
+            "2021-08-06"
+          ]
+        ],
+        "outbound": {
+          "origin": "assets",
+          "method": "GET",
+          "path": "/github-production-release-asset/{no}/{id}",
+          "args": [
+            [
+              "no",
+              "212613049"
+            ],
+            [
+              "id",
+              "547c02e8-7776-4811-9a41-92b9623dc9dc"
+            ]
+          ],
+          "query": [
+            [
+              "jwt",
+              "eyJhbGciOiJIUzI1Ni0xMjM0NQ"
+            ],
+            [
+              "response-content-disposition",
+              "attachment-filename-tehas-v1.1.0-linux-x86_64.tar.gz"
+            ],
+            [
+              "response-content-type",
+              "application-octet-stream"
+            ],
+            [
+              "rscd",
+              "YW1zLXJzY2QtdmFsdWU"
+            ],
+            [
+              "rsct",
+              "YW1zLXJzY3QtdmFsdWU"
+            ],
+            [
+              "se",
+              "1892160000"
+            ],
+            [
+              "sig",
+              "3f9a1c6d8e0b2a4c5d6e7f8091a2b3c4d5e6f708"
+            ],
+            [
+              "ske",
+              "1892160000"
+            ],
+            [
+              "skoid",
+              "6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b"
+            ],
+            [
+              "sks",
+              "Zm9vYmFyYmF6c2lnbmluZ3NlY3JldA"
+            ],
+            [
+              "skt",
+              "2026-12-18T000000Z"
+            ],
+            [
+              "sktid",
+              "6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b"
+            ],
+            [
+              "skv",
+              "2021-08-06"
+            ],
+            [
+              "sp",
+              "Zm9yZ2V0dGFib3V0cGFkZGluZw"
+            ],
+            [
+              "spr",
+              "https"
+            ],
+            [
+              "sr",
+              "b3RoZXJzaWduZWRyZXNvdXJjZQ"
+            ],
+            [
+              "sv",
+              "2021-08-06"
+            ]
+          ]
+        },
+        "sent": {
+          "path": "/github-production-release-asset/212613049/547c02e8-7776-4811-9a41-92b9623dc9dc",
+          "query": "jwt=eyJhbGciOiJIUzI1Ni0xMjM0NQ&response-content-disposition=attachment-filename-tehas-v1.1.0-linux-x86_64.tar.gz&response-content-type=application-octet-stream&rscd=YW1zLXJzY2QtdmFsdWU&rsct=YW1zLXJzY3QtdmFsdWU&se=1892160000&sig=3f9a1c6d8e0b2a4c5d6e7f8091a2b3c4d5e6f708&ske=1892160000&skoid=6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b&sks=Zm9vYmFyYmF6c2lnbmluZ3NlY3JldA&skt=2026-12-18T000000Z&sktid=6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b&skv=2021-08-06&sp=Zm9yZ2V0dGFib3V0cGFkZGluZw&spr=https&sr=b3RoZXJzaWduZWRyZXNvdXJjZQ&sv=2021-08-06"
+        },
+        "recording": "stores/release-file.http",
+        "form": "http"
+      }
+    },
+    {
+      "name": "archive",
+      "method": "code-host.archive",
+      "first": {
+        "operation": "code_host.source_archive",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "ref",
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        ],
+        "query": [],
+        "outbound": {
+          "origin": "api",
+          "method": "GET",
+          "path": "/repos/{owner}/{repo}/tarball/{ref}",
+          "args": [
+            [
+              "ref",
+              "0123456789abcdef0123456789abcdef01234567"
+            ]
+          ],
+          "query": []
+        },
+        "sent": {
+          "path": "/repos/acme/widget/tarball/0123456789abcdef0123456789abcdef01234567",
+          "query": ""
+        },
+        "recording": "stores/archive-302.http",
+        "form": "http"
+      },
+      "follow": {
+        "operation": "code_host.commit_archive",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "sha",
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        ],
+        "query": [],
+        "outbound": {
+          "origin": "codeload",
+          "method": "GET",
+          "path": "/{owner}/{name}/legacy.tar.gz/{sha}",
+          "args": [
+            [
+              "sha",
+              "0123456789abcdef0123456789abcdef01234567"
+            ]
+          ],
+          "query": []
+        },
+        "sent": {
+          "path": "/acme/widget/legacy.tar.gz/0123456789abcdef0123456789abcdef01234567",
+          "query": ""
+        },
+        "recording": "stores/archive.http",
+        "form": "http"
+      }
+    },
+    {
+      "name": "attachment",
+      "method": "blueprints.fetch",
+      "first": {
+        "operation": "blueprints.user_file",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "no",
+            "18366443"
+          ],
+          [
+            "file",
+            "bunfig-preload.tar.gz"
+          ]
+        ],
+        "query": [],
+        "outbound": {
+          "origin": "web",
+          "method": "GET",
+          "path": "/user-attachments/files/{no}/{file}",
+          "args": [
+            [
+              "no",
+              "18366443"
+            ],
+            [
+              "file",
+              "bunfig-preload.tar.gz"
+            ]
+          ],
+          "query": []
+        },
+        "sent": {
+          "path": "/user-attachments/files/18366443/bunfig-preload.tar.gz",
+          "query": ""
+        },
+        "recording": "stores/attachment-302.http",
+        "form": "http"
+      },
+      "follow": {
+        "operation": "blueprints.file_objects",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "no",
+            "357728969"
+          ],
+          [
+            "at",
+            "18366443"
+          ]
+        ],
+        "query": [
+          [
+            "X-Amz-Algorithm",
+            "AWS4-HMAC-SHA256"
+          ],
+          [
+            "X-Amz-Credential",
+            "AKIAIOSFODNN7EXAMPLE-20261218-us-east-1-s3-aws4-request"
+          ],
+          [
+            "X-Amz-Date",
+            "20261218T000000Z"
+          ],
+          [
+            "X-Amz-Expires",
+            "3600"
+          ],
+          [
+            "X-Amz-Signature",
+            "4f8a2c1e9d6b3a7c5e0f2d8b6a4c2e0f1a3b5d7c9e1f3a5b7c9d1e3f5a7b9c2d"
+          ],
+          [
+            "X-Amz-SignedHeaders",
+            "host"
+          ],
+          [
+            "response-content-disposition",
+            "attachment-filename-bunfig-preload.tar.gz"
+          ],
+          [
+            "response-content-type",
+            "application-octet-stream"
+          ]
+        ],
+        "outbound": {
+          "origin": "objects",
+          "method": "GET",
+          "path": "/github-production-repository-file-5c1aeb/{no}/{at}",
+          "args": [
+            [
+              "no",
+              "357728969"
+            ],
+            [
+              "at",
+              "18366443"
+            ]
+          ],
+          "query": [
+            [
+              "X-Amz-Algorithm",
+              "AWS4-HMAC-SHA256"
+            ],
+            [
+              "X-Amz-Credential",
+              "AKIAIOSFODNN7EXAMPLE-20261218-us-east-1-s3-aws4-request"
+            ],
+            [
+              "X-Amz-Date",
+              "20261218T000000Z"
+            ],
+            [
+              "X-Amz-Expires",
+              "3600"
+            ],
+            [
+              "X-Amz-Signature",
+              "4f8a2c1e9d6b3a7c5e0f2d8b6a4c2e0f1a3b5d7c9e1f3a5b7c9d1e3f5a7b9c2d"
+            ],
+            [
+              "X-Amz-SignedHeaders",
+              "host"
+            ],
+            [
+              "response-content-disposition",
+              "attachment-filename-bunfig-preload.tar.gz"
+            ],
+            [
+              "response-content-type",
+              "application-octet-stream"
+            ]
+          ]
+        },
+        "sent": {
+          "path": "/github-production-repository-file-5c1aeb/357728969/18366443",
+          "query": "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE-20261218-us-east-1-s3-aws4-request&X-Amz-Date=20261218T000000Z&X-Amz-Expires=3600&X-Amz-Signature=4f8a2c1e9d6b3a7c5e0f2d8b6a4c2e0f1a3b5d7c9e1f3a5b7c9d1e3f5a7b9c2d&X-Amz-SignedHeaders=host&response-content-disposition=attachment-filename-bunfig-preload.tar.gz&response-content-type=application-octet-stream"
+        },
+        "recording": "stores/attachment.http",
+        "form": "http"
+      }
+    }
   ]
 }

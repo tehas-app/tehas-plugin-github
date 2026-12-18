@@ -2,7 +2,7 @@
   "operation": "code_host.release_download",
   "kind": "sink",
   "method": "GET",
-  "path": "/assets/{name}",
+  "path": "/github-production-release-asset/{no}/{id}",
   "origin": "assets",
   "pools": [
     "calls"
@@ -13,8 +13,13 @@
   "limit": "1073741824",
   "variables": [
     {
-      "name": "name",
-      "ty": "text(255)",
+      "name": "no",
+      "ty": "bigid",
+      "source": "adapter"
+    },
+    {
+      "name": "id",
+      "ty": "tag",
       "source": "adapter"
     }
   ],

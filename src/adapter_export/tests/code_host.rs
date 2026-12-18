@@ -465,6 +465,136 @@ fn the_archive_answers_the_tarball_of_the_commit() {
     }
 }
 
+/// The file of a release rides a store: the component answers the asset
+/// request, the recorded host turns it aside with the redirect the site
+/// really answers, and the rule of tehas-app/tehas-factory#5526 for a
+/// download hop rebuilds the store request from it, signed query, bytes
+/// and all (tehas-app/tehas-factory#5526). The address is the measured
+/// one; the query values are made up.
+#[test]
+fn the_download_follows_the_recorded_redirect_to_the_store() {
+    use super::recorded_transport::{
+        answer_of, exchanges, follow, mapping, method_entries, redirect_chains, Form, Recorded,
+    };
+    use crate::transport::Transport;
+    let chain = redirect_chains()
+        .into_iter()
+        .find(|c| c.name == "release file")
+        .expect("the release file chain");
+    let release = recording("releases/fixture/release-v1.1.0.json");
+    let (got, asked) = through(vec![answered(200, &[], &release)], || {
+        CodeHost::default().download(
+            "v1.1.0".to_string(),
+            "tehas-v1.1.0-linux-x86_64.tar.gz".to_string(),
+            "1048576".to_string(),
+        )
+    });
+    let got = got.expect("the file request");
+    let want = &chain.first.outbound;
+    assert_eq!(
+        got.origin, want.origin,
+        "the asset request of the named file"
+    );
+    assert_eq!(got.method, want.method, "method");
+    assert_eq!(got.path, want.path, "template");
+    assert_eq!(got.args, want.args, "the asset's own number");
+    assert!(got.query.is_empty() && got.headers.is_empty() && got.body.is_none());
+    assert_eq!(asked.len(), 1, "the component asks the release alone");
+    let mut all = exchanges();
+    all.push(chain.first.clone());
+    all.push(chain.follow.clone());
+    let mut host = Recorded::new("acme", "widget", &all);
+    let answer = host.request(&got).expect("the redirect stands recorded");
+    assert_eq!(answer.status, 302, "the site turns the file aside");
+    let hop = follow(
+        &mapping(),
+        &method_entries(),
+        "code-host.download",
+        "acme",
+        "widget",
+        &answer,
+    )
+    .expect("the download hop is held to the table");
+    let want = &chain.follow.outbound;
+    assert_eq!(hop.origin, want.origin, "the hop rides the store");
+    assert_eq!(hop.method, want.method, "method");
+    assert_eq!(hop.path, want.path, "the measured path of the store");
+    assert_eq!(hop.args, want.args, "the measured words of the store");
+    assert_eq!(hop.query, want.query, "the signed query, values made up");
+    assert!(hop.headers.is_empty() && hop.body.is_none());
+    let stored = host.request(&hop).expect("the store answers the hop");
+    assert_eq!(
+        stored.status, 200,
+        "the bytes stand behind the signed address"
+    );
+    assert_eq!(
+        stored.body,
+        answer_of(&chain.follow.recording, Form::Http).body,
+        "the bytes are the recording's"
+    );
+}
+
+/// The archive of a commit rides the code store the same way: asked by
+/// nothing, turned aside by the recorded redirect, and the hop the
+/// host's rule rebuilds is the tarball request at the store, gzip bytes
+/// and all. The address is the measured one; it carries no query.
+#[test]
+fn the_archive_follows_the_recorded_redirect_to_the_store() {
+    use super::recorded_transport::{
+        answer_of, exchanges, follow, mapping, method_entries, redirect_chains, Form, Recorded,
+    };
+    use crate::transport::Transport;
+    let chain = redirect_chains()
+        .into_iter()
+        .find(|c| c.name == "archive")
+        .expect("the archive chain");
+    let (got, asked) = through(Vec::new(), || {
+        CodeHost::default().archive(
+            "0123456789abcdef0123456789abcdef01234567".to_string(),
+            "1048576".to_string(),
+        )
+    });
+    let got = got.expect("the tarball request");
+    let want = &chain.first.outbound;
+    assert_eq!(got.origin, want.origin, "the tarball request of the commit");
+    assert_eq!(got.method, want.method, "method");
+    assert_eq!(got.path, want.path, "template");
+    assert_eq!(got.args, want.args, "the whole object id");
+    assert!(got.query.is_empty() && got.headers.is_empty() && got.body.is_none());
+    assert!(asked.is_empty(), "the component asks nothing for the sink");
+    let mut all = exchanges();
+    all.push(chain.first.clone());
+    all.push(chain.follow.clone());
+    let mut host = Recorded::new("acme", "widget", &all);
+    let answer = host.request(&got).expect("the redirect stands recorded");
+    assert_eq!(answer.status, 302, "the site turns the archive aside");
+    let hop = follow(
+        &mapping(),
+        &method_entries(),
+        "code-host.archive",
+        "acme",
+        "widget",
+        &answer,
+    )
+    .expect("the download hop is held to the table");
+    let want = &chain.follow.outbound;
+    assert_eq!(hop.origin, want.origin, "the hop rides the code store");
+    assert_eq!(hop.method, want.method, "method");
+    assert_eq!(hop.path, want.path, "the measured path of the store");
+    assert_eq!(
+        hop.args, want.args,
+        "the whole id alone: the project words are the instance's"
+    );
+    assert!(hop.query.is_empty() && hop.headers.is_empty() && hop.body.is_none());
+    let stored = host.request(&hop).expect("the store answers the hop");
+    assert_eq!(stored.status, 200, "the bytes stand behind the address");
+    assert_eq!(
+        stored.body,
+        answer_of(&chain.follow.recording, Form::Http).body,
+        "the bytes are the recording's"
+    );
+}
+
 // The recent tags over the time-ordered document, five laws over
 // recorded answers: the timed tags in the document's order, the
 // untimed after them, the cut to the first asked with `more` the page

@@ -42,6 +42,12 @@
       "credential": false,
       "methods": ["GET"],
       "body": "none"
+    },
+    "codeload": {
+      "url": "https://codeload.github.com",
+      "credential": false,
+      "methods": ["GET"],
+      "body": "none"
     }
   },
   "adapter": {

@@ -412,8 +412,9 @@ impl Mapping {
     /// Whether every rest and sink route keeps the ruled source words:
     /// `owner`, `repo` and the project folder word `name` are `instance`
     /// words the host fills from the instance, `name` typed `tag` among
-    /// them on the two own-project fetch routes [`PROJECT_FOLDER_ROUTES`]
-    /// names and nowhere else the loader reaches (the credential rows
+    /// them on the own-project fetch and commit archive routes
+    /// [`PROJECT_FOLDER_ROUTES`] names and nowhere else the loader
+    /// reaches (the credential rows
     /// spell their own instance `name` through [`CREDENTIAL_WORDS`], and
     /// the persisted routes keep theirs as the graphql law pins it): the
     /// folder word names the project the host serves and is never a
@@ -459,10 +460,10 @@ impl Mapping {
                             matches!(v.name.as_str(), "owner" | "repo")
                                 // The project folder word is no general
                                 // licence either: the instance fills it
-                                // typed `tag` on the two own-project
-                                // fetch routes alone, the credential
-                                // rows spelling theirs through
-                                // [`CREDENTIAL_WORDS`].
+                                // typed `tag` on the own-project fetch
+                                // and commit archive routes alone, the
+                                // credential rows spelling theirs
+                                // through [`CREDENTIAL_WORDS`].
                                 || (v.name == "name"
                                     && v.ty == "tag"
                                     && PROJECT_FOLDER_ROUTES.contains(&r.operation.as_str()))
@@ -508,10 +509,17 @@ const LOCATORS: [&str; 7] = ["owner", "name", "repo", "org", "user", "account", 
 
 /// The routes whose whole answer is a file of the project the host
 /// serves: the two own-project fetch routes of the attachment fetch
-/// (tehas-app/tehas-plugin-github#144). Their folder word `name`, typed
-/// `tag`, is the third word the instance fills; the loader admits it on
-/// these two alone, as the carrier table names its one carried route.
-const PROJECT_FOLDER_ROUTES: [&str; 2] = ["blueprints.repo_asset", "blueprints.repo_file"];
+/// (tehas-app/tehas-plugin-github#144) and the store route of the
+/// commit archive, whose path names the project the host serves and
+/// no other (tehas-app/tehas-plugin-github#278, the manager's ruling).
+/// Their folder word `name`, typed `tag`, is the third word the
+/// instance fills; the loader admits it on these three alone, as the
+/// carrier table names its one carried route.
+const PROJECT_FOLDER_ROUTES: [&str; 3] = [
+    "blueprints.repo_asset",
+    "blueprints.repo_file",
+    "code_host.commit_archive",
+];
 
 // ---------------------------------------------------------- the carriers
 //

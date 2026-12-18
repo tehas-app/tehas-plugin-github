@@ -13,5 +13,9 @@
     "blueprints.fetch-repo-assets",
     "blueprints.fetch-repo-files",
     "blueprints.fetch-images"
+  ],
+  "followed": [
+    "blueprints.user_asset_s3",
+    "blueprints.file_objects"
   ]
 }

@@ -9,7 +9,9 @@
       "blueprints.user_file",
       "blueprints.repo_asset",
       "blueprints.repo_file",
-      "blueprints.image"
+      "blueprints.image",
+      "blueprints.user_asset_s3",
+      "blueprints.file_objects"
     ]
   },
   "served": [

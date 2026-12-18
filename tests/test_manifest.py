@@ -77,7 +77,11 @@ ORIGINS: dict[str, object] = {
     # The store of images pasted before the attachment folders, and the
     # storage the site sends asset fetches on to: both stand under no
     # credential, and their exact rows name the only addresses the fetch
-    # may reach (tehas-app/tehas-plugin-github#144).
+    # may reach (tehas-app/tehas-plugin-github#144). The images store is
+    # asked directly and 2.1 read those links, so it stands though no
+    # measured redirect goes to it: the manager's rule takes out origins
+    # that nothing asks and nothing redirects to, and this one is asked
+    # (tehas-app/tehas-plugin-github#278).
     "images": {
         "url": "https://user-images.githubusercontent.com",
         "credential": False,
@@ -86,6 +90,19 @@ ORIGINS: dict[str, object] = {
     },
     "user-asset": {
         "url": "https://github-production-user-asset-6210df.s3.amazonaws.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
+    # The source host a commit archive is redirected to, measured on a
+    # public project with a plain anonymous request
+    # (tehas-app/tehas-plugin-github#278): it takes no credential, and
+    # its one route names the archive path of the instance's own
+    # project. For a private project GitHub may add a query there; that
+    # hop is the host's half of tehas-app/tehas-factory#5526 and is
+    # written as not measured.
+    "codeload": {
+        "url": "https://codeload.github.com",
         "credential": False,
         "methods": ["GET"],
         "body": "none",
@@ -127,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "350bf198e47669814cffad8b04d6b79cb2e6ad4ae9a207ba029252d1681a3696"
+ROUTES_SHA256 = "ccef509d17dd2abcdb1ba510b58847ea77493166821cef937b4b928566825846"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
