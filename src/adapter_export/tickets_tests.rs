@@ -1,4 +1,4 @@
-use super::tests::{answered, served_of, through};
+use super::tests::{answered, refused, served_of, through};
 use super::*;
 use crate::transport::{Answer, Error};
 use serde_json::json;
@@ -18,6 +18,8 @@ use wit_site::GuestTickets;
 fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
         ("tickets", "notes", "tickets.notes"),
+        // The delta read, on the issues document of the three deltas.
+        ("tickets", "delta", "DeltaIssues"),
         // The ticket realm: the history, the edits, the links, the
         // lists, the vocabulary, the search and the closers. The
         // window last of the history walks the last document under
@@ -2137,26 +2139,201 @@ fn the_copied_fields_answer_empty() {
     );
 }
 
-/// What stood before stands: the delta read keeps refusing with no
-/// request, holding no parts on the change it never answers; the realm
-/// keeps the thirty served reads its table names; and the copied
-/// answers came with no read served beside them.
+/// With no naming the delta answers the ports' `Refused(Unsupported)`
+/// before any ask: a pass reads for the named project, and the copy
+/// asks nothing of a site whose project it does not know. The realm
+/// keeps the thirty one served reads its table names, the delta read
+/// among them since the three deltas landed.
 #[test]
-fn the_tickets_realm_answers_what_it_kept() {
+fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     let (got, asked) = through(Vec::new(), || Tickets::default().delta(None, 100));
+    refused(&got.expect_err("a delta of no named project answers as unwired, never half a pass"));
+    assert!(asked.is_empty(), "a refused read asks no host");
+    assert_eq!(
+        served_of("tickets").len(),
+        31,
+        "the reads the realm keeps, the delta joined and none left"
+    );
+}
+
+// ------------------------------------------------------------- the delta
+
+/// The seconds the composed answers stand at, and the epoch word the
+/// cursor marks them by.
+const DELTA_S0: &str = "2026-01-01T00:00:00Z";
+const DELTA_S1: &str = "2026-01-01T01:00:00Z";
+
+/// The naming every delta law stands on: the read answers for the
+/// project the host has named and no other.
+fn name_the_project() {
+    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
+        owner: "acme".to_string(),
+        name: "widget".to_string(),
+    });
+}
+
+/// One page of the deltas' issues question, its next cursor beside it.
+fn delta_issues_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
+    json!({"data": {"repository": {"issues": {
+        "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
+        "nodes": nodes,
+    }}}})
+    .to_string()
+    .into_bytes()
+}
+
+/// One issue node of the deltas' issues question, open or closed.
+fn delta_issue_node(
+    number: u64,
+    updated: &str,
+    text: &str,
+    closed: Option<&str>,
+) -> serde_json::Value {
+    json!({"number": number, "title": format!("Issue {number}"), "body": text,
+        "state": if closed.is_some() { "CLOSED" } else { "OPEN" },
+        "stateReason": null, "url": format!("https://github.com/acme/widget/issues/{number}"),
+        "createdAt": DELTA_S0, "updatedAt": updated,
+        "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
+        "issueType": null, "milestone": null,
+        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed})
+}
+
+/// The seconds the cursor marks `at` by, as the site writes it.
+fn delta_epoch(at: &str) -> i64 {
+    crate::reads_rest::epoch(at).expect("the site's second")
+}
+
+/// The tickets delta reads its issues oldest first, carries the cursor
+/// of the place it reached, gives the text apart from its markers and
+/// the parts the read asked none of as empty; and a cursor it did not
+/// write is refused before any ask.
+#[test]
+fn the_ticket_delta_reads_its_issues_and_carries_the_cursor() {
+    name_the_project();
+    let page = delta_issues_page(
+        vec![
+            delta_issue_node(7, DELTA_S0, "Text of seven.", None),
+            delta_issue_node(8, DELTA_S1, "Text of eight.", Some(DELTA_S1)),
+        ],
+        None,
+    );
+    let (got, asked) = through(vec![answered(200, &[], &page)], || {
+        Tickets::default().delta(None, 10)
+    });
+    let delta = got.expect("the first pass of the tickets delta");
+    let numbers: Vec<String> = delta
+        .tickets
+        .iter()
+        .map(|t| match &t.digest.key {
+            wit_site::TicketKey::Number(n) => n.clone(),
+            wit_site::TicketKey::Key(word) => format!("key:{word}"),
+        })
+        .collect();
+    assert_eq!(numbers, ["7", "8"], "oldest first, none lost");
+    assert_eq!(delta.tickets[0].text, "Text of seven.");
+    assert_eq!(
+        delta.tickets[1].closed,
+        Some(delta_epoch(DELTA_S1)),
+        "the closed word crosses with the change"
+    );
+    assert!(
+        delta.tickets.iter().all(|t| t.parts.is_empty()),
+        "the parts are the parts read's alone: this read asks none"
+    );
+    assert!(
+        delta.notes.is_empty(),
+        "a ticket's notes are the blueprint's comments"
+    );
+    assert!(!delta.more, "the list ended within the bound");
+    assert_eq!(
+        delta.next,
+        format!("v1 tickets i={}:8 c=- p=-", delta_epoch(DELTA_S1)),
+        "the cursor marks the second it got to, with the items taken in it"
+    );
+    assert_eq!(asked.len(), 1, "one question of the issues connection");
+    assert_eq!(asked[0].path, "/graphql");
+    assert!(
+        asked[0]
+            .body
+            .as_deref()
+            .is_some_and(|b| b.windows(11).any(|w| w == b"DeltaIssues")),
+        "the body names the persisted document, {:?}",
+        asked[0].body
+    );
+
+    // A cursor the module did not write is refused with nothing asked.
+    let (got, asked) = through(Vec::new(), || {
+        Tickets::default().delta(Some("v1 tickets i=12:1,1 c=- p=-".to_string()), 5)
+    });
     assert!(
         matches!(
             got,
             Err(wit_site::Outcome::Refused(
-                crate::bindings::tehas::adapter::outcome::Refusal::Unsupported
+                crate::bindings::tehas::adapter::outcome::Refusal::Invalid
             ))
         ),
-        "the delta read keeps its refusal: {got:?}"
+        "a mark of the same id twice is no text this module wrote: {got:?}"
     );
-    assert!(asked.is_empty(), "a refused read asks no host");
+    assert!(asked.is_empty(), "a refused cursor asks nothing");
+    let (got, asked) = through(Vec::new(), || {
+        Tickets::default().delta(Some("v1 changes i=- c=- p=-".to_string()), 5)
+    });
+    assert!(
+        matches!(
+            got,
+            Err(wit_site::Outcome::Refused(
+                crate::bindings::tehas::adapter::outcome::Refusal::Invalid
+            ))
+        ),
+        "one delta's cursor is never read as another's: {got:?}"
+    );
+    assert!(asked.is_empty(), "a refused cursor asks nothing");
+}
+
+/// The bound cuts the pass, not the history: the take gives what it
+/// can oldest first, says `more`, and the next pass reads the second
+/// it got to again whole while skipping only the items taken in it, so
+/// nothing is given twice and none is lost.
+#[test]
+fn the_ticket_delta_pages_on_by_its_cursor_with_none_given_twice() {
+    name_the_project();
+    let page = delta_issues_page(
+        vec![
+            delta_issue_node(7, DELTA_S0, "a", None),
+            delta_issue_node(8, DELTA_S1, "b", None),
+        ],
+        None,
+    );
+    let (first, _) = through(vec![answered(200, &[], &page)], || {
+        Tickets::default().delta(None, 1)
+    });
+    let first = first.expect("the first page");
+    assert_eq!(first.tickets.len(), 1, "the bound holds the pass");
+    assert!(
+        matches!(&first.tickets[0].digest.key, wit_site::TicketKey::Number(no) if no == "7"),
+        "the pass takes the first issue: {:?}",
+        first.tickets[0].digest.key
+    );
+    assert!(first.more, "one stands past the bound");
+    let (second, asked) = through(vec![answered(200, &[], &page)], || {
+        Tickets::default().delta(Some(first.next.clone()), 1)
+    });
+    let second = second.expect("the second page");
     assert_eq!(
-        served_of("tickets").len(),
-        30,
-        "the reads the realm keeps, none joined and none left"
+        second.tickets.len(),
+        1,
+        "the taken item is not given twice, and none is lost"
+    );
+    assert!(
+        matches!(&second.tickets[0].digest.key, wit_site::TicketKey::Number(no) if no == "8"),
+        "the taken item is not given twice: {:?}",
+        second.tickets[0].digest.key
+    );
+    assert!(!second.more, "the list ended within the bound");
+    // The second pass asks the document from the second its mark got to.
+    let body = String::from_utf8(asked[0].body.clone().expect("a persisted body")).expect("utf-8");
+    assert!(
+        body.contains(DELTA_S0),
+        "the since word crosses as the component's own variable: {body}"
     );
 }

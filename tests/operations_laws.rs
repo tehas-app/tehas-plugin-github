@@ -129,6 +129,9 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("SearchCount", "q", "text(255)")
                             | ("ClosedSince", "cursor", "cursor")
                             | ("ClosedSince", "since", "datetime")
+                            | ("DeltaIssues", "cursor", "cursor")
+                            | ("DeltaIssues", "since", "datetime")
+                            | ("DeltaPullsOldest", "cursor", "cursor")
                     ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
@@ -156,12 +159,18 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 "cursor"
                     if matches!(
                         route.operation.as_str(),
-                        "IssueList" | "SearchIssuesPage" | "ClosedSince"
+                        "IssueList"
+                            | "SearchIssuesPage"
+                            | "ClosedSince"
+                            | "DeltaIssues"
+                            | "DeltaPullsOldest"
                     ) =>
                 {
                     "adapter"
                 }
-                "since" if route.operation == "ClosedSince" => "adapter",
+                "since" if matches!(route.operation.as_str(), "ClosedSince" | "DeltaIssues") => {
+                    "adapter"
+                }
                 "q" if matches!(route.operation.as_str(), "SearchIssuesPage" | "SearchCount") => {
                     "adapter"
                 }
@@ -362,13 +371,26 @@ const MARK_EXCEPTIONS: [(&str, &str); 6] = [
 /// by the ruling, so the page cursor the component gives itself follows
 /// the rules of the table for words of its kind; the closed stamp needs
 /// no row, its `DateTime!` and the table's `datetime` agree, and the
-/// milestone of the target stays the port call's word.
-const CURSOR_EXCEPTIONS: [(&str, &str); 4] = [
+/// milestone of the target stays the port call's word. Beside these the
+/// two documents of the deltas, whose paging cursors are likewise plain
+/// `String`s of their documents held to the table's word `cursor`, the
+/// words the component gives itself as it pages the lists over (the
+/// deltas' own passes, tehas-app/tehas-plugin-github#143).
+const CURSOR_EXCEPTIONS: [(&str, &str); 6] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
     ("BoardTargetClosers", "after"),
+    ("DeltaIssues", "cursor"),
+    ("DeltaPullsOldest", "cursor"),
 ];
+
+/// The ruled deviation of the deltas' issues document: the stamp of the
+/// changed-since filter, a nullable `DateTime` of the document, held to
+/// the committed plain word `datetime`, the shape the table's checks
+/// take (the deltas' own passes, tehas-app/tehas-plugin-github#143);
+/// any other stamp disagreement fails here.
+const SINCE_EXCEPTIONS: [(&str, &str); 1] = [("DeltaIssues", "since")];
 
 /// Whether the word is `text(N)` with N a positive integer, the table's
 /// own text.
@@ -484,7 +506,9 @@ fn declared(text: &str) -> Result<Vec<(String, String)>, String> {
 /// committed scalar word `bigid` until the host has an id type
 /// (tehas-app/tehas-factory#4604), and the four paging cursors of the
 /// board's closed and target reads, each a `String` of its document,
-/// held to the table's `cursor`; any other disagreement fails here.
+/// held to the table's `cursor`, beside the deltas' two cursors of the
+/// same ruling and the deltas' changed-since stamp of [`SINCE_EXCEPTIONS`];
+/// any other disagreement fails here.
 #[test]
 fn the_variable_words_of_the_routes_agree_with_their_documents() {
     let m = committed();
@@ -528,6 +552,17 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
                 if document_ty != "String" || held != Some("cursor") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no String of the ruling",
+                        route.operation,
+                        name,
+                        held.unwrap_or("<none>"),
+                    ));
+                }
+                continue;
+            }
+            if SINCE_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+                if document_ty != "DateTime" || held != Some("datetime") {
+                    failures.push(format!(
+                        "{}\t{}\t{}\t{document_ty} is no DateTime of the ruling",
                         route.operation,
                         name,
                         held.unwrap_or("<none>"),

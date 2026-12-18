@@ -155,6 +155,17 @@ const COMPOSING_LAWS: &[&str] = &[
     // page the window walks.
     "the_ticket_with_a_window_of_history_pages_beside_the_digest",
     "the_activity_last_window_walks_the_last_document_under_the_pages_marks",
+    // The three deltas: no recording of the issues and pull requests
+    // connections of the cursor answers stands here yet, and each law
+    // holds what no single recording gives (the take across the two
+    // lists, the marks of a second, the page the changes cursor
+    // resumes at). The comment pages they ride are rest answers
+    // composed beside them.
+    "the_ticket_delta_reads_its_issues_and_carries_the_cursor",
+    "the_ticket_delta_pages_on_by_its_cursor_with_none_given_twice",
+    "the_blueprint_delta_takes_issues_and_their_comments",
+    "the_change_delta_takes_pull_requests_and_their_comments_alone",
+    "the_change_delta_resumes_at_the_page_its_cursor_holds",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

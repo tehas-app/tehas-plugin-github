@@ -562,6 +562,9 @@ fn a_recent_tags_ask_of_none_is_refused_before_any_request() {
 #[test]
 fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
+        // The delta read, on the pull requests document beside the
+        // comments list the two carrying deltas share.
+        ("code_host", "delta", "DeltaPullsOldest"),
         ("code_host", "releases", "code_host.releases"),
         ("code_host", "branch", "Branch"),
         ("code_host", "resolve-tag", "OneTag"),
@@ -596,6 +599,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // The reads of one repository and one issue over rest.
         ("code_host", "facts", "repos.get"),
         ("code_host", "remote", "repos.get"),
+        ("code_host", "delta-comments", "deltas.comments"),
         ("code_host", "change", "pulls.get"),
         ("code_host", "change-comments", "tickets.notes"),
         ("code_host", "change-files", "BoardMoreFiles"),
@@ -780,4 +784,201 @@ fn the_activity_last_window_walks_the_last_document_under_the_pages_marks() {
     );
     let push = &took.items[0];
     assert_eq!(push.committed, Some(1_795_161_600), "the push carries its commit's own time");
+}
+
+// ------------------------------------------------------------- the delta
+
+/// The seconds the composed answers stand at.
+const DELTA_S0: &str = "2026-01-01T00:00:00Z";
+const DELTA_S1: &str = "2026-01-01T01:00:00Z";
+
+/// The naming every delta law stands on: the read answers for the
+/// project the host has named and no other.
+fn name_the_project() {
+    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
+        owner: "acme".to_string(),
+        name: "widget".to_string(),
+    });
+}
+
+/// One page of the deltas' pull requests question, its next cursor
+/// beside it.
+fn delta_changes_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
+    serde_json::json!({"data": {"repository": {"pullRequests": {
+        "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
+        "nodes": nodes,
+    }}}})
+    .to_string()
+    .into_bytes()
+}
+
+/// One pull request node of it, open on a clean merge.
+fn delta_pr_node(number: u64, updated: &str) -> serde_json::Value {
+    serde_json::json!({"number": number, "title": format!("Change {number}"),
+        "url": format!("https://github.com/acme/widget/pull/{number}"),
+        "state": "OPEN", "isDraft": false, "isCrossRepository": false,
+        "headRefName": format!("feature/issue-{number}"),
+        "headRefOid": "0123456789abcdef0123456789abcdef01234567",
+        "baseRefName": "main",
+        "baseRefOid": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+        "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN",
+        "createdAt": DELTA_S0, "updatedAt": updated, "lastEditedAt": null,
+        "mergedAt": null, "closedAt": null,
+        "additions": 3, "deletions": 1, "changedFiles": 1,
+        "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
+        "editor": null, "mergedBy": null, "mergeCommit": null, "renames": {"nodes": []},
+        "labels": {"totalCount": 0, "nodes": []},
+        "closingIssuesReferences": {"totalCount": 0, "nodes": []}})
+}
+
+/// One comment row of the repository's comments list: the list carries
+/// the issue link and no pull request link, whatever item the comment
+/// stands on (tehas-factory#5006), so the changes read matches each
+/// comment to a change by the number that link names.
+fn delta_comment_row(id: u64, number: u64, text: &str, updated: &str) -> serde_json::Value {
+    serde_json::json!({"id": id,
+        "html_url": format!("https://github.com/acme/widget/issues/{number}#issuecomment-{id}"),
+        "issue_url": format!("https://api.github.com/repos/acme/widget/issues/{number}"),
+        "body": text,
+        "user": {"login": "octo-person", "id": 101, "type": "User"},
+        "created_at": DELTA_S0, "updated_at": updated})
+}
+
+/// The changes delta takes the pull requests and the comments on them:
+/// the list carries the issue link alone, so a comment stands on a
+/// change when that link names one this pass read, a comment of an
+/// item the item read holds not is passed over by the probe, and a
+/// cursor of another delta is refused before any ask.
+#[test]
+fn the_change_delta_takes_pull_requests_and_their_comments_alone() {
+    name_the_project();
+    let page = delta_changes_page(vec![delta_pr_node(9, DELTA_S0)], None);
+    let comments = serde_json::Value::Array(vec![
+        delta_comment_row(501, 7, "On an issue, not a change.", DELTA_S1),
+        delta_comment_row(502, 9, "On the pull request.", DELTA_S1),
+    ])
+    .to_string()
+    .into_bytes();
+    // The probe of number 7: the site holds no pull request of it, so
+    // the comment is passed over and the mark moves past it.
+    let gone = Ok(transport::Answer {
+        status: 404,
+        headers: Vec::new(),
+        body: b"{}".to_vec(),
+    });
+    let (got, asked) = through(
+        vec![
+            super::tests::answered(200, &[], &page),
+            super::tests::answered(200, &[], &comments),
+            gone,
+        ],
+        || CodeHost::default().delta(None, 10),
+    );
+    let delta = got.expect("the changes delta");
+    assert_eq!(delta.changes.len(), 1, "the one change this pass read");
+    assert_eq!(delta.changes[0].no, "9");
+    assert_eq!(delta.comments.len(), 1, "only the comment on the change");
+    assert_eq!(delta.comments[0].0, "9");
+    assert_eq!(delta.comments[0].1.id, "502");
+    assert_eq!(delta.comments[0].1.body, "On the pull request.");
+    assert!(!delta.more, "both lists ended within the bound");
+    assert!(delta.next.starts_with("v1 changes i="), "{}", delta.next);
+    assert!(delta.next.contains("c="), "the comments mark stands too");
+    assert_eq!(asked.len(), 3, "the page, the list, and one probe");
+    assert_eq!(asked[0].path, "/graphql");
+    assert!(
+        asked[0]
+            .body
+            .as_deref()
+            .is_some_and(|b| b.windows(16).any(|w| w == b"DeltaPullsOldest")),
+        "the body names the persisted document, {:?}",
+        asked[0].body
+    );
+    assert_eq!(
+        asked[1].path, "/repos/{owner}/{repo}/issues/comments",
+        "the comments ride their own rest route"
+    );
+    assert_eq!(
+        asked[2].path, "/repos/{owner}/{repo}/pulls/{number}",
+        "the probe rides the standing change read's row"
+    );
+
+    // A cursor this module did not write, of any list, is refused
+    // before any ask.
+    for bad in [
+        "v1 tickets i=- c=- p=-",
+        "v2 changes i=- c=- p=-",
+        "v1 changes i=- c=-",
+        "v1 changes i=- c=- q=-",
+        "v1 changes i=x c=- p=-",
+    ] {
+        let (got, asked) = through(Vec::new(), || {
+            CodeHost::default().delta(Some(bad.to_string()), 5)
+        });
+        assert!(
+            matches!(
+                got,
+                Err(wit_site::Outcome::Refused(
+                    crate::bindings::tehas::adapter::outcome::Refusal::Invalid
+                ))
+            ),
+            "{bad} is no text this module wrote"
+        );
+        assert!(asked.is_empty(), "a refused cursor asks nothing: {bad}");
+    }
+}
+
+/// The changes cursor holds the page of the site's list it resumes at,
+/// and the next pass asks the document from it: the `after` the read
+/// carries is the component's own word of the document's `$cursor`,
+/// and a page word of a cursor of the changes list is kept whole.
+#[test]
+fn the_change_delta_resumes_at_the_page_its_cursor_holds() {
+    name_the_project();
+    let first = delta_changes_page(vec![delta_pr_node(9, DELTA_S0)], Some("Y3Vyc29yOjE="));
+    let second = delta_changes_page(
+        vec![delta_pr_node(9, DELTA_S0), delta_pr_node(10, DELTA_S1)],
+        None,
+    );
+    let empty = b"[]".to_vec();
+    // The first pass takes one change of the two-page list: the bound
+    // holds the pass at one, `more` waits, and the cursor names the
+    // page of the item the bound left.
+    let (one, asked) = through(
+        vec![
+            super::tests::answered(200, &[], &first),
+            super::tests::answered(200, &[], &second),
+            super::tests::answered(200, &[], &empty),
+        ],
+        || CodeHost::default().delta(None, 1),
+    );
+    let one = one.expect("the first pass");
+    assert_eq!(one.changes.len(), 1);
+    assert!(one.more, "the page says more follows");
+    assert!(
+        one.next.ends_with(" p=Y3Vyc29yOjE="),
+        "the cursor resumes at the page of the first change not taken: {}",
+        one.next
+    );
+    let opened =
+        String::from_utf8(asked[0].body.clone().expect("a persisted body")).expect("utf-8");
+    assert!(
+        !opened.contains("cursor"),
+        "the first pass has no page to resume at: {opened}"
+    );
+    let (two, asked) = through(
+        vec![
+            super::tests::answered(200, &[], &second),
+            super::tests::answered(200, &[], &empty),
+        ],
+        || CodeHost::default().delta(Some(one.next.clone()), 10),
+    );
+    let two = two.expect("the second pass");
+    let nos: Vec<&str> = two.changes.iter().map(|c| c.no.as_str()).collect();
+    assert_eq!(nos, ["10"], "nine was taken, ten was not, none twice");
+    let body = String::from_utf8(asked[0].body.clone().expect("a persisted body")).expect("utf-8");
+    assert!(
+        body.contains("Y3Vyc29yOjE="),
+        "the next pass asks the document from the page the cursor holds: {body}"
+    );
 }
