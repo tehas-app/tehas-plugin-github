@@ -925,6 +925,17 @@ mod tests {
         }
     }
 
+    /// The words the host took at its own pages and fills at the last
+    /// trusted hop: the sign-in's code and callback, the setup code.
+    fn host_taken(v: &Values) -> Taken {
+        let mut t = Taken::default();
+        let code = v.code.as_ref().expect("the host took a code");
+        t.set("code", Val::Text(code.expose().to_string()));
+        let back = v.back.as_ref().expect("the host gave a callback");
+        t.set("back", Val::Text(back.clone()));
+        t
+    }
+
     fn full_grant() -> Vec<(&'static str, &'static str)> {
         vec![
             ("contents", "write"),
@@ -1595,9 +1606,10 @@ mod tests {
         let r = reach();
         let v = values();
         let row = conversion_row();
+        let mut t = host_taken(&v);
         let rendered = row
-            .render(&r, &v, &Taken::default())
-            .expect("the code fills its path");
+            .render(&r, &v, &t)
+            .expect("the code fills its path, taken by the host");
         assert!(
             rendered.path.contains("CODE-9_x"),
             "the path holds the code"
@@ -1607,7 +1619,6 @@ mod tests {
             !row.record().contains("CODE"),
             "the record is the template (3.6)"
         );
-        let mut t = Taken::default();
         let body = json::write(&obj(vec![
             ("token", Word::Text("ghp_person123".to_string())),
             (
@@ -1665,9 +1676,8 @@ mod tests {
         let r = reach();
         let v = values();
         let row = exchange_row();
-        let rendered = row
-            .render(&r, &v, &Taken::default())
-            .expect("the exchange renders");
+        let t = host_taken(&v);
+        let rendered = row.render(&r, &v, &t).expect("the exchange renders");
         let body = String::from_utf8(rendered.body.unwrap()).unwrap();
         assert!(body.contains("\"client_id\":\"Iv1.abc\""));
         assert!(
@@ -1685,10 +1695,10 @@ mod tests {
             "no client, no exchange"
         );
         // A code of no code's shape refuses the render whole.
-        let mut wild = values();
-        wild.code = Some(Secret::new("has space".to_string()));
+        let mut wild = host_taken(&v);
+        wild.set("code", Val::Text("has space".to_string()));
         assert!(
-            row.render(&r, &wild, &Taken::default()).is_err(),
+            row.render(&r, &v, &wild).is_err(),
             "a code with a space is no code"
         );
     }
