@@ -1,9 +1,11 @@
 {
   "name": "tickets.filed_by",
   "reads": [
+    "identity.user_by_id",
     "tickets.filed_by"
   ],
   "entry_rows": [
-    "tickets.filed-by"
+    "tickets.filed-by",
+    "tickets.filed-by-account"
   ]
 }

@@ -7,7 +7,10 @@
     "operations": [
       "tickets.find_marked",
       "tickets.find_marked_issue",
-      "tickets.find_marked_comments"
+      "tickets.find_marked_comments",
+      "BodyEdit",
+      "IssueCommentEdits",
+      "identity.permission"
     ]
   },
   "served": [
@@ -28,6 +31,24 @@
       "method": "find-marked-comments",
       "operation": "tickets.find_marked_comments",
       "order": 740
+    },
+    {
+      "port": "tickets",
+      "method": "find-marked-edit",
+      "operation": "BodyEdit",
+      "order": 750
+    },
+    {
+      "port": "tickets",
+      "method": "find-marked-note-edits",
+      "operation": "IssueCommentEdits",
+      "order": 760
+    },
+    {
+      "port": "tickets",
+      "method": "find-marked-standing",
+      "operation": "identity.permission",
+      "order": 770
     }
   ]
 }

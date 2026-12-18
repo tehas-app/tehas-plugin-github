@@ -488,6 +488,32 @@ fn ask_question<A: Ask, V>(
     read(&answer.body).map_err(unread)
 }
 
+/// The body's last edit, asked by the component's own number: the
+/// document holds its number as the adapter's word, so a read that
+/// knows the number carries it with the question (the marked search
+/// asks it per hit and carries no call's number beside,
+/// tehas-app/tehas-plugin-github#196). The site's word that it holds
+/// no such issue is `NotFound`, as for every question of one issue.
+pub(crate) fn ask_body_edit<A: Ask>(
+    host: &mut A,
+    number: u64,
+) -> Result<(Option<i64>, Option<wit_site::Account>), Outcome> {
+    let answer = host.ask(
+        BODY_EDIT,
+        Call {
+            arguments: Vec::new(),
+            query: Vec::new(),
+            variables: vec![("number".to_string(), number.to_string())],
+            body: None,
+            trigger: None,
+        },
+    )?;
+    if reads_graphql::holds_none(&answer.body, reads_graphql::ASKED_ISSUE) {
+        return Err(Outcome::NotFound);
+    }
+    reads_graphql::body_edit(&answer.body).map_err(unread)
+}
+
 /// A read made once more when it comes out `Unread(Inconsistent)`: the
 /// issue changed under it (`port/blueprints.rs`, `twice`).
 fn twice<A: Ask, T>(
@@ -523,7 +549,7 @@ pub fn blueprint<A: Ask>(
     let read = |host: &mut A| -> Result<wit_site::Blueprint, Outcome> {
         let issue = ask_issue(host, number)?;
         let (edited, editor) = match issue.touched() {
-            true => ask_question(host, BODY_EDIT, reads_graphql::body_edit)?,
+            true => ask_body_edit(host, number)?,
             false => (None, None),
         };
         let comments = match notes {
@@ -1338,7 +1364,7 @@ pub fn work_item<A: Ask>(
     }
     let beside = beside.map_err(unread)?;
     let (edited, editor) = match issue.touched() {
-        true => ask_question(host, BODY_EDIT, reads_graphql::body_edit)?,
+        true => ask_body_edit(host, number)?,
         false => (None, None),
     };
     let depth = wit_site::Depth::Cut(wit_out::DepthCut { notes: 0 });

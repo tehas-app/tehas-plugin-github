@@ -959,6 +959,14 @@ const SERVED_READS: &[ServedRead] = &[
         method: "may-write",
         operation: "identity.permission",
     },
+    // The account read of the filed read: the login under which
+    // the list is asked, the stable id having named the account
+    // first (tehas-plugin-github#104).
+    ServedRead {
+        port: "tickets",
+        method: "filed-by-account",
+        operation: "identity.user_by_id",
+    },
     ServedRead {
         port: "board",
         method: "work-item-events",
@@ -996,13 +1004,28 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "tickets",
+        method: "find-marked-edit",
+        operation: "BodyEdit",
+    },
+    ServedRead {
+        port: "tickets",
         method: "note-edits",
+        operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "find-marked-note-edits",
         operation: "IssueCommentEdits",
     },
     ServedRead {
         port: "tickets",
         method: "note-edits-comment",
         operation: "comments.get",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "find-marked-standing",
+        operation: "identity.permission",
     },
     // @registry:end served-reads
 ];

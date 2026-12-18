@@ -31,7 +31,8 @@ fn json(name: &str) -> Value {
 }
 
 /// One request the fake was asked: the operation, the arguments and the
-/// query pairs of its call.
+/// query pairs of its call. The variables stand beside in their own
+/// list, kept for the one read that carries a word of its own.
 type Asked = (String, Vec<(String, String)>, Vec<(String, String)>);
 
 /// The fake transport keyed by operation name: each operation answers
@@ -42,6 +43,11 @@ type Asked = (String, Vec<(String, String)>, Vec<(String, String)>);
 struct Fake {
     answers: BTreeMap<String, VecDeque<Result<Answered, Outcome>>>,
     asked: Vec<Asked>,
+    /// The variables each call carried, beside [`Fake::asked`] in the
+    /// same order: empty on every ask of these reads, save the body
+    /// edit document of a read that knows its number
+    /// (tehas-app/tehas-plugin-github#196).
+    vars: Vec<(String, Vec<(String, String)>)>,
 }
 
 impl Fake {
@@ -85,10 +91,28 @@ impl Ask for Fake {
             call.arguments.clone(),
             call.query.clone(),
         ));
-        assert!(
-            call.variables.is_empty(),
-            "{operation}: a variable of the call's own"
-        );
+        self.vars
+            .push((operation.to_string(), call.variables.clone()));
+        // Every ask of these reads carries no variable of its own,
+        // save the body edit document of a read that knows its
+        // number, which carries the number with the question
+        // (tehas-app/tehas-plugin-github#196).
+        if operation == "BodyEdit" {
+            assert_eq!(
+                call.variables.len(),
+                1,
+                "the body document carries its number alone"
+            );
+            assert_eq!(
+                call.variables[0].0, "number",
+                "the carried word is the number"
+            );
+        } else {
+            assert!(
+                call.variables.is_empty(),
+                "{operation}: a variable of the call's own"
+            );
+        }
         assert!(call.body.is_none(), "{operation}: a read sends no body");
         let Some(queue) = self.answers.get_mut(operation) else {
             return Err(Outcome::Refused(Refusal::Invalid));
@@ -369,10 +393,17 @@ fn a_blueprint_changed_since_it_was_opened_asks_its_last_edit() {
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let b = reads_issue::blueprint(&mut host, "7", &depth).expect("the blueprint");
     assert_eq!(host.operations(), vec!["issues.get", "BodyEdit"]);
+    assert!(
+        host.asked[1].1.is_empty() && host.asked[1].2.is_empty(),
+        "the route takes no argument and no query of the caller"
+    );
     assert_eq!(
-        host.asked[1].1,
-        Vec::<(String, String)>::new(),
-        "the host fills it"
+        host.vars[1],
+        (
+            "BodyEdit".to_string(),
+            vec![("number".to_string(), "7".to_string())]
+        ),
+        "the read that knows the number carries it with the question"
     );
     assert_eq!(b.edited, Some(1795248000), "2026-11-21T08:00:00Z");
     let editor = b.editor.as_ref().expect("an editor");

@@ -84,7 +84,7 @@
           },
           "keys": {},
           "credential": "factory",
-          "methods": ["identity.assignable", "ticket-writes.assign"]
+          "methods": ["identity.assignable", "ticket-writes.assign", "tickets.filed_by"]
         },
         {
           "origin": "api",
