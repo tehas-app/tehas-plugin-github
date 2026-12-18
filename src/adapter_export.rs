@@ -2352,6 +2352,42 @@ impl wit_site::Guest for Site {
     fn marker_text(marker: wit_site::Marker) -> String {
         MARKER_RENDER(&marker).unwrap_or_default()
     }
+
+    /// The items `text` names: refused here, no name at all. The
+    /// component reads no text for names and asks no one for a
+    /// standing item: what a copy does not name, it never claims.
+    fn names_in(_text: String) -> Vec<wit_site::Named> {
+        Vec::new()
+    }
+
+    /// The project a git remote names: refused here, None. The
+    /// component holds no host's reading of a remote and asks no one
+    /// for a project: a remote of no known host names nothing, and no
+    /// remote names one here.
+    fn project_of(_remote: wit_site::GitRemote) -> Option<wit_site::ProjectName> {
+        None
+    }
+
+    /// The address of a page: refused here, None. The component knows
+    /// the instance's pages only as the web words build them from the
+    /// host's naming, and answers no page of its own.
+    fn page(_page: wit_site::SitePage) -> Option<wit_site::WebLink> {
+        None
+    }
+
+    /// Whether `text` holds a marker of ours: the safe word, true. The
+    /// component reads no text for markers of its own, and a text it
+    /// cannot tell may not be written out as it stands.
+    fn holds_marker(_text: String) -> bool {
+        true
+    }
+
+    /// The address git records for an account's commits: refused here,
+    /// None. The component keeps no rule of the site for an email and
+    /// asks no one for one.
+    fn commit_email(_who: wit_site::Account) -> Option<String> {
+        None
+    }
 }
 
 /// The document a read of changes asks, by what of a change filter it

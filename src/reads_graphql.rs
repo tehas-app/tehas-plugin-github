@@ -1094,6 +1094,9 @@ fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
                 marks_held.push(wit_site::MarkHeld {
                     mark: mark.clone(),
                     id: id.to_string(),
+                    // The making time is the site's to keep; the read
+                    // does not ask for it and never holds one.
+                    created: None,
                 });
             }
             marks.push(mark);
@@ -2128,7 +2131,10 @@ fn edits_page_of(body: &[u8]) -> Read<Option<EditsPage>> {
         if last_edited.is_some() != editor.is_some() {
             return Some(Err(Unread::Inconsistent));
         }
-        let versions = node.get("userContentEdits").filter(|c| !c.is_null())?.clone();
+        let versions = node
+            .get("userContentEdits")
+            .filter(|c| !c.is_null())?
+            .clone();
         read.push(EditsNode {
             id,
             editor,
@@ -2439,6 +2445,9 @@ fn marks_held_answer(body: &[u8]) -> Read<wit_site::WholeMarkHeld> {
         out.push(wit_site::MarkHeld {
             mark,
             id: id.to_string(),
+            // The making time is the site's to keep; the read may see
+            // the word and holds none.
+            created: None,
         });
     }
     Some(Ok(out))
@@ -2882,6 +2891,10 @@ fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> 
             Some(wit_site::Part {
                 key: ref_ticket_of(node, here)?,
                 open: open_of(text(node, "state")?)?,
+                // The title and the link are the site's to keep; the
+                // read may see the words and holds none.
+                title: None,
+                link: None,
             })
         })
         .collect::<Option<Vec<_>>>()?;
