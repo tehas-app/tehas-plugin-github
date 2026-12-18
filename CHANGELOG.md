@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The list of changes is read page by page, up to ten pages, so a filter by author, closing issue, merge time, update time or several marks answers for a busy project too, where it refused before (tehas-app/tehas-plugin-github#145)
 
 ## v2.0.0-alpha.9 (2026-12-18)
 

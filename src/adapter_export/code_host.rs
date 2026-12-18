@@ -187,29 +187,34 @@ impl wit_site::GuestCodeHost for CodeHost {
     }
 
     /// A served persisted read: the body names `PullsList` and gives no
-    /// variable (the host fills the states, the head, the mark, the
-    /// order and the page from the port call in flight), and the 2xx
-    /// answer reads into the ports' whole of changes: a page that may
-    /// hold more is no whole answer, and a change that cannot be read
-    /// whole is no answer, fail closed. The filter is kept: what the
-    /// pulls list cannot carry is refused before any request
+    /// variable but the page cursor the walk carries (the host fills the
+    /// states, the head, the marks, the order and the direction from the
+    /// port call in flight), and the list is read to its end by the
+    /// realm half ([`crate::reads_changes::changes`]): every page's
+    /// count the same, every change number once, the walk ending where
+    /// the count is met, ten pages at most, the bound cutting what the
+    /// caller will not take. A change that cannot be read whole is no
+    /// answer, fail closed. The filter is kept: what the pulls list
+    /// cannot carry is refused before any request
     /// ([`change_filter_carried`]), and a list the site filtered that
     /// names a change of another state, head or mark than asked is
     /// `Unread(Inconsistent)` ([`all_asked`]).
     ///
-    /// An author, closing blueprints, a merge time and an update time are
-    /// filtered here, on the fields the list selects, as the factory's
-    /// port filters them; an author of the handle's own reads the list
-    /// beside the account asking (`PullsListViewer`). Such a list is
-    /// answered from a whole page alone: a page that says more follows
-    /// is refused, `Refused(Unsupported)`, recorded, never a part of the
-    /// list filtered (the next page's cursor is no word the host fills);
-    /// the changes it takes come in the order of their numbers. Numbers
-    /// read the changes by number (`PullsByNumber`, or
-    /// `PullsByNumberViewer` beside the account asking), up to the
-    /// document's ten aliases, each number answered the one asked or
-    /// the read `Unread(Inconsistent)`; a number the site holds not is
-    /// no change taken.
+    /// An author, closing blueprints, a merge time, an update time and
+    /// more marks than one are filtered here, on the fields the list
+    /// selects, as the factory's port filters them; an author of the
+    /// handle's own reads the list beside the account asking
+    /// (`PullsListViewer`), every page naming the asking account or the
+    /// read failing `Unread(Malformed)`. The walk hands back what
+    /// [`change_taken`] takes of every page it read, in the order of
+    /// their numbers; the site narrows the pages by its own words alone
+    /// (its labels taking any of several marks where the ask means every
+    /// one, so the every-one holds stands here). Numbers read the
+    /// changes by number (`PullsByNumber`, or `PullsByNumberViewer`
+    /// beside the account asking), up to the document's ten aliases,
+    /// each number answered the one asked or the read
+    /// `Unread(Inconsistent)`; a number the site holds not is no change
+    /// taken.
     fn changes(
         &self,
         filter: wit_site::ChangeFilter,
@@ -223,37 +228,39 @@ impl wit_site::GuestCodeHost for CodeHost {
         if !filter.numbers.is_empty() {
             return self.changes_by_number(&filter, bound);
         }
-        if !filtered_by_the_component(&filter) {
-            let (method, read): (&str, Reader<wit_site::WholeChangeDigest>) = match filter.bodies {
-                true => ("changes-bodies", read_changes_bodies),
-                false => ("changes", read_changes),
-            };
-            let changes = self.read_words("code_host", method, no_words(), read)?;
-            if !all_asked(&filter, &changes) {
-                return Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)));
-            }
-            return self.within("code_host", changes, bound);
-        }
         let me = matches!(filter.author, Some(world::Author::Me));
-        let (method, read): (&str, Reader<crate::reads_graphql::PullsPage>) =
-            match (me, filter.bodies) {
-                (false, false) => ("changes", read_pulls_page),
-                (true, false) => ("changes-viewer", read_pulls_page),
-                (false, true) => ("changes-bodies", read_pulls_page_bodies),
-                (true, true) => ("changes-viewer-bodies", read_pulls_page_bodies),
-            };
-        let page = self.read_words("code_host", method, no_words(), read)?;
-        if page.more {
-            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        let (operation, read): (&str, crate::reads_changes::PageReader) = match (me, filter.bodies)
+        {
+            (false, false) => (crate::reads_changes::PULLS_LIST, crate::reads_changes::page),
+            (true, false) => (
+                crate::reads_changes::PULLS_LIST_VIEWER,
+                crate::reads_changes::page,
+            ),
+            (false, true) => (
+                crate::reads_changes::PULLS_LIST_BODIES,
+                crate::reads_changes::page_bodies,
+            ),
+            (true, true) => (
+                crate::reads_changes::PULLS_LIST_VIEWER_BODIES,
+                crate::reads_changes::page_bodies,
+            ),
+        };
+        let filtered = filtered_by_the_component(&filter);
+        let mut asker = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        let mut keeps = |viewer: Option<&str>, change: &wit_site::ChangeDigest| -> bool {
+            !filtered || change_taken(&filter, viewer, change)
+        };
+        let changes = crate::reads_changes::changes(
+            &mut asker, operation, &filter, me, bound, read, &mut keeps,
+        )
+        .map_err(|outcome| self.recorded("code_host", outcome))?;
+        if !filtered && !all_asked(&filter, &changes) {
+            return Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)));
         }
-        let viewer = self.viewer_asked(me, page.viewer)?;
-        let mut taken: Vec<wit_site::ChangeDigest> = page
-            .changes
-            .into_iter()
-            .filter(|change| change_taken(&filter, viewer.as_deref(), change))
-            .collect();
-        taken.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
-        self.within("code_host", taken, bound)
+        self.within("code_host", changes, bound)
     }
 
     /// The pull request's rest read, its pages of conversation

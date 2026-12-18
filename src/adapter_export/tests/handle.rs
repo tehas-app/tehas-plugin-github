@@ -2429,25 +2429,11 @@ fn a_graphql_answer_composed_in_any_other_law_fails_it() {
 /// on what a page answers is held by the law named beside it.
 #[test]
 fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
-    use crate::bindings::tehas::adapter::outcome::State;
     let epic = || wit_site::Mark::Epic;
-    let running = || wit_site::Mark::State(State::Running);
     let all = || change_filter(world::ChangeStates::All);
     let open = || change_filter(world::ChangeStates::Open);
     let key = || wit_site::TicketKey::Key("ABC-1".to_string());
     let before: Vec<(&str, bool)> = vec![
-            (
-                "code_host.changes carrying more than one mark",
-                refused_unasked(|| {
-                    CodeHost::default().changes(
-                        wit_site::ChangeFilter {
-                            carrying: vec![epic(), running()],
-                            ..all()
-                        },
-                        100,
-                    )
-                }),
-            ),
             (
                 "code_host.changes with more than ten numbers",
                 refused_unasked(|| {
@@ -2577,8 +2563,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
         ];
     // Refused on what a page answers; each held by the law named.
     let on_a_page = [
-            // a_filtered_changes_read_refuses_a_page_that_says_more_follow
-            "code_host.changes with an author, closing blueprints, a merge time or an update time, on a page that says more follows",
             // the_boards_siblings_and_files_refuse_a_page_they_cannot_read_on
             "board.open-changes with siblings, on a page that says more follows",
             "board.open-changes with files that run to a second page",

@@ -3681,8 +3681,8 @@
         },
         {
           "name": "after",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "states",
@@ -3734,8 +3734,8 @@
         },
         {
           "name": "after",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "states",
@@ -3787,8 +3787,8 @@
         },
         {
           "name": "after",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "states",
@@ -3840,8 +3840,8 @@
         },
         {
           "name": "after",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "states",

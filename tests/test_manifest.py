@@ -111,7 +111,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "7dfa0a79b2b80d8b52209f88cb89d23e3a1469d904c0300dc8db87ea24d9ba2c"
+ROUTES_SHA256 = "339be1c7cc41e3408f4ac66e408a1cac6e2fc129a9cb1686eee19e7a116f6033"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -339,6 +339,18 @@ class Data(unittest.TestCase):
                     in ("IssueEventsLast", "PullEventsLast")
                     and name == "cursor"
                 ) or (
+                    # The changes walk: the page cursor the walked pulls
+                    # list carries, on the list, its viewer twin and the
+                    # two Bodies twins (tehas-app/tehas-plugin-github#145).
+                    route.get("operation")
+                    in (
+                        "PullsList",
+                        "PullsListBodies",
+                        "PullsListViewer",
+                        "PullsListViewerBodies",
+                    )
+                    and name == "after"
+                ) or (
                     # The walks of the filtered tickets reads: the page
                     # mark the walked pages carry, the stamp of the
                     # closed walk, and the search string of the walked
@@ -385,6 +397,10 @@ class Data(unittest.TestCase):
                             ("DeltaIssues", "cursor", "cursor"),
                             ("DeltaIssues", "since", "datetime"),
                             ("DeltaPullsOldest", "cursor", "cursor"),
+        ("PullsList", "after", "cursor"),
+        ("PullsListBodies", "after", "cursor"),
+        ("PullsListViewer", "after", "cursor"),
+        ("PullsListViewerBodies", "after", "cursor"),
                         ),
                         f"{route.get('operation')}: {name} is no ruled adapter word",
                     )

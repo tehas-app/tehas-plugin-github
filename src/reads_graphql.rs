@@ -1309,7 +1309,7 @@ pub(crate) fn pull_of(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeD
 /// change's body (`markers::read` of the text as a text of the change).
 /// The document selects the body and the site's type of it is a string
 /// that is never null: a node without one is no answer of the document.
-fn pull_with_body(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
+pub(crate) fn pull_with_body(node: &Value, here: Option<u64>) -> Read<wit_site::ChangeDigest> {
     pull_with(node, here, true)
 }
 
