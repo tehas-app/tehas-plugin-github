@@ -30,6 +30,11 @@
       "id": "user-asset",
       "host": "github-production-user-asset-6210df.s3.amazonaws.com",
       "credential": "none"
+    },
+    {
+      "id": "codeload",
+      "host": "codeload.github.com",
+      "credential": "none"
     }
   ]
 }

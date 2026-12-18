@@ -6,7 +6,8 @@
     "writes": 0,
     "operations": [
       "code_host.release",
-      "code_host.release_file"
+      "code_host.release_file",
+      "code_host.release_download"
     ]
   },
   "served": [

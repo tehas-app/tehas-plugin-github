@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "code_host.source_archive"
+      "code_host.source_archive",
+      "code_host.commit_archive"
     ]
   },
   "served": [

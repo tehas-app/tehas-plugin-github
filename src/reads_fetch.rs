@@ -6,9 +6,15 @@
 //! whole address, before any request. A value is one segment held to
 //! the factory's plain rule: no slash, no whole-dot part, no escaped
 //! slash, backslash or dot, every escape a whole one. A value of the
-//! segment's tag type is held to what the type itself refuses: a name
-//! that begins with a dot, ends with a dot or ends with .lock is no
-//! file of the stores, and a project whose name begins with a dot gets
+//! segment's tag type is held to what the type itself refuses, on its
+//! decoded value: the host encodes what it sends, so the walk hands
+//! the host the word plain with no percent of the link left in it,
+//! and a name that begins with a dot, ends with a dot or ends with
+//! .lock, holds a slash, a space or a control byte, or decodes to
+//! nothing at all, is no file of the stores. A percent written into
+//! the name itself, as the whole escape of one, is no refusal: the
+//! decoded word carries it plain and the host encodes it on its way to
+//! the store. A project whose name begins with a dot gets
 //! its plain refusal for the attachments of its own folder. The two
 //! project words of a repository link are held to the words the host
 //! named, and the store of pasted images answers its one shape alone:
@@ -41,43 +47,45 @@ pub fn plan(link: &str, owner: &str, repo: &str) -> Option<Plan> {
     if let Some(rest) = link.strip_prefix(GITHUB) {
         let parts: Vec<&str> = path(rest)?.split('/').collect();
         return match parts.as_slice() {
-            ["user-attachments", "assets", id] => tag(id).then(|| Plan {
+            ["user-attachments", "assets", id] => tag_value(id).map(|id| Plan {
                 method: "fetch-assets",
-                arguments: vec![("id".to_string(), id.to_string())],
+                arguments: vec![("id".to_string(), id)],
             }),
-            ["user-attachments", "files", no, file] => (bigid(no) && tag(file)).then(|| Plan {
-                method: "fetch-files",
-                arguments: words2(no, file),
-            }),
+            ["user-attachments", "files", no, file] => bigid(no)
+                .then(|| tag_value(file))
+                .flatten()
+                .map(|file| Plan {
+                    method: "fetch-files",
+                    arguments: words2(no, &file),
+                }),
             [who, which, "assets", no, id] => {
-                (*who == owner && *which == repo && bigid(no) && tag(id) && tag(repo)).then(|| {
-                    Plan {
+                (*who == owner && *which == repo && bigid(no) && tag(repo))
+                    .then(|| tag_value(id))
+                    .flatten()
+                    .map(|id| Plan {
                         method: "fetch-repo-assets",
-                        arguments: vec![
-                            ("no".to_string(), no.to_string()),
-                            ("id".to_string(), id.to_string()),
-                        ],
-                    }
-                })
+                        arguments: vec![("no".to_string(), no.to_string()), ("id".to_string(), id)],
+                    })
             }
             [who, which, "files", no, file] => {
-                (*who == owner && *which == repo && bigid(no) && tag(file) && tag(repo)).then(
-                    || Plan {
+                (*who == owner && *which == repo && bigid(no) && tag(repo))
+                    .then(|| tag_value(file))
+                    .flatten()
+                    .map(|file| Plan {
                         method: "fetch-repo-files",
-                        arguments: words2(no, file),
-                    },
-                )
+                        arguments: words2(no, &file),
+                    })
             }
             _ => None,
         };
     }
     let parts: Vec<&str> = path(link.strip_prefix(IMAGES)?)?.split('/').collect();
     match parts.as_slice() {
-        [uid, file] if number(uid) && tag(file) => Some(Plan {
+        [uid, file] if number(uid) => tag_value(file).map(|file| Plan {
             method: "fetch-images",
             arguments: vec![
                 ("uid".to_string(), uid.to_string()),
-                ("file".to_string(), file.to_string()),
+                ("file".to_string(), file),
             ],
         }),
         _ => None,
@@ -90,6 +98,59 @@ fn words2(first: &str, second: &str) -> Vec<(String, String)> {
         ("no".to_string(), first.to_string()),
         ("file".to_string(), second.to_string()),
     ]
+}
+
+/// A name handed to the host decoded: the host encodes what it sends,
+/// so the walk answers the word plain and never with an escape still
+/// in it. Every escape must be a whole one, and the DECODED value is
+/// held to what the segment's type refuses, in plain words: a slash,
+/// a space, a control byte, a dot in front, a dot at the end, the
+/// lock word, or nothing at all. A percent written into the name
+/// itself (as the whole escape of one) is none of these refusals: the
+/// decoded word carries it plain and the host encodes it on the way
+/// to the store.
+fn tag_value(word: &str) -> Option<String> {
+    if !text(word) {
+        return None;
+    }
+    let value = decoded(word)?;
+    let holds = |b: u8| b.is_ascii_control() || b == b' ' || b == 0x7f;
+    if value.is_empty()
+        || value == "."
+        || value == ".."
+        || value.contains("..")
+        || value.starts_with('.')
+        || value.ends_with('.')
+        || value.ends_with(".lock")
+        || value.bytes().any(holds)
+    {
+        return None;
+    }
+    Some(value)
+}
+
+/// The plain bytes of the link with its escapes answered: every escape
+/// whole (the walk held the word's shape before this, so a stray
+/// percent or an escape of a slash, a backslash or a dot is never
+/// seen here), the bytes one text of the store.
+fn decoded(word: &str) -> Option<String> {
+    let b = word.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = word.get(i + 1..i + 3)?;
+            if !hex.bytes().all(|h| h.is_ascii_hexdigit()) {
+                return None;
+            }
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// The path of a link held under a store's host: everything before

@@ -74,6 +74,15 @@ EXPECTED = _expectations()
 
 READS: dict[str, tuple[str, ...]] = {f["name"]: tuple(f["reads"]) for f in EXPECTED if "reads" in f}
 
+# The routes an entry's list holds beyond the rows its code asks: the
+# store paths the site redirects to, which the host follows on the
+# download hop and the component never asks of its own (tehas-
+# app/tehas-factory#5526). The table names them to the host's gate; no
+# served read stands behind them.
+FOLLOWED: dict[str, tuple[str, ...]] = {
+    f["name"]: tuple(f["followed"]) for f in EXPECTED if "followed" in f
+}
+
 # The rows of SERVED_READS (src/adapter_export.rs), each `port.method`,
 # that the code of each entry asks: the gate of the export lets a port
 # ask only its own rows, each row one operation. Each served
@@ -352,7 +361,11 @@ class Methods(unittest.TestCase):
         for name, (writes, operations) in served().items():
             self.assertIn(name, methods, f"{name}: the table does not name it")
             m = methods[name]
-            self.assertEqual(m.get("operations"), list(operations), f"{name}: not the routes it sends")
+            self.assertEqual(
+                m.get("operations"),
+                list(operations) + list(FOLLOWED.get(name, ())),
+                f"{name}: not the routes it sends, with the paths the host follows",
+            )
             self.assertEqual(m.get("writes"), writes, f"{name}: not the writes one call may make")
 
     def test_every_served_read_names_exactly_the_routes_its_rows_ask(self) -> None:

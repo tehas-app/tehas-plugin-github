@@ -1,0 +1,3 @@
+HTTP/1.1 302 Found
+Location: https://release-assets.githubusercontent.com/github-production-release-asset/212613049/547c02e8-7776-4811-9a41-92b9623dc9dc?jwt=eyJhbGciOiJIUzI1Ni0xMjM0NQ&response-content-disposition=attachment-filename-tehas-v1.1.0-linux-x86_64.tar.gz&response-content-type=application-octet-stream&rscd=YW1zLXJzY2QtdmFsdWU&rsct=YW1zLXJzY3QtdmFsdWU&se=1892160000&sig=3f9a1c6d8e0b2a4c5d6e7f8091a2b3c4d5e6f708&ske=1892160000&skoid=6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b&sks=Zm9vYmFyYmF6c2lnbmluZ3NlY3JldA&skt=2026-12-18T000000Z&sktid=6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b&skv=2021-08-06&sp=Zm9yZ2V0dGFib3V0cGFkZGluZw&spr=https&sr=b3RoZXJzaWduZWRyZXNvdXJjZQ&sv=2021-08-06
+

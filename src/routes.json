@@ -30,6 +30,11 @@
       "id": "user-asset",
       "host": "github-production-user-asset-6210df.s3.amazonaws.com",
       "credential": "none"
+    },
+    {
+      "id": "codeload",
+      "host": "codeload.github.com",
+      "credential": "none"
     }
   ],
   "routes": [
@@ -4025,31 +4030,10 @@
       "credential": "factory"
     },
     {
-      "operation": "code_host.download",
-      "kind": "sink",
-      "method": "GET",
-      "path": "/objects/{name}",
-      "origin": "objects",
-      "pools": [
-        "calls"
-      ],
-      "credential": "none",
-      "accept": "application/octet-stream",
-      "expect_size": "1073741824",
-      "limit": "1073741824",
-      "variables": [
-        {
-          "name": "name",
-          "ty": "text(255)",
-          "source": "adapter"
-        }
-      ]
-    },
-    {
       "operation": "code_host.release_download",
       "kind": "sink",
       "method": "GET",
-      "path": "/assets/{name}",
+      "path": "/github-production-release-asset/{no}/{id}",
       "origin": "assets",
       "pools": [
         "calls"
@@ -4060,8 +4044,44 @@
       "limit": "1073741824",
       "variables": [
         {
+          "name": "no",
+          "ty": "bigid",
+          "source": "adapter"
+        },
+        {
+          "name": "id",
+          "ty": "tag",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "code_host.commit_archive",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/{owner}/{name}/legacy.tar.gz/{sha}",
+      "origin": "codeload",
+      "pools": [
+        "calls"
+      ],
+      "credential": "none",
+      "accept": "application/octet-stream",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "login",
+          "source": "instance"
+        },
+        {
           "name": "name",
-          "ty": "text(255)",
+          "ty": "tag",
+          "source": "instance"
+        },
+        {
+          "name": "sha",
+          "ty": "sha",
           "source": "adapter"
         }
       ]
@@ -5850,7 +5870,9 @@
         "blueprints.user_file",
         "blueprints.repo_asset",
         "blueprints.repo_file",
-        "blueprints.image"
+        "blueprints.image",
+        "blueprints.user_asset_s3",
+        "blueprints.file_objects"
       ]
     },
     "ticket-writes.edit": {
@@ -6086,14 +6108,16 @@
       "writes": 0,
       "operations": [
         "code_host.release",
-        "code_host.release_file"
+        "code_host.release_file",
+        "code_host.release_download"
       ]
     },
     "code-host.archive": {
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "code_host.source_archive"
+        "code_host.source_archive",
+        "code_host.commit_archive"
       ]
     },
     "board.work_item": {

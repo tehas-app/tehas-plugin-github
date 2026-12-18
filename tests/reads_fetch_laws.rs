@@ -506,3 +506,110 @@ fn a_folder_word_the_component_would_fill_is_refused_by_the_vendored_law() {
         "the refusal must name the word: {why}"
     );
 }
+
+// The name goes to the host decoded, as the manager ruled for
+// tehas-app/tehas-plugin-github#278: the host encodes what it sends,
+// and the walk refuses a word only where its DECODED value is none of
+// the type: a slash, a space, a control byte or a dot in front, each
+// in plain words. The escapes of the factory's walk stand as they were
+// read (tehas-app/tehas-plugin-github#144): only whole escapes, and
+// none of a slash, a backslash or a dot.
+
+/// A whole escape of a harmless byte names the file plainly, and the
+/// plan hands the host the decoded word, no percent of the link left
+/// in it: the host encodes it itself.
+#[test]
+fn the_walk_hands_the_host_the_decoded_name() {
+    let got = arguments("https://github.com/acme/widget/files/7/report%5Fname.md");
+    assert_eq!(
+        got,
+        vec![
+            ("no".to_string(), "7".to_string()),
+            ("file".to_string(), "report_name.md".to_string()),
+        ],
+        "the escaped underscore names the plain file"
+    );
+    let got = arguments("https://user-images.githubusercontent.com/123/photo%2D1.png");
+    assert_eq!(
+        got[1].1, "photo-1.png",
+        "the escaped dash names the plain file"
+    );
+}
+
+/// A name whose decoded value holds a space is none of the type and
+/// refuses whole, in plain words: the same refusal for the file, the
+/// asset and the image forms.
+#[test]
+fn a_decoded_space_refuses_whole() {
+    for link in [
+        "https://github.com/user-attachments/files/7/my%20photo.png",
+        "https://github.com/acme/widget/files/7/a%20b.txt",
+        "https://user-images.githubusercontent.com/123/a%20b.png",
+    ] {
+        assert!(
+            reads_fetch::plan(link, OWNER, REPO).is_none(),
+            "{link} decodes to a name with a space"
+        );
+    }
+}
+
+/// A name whose decoded value holds a control byte is none of the
+/// type and refuses whole.
+#[test]
+fn a_decoded_control_byte_refuses_whole() {
+    for link in [
+        "https://github.com/acme/widget/files/7/a%01b.txt",
+        "https://github.com/acme/widget/files/7/a%0Ab.txt",
+    ] {
+        assert!(
+            reads_fetch::plan(link, OWNER, REPO).is_none(),
+            "{link} decodes to a name with a control byte"
+        );
+    }
+}
+
+/// A percent written into the name itself is not a refusal: the link
+/// spells it whole, the decoded word carries it plain, and the host
+/// encodes it on its way to the store.
+#[test]
+fn a_percent_written_in_the_name_goes_on_decoded() {
+    let got = arguments("https://github.com/acme/widget/files/7/100%25.md");
+    assert_eq!(
+        got[1].1, "100%.md",
+        "the whole escape of the percent names the file with one percent"
+    );
+}
+
+/// The word the plan hands the host is the decoded one: whatever
+/// escapes the link wrote, the answer holds the name plain, and only
+/// the whole escape of a percent leaves one standing in it (the host
+/// encodes what it sends).
+#[test]
+fn every_answered_name_is_handed_on_decoded() {
+    let cases = [
+        (
+            "https://github.com/user-attachments/assets/dead%2Dbeef",
+            "dead-beef",
+        ),
+        (
+            "https://github.com/acme/widget/assets/7/dead%5Fbeef",
+            "dead_beef",
+        ),
+        (
+            "https://user-images.githubusercontent.com/123/photo%2D1.png",
+            "photo-1.png",
+        ),
+        (
+            "https://github.com/acme/widget/files/7/100%25.md",
+            "100%.md",
+        ),
+    ];
+    for (link, plain) in cases {
+        let got = arguments(link);
+        assert_eq!(
+            got.last().map(|(_, v)| v.as_str()),
+            Some(plain),
+            "{link} must hand the host the plain name"
+        );
+    }
+}

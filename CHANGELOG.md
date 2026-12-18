@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changes
+
+- The table names the store paths the site really redirects to, each measured on a public project: a release file is asked at its own rest link and served by `release-assets.githubusercontent.com` under the measured path, and the archive of a commit is served by `codeload.github.com`, now an origin of the manifest (tehas-app/tehas-plugin-github#278)
+- The name of an attachment goes to the host decoded, which encodes what it sends; a name whose decoded value holds a slash, a space or a control byte, or begins with a dot, is refused in plain words before any ask (tehas-app/tehas-plugin-github#278)
+- The three calls that end at a store list its path: the file of a release, the archive of a commit and the file of an attachment each name the store route the site redirects to, so the host may follow the signed address on the download hop alone, and no store route stands in the table unlisted by any call (tehas-app/tehas-plugin-github#278)
+
 ### Added
 
 - The fetch answers for a file a text links to on the site's own stores: the five shapes of the site's store and the store of pasted images, each asked of its own read, on the factory's credential where a private project's file answers to it alone (tehas-app/tehas-plugin-github#144)
