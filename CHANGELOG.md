@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Every shape of the route table refuses a key the reader does not know: a misspelt word of the generator falls in the tests, and every methods entry is held to the four keys the component and the host share (tehas-app/tehas-plugin-github#185)
+
 ## v2.0.0-alpha.11 (2026-12-18)
 
 The eleventh alpha of the plugin line for the 2.2 cores. The plugin reads the attachments of a text, names the addresses GitHub really sends a download on to, and works for projects with a dot in their name. It is made for tehas-factory v2.2.0-alpha.12. For test hosts only: interfaces may still change between alphas.

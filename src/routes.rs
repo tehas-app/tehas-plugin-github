@@ -48,6 +48,7 @@ pub const MAPPING: u32 = 1;
 
 /// One origin of the mapping.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Origin {
     pub id: String,
     pub host: String,
@@ -66,6 +67,7 @@ pub enum Kind {
 /// The follow-up a conditional write answers: the operation it follows
 /// and the status that refusal came with (10.1).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct When {
     pub after: String,
     pub status: u16,
@@ -80,6 +82,7 @@ pub struct When {
 /// the component names, which the host holds to its declared type. One
 /// word, one meaning, on every kind of route.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Variable {
     pub name: String,
     pub ty: String,
@@ -103,6 +106,7 @@ pub struct Variable {
 /// One `words` row of a variable: the kind the caller's rule makes, in
 /// its own word, and the site's word it stands for.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WordsRow {
     pub kind: String,
     pub word: String,
@@ -114,6 +118,7 @@ pub struct WordsRow {
 /// carries. A sink names what it accepts, the size it expects and the
 /// caller's limit; a conditional write names its `when`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Route {
     pub operation: String,
     pub kind: Kind,
@@ -140,7 +145,11 @@ pub struct Route {
 
 /// One entry of the `methods` map as the component reads it: the most
 /// writes one call of the method may make, a conditional one counted.
-/// The entry's credential, routes and intent are the host's to read.
+/// The entry's credential, intent and operations belong to the host,
+/// which reads them from the table itself; the plugin must not pretend
+/// to read them, so this shape stands outside the rule of the known
+/// keys and the law over the committed table holds every entry to the
+/// four shared keys and no other.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Method {
     pub writes: u32,
@@ -148,6 +157,7 @@ pub struct Method {
 
 /// The whole mapping.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Mapping {
     pub mapping: u32,
     pub origins: Vec<Origin>,
@@ -1346,7 +1356,17 @@ mod tests {
     /// it: one adapter word `id` of `bigid`. Its file is a rest read;
     /// it names no corpus operation.
     fn the_committed_bigid_declaration() -> Vec<Variable> {
-        let file: Route = serde_json::from_str(include_str!("registry/routes/AccountById.json"))
+        // The registry source carries the generator's placement word
+        // `order`, which the committed table and the mapping reader do
+        // not hold: a source file shown to the reader sheds it first.
+        let mut value: serde_json::Value =
+            serde_json::from_str(include_str!("registry/routes/AccountById.json"))
+                .expect("the committed AccountById route file reads");
+        value
+            .as_object_mut()
+            .expect("a route object")
+            .remove("order");
+        let file: Route = serde_json::from_value(value)
             .expect("the committed AccountById route file reads as a route");
         assert_eq!(file.operation, "AccountById");
         assert_eq!(file.kind, Kind::Rest);
@@ -1836,6 +1856,152 @@ mod tests {
             load(&text("argument")).is_err(),
             "nor does the caller of the port call name the project"
         );
+    }
+
+    /// The whole mapping that holds every shape the reader knows: one
+    /// origin of its three words, one route with its `when`, and one
+    /// variable with `from` and a `words` row of its own, and one
+    /// methods entry of the four shared keys. A row is its variables:
+    /// the nested shapes take the rule of the known keys with the row
+    /// itself (tehas-app/tehas-plugin-github#185), as the vendored
+    /// reach rows of the host already hold themselves to
+    /// (`crates/tehas-ports/src/reach.rs`).
+    fn every_shape() -> serde_json::Value {
+        serde_json::from_str(
+            r#"{"mapping":1,
+                "origins":[{"id":"api","host":"h","credential":"none"}],
+                "routes":[{"operation":"op","kind":"rest","method":"GET",
+                           "path":"/x","origin":"api","pools":["calls"],
+                           "credential":"none",
+                           "when":{"after":"op.first","status":422},
+                           "variables":[{"name":"n","ty":"text(8)","source":"adapter",
+                                        "from":"name",
+                                        "words":[{"kind":"issue","word":"Issue"}]}]}],
+                "methods":{"op.write":{"writes":2,"credential":"none",
+                                       "intent":"id","operations":["op.write"]}}}"#,
+        )
+        .expect("the whole shape reads")
+    }
+
+    /// A shape carrying one key the reader does not know: the refusal
+    /// comes from the mapping read itself, fail closed as any
+    /// unreadable mapping does, and names the key it did not know.
+    fn refused(shape: serde_json::Value, named: &str) {
+        let text = serde_json::to_string(&shape).expect("the shape writes");
+        let error = parse(&text).expect_err("a key the reader does not know is refused");
+        assert!(
+            error.contains("unknown field") && error.contains(named),
+            "the refusal names the reader's error and the key: {error}"
+        );
+    }
+
+    /// The control of the group: the whole shape, every known key in
+    /// its own shape, reads at the reader's word.
+    #[test]
+    fn the_whole_shape_reads_at_its_word() {
+        let text = serde_json::to_string(&every_shape()).expect("the shape writes");
+        assert!(
+            parse(&text).is_ok(),
+            "the reader admits every shape it knows"
+        );
+    }
+
+    /// A route row carrying a misspelt key falls in the read, as any
+    /// unreadable mapping does: silence is not an option at the row.
+    #[test]
+    fn a_route_row_of_a_misspelt_key_is_refused() {
+        let mut shape = every_shape();
+        shape["routes"][0]["operaton"] = serde_json::json!("op");
+        refused(shape, "operaton");
+    }
+
+    /// A key of another shape of the same reader is no key of this
+    /// one: a route row of the methods' `writes` is refused.
+    #[test]
+    fn a_route_row_carrying_another_shapes_key_is_refused() {
+        let mut shape = every_shape();
+        shape["routes"][0]["writes"] = serde_json::json!(2);
+        refused(shape, "writes");
+    }
+
+    /// A row is its variables: a variable of an unknown key falls with
+    /// the row, the same refusal through the same read.
+    #[test]
+    fn a_variable_of_an_unknown_key_is_refused() {
+        let mut shape = every_shape();
+        shape["routes"][0]["variables"][0]["colour"] = serde_json::json!("blue");
+        refused(shape, "colour");
+    }
+
+    /// The follow-up of a conditional write holds to its two words:
+    /// the `when` of an unknown key is refused.
+    #[test]
+    fn a_when_of_an_unknown_key_is_refused() {
+        let mut shape = every_shape();
+        shape["routes"][0]["when"]["afterr"] = serde_json::json!("op.first");
+        refused(shape, "afterr");
+    }
+
+    /// The words of a variable hold to theirs: a `words` row carries
+    /// kind and word and no other.
+    #[test]
+    fn a_words_row_of_an_unknown_key_is_refused() {
+        let mut shape = every_shape();
+        shape["routes"][0]["variables"][0]["words"][0]["site"] = serde_json::json!("Issue");
+        refused(shape, "site");
+    }
+
+    /// The outer shapes take the rule with the rows: an origin of an
+    /// unknown key is refused, the mapping itself of an unknown top
+    /// key is refused, so a misspelt key falls in the tests anywhere
+    /// in the table.
+    #[test]
+    fn the_outer_shapes_refuse_a_key_they_do_not_know() {
+        let mut shape = every_shape();
+        shape["origins"][0]["hose"] = serde_json::json!("h");
+        refused(shape, "hose");
+        let mut top = every_shape();
+        top["mappin"] = serde_json::json!(1);
+        refused(top, "mappin");
+    }
+
+    /// The plugin reads its own table, compiled in, so no older
+    /// release ever meets a newer table: the committed mapping must
+    /// read whole under the rule of the known keys, and a future key
+    /// of its generator (tools/registry.py) shows in this law at the
+    /// pull, not on a host (tehas-app/tehas-plugin-github#185).
+    #[test]
+    fn the_committed_mapping_still_loads_under_the_rule() {
+        assert!(
+            load(include_str!("routes.json")).is_ok(),
+            "the committed table reads whole under the rule of the known keys"
+        );
+    }
+
+    /// The `methods` entry is the one shape outside the attribute:
+    /// credential, intent and operations ride the committed entry for
+    /// the host to read, and the plugin must not pretend to read
+    /// them. Instead the committed table itself is held: every entry
+    /// of the `methods` map carries exactly the known keys writes,
+    /// credential, intent and operations and no other, so a misspelt
+    /// key falls in the tests and not on a host
+    /// (tehas-app/tehas-plugin-github#185).
+    #[test]
+    fn every_methods_entry_holds_only_the_shared_keys() {
+        const SHARED: [&str; 4] = ["writes", "credential", "intent", "operations"];
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("routes.json")).expect("the committed table reads");
+        let methods = table["methods"].as_object().expect("the methods map");
+        assert!(!methods.is_empty(), "the committed table carries methods");
+        for (name, entry) in methods {
+            let entry = entry.as_object().expect("a methods entry of pairs");
+            for key in entry.keys() {
+                assert!(
+                    SHARED.contains(&key.as_str()),
+                    "{name}: the methods entry carries {key}, a key neither the reader nor the host reads"
+                );
+            }
+        }
     }
 
     /// The account word of the standing read (tehas-plugin-github#238):
