@@ -5261,7 +5261,7 @@
       "operation": "credentials.bot",
       "kind": "rest",
       "method": "GET",
-      "path": "/users/{account-login}",
+      "path": "/users/{bot}",
       "origin": "api",
       "pools": [
         "calls"
@@ -5269,7 +5269,7 @@
       "credential": "none",
       "variables": [
         {
-          "name": "account-login",
+          "name": "bot",
           "ty": "login",
           "source": "taken"
         }

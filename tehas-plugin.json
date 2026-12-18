@@ -287,18 +287,16 @@
           "methods": ["credentials.app"],
           "answer": {
             "take": {
-              "login": ["slug"],
-              "account-id": ["id"],
-              "account-login": ["slug"]
+              "login": ["slug"]
             }
           }
         },
         {
           "origin": "api",
           "method": "GET",
-          "path": "/users/{account-login}",
+          "path": "/users/{bot}",
           "vars": {
-            "account-login": {
+            "bot": {
               "ty": "login",
               "source": "taken",
               "after": "[bot]"

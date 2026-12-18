@@ -55,7 +55,7 @@
       "type": "Organization"
     }
   },
-  "GET /users/{account-login}": {
+  "GET /users/{bot}": {
     "id": 99,
     "login": "acme-dev",
     "type": "User",
