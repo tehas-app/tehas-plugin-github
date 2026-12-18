@@ -68,16 +68,16 @@ fn the_served_reads_are_the_reads_the_component_answers() {
             "find-marked-comments",
             "tickets.find_marked_comments",
         ),
-        // The edits of one note: the single comment read the method
-        // rides, and the by-number document the walk turns page by
-        // page until the comment's database id answers it.
-        ("tickets", "note-edits", "IssueCommentEdits"),
-        ("tickets", "note-edits-comment", "comments.get"),
         // The edited marker of the marked search, vouched by the
         // editor the two documents name and the standing of an
         // account that is not ours (tehas-app/tehas-plugin-github#196).
         ("tickets", "find-marked-edit", "BodyEdit"),
+        // The edits of one note: the single comment read the method
+        // rides, and the by-number document the walk turns page by
+        // page until the comment's database id answers it.
+        ("tickets", "note-edits", "IssueCommentEdits"),
         ("tickets", "find-marked-note-edits", "IssueCommentEdits"),
+        ("tickets", "note-edits-comment", "comments.get"),
         ("tickets", "find-marked-standing", "identity.permission"),
     ];
     let got = served_of("tickets");
@@ -548,7 +548,7 @@ fn standing_of(id: u64, role: &str) -> Vec<u8> {
 }
 
 /// The path the standing of an editor is asked of.
-const STANDING_PATH: &str = "/repos/{owner}/{name}/collaborators/{account-login}/permission";
+const STANDING_PATH: &str = "/repos/{owner}/{repo}/collaborators/{login}/permission";
 
 /// An edited marker on the body still marks when the answer says the
 /// body itself never moved: the issue moved for a label or a
@@ -2600,7 +2600,7 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     assert!(asked.is_empty(), "a refused read asks no host");
     assert_eq!(
         served_of("tickets").len(),
-        31,
+        34,
         "the reads the realm keeps, the delta joined and none left"
     );
 }
