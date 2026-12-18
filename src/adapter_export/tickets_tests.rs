@@ -1811,42 +1811,279 @@ fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
     assert_eq!(ticket.text, "Text of 20");
 }
 
-// ---------------------------------------------- the copied answers and fields
+// ---------------------------------------------- the site's own answers
 //
-// The interface pass copied five pure answers of the site and four
-// fields onto the reads. The plugin never answers one of the five
-// itself: each stands with its safe word and asks no one. The four
-// fields keep their shapes and answer empty, so no word the site did
-// not hand this copy answers from it.
+// The five answers of the site answer from the text, the named
+// instance and this copy's own tables, each whole and with no request:
+// no number, name, page or address is made at this seam, and where the
+// text or the naming says nothing the answer keeps its safe word. The
+// four fields onto the reads keep the shapes the interface pass gave
+// them, below.
 
-/// The five answers the site holds from state it carries: all refuse.
-/// A copy that reads no text names nothing and never lets a marker
-/// through as it stands; a copy with no host rule names no project and
-/// gives no email; a copy that keeps no page answers none; and none of
-/// the five asks the host, the one law the credential refusals keep.
-#[test]
-fn the_copied_site_answers_refuse_and_ask_no_one() {
-    let account = wit_site::Account {
+/// The host names the instance whose project the site's short forms
+/// and pages stand on; the first naming on a thread is the one that
+/// holds.
+fn name_the_instance(owner: &str, name: &str) {
+    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
+        owner: owner.to_string(),
+        name: name.to_string(),
+    });
+}
+
+/// One account of the site: its login, and the stable id where the
+/// site gives one.
+fn site_account(login: &str, id: Option<&str>) -> wit_site::Account {
+    wit_site::Account {
         realm: world::Realm::Tickets,
-        login: "someone".to_string(),
-        id: None,
+        login: login.to_string(),
+        id: id.map(str::to_string),
         kind: world::AccountKind::Person,
-    };
+    }
+}
+
+/// The named instance answers its five words: the items the text
+/// names, in the order they stand, each with its page and byte range,
+/// the project the site's remote spells, the project's own page, the
+/// marker held and the text without one clean, and the noreply address
+/// the site gives its accounts. None of the five asks the host: the
+/// answers come from the text, the naming and the tables alone.
+#[test]
+fn the_site_answers_answer_from_the_text_and_the_naming_and_ask_no_one() {
+    name_the_instance("acme", "widget");
     let (got, asked) = through(Vec::new(), || {
         (
-            <Site as wit_site::Guest>::names_in("fix acme/widget#7".to_string()),
-            <Site as wit_site::Guest>::project_of("https://github.com/acme/widget.git".to_string()),
+            <Site as wit_site::Guest>::names_in(
+                "See #3 and other/repo#7 at https://github.com/other/repo/pull/4.".to_string(),
+            ),
+            <Site as wit_site::Guest>::project_of(" git@github.com:acme/widget.git ".to_string()),
             <Site as wit_site::Guest>::page(wit_site::SitePage::Project),
-            <Site as wit_site::Guest>::holds_marker("a text of ours".to_string()),
-            <Site as wit_site::Guest>::commit_email(account),
+            <Site as wit_site::Guest>::holds_marker("plain text, no marker".to_string()),
+            <Site as wit_site::Guest>::holds_marker("a line <!-- tehas:running -->".to_string()),
+            <Site as wit_site::Guest>::commit_email(site_account("octo-dev", Some("9"))),
         )
     });
-    assert!(got.0.is_empty(), "a copy that reads no text names nothing");
-    assert!(got.1.is_none(), "a copy with no host rule names no project");
-    assert!(got.2.is_none(), "a copy that keeps no page answers none");
-    assert!(got.3, "a text the copy cannot tell holds a marker");
-    assert!(got.4.is_none(), "a copy with no rule gives no email");
-    assert!(asked.is_empty(), "a refused site answer asks no host");
+    let words = || {
+        got.0
+            .iter()
+            .map(|name| {
+                (
+                    name.project.as_str(),
+                    name.here,
+                    match &name.item {
+                        wit_site::Item::Ticket(wit_site::TicketKey::Number(no)) => {
+                            format!("ticket {no}")
+                        }
+                        wit_site::Item::Ticket(wit_site::TicketKey::Key(key)) => {
+                            format!("key {key}")
+                        }
+                        wit_site::Item::Change(no) => format!("change {no}"),
+                    },
+                    name.link.as_str(),
+                    name.at,
+                    name.len,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        words(),
+        vec![
+            (
+                "acme/widget",
+                true,
+                "ticket 3".to_string(),
+                "https://github.com/acme/widget/issues/3",
+                4,
+                2
+            ),
+            (
+                "other/repo",
+                false,
+                "ticket 7".to_string(),
+                "https://github.com/other/repo/issues/7",
+                11,
+                12
+            ),
+            (
+                "other/repo",
+                false,
+                "change 4".to_string(),
+                "https://github.com/other/repo/pull/4",
+                35,
+                28
+            ),
+        ],
+        "the names the text gives, in the order they stand"
+    );
+    assert_eq!(
+        got.1.as_deref(),
+        Some("acme/widget"),
+        "the site's own ssh form names its project, white space trimmed"
+    );
+    assert_eq!(
+        got.2.as_deref(),
+        Some("https://github.com/acme/widget"),
+        "the project's own page"
+    );
+    assert!(!got.3, "a text of no wrapper and no marker is clean");
+    assert!(got.4, "a wrapper of ours stands in the text, held");
+    assert_eq!(
+        got.5.as_deref(),
+        Some("9+octo-dev@users.noreply.github.com"),
+        "the site's noreply form, id and login joined as it spells them"
+    );
+    assert!(asked.is_empty(), "a site answer asks no host");
+}
+
+/// A copy with no naming and a text of no own project answer their
+/// safe words: a bare number names no project this copy does not
+/// know, while an `owner/name#7` and a whole page name their own; a
+/// remote of another host names no project; with no naming no page is
+/// answered; and an account the site gives no id for has no address.
+/// None of the five asks the host.
+#[test]
+fn the_site_answers_hold_their_safe_words_where_the_site_is_silent() {
+    let (got, asked) = through(Vec::new(), || {
+        (
+            <Site as wit_site::Guest>::names_in("fix #3 in other/repo#7".to_string()),
+            <Site as wit_site::Guest>::project_of("https://gitlab.com/acme/widget.git".to_string()),
+            <Site as wit_site::Guest>::page(wit_site::SitePage::Project),
+            <Site as wit_site::Guest>::commit_email(site_account("someone", None)),
+        )
+    });
+    assert_eq!(
+        got.0.len(),
+        1,
+        "a bare number names no project this copy is not told: {:?}",
+        got.0
+    );
+    assert_eq!(
+        got.0[0].project, "other/repo",
+        "the short form names its own"
+    );
+    assert!(!got.0[0].here, "another project is never this site's own");
+    assert!(got.1.is_none(), "a remote of another host names no project");
+    assert!(got.2.is_none(), "with no naming there is no page to answer");
+    assert!(
+        got.3.is_none(),
+        "an account the site gives no id for has no address"
+    );
+    assert!(asked.is_empty(), "a site answer asks no host");
+}
+
+/// A name inside a code span names nothing: the text is read outside
+/// its code, GitHub's own rule.
+#[test]
+fn a_name_in_code_names_nothing() {
+    name_the_instance("acme", "widget");
+    assert!(
+        <Site as wit_site::Guest>::names_in("run `gh issue view #5` now".to_string()).is_empty(),
+        "a reference quoted in code names nothing"
+    );
+}
+
+/// The five remote forms the site documents for itself each name their
+/// project, one trailing slash and one `.git` taken off and the case of
+/// the two words kept; another host, a host of another case, a path of
+/// more than `owner/name` and an empty remote name none.
+#[test]
+fn project_of_reads_the_forms_the_site_documents() {
+    for remote in [
+        "https://github.com/acme/widget.git",
+        "ssh://git@github.com/acme/widget",
+        "git@github.com:acme/widget.git",
+        "ssh://git@ssh.github.com:443/acme/widget.git",
+        "ssh://git@ssh.github.com/acme/widget",
+        "https://github.com/Acme/Widget.git",
+    ] {
+        let project = <Site as wit_site::Guest>::project_of(remote.to_string());
+        let kept = if remote.contains("Acme") {
+            "Acme/Widget"
+        } else {
+            "acme/widget"
+        };
+        assert_eq!(project.as_deref(), Some(kept), "{remote}");
+    }
+    for remote in [
+        "https://gitlab.com/acme/widget.git",
+        "https://GitHub.com/acme/widget",
+        "https://github.com/acme/widget/extra",
+        "https://github.com/",
+        "https://github.com/acme/../widget",
+        "",
+    ] {
+        assert!(
+            <Site as wit_site::Guest>::project_of(remote.to_string()).is_none(),
+            "{remote} names no project"
+        );
+    }
+}
+
+/// The project's own page, and its tickets narrowed as the filter
+/// says, the filter spelled by the one search-word builder the list
+/// reads use and carried by its percent escapes: the whole filter
+/// alone, and the open state with the epic mark beside it. The page
+/// this copy does not know answers none. None of it asks the host.
+#[test]
+fn page_answers_the_project_page_and_a_list_the_filter_can_say() {
+    name_the_instance("acme", "widget");
+    let mut narrowed = super::tests::any_filter();
+    narrowed.open = Some(true);
+    narrowed.carrying = vec![wit_site::Mark::Epic];
+    let (got, asked) = through(Vec::new(), || {
+        (
+            <Site as wit_site::Guest>::page(wit_site::SitePage::Project),
+            <Site as wit_site::Guest>::page(
+                wit_site::SitePage::Tickets(super::tests::any_filter()),
+            ),
+            <Site as wit_site::Guest>::page(wit_site::SitePage::Tickets(narrowed)),
+            <Site as wit_site::Guest>::page(wit_site::SitePage::Unknown),
+        )
+    });
+    assert_eq!(
+        got.0.as_deref(),
+        Some("https://github.com/acme/widget"),
+        "the project's own page"
+    );
+    assert_eq!(
+        got.1.as_deref(),
+        Some("https://github.com/acme/widget/issues?q=repo%3Aacme%2Fwidget%20is%3Aissue"),
+        "the whole list of the project's issues"
+    );
+    assert_eq!(
+        got.2.as_deref(),
+        Some(
+            "https://github.com/acme/widget/issues?q=repo%3Aacme%2Fwidget%20is%3Aissue%20\
+             is%3Aopen%20label%3Aepic"
+        ),
+        "the open tickets carrying the epic mark"
+    );
+    assert!(
+        got.3.is_none(),
+        "a page this copy does not know answers none"
+    );
+    assert!(asked.is_empty(), "a page is no request");
+}
+
+/// A filter no page can say answers none: the tickets waiting on one
+/// named ticket, the parts of one, the mentions of one, and a mark of
+/// no word the table cannot spell.
+#[test]
+fn page_refuses_a_filter_its_page_cannot_say() {
+    name_the_instance("acme", "widget");
+    for widen in ["blocker", "part", "mention", "mark of no word"] {
+        let mut filter = super::tests::any_filter();
+        match widen {
+            "blocker" => filter.blocker = Some(wit_site::TicketKey::Number("7".to_string())),
+            "part" => filter.part = Some(wit_site::TicketKey::Number("7".to_string())),
+            "mention" => filter.mention = Some(wit_site::TicketKey::Number("7".to_string())),
+            _ => filter.carrying = vec![wit_site::Mark::Unknown],
+        }
+        assert!(
+            <Site as wit_site::Guest>::page(wit_site::SitePage::Tickets(filter)).is_none(),
+            "no page of the site says the filter with its {widen}"
+        );
+    }
 }
 
 /// The fields answer empty where the site gives their words: a part
