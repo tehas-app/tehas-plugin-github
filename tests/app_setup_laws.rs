@@ -234,7 +234,7 @@ fn the_manifest_carries_the_credential_rows() {
             "app",
         ),
         ("GET", "/app", "api", "app"),
-        ("GET", "/users/{account-login}", "api", "none"),
+        ("GET", "/users/{bot}", "api", "none"),
         ("GET", "/app/installations", "api", "app"),
         ("POST", "/login/oauth/access_token", "web", "none"),
         ("GET", "/user", "api", "taken"),
@@ -359,8 +359,13 @@ fn the_grant_is_read_before_the_token_is_minted() {
         "the grant is the installation's permissions"
     );
     assert_eq!(
-        installation["answer"]["equal"]["repository_selection"], "selected",
-        "the installation of the instance names its repositories"
+        take.len(),
+        2,
+        "the installation row takes the grant and the grant's permissions alone: the account words of the owner write over the account of the bot in the call app"
+    );
+    assert!(
+        installation["answer"].get("equal").is_none(),
+        "the grant row proves nothing of its own: the selection of the one repository is proved at the token"
     );
     let path_vars = installation["vars"].as_object().expect("vars");
     for name in ["owner", "name"] {
@@ -380,9 +385,14 @@ fn the_grant_is_read_before_the_token_is_minted() {
     assert_eq!(take["until"], serde_json::json!(["expires_at"]));
     assert_eq!(
         take["project"],
-        serde_json::json!(["repository", "full_name"])
+        serde_json::json!(["repositories", 0, "full_name"]),
+        "the token row names its project through the one element of the list it sent"
     );
-    assert_eq!(take["project-id"], serde_json::json!(["repository", "id"]));
+    assert_eq!(
+        take["project-id"],
+        serde_json::json!(["repositories", 0, "id"]),
+        "the token row proves the project's number through that same element"
+    );
     assert_eq!(
         token["answer"]["equal"]["repository_selection"], "selected",
         "a token of every repository is no token of one"
@@ -536,7 +546,7 @@ fn needs_names_the_three_writes_and_is_there_with_full_alone() {
 }
 
 #[test]
-fn the_app_rows_read_the_app_and_its_account() {
+fn the_app_row_reads_the_app_and_the_bot_row_its_account() {
     let app = row("GET", "/app");
     assert_eq!(
         app["credential"], "app",
@@ -548,30 +558,41 @@ fn the_app_rows_read_the_app_and_its_account() {
         serde_json::json!(["slug"]),
         "the App is named by its slug"
     );
-    assert!(
-        take.contains_key("account-id") && take.contains_key("account-login"),
-        "the App's account is read whole"
+    assert_eq!(
+        take.len(),
+        1,
+        "the App row takes its login alone: the pair of account words is the bot row's, and the App itself is no account"
     );
     let installations = row("GET", "/app/installations");
     assert!(
         installations.get("answer").is_none(),
         "the list of installations shows itself whole"
     );
-    let bot = row("GET", "/users/{account-login}");
+    let bot = row("GET", "/users/{bot}");
     assert_eq!(
         bot["credential"], "none",
         "the bot account asks for no credential"
     );
     let vars = bot["vars"].as_object().expect("vars");
+    assert_eq!(vars.len(), 1, "the path holds the one word the row fills");
     assert_eq!(
-        vars["account-login"]["source"], "taken",
+        vars["bot"]["ty"], "login",
+        "the word the path holds reads a login"
+    );
+    assert_eq!(
+        vars["bot"]["source"], "taken",
         "the bot is the App's login, taken from its own reading"
     );
     assert_eq!(
-        vars["account-login"]["after"], "[bot]",
+        vars["bot"]["after"], "[bot]",
         "the bot account is the App's login with the bot's suffix"
     );
     let take = take_of(&bot).expect("the bot row reads its answer");
+    assert_eq!(
+        take.len(),
+        2,
+        "the account is read whole by the bot row alone"
+    );
     assert_eq!(take["account-id"], serde_json::json!(["id"]));
     assert_eq!(take["account-login"], serde_json::json!(["login"]));
     assert_eq!(
@@ -580,6 +601,54 @@ fn the_app_rows_read_the_app_and_its_account() {
         "the bot account answers the App alone"
     );
     assert_eq!(bot["methods"][0], "credentials.app");
+}
+
+/// The manifest read whole through the reader of the vendored ports:
+/// an entry that reader holds at load stops a host before any call is
+/// sent, so the shipped reach must pass its own check here, at the
+/// table, and not first at a host start (tehas-app/tehas-factory#5533).
+#[test]
+fn the_whole_reach_passes_the_ports_reader() {
+    let reach: tehas_ports::Reach = serde_json::from_value(manifest()["adapter"]["reach"].clone())
+        .expect("the reach reads as the ports read it");
+    reach.check().expect("the reach keeps the ports' laws");
+}
+
+/// A call sends the rows of its methods in order and one taken word
+/// stands once. Two rows of one method that take the same word write
+/// one over the other in silence today, and under the standing rule of
+/// the taken words (the same word twice with another value is refused)
+/// such a call would fall whole. No two rows of one method may take the
+/// same word (tehas-app/tehas-factory#5533).
+#[test]
+fn no_two_rows_of_one_method_take_the_same_word() {
+    use std::collections::BTreeMap;
+    let mut first: BTreeMap<(String, String), String> = BTreeMap::new();
+    for r in rows() {
+        let asked = format!(
+            "{} {}",
+            r["method"].as_str().expect("the verb of the row"),
+            r["path"].as_str().expect("the path of the row")
+        );
+        let methods = r["methods"].as_array().expect("the methods of the row");
+        assert!(
+            !methods.is_empty(),
+            "{asked}: a row of no method takes words nobody reads"
+        );
+        for m in methods {
+            let m = m.as_str().expect("the name of the method");
+            if let Some(take) = take_of(&r) {
+                for word in take.keys() {
+                    if let Some(seen) = first.insert((m.to_string(), word.clone()), asked.clone()) {
+                        assert_eq!(
+                            seen, asked,
+                            "{m}: the word {word} is taken by {seen} and by {asked}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -788,7 +857,11 @@ fn answers_take_named_words_and_the_account_whole() {
                     Value::String(w) => assert!(is_word(w), "a row takes {word} by no word: {w}"),
                     Value::Number(z) => {
                         assert_eq!(z.as_u64(), Some(0), "a zero member is only ever a zero");
-                        assert_eq!(path.len(), 1, "a zero is no member beside others");
+                        assert_ne!(
+                            path.first(),
+                            Some(member),
+                            "a row takes {word} with a 0 that opens no member"
+                        );
                     }
                     other => panic!("a take member that is no word and no zero: {other}"),
                 }
@@ -1023,7 +1096,7 @@ fn a_caller_value_for_a_credential_host_word_is_refused() {
         ("credentials.installation", "name"),
         ("credentials.token", "grant"),
         ("credentials.token", "name"),
-        ("credentials.bot", "account-login"),
+        ("credentials.bot", "bot"),
         ("credentials.exchange", "client-id"),
         ("credentials.exchange", "client-secret"),
         ("credentials.exchange", "code"),
@@ -1091,7 +1164,7 @@ fn a_credential_word_outside_its_row_refuses_the_load() {
         routes::load(&text.to_string()).is_ok()
     };
     assert!(
-        admitted("credentials.bot", "account-login", "login", "taken"),
+        admitted("credentials.bot", "bot", "login", "taken"),
         "the row's own word refuses the load"
     );
     assert!(

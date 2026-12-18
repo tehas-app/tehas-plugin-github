@@ -684,7 +684,7 @@ const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 11] = [
     ("credentials.installation", "name", "tag", "instance", true),
     ("credentials.token", "grant", "number", "taken", true),
     ("credentials.token", "name", "text(100)", "instance", false),
-    ("credentials.bot", "account-login", "login", "taken", true),
+    ("credentials.bot", "bot", "login", "taken", true),
     // The standing read's own words: the instance pair under the row's
     // own name and the login of the account the taken person credential
     // belongs to, admitted on this route alone, the taken word never on

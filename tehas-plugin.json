@@ -128,11 +128,8 @@
           "answer": {
             "take": {
               "grant": ["id"],
-              "granted": ["permissions"],
-              "account-id": ["account", "id"],
-              "account-login": ["account", "login"]
-            },
-            "equal": { "repository_selection": "selected" }
+              "granted": ["permissions"]
+            }
           },
           "app": {
             "assertion": "jwt-rs256",
@@ -226,8 +223,8 @@
           },
           "keys": {},
           "body": {
-            "repository": "{name}",
-            "permissions": "{scope}"
+            "permissions": "{scope}",
+            "repositories": ["{name}"]
           },
           "credential": "app",
           "methods": ["credentials.mint"],
@@ -235,8 +232,8 @@
             "take": {
               "token": ["token"],
               "until": ["expires_at"],
-              "project": ["repository", "full_name"],
-              "project-id": ["repository", "id"],
+              "project": ["repositories", 0, "full_name"],
+              "project-id": ["repositories", 0, "id"],
               "permissions": ["permissions"]
             },
             "equal": { "repository_selection": "selected" },
@@ -290,18 +287,16 @@
           "methods": ["credentials.app"],
           "answer": {
             "take": {
-              "login": ["slug"],
-              "account-id": ["id"],
-              "account-login": ["slug"]
+              "login": ["slug"]
             }
           }
         },
         {
           "origin": "api",
           "method": "GET",
-          "path": "/users/{account-login}",
+          "path": "/users/{bot}",
           "vars": {
-            "account-login": {
+            "bot": {
               "ty": "login",
               "source": "taken",
               "after": "[bot]"
