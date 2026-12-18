@@ -611,12 +611,16 @@ impl wit_site::GuestTickets for Tickets {
     /// body and its comment pages, every marker of the hit asked of the
     /// seam ([`crate::markers_edit::holds`]) beside the kind and key
     /// the call names. A marker marks where its author is the
-    /// component's own account and the answer carries no word of an
-    /// edit; an edited marker refuses the whole call,
-    /// `Refused(Unsupported)`, the refusal recorded, taken before any
-    /// further ask: the rest answers name no editor, and the edit
-    /// questions are the host's persisted asks this call carries no
-    /// word of (the editor half is filed apart). The mark of no word,
+    /// component's own account and its text is vouched: never edited,
+    /// or last edited by the component's own bot, or last edited by an
+    /// account of a triage standing or higher on the project
+    /// (tehas-app/tehas-plugin-github#196); an edit below that does
+    /// not mark and the search goes on, for a stranger could have
+    /// planted it, while an edit the answers leave without an editor,
+    /// an editor of no id or an edit or standing question that fails
+    /// refuses the whole call, `Refused(Unsupported)`, the refusal
+    /// recorded: the caller must not take not knowing for not there.
+    /// The mark of no word,
     /// a mark word the route will not take and an asked key outside the
     /// ports' form are `Refused(Invalid)` with no request; more tickets
     /// than the bound, and more pages than the page cap, are
@@ -1010,9 +1014,13 @@ fn marked_tickets(
     if !read_to_the_end {
         return Err(Outcome::Unread(Unread::Cut));
     }
+    // The standing of an editor that is not ours is asked once per
+    // account within one search: the same maintainer mending several
+    // hits costs one permission read (tehas-app/tehas-plugin-github#196).
+    let mut standing: std::collections::HashMap<u64, bool> = std::collections::HashMap::new();
     let mut found = Vec::new();
     for number in hits {
-        if marked_hit(host, number, kind, key)? {
+        if marked_hit(host, &mut standing, number, kind, key)? {
             found.push(wit_site::TicketKey::Number(number.to_string()));
         }
     }
@@ -1040,8 +1048,17 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 
 /// Whether the ticket `number` is marked: its whole read first, its
 /// notes next. The body's own marker, asked of the seam, settles the
-/// hit before the notes are asked: ours and unedited it marks, and no
-/// note is asked; an edited marker of ours refuses the whole call; a
+/// hit before the notes are asked: ours and the issue never moved it
+/// marks, and no note is asked; where the issue moved, the body's last
+/// edit is asked and settles it (tehas-app/tehas-plugin-github#196):
+/// a body never edited marks, an editor of ours marks, and an editor
+/// of another account marks only of a triage standing or higher, the
+/// maintainer mending a filed report being the ordinary case; below
+/// triage the body does not mark and the notes are read yet, for a
+/// stranger could have planted it. An editor the answer gives no id
+/// for, or no editor at all where an edit stands, or an edit question
+/// that fails, is no answer: the whole call refuses, unread and never
+/// a short list, the caller not to take not knowing for not there. A
 /// marker of an author who is not ours simply does not mark. The body
 /// not vouching, the notes are read page by page; past their bound,
 /// and past the page cap, the whole read's own words had their say
@@ -1052,6 +1069,7 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// ticket not read is never left out.
 fn marked_hit(
     host: &mut IssueAsk,
+    standing: &mut std::collections::HashMap<u64, bool>,
     number: u64,
     kind: &wit_site::MarkerKind,
     key: &wit_site::MarkerKey,
@@ -1069,11 +1087,15 @@ fn marked_hit(
     let whole = issue::read_issue(number, &answer.body)?;
     let (_, body) = crate::reads_rest::read_markers_of(&whole.raw, Some(number));
     if crate::markers_edit::holds(&body, kind, key) && marked_ours(&whole.author) {
-        return if whole.updated != whole.created {
-            Err(Outcome::Refused(Refusal::Unsupported))
-        } else {
-            Ok(true)
-        };
+        if whole.updated == whole.created {
+            return Ok(true);
+        }
+        // The issue moved since it opened: the body's own last edit
+        // settles the marker, the labels having moved the issue being
+        // no edit of the body at all (tehas-app/tehas-plugin-github#196).
+        if body_vouch(host, standing, number)? {
+            return Ok(true);
+        }
     }
     // Past the bound the notes are no read taken whole: the body had
     // its say above, and did not vouch.
@@ -1107,13 +1129,31 @@ fn marked_hit(
             if !marked_ours(&comment.author) {
                 continue;
             }
-            if edited.contains(&comment.id) {
-                // The marker is ours and the answer carries a word of
-                // an edit: the whole call refuses, before any further
-                // ask, the editor no rest answer names.
-                return Err(Outcome::Refused(Refusal::Unsupported));
+            if !edited.contains(&comment.id) {
+                return Ok(true);
             }
-            return Ok(true);
+            // The marker is ours and the page says the note was
+            // edited: the by-number document answers who last edited
+            // it, and that settles the vouch as the body's own edit
+            // settles the body (tehas-app/tehas-plugin-github#196).
+            let editor = match note_editor(host, number, &comment.id)? {
+                Some(editor) => editor,
+                None => {
+                    // The pages ended without the comments own node:
+                    // no answer, the whole call refuses, never a
+                    // short list (the ruling tehas-app/tehas-plugin-github#196).
+                    return Err(Outcome::Refused(Refusal::Unsupported));
+                }
+            };
+            if ours_of(&editor) {
+                return Ok(true);
+            }
+            if editor_marks(host, standing, &editor)? {
+                return Ok(true);
+            }
+            // Below triage the note does not mark and the search goes
+            // on: a stranger could have planted it.
+            continue;
         }
         seen += page.comments.len();
         if page.comments.len() < MARKED_PER_PAGE || !page.next {
@@ -1132,9 +1172,126 @@ fn marked_hit(
 /// with a stable id, the only author the component writes under (the
 /// App rule; `writes_blueprints`'s `held_by_host`).
 fn marked_ours(author: &Option<wit_site::Account>) -> bool {
-    author
-        .as_ref()
-        .is_some_and(|a| a.id.is_some() && a.kind == world::AccountKind::Bot)
+    author.as_ref().is_some_and(ours_of)
+}
+
+/// Whether an account names the component's own: the site's bot with
+/// a stable id, the author and the editor test alike.
+fn ours_of(account: &wit_site::Account) -> bool {
+    account.id.is_some() && account.kind == world::AccountKind::Bot
+}
+
+/// The body's own last edit settles a marker of ours on the body
+/// (tehas-app/tehas-plugin-github#196): a body the answer says was
+/// never edited marks, though the issue itself moved for a label or a
+/// milestone; an edit by our own bot marks; an edit by another
+/// account marks only of a triage standing or higher; an edit with no
+/// editor named is no answer and refuses the whole call. Below triage
+/// the body does not mark, false, and the notes are read yet.
+fn body_vouch(
+    host: &mut IssueAsk,
+    standing: &mut std::collections::HashMap<u64, bool>,
+    number: u64,
+) -> Result<bool, Outcome> {
+    let (edited, editor) = crate::reads_issue::ask_body_edit(host, number)?;
+    if edited.is_none() {
+        return Ok(true);
+    }
+    let Some(editor) = editor else {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    };
+    if ours_of(&editor) {
+        return Ok(true);
+    }
+    editor_marks(host, standing, &editor)
+}
+
+/// Who last edited the note of the hit: the by-number document, paged
+/// by cursor as the note-edits read pages it, until its node answers
+/// this comment's own database id; None where the pages end without
+/// the answer, which the caller refuses as no answer
+/// (tehas-app/tehas-plugin-github#196). An id the search page gives
+/// that is no big figure is no note this read can vouch.
+fn note_editor(
+    host: &mut IssueAsk,
+    number: u64,
+    id: &str,
+) -> Result<Option<wit_site::Account>, Outcome> {
+    let asked = match id.parse::<u64>() {
+        Ok(asked) if crate::markers_edit::number(id, BIGID_DIGITS) => asked,
+        _ => return Err(Outcome::Refused(Refusal::Unsupported)),
+    };
+    let mut cursor: Option<String> = None;
+    for _page in 1..=EDITS_PAGES {
+        let answer = host.ask("IssueCommentEdits", edits_call(number, cursor.as_deref()))?;
+        let page = crate::reads_graphql::edits_page(&answer.body)
+            .map_err(|_| Outcome::Refused(Refusal::Unsupported))?;
+        let Some(page) = page else {
+            return Ok(None);
+        };
+        if let Some(node) = page.nodes.iter().find(|n| n.id == asked) {
+            return Ok(node.editor.clone());
+        }
+        if !page.more {
+            return Ok(None);
+        }
+        let Some(next) = page.next else {
+            return Ok(None);
+        };
+        cursor = Some(next);
+    }
+    Ok(None)
+}
+
+/// Whether an editor who is not ours still vouches for the marker
+/// they last touched (tehas-app/tehas-plugin-github#196): the
+/// component's own permission read of the instance's repository, held
+/// to the asked id by its reader, triage or higher vouches and less
+/// does not; an account of no id, of no login to ask by, or of an
+/// answer the reader holds for another account, is no answer and
+/// refuses the whole call, unread and never a short list. One ask per
+/// account within one search.
+fn editor_marks(
+    host: &mut IssueAsk,
+    standing: &mut std::collections::HashMap<u64, bool>,
+    editor: &wit_site::Account,
+) -> Result<bool, Outcome> {
+    let id = match editor.id.as_deref() {
+        Some(id) => match id.parse::<u64>() {
+            Ok(id) if crate::markers_edit::number(id, BIGID_DIGITS) => id,
+            _ => return Err(Outcome::Refused(Refusal::Unsupported)),
+        },
+        None => return Err(Outcome::Refused(Refusal::Unsupported)),
+    };
+    if let Some(&known) = standing.get(&id) {
+        return Ok(known);
+    }
+    if editor.login.is_empty() {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    let answer = host.ask(
+        "identity.permission",
+        Call {
+            arguments: vec![("login".to_string(), editor.login.clone())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        },
+    )?;
+    let marks = crate::reads_identity::read_permission(&answer.body, id)
+        .map(|s| {
+            matches!(
+                s,
+                wit_site::Standing::Triage
+                    | wit_site::Standing::Write
+                    | wit_site::Standing::Maintain
+                    | wit_site::Standing::Admin
+            )
+        })
+        .map_err(|_| Outcome::Refused(Refusal::Unsupported))?;
+    standing.insert(id, marks);
+    Ok(marks)
 }
 
 /// The ids of the comments of a notes page whose own time moved past

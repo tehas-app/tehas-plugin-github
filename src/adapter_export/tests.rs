@@ -136,6 +136,18 @@ const COMPOSING_LAWS: &[&str] = &[
     "note_edits_a_page_that_says_more_and_gives_no_mark_is_cut",
     "note_edits_a_failing_read_is_the_answer_and_no_further_page_is_asked",
     "notes_answers_each_edited_item_its_editor_by_one_question_an_item",
+    "find_marked_serves_a_body_marker_whose_body_the_answer_says_never_moved",
+    "find_marked_serves_a_body_marker_that_our_own_account_edited",
+    "find_marked_serves_a_body_marker_a_maintainer_edited",
+    "find_marked_a_body_editor_below_triage_does_not_mark_and_the_notes_are_read_yet",
+    "find_marked_serves_a_note_marker_that_our_own_account_edited",
+    "find_marked_serves_a_note_marker_a_triage_account_edited",
+    "find_marked_leaves_a_note_marker_a_stranger_edited_and_goes_on",
+    "find_marked_refuses_the_whole_call_when_an_edited_body_names_no_editor",
+    "find_marked_refuses_the_whole_call_when_the_note_pages_end_without_the_answer",
+    "find_marked_refuses_the_whole_call_on_a_note_editor_of_no_id",
+    "find_marked_refuses_the_whole_call_when_the_standing_question_gives_no_answer",
+    "find_marked_asks_one_standing_for_an_account_that_edits_several_hits",
     // The timed tags in the document's order: no recording of the
     // time-ordered document's answer stands here yet.
     "the_recent_tags_answer_the_timed_tags_in_the_documents_order",
