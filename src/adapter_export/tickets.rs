@@ -1187,7 +1187,7 @@ fn marked_ours(author: &Option<wit_site::Account>) -> bool {
 /// bot but an account with write on the project or an App the project
 /// gave write on issues, so the standing of a bot protects nothing,
 /// and its login folds without the bracketed bot word, so a
-/// permission ask would go to the wrong name. Any other editor is
+/// permission ask would go to the wrong name. Every other editor is
 /// asked its standing by [`editor_marks`] like any person.
 fn ours_of(account: &wit_site::Account) -> bool {
     account.id.is_some() && account.kind == world::AccountKind::Bot

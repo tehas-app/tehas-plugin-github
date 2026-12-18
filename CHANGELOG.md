@@ -10,6 +10,8 @@
 - The row that reads the installation takes the grant and its permissions alone. It took the account of the owner as well, which would have stood in the place of the bot's account, and it refused an installation that covers all repositories (tehas-app/tehas-factory#5533)
 - The row that reads the App takes its login alone, and the row that asks for the bot takes the account. Both took the account before, so the id of the App stood where the id of the bot belongs until the second answer came (tehas-app/tehas-factory#5533)
 - A marked search answers an edited marker. A marker whose body was last edited by our own account marks, and one edited by another account marks when that account may save an issue: the site is asked its standing, and an account it answers with none does not mark, as the search goes on. Where nothing is known of the one who edited, the search refuses the whole call rather than answer a short list; an edited note is judged the same way (tehas-app/tehas-plugin-github#196)
+- The filed read reads the account by its stable id and asks the list by the login that read gave. Before, it asked GitHub's `creator` filter by the id, which it takes for nobody, so an account filed nothing it had filed. An account that is gone refuses, never an empty answer (tehas-app/tehas-plugin-github#104)
+- A wait the site will not make is refused, not unread: the write that begins a wait takes the 422 of its post and the write that takes a wait off takes the 400 of its remove, and each answers the ports' `Refused(Invalid)` (tehas-app/tehas-plugin-github#290)
 
 ## v2.0.0-alpha.11 (2026-12-18)
 

@@ -6157,6 +6157,7 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
+        "identity.user_by_id",
         "tickets.filed_by"
       ]
     },

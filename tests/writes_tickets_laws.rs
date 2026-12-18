@@ -3369,6 +3369,58 @@ fn a_take_off_holds_to_the_one_write_its_entry_names() {
     );
 }
 
+/// The post GitHub will not make: its 422 is taken by the write and
+/// read as the ports' `Refused(Invalid)`, the answer of the wait
+/// never read, and nothing further asked (tehas-app/tehas-plugin-github#290).
+#[test]
+fn a_wait_the_site_refuses_with_its_post_answer_is_invalid() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(WAIT, raw(422, "{}"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        invalid(),
+        "a 422 of the post came back as anything else"
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, WAIT],
+        "the refusal asked the host again"
+    );
+}
+
+/// The remove GitHub will not make: its 400 is taken by the write and
+/// read as the ports' `Refused(Invalid)`, the answer of the wait never
+/// read, and nothing further asked. GitHub's description names 400
+/// there and no 422 (tehas-app/tehas-plugin-github#290).
+#[test]
+fn a_take_off_the_site_refuses_with_its_remove_answer_is_invalid() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, UNWAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting(&[12]))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(UNWAIT, raw(400, "{}"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
+        invalid(),
+        "a 400 of the remove came back as anything else"
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, UNWAIT],
+        "the refusal asked the host again"
+    );
+}
+
 /// The fold of the carried figure at the laws' own seam: the remove
 /// carries only the whole decimal word its row-named reading answered,
 /// of the other item alone. The bound item's own reading, a second

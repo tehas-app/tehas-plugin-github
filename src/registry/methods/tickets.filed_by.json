@@ -5,6 +5,7 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
+      "identity.user_by_id",
       "tickets.filed_by"
     ]
   },
@@ -14,6 +15,17 @@
       "method": "filed-by",
       "operation": "tickets.filed_by",
       "order": 710
+    },
+    {
+      "port": "tickets",
+      "method": "filed-by-account",
+      "operation": "identity.user_by_id",
+      "order": 709,
+      "comment": [
+        "The account read of the filed read: the login under which",
+        "the list is asked, the stable id having named the account",
+        "first (tehas-plugin-github#104)."
+      ]
     }
   ]
 }

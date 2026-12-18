@@ -56,8 +56,10 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "ticket-seen", "repos.get"),
         // The targets, and the change whole and its three lists.
         ("tickets", "targets", "tickets.targets"),
-        // What one account opened since a time, the rest list with
-        // the account's word as its creator.
+        // What one account opened since a time: the account read by
+        // its stable id first, then the rest list with that account's
+        // login as its creator (tehas-app/tehas-plugin-github#104).
+        ("tickets", "filed-by-account", "identity.user_by_id"),
         ("tickets", "filed-by", "tickets.filed_by"),
         // What carries a mark and holds the marker, ours: the list by
         // the mark's word, each hit whole, and its notes.
@@ -89,6 +91,8 @@ const FILED_DAY: i64 = 1_795_132_800;
 const FILED_SINCE: i64 = FILED_DAY + 3_600;
 /// The account the list is asked for, by the id the world gives.
 const FILED_ID: u64 = 583_231;
+/// The login that account has now, which the list is asked under.
+const FILED_LOGIN: &str = "octo-person";
 
 /// `at` seconds as GitHub writes a time, within the day.
 fn filed_stamp(at: i64) -> String {
@@ -111,7 +115,7 @@ fn filed_listed(no: u64, at: i64, opened: u64, pull: bool) -> serde_json::Value 
         "body": format!("Shaped with the ticket wizard.\n\nText of {no}"),
         "html_url": format!("https://github.com/acme/widget/issues/{no}"),
         "created_at": filed_stamp(at),
-        "user": {"login": "octo-person", "id": opened, "type": "User"},
+        "user": {"login": FILED_LOGIN, "id": opened, "type": "User"},
     });
     if pull {
         v["pull_request"] = json!({"url": "https://github.com/acme/widget/pull/9"});
@@ -136,6 +140,18 @@ fn filed_ok(body: Vec<u8>) -> Result<Answer, Error> {
     })
 }
 
+/// The account answer of the laws' id: the login it has now, of the
+/// type GitHub gives a person. The read asks it before the list,
+/// whose `creator` filter takes the login and not the id
+/// (tehas-app/tehas-plugin-github#104).
+fn filed_account_ok() -> Result<Answer, Error> {
+    filed_ok(
+        serde_json::json!({ "id": FILED_ID, "login": FILED_LOGIN, "type": "User" })
+            .to_string()
+            .into_bytes(),
+    )
+}
+
 /// The numbers of the filed tickets, oldest first.
 fn filed_numbers(got: &[wit_site::Filed]) -> Vec<String> {
     got.iter()
@@ -146,24 +162,35 @@ fn filed_numbers(got: &[wit_site::Filed]) -> Vec<String> {
         .collect()
 }
 
-/// The list is asked once, with the account's word under `creator`
-/// and the words that take every state newest created first, and
-/// the answer comes oldest first: the pull request left out, the
-/// older item where the read stops, each ticket with its key, its
-/// title, the first line of its text and the page the answer names.
+/// The account is read by its id, then the list is asked once, with
+/// that login under `creator` and the words that take every state
+/// newest created first, and the answer comes oldest first: the pull
+/// request left out, the older item where the read stops, each ticket
+/// with its key, its title, the first line of its text and the page
+/// the answer names.
 #[test]
-fn filed_by_asks_the_rest_list_with_the_accounts_word_and_answers_oldest_first() {
+fn filed_by_asks_the_rest_list_by_the_accounts_login_and_answers_oldest_first() {
     let items = vec![
         filed_listed(12, FILED_SINCE + 30, FILED_ID, false),
         filed_listed(11, FILED_SINCE + 20, FILED_ID, true),
         filed_listed(10, FILED_SINCE, FILED_ID, false),
         filed_listed(9, FILED_SINCE - 1, FILED_ID, false),
     ];
-    let (got, asked) = through(vec![filed_ok(filed_page(&items))], || {
-        Tickets::default().filed_by(FILED_ID.to_string(), FILED_SINCE, 30)
-    });
-    assert_eq!(asked.len(), 1, "the list stops at the older item");
-    let asked = &asked[0];
+    let (got, asked) = through(
+        vec![filed_account_ok(), filed_ok(filed_page(&items))],
+        || Tickets::default().filed_by(FILED_ID.to_string(), FILED_SINCE, 30),
+    );
+    assert_eq!(asked.len(), 2, "the account, then the list");
+    let account = &asked[0];
+    assert_eq!(account.origin, "api");
+    assert_eq!(account.method, "GET");
+    assert_eq!(account.path, "/user/{id}");
+    assert_eq!(
+        account.args,
+        vec![("id".to_string(), FILED_ID.to_string())],
+        "the id rides the route's one word"
+    );
+    let asked = &asked[1];
     assert_eq!(asked.origin, "api");
     assert_eq!(asked.method, "GET");
     assert_eq!(asked.path, "/repos/{owner}/{repo}/issues");
@@ -171,7 +198,7 @@ fn filed_by_asks_the_rest_list_with_the_accounts_word_and_answers_oldest_first()
     assert_eq!(
         asked.query,
         vec![
-            ("creator".to_string(), FILED_ID.to_string()),
+            ("creator".to_string(), FILED_LOGIN.to_string()),
             ("state".to_string(), "all".to_string()),
             ("sort".to_string(), "created".to_string()),
             ("direction".to_string(), "desc".to_string()),
@@ -237,10 +264,11 @@ fn filed_by_past_the_bound_is_cut_and_recorded() {
         filed_listed(1, FILED_SINCE + 1, FILED_ID, false),
     ];
     let handle = Tickets::default();
-    let (got, asked) = through(vec![filed_ok(filed_page(&items))], || {
-        handle.filed_by(FILED_ID.to_string(), FILED_SINCE, 2)
-    });
-    assert_eq!(asked.len(), 1, "the page read before the cut");
+    let (got, asked) = through(
+        vec![filed_account_ok(), filed_ok(filed_page(&items))],
+        || handle.filed_by(FILED_ID.to_string(), FILED_SINCE, 2),
+    );
+    assert_eq!(asked.len(), 2, "the account and the page before the cut");
     let outcome = got.expect_err("the bound does not hold");
     assert!(
         matches!(outcome, wit_site::Outcome::Unread(world::Unread::Cut)),
@@ -268,10 +296,11 @@ fn filed_by_of_an_item_of_another_account_is_inconsistent() {
         filed_listed(3, FILED_SINCE + 1, FILED_ID + 1, false),
     ];
     let handle = Tickets::default();
-    let (got, asked) = through(vec![filed_ok(filed_page(&items))], || {
-        handle.filed_by(FILED_ID.to_string(), FILED_SINCE, 30)
-    });
-    assert_eq!(asked.len(), 1);
+    let (got, asked) = through(
+        vec![filed_account_ok(), filed_ok(filed_page(&items))],
+        || handle.filed_by(FILED_ID.to_string(), FILED_SINCE, 30),
+    );
+    assert_eq!(asked.len(), 2);
     let outcome = got.expect_err("the list held another account");
     assert!(
         matches!(
