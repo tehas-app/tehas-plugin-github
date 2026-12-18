@@ -1005,13 +1005,15 @@ fn find_marked_refuses_the_whole_call_when_the_standing_question_gives_no_answer
     assert_eq!(rows.len(), 1, "the refusal is recorded once");
 }
 
-/// A bot of the site that is not ours is no editor of ours: the one
-/// that moved the body and the one that moved the note are each asked
-/// their standing like any person (the ruling
-/// tehas-app/tehas-plugin-github#196: only the author of that very
-/// document stands in place of the component).
+/// A bot of the site as the last editor counts, ours or another,
+/// with no standing asked: nobody edits the text of our bot but an
+/// account with write on the project or an App the project gave write
+/// on issues, and the standing of a bot protects nothing while its
+/// login folds without the bracketed bot word, so a permission ask
+/// would go to the wrong name (the ruled turn of
+/// tehas-app/tehas-plugin-github#196).
 #[test]
-fn find_marked_asks_the_standing_of_a_foreign_bot_that_edited_body_and_note() {
+fn find_marked_counts_a_foreign_bot_that_edited_body_and_note() {
     let bot = || {
         json!({
             "__typename": "Bot",
@@ -1024,13 +1026,15 @@ fn find_marked_asks_the_standing_of_a_foreign_bot_that_edited_body_and_note() {
             answered(200, &[], &marked_page(&[marked_listed(7, false)])),
             answered(200, &[], &marked_issue(7, MARKED_WORDS, 0, true, true)),
             answered(200, &[], &body_moved(true, Some(bot()))),
-            answered(200, &[], &standing_of(1234, "triage")),
         ],
         || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
     );
-    assert_eq!(asked.len(), 4, "the foreign bot is asked its standing");
-    assert_eq!(asked[3].path, STANDING_PATH);
-    let got = got.expect("the foreign bot's standing marks");
+    assert_eq!(asked.len(), 3, "the body bot is asked no standing");
+    assert!(
+        !asked.iter().any(|a| a.path == STANDING_PATH),
+        "the standing of a bot protects nothing"
+    );
+    let got = got.expect("the foreign bot's body edit marks");
     assert_eq!(marked_keys(&got), ["7"]);
 
     let (got, asked) = through(
@@ -1056,18 +1060,16 @@ fn find_marked_asks_the_standing_of_a_foreign_bot_that_edited_body_and_note() {
                     None,
                 ),
             ),
-            answered(200, &[], &standing_of(1234, "read")),
         ],
         || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
     );
-    let standings: Vec<_> = asked.iter().filter(|a| a.path == STANDING_PATH).collect();
-    assert_eq!(standings.len(), 1, "the foreign bot is no editor of ours");
-    assert_eq!(
-        standings[0].args,
-        vec![("login".to_string(), "other-robot[bot]".to_string())]
+    assert_eq!(asked.len(), 4, "the note bot is asked no standing");
+    assert!(
+        !asked.iter().any(|a| a.path == STANDING_PATH),
+        "the folded login would ask the wrong name"
     );
-    let got = got.expect("the below-triage bot marks nothing");
-    assert!(got.is_empty(), "{got:?}");
+    let got = got.expect("the foreign bot's note edit marks");
+    assert_eq!(marked_keys(&got), ["7"]);
 }
 
 /// An edit with no editor named is judged on the note this search
@@ -1220,12 +1222,74 @@ fn find_marked_reads_a_custom_role_by_its_old_word() {
     );
 }
 
-/// A standing question that ends NotFound is no answer either: the
-/// whole search refuses, never `NotFound` to the caller, who may read
-/// it as "there is none" (the ruling
-/// tehas-app/tehas-plugin-github#196).
+/// A question that ends NotFound is no answer either, of the two edit
+/// documents and of the standing alike: the whole search refuses,
+/// never `NotFound` to the caller, who may read it as "there is
+/// none" (the ruling tehas-app/tehas-plugin-github#196).
 #[test]
-fn find_marked_refuses_the_whole_call_on_a_standing_read_that_ends_not_found() {
+fn find_marked_refuses_the_whole_call_when_an_edit_or_standing_ask_ends_not_found() {
+    let not_found = || answered(404, &[], b"{\"message\":\"Not Found\"}");
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_listed(7, false), marked_listed(4, false)]),
+            ),
+            answered(200, &[], &marked_issue(7, MARKED_WORDS, 0, true, true)),
+            not_found(),
+        ],
+        || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(asked.len(), 3, "the body document is the last ask");
+    let outcome = got.expect_err("the body edit was not found, which is no answer");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Refused(world::Refusal::Unsupported)
+        ),
+        "{outcome:?} must be a refusal, never NotFound"
+    );
+    assert_eq!(
+        handle.take_reports().len(),
+        1,
+        "the refusal is recorded once"
+    );
+
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_listed(7, false), marked_listed(4, false)]),
+            ),
+            answered(200, &[], &marked_issue(7, "Text of 7", 1, false, false)),
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_note(900, MARKED_WORDS, true, true)]),
+            ),
+            not_found(),
+        ],
+        || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(asked.len(), 4, "the note document is the last ask");
+    let outcome = got.expect_err("the note edit was not found, which is no answer");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Refused(world::Refusal::Unsupported)
+        ),
+        "{outcome:?} must be a refusal, never NotFound"
+    );
+    assert_eq!(
+        handle.take_reports().len(),
+        1,
+        "the refusal is recorded once"
+    );
+
     let handle = Tickets::default();
     let (got, asked) = through(
         vec![
@@ -1240,7 +1304,7 @@ fn find_marked_refuses_the_whole_call_on_a_standing_read_that_ends_not_found() {
                 &[],
                 &body_moved(true, Some(marked_person("octo-maint", 777))),
             ),
-            answered(404, &[], b"{\"message\":\"Not Found\"}"),
+            not_found(),
         ],
         || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
     );
@@ -1252,6 +1316,47 @@ fn find_marked_refuses_the_whole_call_on_a_standing_read_that_ends_not_found() {
             wit_site::Outcome::Refused(world::Refusal::Unsupported)
         ),
         "{outcome:?} must be a refusal, never NotFound"
+    );
+    assert_eq!(
+        handle.take_reports().len(),
+        1,
+        "the refusal is recorded once"
+    );
+}
+
+/// The custom role answer is held to the id first, on every branch:
+/// an answer naming another account, of a custom role with the old
+/// word for write beside it, refuses the search, the login of the
+/// editor having come to belong elsewhere (the ruling
+/// tehas-app/tehas-plugin-github#196).
+#[test]
+fn find_marked_refuses_the_whole_call_on_a_custom_role_answer_of_another_account() {
+    let handle = Tickets::default();
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[],
+                &marked_page(&[marked_listed(7, false), marked_listed(4, false)]),
+            ),
+            answered(200, &[], &marked_issue(7, MARKED_WORDS, 0, true, true)),
+            answered(
+                200,
+                &[],
+                &body_moved(true, Some(marked_person("octo-maint", 777))),
+            ),
+            answered(200, &[], &standing_said(888, "Release manager", "write")),
+        ],
+        || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
+    );
+    assert_eq!(asked.len(), 4, "the second hit is never read");
+    let outcome = got.expect_err("the answer named another account");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Refused(world::Refusal::Unsupported)
+        ),
+        "{outcome:?}"
     );
     assert_eq!(
         handle.take_reports().len(),

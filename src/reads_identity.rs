@@ -331,6 +331,16 @@ pub fn read_permission(body: &[u8], id: u64) -> Got<wit_site::Standing> {
 /// dispatcher's cap and all.
 pub fn read_permission_of_marker(body: &[u8], id: u64) -> Got<wit_site::Standing> {
     let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
+    // The id first, on every branch, as read_permission holds it: a
+    // login that now belongs to another account refuses the search
+    // (tehas-app/tehas-plugin-github#196).
+    let said = v
+        .pointer("/user/id")
+        .and_then(Value::as_u64)
+        .ok_or(Unread::Malformed)?;
+    if said != id {
+        return Err(Unread::Inconsistent);
+    }
     let role = match v.get("role_name") {
         None | Some(Value::Null) => return read_permission(body, id),
         Some(Value::String(role)) => role.as_str(),

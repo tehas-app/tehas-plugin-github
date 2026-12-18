@@ -148,10 +148,11 @@ const COMPOSING_LAWS: &[&str] = &[
     "find_marked_refuses_the_whole_call_on_a_note_editor_of_no_id",
     "find_marked_refuses_the_whole_call_when_the_standing_question_gives_no_answer",
     "find_marked_asks_one_standing_for_an_account_that_edits_body_and_note",
-    "find_marked_asks_the_standing_of_a_foreign_bot_that_edited_body_and_note",
+    "find_marked_counts_a_foreign_bot_that_edited_body_and_note",
     "find_marked_judges_the_edit_without_an_editor_only_on_its_own_note",
     "find_marked_reads_a_custom_role_by_its_old_word",
-    "find_marked_refuses_the_whole_call_on_a_standing_read_that_ends_not_found",
+    "find_marked_refuses_the_whole_call_when_an_edit_or_standing_ask_ends_not_found",
+    "find_marked_refuses_the_whole_call_on_a_custom_role_answer_of_another_account",
     "find_marked_vouches_our_note_found_on_the_second_page_of_edits",
     // The timed tags in the document's order: no recording of the
     // time-ordered document's answer stands here yet.

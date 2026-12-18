@@ -1051,10 +1051,11 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// hit before the notes are asked: ours and the issue never moved it
 /// marks, and no note is asked; where the issue moved, the body's last
 /// edit is asked and settles it (tehas-app/tehas-plugin-github#196):
-/// a body never edited marks, an editor that is the author of that
-/// very document marks with no standing asked, and an editor of any
-/// other account, a bot of the site too, marks only of a triage
-/// standing or higher, the
+/// a body never edited marks, an editor that is a bot of the site
+/// marks with no standing asked (ours or another: only an account
+/// with write on the project, or an App the project gave write on
+/// issues, can move the text of our bot), and an editor of any other
+/// account marks only of a triage standing or higher, the
 /// maintainer mending a filed report being the ordinary case; below
 /// triage the body does not mark and the notes are read yet, for a
 /// stranger could have planted it. An editor the answer gives no id
@@ -1095,7 +1096,7 @@ fn marked_hit(
         // The issue moved since it opened: the body's own last edit
         // settles the marker, the labels having moved the issue being
         // no edit of the body at all (tehas-app/tehas-plugin-github#196).
-        if body_vouch(host, standing, number, &whole.author)? {
+        if body_vouch(host, standing, number)? {
             return Ok(true);
         }
     }
@@ -1147,7 +1148,7 @@ fn marked_hit(
                     return Err(Outcome::Refused(Refusal::Unsupported));
                 }
             };
-            if editor_is_the_author(&editor, &comment.author) {
+            if ours_of(&editor) {
                 return Ok(true);
             }
             if editor_marks(host, standing, &editor)? {
@@ -1178,24 +1179,18 @@ fn marked_ours(author: &Option<wit_site::Account>) -> bool {
 }
 
 /// Whether an account names the component's own: the site's bot with
-/// a stable id, the only author the component writes under (the App
-/// rule; `writes_blueprints`'s `held_by_host`). The author test only:
-/// the component knows no id of its own to hold an editor to, so an
-/// editor is judged against the author of that very body or note, by
-/// [`editor_is_the_author`] (tehas-app/tehas-plugin-github#196).
+/// a stable id, the author and the editor test alike. The author is
+/// the only one the component writes under (the App rule;
+/// `writes_blueprints`'s `held_by_host`); a bot as the last EDITOR
+/// counts too, ours or another, with no standing asked
+/// (tehas-app/tehas-plugin-github#196): nobody edits the text of our
+/// bot but an account with write on the project or an App the project
+/// gave write on issues, so the standing of a bot protects nothing,
+/// and its login folds without the bracketed bot word, so a
+/// permission ask would go to the wrong name. Any other editor is
+/// asked its standing by [`editor_marks`] like any person.
 fn ours_of(account: &wit_site::Account) -> bool {
     account.id.is_some() && account.kind == world::AccountKind::Bot
-}
-
-/// Whether the editor of a body or note is the account that authored
-/// that very document (tehas-app/tehas-plugin-github#196): both ids
-/// must stand and be one. Any other account, a bot of the site too,
-/// is asked its standing by [`editor_marks`] like any person.
-fn editor_is_the_author(editor: &wit_site::Account, author: &Option<wit_site::Account>) -> bool {
-    match (&editor.id, author.as_ref().and_then(|a| a.id.as_ref())) {
-        (Some(editor), Some(author)) => editor == author,
-        _ => false,
-    }
 }
 
 /// The failure of an edit or standing question of the marked search,
@@ -1214,17 +1209,15 @@ fn no_answer_refused(why: Outcome) -> Outcome {
 /// The body's own last edit settles a marker of ours on the body
 /// (tehas-app/tehas-plugin-github#196): a body the answer says was
 /// never edited marks, though the issue itself moved for a label or a
-/// milestone; an edit by the account that authored that very body
-/// marks with no standing asked; an edit by any other account, a bot
-/// of the site too, marks only of a triage standing or higher; an
-/// edit with no editor named is no answer and refuses the whole call.
-/// Below triage the body does not mark, false, and the notes are read
-/// yet.
+/// milestone; an edit by a bot of the site, ours or another, marks
+/// with no standing asked; an edit by any other account marks only
+/// of a triage standing or higher; an edit with no editor named is no
+/// answer and refuses the whole call. Below triage the body does not
+/// mark, false, and the notes are read yet.
 fn body_vouch(
     host: &mut IssueAsk,
     standing: &mut std::collections::HashMap<u64, bool>,
     number: u64,
-    author: &Option<wit_site::Account>,
 ) -> Result<bool, Outcome> {
     let (edited, editor) =
         crate::reads_rest::issue::ask_body_edit(host, number).map_err(no_answer_refused)?;
@@ -1234,7 +1227,7 @@ fn body_vouch(
     let Some(editor) = editor else {
         return Err(Outcome::Refused(Refusal::Unsupported));
     };
-    if editor_is_the_author(&editor, author) {
+    if ours_of(&editor) {
         return Ok(true);
     }
     editor_marks(host, standing, &editor)
