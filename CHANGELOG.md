@@ -1,7 +1,19 @@
 # Changelog
 
 ## Unreleased
+
+## v2.0.0-alpha.10 (2026-12-18)
+
+The tenth alpha of the plugin line for the 2.2 cores. A factory's containers reach the same GitHub hosts again as in 2.1, and long lists of changes are read to their end. It is made for tehas-factory v2.2.0-alpha.10. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
 - The list of changes is read page by page, up to ten pages, so a filter by author, closing issue, merge time, update time or several marks answers for a busy project too, where it refused before (tehas-app/tehas-plugin-github#145)
+- The manifest names `codeload.github.com` and `objects.githubusercontent.com` among the hosts a container may reach, as 2.1 did. Without them a container could not fetch an archive of a repository (tehas-app/tehas-factory#5070)
+
+### Known issues
+
+- Signing in and every other credential call are refused.
 
 ## v2.0.0-alpha.9 (2026-12-18)
 
