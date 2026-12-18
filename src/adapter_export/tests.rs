@@ -170,6 +170,13 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_blueprint_delta_takes_issues_and_their_comments",
     "the_change_delta_takes_pull_requests_and_their_comments_alone",
     "the_change_delta_resumes_at_the_page_its_cursor_holds",
+    // The filter of the closed page, the closed walk and the list: each
+    // law needs a page that holds the ticket the filter names beside
+    // the ones it does not, or an empty answer to count the request by,
+    // and no recording gives either.
+    "a_closed_work_filter_the_queue_cannot_carry_is_refused_before_any_request",
+    "a_closed_since_walk_refuses_a_broad_ask_and_keeps_only_the_tickets_its_words_name",
+    "the_tickets_list_asks_the_filling_operation_and_keeps_only_the_tickets_its_words_name",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
