@@ -3066,8 +3066,9 @@ fn the_copied_fields_answer_empty() {
 /// With no naming the delta answers the ports' `Refused(Unsupported)`
 /// before any ask: a pass reads for the named project, and the copy
 /// asks nothing of a site whose project it does not know. The realm
-/// keeps the thirty one served reads its table names, the delta read
-/// among them since the three deltas landed.
+/// keeps the thirty five served reads its table names, the delta read
+/// among them since the three deltas landed, and the account read the
+/// filed read joins.
 #[test]
 fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     let (got, asked) = through(Vec::new(), || Tickets::default().delta(None, 100));
@@ -3075,8 +3076,8 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     assert!(asked.is_empty(), "a refused read asks no host");
     assert_eq!(
         served_of("tickets").len(),
-        34,
-        "the reads the realm keeps, the delta joined and none left"
+        35,
+        "the reads the realm keeps, the delta joined, the account joined and none left"
     );
 }
 
