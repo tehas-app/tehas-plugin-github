@@ -1,0 +1,33 @@
+{
+  "name": "code-host.delta",
+  "order": 20,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "DeltaPullsOldest",
+      "deltas.comments",
+      "pulls.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "delta",
+      "operation": "DeltaPullsOldest",
+      "order": 20
+    },
+    {
+      "port": "code_host",
+      "method": "delta-comments",
+      "operation": "deltas.comments",
+      "order": 471,
+      "comment": [
+        "The comments list of the changes delta, and the pull request",
+        "read a comment's item is probed by when the pages this pass",
+        "read did not carry it: the standing row of the change read",
+        "answers the probe itself."
+      ]
+    }
+  ]
+}
