@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.13 (2026-12-18)
+
+The thirteenth alpha of the plugin line for the 2.2 cores. The plugin finds the tickets an account filed, and a report that a maintainer has mended is found again and not filed twice. It is made for the same tehas-factory alpha as v2.0.0-alpha.12. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- A report that carries a marker is found again after somebody edited it. The edit counts when a bot made it, or an account that may triage the project or more. When GitHub does not say who edited it, the whole search is refused, so that no report is filed a second time. It refused every edited report before (tehas-app/tehas-plugin-github#196)
+- The search for the tickets an account filed asks GitHub by login. It asked with the number of the account before, which GitHub does not know there, so it found none. An account that is gone is refused and never told as an empty list (tehas-app/tehas-plugin-github#104)
+- When GitHub will not let one ticket wait on another, or will not take such a wait away, the plugin says refused. It said before that the answer could not be read (tehas-app/tehas-plugin-github#290)
+
+### Known issues
+
+- Signing in and the other credential calls need the tehas-factory alpha that follows v2.2.0-alpha.13. An earlier host refuses them (tehas-app/tehas-factory#5533).
+- The list of open changes refuses the filters for author, closed tickets and activity. The review loop of tehas-industry and two of its checks ask for them and get no answer (tehas-app/tehas-plugin-github#145).
+- Who edited a comment is not told yet (tehas-app/tehas-plugin-github#133).
+- The release carries no kit for the containers yet (tehas-app/tehas-plugin-github#125).
+- No download arrives yet, neither a release file nor an attachment: the host's part is tehas-app/tehas-factory#5557 and tehas-app/tehas-factory#5526.
+- A project whose name begins with a dot, as `.github`, gets no token.
+
 ## v2.0.0-alpha.12 (2026-12-18)
 
 The twelfth alpha of the plugin line for the 2.2 cores. The plugin answers the five credential calls: it asks for a token, reads the App and its groups, completes a sign in and takes over a new App. It is made for the tehas-factory alpha that follows v2.2.0-alpha.13, whose host fills these requests. For test hosts only: interfaces may still change between alphas.
@@ -14,9 +33,6 @@ The twelfth alpha of the plugin line for the 2.2 cores. The plugin answers the f
 - The row that mints a token names its one project in a list of one, and reads the project back from that list. Before, the request named no project in words GitHub reads (tehas-app/tehas-factory#5533)
 - The row that reads the installation takes the grant and its permissions alone. It took the account of the owner as well, which would have stood in the place of the bot's account, and it refused an installation that covers all repositories (tehas-app/tehas-factory#5533)
 - The row that reads the App takes its login alone, and the row that asks for the bot takes the account. Both took the account before, so the id of the App stood where the id of the bot belongs until the second answer came (tehas-app/tehas-factory#5533)
-- A marked search answers an edited marker. A marker whose body was last edited by our own account marks, and one edited by another account marks when that account may save an issue: the site is asked its standing, and an account it answers with none does not mark, as the search goes on. Where nothing is known of the one who edited, the search refuses the whole call rather than answer a short list; an edited note is judged the same way (tehas-app/tehas-plugin-github#196)
-- The filed read reads the account by its stable id and asks the list by the login that read gave. Before, it asked GitHub's `creator` filter by the id, which it takes for nobody, so an account filed nothing it had filed. An account that is gone refuses, never an empty answer (tehas-app/tehas-plugin-github#104)
-- A wait the site will not make is refused, not unread: the write that begins a wait takes the 422 of its post and the write that takes a wait off takes the 400 of its remove, and each answers the ports' `Refused(Invalid)` (tehas-app/tehas-plugin-github#290)
 
 ### Known issues
 
