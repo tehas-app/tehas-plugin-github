@@ -285,6 +285,20 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
             }
             Ok(())
         }
+        "filename" => {
+            if value.is_empty()
+                || value.len() > 255
+                || value == "."
+                || value == ".."
+                || value.contains(['/', '?', '#', '%', '\\'])
+                || !value.bytes().all(|b| (0x21..=0x7e).contains(&b))
+            {
+                return bad(
+                    "a filename is one to two hundred fifty-five bytes of visible ASCII, no separator of an address, and never the lone dot nor its double",
+                );
+            }
+            Ok(())
+        }
         "label" => {
             if value.is_empty()
                 || value.len() > 50
@@ -2411,6 +2425,151 @@ mod tests {
         assert!(check_value("cursor", "c=c ").is_err(), "a space is none");
         assert!(check_value("cursor", "c%c").is_err(), "an escape is none");
         assert!(check_value("cursor", "v1:abc").is_err(), "a colon is none");
+    }
+
+    /// The file kind is known to the validator, whole: the names the
+    /// stores keep are Ok, the separators of an address, a lone dot and
+    /// an invisible byte are refused, and the four rows of the shipped
+    /// mapping declare the kind on their file word
+    /// (tehas-app/tehas-plugin-github#295).
+    #[test]
+    fn the_file_kind_is_known_to_the_validator() {
+        for name in [
+            "Cargo.lock",
+            ".env.example",
+            "report..txt",
+            "photo.png",
+            "x.",
+            ".hidden",
+        ] {
+            assert!(
+                check_value("filename", name).is_ok(),
+                "{name} is a file of the stores"
+            );
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "a?b",
+            "a#b",
+            "a%b",
+            "a b",
+            &"c".repeat(256),
+        ] {
+            assert!(
+                check_value("filename", name).is_err(),
+                "{name} is no file of the stores"
+            );
+        }
+        let m = committed();
+        for op in [
+            "blueprints.user_file",
+            "blueprints.repo_file",
+            "blueprints.image",
+            "blueprints.user_asset_s3",
+        ] {
+            let route = m.route(op).expect("the row stands");
+            assert!(
+                route.variables.iter().any(|v| v.ty == "filename"),
+                "{op} declares the file kind on its file word"
+            );
+        }
+    }
+
+    /// A plain png of the shipped mapping builds its sink's request:
+    /// the file name fills its template part beside the number, the
+    /// path goes as the mapping names it, and no word of the host's
+    /// stands among the caller's.
+    #[test]
+    fn a_plain_png_of_the_shipped_mapping_builds_its_request() {
+        let m = committed();
+        let call = Call {
+            arguments: vec![
+                ("no".to_string(), "21".to_string()),
+                ("file".to_string(), "photo.png".to_string()),
+            ],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        let out =
+            request(&m, "blueprints.user_file", &call).expect("a plain png fills the file route");
+        assert_eq!(out.path, "/user-attachments/files/{no}/{file}");
+        assert_eq!(
+            out.args,
+            vec![
+                ("no".to_string(), "21".to_string()),
+                ("file".to_string(), "photo.png".to_string()),
+            ]
+        );
+    }
+
+    /// The walking law over the shipped mapping: every kind word a
+    /// route declares is either read by the validator or stands on
+    /// the list below as a named exception, each with its reason
+    /// beside it. That law would have caught filename: the file kind
+    /// of the stores walked unknown until
+    /// tehas-app/tehas-plugin-github#295 gave it its arm.
+    #[test]
+    fn every_kind_word_of_the_mapping_is_known_or_named() {
+        // The kinds the validator does not read, each named with its
+        // reason: the host fills these words at the last trusted hop
+        // and no sink ever asks them, so no arm is owed and none is
+        // silently admitted by this law.
+        const EXCEPTIONS: [(&str, &str); 8] = [
+            (
+                "bool",
+                "the host fills the use words of a persisted operation",
+            ),
+            ("client", "the host fills the credential's client words"),
+            ("code", "the host fills the sign-in code at the callback"),
+            ("link", "the host fills the callback address"),
+            (
+                "list(text(32))",
+                "the host fills the state and type lists of a persisted operation",
+            ),
+            (
+                "list(text(32))?",
+                "the host fills the optional state list of a persisted operation",
+            ),
+            (
+                "list(text(255))?",
+                "the host fills the optional label list of a persisted operation",
+            ),
+            (
+                "text(255)?",
+                "the host fills the optional scalars of a persisted operation",
+            ),
+        ];
+        let m = committed();
+        let mut unknown: Vec<&str> = Vec::new();
+        for route in &m.routes {
+            for var in &route.variables {
+                let read = check_value(&var.ty, "probe");
+                if matches!(&read, Err(why) if why.ends_with("names no typed value of the mapping"))
+                    && !unknown.contains(&var.ty.as_str())
+                {
+                    unknown.push(&var.ty);
+                }
+            }
+        }
+        unknown.sort();
+        let mut named: Vec<&str> = EXCEPTIONS.iter().map(|(word, _)| *word).collect();
+        named.sort();
+        assert_eq!(
+            unknown, named,
+            "every kind word of the mapping is known to the validator or named as an exception"
+        );
+        for (word, reason) in EXCEPTIONS {
+            assert!(
+                !reason.is_empty(),
+                "{word} stands on the list with its reason"
+            );
+        }
     }
 
     /// The carrier table's law: every row names its five things and a
