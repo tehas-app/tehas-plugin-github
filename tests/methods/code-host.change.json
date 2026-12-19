@@ -6,7 +6,8 @@
     "pulls.reviews",
     "pulls.review_comments",
     "BoardMoreFiles",
-    "ChangeEdits"
+    "ChangeEdits",
+    "IssueCommentEdits"
   ],
   "entry_rows": [
     "code_host.change",
@@ -14,7 +15,8 @@
     "code_host.change-files",
     "code_host.change-reviews",
     "code_host.change-notes",
-    "code_host.change-edits"
+    "code_host.change-edits",
+    "code_host.change-comment-edits"
   ],
   "entry_rows_comment": [
     "The change read whole (`reads_rest::issue`'s `change`): the pull",

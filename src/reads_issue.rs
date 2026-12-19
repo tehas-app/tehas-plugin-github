@@ -540,13 +540,17 @@ pub fn blueprint<A: Ask>(
     no: &str,
     depth: &wit_site::Depth,
 ) -> Result<wit_site::Blueprint, Outcome> {
+    let host = &mut Counted {
+        inner: host,
+        spent: 0,
+    };
     let number = asked_number(no)?;
     let notes = match depth {
         wit_site::Depth::Cut(cut) => Some(u32::from(cut.notes)),
         wit_site::Depth::Last(last) => Some(last.notes),
         wit_site::Depth::All => None,
     };
-    let read = |host: &mut A| -> Result<wit_site::Blueprint, Outcome> {
+    let read = |host: &mut Counted<A>| -> Result<wit_site::Blueprint, Outcome> {
         let issue = ask_issue(host, number)?;
         let (edited, editor) = match issue.touched() {
             true => ask_body_edit(host, number)?,
@@ -610,13 +614,13 @@ fn blueprint_of(
 /// than GitHub's hundred. A Link that names a next page is `Unread(Cut)`:
 /// one page of a longer list is never the whole list, and more comments
 /// than `bound` is `Unread(Cut)`. Each comment is read as
-/// [`reads_rest::issue_comments`] reads it; a page with a comment that
-/// was touched is `Refused(Unsupported)`: who edited it, which an answer
-/// or a marker counts from, is no word of the rest answer; the question
-/// that used to ask it (`CommentEdits`) took the comments' node ids,
-/// which no word of the port call in flight carries for the host to
-/// fill, and that question has left the corpus while the read that could
-/// ask the edits by the issue's own number is not yet wired here.
+/// [`reads_rest::issue_comments`] reads it; a comment the page says was
+/// touched asks the by-number document beside the page (tehas-app/
+/// tehas-plugin-github#133): its editor and edit stamp come from that
+/// answer, never from the page alone, and a touched comment the walk
+/// holds not, or holds in a shape that answers no editor, is the
+/// read's `Refused(Unsupported)`. The read shares one request count
+/// ([`Counted`]) over its pages and walks.
 pub fn comments<A: Ask>(
     host: &mut A,
     no: &str,
@@ -624,6 +628,10 @@ pub fn comments<A: Ask>(
 ) -> Result<wit_site::WholeComment, Outcome> {
     let number = asked_number(no)?;
     let bound = bound as usize;
+    let host = &mut Counted {
+        inner: host,
+        spent: 0,
+    };
     twice(host, |host| {
         let issue = ask_issue(host, number)?;
         if issue.comments > bound {
@@ -643,12 +651,16 @@ pub fn comments<A: Ask>(
 
 /// `blueprints.comments-by-id`: each comment read by its REST number,
 /// one `comments.get` each, in the order asked, each with its own
-/// answer ([`reads_rest::comment_by_id`]): an id that is no REST number
-/// (a decimal of at most 20 digits, no leading zero, never 0; a node id
-/// among them) is `NotFound` with no request, as the comment writes take
-/// it; the site's failure is that comment's outcome. No id is skipped.
-/// One call asks at most [`PER_PAGE`] ids, what one page of the
-/// blueprint's comments holds: past that, each id answers
+/// answer ([`comment_by_id`]): an id that is no REST number (a decimal
+/// of at most 20 digits, no leading zero, never 0; a node id among them)
+/// is `NotFound` with no request, as the comment writes take it; the
+/// site's failure is that comment's outcome. A touched comment costs
+/// its issue's edits walk too (two requests, the rule of
+/// tehas-app/tehas-plugin-github#133): the call's one [`Counted`] runs
+/// out near the fiftieth touched id and the ids past it answer
+/// `Unread(Cut)`, the caller's word and not a refusal in the middle.
+/// No id is skipped. One call asks at most [`PER_PAGE`] ids, what one
+/// page of the blueprint's comments holds: past that, each id answers
 /// `Refused(Invalid)` and no request is made.
 pub fn comments_by_id<A: Ask>(
     host: &mut A,
@@ -660,33 +672,283 @@ pub fn comments_by_id<A: Ask>(
             .map(|id| (id.clone(), Err(Outcome::Refused(Refusal::Invalid))))
             .collect();
     }
+    let host = &mut Counted {
+        inner: host,
+        spent: 0,
+    };
     ids.iter()
         .map(|id| (id.clone(), comment_by_id(host, id)))
         .collect()
 }
 
-/// One comment of [`comments_by_id`].
+/// One comment of [`comments_by_id`]: its `comments.get` whole, and
+/// where the answer says the comment was touched, the by-number walk
+/// of its issue answering the editor and the edit stamp
+/// (tehas-app/tehas-plugin-github#133): two requests for such a
+/// comment, one for an untouched one. A touched comment the walk holds
+/// not, or holds in a shape that answers no editor, is
+/// `Refused(Unsupported)` for this id alone, the other ids of the call
+/// answering their own, so the answer says which comment.
 fn comment_by_id<A: Ask>(host: &mut A, id: &str) -> Result<wit_site::Comment, Outcome> {
     if !crate::markers_edit::number(id, 20) {
         return Err(Outcome::NotFound);
     }
     let n = id.parse::<u64>().map_err(|_| Outcome::NotFound)?;
-    let call = Call {
+    let answer = host.ask(COMMENT_GET, comment_get_call(id))?;
+    let (number, touched, _moved, updated, comment) = reads_rest::comment_answer(n, &answer.body)?;
+    if !touched {
+        return Ok(comment);
+    }
+    let mut comments = vec![comment];
+    answer_touched(host, number, &mut comments, &[(n, updated)], |host| {
+        let answer = host.ask(COMMENT_GET, comment_get_call(id))?;
+        let (_, again_touched, _, again_updated, again) =
+            reads_rest::comment_answer(n, &answer.body)?;
+        let again_owed = if again_touched {
+            vec![(n, again_updated)]
+        } else {
+            Vec::new()
+        };
+        Ok((vec![again], again_owed))
+    })?;
+    comments.pop().ok_or_else(|| unread(Unread::Inconsistent))
+}
+
+/// The words of the one `comments.get` by REST number.
+fn comment_get_call(id: &str) -> Call {
+    Call {
         arguments: vec![("id".to_string(), id.to_string())],
         query: Vec::new(),
         variables: Vec::new(),
         body: None,
         trigger: None,
-    };
-    let answer = host.ask(COMMENT_GET, call)?;
-    reads_rest::comment_by_id(n, &answer.body)
+    }
+}
+
+/// The by-number document that answers who edited a comment
+/// (tehas-app/tehas-plugin-github#133): asked by the issue's own number,
+/// its pages run over the comments' connection from the start.
+const COMMENT_EDITS: &str = "IssueCommentEdits";
+
+/// The requests one port call may issue in all: the host's own limit of
+/// a call (its `limits().call`, tehas-app/tehas-factory#2508), held here
+/// so the component stops itself one request before the host cuts it
+/// off: the hundredth request of the call is never issued, and the read
+/// that would ask it answers `Unread(Cut)`, the caller's word and not a
+/// refusal in the middle. The count is one for the whole read: its
+/// pages and the edits walks of its touched comments alike.
+const CALLS_MAX: usize = 100;
+
+/// The count of the one port call beside its host: every shape of the
+/// comment reads draws on it, so the walk of the last page and the
+/// pages before it cannot pass the hundredth request between them.
+struct Counted<'a, A> {
+    inner: &'a mut A,
+    spent: usize,
+}
+
+impl<A: Ask> Ask for Counted<'_, A> {
+    fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome> {
+        if self.spent + 1 >= CALLS_MAX {
+            return Err(unread(Unread::Cut));
+        }
+        self.spent += 1;
+        self.inner.ask(operation, call)
+    }
+}
+
+/// The words of the by-number edits ask: the issue's number and, past
+/// the first page, the cursor the last page gave.
+fn edits_call(number: u64, cursor: Option<&str>) -> Call {
+    let mut variables = vec![("number".to_string(), number.to_string())];
+    if let Some(cursor) = cursor {
+        variables.push(("cursor".to_string(), cursor.to_string()));
+    }
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables,
+        body: None,
+        trigger: None,
+    }
+}
+
+/// What one walk of the by-number document owed the comments it walked
+/// for: the touched comments it could not answer, or an edit whose newest
+/// version is deleted or names no body, or whose versions stand none at the
+/// last edit (these words refuse the read, and the law of each names
+/// the comment), and those whose last edit stands later than the stamp
+/// the page itself gave, or that hold no last edit yet hold versions,
+/// or whose versions do not carry the page's raw words, markers and
+/// all, or do not agree on the editor (the read's one re-read of both
+/// judges them; a second such is `Unread(Inconsistent)`).
+#[derive(Default)]
+struct FillWord {
+    refused: Vec<u64>,
+    suspect: Vec<u64>,
+}
+
+/// The touched comments of a comment read, answered by the by-number
+/// document. Body and editor come from the two reads and a stranger's
+/// text is never credited to an editor: a last edit later than the
+/// comment's own stamp on the page is a suspect, and so is an edit
+/// whose versions disagree with the page's words. Stamps alone cannot
+/// tell an edit of one second from another's, so the hold is the whole
+/// text of the version the walk stamps at the comment's last edit,
+/// our markers and all, against the raw body the page gave before it
+/// was read, carriage returns dropped on both sides
+/// ([`reads_graphql::newest_holds`]; the markers are the very thing a
+/// program trusts, and a page holding one marker more than the newest
+/// version is words that disagree with themselves). A comment the page
+/// calls touched that the walk gives with no last edit is unedited,
+/// both words None, only where its node holds no versions; no last
+/// edit beside versions is a suspect. An edit that names no editor is
+/// told as made by the site's ghost, the one `versions_of` gives a
+/// version that names nobody, and the hold judges a deleted account's
+/// versions as it judges any other; a marker inside such a comment
+/// counts for no account. A comment edited in the second it was made
+/// keeps the page's two stamps equal, so the page calls it untouched:
+/// that second leaves its edit untold, its editor unnamed. A node of a
+/// comment the read did not ask says nothing: the page's nodes are
+/// judged for the asked ids alone. The walk asks from the start of the
+/// list and stops as soon as every touched id asked for stands
+/// answered, so the newest tail of a long issue costs its pages and no
+/// more. An empty `owed` asks nothing at all. A fault of the site
+/// passes as it came; only the not held, the newest version gone,
+/// wordless, or standing with none of its versions at the last edit
+/// are refusals (tehas-app/tehas-plugin-github#133).
+fn comment_edits_fill<A: Ask>(
+    host: &mut A,
+    number: u64,
+    comments: &mut [wit_site::Comment],
+    owed: &[(u64, i64)],
+    word: &mut FillWord,
+) -> Result<(), Outcome> {
+    let mut waiting: Vec<(u64, i64)> = owed.to_vec();
+    let mut cursor: Option<String> = None;
+    loop {
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let asked: Vec<u64> = waiting.iter().map(|(id, _)| *id).collect();
+        let answer = host.ask(COMMENT_EDITS, edits_call(number, cursor.as_deref()))?;
+        let Some(page) = reads_graphql::edits_page_walk(&answer.body, &asked).map_err(unread)?
+        else {
+            break; // the site holds no issue of that number: all not held
+        };
+        for (asked, updated) in waiting.clone() {
+            let Some(node) = page.nodes.iter().find(|n| n.id == asked) else {
+                continue;
+            };
+            if let Some(item) = comments.iter_mut().find(|c| c.id == asked.to_string()) {
+                match (&node.last_edited, &node.editor) {
+                    (None, _) if reads_graphql::versions_holds_none(&node.versions) => {
+                        item.editor = None;
+                        item.edited = None;
+                    }
+                    (None, _) => word.suspect.push(asked),
+                    (Some(at), _) if *at > updated => word.suspect.push(asked),
+                    (Some(at), editor) => {
+                        let editor = editor.clone().unwrap_or_else(reads_graphql::ghost);
+                        match reads_graphql::newest_holds(
+                            &node.versions,
+                            *at,
+                            &editor,
+                            item.raw.as_deref(),
+                        ) {
+                            reads_graphql::Hold::Held => {
+                                item.editor = Some(editor);
+                                item.edited = Some(*at);
+                            }
+                            reads_graphql::Hold::Suspect => word.suspect.push(asked),
+                            reads_graphql::Hold::Refuse => word.refused.push(asked),
+                        }
+                    }
+                }
+            }
+            waiting.retain(|(id, _)| *id != asked);
+        }
+        if waiting.is_empty() || !page.more {
+            break;
+        }
+        match page.next {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    word.refused.extend(waiting.into_iter().map(|(id, _)| id));
+    Ok(())
+}
+
+/// The touched comments of one read, answered whole: the walk once;
+/// where it left a suspect, the pages and the walk made once more
+/// together — the second fill runs on the FRESH page's own touched
+/// list, so an honest edit between the two reads recovers and a
+/// comment first touched between them is answered too — and a suspect
+/// after that is `Unread(Inconsistent)`; a comment the walk holds not,
+/// or with a newest version gone or wordless, or with none of its
+/// versions standing at the last edit,
+/// refuses the whole read, and the answer of the by-id read tells
+/// which comment by refusing that id alone (`comment_by_id`,
+/// tehas-app/tehas-plugin-github#133).
+fn answer_touched<A: Ask>(
+    host: &mut A,
+    number: u64,
+    comments: &mut Vec<wit_site::Comment>,
+    owed: &[(u64, i64)],
+    mut again: impl FnMut(&mut A) -> Result<(Vec<wit_site::Comment>, Vec<(u64, i64)>), Outcome>,
+) -> Result<(), Outcome> {
+    if owed.is_empty() {
+        return Ok(());
+    }
+    let mut word = FillWord::default();
+    comment_edits_fill(host, number, comments, owed, &mut word)?;
+    if word.suspect.is_empty() {
+        return if word.refused.is_empty() {
+            Ok(())
+        } else {
+            Err(Outcome::Refused(Refusal::Unsupported))
+        };
+    }
+    let (mut fresh, fresh_owed) = again(host)?;
+    let mut word = FillWord::default();
+    comment_edits_fill(host, number, &mut fresh, &fresh_owed, &mut word)?;
+    if !word.suspect.is_empty() {
+        return Err(unread(Unread::Inconsistent));
+    }
+    if !word.refused.is_empty() {
+        return Err(Outcome::Refused(Refusal::Unsupported));
+    }
+    *comments = fresh;
+    Ok(())
 }
 
 /// One page of issue `number`'s comments, `size` a page, page `page`
-/// (1 the oldest), read as [`reads_rest::issue_comments`] reads it; a
-/// page with a touched comment is `Refused(Unsupported)`, as
-/// [`comments`] says.
+/// (1 the oldest), read as [`reads_rest::issue_comments`] reads it,
+/// its touched comments answered by the by-number walk ([`answer_touched`],
+/// tehas-app/tehas-plugin-github#133): the touched refusal of the
+/// standing read is gone, a page whose touched comment the walk cannot
+/// answer is `Refused(Unsupported)` and the read that made it tells the
+/// law which comment.
 fn notes_page<A: Ask>(
+    host: &mut A,
+    number: u64,
+    size: usize,
+    page: usize,
+) -> Result<reads_rest::IssueComments, Outcome> {
+    let mut read = notes_page_once(host, number, size, page)?;
+    let mut comments = std::mem::take(&mut read.comments);
+    answer_touched(host, number, &mut comments, &read.touched_items, |host| {
+        let again = notes_page_once(host, number, size, page)?;
+        Ok((again.comments, again.touched_items))
+    })?;
+    read.comments = comments;
+    Ok(read)
+}
+
+/// One page of the issue's comments as the rest answer stands, before
+/// the walk of [`notes_page`] answers its touched comments.
+fn notes_page_once<A: Ask>(
     host: &mut A,
     number: u64,
     size: usize,
@@ -697,11 +959,7 @@ fn notes_page<A: Ask>(
         ("page".to_string(), page.to_string()),
     ];
     let answer = host.ask(NOTES, issue_call(number, query))?;
-    let read = reads_rest::issue_comments(number, &answer.headers, &answer.body).map_err(unread)?;
-    if read.touched {
-        return Err(Outcome::Refused(Refusal::Unsupported));
-    }
-    Ok(read)
+    reads_rest::issue_comments(number, &answer.headers, &answer.body).map_err(unread)
 }
 
 /// The newest `n` of the issue's comments, oldest first, with `more`
@@ -876,27 +1134,7 @@ fn ticket_of(
             marks.push(mark);
         }
     }
-    let digest = wit_site::TicketDigest {
-        key: wit_site::TicketKey::Number(issue.number.to_string()),
-        title: issue.title.clone(),
-        state,
-        kind: issue.kind.as_deref().map(reads_graphql::kind_of),
-        priority: wit_out::Priority::Normal,
-        marks,
-        labels,
-        marks_held,
-        target: issue.milestone.clone(),
-        author: issue.author.clone(),
-        author_relation: issue.relation,
-        parent: beside.parent,
-        stable_id: None,
-        url: Some(issue.link.clone()),
-        parent_stable_id: None,
-        created: issue.created,
-        updated: issue.updated,
-        revision: reads_graphql::revision_of(&issue.title, &issue.raw),
-        link: issue.link.clone(),
-    };
+    let digest = digest_of(issue, state, marks, labels, marks_held, beside.parent);
     let (text, markers) = reads_rest::read_markers_of(&issue.raw, Some(issue.number));
     let text = match depth {
         wit_site::Depth::Cut(_) => text.chars().take(CUT_TEXT).collect(),
@@ -923,6 +1161,108 @@ fn ticket_of(
     }
 }
 
+/// The digest of an issue read: what one rest read of the issue vouches.
+/// The state, marks and labels stand as the one answer gave them, and
+/// what stands beside the ticket stands as the read that holds it gives
+/// it: the rest answer names no parent of an issue, and the question
+/// that asks one (`IssueFirst`) stands beside the ticket reads alone.
+/// GitHub has no priority: every ticket is `Normal`; the revision is the
+/// sum of the title and the body as GitHub holds them, markers in, and
+/// `updated` is the time it last changed (the factory's `tickets.rs`
+/// rule, held once for both reads of an issue's answer).
+fn digest_of(
+    issue: &Issue,
+    state: wit_out::TicketState,
+    marks: Vec<wit_site::Mark>,
+    labels: Vec<String>,
+    marks_held: Vec<wit_site::MarkHeld>,
+    parent: Option<crate::bindings::tehas::adapter::outcome::RefTicketKey>,
+) -> wit_site::TicketDigest {
+    wit_site::TicketDigest {
+        key: wit_site::TicketKey::Number(issue.number.to_string()),
+        title: issue.title.clone(),
+        state,
+        kind: issue.kind.as_deref().map(reads_graphql::kind_of),
+        priority: wit_out::Priority::Normal,
+        marks,
+        labels,
+        marks_held,
+        target: issue.milestone.clone(),
+        author: issue.author.clone(),
+        author_relation: issue.relation,
+        parent,
+        stable_id: None,
+        url: Some(issue.link.clone()),
+        parent_stable_id: None,
+        created: issue.created,
+        updated: issue.updated,
+        revision: reads_graphql::revision_of(&issue.title, &issue.raw),
+        link: issue.link.clone(),
+    }
+}
+
+/// The blueprint `no` as [`blueprint`] reads it at a cut of no note,
+/// and its ticket's digest, from one rest read of the issue: where
+/// ticket and blueprint are one item, both are of the one answer
+/// (`port/blueprints.rs`, `blueprint_and_digest`, the factory's own at
+/// the tag). Both words of the body's last edit are left empty, edited
+/// or not: the one reader of this pair, the board's closers, reads no
+/// word of them, so no second question goes out for them and
+/// `edited` and `editor` stand empty, which is what the standing
+/// blueprint read answers for a body never edited; the standing
+/// blueprint and ticket reads ask the edit themselves where the site
+/// says the body was changed ([`ask_body_edit`]). Its comments are asked none, the
+/// site's own count standing in `more`. The digest holds what the one
+/// rest read saw: an issue's parent is no word of that read, so a
+/// closer's digest carries none, asked of no question beyond the one.
+/// A pull request, which GitHub answers at an issue's path too, is
+/// `NotFound` ([`read_issue`]).
+pub fn blueprint_and_digest<A: Ask>(
+    host: &mut A,
+    no: &str,
+) -> Result<(wit_site::Blueprint, wit_site::TicketDigest), Outcome> {
+    let number = asked_number(no)?;
+    // The 404 of the closer is judged for absence by the one read of
+    // the repository, as every other ticket read judges it: where the
+    // repository answers, the closer is gone, its `NotFound`; where it
+    // is absent too, the whole read was refused.
+    let issue = ask_issue(host, number).map_err(|why| visible_or(host, why))?;
+    let (edited, editor) = (None, None);
+    let depth = wit_site::Depth::Cut(wit_out::DepthCut { notes: 0 });
+    let comments = wit_site::TookComment {
+        items: Vec::new(),
+        more: issue.comments > 0,
+    };
+    let blueprint = blueprint_of(&issue, edited, editor, comments, &depth);
+    let state = match issue.open {
+        true => wit_out::TicketState::Open,
+        false => wit_out::TicketState::Closed(match issue.reason.as_deref() {
+            Some("not_planned" | "duplicate") => wit_out::CloseReason::NotPlanned,
+            _ => wit_out::CloseReason::Done,
+        }),
+    };
+    let mut marks = Vec::new();
+    let mut labels = Vec::new();
+    let mut marks_held = Vec::new();
+    for (name, id) in &issue.labels {
+        labels.push(name.clone());
+        if let Some(mark) = reads_graphql::mark_of(name) {
+            if let Some(id) = id {
+                marks_held.push(wit_site::MarkHeld {
+                    mark: mark.clone(),
+                    id: id.clone(),
+                    created: None,
+                });
+            }
+            marks.push(mark);
+        }
+    }
+    // The parent stands none: the one rest read names none, and the
+    // read that would ask it stands beside the ticket reads alone.
+    let digest = digest_of(&issue, state, marks, labels, marks_held, None);
+    Ok((blueprint, digest))
+}
+
 // The change, whole, and its three lists.
 
 /// The pull request's rest read.
@@ -946,6 +1286,10 @@ pub const CHANGE_EDITS: &str = "ChangeEdits";
 /// code_host/change.rs`, `change_whole`). No other failure is retried.
 pub fn change<A: Ask>(host: &mut A, no: &str, bound: u32) -> Result<wit_site::Change, Outcome> {
     let number = asked_number(no)?;
+    let host = &mut Counted {
+        inner: host,
+        spent: 0,
+    };
     twice(host, |host| change_once(host, number, bound as usize))
 }
 
@@ -1007,37 +1351,16 @@ fn change_once<A: Ask>(
     // The conversation: count-driven pages, each holding exactly the
     // number the count says it must, each comment once, its id rising
     // and its time never falling from the one before
-    // (`port/code_host/change.rs`, `change_comments`). A comment whose
-    // `updated_at` moved is the read's refusal: who edited it is no
-    // word of this answer, and the question that asks it takes the
-    // comments' node ids, which no word of the port call in flight
-    // carries for the host to fill.
-    let mut comments: Vec<wit_site::Comment> = Vec::new();
-    let mut before: Option<(u64, i64)> = None;
-    let comment_pages = stamp.comments.div_ceil(PER_PAGE);
-    spread |= comment_pages > 1;
-    for page in 1..=comment_pages {
-        let held = (stamp.comments - (page - 1) * PER_PAGE).min(PER_PAGE);
-        let answer = host.ask(NOTES, issue_call(number, page_query(page)))?;
-        let read = reads_rest::change_comments_page(number, &answer.body).map_err(unread)?;
-        if read.comments.len() != held {
-            return Err(unread(Unread::Inconsistent));
-        }
-        if read.touched {
-            return Err(Outcome::Refused(Refusal::Unsupported));
-        }
-        for comment in read.comments {
-            let id = comment
-                .id
-                .parse::<u64>()
-                .map_err(|_| unread(Unread::Malformed))?;
-            if before.is_some_and(|(i, at)| id <= i || comment.created < at) {
-                return Err(unread(Unread::Inconsistent));
-            }
-            before = Some((id, comment.created));
-            comments.push(comment);
-        }
-    }
+    // (`port/code_host/change.rs`, `change_comments`); a comment whose
+    // `updated_at` moved asks the by-number document with its own
+    // stamp (tehas-app/tehas-plugin-github#133), and a touched comment
+    // the walk holds not, or holds in a shape that answers no editor,
+    // is the read's `Refused(Unsupported)`.
+    spread |= stamp.comments > PER_PAGE;
+    let (mut comments, owed) = change_conversation(host, number, &stamp)?;
+    answer_touched(host, number, &mut comments, &owed, |host| {
+        change_conversation(host, number, &stamp)
+    })?;
     // The files: one page of the board document, which must hold the
     // count; the page that says more follows is the cut, for its next
     // page asks its cursor, which is no word the host fills.
@@ -1279,6 +1602,36 @@ pub fn conversation<A: Ask>(
 ) -> Result<wit_site::WholeComment, Outcome> {
     let number = asked_number(no)?;
     let bound = bound as usize;
+    let host = &mut Counted {
+        inner: host,
+        spent: 0,
+    };
+    let mut all = conversation_all(host, number, bound)?;
+    let owed: Vec<(u64, i64)> = all
+        .iter()
+        .filter_map(|c| c.id.parse::<u64>().ok().zip(c.edited))
+        .collect();
+    answer_touched(host, number, &mut all, &owed, |host| {
+        let again = conversation_all(host, number, bound)?;
+        let again_owed: Vec<(u64, i64)> = again
+            .iter()
+            .filter_map(|c| c.id.parse::<u64>().ok().zip(c.edited))
+            .collect();
+        Ok((again, again_owed))
+    })?;
+    Ok(all)
+}
+
+/// The pages of the conversation read, oldest first, until a page comes
+/// short: each comment once, its id rising, more than `bound` the cut.
+/// A comment whose `updated_at` moved stands with its `edited` stamp for
+/// the walk of tehas-app/tehas-plugin-github#133; the read itself answers
+/// nothing of the editor.
+fn conversation_all<A: Ask>(
+    host: &mut A,
+    number: u64,
+    bound: usize,
+) -> Result<Vec<wit_site::Comment>, Outcome> {
     let mut all: Vec<wit_site::Comment> = Vec::new();
     let mut last: Option<u64> = None;
     for page in 1..=LIST_PAGES_MAX {
@@ -1304,6 +1657,49 @@ pub fn conversation<A: Ask>(
         }
     }
     Err(unread(Unread::Cut))
+}
+
+/// The change read's conversation: its comments in page order, beside
+/// each touched comment's database id and the stamp the page gave it,
+/// the pair the edits walk is asked about.
+type ChangeConversation = (Vec<wit_site::Comment>, Vec<(u64, i64)>);
+
+/// The conversation pages of the change read, each holding exactly the
+/// number the count says it must, each comment once, its id rising and
+/// its time never falling (`port/code_host/change.rs`,
+/// `change_comments`): beside the comments, each touched comment with
+/// the stamp the page gave it, for the walk
+/// ([`comment_edits_fill`], tehas-app/tehas-plugin-github#133).
+fn change_conversation<A: Ask>(
+    host: &mut A,
+    number: u64,
+    stamp: &reads_rest::Stamp,
+) -> Result<ChangeConversation, Outcome> {
+    let mut comments: Vec<wit_site::Comment> = Vec::new();
+    let mut owed: Vec<(u64, i64)> = Vec::new();
+    let mut before: Option<(u64, i64)> = None;
+    let comment_pages = stamp.comments.div_ceil(PER_PAGE);
+    for page in 1..=comment_pages {
+        let held = (stamp.comments - (page - 1) * PER_PAGE).min(PER_PAGE);
+        let answer = host.ask(NOTES, issue_call(number, page_query(page)))?;
+        let read = reads_rest::change_comments_page(number, &answer.body).map_err(unread)?;
+        if read.comments.len() != held {
+            return Err(unread(Unread::Inconsistent));
+        }
+        for comment in read.comments {
+            let id = comment
+                .id
+                .parse::<u64>()
+                .map_err(|_| unread(Unread::Malformed))?;
+            if before.is_some_and(|(i, at)| id <= i || comment.created < at) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            before = Some((id, comment.created));
+            comments.push(comment);
+        }
+        owed.extend(read.touched_items);
+    }
+    Ok((comments, owed))
 }
 
 // The site's latest release.

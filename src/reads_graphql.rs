@@ -898,7 +898,7 @@ fn account_of(node: &Value) -> Option<wit_site::Account> {
 
 /// The account a deleted editor leaves behind: the site's ghost, of no
 /// id and no known kind.
-fn ghost() -> wit_site::Account {
+pub(crate) fn ghost() -> wit_site::Account {
     wit_site::Account {
         realm: wit_site::Realm::CodeHost,
         login: "ghost".to_string(),
@@ -2016,45 +2016,6 @@ fn note_edits_of(body: &[u8]) -> Read<wit_site::WholeEdit> {
     read.map(Ok)
 }
 
-/// The batch comment edits read (`CommentsHistory`): one answer per
-/// comment the site gave, keyed by the id the site itself names. A node
-/// the site holds not cannot be named and fails the whole read; a node
-/// that is no comment, or one whose history may be cut, answers none for
-/// that comment alone; a comment of another repository fails the whole
-/// read, for the answer is then no answer of this project.
-pub fn comment_edits_of(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WholeEdit>)>> {
-    comment_edits_of_answer(body).ok_or(Unread::Malformed)
-}
-
-/// The batch comment edits answer read, None where it does not parse.
-fn comment_edits_of_answer(body: &[u8]) -> Option<Vec<(String, Got<wit_site::WholeEdit>)>> {
-    let (here, nodes) = nodes_answer(body)?;
-    let mut out = Vec::new();
-    for node in nodes {
-        match node {
-            // A null the errors name is a comment the site holds not: it
-            // has no id to key and takes no part in the batch.
-            Value::Null => {}
-            comment => {
-                let id = text(&comment, "id").filter(|s| !s.is_empty())?.to_string();
-                if text(&comment, "__typename") == Some("IssueComment")
-                    && !comment_is_here(&comment, &here)
-                {
-                    return None;
-                }
-                out.push((
-                    id,
-                    worded(comment_of(&comment, &here)).map(|(_, edits)| edits),
-                ));
-            }
-        }
-    }
-    if out.is_empty() {
-        return None;
-    }
-    Some(out)
-}
-
 // --------------------------------- the by-number comment edits document
 
 /// What one page of the by-number comment edits document
@@ -2094,7 +2055,7 @@ pub struct EditsPage {
 /// its words together; the marked search's own walk holds only the one
 /// node it asks, by `edits_page_of_note`.
 pub fn edits_page(body: &[u8]) -> Got<Option<EditsPage>> {
-    worded(edits_page_of(body, None))
+    worded(edits_page_of(body, Judge::All))
 }
 
 /// One page of the by-number comment edits document judged for the
@@ -2105,13 +2066,35 @@ pub fn edits_page(body: &[u8]) -> Got<Option<EditsPage>> {
 /// (a deleted account's note) means nothing, while the same on the
 /// node asked is `Unread(Inconsistent)` and the caller refuses.
 pub(crate) fn edits_page_of_note(body: &[u8], ours: u64) -> Got<Option<EditsPage>> {
-    worded(edits_page_of(body, Some(ours)))
+    worded(edits_page_of(body, Judge::Note(ours)))
+}
+
+/// One page of the by-number comment edits document read by the
+/// touched walk for the comments it asked (tehas-app/tehas-plugin-github#133):
+/// the nodes of `asked` alone are held
+/// to their words together, so a ghost editor on a comment the read
+/// did not ask — a deleted account's note on the same page — means
+/// nothing. An asked node that names an edit time and withholds the
+/// editor stands readable: it is that comment's own word, and the
+/// walk's caller tells it as made by the site's account for nobody.
+pub(crate) fn edits_page_walk(body: &[u8], asked: &[u64]) -> Got<Option<EditsPage>> {
+    worded(edits_page_of(body, Judge::Asked(asked)))
+}
+
+/// Who a page of the by-number document holds to its words together:
+/// every node, the one node of a marked search, or the nodes the
+/// touched walk asked, the last lenient for the asked node that names
+/// an edit time and withholds the editor, which the walk itself turns
+/// into the site's ghost (tehas-app/tehas-plugin-github#133).
+enum Judge<'a> {
+    All,
+    Note(u64),
+    Asked(&'a [u64]),
 }
 
 /// The by-number page answer read, None where it does not read as the
-/// document gives it. `judge` names the one node whose words must
-/// stand together; None holds every node to them.
-fn edits_page_of(body: &[u8], judge: Option<u64>) -> Read<Option<EditsPage>> {
+/// document gives it. `judge` says whose words must stand together.
+fn edits_page_of(body: &[u8], judge: Judge<'_>) -> Read<Option<EditsPage>> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     let item = match repository.get("issueOrPullRequest") {
@@ -2142,12 +2125,24 @@ fn edits_page_of(body: &[u8], judge: Option<u64>) -> Read<Option<EditsPage>> {
         // The site says a comment was edited by its editor and its last
         // edit together: an answer that gives one and withholds the
         // other disagrees with itself. The marked search judges only
-        // the node it asks (tehas-app/tehas-plugin-github#196), so a
-        // stranger's note edited by a deleted account means nothing
-        // there; every other reader of this page holds every node to
-        // its words.
-        if last_edited.is_some() != editor.is_some() && judge.is_none_or(|ours| id == ours) {
-            return Some(Err(Unread::Inconsistent));
+        // the node it asks (tehas-app/tehas-plugin-github#196), the
+        // touched walk only the nodes it asked
+        // (tehas-app/tehas-plugin-github#133), so a stranger's note
+        // edited by a deleted account means nothing to them; every
+        // other reader of this page holds every node to its words.
+        // The walk takes an asked node's edit time with no editor as
+        // that comment's own word: the walk tells it as the site's ghost.
+        let judged = match &judge {
+            Judge::All => true,
+            Judge::Note(ours) => id == *ours,
+            Judge::Asked(ids) => ids.contains(&id),
+        };
+        if last_edited.is_some() != editor.is_some() && judged {
+            let walk_own_word =
+                matches!(judge, Judge::Asked(_)) && last_edited.is_some() && editor.is_none();
+            if !walk_own_word {
+                return Some(Err(Unread::Inconsistent));
+            }
         }
         let versions = node
             .get("userContentEdits")
@@ -2165,6 +2160,135 @@ fn edits_page_of(body: &[u8], judge: Option<u64>) -> Read<Option<EditsPage>> {
         more,
         next,
     })))
+}
+
+/// How the versions of a comment's edit history answer for its last
+/// edit (tehas-app/tehas-plugin-github#133). `Held` is a version
+/// stamped at the last edit carrying the page's own words; `Suspect`
+/// is words that disagree, judged once more by the read together with
+/// the page; `Refuse` is a shape that answers no editor: no version
+/// stands stamped at the last edit, or the only such version is
+/// deleted, or names no body.
+pub(crate) enum Hold {
+    Held,
+    Suspect,
+    Refuse,
+}
+
+/// One version of a comment's edit history as the hold reads it: the
+/// raw text the site wrote (markers and all, for the markers are the
+/// very thing a program trusts), whether it stands deleted, and the
+/// account it names, the site's ghost where it names nobody.
+struct StampVer<'a> {
+    diff: Option<&'a str>,
+    deleted: bool,
+    editor: Option<wit_site::Account>,
+}
+
+/// Whether every version that stands of a last second names the account the
+/// comment's own edit names: all stand, and all say the same (the
+/// shapes where they do not answer no single editor;
+/// tehas-app/tehas-plugin-github#133).
+fn same_editor(vers: &[&StampVer<'_>], editor: &wit_site::Account) -> bool {
+    vers.iter().all(|v| {
+        v.editor
+            .as_ref()
+            .is_some_and(|e| e.login == editor.login && e.id == editor.id && e.kind == editor.kind)
+    })
+}
+
+/// Whether a `userContentEdits` connection holds no version at all.
+pub(crate) fn versions_holds_none(conn: &Value) -> bool {
+    let nodes = conn.get("nodes").and_then(Value::as_array);
+    nodes.is_none_or(|nodes| nodes.is_empty())
+}
+
+/// The hold of the touched walk, over the versions of a comment's
+/// `userContentEdits` connection (tehas-app/tehas-plugin-github#133).
+/// The newest version is the one whose `editedAt` IS the comment's
+/// last edit `last`, never a place in the list: the site lists the
+/// newest version FIRST (`versions_of` reverses the answer to give
+/// oldest first) and within one second the order is all there is. The
+/// hold is the whole text of that version as the site wrote it, our
+/// markers and all, against the raw body the page gave before it was
+/// read, carriage returns dropped on both sides: a page holding one
+/// marker more than the newest version is words that disagree with
+/// themselves, and the text with the markers taken out would call the
+/// two the same. No version stands stamped at the last edit, or the
+/// only such version is deleted or names no body: the shapes that
+/// answer no editor, refused. A version that names nobody is held to the
+/// site's ghost, as `versions_of` names it; a deleted version answers
+/// no editor and no text. The one version stamped there must name
+/// the account the comment's own edit names, as in the shapes of more:
+/// a version naming another account is words that disagree with
+/// themselves, suspect whatever text they carry. More than one stands
+/// stamped there, as two edits of one second leave: the editor counts
+/// only where all that stand name the account the comment's edit names,
+/// and the page's words are the words of one of them; else the answer
+/// is suspect.
+pub(crate) fn newest_holds(
+    conn: &Value,
+    last: i64,
+    editor: &wit_site::Account,
+    page_raw: Option<&str>,
+) -> Hold {
+    let Some(page) = page_raw.map(|r| r.replace('\r', "")) else {
+        return Hold::Refuse;
+    };
+    let Some(nodes) = conn.get("nodes").and_then(Value::as_array) else {
+        return Hold::Refuse;
+    };
+    let mut stamped: Vec<StampVer<'_>> = Vec::new();
+    for node in nodes {
+        let Some(at) = node
+            .get("editedAt")
+            .and_then(Value::as_str)
+            .and_then(from_iso)
+        else {
+            continue;
+        };
+        if at != last {
+            continue;
+        }
+        stamped.push(StampVer {
+            diff: text(node, "diff").filter(|d| !d.is_empty()),
+            deleted: node.get("deletedAt").is_some_and(|d| !d.is_null()),
+            editor: match node.get("editor") {
+                None | Some(Value::Null) => Some(ghost()),
+                Some(account) if account.is_object() => account_of(account),
+                Some(_) => return Hold::Suspect,
+            },
+        });
+    }
+    if stamped.is_empty() {
+        return Hold::Refuse;
+    }
+    let live: Vec<&StampVer<'_>> = stamped
+        .iter()
+        .filter(|v| !v.deleted && v.diff.is_some())
+        .collect();
+    if live.is_empty() {
+        return Hold::Refuse;
+    }
+    if stamped.len() == 1 {
+        return match live[0].diff {
+            Some(diff) if diff.replace('\r', "") == page && same_editor(&live, editor) => {
+                Hold::Held
+            }
+            _ => Hold::Suspect,
+        };
+    }
+    if !same_editor(&live, editor) {
+        return Hold::Suspect;
+    }
+    if live
+        .iter()
+        .any(|v| v.diff.is_some_and(|d| d.replace('\r', "") == page))
+    {
+        Hold::Held
+    } else {
+        Hold::Suspect
+    }
 }
 
 /// The note edits read's answer of one page: the comment's whole
@@ -3249,47 +3373,6 @@ pub fn what(body: &[u8]) -> Got<Vec<Slot<wit_site::Item>>> {
     })
 }
 
-/// The open changes read (`BoardPulls`): the open changes of the one page,
-/// in the order of their numbers: the count its nodes, the page info
-/// saying nothing follows, and every digest read whole beside its marks,
-/// the blueprints it closes and its newest edit. Files, siblings, closing
-/// blueprints and activity are what this document does not ask: none is
-/// made up. A change that cannot be read whole is no answer, fail closed;
-/// a number given twice does not add up.
-pub fn open_changes(body: &[u8]) -> Got<wit_site::WholeChangeItem> {
-    worded(open_changes_answer(body))
-}
-
-/// The open changes answer read.
-fn open_changes_answer(body: &[u8]) -> Read<wit_site::WholeChangeItem> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    // The document selects the id: an answer without it is no answer.
-    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
-    let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
-    let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
-    if page.get("hasNextPage").and_then(Value::as_bool)? {
-        return Some(Err(Unread::Cut));
-    }
-    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
-    let mut items: Vec<wit_site::ChangeItem> = Vec::with_capacity(nodes.len());
-    for node in nodes {
-        items.push(wit_site::ChangeItem {
-            change: take!(pull_of(node, here)),
-            files: None,
-            closing: Vec::new(),
-            siblings: Vec::new(),
-            activity: None,
-        });
-    }
-    // `number_of` vouched each number a decimal, so each parses.
-    items.sort_by_key(|item| item.change.no.parse::<u64>().unwrap_or(u64::MAX));
-    if items.windows(2).any(|w| w[0].change.no == w[1].change.no) {
-        return Some(Err(Unread::Inconsistent));
-    }
-    Some(Ok(items))
-}
-
 /// The changed-files read (`BoardMoreFiles`): the files a change changes,
 /// whole: the count its nodes and the page info saying nothing follows.
 pub fn changed_files(body: &[u8]) -> Got<wit_site::WholeChangedFile> {
@@ -3480,35 +3563,56 @@ fn pulls_by_number_with(
 }
 
 /// The first page of a change's files the board's files document
-/// (`BoardPullsFiles`) gives beside it: the site's count, whether more
-/// pages follow, and the files of the page.
+/// (`BoardPullsFiles`) gives beside it, or a page of the files document
+/// (`BoardMoreFiles`): the site's count, whether more pages follow, the
+/// mark it names to read on under, and the files of the page.
 pub struct FilesPage {
     /// The site's count of the change's files.
     pub total: u64,
     /// Whether the site says more pages of files follow.
     pub more: bool,
+    /// The mark the page names to read on from, where it says more.
+    pub cursor: Option<String>,
     /// The files of the page.
     pub files: Vec<wit_site::ChangedFile>,
 }
 
-/// A page of the board's open changes read for an ask the component
-/// fills itself (files, siblings): whether more pages follow, and each
-/// change beside its first page of files where the document asks them.
-/// A page that says more follows holds no change.
+/// A page of the board's open changes read by the walk
+/// ([`crate::adapter_export::board`]): the site's count of the list,
+/// whether more pages follow, the mark it names to read on under, and
+/// each change of the page beside its first page of files where the
+/// document asks them. Every page gives its changes, the last alone not
+/// excepted: the walk counts them against the list's own count.
 pub struct BoardPage {
+    /// The site's count of the whole list.
+    pub total: u64,
     /// Whether the site says more pages follow.
     pub more: bool,
+    /// The mark the page names to read on from, where it says more.
+    pub cursor: Option<String>,
     /// The changes in the order of their numbers, each with its files
     /// where the document asks them.
     pub items: Vec<(wit_site::ChangeDigest, Option<FilesPage>)>,
 }
 
-/// The board page read: see [`BoardPage`]. Each change reads whole, the
-/// count gives as many as the nodes, no number is named twice, and a
-/// page of files whose count disagrees with its nodes while no page
-/// follows is inconsistent.
+/// The board page read: see [`BoardPage`]. Each change reads whole, no
+/// number is named twice on the page, and a page of files whose count
+/// disagrees with its nodes while no page follows is inconsistent.
 pub fn board_page(body: &[u8]) -> Got<BoardPage> {
     worded(board_page_answer(body))
+}
+
+/// A page of a change's files read on the files document
+/// (`BoardMoreFiles`): see [`FilesPage`]. None where the change itself
+/// is gone from the site.
+pub fn board_more_files(body: &[u8]) -> Got<Option<FilesPage>> {
+    worded(board_more_files_answer(body))
+}
+
+/// A change read on the one-change document (`BoardOnePull`): see
+/// [`pull_of`]. None where the site knows no such change.
+pub fn board_one_pull(body: &[u8]) -> Got<Option<wit_site::ChangeDigest>> {
+    worded(board_one_pull_answer(body))
 }
 
 /// One file of a change, as the files connection names it.
@@ -3520,8 +3624,28 @@ fn changed_file_of(node: &Value) -> Option<wit_site::ChangedFile> {
     })
 }
 
-/// A change's first page of files, None where the node asks none.
-fn files_page_of(node: &Value) -> Read<Option<FilesPage>> {
+/// The mark a page names to read on under: its `endCursor` word, None
+/// where the answer gives none.
+fn end_cursor(connection: &Value) -> Option<String> {
+    Some(
+        connection
+            .get("pageInfo")?
+            .get("endCursor")?
+            .as_str()?
+            .to_string(),
+    )
+}
+
+/// A change's page of files, read from its files connection, None where
+/// the node asks none: the count, the word on whether more pages follow,
+/// the mark it names to read on under, and the files. `whole` says the
+/// page stands for the whole list, the reader's alone: a page that says
+/// no page follows while its count names more files than it gives is
+/// then inconsistent. A later page of a walked list is read by the walk
+/// itself, which pins the count and sums the pages: there the count of
+/// one page answers beside the pages before it, and this law is no law
+/// of it.
+fn files_page_of(node: &Value, whole: bool) -> Read<Option<FilesPage>> {
     let Some(files) = node.get("files") else {
         return Some(Ok(None));
     };
@@ -3531,6 +3655,11 @@ fn files_page_of(node: &Value) -> Read<Option<FilesPage>> {
         .get("pageInfo")
         .and_then(|p| p.get("hasNextPage"))
         .and_then(Value::as_bool)?;
+    let cursor = files
+        .get("pageInfo")
+        .and_then(|p| p.get("endCursor"))
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let nodes = files.get("nodes").and_then(Value::as_array)?;
     if nodes.len() > ONE_PAGE {
         return None;
@@ -3539,31 +3668,41 @@ fn files_page_of(node: &Value) -> Read<Option<FilesPage>> {
         .iter()
         .map(changed_file_of)
         .collect::<Option<Vec<_>>>()?;
-    if !more && total != files.len() as u64 {
+    if whole && !more && total != files.len() as u64 {
         return Some(Err(Unread::Inconsistent));
     }
-    Some(Ok(Some(FilesPage { total, more, files })))
+    Some(Ok(Some(FilesPage {
+        total,
+        more,
+        cursor,
+        files,
+    })))
 }
 
-/// The board page answer read.
+/// The board page answer read: the list's own count, the word on whether
+/// more pages follow, the mark it names to read on under, and every
+/// change of the page: the walk counts the changes of each page against
+/// the count, so a page that says more follows gives its changes too and
+/// is no answer without them.
 fn board_page_answer(body: &[u8]) -> Read<BoardPage> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
     // The document selects the id: an answer without it is no answer.
     let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let pulls = repository.get("pullRequests").filter(|p| !p.is_null())?;
+    let total = pulls.get("totalCount").and_then(Value::as_u64)?;
     let page = pulls.get("pageInfo").filter(|p| !p.is_null())?;
-    if page.get("hasNextPage").and_then(Value::as_bool)? {
-        return Some(Ok(BoardPage {
-            more: true,
-            items: Vec::new(),
-        }));
-    }
-    let nodes = take!(whole_nodes(pulls, ONE_PAGE));
+    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
+    let cursor = end_cursor(pulls);
+    // The walk keeps the count, not this reader: a page of a walked
+    // list gives its part of the count and says more follows, and the
+    // walk pins the count and sums the pages. Here the nodes must only
+    // stand within the page the document asks for, each a whole object.
+    let nodes = nodes_of(pulls, ONE_PAGE)?;
     let mut items = Vec::with_capacity(nodes.len());
     for node in nodes {
         let change = take!(pull_of(node, here));
-        let files = take!(files_page_of(node));
+        let files = take!(files_page_of(node, true));
         items.push((change, files));
     }
     // `number_of` vouched each number a decimal, so each parses.
@@ -3571,7 +3710,43 @@ fn board_page_answer(body: &[u8]) -> Read<BoardPage> {
     if items.windows(2).any(|w| w[0].0.no == w[1].0.no) {
         return Some(Err(Unread::Inconsistent));
     }
-    Some(Ok(BoardPage { more: false, items }))
+    Some(Ok(BoardPage {
+        total,
+        more,
+        cursor,
+        items,
+    }))
+}
+
+/// The page of the files document (`BoardMoreFiles`) answer read: the
+/// change's files connection read as [`files_page_of`] reads one, None
+/// where the change itself is gone: the site answers a pull request that
+/// is gone with a null of its own.
+fn board_more_files_answer(body: &[u8]) -> Read<Option<FilesPage>> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    let pull = repository.get("pullRequest")?;
+    if pull.is_null() {
+        return Some(Ok(None));
+    }
+    // A page of a walked list: the walk of the board read pins the
+    // count and sums the pages itself, so this page answers beside the
+    // pages before it and the one-page count law is none of the reader's.
+    files_page_of(pull, false)
+}
+
+/// The one-change document (`BoardOnePull`) answer read: the change read
+/// as [`pull_of`] reads one, None where the site knows no such change.
+fn board_one_pull_answer(body: &[u8]) -> Read<Option<wit_site::ChangeDigest>> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    // The document selects the id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
+    let pull = repository.get("pullRequest")?;
+    if pull.is_null() {
+        return Some(Ok(None));
+    }
+    pull_of(pull, here).map(|change| change.map(Some))
 }
 
 /// One timeline node of the PullEvents document as a change event,

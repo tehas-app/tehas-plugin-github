@@ -10,7 +10,8 @@
       "pulls.reviews",
       "pulls.review_comments",
       "BoardMoreFiles",
-      "ChangeEdits"
+      "ChangeEdits",
+      "IssueCommentEdits"
     ]
   },
   "served": [
@@ -49,6 +50,12 @@
       "method": "change-edits",
       "operation": "ChangeEdits",
       "order": 560
+    },
+    {
+      "port": "code_host",
+      "method": "change-comment-edits",
+      "operation": "IssueCommentEdits",
+      "order": 565
     }
   ]
 }

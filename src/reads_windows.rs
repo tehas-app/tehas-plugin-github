@@ -410,8 +410,11 @@ pub fn events_back<A: Ask>(
 ) -> Result<(Vec<Walked>, bool), Outcome> {
     let (overshot, pages) = walk(
         host,
-        operation,
-        number,
+        &Question {
+            operation,
+            number,
+            words: &[],
+        },
         wanted,
         first.map(|page| (page.number, page.events, page.more, page.cursor)),
         &Reader {
@@ -439,7 +442,9 @@ pub fn events_back<A: Ask>(
 
 /// The newest `wanted` events of the change's activity, oldest first:
 /// the same walk, keeping every event the page gives in the site's
-/// order, which its times never reorder.
+/// order, which its times never reorder. The number is the component's
+/// own word on this document: every page of the walk asks it, and each
+/// page's answer is held to it besides ([`ask_page`]).
 pub fn pull_events_back<A: Ask>(
     host: &mut A,
     operation: &str,
@@ -447,10 +452,14 @@ pub fn pull_events_back<A: Ask>(
     wanted: usize,
     vouch: Asked,
 ) -> Result<(Vec<wit_site::ChangeEvent>, bool), Outcome> {
+    let words = vec![("number".to_string(), number.to_string())];
     let (overshot, pages) = walk(
         host,
-        operation,
-        number,
+        &Question {
+            operation,
+            number,
+            words: &words,
+        },
         wanted,
         None,
         &Reader {
@@ -489,17 +498,24 @@ struct Reader<'a, E> {
     vouch: Asked,
 }
 
+/// The question the walk asks on every page: the document named, the
+/// item held to the number asked, and the words the component gives of
+/// its own beside the mark the page before answered.
+struct Question<'a> {
+    operation: &'a str,
+    number: u64,
+    words: &'a [(String, String)],
+}
+
 /// The walk of either document, page by page from the newest: each page
-/// is held to the number asked, and the only word the component gives is
-/// the mark the page before answered. The found count is of what the
-/// keep rule holds; it passing `wanted` says more without reading on,
-/// and a page saying earlier events exist with no mark is
-/// `Unread(Malformed)`. The pages come back newest first; the caller
-/// joins them oldest first.
+/// is held to the number asked, and the words the component gives ride
+/// the question ([`Question`]). The found count is of what the keep
+/// rule holds; it passing `wanted` says more without reading on, and a
+/// page saying earlier events exist with no mark is `Unread(Malformed)`.
+/// The pages come back newest first; the caller joins them oldest first.
 fn walk<A: Ask, E, K>(
     host: &mut A,
-    operation: &str,
-    number: u64,
+    asked: &Question<'_>,
     wanted: usize,
     first: Option<PageOf<E>>,
     reader: &Reader<'_, E>,
@@ -512,7 +528,7 @@ where
     let mut found = 0usize;
     let mut page: PageOf<E> = match first {
         Some(page) => page,
-        None => ask_page(host, operation, number, None, reader)?,
+        None => ask_page(host, asked, None, reader)?,
     };
     let mut turned = 1usize;
     let overshot = loop {
@@ -531,25 +547,25 @@ where
             return Err(Outcome::Unread(Unread::Inconsistent));
         }
         turned += 1;
-        page = ask_page(host, operation, number, Some(&next), reader)?;
+        page = ask_page(host, asked, Some(&next), reader)?;
     };
     Ok((overshot, pages))
 }
 
 /// One page of the walk's document, asked under `cursor` where one was
-/// named: the site's word that it holds no issue or change of the
-/// number asked is `NotFound`, and a page of another item is
-/// `Unread(Inconsistent)`.
+/// named and under the component's own words of the question beside it:
+/// the site's word that it holds no issue or change of the number asked
+/// is `NotFound`, and a page of another item is `Unread(Inconsistent)`.
 fn ask_page<A: Ask, E>(
     host: &mut A,
-    operation: &str,
-    number: u64,
+    asked: &Question<'_>,
     cursor: Option<&str>,
     reader: &Reader<'_, E>,
 ) -> Result<PageOf<E>, Outcome> {
-    let variables = cursor
-        .map(|mark| vec![(CURSOR.to_string(), mark.to_string())])
-        .unwrap_or_default();
+    let mut variables: Vec<(String, String)> = asked.words.to_vec();
+    if let Some(mark) = cursor {
+        variables.push((CURSOR.to_string(), mark.to_string()));
+    }
     let call = Call {
         arguments: Vec::new(),
         query: Vec::new(),
@@ -557,12 +573,12 @@ fn ask_page<A: Ask, E>(
         body: None,
         trigger: None,
     };
-    let answer = host.ask(operation, call)?;
+    let answer = host.ask(asked.operation, call)?;
     if reads_graphql::holds_none(&answer.body, reader.vouch) {
         return Err(Outcome::NotFound);
     }
     let page = (reader.map)(&answer.body).map_err(Outcome::Unread)?;
-    if page.0 != number {
+    if page.0 != asked.number {
         return Err(Outcome::Unread(Unread::Inconsistent));
     }
     Ok(page)

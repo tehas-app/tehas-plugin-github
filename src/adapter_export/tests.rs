@@ -195,6 +195,39 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_closed_work_filter_the_queue_cannot_carry_is_refused_before_any_request",
     "a_closed_since_walk_refuses_a_broad_ask_and_keeps_only_the_tickets_its_words_name",
     "the_tickets_list_asks_the_filling_operation_and_keeps_only_the_tickets_its_words_name",
+    // The open changes read, composed page by page: the walk and its
+    // laws, the files walk, the closers, the events, the numbered
+    // shape, the one count — no recording of these composed answers
+    // stands here yet (the recordings answer the same shapes in
+    // `replay_board_more_pages` and the board's recorded laws).
+    "the_open_changes_walk_carries_no_word_but_the_pages_mark",
+    "the_walk_falls_when_a_page_disagrees_with_the_count_it_pinned",
+    "the_walk_falls_when_a_page_repeats_a_number_or_a_cursor",
+    "the_walk_cuts_at_the_fiftieth_page",
+    "the_walk_cuts_before_a_second_page_when_the_kept_changes_exceed_the_bound",
+    "a_walk_page_that_says_more_with_no_mark_to_read_under_is_malformed",
+    "the_walk_of_an_empty_board_answers_no_changes",
+    "the_files_pages_carry_the_number_and_their_own_marks_alone",
+    "the_files_walk_falls_on_a_drifted_count_and_cuts_before_a_second_page",
+    "the_closings_ask_each_blueprint_once_and_skip_one_that_is_not_there",
+    "the_events_are_asked_of_the_kept_changes_alone_and_carry_their_number",
+    "the_whole_events_window_cuts_when_the_page_says_more",
+    "the_last_events_window_walks_under_the_component_number",
+    "the_numbered_ask_carries_exactly_the_number_of_the_call",
+    "a_numbered_ask_cuts_before_any_request_and_falls_on_a_forged_word",
+    "a_number_the_site_holds_no_change_for_is_left_out_while_the_project_stands",
+    "numbers_the_site_holds_none_for_answer_an_empty_list_while_the_project_stands",
+    "a_number_gone_with_the_project_itself_fails_the_whole_read",
+    "a_change_gone_before_its_events_window_is_left_out_while_the_project_stands",
+    "a_change_gone_with_the_project_itself_fails_the_events_read",
+    "a_change_gone_before_its_last_window_is_left_out_while_the_project_stands",
+    "the_budget_cuts_before_the_hundredth_request_of_the_read",
+    "the_five_caller_asks_of_the_open_changes_read_stand_and_price_their_requests",
+    // The files and activity questions of one change, each held to its
+    // number: composed answers of the number word, no recording gives
+    // a whole forward page or the disagreeing number.
+    "changed_files_asks_the_number_it_was_given_and_no_other_word",
+    "the_activity_requests_carry_the_number_and_hold_the_answer_to_it",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
@@ -393,6 +426,11 @@ pub(crate) fn board_ask(filter: wit_site::Filter) -> wit_site::BoardAsk {
 /// Whether an answer is the ports' unread word `want`.
 fn unread_as(outcome: &wit_site::Outcome, want: Unread) -> bool {
     word(outcome) == word(&crate::bindings::outcome_to_world(Outcome::Unread(want)))
+}
+
+/// Whether an answer came back with exactly this `Unread` on it.
+pub(crate) fn unread_of<V>(got: &Result<V, wit_site::Outcome>, want: Unread) -> bool {
+    matches!(got, Err(why) if unread_as(why, want))
 }
 
 /// The page of two comments of the recordings.
@@ -1048,11 +1086,12 @@ fn replay_board_siblings() -> Keys {
     keys
 }
 
-/// The siblings fail closed on a page that says more follows: they
-/// are read from the list, and a part of it is no list (recorded: a
-/// project of a hundred and one open changes). A change whose files
-/// run to a second page is refused, its page's cursor no word the
-/// host fills; one whose files pass the ask's bound is cut.
+/// The walk turns the pages itself: a project of a hundred and one open
+/// changes reads whole under the mark the first page answered, and the
+/// siblings are answered from the list (no page says more to a read
+/// that stopped). A change whose files run to a second page walks on
+/// under the files mark the first page gave; one whose files pass the
+/// ask's bound per change is cut before that page is asked.
 fn replay_board_more_pages() -> Keys {
     let mut keys = Vec::new();
     let (got, asked) = replayed(
@@ -1061,8 +1100,13 @@ fn replay_board_more_pages() -> Keys {
         serde_json::json!({ "states": ["OPEN"] }),
         || Board::default().open_changes(changes_ask(None, Some(5)), 200),
     );
-    assert!(unsupported(&got), "{got:?}");
-    assert_eq!(asked.len(), 1);
+    let items = got.expect("the whole list, two pages deep");
+    assert_eq!(items.len(), 101, "the list ends at its own count");
+    assert!(
+        items.iter().all(|item| item.siblings.is_empty()),
+        "each change closes a blueprint of its own: none has a sibling"
+    );
+    assert_eq!(asked.len(), 2, "the first page and the one under its mark");
     keys.extend(asked);
     let (got, asked) = replayed(
         "acme",
@@ -1070,7 +1114,17 @@ fn replay_board_more_pages() -> Keys {
         serde_json::json!({ "states": ["OPEN"] }),
         || Board::default().open_changes(changes_ask(Some(200), None), 50),
     );
-    assert!(unsupported(&got), "{got:?}");
+    let items = got.expect("the files walk answers whole");
+    assert_eq!(
+        items[0].files.as_ref().expect("the files asked").len(),
+        101,
+        "the pages sum to the count the first page pinned"
+    );
+    assert_eq!(
+        asked.len(),
+        2,
+        "the list page and the files page under its mark"
+    );
     keys.extend(asked);
     let (got, asked) = replayed(
         "acme",
@@ -1087,6 +1141,11 @@ fn replay_board_more_pages() -> Keys {
         ),
         "{got:?}"
     );
+    assert_eq!(
+        asked.len(),
+        1,
+        "the count cuts before the second page is asked"
+    );
     keys.extend(asked);
     keys
 }
@@ -1099,12 +1158,17 @@ fn refused_unasked<V>(ask: impl FnOnce() -> Result<V, wit_site::Outcome>) -> boo
 }
 
 /// The operation a request names: the bytes the adapter hands the
-/// `http` import, `{"operation": <name>, "variables": {}}`.
+/// `http` import, `{"operation": <name>, "variables": {<words>}}` —
+/// the operation's name and the marks and numbers the component
+/// speaks, which every tally law reads by name alone.
 fn operation_of(request: &Outbound) -> String {
     let body: serde_json::Value =
         serde_json::from_slice(request.body.as_deref().expect("a graphql body"))
             .expect("the adapter's body is JSON");
-    assert_eq!(body["variables"], serde_json::json!({}));
+    assert!(
+        body["variables"].is_object(),
+        "the adapter's body names no variables: {body}"
+    );
     body["operation"]
         .as_str()
         .expect("an operation")

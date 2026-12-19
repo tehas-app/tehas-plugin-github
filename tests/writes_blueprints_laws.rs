@@ -936,15 +936,50 @@ fn a_comment_edit_at_a_stale_revision_is_a_conflict_with_no_patch() {
 /// `comments-by-id`, passed as `since`, edits the comment with one
 /// PATCH; a body changed since that read is `Conflict(Changed)` with no
 /// PATCH, whatever its update time says.
+/// The one comment of a by-id read, asked over a fake that holds just
+/// its `comments.get` answer (the touched walk of
+/// tehas-app/tehas-plugin-github#133 rides this read, so it asks a
+/// host and no bare body).
+struct ByIdHost {
+    body: String,
+}
+
+impl github_adapter::reads_rest::issue::Ask for ByIdHost {
+    fn ask(
+        &mut self,
+        operation: &str,
+        call: routes::Call,
+    ) -> Result<github_adapter::reads_rest::issue::Answered, Outcome> {
+        assert_eq!(
+            operation, "comments.get",
+            "the by-id read asks its one comment"
+        );
+        assert_eq!(
+            call.arguments,
+            vec![("id".to_string(), QUESTION_ID.to_string())],
+            "the number asked travels with the question"
+        );
+        Ok(github_adapter::reads_rest::issue::Answered {
+            headers: Vec::new(),
+            body: self.body.as_bytes().to_vec(),
+        })
+    }
+}
+
 #[test]
 fn a_revision_either_comment_read_gives_is_the_one_the_comment_edit_takes() {
     let m = mapping();
     let by = ours();
     let read = sample("comment-7-question.json");
-    let n: u64 = QUESTION_ID.parse().expect("a number");
-    let by_id = github_adapter::reads_rest::comment_by_id(n, read.as_bytes())
-        .expect("the comment by id")
-        .revision;
+    let mut byhost = ByIdHost { body: read.clone() };
+    let by_id =
+        github_adapter::reads_rest::issue::comments_by_id(&mut byhost, &[QUESTION_ID.to_string()])
+            .into_iter()
+            .next()
+            .expect("one answer")
+            .1
+            .expect("the comment by id")
+            .revision;
     let page = github_adapter::reads_rest::issue_comments(7, &[], format!("[{read}]").as_bytes())
         .expect("the blueprint's comments");
     assert_eq!(page.comments.len(), 1);

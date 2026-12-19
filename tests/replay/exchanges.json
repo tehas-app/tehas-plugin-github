@@ -847,6 +847,52 @@
       "form": "body"
     },
     {
+      "operation": "BoardPulls",
+      "instance": {
+        "owner": "acme",
+        "repo": "two-pages"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOnBhZ2V1"
+        ]
+      ],
+      "filled": {
+        "states": [
+          "OPEN"
+        ]
+      },
+      "body": {
+        "operationName": "BoardPulls",
+        "variables": {
+          "owner": "acme",
+          "name": "two-pages",
+          "cursor": "Y3Vyc29yOnYyOnBhZ2V1",
+          "states": [
+            "OPEN"
+          ],
+          "head": null
+        }
+      },
+      "query_sha256": "b4af008b0c7ae776302702d6fe2a377a0797e8da962ffa370967863f562ae811",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "board/two-pages/pulls-Y3Vyc29yOnYyOnBhZ2V1.json",
+      "form": "body"
+    },
+    {
       "operation": "BoardPullsFiles",
       "instance": {
         "owner": "acme",
@@ -884,6 +930,49 @@
         "query": ""
       },
       "recording": "board/files-paged/pulls-first.json",
+      "form": "body"
+    },
+    {
+      "operation": "BoardMoreFiles",
+      "instance": {
+        "owner": "acme",
+        "repo": "files-paged"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "number",
+          "40"
+        ],
+        [
+          "files",
+          "Y3Vyc29yOnYyOpHOAAAAZA=="
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "BoardMoreFiles",
+        "variables": {
+          "owner": "acme",
+          "name": "files-paged",
+          "number": 40,
+          "files": "Y3Vyc29yOnYyOpHOAAAAZA=="
+        }
+      },
+      "query_sha256": "f004ad4777d8ca8acaad8d19c7a6a4c87b61a3f4579f5a911d8b25a74d09dc36",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "board/files-paged/files-40-Y3Vyc29yOnYyOpHOAAAAZA==.json",
       "form": "body"
     },
     {

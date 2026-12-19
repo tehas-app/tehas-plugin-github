@@ -130,7 +130,17 @@ pub fn named(text: &str, own: &str) -> Vec<Named> {
             if run[..left].ends_with(|c: char| name_char(c) && c != '.') {
                 continue;
             }
-            let at = base + left;
+            // A whole address stands behind its scheme: where the bytes
+            // of the run before the host end with `https://`, the name
+            // opens at the address's first byte and carries the scheme
+            // in its length. The run speaks, not the text, so the code
+            // spans keep their offsets.
+            let host = base + left;
+            let at = if run[..left].ends_with("https://") {
+                host - "https://".len()
+            } else {
+                host
+            };
             let rest = &run[left + "github.com/".len()..];
             let mut seg = rest.splitn(4, '/');
             let (Some(owner), Some(name), Some(kind), Some(tail)) =
@@ -148,7 +158,8 @@ pub fn named(text: &str, own: &str) -> Vec<Named> {
             let Some((number, digits)) = number_at(tail) else {
                 continue;
             };
-            let end = at + "github.com/".len() + owner.len() + name.len() + kind.len() + 3 + digits;
+            let end =
+                host + "github.com/".len() + owner.len() + name.len() + kind.len() + 3 + digits;
             let item = match kind {
                 "issues" => Item::Ticket(number),
                 _ => Item::Change(number),

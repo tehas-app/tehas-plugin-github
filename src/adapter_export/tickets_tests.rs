@@ -2835,8 +2835,8 @@ fn the_site_answers_answer_from_the_text_and_the_naming_and_ask_no_one() {
                 false,
                 "change 4".to_string(),
                 "https://github.com/other/repo/pull/4",
-                35,
-                28
+                27,
+                36
             ),
         ],
         "the names the text gives, in the order they stand"

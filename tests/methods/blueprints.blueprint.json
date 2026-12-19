@@ -3,11 +3,13 @@
   "reads": [
     "issues.get",
     "BodyEdit",
-    "tickets.notes"
+    "tickets.notes",
+    "IssueCommentEdits"
   ],
   "entry_rows": [
     "blueprints.blueprint",
     "blueprints.blueprint-edit",
-    "blueprints.blueprint-notes"
+    "blueprints.blueprint-notes",
+    "blueprints.blueprint-comment-edits"
   ]
 }

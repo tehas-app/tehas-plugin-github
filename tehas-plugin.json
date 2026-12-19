@@ -638,6 +638,8 @@
       "codeload.github.com",
       "objects.githubusercontent.com"
     ],
+    "kit_names": ["gh", "gh-cli"],
+    "kit_sha256": "b036449f6decc9a56b2db5b6a17168b78d1d8be97aa1ade5f5cdc5959cc0c720",
     "token_shapes": [
       { "prefix": "ghp_", "rest": "alnum", "least": 16 },
       { "prefix": "gho_", "rest": "alnum", "least": 16 },

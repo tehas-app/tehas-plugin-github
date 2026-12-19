@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "tickets.notes"
+      "tickets.notes",
+      "IssueCommentEdits"
     ]
   },
   "served": [
@@ -14,6 +15,12 @@
       "method": "conversation",
       "operation": "tickets.notes",
       "order": 590
+    },
+    {
+      "port": "code_host",
+      "method": "conversation-edits",
+      "operation": "IssueCommentEdits",
+      "order": 595
     }
   ]
 }

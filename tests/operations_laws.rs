@@ -109,9 +109,13 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 // flight (tehas-app/tehas-plugin-github#196), the page
                 // marks the walks of the last window carry on the two
                 // last-page documents, the board's own page cursor and
-                // closed stamp on its four documents, and the page
-                // cursor the changes walk carries on the four
-                // pulls-list documents.
+                // closed stamp on its four documents, the page cursor
+                // the changes walk carries on the four pulls-list
+                // documents, and the seven words the open changes walk
+                // speaks itself: the cursor of the two queue pages, the
+                // number and the files mark of the later files pages,
+                // and the number of the one-change and the two events
+                // questions (tehas-app/tehas-plugin-github#145).
                 assert!(
                     matches!(
                         (
@@ -145,6 +149,13 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("PullsListBodies", "after", "cursor")
                             | ("PullsListViewer", "after", "cursor")
                             | ("PullsListViewerBodies", "after", "cursor")
+                            | ("BoardPulls", "cursor", "cursor")
+                            | ("BoardPullsFiles", "cursor", "cursor")
+                            | ("BoardMoreFiles", "number", "number")
+                            | ("BoardMoreFiles", "files", "cursor")
+                            | ("BoardOnePull", "number", "number")
+                            | ("PullEvents", "number", "number")
+                            | ("PullEventsLast", "number", "number")
                     ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
@@ -387,8 +398,10 @@ const MARK_EXCEPTIONS: [(&str, &str); 6] = [
 /// words the component gives itself as it pages the lists over (the
 /// deltas' own passes, tehas-app/tehas-plugin-github#143), and the
 /// paging cursor of the four pulls-list documents, the word the changes
-/// walk carries page to page (tehas-app/tehas-plugin-github#145).
-const CURSOR_EXCEPTIONS: [(&str, &str); 10] = [
+/// walk carries page to page, and the two queue-page cursors and the
+/// files mark of the open changes walk, the marks it carries under the
+/// pages it turns (tehas-app/tehas-plugin-github#145).
+const CURSOR_EXCEPTIONS: [(&str, &str); 13] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
@@ -399,6 +412,9 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 10] = [
     ("PullsListBodies", "after"),
     ("PullsListViewer", "after"),
     ("PullsListViewerBodies", "after"),
+    ("BoardPulls", "cursor"),
+    ("BoardPullsFiles", "cursor"),
+    ("BoardMoreFiles", "files"),
 ];
 
 /// The ruled deviation of the deltas' issues document: the stamp of the

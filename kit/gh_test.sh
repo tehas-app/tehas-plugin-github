@@ -15,8 +15,9 @@
 # from it. It runs the shim with its stdout and its stderr sent to files of
 # their own, so one reading answers what gh gave and the other what the shim
 # itself said, and t_run still gives the status.
-# shellcheck disable=SC2016,SC2086,SC2089,SC2090,SC1007  # the case data runs
-# in the stub and the read-only loops, not here, and CDPATH= guards the cd idiom
+# shellcheck disable=SC2012,SC2016,SC2086,SC2089,SC2090,SC1007  # the case data
+# runs in the stub and the read-only loops, not here, CDPATH= guards the cd
+# idiom, and the names of a request are plain words that ls lists whole
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 shim="$ROOT/kit/bin/gh"
@@ -120,6 +121,21 @@ run_shim() { # <args...>
   T_ENV=''
 }
 retry="gh-shim: rate limited, trying once more in 0 s"
+
+t_case "a call with no TEHAS_GH_BIN goes to the folder the installer fills with the tool"
+# The kit installs its tool at /opt/tehas/kit/gh-cli, named apart from the
+# program so no name stands twice in the kit, so the shim's own word for the
+# real gh must name that folder. On a test host it stands nowhere, and the
+# call ends not found with its name in the words.
+if [ -e /opt/tehas/kit/gh-cli ]; then
+  t_skip "the host itself holds /opt/tehas/kit/gh-cli"
+else
+  T_ENV='TEHAS_GH_RETRY_WAIT=0'
+  t_run "$shim --version >'$T/shim.out' 2>'$T/shim.err'"
+  T_ENV=''
+  t_eq "$t_rc" 127
+  t_contains "$(cat "$T/shim.err")" "/opt/tehas/kit/gh-cli"
+fi
 
 t_case "a call that succeeds is made once, and its output and status come back"
 stub_reset
@@ -545,10 +561,13 @@ t_eq "$(calls)" 1
 # through the host. The shim reads the gh arguments and execs tehas-ask, the
 # neutral client, which leaves the request as one named file per field in the
 # relay directory, ready made last. A fake host in the background answers the
-# first request it finds, as the host's relay does: every field it was asked
-# with goes to a file of its own under $T, and its answer is "posted" with the
-# status given. Before these cases the fixture joins the PATH, so the shim
-# execs the copy the pin holds.
+# first request it finds, as the host's relay does: the whole request goes to
+# a directory of its own under $T, and the answer is "posted" and "said" with
+# the status given. Before these cases the fixture joins the PATH, so the
+# shim execs the copy the pin holds. These are the relay laws of the factory's
+# test/gh_shim_test.sh: the relay block of this program and the relay block of
+# the factory's host/sandbox/gh-shim are one text, so the two files state the
+# same laws and change together.
 
 t_case "the tehas-ask on the path is the pinned bytes"
 cp -- "$fixture" "$T/bin/tehas-ask"
@@ -562,7 +581,17 @@ fi
 PATH="$T/bin:$PATH"
 
 relay=$T/relay
-fake_host() { # <rc>
+same_bytes() { # <file> <text>
+  t_eq "$(od -An -c "$1" | tr -s ' ')" "$(printf %s "$2" | od -An -c | tr -s ' ')"
+}
+relay_reset() {
+  stub_reset
+  rm -rf "$relay" "$T/asked"
+  mkdir -p "$relay"
+  printf 'The body.\nTwo lines.\n' >"$T/body.md"
+}
+relay_host() { # <rc> <out> <err>
+  relay_reset
   (
     n=0
     while [ "$n" -lt 100 ]; do
@@ -570,14 +599,12 @@ fake_host() { # <rc>
         [ -e "$r" ] || continue
         d=${r%/ready}
         pid=${d##*/req.}
-        for f in op no title body project; do
-          if [ -f "$d/$f" ]; then cp -- "$d/$f" "$T/asked.$f"; fi
-        done
+        cp -R "$d" "$T/asked"
         rm -rf "$d"
         mkdir "$relay/res.$pid"
-        echo posted >"$relay/res.$pid/out"
-        echo said >"$relay/res.$pid/err"
-        echo "$1" >"$relay/res.$pid/rc"
+        printf '%s' "$2" >"$relay/res.$pid/out"
+        printf '%s' "$3" >"$relay/res.$pid/err"
+        printf '%s\n' "$1" >"$relay/res.$pid/rc"
         : >"$relay/res.$pid/done"
         exit 0
       done
@@ -586,81 +613,156 @@ fake_host() { # <rc>
     done
   ) &
 }
-relay_reset() {
-  stub_reset
-  rm -rf "$relay" "$T"/asked.*
-  mkdir -p "$relay"
-}
 relay_shim() { # <args...>
   T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_GH_RETRY_WAIT=0 TEHAS_RELAY_DIR=$relay TEHAS_RELAY_WAIT=${wait:-5}"
   t_run "$shim $* >'$T/shim.out' 2>'$T/shim.err'"
   T_ENV=''
+  wait
+}
+# The write the host answered: the status of the shim, the names of the request
+# in order, the bytes of each field, no call of the gh stub, and the relay drained.
+asked_is() { # <rc> <names> [<field> <bytes>]...
+  t_eq "$t_rc" "$1"
+  t_eq "$(ls -A "$T/asked" | sort | tr '\n' ' ')" "$2 "
+  shift 2
+  while [ $# -gt 0 ]; do
+    same_bytes "$T/asked/$1" "$2"
+    shift 2
+  done
+  t_eq "$(seen)" ""
+  t_eq "$(ls -A "$relay")" ""
+}
+# A refused call: exit 64, one line on standard error, nothing asked, no gh.
+relay_refused() { # <args...>
+  relay_reset
+  relay_shim "$@"
+  t_eq "$t_rc" 64
+  t_eq "$(wc -l <"$T/shim.err")" 1
+  t_eq "$(seen)" ""
+  t_eq "$(ls -A "$relay")" ""
 }
 
-t_case "relay: an issue comment goes to the host, which answers for gh"
-relay_reset
-fake_host 0
+t_case "relay: an issue write carries the fields gh named, and the host answers for it"
+relay_host 0 posted said
 relay_shim "issue comment 3 --body hi"
-wait
-t_eq "$t_rc" 0
 t_eq "$(cat "$T/shim.out")" "posted"
 t_eq "$(cat "$T/shim.err")" "said"
-t_eq "$(cat "$T/asked.op")" "comment"
-t_eq "$(cat "$T/asked.no")" "3"
-t_eq "$(cat "$T/asked.body")" "hi"
-t_eq "$([ -e "$T/asked.title" ] && echo yes || echo no)" "no"
-t_eq "$([ -e "$T/asked.project" ] && echo yes || echo no)" "no"
-t_eq "$(seen)" ""
-t_eq "$(ls -A "$relay")" ""
-
-t_case "relay: the host's status comes back"
-relay_reset
-fake_host 1
-relay_shim "issue edit 3 --title T"
-wait
-t_eq "$t_rc" 1
-t_eq "$(cat "$T/asked.op")" "edit"
-t_eq "$(cat "$T/asked.no")" "3"
-t_eq "$(cat "$T/asked.title")" "T"
-t_eq "$(seen)" ""
-
-t_case "relay: a body file, a title and a project reach the host as named fields"
-relay_reset
-printf 'The body.\nTwo lines.\n' >"$T/body.md"
-fake_host 0
-relay_shim "issue create --title T --body-file '$T/body.md' --repo acme/widget"
-wait
-t_eq "$t_rc" 0
-t_eq "$(cat "$T/asked.op")" "open"
-t_eq "$(cat "$T/asked.title")" "T"
-t_eq "$(cat "$T/asked.body")" "The body.
-Two lines."
-t_eq "$(cat "$T/asked.project")" "acme/widget"
-t_eq "$([ -e "$T/asked.no" ] && echo yes || echo no)" "no"
-t_eq "$(seen)" ""
-
-t_case "relay: a call whose body arrives on standard input is not relayed but goes to gh"
-relay_reset
-answer 1 "done" "" 0
-T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_RELAY_DIR=$relay TEHAS_RELAY_WAIT=5"
-t_run "printf 'from stdin' | $shim issue comment 3 --body-file - >'$T/shim.out' 2>'$T/shim.err'"
+asked_is 0 "body no op ready" op comment no 3 body hi
+relay_host 0 posted ""
+relay_shim "issue create -t T -b B"
+asked_is 0 "body op ready title" op open title T body B
+relay_host 0 posted ""
+relay_shim "issue create --title T --body-file '$T/body.md'"
+asked_is 0 "body op ready title" body "The body.
+Two lines.
+"
+relay_host 0 posted ""
+relay_shim "issue create --title=T --body-file=$T/body.md"
+asked_is 0 "body op ready title" title T
+relay_host 0 posted ""
+relay_shim "issue comment 3 -F '$T/body.md'"
+asked_is 0 "body no op ready" op comment no 3 body "The body.
+Two lines.
+"
+for flags in "-F -" "--body-file=-"; do
+  relay_host 0 posted ""
+  T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_GH_RETRY_WAIT=0 TEHAS_RELAY_DIR=$relay TEHAS_RELAY_WAIT=5"
+  t_run "printf 'from stdin' | $shim issue comment 3 $flags >'$T/shim.out' 2>'$T/shim.err'"
+  T_ENV=''
+  wait
+  t_eq "$t_rc" 0
+  same_bytes "$T/asked/body" "from stdin"
+  t_eq "$(seen)" ""
+done
+relay_host 0 posted ""
+relay_shim "issue edit 3 --title X --body Y"
+asked_is 0 "body no op ready title" op edit no 3 title X body Y
+relay_host 0 posted ""
+relay_shim "issue edit '#7' -R acme/widget -b t"
+asked_is 0 "body no op project ready" no 7 project acme/widget body t
+relay_host 0 posted ""
+relay_shim "issue edit https://github.com/acme/widget/issues/8 --title New"
+asked_is 0 "no op project ready title" no 8 project acme/widget title New
+relay_host 0 posted ""
+relay_shim "issue edit 9 --body=hello"
+asked_is 0 "body no op ready" op edit body hello
+# A body or a title ending in the at sign and a dash, or an equals sign and
+# a dash, is text: it rides its field whole and never takes the standard-input
+# road, which stands beside the relay path and is not crossed by these words.
+relay_host 0 posted ""
+relay_shim "issue create -t 'x=-' -b 'fix@-'"
+asked_is 0 "body op ready title" op open title "x=-" body "fix@-"
+# A body that begins with a dash is the value of its flag, carried as text.
+relay_host 0 posted ""
+relay_shim "issue edit 5 -b '-dash'"
+asked_is 0 "body no op ready" op edit no 5 body "-dash"
+# The body file read from standard input keeps every line of it, whole.
+relay_host 0 posted ""
+T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_GH_RETRY_WAIT=0 TEHAS_RELAY_DIR=$relay TEHAS_RELAY_WAIT=5"
+t_run "printf 'line one.\nline two.\n' | $shim issue comment 4 --body-file=- >'$T/shim.out' 2>'$T/shim.err'"
 T_ENV=''
+wait
 t_eq "$t_rc" 0
-t_eq "$(cat "$T/shim.out")" "done"
-t_eq "$(calls)" 1
-t_eq "$(ls -A "$relay")" ""
+same_bytes "$T/asked/body" "line one.
+line two.
+"
+t_eq "$(seen)" ""
+# The project may stand after the verb too, in every spelling: the host is
+# told which project a write names, whichever side of the verb it stood on.
+relay_host 0 posted ""
+relay_shim "issue create -t T -b B -R other/repo"
+asked_is 0 "body op project ready title" op open title T body B project other/repo
+relay_host 0 posted ""
+relay_shim "issue edit 3 --repo other/repo -b t"
+asked_is 0 "body no op project ready" op edit no 3 project other/repo body t
+relay_host 0 posted ""
+relay_shim "issue edit 3 --repo=other/repo -b t"
+asked_is 0 "body no op project ready" op edit no 3 project other/repo body t
+# And the same before the issue word and between it and the verb: gh reads
+# the flag from anywhere, so the shim carries it from anywhere.
+relay_host 0 posted ""
+relay_shim "-R other/repo issue comment 7 -b t"
+asked_is 0 "body no op project ready" op comment no 7 project other/repo body t
+relay_host 0 posted ""
+relay_shim "issue -R other/repo comment 7 -b t"
+asked_is 0 "body no op project ready" op comment no 7 project other/repo body t
+# new files the issue as create does.
+relay_host 0 posted ""
+relay_shim "issue new -t T -b B"
+asked_is 0 "body op ready title" op open title T body B
+# An empty title is handed on as written: the field stands empty and the
+# host decides what an empty title means.
+relay_host 0 posted ""
+relay_shim "issue create --title= -b B"
+asked_is 0 "body op ready title" op open title '' body B
+# A title or a body ending in a line feed rides its field whole.
+relay_host 0 posted ""
+relay_shim "issue edit 6 -t 'T
+' -b 'B
+'"
+asked_is 0 "body no op ready title" op edit no 6 title "T
+" body "B
+"
 
 t_case "relay: an argument with spaces and an empty one reach the host whole"
-relay_reset
-fake_host 0
+relay_host 0 posted ""
 relay_shim "issue edit 3 --title 'a  b' --body ''"
-wait
-t_eq "$t_rc" 0
-t_eq "$(cat "$T/asked.title")" "a  b"
-t_eq "$([ -f "$T/asked.body" ] && echo yes || echo no)" "yes"
-t_eq "$(cat "$T/asked.body")" ""
+asked_is 0 "body no op ready title" op edit no 3 title "a  b" body ''
 
-t_case "relay: issue view is not relayed"
+t_case "relay: a word the host cannot carry, or a write missing its text, is refused in one line"
+for call in "issue comment 3 --assignee bob" "issue comment 3 --label x" "issue create 7 --title T --body B" "issue edit abc" "issue edit '#x'" \
+  "issue edit https://github.com/acme/widget/8 --title T" "issue edit https://github.com/acme/widget/issues/9 -R other/thing --title T" \
+  "issue edit 3 -t A --title B" "issue edit 3 -t" "issue create --title T" "issue create --body B" "issue comment 3" \
+  "issue edit 3 --label tehas:ready" "issue comment 3 -b x -" "issue edit 3 -b one -b two" "issue edit 3 -F x -F y" \
+  "issue edit 3 4" "issue edit https://github.com/acme/widget/issues/9/comments" "issue edit 123456789012345678901" \
+  "issue --json title create -t T" "--paginate issue create -t T" "-R a/b issue -R c/d create -t T" \
+  "issue edit https://github.com/acme/widget/issues/9 --repo other/thing -t T" \
+  "issue create -t T -b B -R other/repo -R more/repo"; do
+  relay_refused "$call"
+  t_contains "$(cat "$T/shim.err")" "tehas-ask"
+done
+
+t_case "relay: a read is not relayed, and without the relay directory a write goes to gh"
 relay_reset
 answer 1 "the issue" "" 0
 relay_shim "issue view 3"
@@ -668,67 +770,62 @@ t_eq "$t_rc" 0
 t_eq "$(cat "$T/shim.out")" "the issue"
 t_eq "$(calls)" 1
 t_eq "$(ls -A "$relay")" ""
+stub_reset
+answer 1 "the issue" "" 0
+relay_shim "issue -R acme/widget view 3"
+t_eq "$t_rc" 0
+t_eq "$(cat "$T/shim.out")" "the issue"
+t_eq "$(calls)" 1
+t_eq "$(ls -A "$relay")" ""
+# A command that is none of the three writes keeps every word gh had, even
+# one carrying the project flag twice: the counting of projects speaks only
+# once the verb is known to be a cycle write.
+stub_reset
+answer 1 "the prs" "" 0
+relay_shim "-R a/b -R c/d pr list"
+t_eq "$t_rc" 0
+t_eq "$(cat "$T/shim.out")" "the prs"
+t_eq "$(seen)" "-R a/b -R c/d pr list "
+t_eq "$(calls)" 1
+t_eq "$(ls -A "$relay")" ""
+stub_reset
+answer 1 "the prs" "" 0
+relay_shim "pr list -R a/b -R c/d"
+t_eq "$t_rc" 0
+t_eq "$(cat "$T/shim.out")" "the prs"
+t_eq "$(seen)" "pr list -R a/b -R c/d "
+t_eq "$(calls)" 1
+t_eq "$(ls -A "$relay")" ""
+stub_reset
+answer 1 "done" "" 0
+T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_GH_RETRY_WAIT=0 TEHAS_RELAY_DIR=$T/no-relay"
+t_run "$shim issue comment 7 --body hi"
+T_ENV=''
+t_eq "$(calls)" 1
 
-t_case "relay: a flag off the four is refused naming it and what a write takes"
+t_case "relay: with the read-only flag nothing is asked of the host"
 relay_reset
-relay_shim "issue edit 3 --add-label tehas:ready"
-t_eq "$t_rc" 64
-t_contains "$(cat "$T/shim.err")" "gh-shim: --add-label"
-t_contains "$(cat "$T/shim.err")" "an issue write of a cycle takes a title, a body and an issue number only"
+T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_GH_RETRY_WAIT=0 TEHAS_RELAY_DIR=$relay TEHAS_READ_ONLY=1"
+t_run "$shim issue create -t T -b B >'$T/shim.out' 2>'$T/shim.err'"
+T_ENV=''
+t_eq "$t_rc" 0
+t_eq "$(cat "$T/shim.out")" ""
+t_contains "$(cat "$T/shim.err")" "read-only"
 t_eq "$(seen)" ""
 t_eq "$(ls -A "$relay")" ""
 
-t_case "relay: a flag twice, a flag without its value and a bad number are refused naming them"
-relay_reset
-relay_shim "issue create --title a --title b --body x"
-t_eq "$t_rc" 64
-t_contains "$(cat "$T/shim.err")" "--title"
-relay_shim "issue edit 3 --title"
-t_eq "$t_rc" 64
-t_contains "$(cat "$T/shim.err")" "--title needs a value"
-relay_shim "issue create 7 --title a --body b"
-t_eq "$t_rc" 64
-t_contains "$(cat "$T/shim.err")" "create takes no issue number"
-relay_shim "issue comment x --body hi"
-t_eq "$t_rc" 64
-t_contains "$(cat "$T/shim.err")" "an issue number is 1 to 20 ASCII digits"
-relay_shim "issue comment 999999999999999999999 --body hi"
-t_eq "$t_rc" 64
-t_contains "$(cat "$T/shim.err")" "an issue number is 1 to 20 ASCII digits"
-relay_shim "issue edit --title x"
-t_eq "$t_rc" 64
-t_contains "$(cat "$T/shim.err")" "needs the issue number"
-relay_shim "issue comment 3 --body hi --body-file f.md"
-t_eq "$t_rc" 64
-t_contains "$(cat "$T/shim.err")" "body is given once"
-t_eq "$(seen)" ""
-t_eq "$(ls -A "$relay")" ""
-
-t_case "relay: no answer within TEHAS_RELAY_WAIT is exit 1 with the reason"
+t_case "relay: no answer within TEHAS_RELAY_WAIT is exit 1 naming tehas-ask and the relay"
 relay_reset
 wait=1 relay_shim "issue comment 3 --body hi"
 t_eq "$t_rc" 1
 t_eq "$(cat "$T/shim.err")" "tehas-ask: the host did not answer the relay"
 t_eq "$(seen)" ""
-t_eq "$(ls -A "$relay")" ""
-
-t_case "relay: an answer left by an earlier process of the same id is not taken"
 relay_reset
-# exec keeps the process id, so the shim and its tehas-ask are $$ of the
-# shell that made the answer.
-T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_RELAY_DIR=$relay TEHAS_RELAY_WAIT=1"
-t_run "sh -c 'mkdir \"\$1/res.\$\$\" && echo 0 >\"\$1/res.\$\$/rc\" && : >\"\$1/res.\$\$/done\" && exec \"\$2\" issue comment 3 --body hi' sh '$relay' '$shim' 2>'$T/shim.err'"
+T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_GH_RETRY_WAIT=0 TEHAS_RELAY_DIR=$relay TEHAS_RELAY_WAIT=1"
+t_run "sh -c 'mkdir \"\$1/res.\$\$\" && echo 0 >\"\$1/res.\$\$/rc\" && : >\"\$1/res.\$\$/done\" && exec \"\$2\" issue comment 3 -F \"\$3\"' sh '$relay' '$shim' '$T/body.md' 2>'$T/shim.err'"
 T_ENV=''
 t_eq "$t_rc" 1
 t_eq "$(cat "$T/shim.err")" "tehas-ask: the host did not answer the relay"
-
-t_case "relay: without the relay directory an issue write goes to gh"
-stub_reset
-answer 1 "done" "" 0
-T_ENV="TEHAS_GH_BIN=$T/bin/gh TEHAS_RELAY_DIR=$T/no-relay"
-t_run "$shim issue comment 7 --body hi"
-T_ENV=''
-t_eq "$(calls)" 1
-t_eq "$t_out" "done"
+t_eq "$(ls -A "$relay")" ""
 
 t_done

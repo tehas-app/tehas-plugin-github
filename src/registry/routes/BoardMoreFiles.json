@@ -22,12 +22,12 @@
     {
       "name": "number",
       "ty": "number",
-      "source": "argument"
+      "source": "adapter"
     },
     {
       "name": "files",
-      "ty": "text(255)?",
-      "source": "argument"
+      "ty": "cursor",
+      "source": "adapter"
     }
   ],
   "order": 210

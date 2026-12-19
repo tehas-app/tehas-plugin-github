@@ -22,7 +22,7 @@
     {
       "name": "number",
       "ty": "number",
-      "source": "argument"
+      "source": "adapter"
     }
   ],
   "order": 220
