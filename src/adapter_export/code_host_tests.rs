@@ -620,9 +620,13 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("code_host", "change-reviews", "pulls.reviews"),
         ("code_host", "change-notes", "pulls.review_comments"),
         ("code_host", "change-edits", "ChangeEdits"),
+        // The comment edits walk, asked beside the change's own edit
+        // words and beside the conversation, each on a row of its own.
+        ("code_host", "change-comment-edits", "IssueCommentEdits"),
         ("code_host", "reviews", "pulls.reviews"),
         ("code_host", "review-comments", "pulls.review_comments"),
         ("code_host", "conversation", "tickets.notes"),
+        ("code_host", "conversation-edits", "IssueCommentEdits"),
         // The releases singles, the file and the tarball the sinks
         // answer, and the board's work item under the board's name.
         ("code_host", "release", "code_host.release"),
@@ -770,16 +774,16 @@ fn the_activity_last_window_walks_the_last_document_under_the_pages_marks() {
             .expect("the body reads");
     assert_eq!(
         first,
-        walked_activity_wanted(serde_json::json!({})),
-        "the first page asks the walked document with no word of its own"
+        walked_activity_wanted(serde_json::json!({"number": "5"})),
+        "the first page asks the walked document by its number alone, no mark"
     );
     let second: serde_json::Value =
         serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
             .expect("the body reads");
     assert_eq!(
         second,
-        walked_activity_wanted(serde_json::json!({"cursor": "Y3Vyc29yLXBwMQ"})),
-        "the continued page names the mark alone"
+        walked_activity_wanted(serde_json::json!({"number": "5", "cursor": "Y3Vyc29yLXBwMQ"})),
+        "the continued page names its number and the mark alone"
     );
     let took = got.expect("the activity whole");
     assert!(!took.more, "the walk met the activity's beginning");

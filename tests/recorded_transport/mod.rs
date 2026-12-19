@@ -61,6 +61,10 @@ pub struct Exchange {
     pub operation: String,
     arguments: Vec<(String, String)>,
     query: Vec<(String, String)>,
+    /// The `adapter` words the component gives this request: the marks
+    /// and numbers it speaks itself, which the host holds to the route
+    /// and sends as the request gave them.
+    adapter_words: Vec<(String, String)>,
     pub outbound: Want,
     pub sent_path: String,
     pub sent_query: String,
@@ -86,10 +90,19 @@ impl Exchange {
         Call {
             arguments: self.arguments.clone(),
             query: self.query.clone(),
-            variables: Vec::new(),
+            variables: self.adapter_words.clone(),
             body: None,
             trigger: None,
         }
+    }
+
+    /// The `adapter` words of the row, as the host reads them from the
+    /// request body.
+    pub fn words(&self) -> Map<String, Value> {
+        self.adapter_words
+            .iter()
+            .map(|(name, word)| (name.clone(), Value::String(word.clone())))
+            .collect()
     }
 }
 
@@ -132,6 +145,10 @@ fn row(x: &Value) -> Exchange {
         operation: text(x, "operation"),
         arguments: pairs(&x["arguments"], "arguments"),
         query: pairs(&x["query"], "query"),
+        adapter_words: x
+            .get("variables")
+            .map(|v| pairs(v, "variables"))
+            .unwrap_or_default(),
         outbound: Want {
             origin: text(out, "origin"),
             method: text(out, "method"),
@@ -375,27 +392,48 @@ pub fn host_body_in(
     operation: &str,
     filled: &Value,
 ) -> Value {
+    host_body_words(m, owner, repo, operation, filled, &Map::new())
+}
+
+/// As [`host_body_in`], with the words the component gave its request:
+/// the mirror of the host's fill (its `dist::read_adapter`,
+/// console/adapter/src/host/table.rs at
+/// tehas-app/tehas-factory@26425dc4720a55227defc1c94be01fa2849c7a24),
+/// which takes every `adapter` variable from the plugin's own body —
+/// a word the plugin does not give stands null — and every `argument`
+/// variable from the port call in flight. The key of an exchange is the
+/// body the host sends after this fill, so a walked page is a row of
+/// its own by the cursor the component spoke.
+pub fn host_body_words(
+    m: &routes::Mapping,
+    owner: &str,
+    repo: &str,
+    operation: &str,
+    filled: &Value,
+    adapter: &Map<String, Value>,
+) -> Value {
     let route = m
         .route(operation)
         .unwrap_or_else(|| panic!("{operation}: no route"));
     let given = filled
         .as_object()
         .unwrap_or_else(|| panic!("{operation}: the port call's words are not an object"));
-    for name in given.keys() {
-        assert!(
-            route
-                .variables
-                .iter()
-                .any(|v| v.name == *name && v.source == "argument"),
-            "{operation}: {name} is no argument variable of the route"
-        );
-    }
+    // The port call in flight may carry words of other reads of the
+    // same read (the board's states and head ride every question of
+    // the open changes read); the host fills only the route's own
+    // argument variables and leaves the rest of the call's words
+    // unused. A word the component speaks is held to the route where
+    // it is asked, not here.
     let mut variables = Map::new();
     for v in &route.variables {
         let value = match (v.source.as_str(), v.name.as_str()) {
             ("instance", "owner") => Value::String(owner.to_string()),
             ("instance", "name") => Value::String(repo.to_string()),
             ("instance", other) => panic!("{operation}: {other} is no instance word"),
+            ("adapter", _) => match adapter.get(&v.name) {
+                Some(word) => fill(&v.ty, word, &v.name),
+                None => Value::Null,
+            },
             _ => fill(&v.ty, given.get(&v.name).unwrap_or(&Value::Null), &v.name),
         };
         let ty = declared(operation, &v.name);
@@ -471,20 +509,35 @@ pub fn refused_ask_rows() -> Vec<(String, String)> {
 }
 
 /// The adapter's body of a graphql request, held to the one form the
-/// host's gate takes: exactly `{"operation": <name>, "variables": {}}`.
-/// The name it gives; any other body fails the test.
-fn adapter_operation(body: &[u8]) -> String {
+/// host's gate takes: exactly `{"operation": <name>, "variables": {...}}`
+/// of plain values — the operation's name and the `adapter` words this
+/// component speaks ([`host_body_words`], the mirror of the host's
+/// fill); no document text, no payload of its own. Any other body fails
+/// the test.
+fn adapter_request(body: &[u8]) -> (String, Map<String, Value>) {
     let given: Value = serde_json::from_slice(body).expect("the adapter's body is JSON");
     let name = given["operation"]
         .as_str()
         .unwrap_or_else(|| panic!("{given}: names no operation"))
         .to_string();
+    let variables = given["variables"]
+        .as_object()
+        .unwrap_or_else(|| panic!("{given}: no variables of the adapter"))
+        .clone();
     assert_eq!(
-        given,
-        serde_json::json!({ "operation": name, "variables": {} }),
+        given
+            .as_object()
+            .map(|o| o.keys().map(String::as_str).collect::<Vec<_>>()),
+        Some(vec!["operation", "variables"]),
         "the adapter's body is not the one the gate takes"
     );
-    name
+    for value in variables.values() {
+        assert!(
+            value.is_string(),
+            "the adapter's body is not the one the gate takes: {given}"
+        );
+    }
+    (name, variables)
 }
 
 /// The bytes a filled body is keyed by: the JSON written with its keys in
@@ -726,13 +779,27 @@ impl Transport for Recorded {
         let (path, query) = self.sent(request);
         let filled = match (&request.body, request.path.as_str()) {
             (Some(body), "/graphql") => {
-                let operation = adapter_operation(body);
-                Some(host_body_in(
+                let (operation, words) = adapter_request(body);
+                let route = self
+                    .mapping
+                    .route(&operation)
+                    .unwrap_or_else(|| panic!("{operation}: no route"));
+                for name in words.keys() {
+                    assert!(
+                        route
+                            .variables
+                            .iter()
+                            .any(|v| &v.name == name && v.source == "adapter"),
+                        "{operation}: {name} is no word of the adapter: the component gave it"
+                    );
+                }
+                Some(host_body_words(
                     &self.mapping,
                     &self.owner,
                     &self.repo,
                     &operation,
                     &self.flight,
+                    &words,
                 ))
             }
             (body, _) => {

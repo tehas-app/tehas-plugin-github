@@ -204,10 +204,13 @@ fn every_exchange_names_a_copied_recording() {
 
 /// Each graphql exchange is what the component asks and the host sends:
 /// the core builds `POST api /graphql` with exactly the body the gate
-/// takes, `{"operation": <name>, "variables": {}}`, no path value, no
-/// query and no header; the exchange's key is the body the host fills
-/// from its instance and the port call's words, every variable of the
-/// route present; and the document's sha256 is the persisted one's.
+/// takes, `{"operation": <name>, "variables": {...}}` — the operation's
+/// name and the `adapter` words the row gives, no more, no document,
+/// no payload of its own — no path value, no query and no header; the
+/// exchange's key is the body the host fills from its instance, the
+/// port call's words and the words the component spoke, every variable
+/// of the route present; and the document's sha256 is the persisted
+/// one's.
 #[test]
 fn each_graphql_exchange_is_keyed_by_the_body_the_host_sends() {
     let m = mapping();
@@ -215,7 +218,8 @@ fn each_graphql_exchange_is_keyed_by_the_body_the_host_sends() {
     assert!(!all.is_empty(), "no graphql exchange is listed");
     for x in all {
         let g = x.graphql.as_ref().expect("a graphql exchange");
-        let built = routes::request(&m, &x.operation, &x.call())
+        let call = x.call();
+        let built = routes::request(&m, &x.operation, &call)
             .unwrap_or_else(|why| panic!("{}: {why}", x.recording));
         assert_eq!(
             (
@@ -231,9 +235,14 @@ fn each_graphql_exchange_is_keyed_by_the_body_the_host_sends() {
         let given: serde_json::Value =
             serde_json::from_slice(built.body.as_deref().expect("a graphql body"))
                 .expect("the body reads");
+        let words: serde_json::Map<String, serde_json::Value> = call
+            .variables
+            .iter()
+            .map(|(name, word)| (name.clone(), serde_json::Value::String(word.clone())))
+            .collect();
         assert_eq!(
             given,
-            serde_json::json!({ "operation": x.operation, "variables": {} }),
+            serde_json::json!({ "operation": x.operation, "variables": words }),
             "{}",
             x.recording
         );
@@ -255,7 +264,14 @@ fn each_graphql_exchange_is_keyed_by_the_body_the_host_sends() {
         );
         assert_eq!(
             g.body,
-            host_body(&x.owner, &x.repo, &x.operation, &g.filled),
+            recorded_transport::host_body_words(
+                &mapping(),
+                &x.owner,
+                &x.repo,
+                &x.operation,
+                &g.filled,
+                &x.words(),
+            ),
             "{}: the key is not the host's filled body",
             x.recording
         );

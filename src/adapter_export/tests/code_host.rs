@@ -1118,3 +1118,116 @@ fn a_changes_answer_without_its_project_id_is_malformed() {
         }
     }
 }
+
+/// The operation a composed question names and the words of its body:
+/// the bytes the adapter hands the `http` import, exactly
+/// `{"operation": <name>, "variables": {<words>}}`.
+fn question_of(request: &Outbound) -> (String, serde_json::Map<String, serde_json::Value>) {
+    assert_eq!(
+        request.path, "/graphql",
+        "the files question and the activity question are graphql posts"
+    );
+    let given: serde_json::Value = serde_json::from_slice(
+        request
+            .body
+            .as_deref()
+            .expect("a composed question has a body"),
+    )
+    .expect("the adapter's body is JSON");
+    assert_eq!(
+        given
+            .as_object()
+            .map(|words| words.keys().map(String::as_str).collect::<Vec<_>>()),
+        Some(vec!["operation", "variables"]),
+        "the adapter's body is not the one the gate takes"
+    );
+    (
+        given["operation"]
+            .as_str()
+            .expect("an operation")
+            .to_string(),
+        given["variables"].as_object().expect("variables").clone(),
+    )
+}
+
+/// The words of a question, as the gate takes them.
+fn words(pairs: &[(&str, &str)]) -> serde_json::Map<String, serde_json::Value> {
+    pairs
+        .iter()
+        .map(|(name, word)| (name.to_string(), serde_json::Value::from(*word)))
+        .collect()
+}
+
+/// The files of a change: the request carries exactly the number it
+/// was given, the document (`BoardMoreFiles`) asking its change by a
+/// word of this component. Its answer selects no number of its change,
+/// so the request carrying the call's number alone is the hold there
+/// is: no word of the answer can disagree with the number asked, and
+/// none can answer for another change.
+#[test]
+fn changed_files_asks_the_number_it_was_given_and_no_other_word() {
+    let body = serde_json::json!({
+        "data": {"repository": {"pullRequest": {"files": {
+            "totalCount": 1,
+            "pageInfo": {"hasNextPage": false, "endCursor": null},
+            "nodes": [{"path": "src/a.rs", "additions": 1, "deletions": 0}]
+        }}}}
+    })
+    .to_string();
+    let (got, asked) = through(vec![answered(200, &[], body.as_bytes())], || {
+        CodeHost::default().changed_files("40".to_string(), 10)
+    });
+    assert_eq!(got.expect("the files of a change").len(), 1);
+    assert_eq!(asked.len(), 1, "the one question of a whole page");
+    let (operation, given) = question_of(&asked[0]);
+    assert_eq!(operation, "BoardMoreFiles");
+    assert_eq!(given, words(&[("number", "40")]));
+}
+
+/// The activity of a change, both windows: the request of either
+/// document carries exactly the number of the change and nothing else,
+/// and the forward answer — which names its change — is held to that
+/// number besides: a pull request of another number is no answer to
+/// this call, `Unread(Inconsistent)`.
+#[test]
+fn the_activity_requests_carry_the_number_and_hold_the_answer_to_it() {
+    let forward = |number: u64| {
+        serde_json::json!({
+            "data": {"repository": {"pullRequest": {"number": number, "events": {
+                "pageInfo": {"hasNextPage": false, "endCursor": null},
+                "nodes": [{"__typename": "IssueComment", "createdAt": "2026-01-06T00:00:00Z"}]
+            }}}}
+        })
+        .to_string()
+    };
+    let whole = forward(40);
+    let (got, asked) = through(vec![answered(200, &[], whole.as_bytes())], || {
+        CodeHost::default().activity("40".to_string(), wit_site::Window::Whole(2))
+    });
+    assert_eq!(got.expect("the whole window").items.len(), 1);
+    let (operation, given) = question_of(&asked[0]);
+    assert_eq!(operation, "PullEvents");
+    assert_eq!(given, words(&[("number", "40")]));
+    let other = forward(41);
+    let (got, _) = through(vec![answered(200, &[], other.as_bytes())], || {
+        CodeHost::default().activity("40".to_string(), wit_site::Window::Whole(2))
+    });
+    assert!(
+        unread_of(&got, Unread::Inconsistent),
+        "a pull request of another number: {got:?}"
+    );
+    let back = serde_json::json!({
+        "data": {"repository": {"pullRequest": {"number": 40u64, "events": {
+            "pageInfo": {"hasPreviousPage": false, "startCursor": null},
+            "nodes": [{"__typename": "IssueComment", "createdAt": "2026-01-06T00:00:00Z"}]
+        }}}}
+    })
+    .to_string();
+    let (got, asked) = through(vec![answered(200, &[], back.as_bytes())], || {
+        CodeHost::default().activity("40".to_string(), wit_site::Window::Last(5))
+    });
+    assert_eq!(got.expect("the last window").items.len(), 1);
+    let (operation, given) = question_of(&asked[0]);
+    assert_eq!(operation, "PullEventsLast");
+    assert_eq!(given, words(&[("number", "40")]));
+}

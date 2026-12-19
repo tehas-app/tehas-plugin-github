@@ -49,16 +49,17 @@ cannot read whole. Each widens when a document carries what it refuses.
 | subject | reason | issue |
 | --- | --- | --- |
 | code_host.changes with more than ten numbers | `PullsByNumber` and `PullsByNumberViewer` ask ten aliases, `s0` to `s9`, in one question | tehas-app/tehas-plugin-github#57 |
-| board.open-changes with closing blueprints | `BoardPulls` and `BoardPullsFiles` select no closing blueprints | tehas-app/tehas-plugin-github#57 |
-| board.open-changes with activity | `BoardPulls` and `BoardPullsFiles` select no activity | tehas-app/tehas-plugin-github#57 |
-| board.open-changes with a filter past the states and the head | `BoardPulls` and `BoardPullsFiles` carry the states and the head alone: no body, mark, author, closing blueprints, merge or update time, or numbers | tehas-app/tehas-plugin-github#57 |
-| board.open-changes with siblings of any list but every open change | siblings are read from the list itself, as the factory's board reads them, so a narrowed list holds not every sibling | tehas-app/tehas-plugin-github#57 |
-| board.open-changes with siblings, on a page that says more follows | siblings are read from the whole list alone; the next page's cursor is no word the host fills | tehas-app/tehas-plugin-github#57 |
-| board.open-changes with files that run to a second page | `BoardMoreFiles` asks the next page by its cursor, which is no word the host fills | tehas-app/tehas-plugin-github#57 |
+| board.open-changes with bodies | no document of the read selects a change's body | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with more than one mark | the site's labels word takes any of several, not every one | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with a filter's closing blueprints | no document selects them; the closers the read gives are the `closing` of the ask, read apart | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with a merge or an update time | no document of the read selects them | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with the asking account as author | no board document asks the viewer | tehas-app/tehas-plugin-github#145 |
+| board.open-changes of every state and no numbers | a walk of every state would read the closed history; the fifth shape names its numbers and asks each direct | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with siblings beside numbers | siblings are read from the walked list, which a numbered read does not walk | tehas-app/tehas-plugin-github#145 |
 | tickets.history with an `only` of a kind no item type gives, or of no kind | `IssueEvents` asks item types, and no item type gives the priority or the unknown; an empty `$types` cannot be told apart from every type | tehas-app/tehas-plugin-github#57 |
 | tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number | the documents ask an issue by its number alone | tehas-app/tehas-plugin-github#57 |
-| blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it (`CommentEdits`) takes the comments' node ids, which no word of the port call carries for the host to fill; a comment read by id answers `Refused(Unsupported)` alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
-| code_host.change with a conversation comment edited since it was written | who edited a comment is no word of the rest answer, and the question that asks it takes the comments' node ids, which no word of the port call carries for the host to fill; the read is refused whole, as the blueprints' comments are | tehas-app/tehas-plugin-github#57 |
+| blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment the edits walk holds not, or one whose edit names no editor, or one whose newest version is deleted or names no text | who edited a comment is a word of the edits walk alone, and each of these three shapes answers `Refused(Unsupported)`; a comment read by id answers it alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
+| code_host.change with a conversation comment the edits walk holds not, or one whose edit names no editor, or one whose newest version is deleted or names no text | the same words of the edits walk: each of these three shapes on a conversation comment refuses the read whole, as the blueprints' comments are | tehas-app/tehas-plugin-github#57 |
 | code_host.change with files that run to a second page | `BoardMoreFiles` asks the next page by its cursor, which is no word the host fills | tehas-app/tehas-plugin-github#57 |
 
 ## Samples
@@ -124,21 +125,25 @@ list shrinks as recordings land under tehas-app/tehas-factory#4606.
 ## Cursor pages
 
 A page past the first is asked with the cursor the first page answered.
-The host fills no cursor today: a variable the adapter would give is
-refused by the host's gate, so no second page is asked at rc.6, and a
-read that needs one answers `Unread(Cut)` or, where the component
-filters the list itself, `Refused(Unsupported)`.
+On the walks of the open changes read, a change's files past their
+first page, and a change's activity the mark is the component's own
+word and the host fills none of it (tehas-app/tehas-plugin-github#145,
+over the host's gate taking the adapter's words:
+tehas-app/tehas-factory#4607); elsewhere it was no word the host filled
+at rc.6, so no second page was asked there, and a read that needs one
+answers `Unread(Cut)` or, where the component filters the list itself,
+`Refused(Unsupported)`. Each row names a page whose exchange stands
+nowhere: the walk's own laws compose those pages, or no law reaches
+them.
 
 | subject | reason | issue |
 | --- | --- | --- |
-| activity/repeated-cursor/events-whole-MQ.json (`PullEvents`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
-| activity/two-pages/events-whole-Mg.json (`PullEvents`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
-| activity/two-pages/events-last-MQ.json (`PullEventsLast`) | a second page: the host fills no cursor, and the last document is unregistered (tehas-app/tehas-factory#4540) | tehas-app/tehas-factory#4607 |
-| board/count-changes/pulls-Y3Vyc29yOnYyOpHOAAAAAQ==.json (`BoardPulls`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
-| board/repeated-cursor/pulls-Y3Vyc29yOnYyOnBhZ2V1.json (`BoardPulls`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
-| board/same-twice/pulls-Y3Vyc29yOnYyOpHOAAAAAQ==.json (`BoardPulls`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
-| board/two-pages/pulls-Y3Vyc29yOnYyOnBhZ2V1.json (`BoardPulls`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
-| board/files-paged/files-40-Y3Vyc29yOnYyOpHOAAAAZA==.json (`BoardMoreFiles`) | a second page of a change's files: the host fills no cursor | tehas-app/tehas-factory#4607 |
+| activity/repeated-cursor/events-whole-MQ.json (`PullEvents`) | a second page, the component's own mark: the window's laws compose it, no exchange row of the page stands | tehas-app/tehas-factory#4607 |
+| activity/two-pages/events-whole-Mg.json (`PullEvents`) | a second page, the component's own mark: the window's laws compose it, no exchange row of the page stands | tehas-app/tehas-factory#4607 |
+| activity/two-pages/events-last-MQ.json (`PullEventsLast`) | a second page, the component's own mark, and the last document is unregistered (tehas-app/tehas-factory#4540): the window's laws compose it, no exchange row of the page stands | tehas-app/tehas-factory#4607 |
+| board/count-changes/pulls-Y3Vyc29yOnYyOpHOAAAAAQ==.json (`BoardPulls`) | a second page, the component's own mark: the board's laws compose it, no exchange row of the page stands | tehas-app/tehas-factory#4607 |
+| board/repeated-cursor/pulls-Y3Vyc29yOnYyOnBhZ2V1.json (`BoardPulls`) | a second page, the component's own mark: the board's laws compose it, no exchange row of the page stands | tehas-app/tehas-factory#4607 |
+| board/same-twice/pulls-Y3Vyc29yOnYyOpHOAAAAAQ==.json (`BoardPulls`) | a second page, the component's own mark: the board's laws compose it, no exchange row of the page stands | tehas-app/tehas-factory#4607 |
 | busy/list-open-Y3Vyc29yOnYyOjEwMA.json (`IssueList`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
 | closed/since-2026-02-02-Y3Vyc29yOjI=.json (`ClosedSince`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
 | closed/since-2026-11-27-Y3Vyc29yOnYyOpK0MjAyNi0xMS0yN1QwODowNzo0N1rPAAAAAYvs0Gg=.json (`ClosedSince`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |

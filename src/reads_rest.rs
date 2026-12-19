@@ -10,7 +10,7 @@
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use serde_json::Value;
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Outcome, Unread};
 
 /// The reads of one repository and one issue (`src/reads_issue.rs`):
 /// declared here, beside the rest readers they read with, so the crate
@@ -193,10 +193,16 @@ pub fn release_assets(
 /// names a next page.
 pub struct IssueComments {
     /// The comments of the page, in the site's order, each unedited as
-    /// far as this answer tells.
+    /// far as this answer tells; the touched ones get their editor and
+    /// their edit stamp from the by-number walk that answers them
+    /// (`reads_issue::comment_edits_fill`).
     pub comments: Vec<wit_site::Comment>,
     /// A comment of the page was touched.
     pub touched: bool,
+    /// Each touched comment: its REST number and the `updated_at` stamp
+    /// the page gives it, the stamp the walk's last edit may not pass
+    /// (tehas-app/tehas-plugin-github#133).
+    pub touched_items: Vec<(u64, i64)>,
     /// The Link header names a next page.
     pub next: bool,
 }
@@ -218,19 +224,23 @@ pub fn issue_comments(
         read.push(issue_comment(no, item).ok_or(Unread::Malformed)?);
     }
     let mut before: Option<(u64, i64)> = None;
-    let mut touched = false;
     let mut comments = Vec::with_capacity(read.len());
-    for (number, on_issue, touched_item, _moved, comment) in read {
+    let mut touched_items = Vec::new();
+    for (number, on_issue, touched_item, _moved, updated, comment) in read {
         if !on_issue || before.is_some_and(|(n, at)| number <= n || comment.created < at) {
             return Err(Unread::Inconsistent);
         }
         before = Some((number, comment.created));
-        touched |= touched_item;
+        if touched_item {
+            touched_items.push((number, updated));
+        }
         comments.push(comment);
     }
+    let touched = !touched_items.is_empty();
     Ok(IssueComments {
         comments,
         touched,
+        touched_items,
         next: has_next(headers),
     })
 }
@@ -240,7 +250,7 @@ pub fn issue_comments(
 /// `updated_at` moved from its `created_at` (an answer that only may
 /// name an approval is untouched by this second word), and the comment;
 /// None when a field every comment has does not read.
-fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, bool, wit_site::Comment)> {
+fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, bool, i64, wit_site::Comment)> {
     let number = v.get("id").and_then(Value::as_u64).filter(|i| *i > 0)?;
     let link = text(v.get("html_url"))?;
     let on_issue = link.starts_with("https://github.com/")
@@ -264,6 +274,7 @@ fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, bool, wit_site:
         on_issue,
         touched,
         moved,
+        updated,
         wit_site::Comment {
             id: number.to_string(),
             author,
@@ -279,35 +290,20 @@ fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, bool, wit_site:
     ))
 }
 
-/// One comment read by its REST number `n` (`comments.get`), for
-/// `blueprints.comments-by-id`: the comment as the blueprint's comments
-/// read gives it ([`issue_comments`]), held to the comment asked. Its
-/// `id` must be `n`; its API link names the repository the instance's
-/// route answered from, `https://api.github.com/repos/{owner}/{repo}`,
-/// and its issue link and its page are of an issue of that same
-/// repository. `Unread(Malformed)`: an answer that does not parse, or a
-/// field every comment has that does not read; `Unread(Inconsistent)`:
-/// another number, or a link of another repository or issue; `NotFound`:
-/// a comment on a pull request, which is no blueprint's;
-/// `Refused(Unsupported)`: a comment that was touched, whose editor no
-/// word of the answer names, as the blueprint's comments read refuses it.
-pub fn comment_by_id(n: u64, body: &[u8]) -> Result<wit_site::Comment, Outcome> {
-    let (_, touched, _, comment) = comment_answer(n, body)?;
-    if touched {
-        return Err(Outcome::Refused(Refusal::Unsupported));
-    }
-    Ok(comment)
-}
-
 /// The comment `n` of a `comments.get` answer, held to it by every word
-/// the answer carries: the checks [`comment_by_id`] and the note edits
-/// read share. Beside the comment: the number of the issue its page
-/// link stands on (the last segment of it), whether the answer says the
-/// comment was touched, and whether its `updated_at` moved from its
-/// `created_at`. The touched refusal of [`comment_by_id`] belongs to
-/// that read alone: the note edits read lifts it where the by-number
-/// question has answered the comment, and stands where it has not.
-fn comment_answer(n: u64, body: &[u8]) -> Result<(u64, bool, bool, wit_site::Comment), Outcome> {
+/// the answer carries: the by-id comment reads and the note edits read
+/// share. Beside the comment: the number of the issue its page link
+/// stands on (the last segment of it), whether the answer says the
+/// comment was touched, whether its `updated_at` moved from its
+/// `created_at`, and the `updated_at` stamp itself — the stamp the
+/// by-number walk's last edit may not pass. The touched refusal is no
+/// word of this read: the reads that ride it lift the touched comment
+/// where the by-number question has answered it, and refuse it where
+/// the walk holds it not (tehas-app/tehas-plugin-github#133).
+pub(crate) fn comment_answer(
+    n: u64,
+    body: &[u8],
+) -> Result<(u64, bool, bool, i64, wit_site::Comment), Outcome> {
     let malformed = Outcome::Unread(Unread::Malformed);
     let inconsistent = Outcome::Unread(Unread::Inconsistent);
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
@@ -346,11 +342,12 @@ fn comment_answer(n: u64, body: &[u8]) -> Result<(u64, bool, bool, wit_site::Com
     if text(v.get("issue_url")) != Some(issue.as_str()) {
         return Err(inconsistent);
     }
-    let (answered, on_issue, touched, moved, comment) = issue_comment(no, &v).ok_or(malformed)?;
+    let (answered, on_issue, touched, moved, updated, comment) =
+        issue_comment(no, &v).ok_or(malformed)?;
     if !on_issue || answered != n {
         return Err(inconsistent);
     }
-    Ok((no, touched, moved, comment))
+    Ok((no, touched, moved, updated, comment))
 }
 
 /// The single comment read the note edits read rides: the one
@@ -371,7 +368,7 @@ pub fn note_edits_comment<A: issue::Ask>(host: &mut A, id: u64) -> Result<(u64, 
             trigger: None,
         },
     )?;
-    let (no, touched, _, _) = comment_answer(id, &answer.body)?;
+    let (no, touched, _, _, _) = comment_answer(id, &answer.body)?;
     Ok((no, touched))
 }
 
@@ -1954,6 +1951,10 @@ pub struct ChangeComments {
     pub comments: Vec<wit_site::Comment>,
     /// A comment of the page was touched.
     pub touched: bool,
+    /// Each touched comment: its REST number and the `updated_at` stamp
+    /// the page gives it, the stamp the walk's last edit may not pass
+    /// (tehas-app/tehas-plugin-github#133).
+    pub touched_items: Vec<(u64, i64)>,
 }
 
 /// The conversation page of pull request `no` (`tickets.notes`), as
@@ -1966,6 +1967,7 @@ pub fn change_comments_page(no: u64, body: &[u8]) -> Result<ChangeComments, Unre
     let items = root.as_array().ok_or(Unread::Malformed)?;
     let mut comments = Vec::with_capacity(items.len());
     let mut touched = false;
+    let mut touched_items = Vec::new();
     for item in items {
         let number = item
             .get("id")
@@ -1986,6 +1988,10 @@ pub fn change_comments_page(no: u64, body: &[u8]) -> Result<ChangeComments, Unre
             Some(user) => rest_account(user).ok_or(Unread::Malformed)?,
         };
         let (body_text, markers) = read_markers_of(raw, Some(no));
+        if updated != created {
+            touched = true;
+            touched_items.push((number, updated));
+        }
         comments.push(wit_site::Comment {
             id: number.to_string(),
             author,
@@ -1998,9 +2004,12 @@ pub fn change_comments_page(no: u64, body: &[u8]) -> Result<ChangeComments, Unre
             raw: Some(raw.to_owned()),
             link: link.to_owned(),
         });
-        touched |= updated != created;
     }
-    Ok(ChangeComments { comments, touched })
+    Ok(ChangeComments {
+        comments,
+        touched,
+        touched_items,
+    })
 }
 
 /// One review of a page, as both review reads want it: its id for the

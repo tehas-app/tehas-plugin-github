@@ -47,8 +47,8 @@ fn named_names_the_items_of_a_text_in_order_with_their_ranges_in_the_text() {
                 own: false,
                 item: Item::Change(4),
                 link: "https://github.com/other/repo/pull/4".to_string(),
-                at: 35,
-                len: 28,
+                at: 27,
+                len: 36,
             },
         ],
         "{text:?}"
@@ -63,6 +63,88 @@ fn named_names_the_items_of_a_text_in_order_with_their_ranges_in_the_text() {
             "{n:?} lies whole in {text:?}"
         );
         last = n.at + n.len;
+    }
+}
+
+/// A whole address named behind its scheme takes the scheme into its
+/// range: `at` is the address's first byte and `len` its full length,
+/// where the text writes `https://` before the host. The same holds for
+/// a project whose two words carry case, for a slash standing after the
+/// number, for an address in angle brackets and in a Markdown link: the
+/// slash, the brackets and the link's parentheses stay outside the
+/// range (read.rs:438-482, the address form of a name).
+#[test]
+fn an_address_named_behind_its_scheme_takes_the_scheme_into_its_range() {
+    for (text, address, project) in [
+        (
+            "see https://github.com/a/b/issues/9 now",
+            "https://github.com/a/b/issues/9",
+            "a/b",
+        ),
+        (
+            "Fixes https://github.com/Acme/Widget/pull/12.",
+            "https://github.com/Acme/Widget/pull/12",
+            "Acme/Widget",
+        ),
+        (
+            "see https://github.com/a/b/pull/3/ done",
+            "https://github.com/a/b/pull/3",
+            "a/b",
+        ),
+        (
+            "<https://github.com/a/b/issues/7>",
+            "https://github.com/a/b/issues/7",
+            "a/b",
+        ),
+        (
+            "[the page](https://github.com/a/b/pull/4)",
+            "https://github.com/a/b/pull/4",
+            "a/b",
+        ),
+    ] {
+        let got = named(text, "a/b");
+        assert_eq!(got.len(), 1, "{text:?}");
+        let n = &got[0];
+        assert_eq!(
+            &text[n.at..n.at + n.len],
+            address,
+            "{text:?} is not named whole"
+        );
+        assert_eq!(
+            n.at,
+            text.find(address).unwrap(),
+            "{text:?} does not open the range on the address's first byte"
+        );
+        assert_eq!(n.project, project, "{text:?} keeps the project's words");
+    }
+}
+
+/// An address of no scheme keeps the range it has, opening at the
+/// host, and an address inside a code span still names nothing: the
+/// reading begins where the address begins, and what stands between
+/// backticks is code (read.rs:410-431, :436, :463).
+#[test]
+fn an_address_of_no_scheme_keeps_the_range_from_the_host_and_code_names_nothing() {
+    let text = "no scheme github.com/a/b/issues/9 here";
+    let address = "github.com/a/b/issues/9";
+    let got = named(text, "a/b");
+    assert_eq!(got.len(), 1, "{text:?}");
+    let n = &got[0];
+    assert_eq!(
+        &text[n.at..n.at + n.len],
+        address,
+        "{text:?} is not named whole"
+    );
+    assert_eq!(
+        n.at,
+        text.find(address).unwrap(),
+        "the host opens the range"
+    );
+    for text in [
+        "run `https://github.com/a/b/issues/9` here",
+        "a ``code https://github.com/a/b/pull/2`` run",
+    ] {
+        assert_eq!(named(text, "a/b"), Vec::<Named>::new(), "{text:?}");
     }
 }
 

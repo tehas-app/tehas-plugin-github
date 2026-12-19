@@ -2441,9 +2441,10 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
     let all = || change_filter(world::ChangeStates::All);
     let open = || change_filter(world::ChangeStates::Open);
     let key = || wit_site::TicketKey::Key("ABC-1".to_string());
-    let before: Vec<(&str, bool)> = vec![
+    let before: Vec<(&str, &str, bool)> = vec![
             (
                 "code_host.changes with more than ten numbers",
+                "tehas-app/tehas-plugin-github#57",
                 refused_unasked(|| {
                     CodeHost::default().changes(
                         wit_site::ChangeFilter {
@@ -2455,80 +2456,123 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
                 }),
             ),
             (
-                "board.open-changes with closing blueprints",
+                "board.open-changes with bodies",
+                "tehas-app/tehas-plugin-github#145",
                 refused_unasked(|| {
                     Board::default().open_changes(
                         wit_site::ChangeAsk {
-                            closing: true,
-                            ..changes_ask(None, None)
-                        },
-                        50,
-                    )
-                }),
-            ),
-            (
-                "board.open-changes with activity",
-                refused_unasked(|| {
-                    Board::default().open_changes(
-                        wit_site::ChangeAsk {
-                            activity: Some(wit_site::Window::Whole(50)),
-                            ..changes_ask(None, None)
-                        },
-                        50,
-                    )
-                }),
-            ),
-            (
-                "board.open-changes with a filter past the states and the head",
-                [
-                    wit_site::ChangeFilter {
-                        bodies: true,
-                        ..open()
-                    },
-                    wit_site::ChangeFilter {
-                        carrying: vec![epic()],
-                        ..open()
-                    },
-                    wit_site::ChangeFilter {
-                        author: Some(world::Author::Me),
-                        ..open()
-                    },
-                    wit_site::ChangeFilter {
-                        closing: vec!["7".to_string()],
-                        ..open()
-                    },
-                    wit_site::ChangeFilter {
-                        merged_since: Some(JAN_3),
-                        ..open()
-                    },
-                    wit_site::ChangeFilter {
-                        updated_since: Some(JAN_5),
-                        ..open()
-                    },
-                    wit_site::ChangeFilter {
-                        numbers: vec!["21".to_string()],
-                        ..open()
-                    },
-                ]
-                .into_iter()
-                .all(|filter| {
-                    refused_unasked(|| {
-                        Board::default().open_changes(
-                            wit_site::ChangeAsk {
-                                filter,
-                                ..changes_ask(None, None)
+                            filter: wit_site::ChangeFilter {
+                                bodies: true,
+                                ..open()
                             },
-                            50,
-                        )
-                    })
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
                 }),
             ),
             (
-                "board.open-changes with siblings of any list but every open change",
+                "board.open-changes with more than one mark",
+                "tehas-app/tehas-plugin-github#145",
+                refused_unasked(|| {
+                    use crate::bindings::tehas::adapter::outcome::State;
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            filter: wit_site::ChangeFilter {
+                                carrying: vec![
+                                    epic(),
+                                    wit_site::Mark::State(State::Running),
+                                ],
+                                ..open()
+                            },
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with a filter's closing blueprints",
+                "tehas-app/tehas-plugin-github#145",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            filter: wit_site::ChangeFilter {
+                                closing: vec!["7".to_string()],
+                                ..open()
+                            },
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with a merge or an update time",
+                "tehas-app/tehas-plugin-github#145",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            filter: wit_site::ChangeFilter {
+                                merged_since: Some(JAN_3),
+                                ..open()
+                            },
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }) && refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            filter: wit_site::ChangeFilter {
+                                updated_since: Some(JAN_5),
+                                ..open()
+                            },
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with the asking account as author",
+                "tehas-app/tehas-plugin-github#145",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            filter: wit_site::ChangeFilter {
+                                author: Some(world::Author::Me),
+                                ..open()
+                            },
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes of every state and no numbers",
+                "tehas-app/tehas-plugin-github#145",
                 refused_unasked(|| {
                     Board::default().open_changes(
                         wit_site::ChangeAsk {
                             filter: all(),
+                            ..changes_ask(None, None)
+                        },
+                        50,
+                    )
+                }),
+            ),
+            (
+                "board.open-changes with siblings beside numbers",
+                "tehas-app/tehas-plugin-github#145",
+                refused_unasked(|| {
+                    Board::default().open_changes(
+                        wit_site::ChangeAsk {
+                            filter: wit_site::ChangeFilter {
+                                numbers: vec!["21".to_string()],
+                                ..open()
+                            },
                             ..changes_ask(None, Some(5))
                         },
                         50,
@@ -2537,6 +2581,7 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
             ),
             (
                 "tickets.history with an `only` of a kind no item type gives, or of no kind",
+                "tehas-app/tehas-plugin-github#57",
                 [
                     vec![wit_site::HappenedKind::Priority],
                     vec![wit_site::HappenedKind::Unknown],
@@ -2555,6 +2600,7 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
             ),
             (
                 "tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number",
+                "tehas-app/tehas-plugin-github#57",
                 refused_unasked(|| {
                     Tickets::default().history(key(), wit_site::Window::Whole(100), None)
                 }) && refused_unasked(|| Tickets::default().blockers(key()))
@@ -2571,35 +2617,46 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
         ];
     // Refused on what a page answers; each held by the law named.
     let on_a_page = [
-            // the_boards_siblings_and_files_refuse_a_page_they_cannot_read_on
-            "board.open-changes with siblings, on a page that says more follows",
-            "board.open-changes with files that run to a second page",
-            // comments_of_a_touched_page_are_refused_and_of_a_pull_request_not_found
-            // and comments_by_id_holds_each_answer_to_the_comment_asked
+            // comments_of_a_touched_page_the_walk_holds_not_are_refused
+            // and comments_by_id_refuses_a_touched_id_the_walk_holds_not_for_that_id_alone
+            // and comments_by_id_refuses_a_touched_id_whose_edit_names_no_editor
             // (tests/reads_issue_laws.rs)
-            "blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment edited since it was written",
-            // a_change_with_an_edited_conversation_comment_is_refused
+            (
+                "blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment the edits walk holds not, or one whose edit names no editor, or one whose newest version is deleted or names no text",
+                "tehas-app/tehas-plugin-github#57",
+            ),
+            // a_change_whose_edited_comment_the_walk_holds_not_is_refused
             // and a_change_with_files_running_to_a_second_page_is_cut
             // (tests/reads_issue_laws.rs)
-            "code_host.change with a conversation comment edited since it was written",
-            "code_host.change with files that run to a second page",
+            (
+                "code_host.change with a conversation comment the edits walk holds not, or one whose edit names no editor, or one whose newest version is deleted or names no text",
+                "tehas-app/tehas-plugin-github#57",
+            ),
+            (
+                "code_host.change with files that run to a second page",
+                "tehas-app/tehas-plugin-github#57",
+            ),
         ];
     let rows = super::recorded_transport::refused_ask_rows();
-    for (subject, refused) in &before {
+    for (subject, _, refused) in &before {
         assert!(refused, "{subject}: not refused before any request");
     }
-    let subjects: Vec<&str> = before.iter().map(|(s, _)| *s).chain(on_a_page).collect();
-    for subject in &subjects {
+    let subjects: Vec<(&str, &str)> = before
+        .iter()
+        .map(|(s, i, _)| (*s, *i))
+        .chain(on_a_page)
+        .collect();
+    for (subject, issue) in &subjects {
         let row = rows.iter().find(|(s, _)| s == subject);
         assert_eq!(
-            row.map(|(_, issue)| issue.as_str()),
-            Some("tehas-app/tehas-plugin-github#57"),
+            row.map(|(_, r)| r.as_str()),
+            Some(*issue),
             "{subject}: no row of NOT_SERVED.md"
         );
     }
     let unheld: Vec<_> = rows
         .iter()
-        .filter(|(s, _)| !subjects.contains(&s.as_str()))
+        .filter(|(s, _)| !subjects.iter().any(|(subject, _)| subject == s))
         .collect();
     assert!(unheld.is_empty(), "rows no refusal holds: {unheld:?}");
 }

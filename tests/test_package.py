@@ -114,6 +114,8 @@ def built_tree(base: Path) -> Path:
         shutil.copyfile(source, root / place)
     (root / COMPONENT).parent.mkdir(parents=True, exist_ok=True)
     (root / COMPONENT).write_bytes(STAND_IN)
+    # The kit sources the manifest's kit row asks for, as the tree holds them.
+    shutil.copytree(ROOT / "kit", root / "kit")
     return root
 
 
@@ -221,6 +223,10 @@ class Packed(unittest.TestCase):
             for p in (self.tree / "dist").rglob("*")
             if p.is_file()
         }
+        # The kit travels from kit/ to its places under dist/kit/, which
+        # is where the image build takes it.
+        tree["dist/kit/kit.json"] = (self.tree / "kit" / "kit.json").read_bytes()
+        tree["dist/kit/bin/gh"] = (self.tree / "kit" / "bin" / "gh").read_bytes()
         self.assertEqual(packed, tree)
 
     def test_dist_holds_the_mapping_the_operations_the_provenance_and_the_component(
@@ -230,8 +236,14 @@ class Packed(unittest.TestCase):
         # the package, as the factory's check reads them; no dist/HASHES,
         # since the index holds every file.
         packed = {p: b for p, b in contents(self.archive).items() if p.startswith("dist/")}
-        self.assertEqual(set(packed), {*DATA, COMPONENT})
+        kit_places = {
+            "dist/kit/kit.json": ROOT / "kit" / "kit.json",
+            "dist/kit/bin/gh": ROOT / "kit" / "bin" / "gh",
+        }
+        self.assertEqual(set(packed), {*DATA, COMPONENT, *kit_places})
         for place, source in DATA.items():
+            self.assertEqual(packed[place], source.read_bytes(), f"{place} is not its tracked source")
+        for place, source in kit_places.items():
             self.assertEqual(packed[place], source.read_bytes(), f"{place} is not its tracked source")
 
     def test_the_manifest_is_the_commits_byte_for_byte(self) -> None:
@@ -277,7 +289,8 @@ class Packed(unittest.TestCase):
             copy.mkdir()
             shutil.copy2(self.tree / MANIFEST, copy / MANIFEST)
             shutil.copytree(self.tree / "dist", copy / "dist")
-            for path in [copy / MANIFEST, *(copy / "dist").rglob("*")]:
+            shutil.copytree(self.tree / "kit", copy / "kit")
+            for path in [copy / MANIFEST, *(copy / "dist").rglob("*"), *(copy / "kit").rglob("*")]:
                 os.utime(path, (1_234_567_890, 1_234_567_890))
                 if path.is_file():
                     path.chmod(0o600)
@@ -418,7 +431,7 @@ class Kit(unittest.TestCase):
             "programs": [{"name": "gh", "path": "dist/kit/bin/gh", "sha256": digest}],
             "tools": [
                 {
-                    "name": "gh",
+                    "name": "gh-cli",
                     "url": "https://example.invalid/gh.tgz",
                     "sha256": "0" * 64,
                     "member": "gh_linux/bin/gh",
@@ -534,6 +547,34 @@ class Kit(unittest.TestCase):
             names = " ".join(entry_path(info) for info in members(result.archive))
             self.assertNotIn("gh_test.sh", names)
             self.assertNotIn("tehas-ask", names)
+
+    def test_a_name_that_stands_twice_across_program_and_tool_refuses(self) -> None:
+        # The factory's own words: one word names one thing across the
+        # programs and the tools together, and the packer refuses before
+        # an image build could, refusing too late.
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = json.loads(self.kit_json())
+            doc["tools"][0]["name"] = "gh"
+            root = self.kit_root(Path(tmp), kit_json=json.dumps(doc))
+            with self.assertRaises(pack.PackError) as got:
+                pack.pack(root, TAG, Path(tmp))
+            self.assertIn(
+                "the kit names gh twice", str(got.exception), "the refusal says it as the factory does"
+            )
+
+    def test_a_tool_name_off_its_word_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = json.loads(self.kit_json())
+            doc["tools"][0]["name"] = "Gh cli"
+            root = self.kit_root(Path(tmp), kit_json=json.dumps(doc))
+            self.refused(root)
+
+    def test_a_tool_hash_that_is_no_64_hex_digits_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            doc = json.loads(self.kit_json())
+            doc["tools"][0]["sha256"] = "z" * 64
+            root = self.kit_root(Path(tmp), kit_json=json.dumps(doc))
+            self.refused(root)
 
 
 class Refusals(unittest.TestCase):

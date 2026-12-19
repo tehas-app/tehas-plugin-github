@@ -4,12 +4,12 @@
     {
       "name": "gh",
       "path": "dist/kit/bin/gh",
-      "sha256": "7a7364daadfd573eed3a28128ba3fa81be4f9d7cefebad3231dd6a77fa2fb8f9"
+      "sha256": "1fed243fd95a977a4a9c671e0b6b070859008fbc0ed238d6cb3904e34c51e1c0"
     }
   ],
   "tools": [
     {
-      "name": "gh",
+      "name": "gh-cli",
       "url": "https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_linux_amd64.tar.gz",
       "sha256": "3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270",
       "member": "gh_2.107.0_linux_amd64/bin/gh"

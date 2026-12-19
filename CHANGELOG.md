@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.14 (2026-12-19)
+
+The fourteenth alpha of the plugin line for the 2.2 cores. An issue with an edited comment can be read, the list of open changes answers everything the industry asks of it, and the release carries its kit for the containers. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- An edited comment no longer refuses the read of its issue: the plugin asks who made the last edit and says so. It names an editor only when the newest version of the comment is, byte for byte, the text it read, with the markers in it, so a text is never told under the name of somebody who did not write it (tehas-app/tehas-plugin-github#133)
+- A comment whose last editor deleted the account is read too: the edit is told as made by an account that stands for nobody and is never trusted (tehas-app/tehas-plugin-github#293)
+- An issue without an edited comment costs no request more than before (tehas-app/tehas-plugin-github#133)
+- The list of open changes takes the filters for author, closed tickets and activity, and reads the files of a change past the first page. It stops itself before the hundredth request of a call and says that it did (tehas-app/tehas-plugin-github#145)
+- A change that GitHub no longer has is left out of that list, and the rest is read. When the project itself does not answer either, the read is refused: lost access never looks like an empty list (tehas-app/tehas-plugin-github#145)
+- A web address in a text is named whole, with its `https://`. The name began behind it, so a program that asked what a whole link is got no answer (tehas-app/tehas-plugin-github#292)
+- The release carries a kit for the containers of a factory: the program `gh` that a cycle calls, and the pinned GitHub command line under the name `gh-cli` (tehas-app/tehas-plugin-github#125)
+- The `gh` of the kit files, edits and comments on issues through the host, as that of the factory does. What the host cannot carry is refused in one line that names `tehas-ask` (tehas-app/tehas-plugin-github#125)
+
+### Known issues
+
+- No factory installs the kit yet (tehas-app/tehas-factory#5531).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- A project whose name begins with a dot, as `.github`, gets no token.
+
 ## v2.0.0-alpha.13 (2026-12-18)
 
 The thirteenth alpha of the plugin line for the 2.2 cores. The plugin finds the tickets an account filed, and a report that a maintainer has mended is found again and not filed twice. It is made for the same tehas-factory alpha as v2.0.0-alpha.12. For test hosts only: interfaces may still change between alphas.

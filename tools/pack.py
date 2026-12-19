@@ -53,6 +53,7 @@ WORD = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z._+-]*\Z")
 KIT_MAX = 16384
 PROGRAM_MAX = 262144
 PROGRAM_NAME = re.compile(r"\A[a-z][a-z0-9-]{0,31}\Z")
+HEX64 = re.compile(r"\A[0-9a-f]{64}\Z")
 SHEBANGS = (b"#!/bin/sh", b"#!/usr/bin/env bash")
 KIT_KEYS = frozenset({"kit", "programs", "tools", "git_user", "env_prefixes"})
 PROGRAM_KEYS = frozenset({"name", "path", "sha256"})
@@ -169,6 +170,9 @@ def kit_entries(root: Path) -> list[Entry]:
     if isinstance(doc["kit"], bool) or doc["kit"] != 1:
         raise PackError(f"{KIT_MANIFEST}: kit is not 1")
     entries = [Entry(f"{KIT_DIST}/kit.json", raw, False)]
+    # One word names one thing: the kit's names stand once across its
+    # programs and its tools together, as the kit reader holds it.
+    names: list[str] = []
     programs = doc["programs"]
     if not isinstance(programs, list):
         raise PackError(f"{KIT_MANIFEST}: programs is not a list")
@@ -178,6 +182,7 @@ def kit_entries(root: Path) -> list[Entry]:
         name, path, digest = program["name"], program["path"], program["sha256"]
         if not isinstance(name, str) or not PROGRAM_NAME.fullmatch(name):
             raise PackError(f"{KIT_MANIFEST}: a program name off its word")
+        names.append(name)
         if not isinstance(path, str) or path != f"{KIT_DIST}/bin/{name}":
             raise PackError(f"{KIT_MANIFEST}: {name}: the path is not {KIT_DIST}/bin/<name>")
         tail = path.removeprefix(f"{KIT_DIST}/")
@@ -200,6 +205,12 @@ def kit_entries(root: Path) -> list[Entry]:
     for tool in tools:
         if not isinstance(tool, dict) or set(tool) != TOOL_KEYS:
             raise PackError(f"{KIT_MANIFEST}: a tool off its closed shape")
+        tool_name, tool_sha = tool["name"], tool["sha256"]
+        if not isinstance(tool_name, str) or not PROGRAM_NAME.fullmatch(tool_name):
+            raise PackError(f"{KIT_MANIFEST}: a tool name off its word")
+        names.append(tool_name)
+        if not isinstance(tool_sha, str) or not HEX64.fullmatch(tool_sha):
+            raise PackError(f"{KIT_MANIFEST}: the tool {tool_name}'s hash is no 64 hex digits")
         url, member = tool["url"], tool["member"]
         if not isinstance(url, str):
             raise PackError(f"{KIT_MANIFEST}: the tool url is not a string")
@@ -213,6 +224,9 @@ def kit_entries(root: Path) -> list[Entry]:
             raise PackError(f"{KIT_MANIFEST}: the tool member is not a plain relative path")
         if any(part in ("", ".", "..") for part in member.split("/")):
             raise PackError(f"{KIT_MANIFEST}: the tool member is not a plain relative path")
+    for seen, name in enumerate(names):
+        if name in names[:seen]:
+            raise PackError(f"{KIT_MANIFEST}: the kit names {name} twice")
     return entries
 
 

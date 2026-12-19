@@ -144,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "cc09423ddae594413c1ce3781c6651bd77fe400699e26b8b6031f4b096696e78"
+ROUTES_SHA256 = "f694fda536dfec405b781f3a29db5de6b933466d8ceec152c2b1a89f6c7a8f72"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -390,6 +390,27 @@ class Data(unittest.TestCase):
                     )
                     and name == "after"
                 ) or (
+                    # The open changes walk: the cursor of the two queue
+                    # pages, the number and the files mark of the later
+                    # files pages, and the number of the one-change and
+                    # the two events questions
+                    # (tehas-app/tehas-plugin-github#145).
+                    route.get("operation") == "BoardPulls"
+                    and name == "cursor"
+                ) or (
+                    route.get("operation") == "BoardPullsFiles"
+                    and name == "cursor"
+                ) or (
+                    route.get("operation") == "BoardMoreFiles"
+                    and name in ("number", "files")
+                ) or (
+                    route.get("operation")
+                    in ("BoardOnePull", "PullEvents")
+                    and name == "number"
+                ) or (
+                    route.get("operation") == "PullEventsLast"
+                    and name in ("cursor", "number")
+                ) or (
                     # The walks of the filtered tickets reads: the page
                     # mark the walked pages carry, the stamp of the
                     # closed walk, and the search string of the walked
@@ -441,6 +462,13 @@ class Data(unittest.TestCase):
         ("PullsListBodies", "after", "cursor"),
         ("PullsListViewer", "after", "cursor"),
         ("PullsListViewerBodies", "after", "cursor"),
+        ("BoardPulls", "cursor", "cursor"),
+        ("BoardPullsFiles", "cursor", "cursor"),
+        ("BoardMoreFiles", "number", "number"),
+        ("BoardMoreFiles", "files", "cursor"),
+        ("BoardOnePull", "number", "number"),
+        ("PullEvents", "number", "number"),
+        ("PullEventsLast", "number", "number"),
                         ),
                         f"{route.get('operation')}: {name} is no ruled adapter word",
                     )
@@ -931,6 +959,79 @@ class Component(unittest.TestCase):
             self.assertIn(f"Realm::{word}", body, f"the export answers no {realm} realm")
             places.append(body.index(f"Realm::{word}"))
         self.assertEqual(places, sorted(places), "the export's realms depart from the manifest's order")
+
+
+class KitRow(unittest.TestCase):
+    """The kit row of the manifest and the kit at kit/, as the release
+    carries them and as the factory's kit reader and image installer will
+    hold them: the row names what the kit names, no name stands twice, the
+    hashes answer the files, and the shim asks the tool where the
+    installer places it (tehas-app/tehas-plugin-github#125)."""
+
+    def kit_doc(self) -> dict[str, object]:
+        return read_object(ROOT / "kit" / "kit.json")
+
+    def kit_names(self) -> list[str]:
+        doc = self.kit_doc()
+        programs = doc.get("programs")
+        tools = doc.get("tools")
+        if not isinstance(programs, list) or not isinstance(tools, list):
+            raise AssertionError("kit/kit.json: programs and tools are no lists")
+        names: list[str] = []
+        for row in [*programs, *tools]:
+            if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+                raise AssertionError("kit/kit.json: a row names no word")
+            names.append(row["name"])
+        return names
+
+    def test_the_row_names_the_kit_and_no_word_stands_twice(self) -> None:
+        names = self.kit_names()
+        self.assertEqual(names, ["gh", "gh-cli"], "the kit names its program gh and its tool gh-cli")
+        self.assertEqual(len(set(names)), len(names), "one name stands twice")
+        row = adapter_section(read_object(MANIFEST))
+        self.assertEqual(row.get("kit_names"), names, "the row names another kit than the tree carries")
+
+    def test_the_row_holds_the_hash_of_the_kit_file_itself(self) -> None:
+        row = adapter_section(read_object(MANIFEST))
+        raw = (ROOT / "kit" / "kit.json").read_bytes()
+        self.assertEqual(
+            row.get("kit_sha256"), hashlib.sha256(raw).hexdigest(), "the row's hash is not kit.json's bytes"
+        )
+
+    def test_every_program_hash_answers_its_file(self) -> None:
+        doc = self.kit_doc()
+        programs = doc.get("programs")
+        assert isinstance(programs, list)
+        for program in programs:
+            assert isinstance(program, dict)
+            name, digest, path = program.get("name"), program.get("sha256"), program.get("path")
+            self.assertEqual(path, f"dist/kit/bin/{name}", "a program names no path of ours")
+            data = (ROOT / "kit" / "bin" / str(name)).read_bytes()
+            self.assertEqual(digest, hashlib.sha256(data).hexdigest(), f"the program {name}'s hash is not its bytes")
+
+    def test_the_tool_takes_its_program_by_address_hash_and_member(self) -> None:
+        doc = self.kit_doc()
+        tools = doc.get("tools")
+        assert isinstance(tools, list)
+        self.assertEqual(len(tools), 1, "the kit brings one tool")
+        tool = tools[0]
+        assert isinstance(tool, dict)
+        self.assertEqual(tool.get("name"), "gh-cli", "the tool is not named apart from the program")
+        url, digest, member = tool.get("url"), tool.get("sha256"), tool.get("member")
+        self.assertIsInstance(url, str)
+        assert isinstance(url, str)
+        self.assertTrue(url.startswith("https://"), "the tool answers to no https address")
+        self.assertIsInstance(digest, str)
+        self.assertRegex(str(digest), r"\A[0-9a-f]{64}\Z", "the tool's hash is no 64 hex digits")
+        self.assertEqual(member, "gh_2.107.0_linux_amd64/bin/gh", "the tool takes another member")
+
+    def test_the_shim_asks_the_tool_where_the_installer_places_it(self) -> None:
+        shim = (ROOT / "kit" / "bin" / "gh").read_text(encoding="utf-8")
+        self.assertIn(
+            "${TEHAS_GH_BIN:-/opt/tehas/kit/gh-cli}",
+            shim,
+            "the shim asks the tool elsewhere than /opt/tehas/kit/gh-cli, where the installer places gh-cli",
+        )
 
 
 if __name__ == "__main__":

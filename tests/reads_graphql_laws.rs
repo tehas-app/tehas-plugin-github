@@ -781,11 +781,9 @@ fn reads_graphql_a_comment_of_another_repository_reads_none() {
         live.clone(),
     ] {
         assert!(reads_graphql::note_edits(&body).is_err());
-        assert!(reads_graphql::comment_edits_of(&body).is_err());
     }
     let own = with_comment_repository(&live, "R_kgDOV9AT5Q");
     assert!(reads_graphql::note_edits(&own).is_ok());
-    assert!(reads_graphql::comment_edits_of(&own).is_ok());
 }
 
 /// The note edits refusals, each a bare comment node of a recording held
@@ -1380,28 +1378,6 @@ fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
     );
 }
 
-/// The batch comment edits read of the live comment: the one comment,
-/// keyed by the id the site gives, with its two versions; a node that is
-/// no comment answers none for that id alone; a present null node cannot
-/// be named and fails the read.
-#[test]
-fn reads_graphql_the_comment_edits_of_read_keys_the_comments_it_reads() {
-    let live = with_comment_repository(&recorded("edits/live/nodes.answer.json"), "R_kgDOV9AT5Q");
-    let got = reads_graphql::comment_edits_of(&live).expect("the batch");
-    assert_eq!(got.len(), 1);
-    assert_eq!(got[0].0, "IC_kwDOV9AT5c8AAAABrNMQ6A");
-    assert_eq!(got[0].1.as_ref().expect("whole").len(), 2);
-    let got = reads_graphql::comment_edits_of(&comment_answer(
-        "edits/not-a-comment/node-IC_kwDOAbCdEf6VEd0001.json",
-    ))
-    .expect("the batch of one unread comment");
-    assert_eq!(got.len(), 1);
-    assert_eq!(got[0].0, "IC_kwDOAbCdEf6VEd0001");
-    assert!(got[0].1.is_err());
-    let null = r#"{"data":{"repository":{"id":"R_x"},"nodes":[null]}}"#;
-    assert!(reads_graphql::comment_edits_of(null.as_bytes()).is_err());
-}
-
 /// The changed-files read of a whole page: the files the change carries,
 /// with their counts (composed from the BoardMoreFiles document's
 /// selection shape, for which no whole recording stands).
@@ -1670,24 +1646,39 @@ fn pulls_body(nodes: &[String], total: u64, has_next: bool) -> Vec<u8> {
     .into_bytes()
 }
 
-/// The open changes read of the board's open page: the three open changes
-/// in number order, each a digest read whole, none with files, siblings,
-/// closing blueprints or activity, which this read does not ask (the live
-/// page of three open changes).
+/// The board page read of the two walk documents: the three open
+/// changes in number order, each a digest read whole, on the files
+/// document with the first page of each change's files riding the node
+/// (two, one, none) and on the bare document with no files at all —
+/// that one asks none — and the page's own count and word on whether
+/// more follows beside them (the live pages of three open changes).
 #[test]
 fn reads_graphql_the_open_changes_read_holds_the_list_in_number_order() {
-    let items = reads_graphql::open_changes(&recorded("board/three-open/pulls-first.json"))
+    let page = reads_graphql::board_page(&recorded("board/three-open/pulls-first.json"))
         .expect("the page");
+    let items = page.items;
     assert_eq!(items.len(), 3);
-    assert_eq!(items[0].change.no, "21");
-    assert_eq!(items[1].change.no, "22");
-    assert_eq!(items[2].change.no, "24");
-    for item in &items {
-        assert!(item.files.is_none(), "this read asks no files");
-        assert!(item.siblings.is_empty() && item.closing.is_empty());
-        assert!(item.activity.is_none());
+    assert_eq!(items[0].0.no, "21");
+    assert_eq!(items[1].0.no, "22");
+    assert_eq!(items[2].0.no, "24");
+    let counts: Vec<usize> = items
+        .iter()
+        .map(|(_, files)| {
+            files
+                .as_ref()
+                .expect("the first page rides the node")
+                .files
+                .len()
+        })
+        .collect();
+    assert_eq!(counts, [2, 1, 0], "the files pages the document selects");
+    let bare = reads_graphql::board_page(&recorded("board/three-open-bare/pulls-first.json"))
+        .expect("the bare page");
+    assert_eq!(bare.items.len(), 3);
+    for (_, files) in &bare.items {
+        assert!(files.is_none(), "the bare document asks no files");
     }
-    let first = &items[0].change;
+    let first = &items[0].0;
     assert_eq!(first.title, "Change 21");
     assert!(matches!(first.state, outcome::ChangeState::Open));
     assert_eq!(first.head, "feature/issue-21");
@@ -1705,12 +1696,12 @@ fn reads_graphql_the_open_changes_read_holds_the_list_in_number_order() {
     assert_eq!((size.files, size.added, size.deleted), (2, 52, 3));
     // The second change comes from a fork and was retitled after its edit:
     // the newest of the two is the retitle.
-    let second = &items[1].change;
+    let second = &items[1].0;
     assert!(second.from_fork);
     assert_eq!(second.edited, Some(1_767_524_400));
     assert_eq!(second.editor.as_ref().expect("the retitler").login, "dave");
     // The third cannot merge: a conflict stands before every other reason.
-    let third = &items[2].change;
+    let third = &items[2].0;
     assert!(matches!(
         third.merge_state,
         outcome::Mergeable::No(outcome::NotMergeable::Conflict)
@@ -1723,36 +1714,114 @@ fn reads_graphql_the_open_changes_read_holds_the_list_in_number_order() {
 #[test]
 fn reads_graphql_the_open_changes_are_ordered_by_number_as_a_number() {
     let nodes = [pull_node(100), pull_node(10), pull_node(9)];
-    let items = reads_graphql::open_changes(&pulls_body(&nodes, 3, false)).expect("the page");
-    let order: Vec<&str> = items.iter().map(|item| item.change.no.as_str()).collect();
+    let page = reads_graphql::board_page(&pulls_body(&nodes, 3, false)).expect("the page");
+    let order: Vec<&str> = page
+        .items
+        .iter()
+        .map(|(change, _)| change.no.as_str())
+        .collect();
     assert_eq!(order, ["9", "10", "100"]);
 }
 
-/// The open changes refusals: a page info saying more follows, a count
-/// that is not its nodes, a null node, a change that does not read whole
-/// and a number given twice (composed from the BoardPulls document's
-/// selection shape).
+/// The board page refusals: a null node, a change that does not read
+/// whole and a number given twice (composed from the BoardPulls
+/// document's selection shape). A page that says more follows is no
+/// refusal of the reader — the walk of the list reads on under the mark
+/// it names — and the count of a page answers beside the pages around
+/// it, held by the walk, not here.
 #[test]
-fn reads_graphql_an_open_changes_answer_that_may_be_cut_answers_none() {
+fn reads_graphql_an_open_changes_answer_that_is_no_answer_reads_none() {
     let node = pull_node(21);
-    assert!(
-        reads_graphql::open_changes(&pulls_body(std::slice::from_ref(&node), 1, true)).is_err()
+    let page = reads_graphql::board_page(&pulls_body(std::slice::from_ref(&node), 1, true))
+        .expect("a page that says more follows is no refusal of the reader");
+    assert!(page.more, "the word on whether more follows");
+    assert_eq!(
+        page.cursor.as_deref(),
+        Some("NA"),
+        "the mark to read on under"
     );
-    assert!(
-        reads_graphql::open_changes(&pulls_body(std::slice::from_ref(&node), 2, false)).is_err()
-    );
-    assert!(reads_graphql::open_changes(
+    assert!(reads_graphql::board_page(
         br#"{"data":{"repository":{"databaseId":7001,"pullRequests":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[null]}}}}"#
     ).is_err());
     let no_head = node.replace(
         r#""headRefOid":"0015a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8","#,
         "",
     );
-    assert!(reads_graphql::open_changes(&pulls_body(&[no_head], 1, false)).is_err());
+    assert!(reads_graphql::board_page(&pulls_body(&[no_head], 1, false)).is_err());
     assert!(
-        reads_graphql::open_changes(&pulls_body(&[node.clone(), node], 2, false)).is_err(),
+        reads_graphql::board_page(&pulls_body(&[node.clone(), node], 2, false)).is_err(),
         "a number given twice does not add up"
     );
+}
+
+/// The files document (`BoardMoreFiles`) reads its page beside the
+/// change: the count, the word on whether more pages follow and the
+/// mark to read on under, the pages of one change summed by the walk.
+/// A change the site answers null is `Ok(None)`, its own word, and a
+/// page that says no page follows while its count names more files than
+/// it gives is no refusal here — the walk holds the count against the
+/// pages, not the reader of one.
+#[test]
+fn reads_graphql_the_files_document_reads_its_page_beside_the_change() {
+    let files = |total: u64, more: bool, nodes: &str| {
+        format!(
+            r#"{{"data":{{"repository":{{"pullRequest":{{"files":{{"totalCount":{total},"pageInfo":{{"hasNextPage":{more},"endCursor":"FC"}},"nodes":[{nodes}]}}}}}}}}}}"#
+        )
+        .into_bytes()
+    };
+    let node = r#"{"path":"src/a.rs","additions":2,"deletions":1}"#;
+    let page = reads_graphql::board_more_files(&files(3, true, node))
+        .expect("a page of the files walk")
+        .expect("the change stands");
+    assert_eq!(page.total, 3);
+    assert!(page.more);
+    assert_eq!(page.cursor.as_deref(), Some("FC"));
+    assert_eq!(page.files.len(), 1);
+    // A page that says none follows while its count names more is read
+    // whole here: the walk of the pages holds that law, not this reader.
+    let last = reads_graphql::board_more_files(&files(3, false, node))
+        .expect("the last page reads")
+        .expect("the change stands");
+    assert_eq!((last.total, last.more, last.files.len()), (3, false, 1));
+    assert!(
+        reads_graphql::board_more_files(br#"{"data":{"repository":{"pullRequest":null}}}"#)
+            .expect("a null change is the site's word, not a refusal")
+            .is_none(),
+        "a change gone from the site answers none, its own word"
+    );
+    assert!(reads_graphql::board_more_files(
+        br#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"path":"","additions":1,"deletions":0}]}}}}}}"#
+    )
+    .is_err());
+}
+
+/// The one-change document (`BoardOnePull`) reads its change as the
+/// list reads one: whole, or no answer; a number the site knows no
+/// change for is `Ok(None)`, the site's own word beside the read.
+#[test]
+fn reads_graphql_the_one_change_document_reads_its_change_or_none() {
+    let body = |node: &str| {
+        let mut text = String::from(r#"{"data":{"repository":{"databaseId":7001,"pullRequest":"#);
+        text.push_str(node);
+        text.push_str("}}}");
+        text.into_bytes()
+    };
+    let change = reads_graphql::board_one_pull(&body(&pull_node(21)))
+        .expect("the change reads")
+        .expect("the site knows it");
+    assert_eq!(change.no, "21");
+    assert!(matches!(change.state, outcome::ChangeState::Open));
+    assert!(
+        reads_graphql::board_one_pull(&body("null"))
+            .expect("a null change is the site's word, not a refusal")
+            .is_none(),
+        "a number the site knows no change for answers none"
+    );
+    let no_head = pull_node(21).replace(
+        r#""headRefOid":"0015a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8","#,
+        "",
+    );
+    assert!(reads_graphql::board_one_pull(&body(&no_head)).is_err());
 }
 
 /// Every new reader refuses every answer that is no answer at all.
@@ -1780,14 +1849,18 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
         assert!(reads_graphql::several(body).is_err(), "several");
         assert!(reads_graphql::body_edits(body).is_err(), "body_edits");
         assert!(reads_graphql::body_edits_of(body).is_err(), "body_edits_of");
-        assert!(
-            reads_graphql::comment_edits_of(body).is_err(),
-            "comment_edits_of"
-        );
         assert!(reads_graphql::changed_files(body).is_err(), "changed_files");
         assert!(reads_graphql::open_work(body).is_err(), "open_work");
         assert!(reads_graphql::as_blockers(body).is_err(), "as_blockers");
-        assert!(reads_graphql::open_changes(body).is_err(), "open_changes");
+        assert!(reads_graphql::board_page(body).is_err(), "board_page");
+        assert!(
+            reads_graphql::board_more_files(body).is_err(),
+            "board_more_files"
+        );
+        assert!(
+            reads_graphql::board_one_pull(body).is_err(),
+            "board_one_pull"
+        );
     }
 }
 
@@ -2104,7 +2177,7 @@ fn reads_graphql_more_nodes_than_the_documents_first_is_malformed() {
     // BoardPulls and PullsList ask pullRequests(first: 100).
     let pulls: Vec<String> = (1..=101).map(pull_node).collect();
     malformed(
-        reads_graphql::open_changes(&pulls_body(&pulls, 101, false)).map(|v| v.len()),
+        reads_graphql::board_page(&pulls_body(&pulls, 101, false)).map(|p| p.items.len()),
         "open changes of 101",
     );
     malformed(
@@ -2250,7 +2323,7 @@ fn reads_graphql_a_link_that_is_no_web_link_reads_malformed() {
     assert!(reads_graphql::closed_since(&closed("https://github.com/octo/tools/pull/5")).is_ok());
     let pull = |link: &str| pull_node(21).replace("https://github.com/acme/widget/pull/21", link);
     let good_pull = pull("https://github.com/acme/widget/pull/21");
-    assert!(reads_graphql::open_changes(&pulls_body(&[good_pull], 1, false)).is_ok());
+    assert!(reads_graphql::board_page(&pulls_body(&[good_pull], 1, false)).is_ok());
     for (why, link) in links_no_web_link() {
         assert!(
             matches!(
@@ -2268,7 +2341,7 @@ fn reads_graphql_a_link_that_is_no_web_link_reads_malformed() {
         );
         let body = pulls_body(&[pull(&link)], 1, false);
         assert!(
-            matches!(reads_graphql::open_changes(&body), Err(Unread::Malformed)),
+            matches!(reads_graphql::board_page(&body), Err(Unread::Malformed)),
             "a change's link of {why}"
         );
     }

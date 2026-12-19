@@ -1,5 +1,191 @@
 use super::tickets::{filter_carried, Carries};
 use super::*;
+use crate::reads_graphql::FilesPage;
+use crate::reads_rest::issue::{Answered, Ask};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The requests one port call may issue in all: the host's own limit of
+/// a call (its `limits().call`, tehas-factory#2508), held here so the
+/// component stops itself one request before the host cuts it off. The
+/// count is one for the whole `open_changes` read — list pages, file
+/// pages, blueprint reads and event pages alike: the hundredth request
+/// of the call is never issued, and the read that would ask it answers
+/// `Unread(Cut)`, the caller's word and not a refusal in the middle.
+const CALLS_MAX: usize = 100;
+
+/// The pages either walked list reads turns at most: the factory's own
+/// cap of its board walk. A list still running at the cap is
+/// `Unread(Cut)`, never a part of it handed over as the whole.
+const LIST_PAGES: usize = 50;
+
+/// The served reads of the open changes read: the operation each ask
+/// of the read names, by the method of the board that serves it. The
+/// walk of the list (`BoardPulls`, plain; `BoardPullsFiles` where the
+/// ask takes files), the pages of one change's files (`BoardMoreFiles`),
+/// the one change of a numbered ask (`BoardOnePull`), the two activity
+/// documents (`PullEvents`, `PullEventsLast`), and the blueprint read
+/// for the closers (`issues.get`, with the repository read that tells
+/// its absence). The blueprint's last edit is no question of this
+/// read: no caller of it reads the closer's last edit, so both words
+/// of that edit stand empty, edited or not, rather than ask a second
+/// question per blueprint
+/// (`crate::reads_rest::issue::blueprint_and_digest`).
+const CHANGES_SERVED: &[(&str, &str)] = &[
+    ("BoardPulls", "open-changes"),
+    ("BoardPullsFiles", "open-changes-files"),
+    ("BoardMoreFiles", "open-changes-more-files"),
+    ("BoardOnePull", "open-changes-one"),
+    ("PullEvents", "open-changes-events"),
+    ("PullEventsLast", "open-changes-events-last"),
+    ("issues.get", "open-changes-blueprint"),
+    // The one read of the repository that tells absence from lost
+    // access: a closer's 404, and a change gone between its questions
+    // of this read, are judged by it (`reads_rest::issue::visible_or`,
+    // tehas-app/tehas-factory#4083).
+    ("repos.get", "open-changes-seen"),
+];
+
+/// The asker of the open changes read: the same funnel as
+/// [`IssueAsk`], under the board's name and the handle's caller, with
+/// the one count of the call. The count is kept here, not in the legs:
+/// every shape of the read draws on it, and it answers `Unread(Cut)`
+/// in place of the hundredth request of any of them.
+struct ChangesHost<'a> {
+    board: &'a Board,
+    spent: &'a mut usize,
+    /// Whether the project of the call still stands: `None` until
+    /// something the read named goes missing, then the one answer of
+    /// the read's single [`Self::project_seen`].
+    seen: Option<bool>,
+}
+
+impl ChangesHost<'_> {
+    /// Whether the project of the call still answers: the one
+    /// `repos.get` of the read, asked lazily — only when a numbered
+    /// change or a change's events went missing mid-read — and kept
+    /// for the rest of the call, so no call asks it twice and a call
+    /// that misses nothing asks it not at all. While the project
+    /// stands, a change the site holds none for is left out, the
+    /// filter's own word; when the project answers NotFound too, lost
+    /// access never reads as an empty list and the whole read fails
+    /// (`reads_rest::issue::visible_or`, the blueprint read's hold).
+    fn project_seen(&mut self) -> Result<bool, Outcome> {
+        if let Some(seen) = self.seen {
+            return Ok(seen);
+        }
+        let seen = match self.ask("repos.get", changes_call(&[])) {
+            Ok(_) => true,
+            Err(Outcome::NotFound) => false,
+            Err(outcome) => return Err(outcome),
+        };
+        self.seen = Some(seen);
+        Ok(seen)
+    }
+}
+
+impl Ask for ChangesHost<'_> {
+    fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome> {
+        if *self.spent + 1 >= CALLS_MAX {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        *self.spent += 1;
+        let Some((_, method)) = CHANGES_SERVED.iter().find(|(op, _)| *op == operation) else {
+            return Err(Outcome::Refused(Refusal::Unsupported));
+        };
+        match serving("board", method) {
+            Serving::Refused => Err(Outcome::Refused(Refusal::Unsupported)),
+            Serving::Ask { mapping, operation } => {
+                let mut shell = shell(Some(Meter {
+                    caller: self.board.caller.clone().unwrap_or_default(),
+                    port: "board".to_string(),
+                    pool: pool_of(mapping, &operation),
+                }));
+                ask_answered(&mut shell, mapping, &operation, &call)
+            }
+        }
+    }
+}
+
+/// A call of the component's own words: the numbers, cursors and file
+/// marks the open changes read speaks, and nothing else — the states,
+/// the head, the owner and the name stay the host's words, filled from
+/// the port call in flight.
+fn changes_call(words: &[(&str, &str)]) -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: words
+            .iter()
+            .map(|(name, word)| (name.to_string(), word.to_string()))
+            .collect(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// The words of a page of a walked list: the mark the page before
+/// answered, where one stands. The first page names none.
+fn walked_call(word: &str, cursor: Option<&str>) -> Call {
+    match cursor {
+        Some(mark) => changes_call(&[(word, mark)]),
+        None => changes_call(&[]),
+    }
+}
+
+/// The guard of the open changes read, decided before any request. The
+/// documents carry the states, the head and one mark alone; the
+/// component keeps the rest, and what no leg can answer is refused
+/// rather than answered empty: bodies (no document of this read selects
+/// them), more marks than one (the site's labels word takes any of
+/// several, not every one), a merge or an update time and the filter's
+/// closing blueprints (no document selects them, and the closers the
+/// read gives are the `closing` of the ask, read apart), the asking
+/// account as author (no board document asks the viewer), and siblings
+/// beside numbers (they are read from the walked list, which a numbered
+/// read does not walk). A filter of every state names its numbers: a walk of every
+/// state would read the closed history, so the fifth shape asks each
+/// named number direct and no list is walked. A mark of no word is the
+/// caller's bad input, `Refused(Invalid)`.
+fn changes_carried(ask: &wit_site::ChangeAsk) -> Result<(), Refusal> {
+    if ask
+        .filter
+        .carrying
+        .iter()
+        .any(|mark| crate::table::mark_name(mark).is_empty())
+    {
+        return Err(Refusal::Invalid);
+    }
+    let numbered = !ask.filter.numbers.is_empty();
+    let unsupported = ask.filter.bodies
+        || ask.filter.carrying.len() > 1
+        || ask.filter.merged_since.is_some()
+        || ask.filter.updated_since.is_some()
+        || !ask.filter.closing.is_empty()
+        || matches!(ask.filter.author, Some(world::Author::Me))
+        || (numbered && ask.siblings.is_some())
+        || (matches!(ask.filter.states, world::ChangeStates::All) && !numbered);
+    if unsupported {
+        return Err(Refusal::Unsupported);
+    }
+    Ok(())
+}
+
+/// Whether the component narrows the list itself: an author or a mark,
+/// which no list document carries as a word. Where it does not, every
+/// change of the answer must be one the filter asked, or the answer
+/// disagrees with the read
+/// ([`all_asked`]).
+fn narrowed_by_the_component(filter: &wit_site::ChangeFilter) -> bool {
+    filter.author.is_some() || !filter.carrying.is_empty()
+}
+
+/// A number the component asks a change document by: the reader of a
+/// digest vouched it a decimal, but a word that is none is no answer
+/// of the site, fail closed.
+fn asked_no(word: &str) -> Result<u64, Outcome> {
+    word.parse::<u64>()
+        .map_err(|_| Outcome::Unread(Unread::Inconsistent))
+}
 
 /// The open changes of `all` that close a blueprint of this project
 /// `change` closes, `change` itself counted where it is open, as the
@@ -37,21 +223,6 @@ fn siblings_of(
         .filter(|c| c.no != change.no)
         .cloned()
         .collect())
-}
-
-/// Whether a change filter is every open change and nothing else: the
-/// one filter the board reads siblings beside, since they are read from
-/// the list itself.
-fn every_open(filter: &wit_site::ChangeFilter) -> bool {
-    matches!(filter.states, world::ChangeStates::Open)
-        && filter.author.is_none()
-        && filter.head.is_none()
-        && filter.carrying.is_empty()
-        && filter.closing.is_empty()
-        && filter.merged_since.is_none()
-        && filter.updated_since.is_none()
-        && filter.numbers.is_empty()
-        && !filter.bodies
 }
 
 /// Whether the open work page can fill `ask`, decided before any
@@ -571,96 +742,91 @@ impl wit_site::GuestBoard for Board {
         Ok(list_items(held_to_window(items, most)))
     }
 
-    /// A served persisted read: the body names `BoardPulls` and gives no
-    /// variable, the host filling the states, the branch and the page; the
-    /// 2xx answer reads into the changes, in the order of their numbers.
-    /// The ask is kept: the documents carry the states and the head alone
-    /// and read no closing blueprints or activity, so an ask of either, or
-    /// a filter past the states and the head, is refused before any
-    /// request ([`change_filter_carried`]). Files are read on the files
-    /// document (`BoardPullsFiles`), each change's first page: more than
-    /// the ask's bound fails the read `Unread(Cut)`, and a change whose
-    /// files run to a second page is refused, `Refused(Unsupported)`,
-    /// since that page's cursor is no word the host fills. Siblings are
-    /// read from the list itself, as the factory's board reads them, so
-    /// they are answered beside every open change alone (any other filter
-    /// is refused before any request), and only from a whole list: a page
-    /// that says more follows is refused, never a part of the list read
-    /// as the whole. A list that names a change of another state or head
-    /// than asked is `Unread(Inconsistent)` on every path ([`all_asked`]).
+    /// The open changes of the ask, as one port call of the component's
+    /// own asking. The states, the head, the owner and the name are the
+    /// host's words, filled from the port call in flight; the pages, the
+    /// numbers and the file marks the read turns are this component's,
+    /// and no request of the call carries a number but the one the call
+    /// asked it for.
+    ///
+    /// A filter that names no numbers walks the list: `BoardPulls`, or
+    /// `BoardPullsFiles` where the ask takes files — that document
+    /// carries each change's first page of files beside it, free. The
+    /// walk turns at most [`LIST_PAGES`] pages, pins each page's count
+    /// to the first's, holds each number of the list to once, takes the
+    /// mark the page before answered as the mapping's rule holds it, and
+    /// a list that ends short of its own count is `Unread(Inconsistent)`
+    /// — never a part of the list handed over as the whole, and never a
+    /// short list over the ask: a list still running at the cap, and
+    /// more changes the filter takes than the bound, is `Unread(Cut)`.
+    /// The component narrows the pages it read by what no document word
+    /// can say — the author and one mark ([`change_taken`]); where it
+    /// narrows nothing itself, a change of another state or head than
+    /// asked is `Unread(Inconsistent)` on the whole read
+    /// ([`all_asked`]).
+    ///
+    /// A filter that names its numbers asks no list: the host fills the
+    /// states from the port call, and where they say All a walk would
+    /// read the closed history, so the read asks each named number
+    /// direct — two questions each, the change itself (`BoardOnePull`)
+    /// and its first page of files (`BoardMoreFiles`), one where files
+    /// are not asked — and more numbers than the bound is
+    /// `Unread(Cut)` before any request. The numbers of a filter are a
+    /// filter: a number the site names no change for is left out while
+    /// the project itself still answers — the one `repos.get` of the
+    /// call, asked only where something went missing — and the whole
+    /// read fails `Forbidden` when the project answers NotFound too,
+    /// so lost access never reads as an empty list.
+    ///
+    /// A change whose files run past its first page walks on under the
+    /// mark the page before answered, its count pinned to the count the
+    /// first page gave; more files than the ask's bound per change is
+    /// `Unread(Cut)`, and files whose pages do not sum to the count are
+    /// `Unread(Inconsistent)`. The closers the ask keeps are read apart,
+    /// from the blueprint read: the one question for each blueprint of
+    /// the read, held apart across the whole read, a blueprint the site
+    /// names none for left out (the ports' word for it, [`NotFound`],
+    /// is that blueprint's, not the read's) and any other failure of a
+    /// question failing the read. The activity the ask keeps is read
+    /// beside each change the read kept: the last document walked back
+    /// from the newest for a last window, one page of the forward one
+    /// for a whole window, a page that says more follows being
+    /// `Unread(Cut)`; a change gone between the list and its events
+    /// window is left out with it, the same hold of the one project
+    /// read as the numbered ask above. Every request of every shape draws on the one
+    /// count of the call ([`CALLS_MAX`]): the read that would issue the
+    /// hundredth answers `Unread(Cut)`, the caller's word and not a
+    /// refusal in the middle. What the ask holds that no leg answers is
+    /// refused before any request ([`changes_carried`]).
     fn open_changes(
         &self,
         ask: wit_site::ChangeAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeItem> {
-        let unread = ask.closing
-            || ask.activity.is_some()
-            || (ask.siblings.is_some() && !every_open(&ask.filter));
-        let check = if unread {
-            Err(Refusal::Unsupported)
-        } else {
-            change_filter_carried(&ask.filter, ChangesCarry::BoardPulls)
+        checked_on(self, "board", changes_carried(&ask))?;
+        let failed = |outcome| self.recorded("board", outcome);
+        let mut spent = 0usize;
+        let mut host = ChangesHost {
+            board: self,
+            spent: &mut spent,
+            seen: None,
         };
-        checked_on(self, "board", check)?;
-        if ask.files.is_none() && ask.siblings.is_none() {
-            let changes =
-                self.read_words("board", "open-changes", no_words(), read_open_changes)?;
-            let digests: Vec<wit_site::ChangeDigest> =
-                changes.iter().map(|item| item.change.clone()).collect();
-            if !all_asked(&ask.filter, &digests) {
-                return Err(self.recorded("board", Outcome::Unread(Unread::Inconsistent)));
-            }
-            return self.within("board", changes, bound);
-        }
-        let method = if ask.files.is_some() {
-            "open-changes-files"
+        let mut items = if ask.filter.numbers.is_empty() {
+            self.changes_walked(&mut host, &ask, bound)
         } else {
-            "open-changes"
-        };
-        let page = self.read_words("board", method, no_words(), read_board_page)?;
-        let failed = |outcome| Err(self.recorded("board", outcome));
-        if page.more {
-            return failed(if ask.siblings.is_some() {
-                Outcome::Refused(Refusal::Unsupported)
-            } else {
-                Outcome::Unread(Unread::Cut)
-            });
+            self.changes_numbered(&mut host, &ask, bound)
         }
-        let all: Vec<wit_site::ChangeDigest> = page
-            .items
-            .iter()
-            .map(|(change, _)| change.clone())
-            .collect();
-        if !all_asked(&ask.filter, &all) {
-            return failed(Outcome::Unread(Unread::Inconsistent));
+        .map_err(failed)?;
+        if ask.closing {
+            self.changes_closings(&mut host, &mut items)
+                .map_err(failed)?;
         }
-        let mut items = Vec::with_capacity(page.items.len());
-        for (change, first) in page.items {
-            let files = match (ask.files, first) {
-                (Some(each), Some(first)) if first.total > u64::from(each) => {
-                    return failed(Outcome::Unread(Unread::Cut))
-                }
-                (Some(_), Some(first)) if first.more => {
-                    return failed(Outcome::Refused(Refusal::Unsupported))
-                }
-                (Some(_), Some(first)) => Some(first.files),
-                (Some(_), None) => return failed(Outcome::Unread(Unread::Malformed)),
-                (None, _) => None,
-            };
-            let siblings = match ask.siblings {
-                Some(each) => match siblings_of(&change, &all, each) {
-                    Ok(siblings) => siblings,
-                    Err(word) => return failed(Outcome::Unread(word)),
-                },
-                None => Vec::new(),
-            };
-            items.push(wit_site::ChangeItem {
-                change,
-                files,
-                closing: Vec::new(),
-                siblings,
-                activity: None,
-            });
+        if let Some(window) = &ask.activity {
+            self.changes_events(&mut host, &mut items, window)
+                .map_err(failed)?;
+            // A change gone between the list and its events keeps no
+            // window and is left out with it (tehas-app/tehas-plugin-github#145).
+            items.retain(|item| item.activity.is_some());
         }
         self.within("board", items, bound)
     }
@@ -680,5 +846,368 @@ impl wit_site::GuestBoard for Board {
             read_as_blockers,
         );
         each_key(&numbers, answers)
+    }
+}
+
+impl Board {
+    /// The walk of the list: the pages of `BoardPulls`, or of
+    /// `BoardPullsFiles` where the ask takes files, turned under the
+    /// marks the pages themselves answered — no word of these documents
+    /// but the cursor is the component's, and the host fills the states
+    /// and the head from the port call. Every page gives its changes
+    /// and pins its count to the first page's; the list ends when a
+    /// page says nothing follows and its changes then number its own
+    /// count, or the read answers `Cut` (cap, bound) or
+    /// `Inconsistent` (drift, a number twice, a list short of its
+    /// count). The files the ask takes are walked on from each kept
+    /// change's first page ([`Board::files_of`]); the siblings from the
+    /// whole list, as the factory's board reads them.
+    fn changes_walked(
+        &self,
+        host: &mut ChangesHost,
+        ask: &wit_site::ChangeAsk,
+        bound: wit_site::Bound,
+    ) -> Result<Vec<wit_site::ChangeItem>, Outcome> {
+        let operation = if ask.files.is_some() {
+            "BoardPullsFiles"
+        } else {
+            "BoardPulls"
+        };
+        let mut read: Vec<(wit_site::ChangeDigest, Option<FilesPage>)> = Vec::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut cursors: BTreeSet<String> = BTreeSet::new();
+        let mut total: Option<u64> = None;
+        let mut pages = 0usize;
+        let mut cursor: Option<String> = None;
+        loop {
+            let answer = host.ask(operation, walked_call("cursor", cursor.as_deref()))?;
+            let page = crate::reads_graphql::board_page(&answer.body).map_err(Outcome::Unread)?;
+            pages += 1;
+            match total {
+                None => total = Some(page.total),
+                Some(pin) if pin != page.total => {
+                    return Err(Outcome::Unread(Unread::Inconsistent))
+                }
+                Some(_) => {}
+            }
+            for (change, first) in page.items {
+                if !seen.insert(change.no.clone()) {
+                    return Err(Outcome::Unread(Unread::Inconsistent));
+                }
+                read.push((change, first));
+            }
+            let kept = read
+                .iter()
+                .filter(|(change, _)| change_taken(&ask.filter, None, change))
+                .count();
+            if kept > bound as usize {
+                return Err(Outcome::Unread(Unread::Cut));
+            }
+            if !page.more {
+                break;
+            }
+            let next = page.cursor.ok_or(Outcome::Unread(Unread::Malformed))?;
+            crate::routes::check_value("cursor", &next)
+                .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+            if !cursors.insert(next.clone()) {
+                return Err(Outcome::Unread(Unread::Inconsistent));
+            }
+            if pages >= LIST_PAGES {
+                return Err(Outcome::Unread(Unread::Cut));
+            }
+            cursor = Some(next);
+        }
+        let count = u64::try_from(read.len()).unwrap_or(u64::MAX);
+        if Some(count) != total {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        let all: Vec<wit_site::ChangeDigest> =
+            read.iter().map(|(change, _)| change.clone()).collect();
+        if !narrowed_by_the_component(&ask.filter) && !all_asked(&ask.filter, &all) {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        let mut items = Vec::new();
+        for (change, first) in read
+            .into_iter()
+            .filter(|(change, _)| change_taken(&ask.filter, None, change))
+        {
+            let files = match (ask.files, first) {
+                (Some(each), Some(first)) => Some(self.files_of(host, &change.no, first, each)?),
+                (Some(_), None) => return Err(Outcome::Unread(Unread::Malformed)),
+                (None, _) => None,
+            };
+            let siblings = match ask.siblings {
+                Some(each) => siblings_of(&change, &all, each).map_err(Outcome::Unread)?,
+                None => Vec::new(),
+            };
+            items.push(wit_site::ChangeItem {
+                change,
+                files,
+                closing: Vec::new(),
+                siblings,
+                activity: None,
+            });
+        }
+        Ok(items)
+    }
+
+    /// The numbered ask: each named number asked direct, its change
+    /// from `BoardOnePull` and its files from `BoardMoreFiles` — the
+    /// request carries the number of the call and no other, and a
+    /// change the answer names of another number fails the read. A
+    /// number the site names no change for is left out while the
+    /// project still answers its one read, the filter's own word —
+    /// what is not there is left out, as the reader of 2.1 did — and
+    /// the whole read fails `Forbidden` when the project is gone too;
+    /// a change the filter leaves out is left out. More
+    /// numbers than the bound, deduped by value, answers `Unread(Cut)`
+    /// before any request. Siblings beside numbers are refused before
+    /// any request ([`changes_carried`]).
+    fn changes_numbered(
+        &self,
+        host: &mut ChangesHost,
+        ask: &wit_site::ChangeAsk,
+        bound: wit_site::Bound,
+    ) -> Result<Vec<wit_site::ChangeItem>, Outcome> {
+        let mut numbers: Vec<u64> = Vec::new();
+        for word in &ask.filter.numbers {
+            crate::routes::check_value("number", word)
+                .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+            let no = word
+                .parse::<u64>()
+                .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+            if !numbers.contains(&no) {
+                numbers.push(no);
+            }
+        }
+        if numbers.len() > bound as usize {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        let mut items = Vec::new();
+        for no in numbers {
+            let word = no.to_string();
+            let answer = host.ask("BoardOnePull", changes_call(&[("number", &word)]))?;
+            let Some(change) =
+                crate::reads_graphql::board_one_pull(&answer.body).map_err(Outcome::Unread)?
+            else {
+                // The numbers of a filter are a filter: a change the
+                // site holds none for is left out while the project
+                // itself stands, and fails the read when it is gone
+                // too (tehas-app/tehas-plugin-github#145).
+                if host.project_seen()? {
+                    continue;
+                }
+                return Err(Outcome::Forbidden);
+            };
+            if !change_taken(&ask.filter, None, &change) {
+                continue;
+            }
+            let files = match ask.files {
+                Some(each) => {
+                    let answer = host.ask("BoardMoreFiles", changes_call(&[("number", &word)]))?;
+                    let first = match crate::reads_graphql::board_more_files(&answer.body)
+                        .map_err(Outcome::Unread)?
+                    {
+                        Some(first) => first,
+                        None => {
+                            // Gone between the change question and
+                            // its files: left out the same way.
+                            if host.project_seen()? {
+                                continue;
+                            }
+                            return Err(Outcome::Forbidden);
+                        }
+                    };
+                    Some(self.files_of(host, &word, first, each)?)
+                }
+                None => None,
+            };
+            items.push(wit_site::ChangeItem {
+                change,
+                files,
+                closing: Vec::new(),
+                siblings: Vec::new(),
+                activity: None,
+            });
+        }
+        Ok(items)
+    }
+
+    /// The files of one change, from the first page the list or the
+    /// first question gave: the count of the first page is the count of
+    /// the list, more files than the ask's bound is `Unread(Cut)`
+    /// before the pages past the first are asked, and the pages walk
+    /// on under `BoardMoreFiles` — whose answer names no number of its
+    /// change, so the request carrying the number of the call alone is
+    /// the hold there is. The mark each page names is the mapping's own
+    /// rule's, taken once; a change that went null between its questions
+    /// disagrees with its own first question, `Unread(Inconsistent)`,
+    /// and pages that do not sum to the pinned count fail the read the
+    /// same way.
+    fn files_of(
+        &self,
+        host: &mut ChangesHost,
+        no: &str,
+        first: FilesPage,
+        each: wit_site::Bound,
+    ) -> Result<Vec<wit_site::ChangedFile>, Outcome> {
+        if first.total > u64::from(each) {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        let mut files = first.files;
+        let total = first.total;
+        let mut cursor = first.cursor;
+        let mut more = first.more;
+        let mut cursors: BTreeSet<String> = BTreeSet::new();
+        let mut pages = 1usize;
+        while more {
+            let next = cursor.ok_or(Outcome::Unread(Unread::Malformed))?;
+            crate::routes::check_value("cursor", &next)
+                .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+            if !cursors.insert(next.clone()) {
+                return Err(Outcome::Unread(Unread::Inconsistent));
+            }
+            if pages >= LIST_PAGES {
+                return Err(Outcome::Unread(Unread::Cut));
+            }
+            let answer = host.ask(
+                "BoardMoreFiles",
+                changes_call(&[("number", no), ("files", &next)]),
+            )?;
+            let page = crate::reads_graphql::board_more_files(&answer.body)
+                .map_err(Outcome::Unread)?
+                .ok_or(Outcome::Unread(Unread::Inconsistent))?;
+            if page.total != total {
+                return Err(Outcome::Unread(Unread::Inconsistent));
+            }
+            files.extend(page.files);
+            pages += 1;
+            if files.len() > each as usize {
+                return Err(Outcome::Unread(Unread::Cut));
+            }
+            more = page.more;
+            cursor = page.cursor;
+        }
+        if u64::try_from(files.len()).unwrap_or(u64::MAX) != total {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        Ok(files)
+    }
+
+    /// The closers of every kept change, read apart: the one question
+    /// of each blueprint of the read ([`crate::reads_rest::issue::blueprint_and_digest`]),
+    /// held apart across the whole read — no blueprint of the read is
+    /// asked twice, whatever changes close it — a blueprint the site
+    /// names none for is left out alone (its [`NotFound`], never the
+    /// read's), and any other failure of a question fails the read. The
+    /// digest the question brings answers with its blueprint; the
+    /// second question for the closer is the one taken out, not the one
+    /// added.
+    fn changes_closings(
+        &self,
+        host: &mut ChangesHost,
+        items: &mut [wit_site::ChangeItem],
+    ) -> Result<(), Outcome> {
+        use world::RefBlueprintNo;
+        let mut held: BTreeMap<String, Option<(wit_site::Blueprint, wit_site::TicketDigest)>> =
+            BTreeMap::new();
+        for item in items.iter_mut() {
+            let mut closing = Vec::new();
+            let mut once: BTreeSet<String> = BTreeSet::new();
+            for closes in &item.change.closes {
+                let RefBlueprintNo::Here(no) = closes else {
+                    continue;
+                };
+                if !once.insert(no.clone()) {
+                    continue;
+                }
+                let entry = match held.get(no) {
+                    Some(entry) => entry.clone(),
+                    None => {
+                        let got = match crate::reads_rest::issue::blueprint_and_digest(host, no) {
+                            Ok(pair) => Some(pair),
+                            Err(Outcome::NotFound) => None,
+                            Err(outcome) => return Err(outcome),
+                        };
+                        held.insert(no.clone(), got.clone());
+                        got
+                    }
+                };
+                if let Some((blueprint, digest)) = entry {
+                    closing.push((blueprint, Some(digest)));
+                }
+            }
+            item.closing = closing;
+        }
+        Ok(())
+    }
+
+    /// The activity of every kept change, in its window: a last window
+    /// walks the last document back from the newest ([`pull_events_back`]
+    /// `(crate::reads_windows::pull_events_back)`), a whole window reads
+    /// the forward document once — a page that says more follows, or
+    /// more events than the window, is `Unread(Cut)`. Both documents
+    /// ask their change by this component's word, the number of the
+    /// call alone, and the pull request answered is held to it. A
+    /// change gone between the list and this read is left out with its
+    /// window, the one project read telling its standing from lost
+    /// access, as in [`Board::changes_numbered`].
+    fn changes_events(
+        &self,
+        host: &mut ChangesHost,
+        items: &mut [wit_site::ChangeItem],
+        window: &wit_site::Window,
+    ) -> Result<(), Outcome> {
+        for item in items.iter_mut() {
+            let no = item.change.no.clone();
+            let number = asked_no(&no)?;
+            let took = match window {
+                wit_site::Window::Last(wanted) => {
+                    let walked = crate::reads_windows::pull_events_back(
+                        host,
+                        crate::reads_windows::PULL_EVENTS_LAST,
+                        number,
+                        *wanted as usize,
+                        ASKED_PULL,
+                    );
+                    let (items, more) = match walked {
+                        Ok(walked) => walked,
+                        // Gone between the list and this read: left
+                        // out while the project stands, the read
+                        // failed when the project is gone too.
+                        Err(Outcome::NotFound) => {
+                            if host.project_seen()? {
+                                continue;
+                            }
+                            return Err(Outcome::Forbidden);
+                        }
+                        Err(outcome) => return Err(outcome),
+                    };
+                    wit_site::TookChangeEvent { items, more }
+                }
+                wit_site::Window::Whole(bound) => {
+                    let answer = host.ask("PullEvents", changes_call(&[("number", &no)]))?;
+                    if crate::reads_graphql::holds_none(&answer.body, ASKED_PULL) {
+                        // The same hold as the numbered ask above.
+                        if host.project_seen()? {
+                            continue;
+                        }
+                        return Err(Outcome::Forbidden);
+                    }
+                    let (answered, events) = crate::reads_graphql::activity_numbered(&answer.body)
+                        .map_err(Outcome::Unread)?;
+                    if answered != number {
+                        return Err(Outcome::Unread(Unread::Inconsistent));
+                    }
+                    let took = events.map_err(Outcome::Unread)?;
+                    if took.more || took.items.len() > *bound as usize {
+                        return Err(Outcome::Unread(Unread::Cut));
+                    }
+                    took
+                }
+            };
+            item.activity = Some(took);
+        }
+        Ok(())
     }
 }

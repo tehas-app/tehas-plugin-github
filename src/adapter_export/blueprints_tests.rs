@@ -150,9 +150,14 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("blueprints", "blueprint", "issues.get"),
         ("blueprints", "blueprint-edit", "BodyEdit"),
         ("blueprints", "blueprint-notes", "tickets.notes"),
+        // The comment edits walk, asked beside the notes, the page
+        // and the ids, each on a row of its own.
+        ("blueprints", "blueprint-comment-edits", "IssueCommentEdits"),
         ("blueprints", "comments", "issues.get"),
+        ("blueprints", "comments-edits", "IssueCommentEdits"),
         ("blueprints", "delta-comments", "deltas.comments"),
         ("blueprints", "comments-by-id", "comments.get"),
+        ("blueprints", "comments-by-id-edits", "IssueCommentEdits"),
         ("blueprints", "several", "issues.get"),
         ("blueprints", "attachments", "issues.get"),
         // The attachment fetch: five sink reads, one per shape of the

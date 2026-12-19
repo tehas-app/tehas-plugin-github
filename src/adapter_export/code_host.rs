@@ -220,11 +220,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         filter: wit_site::ChangeFilter,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeDigest> {
-        checked_on(
-            self,
-            "code_host",
-            change_filter_carried(&filter, ChangesCarry::PullsList),
-        )?;
+        checked_on(self, "code_host", change_filter_carried(&filter))?;
         if !filter.numbers.is_empty() {
             return self.changes_by_number(&filter, bound);
         }
@@ -281,32 +277,43 @@ impl wit_site::GuestCodeHost for CodeHost {
     }
 
     /// The files a change changes, whole: the number is checked before
-    /// any request ([`Handle::asked_number`]). The document
-    /// (`BoardMoreFiles`) selects no number of its change, so the answer
-    /// cannot be held to the number asked.
+    /// any request ([`Handle::asked_number`]) and the request carries
+    /// exactly that number — the document (`BoardMoreFiles`) asks its
+    /// change by a word of this component, and the first page names no
+    /// cursor. Its answer selects no number of its change, so the
+    /// request carrying the call's number alone is the hold there is:
+    /// no word of the answer can disagree with the number asked, and
+    /// none can answer for another change.
     fn changed_files(
         &self,
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangedFile> {
         self.asked_number("code_host", Some(&no))?;
-        let files =
-            self.read_keyed("code_host", "changed-files", ASKED_PULL, read_changed_files)?;
+        let files = self.read_asked(
+            "code_host",
+            "changed-files",
+            one_number(&no),
+            Some(ASKED_PULL),
+            read_changed_files,
+        )?;
         self.within("code_host", files, bound)
     }
 
-    /// A served persisted read: the body names `PullEvents` and gives no
-    /// variable (the host fills the number and the cursor from the port
-    /// call in flight), and the 2xx answer reads into the ports' took of
-    /// change events, in the site's order. The window whole, one page: a
-    /// page that says more follows, or more events than the bound, is
-    /// `Unread(Cut)`. The window last walks the last document back from
-    /// the newest, the pages carrying the component's cursor and the
-    /// events keeping the site's order
+    /// A served persisted read: the body names `PullEvents` and gives
+    /// the number as the component's word (the host fills the cursor
+    /// and nothing else from the port call in flight), and the 2xx
+    /// answer reads into the ports' took of change events, in the
+    /// site's order. The window whole, one page: a page that says more
+    /// follows, or more events than the bound, is `Unread(Cut)`. The
+    /// window last walks the last document back from the newest, the
+    /// pages carrying the component's number and cursor and the events
+    /// keeping the site's order
     /// ([`pull_events_back`](crate::reads_windows::pull_events_back)),
     /// `more` told from the overshoot. The number is checked before any
-    /// request and the pull request answered held to it
-    /// ([`Handle::asked_number`], [`Handle::read_numbered`]).
+    /// request, the request carries exactly it, and the pull request
+    /// answered is held to it besides
+    /// ([`Handle::asked_number`], [`Handle::read_asked`], [`Handle::held`]).
     fn activity(
         &self,
         no: wit_site::ChangeNo,
@@ -329,8 +336,14 @@ impl wit_site::GuestCodeHost for CodeHost {
             return Ok(wit_site::TookChangeEvent { items, more });
         }
         let bound = self.whole_window("code_host", &window)?;
-        let took =
-            self.read_numbered("code_host", "activity", number, ASKED_PULL, read_activity)?;
+        let (answered, item) = self.read_asked(
+            "code_host",
+            "activity",
+            one_number(&no),
+            Some(ASKED_PULL),
+            read_activity,
+        )?;
+        let took = self.held("code_host", &number, &answered, item)?;
         if took.more {
             return Err(self.recorded("code_host", Outcome::Unread(Unread::Cut)));
         }

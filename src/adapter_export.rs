@@ -632,10 +632,24 @@ const SERVED_READS: &[ServedRead] = &[
         method: "activity-last",
         operation: "PullEventsLast",
     },
+    // A change's files past the first page, the change's number and
+    // the page cursor the component's own words of the walk.
+    ServedRead {
+        port: "board",
+        method: "open-changes-more-files",
+        operation: "BoardMoreFiles",
+    },
     ServedRead {
         port: "code_host",
         method: "activity",
         operation: "PullEvents",
+    },
+    // One change by its number, for a named number the open list
+    // never showed: the number the component's own word.
+    ServedRead {
+        port: "board",
+        method: "open-changes-one",
+        operation: "BoardOnePull",
     },
     // The changes with their bodies, each on the Bodies twin of the
     // document its filter reads on.
@@ -644,15 +658,36 @@ const SERVED_READS: &[ServedRead] = &[
         method: "changes-bodies",
         operation: "PullsListBodies",
     },
+    // A kept change's events for the whole window, the number the
+    // component's own word.
+    ServedRead {
+        port: "board",
+        method: "open-changes-events",
+        operation: "PullEvents",
+    },
     ServedRead {
         port: "code_host",
         method: "changes-viewer-bodies",
         operation: "PullsListViewerBodies",
     },
+    // A kept change's events for a last window, walked back from the
+    // newest, the number and the cursor the component's own words.
+    ServedRead {
+        port: "board",
+        method: "open-changes-events-last",
+        operation: "PullEventsLast",
+    },
     ServedRead {
         port: "code_host",
         method: "changes-numbers-bodies",
         operation: "PullsByNumberBodies",
+    },
+    // The blueprint a change closes: the blueprint and its ticket's
+    // digest of the one rest read, the number the component's own word.
+    ServedRead {
+        port: "board",
+        method: "open-changes-blueprint",
+        operation: "issues.get",
     },
     ServedRead {
         port: "code_host",
@@ -667,6 +702,14 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "code_host",
         method: "facts",
+        operation: "repos.get",
+    },
+    // The one read of the repository a closer's 404 takes, to tell
+    // the issue's absence from a refused read.
+    // (tehas-app/tehas-factory#4083)
+    ServedRead {
+        port: "board",
+        method: "open-changes-seen",
         operation: "repos.get",
     },
     ServedRead {
@@ -691,8 +734,18 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "blueprints",
+        method: "blueprint-comment-edits",
+        operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "blueprints",
         method: "comments",
         operation: "issues.get",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "comments-edits",
+        operation: "IssueCommentEdits",
     },
     ServedRead {
         port: "tickets",
@@ -751,6 +804,11 @@ const SERVED_READS: &[ServedRead] = &[
         port: "blueprints",
         method: "comments-by-id",
         operation: "comments.get",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "comments-by-id-edits",
+        operation: "IssueCommentEdits",
     },
     // The batch of single reads the factory's port makes: one
     // blueprint read a number, in the order asked, each number with
@@ -845,6 +903,11 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "code_host",
+        method: "change-comment-edits",
+        operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "code_host",
         method: "reviews",
         operation: "pulls.reviews",
     },
@@ -857,6 +920,11 @@ const SERVED_READS: &[ServedRead] = &[
         port: "code_host",
         method: "conversation",
         operation: "tickets.notes",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "conversation-edits",
+        operation: "IssueCommentEdits",
     },
     // The releases singles: the one release of a tag, the site's latest,
     // and a first page of the list.
@@ -1099,6 +1167,23 @@ fn no_words() -> Call {
         arguments: Vec::new(),
         query: Vec::new(),
         variables: Vec::new(),
+        body: None,
+        trigger: None,
+    }
+}
+
+/// A call of the one word the change documents (`BoardMoreFiles`,
+/// `BoardOnePull`, `PullEvents`, `PullEventsLast`) ask of this
+/// component: the number of the change the port call in flight names.
+/// The word is checked by the mapping's `number` rule before any call
+/// is built ([`Handle::asked_number`]), and it is the only number the
+/// request may carry: a request built from another word is no request
+/// of this call.
+fn one_number(no: &str) -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: vec![("number".to_string(), no.to_string())],
         body: None,
         trigger: None,
     }
@@ -1625,12 +1710,6 @@ fn read_what(_headers: &[(String, String)], body: &[u8]) -> Got<Vec<Slot<wit_sit
     crate::reads_graphql::what(body)
 }
 
-/// The reader of the open changes read: the open changes, whole, in the
-/// order of their numbers.
-fn read_open_changes(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeChangeItem> {
-    crate::reads_graphql::open_changes(body)
-}
-
 /// The reader of the changes by number, on a Bodies document.
 fn read_pulls_by_number_bodies(
     _headers: &[(String, String)],
@@ -1646,16 +1725,6 @@ fn read_pulls_by_number(
     body: &[u8],
 ) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
     crate::reads_graphql::pulls_by_number(body)
-}
-
-/// The reader of the board's open changes the component fills an ask of
-/// itself: the page, whether more follow, and each change's first page
-/// of files where the document asks them.
-fn read_board_page(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<crate::reads_graphql::BoardPage> {
-    crate::reads_graphql::board_page(body)
 }
 
 /// The reader of the activity read: the change's events, in the site's
@@ -2514,47 +2583,25 @@ impl wit_site::Guest for Site {
     }
 }
 
-/// The document a read of changes asks, by what of a change filter it
-/// carries.
-#[derive(Clone, Copy)]
-enum ChangesCarry {
-    /// The pulls list (`PullsList`): the states, the head and the marks,
-    /// any number of them (its labels take a change carrying any of
-    /// several, where the filter's `carrying` means every one, so more
-    /// marks than one are filtered here, [`change_taken`] holding each
-    /// page's changes to every mark asked).
-    PullsList,
-    /// The board's open changes (`BoardPulls`): the states and the head
-    /// alone; it asks no mark.
-    BoardPulls,
-}
-
-/// Whether `by` can express a change filter, decided before any request,
-/// as [`filter_carried`] decides a ticket filter: `Refused(Invalid)` for
-/// a mark of no word, the caller's own bad input; the ports'
-/// `Refused(Unsupported)` for more marks than the document carries, and
-/// for bodies on the board's documents, which select none (the changes
-/// read asks bodies on the Bodies twin of its document). The changes read carries an
-/// author, closing blueprints, a merge or an update time and numbers,
-/// the component filtering on the fields its documents select
-/// ([`change_taken`]); the board's open changes carry none of them.
-fn change_filter_carried(filter: &wit_site::ChangeFilter, by: ChangesCarry) -> Result<(), Refusal> {
+/// Whether the pulls list (`PullsList`) can express a change filter,
+/// decided before any request, as [`filter_carried`] decides a ticket
+/// filter: `Refused(Invalid)` for a mark of no word, the caller's own
+/// bad input. The document carries the states, the head and the marks,
+/// any number of them (its labels take a change carrying any of
+/// several, where the filter's `carrying` means every one, so more
+/// marks than one are filtered here, [`change_taken`] holding each
+/// page's changes to every mark asked), and the component filters an
+/// author, closing blueprints, a merge or an update time and numbers on
+/// the fields its documents select ([`change_taken`]). The board's open
+/// changes decide their own carry ([`changes_carried`] in
+/// [`crate::adapter_export::board`]).
+fn change_filter_carried(filter: &wit_site::ChangeFilter) -> Result<(), Refusal> {
     if filter
         .carrying
         .iter()
         .any(|mark| crate::table::mark_name(mark).is_empty())
     {
         return Err(Refusal::Invalid);
-    }
-    let (marks, filtered_here) = match by {
-        ChangesCarry::PullsList => (usize::MAX, true),
-        ChangesCarry::BoardPulls => (0, false),
-    };
-    if filter.carrying.len() > marks
-        || (!filtered_here
-            && (filter.bodies || filtered_by_the_component(filter) || !filter.numbers.is_empty()))
-    {
-        return Err(Refusal::Unsupported);
     }
     Ok(())
 }

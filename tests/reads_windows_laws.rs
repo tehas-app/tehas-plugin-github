@@ -665,10 +665,18 @@ fn the_activity_walk_keeps_the_sites_order() {
         "the unknown kind keeps who the node named"
     );
     assert_eq!(fake.operations(), vec![PULL_EVENTS_LAST, PULL_EVENTS_LAST]);
-    assert!(fake.variables(0).is_empty());
+    assert_eq!(
+        fake.variables(0),
+        vec![("number".to_string(), "5".to_string())],
+        "the first page asks the document by its number alone"
+    );
     assert_eq!(
         fake.variables(1),
-        vec![("cursor".to_string(), "Y3Vyc29yLXBwMQ".to_string())]
+        vec![
+            ("number".to_string(), "5".to_string()),
+            ("cursor".to_string(), "Y3Vyc29yLXBwMQ".to_string())
+        ],
+        "the continued page names its number and the mark alone"
     );
     fake.persisted_asks_are_words_of_their_own();
 }

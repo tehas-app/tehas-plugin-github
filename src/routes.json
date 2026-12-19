@@ -954,12 +954,12 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         },
         {
           "name": "files",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         }
       ]
     },
@@ -987,7 +987,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         }
       ]
     },
@@ -1042,8 +1042,8 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "states",
@@ -1080,8 +1080,8 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "states",
@@ -3134,7 +3134,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         },
         {
           "name": "cursor",
@@ -3167,7 +3167,7 @@
         {
           "name": "number",
           "ty": "number",
-          "source": "argument"
+          "source": "adapter"
         },
         {
           "name": "cursor",
@@ -5621,7 +5621,13 @@
       "writes": 0,
       "operations": [
         "BoardPulls",
-        "BoardPullsFiles"
+        "BoardPullsFiles",
+        "BoardMoreFiles",
+        "BoardOnePull",
+        "PullEvents",
+        "PullEventsLast",
+        "issues.get",
+        "repos.get"
       ]
     },
     "code-host.changes": {
@@ -5678,7 +5684,8 @@
         "pulls.reviews",
         "pulls.review_comments",
         "BoardMoreFiles",
-        "ChangeEdits"
+        "ChangeEdits",
+        "IssueCommentEdits"
       ]
     },
     "code-host.reviews": {
@@ -5699,7 +5706,8 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "tickets.notes"
+        "tickets.notes",
+        "IssueCommentEdits"
       ]
     },
     "code-host.remote": {
@@ -5715,7 +5723,8 @@
       "operations": [
         "issues.get",
         "BodyEdit",
-        "tickets.notes"
+        "tickets.notes",
+        "IssueCommentEdits"
       ]
     },
     "tickets.ticket": {
@@ -5735,14 +5744,16 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "tickets.notes"
+        "tickets.notes",
+        "IssueCommentEdits"
       ]
     },
     "blueprints.comments_by_id": {
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "comments.get"
+        "comments.get",
+        "IssueCommentEdits"
       ]
     },
     "ticket-writes.apply": {

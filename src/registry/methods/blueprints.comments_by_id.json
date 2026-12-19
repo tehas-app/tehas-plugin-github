@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "comments.get"
+      "comments.get",
+      "IssueCommentEdits"
     ]
   },
   "served": [
@@ -18,6 +19,12 @@
         "Each comment by its REST number, the number the comment writes",
         "take."
       ]
+    },
+    {
+      "port": "blueprints",
+      "method": "comments-by-id-edits",
+      "operation": "IssueCommentEdits",
+      "order": 482
     }
   ]
 }
