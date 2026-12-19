@@ -10,11 +10,13 @@
 # an alpha or a beta (-alpha.N, -beta.N) may go without them (repository
 # conventions std4 section 7). The kind job reads the tag by a strict
 # pattern and fails closed: a tag that is not clearly an alpha or a beta
-# needs the proofs.
+# needs the proofs. A pre-alpha (vX.Y.Z-alpha.0.N) is a git tag and no
+# release: it starts nothing here.
 name: release
 on:
   push:
-    tags: ["v*"]
+    # The pattern with ! takes the pre-alphas out of the one before it.
+    tags: ["v*", "!v*-alpha.0.*"]
 permissions: {}
 concurrency:
   group: release-${{ github.ref_name }}
