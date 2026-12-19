@@ -20,7 +20,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         let mut given = body_words(&new.body);
         given.push(new.title.clone());
         let given = marked(given, &new.markers);
-        self.wrote("blueprint-writes.open", given, |w| {
+        self.wrote(routes::write_methods::BLUEPRINT_OPEN, given, |w| {
             writes_blueprints::open_blueprint(w, &new)
         })
     }
@@ -36,7 +36,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         let mut given = some_words([title.as_ref(), body.as_ref()]);
         given.push(no.clone());
         let given = marked(given, &markers.set);
-        self.wrote("blueprint-writes.edit", given, |w| {
+        self.wrote(routes::write_methods::BLUEPRINT_EDIT, given, |w| {
             writes_blueprints::edit(w, &no, title.as_deref(), body.as_deref(), &markers, &since)
         })
     }
@@ -48,7 +48,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
         let given = marked(vec![no.clone(), body.clone()], &markers);
-        self.wrote("blueprint-writes.comment", given, |w| {
+        self.wrote(routes::write_methods::BLUEPRINT_COMMENT, given, |w| {
             writes_blueprints::comment(w, &no, &body, &markers)
         })
     }
@@ -61,7 +61,7 @@ impl wit_site::GuestBlueprintWrites for BlueprintWrites {
         since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
         let given = marked(vec![id.clone(), body.clone()], &markers.set);
-        self.wrote("blueprint-writes.edit_comment", given, |w| {
+        self.wrote(routes::write_methods::BLUEPRINT_EDIT_COMMENT, given, |w| {
             writes_blueprints::edit_comment(w, &id, &body, &markers, &since)
         })
     }

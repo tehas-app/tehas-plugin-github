@@ -91,7 +91,7 @@
           "method": "GET",
           "path": "/user/{id}",
           "vars": {
-            "id": { "ty": "bigid", "source": "adapter" }
+            "id": { "ty": "bigid", "source": "argument" }
           },
           "keys": {},
           "credential": "factory",
@@ -394,13 +394,21 @@
             "account-login": { "ty": "login", "source": "taken" }
           },
           "keys": {},
-          "credential": "taken",
-          "methods": ["credentials.standing_permission"],
+          "credential": "factory",
+          "methods": ["identity.standing"],
           "answer": {
             "take": {
               "level": ["role_name"],
               "account-id": ["user", "id"],
               "account-login": ["user", "login"]
+            },
+            "standings": {
+              "read": "read",
+              "triage": "triage",
+              "write": "write",
+              "maintain": "maintain",
+              "admin": "admin",
+              "none": "none"
             }
           }
         },
@@ -432,7 +440,7 @@
           "path": "/user-attachments/files/{no}/{file}",
           "vars": {
             "no": { "ty": "bigid", "source": "adapter" },
-            "file": { "ty": "tag", "source": "adapter" }
+            "file": { "ty": "filename", "source": "adapter" }
           },
           "keys": {},
           "credential": "factory",
@@ -460,7 +468,7 @@
             "owner": { "ty": "login", "source": "instance" },
             "name": { "ty": "tag", "source": "instance" },
             "no": { "ty": "bigid", "source": "adapter" },
-            "file": { "ty": "tag", "source": "adapter" }
+            "file": { "ty": "filename", "source": "adapter" }
           },
           "keys": {},
           "credential": "factory",
@@ -472,7 +480,7 @@
           "path": "/{uid}/{file}",
           "vars": {
             "uid": { "ty": "number", "source": "adapter" },
-            "file": { "ty": "tag", "source": "adapter" }
+            "file": { "ty": "filename", "source": "adapter" }
           },
           "keys": {},
           "credential": "none",
@@ -484,7 +492,7 @@
           "path": "/{no}/{file}",
           "vars": {
             "no": { "ty": "bigid", "source": "adapter" },
-            "file": { "ty": "tag", "source": "adapter" }
+            "file": { "ty": "filename", "source": "adapter" }
           },
           "keys": {},
           "credential": "none",
@@ -644,7 +652,7 @@
       { "prefix": "ghp_", "rest": "alnum", "least": 16 },
       { "prefix": "gho_", "rest": "alnum", "least": 16 },
       { "prefix": "ghs_", "rest": "alnum", "least": 16 },
-      { "prefix": "ghu_", "rest": "alnum", "least": 16 },
+      { "prefix": "ghu_", "rest": "alnum", "least": 16, "person": true },
       { "prefix": "ghr_", "rest": "alnum", "least": 16 },
       { "prefix": "github_pat_", "rest": "word", "least": 16 }
     ]

@@ -904,6 +904,31 @@ fn each_write_entry_names_exactly_the_routes_its_code_sends() {
     assert!(markers_edit::render(&wit::Marker::HoldCleared).is_some());
 }
 
+/// The one list of the write method names the export calls, held to the
+/// map both ways: each name on the list has its entry in the `methods`
+/// map with a count of writes of one or more, and every entry of the
+/// map with writes is on the list. A name the export dropped or a write
+/// entry the export never calls turns this law red.
+#[test]
+fn the_write_methods_are_the_entries_of_writes() {
+    let m = mapping();
+    for name in github_adapter::routes::WRITE_METHODS {
+        assert!(
+            m.writes_of(name).is_some_and(|most| most >= 1),
+            "{name}: no entry of writes in the map"
+        );
+    }
+    let v: Value = serde_json::from_str(include_str!("../src/routes.json")).expect("JSON");
+    for (name, entry) in v["methods"].as_object().expect("a methods map") {
+        if entry["writes"].as_u64().expect("a count of writes") >= 1 {
+            assert!(
+                github_adapter::routes::WRITE_METHODS.contains(&name.as_str()),
+                "{name}: the map counts writes for it, no export call names it"
+            );
+        }
+    }
+}
+
 /// The comments of issue 7 as `tickets.notes` answers them: two earlier
 /// comments, then the one posted with `body`.
 fn notes_of_7(body: &str) -> Vec<u8> {

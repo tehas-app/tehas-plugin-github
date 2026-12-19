@@ -6,10 +6,11 @@ use super::*;
 /// The write cap of the methods map runs: the export gives each write
 /// method's writer the most writes its entry names, and a stub realm
 /// that would send a second write under an entry of `writes: 1`
-/// (`ticket-writes.close`) is `Refused(Unsupported)` before the second
-/// request; under an entry of `writes: 2`
+/// (`ticket-writes.close`) is stopped before the second request as a
+/// write that may have landed, the call already holding the write that
+/// went; under an entry of `writes: 2`
 /// (`ticket-writes.ensure_mark`) both are sent; under a name the map
-/// does not hold, none is.
+/// does not hold nothing has gone, and that call is `Refused(Unsupported)`.
 #[test]
 fn a_write_past_its_methods_count_is_refused_before_it_is_sent() {
     let m = mapping().expect("the committed mapping");
@@ -38,7 +39,21 @@ fn a_write_past_its_methods_count_is_refused_before_it_is_sent() {
         let got = handle.wrote_by(&mut host, Some(m), method, vec!["7".to_string()], twice);
         assert_eq!(got.is_ok(), answered, "{method}: {got:?}");
         if let Err(outcome) = &got {
-            refused(outcome);
+            if sent == 0 {
+                refused(outcome);
+            } else {
+                use crate::bindings::tehas::adapter::outcome as wo;
+                assert!(
+                    matches!(
+                        *outcome,
+                        wit_site::Outcome::Unavailable(wo::OutcomeUnavailable {
+                            why: wo::Passing::Unreachable,
+                            sent: wo::Sent::Maybe,
+                        })
+                    ),
+                    "{method}: a cap met after a write went: {outcome:?}"
+                );
+            }
         }
         assert_eq!(host.asked.len(), sent, "{method}");
     }

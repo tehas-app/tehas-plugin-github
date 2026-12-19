@@ -166,24 +166,24 @@ rest reads the committed mapping holds, `tickets.notes` and
 `code_host.releases`, and thirty one graphql reads through the persisted
 operations (registered with the caller work,
 tehas-app/tehas-factory#3325, and the reader rounds since, realm by
-realm): the identity viewer `Viewer`; the
-ten code host reads `Branch`, `OneTag`, `Tags` (whole), `BranchChecks`
-(of a branch), `BoardMoreFiles` (a change's files), the changes the
-filter takes on `PullsList`, on `PullsListViewer` (of the handle's own
-author) and on `PullsByNumber` and `PullsByNumberViewer` (of numbers),
-the author, closing blueprints and times filtered by the component from
-a whole page alone, and `PullEvents` (a change's timeline); the twelve
-ticket reads `IssueEvents`, `IssueBlockers`, `IssueParts`,
-`SearchIssues` (the recent list and the search), `ClosedSince`,
-`IssueTypes`, `LabelsWithIds`, `IssueList`, `SearchCount` and
-`IssuesWithClosers` (the aliased closers and the batch digests); the
-four blueprint reads, the search on `SearchIssues` and the body edits on
-`BodiesHistory`; and the four board reads `OpenWork` (the queue page),
-`ItemsWithState` (the aliased blockers), `BoardPulls` (the open changes,
-and their siblings from a whole list alone) and `BoardPullsFiles` (the
-open changes with each one's files). Six reads that registered before
-answer `Refused(Unsupported)` until the factory's documents can answer
-them whole: the edits of a note and of a comment, one and several (the
+realm): the identity viewer `Viewer`; the ten code host reads `Branch`,
+`OneTag`, `Tags` (whole), `BranchChecks` (of a branch), `BoardMoreFiles`
+(a change's files), the changes the filter takes on `PullsList`, on
+`PullsListViewer` (of the handle's own author) and on `PullsByNumber`
+and `PullsByNumberViewer` (of numbers), the author, closing blueprints
+and times filtered by the component from a whole page alone, and
+`PullEvents` (a change's timeline); the twelve ticket reads
+`IssueEvents`, `IssueBlockers`, `IssueParts`, `SearchIssues` (the recent
+list and the search), `ClosedSince`, `IssueTypes`, `LabelsWithIds`,
+`IssueList`, `SearchCount` and `IssuesWithClosers` (the aliased closers
+and the batch digests); the four blueprint reads, the search on
+`SearchIssues` and the body edits on `BodiesHistory`; and the four board
+reads `OpenWork` (the queue page), `ItemsWithState` (the aliased
+blockers), `BoardPulls` (the open changes, and their siblings from a
+whole list alone) and `BoardPullsFiles` (the open changes with each
+one's files). Six reads that registered before answer
+`Refused(Unsupported)` until the factory's documents can answer them
+whole: the edits of a note and of a comment, one and several (the
 documents that asked these edits by the comments' global node ids have
 left the list; the list's edit document now asks an issue or a change by
 number and is not yet wired into these reads), the checks at a commit
@@ -258,8 +258,9 @@ link rule and opens nothing, answered because the component knows no
 owner or name to build the site's page from.
 
 The three write realms, the tickets writes, the blueprint writes and
-the code host writes, open and serve the writes the methods map lists,
-each call held to its method's count of writes. A write the component
+the code host writes, open and serve the writes the methods map lists, except those
+`tests/replay/NOT_SERVED.md` names, each call held to its method's
+count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
 request; `tests/replay/NOT_SERVED.md` names each one. The site's
 `meter` has no row; `mark_name` answers the closed set from the

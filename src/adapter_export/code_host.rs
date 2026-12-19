@@ -50,7 +50,8 @@ impl CodeHost {
     /// numbers, alias i the i-th number named, each checked before any
     /// request; more numbers than the document's aliases is the ports'
     /// `Refused(Unsupported)`, recorded. A number the site holds not
-    /// (a null its NOT_FOUND vouches for) is no change taken; a node of
+    /// (a null its NOT_FOUND vouches for) is no change taken, in an
+    /// alias the call asked or one it never asked; a node of
     /// another number fails the read `Unread(Inconsistent)`; a node that
     /// cannot be read whole fails it with its own word; the rest of the
     /// filter is held here ([`change_taken`]). The changes come in the
@@ -81,7 +82,7 @@ impl CodeHost {
         let mut taken: Vec<wit_site::ChangeDigest> = Vec::new();
         for (index, slot) in slots.into_iter().enumerate() {
             match (numbers.get(index), slot) {
-                (None, Slot::Absent) | (Some(_), Slot::NotFound) => {}
+                (None, Slot::Absent) | (None, Slot::NotFound) | (Some(_), Slot::NotFound) => {}
                 (Some(asked), Slot::Node(named, change)) => {
                     self.held_to("code_host", &asked.to_string(), &named)?;
                     let change =

@@ -1,0 +1,19 @@
+{
+  "operation": "identity.standing_account",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/user/{id}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "id",
+      "ty": "bigid",
+      "source": "argument"
+    }
+  ],
+  "order": 876
+}

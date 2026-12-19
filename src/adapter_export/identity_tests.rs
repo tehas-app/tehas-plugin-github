@@ -220,7 +220,8 @@ fn the_input_rules_refuse_at_the_port_before_any_request() {
 /// writes one row on the handle's tally, drained by `take_reports`
 /// and never written twice. The permission answer naming another
 /// account is `Unread(Inconsistent)` made once more and refused; the
-/// permission finding nothing twice under one login is `NotFound`.
+/// permission finding nothing answers none at its first reading, the
+/// pair asked once.
 #[test]
 fn a_failure_crosses_whole_and_writes_one_row_on_the_tally() {
     let identity = Identity::default();
@@ -259,18 +260,22 @@ fn a_failure_crosses_whole_and_writes_one_row_on_the_tally() {
         worlds(Outcome::Unread(Unread::Inconsistent))
     );
     assert_eq!(asked.len(), 4, "an inconsistent answer is made once more");
-    // The permission finding nothing twice under one login.
+    // The permission finding nothing answers none at its first
+    // reading: the pair is asked once, never a second time.
     let (got, asked) = through(
-        vec![
-            recording("reads_identity/user-102.json"),
-            status_of(404),
-            recording("reads_identity/user-102.json"),
-            status_of(404),
-        ],
+        vec![recording("reads_identity/user-102.json"), status_of(404)],
         || Identity::default().standing("102".to_string()),
     );
-    assert_eq!(word(&got.unwrap_err()), worlds(Outcome::NotFound));
-    assert_eq!(asked.len(), 4, "the same login twice is GitHub's nothing");
+    assert_eq!(
+        got.expect("the nothing answers standing"),
+        wit_site::Standing::None,
+        "GitHub's nothing under an answered account is none, no refusal"
+    );
+    assert_eq!(
+        asked.len(),
+        2,
+        "the pair is asked once: the host holds its plan to one call"
+    );
 }
 
 /// The whole answer of a row whose body the realm may read: a 200 of

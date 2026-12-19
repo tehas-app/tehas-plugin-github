@@ -119,7 +119,8 @@ fn queue_page(
 ) -> Read<Vec<(String, Got<wit_site::WorkItem>)>> {
     let answer = reads_graphql::data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let total = issues.get("totalCount").and_then(Value::as_u64)?;
     let nodes = take!(reads_graphql::last_page(issues, WORK_PAGE));

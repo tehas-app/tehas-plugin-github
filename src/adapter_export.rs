@@ -2603,6 +2603,20 @@ fn change_filter_carried(filter: &wit_site::ChangeFilter) -> Result<(), Refusal>
     {
         return Err(Refusal::Invalid);
     }
+    // The words the component filters by are decided here, before any
+    // request: a closing word or an account id that is no number asks a
+    // list no answer could come back as, so it is the caller's own bad
+    // input, `Refused(Invalid)` with nothing sent.
+    for no in &filter.closing {
+        if routes::check_value("number", no).is_err() || no.parse::<u64>().is_err() {
+            return Err(Refusal::Invalid);
+        }
+    }
+    if let Some(world::Author::Account(id)) = &filter.author {
+        if routes::check_value("bigid", id).is_err() || id.parse::<u64>().is_err() {
+            return Err(Refusal::Invalid);
+        }
+    }
     Ok(())
 }
 
@@ -2625,11 +2639,13 @@ fn filtered_by_the_component(filter: &wit_site::ChangeFilter) -> bool {
 /// Whether a change filter takes `change`, as the factory's GitHub port
 /// takes a pull request (its `takes`): its state among the states, its
 /// author the one named (the account asking, by `viewer`, for the
-/// handle's own), its head the branch named, every mark of `carrying`
-/// held, a blueprint of `closing` of this project among those it closes,
-/// merged at or after `merged_since`, updated at or after
-/// `updated_since`, and its number among `numbers` where they are named,
-/// compared by value ([`number_named`]).
+/// handle's own) by id ([`same_bigid`]), its head the branch named,
+/// every mark of `carrying` held, a blueprint of `closing` of this
+/// project among those it closes, compared by value
+/// ([`number_named`]), merged at or after `merged_since`, updated at or
+/// after `updated_since`, and its number among `numbers` where they are
+/// named, compared by value ([`number_named`]). The words themselves are
+/// refused before any request ([`change_filter_carried`]).
 fn change_taken(
     filter: &wit_site::ChangeFilter,
     viewer: Option<&str>,
@@ -2647,7 +2663,7 @@ fn change_taken(
     let author = match &filter.author {
         None => true,
         Some(Author::Me) => viewer.is_some() && by == viewer,
-        Some(Author::Account(id)) => by == Some(id.as_str()),
+        Some(Author::Account(id)) => by.is_some_and(|who| same_bigid(id, who)),
     };
     let marks: Vec<String> = change.marks.iter().map(crate::table::mark_name).collect();
     let carrying = filter
@@ -2656,7 +2672,7 @@ fn change_taken(
         .all(|mark| marks.contains(&crate::table::mark_name(mark)));
     let closing = filter.closing.is_empty()
         || change.closes.iter().any(
-            |closes| matches!(closes, RefBlueprintNo::Here(no) if filter.closing.contains(no)),
+            |closes| matches!(closes, RefBlueprintNo::Here(no) if number_named(&filter.closing, no)),
         );
     let merged = filter
         .merged_since
@@ -2680,6 +2696,19 @@ fn change_taken(
 fn number_named(numbers: &[String], no: &str) -> bool {
     no.parse::<u64>()
         .is_ok_and(|no| numbers.iter().any(|n| n.parse::<u64>() == Ok(no)))
+}
+
+/// Whether two words name one account by its stable id, compared by
+/// `bigid`: each must be a word the `bigid` check admits, and the same
+/// decimal once leading zeros are shed, so an id asked as `0102` is the
+/// account the site answers as 102.
+fn same_bigid(asked: &str, answered: &str) -> bool {
+    fn shed(word: &str) -> &str {
+        word.trim_start_matches('0')
+    }
+    routes::check_value("bigid", asked).is_ok()
+        && routes::check_value("bigid", answered).is_ok()
+        && shed(asked) == shed(answered)
 }
 
 /// Whether every change of a list the site filtered is one the filter

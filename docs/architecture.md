@@ -172,6 +172,12 @@ every landing.
 The reports. Each resource keeps a `Reports` tally: one row per port
 and outcome its calls met, in the order the outcomes were first met,
 with how many calls met it, the count saturating and never wrapping.
+A failed write reports on the port of the realm it writes, under the
+port word the host spells for that realm's reads: ticket writes on
+`tickets`, blueprint writes on `blueprints` and code host writes on
+`code_host` (the export's `port_word` carries the three write ports to
+those words), so a person reading a handle's tally sees the same port
+for a failed write as for a failed read of that realm.
 Every method that answers an outcome records it on the handle, and
 `take_reports` drains the rows, so the host reads each call once. The
 read realms open their handles, so the host can ask there and the

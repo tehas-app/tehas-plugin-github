@@ -252,7 +252,13 @@ fn page_of(answer: &Value, page_size: usize) -> Result<Given<'_>, Outcome> {
         .get("repository")
         .filter(|r| r.is_object())
         .ok_or_else(malformed)?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(
+        repository
+            .get("databaseId")
+            .and_then(Value::as_u64)
+            .ok_or_else(malformed)?,
+    );
     let issues = repository
         .get("issues")
         .filter(|i| !i.is_null())

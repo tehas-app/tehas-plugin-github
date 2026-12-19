@@ -49,17 +49,17 @@ cannot read whole. Each widens when a document carries what it refuses.
 | subject | reason | issue |
 | --- | --- | --- |
 | code_host.changes with more than ten numbers | `PullsByNumber` and `PullsByNumberViewer` ask ten aliases, `s0` to `s9`, in one question | tehas-app/tehas-plugin-github#57 |
-| board.open-changes with bodies | no document of the read selects a change's body | tehas-app/tehas-plugin-github#145 |
-| board.open-changes with more than one mark | the site's labels word takes any of several, not every one | tehas-app/tehas-plugin-github#145 |
-| board.open-changes with a filter's closing blueprints | no document selects them; the closers the read gives are the `closing` of the ask, read apart | tehas-app/tehas-plugin-github#145 |
-| board.open-changes with a merge or an update time | no document of the read selects them | tehas-app/tehas-plugin-github#145 |
-| board.open-changes with the asking account as author | no board document asks the viewer | tehas-app/tehas-plugin-github#145 |
-| board.open-changes of every state and no numbers | a walk of every state would read the closed history; the fifth shape names its numbers and asks each direct | tehas-app/tehas-plugin-github#145 |
-| board.open-changes with siblings beside numbers | siblings are read from the walked list, which a numbered read does not walk | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with bodies | no program asks it | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with more than one mark | no program asks it | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with a filter's closing blueprints | no program asks it | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with a merge or an update time | no program asks it | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with the asking account as author | no program asks it | tehas-app/tehas-plugin-github#145 |
+| board.open-changes of every state and no numbers | no program asks it | tehas-app/tehas-plugin-github#145 |
+| board.open-changes with siblings beside numbers | no program asks it | tehas-app/tehas-plugin-github#145 |
 | tickets.history with an `only` of a kind no item type gives, or of no kind | `IssueEvents` asks item types, and no item type gives the priority or the unknown; an empty `$types` cannot be told apart from every type | tehas-app/tehas-plugin-github#57 |
 | tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number | the documents ask an issue by its number alone | tehas-app/tehas-plugin-github#57 |
-| blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment the edits walk holds not, or one whose edit names no editor, or one whose newest version is deleted or names no text | who edited a comment is a word of the edits walk alone, and each of these three shapes answers `Refused(Unsupported)`; a comment read by id answers it alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
-| code_host.change with a conversation comment the edits walk holds not, or one whose edit names no editor, or one whose newest version is deleted or names no text | the same words of the edits walk: each of these three shapes on a conversation comment refuses the read whole, as the blueprints' comments are | tehas-app/tehas-plugin-github#57 |
+| blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment the edits walk holds not, or one whose newest version is deleted or names no text | who edited a comment is a word of the edits walk alone, and these two shapes answer `Refused(Unsupported)`; an edit whose editor deleted the account is served since tehas-app/tehas-plugin-github#293, told as made by the site's account for nobody; a comment read by id answers it alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
+| code_host.change with a conversation comment the edits walk holds not, or one whose newest version is deleted or names no text | the same words of the edits walk: each of these two shapes on a conversation comment refuses the read whole, as the blueprints' comments are; an edit whose editor deleted the account is served since tehas-app/tehas-plugin-github#293, told as made by the site's account for nobody | tehas-app/tehas-plugin-github#57 |
 | code_host.change with files that run to a second page | `BoardMoreFiles` asks the next page by its cursor, which is no word the host fills | tehas-app/tehas-plugin-github#57 |
 
 ## Samples

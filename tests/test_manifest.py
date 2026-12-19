@@ -144,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "f694fda536dfec405b781f3a29db5de6b933466d8ceec152c2b1a89f6c7a8f72"
+ROUTES_SHA256 = "20aecd545ee43c0c4161bc4abff6cfa8c65155902a2e301e08d5761474583aaa"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -157,7 +157,7 @@ ROUTES_SHA256 = "f694fda536dfec405b781f3a29db5de6b933466d8ceec152c2b1a89f6c7a8f7
 # (tehas-app/tehas-plugin-github#131), which the vendored ports hold:
 # `word`, the word of the instance, and the edge's `code`, `link` and
 # `client` shapes.
-BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "id", "cursor", "word", "code", "link", "client")
+BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "filename", "label", "login", "datetime", "bool", "id", "cursor", "word", "code", "link", "client")
 BASE_WORD = "(?:" + "|".join(BASE_WORDS) + r"|text\([1-9][0-9]*\))"
 TYPED_WORD = re.compile(rf"(?:{BASE_WORD}|list\({BASE_WORD}\??\))\??")
 HOST_COMPOSITES = frozenset({"head", "search"})
@@ -774,23 +774,6 @@ class Reach(unittest.TestCase):
                 # of tests/test_methods.py; the fetch's own laws name
                 # the stores the one hop may reach
                 # (tehas-app/tehas-plugin-github#144).
-                continue
-            elif name == "identity.standing":
-                # The standing entry is proved by its own named law,
-                # not by this pair: tests/standing_rows_laws.rs,
-                # the_standing_method_rides_its_own_row_alone, holds
-                # that exactly one row of this reach lists the standing
-                # method, that it lists it alone and of the factory
-                # credential (the standing-row law of the copied
-                # reach laws, H15), on the route of
-                # the account read the entry sends. Every route the entry
-                # sends that binds no taken value is listed there; a
-                # route that binds a taken value (the unit's own taken
-                # permission read) needs no listing, for a method of the
-                # component may name a route that binds a taken value.
-                # The equality of sends and listings cannot hold whole
-                # for this entry while H15 stands; the law's probe fails
-                # loudly once a re-vendor lifts that cause.
                 continue
             else:
                 self.assertEqual(

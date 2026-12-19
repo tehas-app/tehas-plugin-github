@@ -890,3 +890,35 @@ fn the_admitted_words_follow_the_table_and_every_other_word_is_refused_before_th
         assert!(err.contains(name), "{err} does not name the word");
     }
 }
+
+/// The closed and the target document select the project's id beside
+/// their rows: an answer that names no project is no answer of them,
+/// `Unread(Malformed)`, never a list whose closers check could compare
+/// two missing ids as equal.
+#[test]
+fn a_board_list_answer_that_names_no_project_is_malformed() {
+    for (name, operation, body, since) in [
+        ("closed", BOARD_CLOSED, AT_STAMP, true),
+        ("target", BOARD_TARGET, EVERY_STATE, false),
+    ] {
+        let mut answer: Value = serde_json::from_slice(body).expect("the recording is json");
+        let removed = answer["data"]["repository"]
+            .as_object_mut()
+            .expect("a project")
+            .remove("databaseId");
+        assert!(removed.is_some(), "{name} names the project by its id");
+        let no_id = serde_json::to_vec(&answer).expect("the answer is json");
+        let mut host = Fake::default();
+        host.answer(operation, Ok(answered(no_id)));
+        let got = if since {
+            closed(&mut host, SINCE, false, 5)
+        } else {
+            target(&mut host, false, 5)
+        };
+        assert_eq!(
+            got.err(),
+            Some(Outcome::Unread(Unread::Malformed)),
+            "the {name} list of no project"
+        );
+    }
+}

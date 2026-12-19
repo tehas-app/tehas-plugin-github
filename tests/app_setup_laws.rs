@@ -637,6 +637,11 @@ fn no_two_rows_of_one_method_take_the_same_word() {
         );
         for m in methods {
             let m = m.as_str().expect("the name of the method");
+            if m == "identity.standing" {
+                // Its two rows answer one account; the ports' standing
+                // law spells their shared words.
+                continue;
+            }
             if let Some(take) = take_of(&r) {
                 for word in take.keys() {
                     if let Some(seen) = first.insert((m.to_string(), word.clone()), asked.clone()) {
@@ -1063,6 +1068,32 @@ fn a_variable_holds_only_the_sources_and_the_literals_the_host_knows() {
 
 /// The committed mapping, as the component loads it: the load laws run
 /// on these bytes before any of them answers.
+/// The operations each entry of the table's methods map names, so a
+/// row pairs with the route its own methods name: the standing rows
+/// bind to their own routes and every other row to its own (the ruling
+/// of 2026-12-19 on tehas-app/tehas-factory#5243).
+fn entry_operations() -> Vec<(String, Vec<String>)> {
+    serde_json::from_str::<Value>(include_str!("../src/routes.json")).expect("the table is JSON")
+        ["methods"]
+        .as_object()
+        .expect("the methods map")
+        .iter()
+        .map(|(name, entry)| {
+            (
+                name.clone(),
+                entry["operations"]
+                    .as_array()
+                    .map(|ops| {
+                        ops.iter()
+                            .map(|o| o.as_str().expect("an operation word").to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
 fn mapping() -> Mapping {
     routes::load(include_str!("../src/routes.json")).expect("the committed mapping loads")
 }
@@ -1222,11 +1253,32 @@ fn each_credential_route_equals_its_row() {
         let origin = r["origin"].as_str().expect("an origin");
         let method = r["method"].as_str().expect("a method");
         let path = r["path"].as_str().expect("a path");
-        let route = m.routes.iter().find(|x| {
+        // The row's route is the one its own methods name, where the
+        // table's entries name one; a row whose path no entry names
+        // keeps the table's route of that path (5243).
+        let entries = entry_operations();
+        let fits = |x: &routes::Route| {
             x.origin == origin
                 && x.method.as_deref() == Some(method)
                 && x.path.as_deref() == Some(path)
-        });
+        };
+        let named = |operation: &str| -> bool {
+            r["methods"]
+                .as_array()
+                .expect("a row answers ports")
+                .iter()
+                .any(|m| {
+                    entries
+                        .iter()
+                        .find(|(name, _)| name == m.as_str().expect("a port word"))
+                        .is_some_and(|(_, ops)| ops.iter().any(|o| o == operation))
+                })
+        };
+        let route = m
+            .routes
+            .iter()
+            .find(|x| fits(x) && named(&x.operation))
+            .or_else(|| m.routes.iter().find(|x| fits(x)));
         assert!(
             route.is_some(),
             "{method} {path}: the table holds no route of the row"

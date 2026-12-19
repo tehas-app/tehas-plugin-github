@@ -19,7 +19,7 @@
     },
     {
       "name": "file",
-      "ty": "tag",
+      "ty": "filename",
       "source": "adapter"
     }
   ],

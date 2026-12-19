@@ -271,8 +271,13 @@ pub fn note<T: Transport>(
 /// A marker edit without text keeps the item's own text through the
 /// same render (the cycle's last attempt).
 /// A `PATCH` that may have landed is settled by one read: at the
-/// revision of what was sent it is done, still at `since` it was not
-/// sent, else it stays `sent: Maybe`.
+/// revision of what was sent, where that revision differs from the one
+/// before the edit, it is done — a title-alone edit never changes the
+/// body, so the moved revision decides it alone; and as done, where the
+/// two revisions are equal (the lone carriage return), a read-back body
+/// of the sent bytes the site kept its own line ends with (turned into
+/// a line feed, or shed); still at `since` it was not sent, else it
+/// stays `sent: Maybe`.
 pub fn edit<T: Transport>(
     w: &mut Writer<'_, T>,
     key: &wit_site::TicketKey,
@@ -303,6 +308,9 @@ pub fn edit<T: Transport>(
     if let Some(t) = title {
         fields.push(("title", Field::Given(t.to_string())));
     }
+    let final_body = body
+        .as_ref()
+        .map_or_else(|| now.body.clone(), |(b, _)| b.clone());
     let sent = revision_of(
         title.or(now.title.as_deref()).unwrap_or_default(),
         body.as_ref().map_or(now.body.as_str(), |(b, _)| b.as_str()),
@@ -310,10 +318,16 @@ pub fn edit<T: Transport>(
     if let Some((_, field)) = body {
         fields.push(("body", field));
     }
-    // What would leave the revision at `since`, a body that differs only
-    // by its carriage returns among it, is no change: nothing is sent, so
-    // no settle can take an unchanged issue for the edit landed.
-    if fields.is_empty() || sent == *since {
+    // What the bytes say is the change: a title and a body that equal
+    // the issue's once every CRLF is made an LF are no change, nothing
+    // is sent, and no settle can take an unchanged issue for the edit
+    // landed. A carriage return standing alone in the body is a byte of
+    // the text, not a line end the site keeps: such an edit leaves the
+    // revision as it was and must still go, so the revision decides
+    // nothing here.
+    let title_kept = title
+        .is_none_or(|t| markers_edit::kept_after_crlf(t, now.title.as_deref().unwrap_or_default()));
+    if fields.is_empty() || (title_kept && markers_edit::kept_after_crlf(&final_body, &now.body)) {
         return Ok(now.link);
     }
     let write = Write {
@@ -324,10 +338,22 @@ pub fn edit<T: Transport>(
         taken: None,
     };
     let read = |_: u16, _: &[(String, String)], b: &[u8]| issue_of(b, &number).map(|i| i.link);
+    // Done is the revision the edit was to leave, where that revision
+    // differs from the one before the edit: a title-alone edit never
+    // changes the body, so the moved revision decides it done on its
+    // own. Where the two revisions are equal, which is the lone
+    // carriage return, the site's keeping decides: read-back bytes
+    // standing for the sent ones, the line end turned into a line feed
+    // or shed, have landed the edit too.
     let settle = |s: &mut Settler<'_, T>| match s
         .read(ISSUE, &issue_call(&number), |_, _, b| issue_of(b, &number))
     {
-        Ok(again) if again.revision.as_ref() == Some(&sent) => Settled::Done(again.link),
+        Ok(again) if again.revision.as_ref() == Some(&sent) && sent != *since => {
+            Settled::Done(again.link)
+        }
+        Ok(again) if markers_edit::kept_as_sent(&again.body, &final_body, &now.body) => {
+            Settled::Done(again.link)
+        }
         Ok(again) if again.revision.as_ref() == Some(since) => Settled::NotSent,
         _ => Settled::Unknown,
     };

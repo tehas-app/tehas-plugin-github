@@ -1887,7 +1887,8 @@ pub fn history(body: &[u8]) -> Got<wit_site::TookTicketEvent> {
 fn history_of(body: &[u8]) -> Option<(u64, Got<TypedHistory>)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     let number = positive_number(issue)?;
     let page = events_of(issue, number, here).ok_or(Unread::Malformed);
@@ -2363,7 +2364,8 @@ pub fn blockers_numbered(body: &[u8]) -> Held<u64, wit_site::WholeBlocker> {
 fn blockers_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholeBlocker>)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     let number = positive_number(issue)?;
     Some((number, worded(blocked_by_of(issue, here))))
@@ -2405,7 +2407,8 @@ pub fn parts_numbered(body: &[u8]) -> Held<u64, wit_site::WholePart> {
 fn parts_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholePart>)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     let number = positive_number(issue)?;
     let parts = issue
@@ -2514,7 +2517,8 @@ pub fn closed_since(body: &[u8]) -> Got<wit_site::WholeClosedTicket> {
 fn closed_since_answer(body: &[u8]) -> Read<wit_site::WholeClosedTicket> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let mut out = Vec::new();
     for node in take!(last_page(issues, CLOSED_PAGE)) {
@@ -2606,7 +2610,8 @@ pub fn list(body: &[u8]) -> Got<wit_site::WholeTicketDigest> {
 fn list_answer(body: &[u8]) -> Read<wit_site::WholeTicketDigest> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let mut out = Vec::new();
     for node in take!(last_page(issues, ONE_PAGE)) {
@@ -2678,7 +2683,7 @@ fn page_words(conn: &Value) -> Option<PageWord> {
 #[derive(Debug)]
 pub struct IssuePage {
     /// The project the answer answers, by its stable id.
-    pub here: Option<u64>,
+    pub here: u64,
     /// The count, page word and cursor of the walked connection.
     pub page: PageWord,
     /// Each node's digest, or the word for why the node is no value.
@@ -2694,12 +2699,13 @@ pub fn issue_page(body: &[u8]) -> Got<IssuePage> {
 fn issue_page_answer(body: &[u8]) -> Read<IssuePage> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = repository.get("databaseId").and_then(Value::as_u64)?;
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let page = page_words(issues)?;
     let mut nodes = Vec::new();
     for node in nodes_of(issues, ONE_PAGE)? {
-        match digest_of(node, here) {
+        match digest_of(node, Some(here)) {
             Some(read) => nodes.push(read),
             None => return Some(Err(Unread::Malformed)),
         }
@@ -2712,7 +2718,7 @@ fn issue_page_answer(body: &[u8]) -> Read<IssuePage> {
 #[derive(Debug)]
 pub struct ClosedPage {
     /// The project the answer answers, by its stable id.
-    pub here: Option<u64>,
+    pub here: u64,
     /// The count, page word and cursor of the walked connection.
     pub page: PageWord,
     /// Each node's closed ticket, or the word for why it is no value.
@@ -2728,12 +2734,13 @@ pub fn closed_page(body: &[u8]) -> Got<ClosedPage> {
 fn closed_page_answer(body: &[u8]) -> Read<ClosedPage> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = repository.get("databaseId").and_then(Value::as_u64)?;
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let page = page_words(issues)?;
     let mut tickets = Vec::new();
     for node in nodes_of(issues, CLOSED_PAGE)? {
-        match closed_ticket_of(node, here) {
+        match closed_ticket_of(node, Some(here)) {
             Some(read) => tickets.push(read),
             None => return Some(Err(Unread::Malformed)),
         }
@@ -2941,19 +2948,38 @@ fn alias_index(alias: &str) -> Option<usize> {
 /// answer that does not parse as the document, `Malformed`, for the
 /// whole read.
 fn aliased<V>(body: &[u8], read: impl Fn(&Value, Option<u64>) -> Read<V>) -> Got<Vec<Slot<V>>> {
-    aliased_of(body, read).ok_or(Unread::Malformed)
+    aliased_of(body, read, false).ok_or(Unread::Malformed)
 }
 
-/// The aliased answer read, None where it does not parse.
+/// [`aliased`] for the documents that select the project's id beside
+/// their aliases (the closers document `IssuesWithClosers`, and its
+/// parents twin `IssueParents`): an answer that names no project is no
+/// answer of them, `Malformed`, never closers whose merged check could
+/// compare two missing ids as equal. The shared-number-space and bodies
+/// documents select no id, and read through [`aliased`] as they did.
+fn aliased_holding_id<V>(
+    body: &[u8],
+    read: impl Fn(&Value, Option<u64>) -> Read<V>,
+) -> Got<Vec<Slot<V>>> {
+    aliased_of(body, read, true).ok_or(Unread::Malformed)
+}
+
+/// The aliased answer read, None where it does not parse. `selects_id`
+/// says the document selects the project's id: an answer without it is
+/// then no answer of it.
 fn aliased_of<V>(
     body: &[u8],
     read: impl Fn(&Value, Option<u64>) -> Read<V>,
+    selects_id: bool,
 ) -> Option<Vec<Slot<V>>> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let answer = value.as_object()?;
     let data = answer.get("data").filter(|d| !d.is_null())?;
     let repository = data.get("repository").filter(|r| r.is_object())?;
     let here = repository.get("databaseId").and_then(Value::as_u64);
+    if selects_id && here.is_none() {
+        return None;
+    }
     let mut not_found: BTreeSet<usize> = BTreeSet::new();
     for path in not_found_paths(answer)? {
         let [root, alias] = path.as_slice() else {
@@ -3000,7 +3026,7 @@ fn with_closer_of(node: &Value, here: Option<u64>) -> Read<wit_site::WithCloser>
 /// component pairs the slots with the keys it was asked; a node that does
 /// not read whole carries its word, alone.
 pub fn several_with_closers(body: &[u8]) -> Got<Vec<Slot<wit_site::WithCloser>>> {
-    aliased(body, with_closer_of)
+    aliased_holding_id(body, with_closer_of)
 }
 
 /// The several read (`IssuesWithClosers`): each alias's slot, a node with
@@ -3008,7 +3034,7 @@ pub fn several_with_closers(body: &[u8]) -> Got<Vec<Slot<wit_site::WithCloser>>>
 /// nothing of the closers or the merged changes, so a node that carries
 /// neither still answers: it is the digest the batch was asked for.
 pub fn several(body: &[u8]) -> Got<Vec<Slot<wit_site::TicketDigest>>> {
-    aliased(body, digest_of)
+    aliased_holding_id(body, digest_of)
 }
 
 // The board's readers: the queue page, the aliased blockers and the open
@@ -3295,7 +3321,8 @@ pub fn open_work(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
 fn open_work_answer(body: &[u8]) -> Read<Vec<(String, Got<wit_site::WorkItem>)>> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issues = repository.get("issues").filter(|i| !i.is_null())?;
     let total = issues.get("totalCount").and_then(Value::as_u64)?;
     let nodes = take!(last_page(issues, WORK_PAGE));

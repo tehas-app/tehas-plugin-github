@@ -417,25 +417,25 @@ fn a_bot_and_an_organisation_hold_no_standing_and_ask_no_permission() {
 }
 
 #[test]
-fn a_permission_that_finds_nothing_twice_under_one_login_is_not_found() {
+fn a_permission_that_finds_nothing_answers_none_at_its_first_reading() {
     let (host, got) = standing_with(recorded("user-102.json"), Err(Outcome::NotFound));
-    not_found(got);
+    assert_eq!(
+        got,
+        Ok(wit::Standing::None),
+        "GitHub's nothing under an answered account is none, no refusal"
+    );
     assert_eq!(
         host.operations(),
-        vec![
-            ACCOUNT_BY_ID,
-            STANDING_PERMISSION,
-            ACCOUNT_BY_ID,
-            STANDING_PERMISSION
-        ],
-        "the same login twice is GitHub's nothing, not a rename"
+        vec![ACCOUNT_BY_ID, STANDING_PERMISSION],
+        "the pair is asked once: the host holds its plan to one call"
     );
 }
 
 #[test]
-fn a_login_renamed_between_the_two_reads_is_read_once_more() {
-    // The account read first says Bob; the permission finds nothing;
-    // the account read then says Bobby, and the permission answers.
+fn a_permission_that_finds_nothing_never_asks_the_pair_again() {
+    // The account read says Bob and the permission finds nothing. What
+    // the account read would say next does not matter: the pair is not
+    // asked a second time, and the nothing answers none at once.
     let bobby = {
         let mut bobby = json_of("user-102.json");
         bobby["login"] = json!("Bobby");
@@ -451,21 +451,13 @@ fn a_login_renamed_between_the_two_reads_is_read_once_more() {
         );
     assert_eq!(
         reads_identity::standing(&mut host, "102"),
-        Ok(wit::Standing::Write),
-        "the second pass under the login the id has now answers"
+        Ok(wit::Standing::None),
+        "the nothing was held against a second asking"
     );
     assert_eq!(
         host.operations(),
-        vec![
-            ACCOUNT_BY_ID,
-            STANDING_PERMISSION,
-            ACCOUNT_BY_ID,
-            STANDING_PERMISSION
-        ]
-    );
-    assert!(
-        host.args(3).is_empty(),
-        "the retry asks the standing permission whole again: the rename rides the account read, never a caller word"
+        vec![ACCOUNT_BY_ID, STANDING_PERMISSION],
+        "the pair is asked once: neither the account nor the permission is troubled again"
     );
 }
 

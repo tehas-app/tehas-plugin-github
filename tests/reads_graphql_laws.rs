@@ -2867,3 +2867,156 @@ fn reads_graphql_errors_of_another_type_refuse_once_and_spend_nothing() {
         "the reader's one named refusal is not the unread word for a body that does not read"
     );
 }
+
+// ------------------------------------------- the project an answer answers
+
+/// The recording with the answered project's stable id taken out: every
+/// one of these documents selects it beside its list, so an answer
+/// without it is no answer the document gives.
+fn without_project_id(body: &[u8]) -> Vec<u8> {
+    let mut answer: serde_json::Value = serde_json::from_slice(body).expect("a recording is json");
+    let removed = answer["data"]["repository"]
+        .as_object_mut()
+        .expect("the recording answers a project")
+        .remove("databaseId");
+    assert!(
+        removed.is_some(),
+        "the recording names the project by its id"
+    );
+    serde_json::to_vec(&answer).expect("json")
+}
+
+/// The history document selects the project's id beside its events: an
+/// answer that names no project is no answer of it, `Unread(Malformed)`,
+/// never events answered beside an unknown project.
+#[test]
+fn reads_graphql_the_history_read_requires_the_projects_id() {
+    let no_id = without_project_id(&recorded("issue-20/history.json"));
+    assert_eq!(
+        reads_graphql::history(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "a history of no project"
+    );
+    // The page with no events holds no node to fail beside an unknown
+    // project: only the required id can refuse it.
+    let mut v: serde_json::Value = serde_json::from_slice(&no_id).expect("json");
+    v["data"]["repository"]["issue"]["events"]["nodes"] = serde_json::Value::Array(Vec::new());
+    let empty = serde_json::to_vec(&v).expect("json");
+    assert_eq!(
+        reads_graphql::history(&empty).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "a history of no project and no event"
+    );
+    assert!(reads_graphql::history(&recorded("issue-20/history.json")).is_ok());
+}
+
+/// The blockers document selects the project's id beside its nodes: an
+/// answer that names no project is no answer of it, `Unread(Malformed)`,
+/// never blockers answered beside an unknown project.
+#[test]
+fn reads_graphql_the_blockers_read_requires_the_projects_id() {
+    let no_id = without_project_id(&recorded("issue-20/blockers.json"));
+    assert_eq!(
+        reads_graphql::blockers(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "blockers of no project"
+    );
+    assert!(reads_graphql::blockers(&recorded("issue-20/blockers.json")).is_ok());
+}
+
+/// The parts document selects the project's id beside its nodes: an
+/// answer that names no project is no answer of it, `Unread(Malformed)`,
+/// never parts answered beside an unknown project.
+#[test]
+fn reads_graphql_the_parts_read_requires_the_projects_id() {
+    let no_id = without_project_id(&recorded("issue-20/parts.json"));
+    assert_eq!(
+        reads_graphql::parts(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "parts of no project"
+    );
+    assert!(reads_graphql::parts(&recorded("issue-20/parts.json")).is_ok());
+}
+
+/// The closed-since document selects the project's id beside its
+/// closed rows, both its single answer and its walked page: an answer
+/// that names no project is no answer of it, `Unread(Malformed)`, never
+/// a list whose merged closers could compare two missing ids as equal.
+#[test]
+fn reads_graphql_the_closed_since_read_requires_the_projects_id() {
+    let file =
+        "closed/since-2026-11-27-Y3Vyc29yOnYyOpK0MjAyNi0xMS0yN1QwODowNzo0N1rPAAAAAYvs0Gg=.json";
+    let no_id = without_project_id(&recorded(file));
+    assert_eq!(
+        reads_graphql::closed_since(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "a closed window of no project"
+    );
+    assert_eq!(
+        reads_graphql::closed_page(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "a closed page of no project"
+    );
+    assert!(reads_graphql::closed_since(&recorded(file)).is_ok());
+    assert!(reads_graphql::closed_page(&recorded(file)).is_ok());
+}
+
+/// The list document selects the project's id beside its digests, both
+/// its single answer and its walked page: an answer that names no
+/// project is no answer of it, `Unread(Malformed)`, never a list whose
+/// parents and parts could be told of an unknown project.
+#[test]
+fn reads_graphql_the_list_read_requires_the_projects_id() {
+    let no_id = without_project_id(&recorded("five/list.json"));
+    assert_eq!(
+        reads_graphql::list(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "a list of no project"
+    );
+    assert_eq!(
+        reads_graphql::issue_page(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "a list page of no project"
+    );
+    assert!(reads_graphql::list(&recorded("five/list.json")).is_ok());
+    assert!(reads_graphql::issue_page(&recorded("five/list.json")).is_ok());
+}
+
+/// The queue page document selects the project's id beside its rows: an
+/// answer that names no project is no answer of it, `Unread(Malformed)`,
+/// never a queue whose parts and blockers could be told of an unknown
+/// project.
+#[test]
+fn reads_graphql_the_open_work_read_requires_the_projects_id() {
+    let no_id = without_project_id(&recorded("work/queue/work-first.json"));
+    assert_eq!(
+        reads_graphql::open_work(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "a queue page of no project"
+    );
+    assert!(reads_graphql::open_work(&recorded("work/queue/work-first.json")).is_ok());
+}
+
+/// The closers document (`IssuesWithClosers`, and its parents twin
+/// `IssueParents` when its reader joins) selects the project's id beside
+/// its aliases: an answer that names no project is no answer of it,
+/// `Unread(Malformed)`, never closers whose merged check could compare
+/// two missing ids as equal. The shared-number-space and bodies
+/// documents select no id, and read as they did.
+#[test]
+fn reads_graphql_the_closers_reader_requires_the_projects_id() {
+    let with = reslot("closers/b52-several-947.json", "i947", "s0");
+    let no_id = without_project_id(&with);
+    assert_eq!(
+        reads_graphql::several_with_closers(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "closers of no project"
+    );
+    assert_eq!(
+        reads_graphql::several(&no_id).err(),
+        Some(tehas_ports::Unread::Malformed),
+        "the plain batch of no project"
+    );
+    assert!(reads_graphql::several_with_closers(&with).is_ok());
+    assert!(reads_graphql::several(&with).is_ok());
+}

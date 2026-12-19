@@ -869,7 +869,8 @@ fn by_number_read(
 /// `Unread(Malformed)`, and an author of the handle's own with no
 /// account id answered is `Unread(Malformed)`. A number the site
 /// holds not, a null its NOT_FOUND error scoped to that alias vouches
-/// for, is no change taken; any other error fails the read.
+/// for, is no change taken, in an alias the call asked or one it never
+/// asked; any other error fails the read.
 #[test]
 fn the_changes_by_number_hold_each_slot_to_the_number_asked() {
     let filled = super::recorded_transport::host_body(
@@ -947,6 +948,21 @@ fn the_changes_by_number_hold_each_slot_to_the_number_asked() {
         let got = got.expect_err("an error no null of its path vouches for");
         assert!(unread_as(&got, Unread::Malformed), "{got:?}");
     }
+    // A vouched null in an alias that was never asked is no change
+    // taken and no failure either: the asked number stands answered.
+    let beyond = serde_json::json!([
+        {"type": "NOT_FOUND", "path": ["repository", "s2"], "message": "Could not resolve"}
+    ]);
+    let unasked = by_number_answer(
+        None,
+        &[(0, number_node(21)), (2, serde_json::Value::Null)],
+        Some(beyond),
+    );
+    let (got, _) = by_number_read(&["21"], false, &unasked);
+    assert_eq!(
+        numbers_of(&got.expect("the vouched null of an alias never asked")),
+        ["21"]
+    );
 }
 
 /// A recording's answer as JSON, to compose an answer from.

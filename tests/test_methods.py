@@ -42,7 +42,7 @@ SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
 # of our own ahead of it, pinned by the digest of its bytes. To take a
 # newer copy: copy the host's file again, move this pin, and name the
 # issue that changed it (see tests/routes_schema/README.md).
-SCHEMA_SHA256 = "7b4807f2fa37bc7a75a21401f0c3c188f3f5efdf8969053ce93513bd03621eb1"
+SCHEMA_SHA256 = "a11d79bae0a440346771c5eb32e42be5d67c52d71bbd6f99fd3d19e2bf8d3f0d"
 MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
@@ -97,6 +97,16 @@ FOLLOWED: dict[str, tuple[str, ...]] = {
 # document where the files are asked.
 ENTRY_ROWS: dict[str, tuple[str, ...]] = {
     f["name"]: tuple(f["entry_rows"]) for f in EXPECTED if "entry_rows" in f
+}
+
+# The operations the rows of an entry ask, where they differ from the
+# routes the entry sends: the standing entry's account row reads the
+# shared account route the table keeps for the shared reads, while the
+# entry sends its own account route of the call's id word (the ruling of
+# 2026-12-19 on tehas-app/tehas-factory#5243). The equality law holds
+# each row whole to its route, so the two routes answer no other entry.
+ROW_READS: dict[str, tuple[str, ...]] = {
+    f["name"]: tuple(f["row_reads"]) for f in EXPECTED if "row_reads" in f
 }
 
 EXPORT = ROOT / "src" / "adapter_export.rs"
@@ -171,7 +181,7 @@ ISSUE_WRITES: dict[str, str] = {
 # words the credential rows spell (tehas-app/tehas-plugin-github#131),
 # which the vendored ports hold: `word` for a word of the instance,
 # and the edge's `code`, `link` and `client` shapes.
-GATE_BASE = r"(?:number|bigid|sha|ref|tag|label|login|datetime|bool|cursor|word|code|link|client|text\([1-9][0-9]*\))"
+GATE_BASE = r"(?:number|bigid|sha|ref|tag|filename|label|login|datetime|bool|cursor|word|code|link|client|text\([1-9][0-9]*\))"
 GATE_WORD = re.compile(rf"(?:{GATE_BASE}|list\({GATE_BASE}\))\??")
 
 
@@ -259,7 +269,10 @@ def credential_row(route: dict[str, object], rows: list[dict[str, object]]) -> d
     if row is None:
         return None
     methods = row.get("methods", [])
-    if isinstance(methods, list) and methods and all(str(m).startswith("credentials.") for m in methods):
+    # A standing row is of the same kind (tehas-app/tehas-factory#5243).
+    if isinstance(methods, list) and methods and all(
+        str(m).startswith("credentials.") or str(m) == "identity.standing" for m in methods
+    ):
         return row
     return None
 
@@ -379,8 +392,9 @@ class Methods(unittest.TestCase):
         self.assertEqual(sorted(ENTRY_ROWS), sorted(READS), "an entry with no rows, or rows of no entry")
         for entry, named in ENTRY_ROWS.items():
             sent = {rows[r] for r in named}
-            self.assertEqual(sorted(sent), sorted(READS[entry]), f"{entry}: not the routes its rows ask")
-            self.assertEqual(len(READS[entry]), len(set(READS[entry])), f"{entry}: a route named twice")
+            asked_by_rows = ROW_READS.get(entry, READS[entry])
+            self.assertEqual(sorted(sent), sorted(asked_by_rows), f"{entry}: not the routes its rows ask")
+            self.assertEqual(len(asked_by_rows), len(set(asked_by_rows)), f"{entry}: a route named twice")
 
     def test_the_table_names_no_method_outside_the_served_set(self) -> None:
         extra = sorted(set(methods_of(table())).difference(served()))
