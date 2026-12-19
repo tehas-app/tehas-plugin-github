@@ -4,7 +4,8 @@ use super::*;
 
 /// The served comment edit through the export: a handle of any actor
 /// but ours is `Forbidden` with no request, and the call is one count
-/// of the handle's one row on its tally.
+/// of the handle's one row on its tally, reported under the realm's
+/// port (tehas-app/tehas-plugin-github#45).
 #[test]
 fn a_served_comment_edit_through_another_handle_is_forbidden_unasked() {
     let handle = BlueprintWrites {
@@ -34,6 +35,7 @@ fn a_served_comment_edit_through_another_handle_is_forbidden_unasked() {
     let rows = handle.take_reports();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].calls, 1);
+    assert_eq!(rows[0].port, world::PortName::Blueprints);
 }
 
 /// The comment edit is served (tehas-app/tehas-plugin-github#57

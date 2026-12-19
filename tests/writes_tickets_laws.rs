@@ -1388,6 +1388,201 @@ fn probe_a_cr_only_edit_that_did_not_land_is_not_done() {
     assert_eq!(fake.operations(), [GET], "a CR only edit was sent");
 }
 
+/// A body that holds a lone carriage return the stored one has not is a
+/// change, not a carriage-return difference: the revision sheds every
+/// carriage return, so the edit must be known by its bytes, not by the
+/// revision. The lone return goes out; the write that may have landed
+/// settles on the bytes: the read-back body with its lone return kept
+/// is the edit done, and the issue still without it answers that
+/// nothing was sent. A body byte equal to the stored one is still no
+/// change, lone returns and all.
+#[test]
+fn a_lone_cr_edit_is_sent_and_settled_by_its_bytes() {
+    let m = mapping();
+    let lone = BODY_7
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    assert_ne!(lone.replace("\r\n", "\n"), BODY_7.replace("\r\n", "\n"));
+
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, BODY_7))
+        .on(UPDATE, timeout())
+        .on(GET, issue_7(TITLE_7, &lone));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(&lone), &no_edit()),
+    );
+    let got = writes_tickets::edit(&mut w, &key("7"), None, Some(&lone), &no_edit(), &since_7());
+    assert_eq!(
+        got,
+        Ok(LINK_7.to_string()),
+        "a lone return edit that landed was not done"
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, UPDATE, GET],
+        "a lone return edit was not sent"
+    );
+
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, BODY_7))
+        .on(UPDATE, timeout())
+        .on(GET, issue_7(TITLE_7, BODY_7));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(&lone), &no_edit()),
+    );
+    let got = writes_tickets::edit(&mut w, &key("7"), None, Some(&lone), &no_edit(), &since_7());
+    assert_eq!(
+        got,
+        Err(Outcome::Unavailable {
+            why: Passing::Timeout,
+            sent: Sent::No,
+        }),
+        "an issue still without the lone return was taken for the edit landed"
+    );
+    assert_eq!(fake.operations(), [GET, UPDATE, GET]);
+
+    let mut fake = Fake::new(&m).on(GET, issue_7(TITLE_7, BODY_7));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(BODY_7), &no_edit()),
+    );
+    let got = writes_tickets::edit(
+        &mut w,
+        &key("7"),
+        None,
+        Some(BODY_7),
+        &no_edit(),
+        &since_7(),
+    );
+    assert_eq!(got, Ok(LINK_7.to_string()));
+    assert_eq!(
+        fake.operations(),
+        [GET],
+        "a body byte equal to the stored one was sent"
+    );
+}
+
+/// The settle of a lone return edit holds the site's keeping, not the
+/// sent bytes: a site that turns the lone carriage return it was given
+/// into a line feed has landed the edit — the read-back body is the
+/// sent bytes with the site's own line end, no longer the one from
+/// before the edit — and the edit answers as landed, though its
+/// revision stands beside the sent one.
+#[test]
+fn a_lone_cr_edit_lands_when_the_site_makes_the_return_a_line_feed() {
+    let m = mapping();
+    let lone = BODY_7
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    let kept = lone.replace('\r', "\n");
+    assert_ne!(kept, lone);
+    assert_ne!(
+        revision(TITLE_7, &kept),
+        since_7(),
+        "the site's answer must not stand at the sent revision"
+    );
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, BODY_7))
+        .on(UPDATE, timeout())
+        .on(GET, issue_7(TITLE_7, &kept));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(&lone), &no_edit()),
+    );
+    let got = writes_tickets::edit(&mut w, &key("7"), None, Some(&lone), &no_edit(), &since_7());
+    assert_eq!(
+        got,
+        Ok(LINK_7.to_string()),
+        "the site's own line feed was held against a landed edit"
+    );
+    assert_eq!(fake.operations(), [GET, UPDATE, GET]);
+}
+
+/// And so where the site drops the lone carriage return it was given:
+/// the body it answers is the sent bytes shed of it, no longer the one
+/// from before the edit, and the edit answers as landed.
+#[test]
+fn a_lone_cr_edit_lands_when_the_site_drops_the_return() {
+    let m = mapping();
+    let lone = BODY_7
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    let dropped = lone.replace('\r', "");
+    assert_ne!(dropped, BODY_7);
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, BODY_7))
+        .on(UPDATE, timeout())
+        .on(GET, issue_7(TITLE_7, &dropped));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(&lone), &no_edit()),
+    );
+    let got = writes_tickets::edit(&mut w, &key("7"), None, Some(&lone), &no_edit(), &since_7());
+    assert_eq!(
+        got,
+        Ok(LINK_7.to_string()),
+        "a shed lone return was held against a landed edit"
+    );
+    assert_eq!(fake.operations(), [GET, UPDATE, GET]);
+}
+
+/// The settle of an edit of the title alone holds the revision, not the
+/// body: such an edit never changes the body, so a send that may have
+/// landed is Done by one read where the revision answered is the one
+/// the edit was to leave and that revision differs from the one before
+/// the edit. The body standing unchanged beside it is no bar.
+#[test]
+fn a_title_alone_edit_is_done_at_the_revision_it_was_to_leave() {
+    let m = mapping();
+    let retitled = "Plan: the widget settings page";
+    assert_ne!(retitled, TITLE_7);
+    assert_ne!(
+        revision(retitled, BODY_7),
+        since_7(),
+        "the retitled answer must not stand at the revision before the edit"
+    );
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, BODY_7))
+        .on(UPDATE, timeout())
+        .on(GET, issue_7(retitled, BODY_7));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", Some(retitled), None, &no_edit()),
+    );
+    let got = writes_tickets::edit(
+        &mut w,
+        &key("7"),
+        Some(retitled),
+        None,
+        &no_edit(),
+        &since_7(),
+    );
+    assert_eq!(
+        got,
+        Ok(LINK_7.to_string()),
+        "the revision the title-alone edit was to leave was held against it"
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, UPDATE, GET],
+        "a title-alone edit that landed was not sent once and read once"
+    );
+}
+
 // ------------------------------------------------------------- the step
 
 /// The words the export gives a step (adapter_export/ticket_writes.rs,
@@ -2473,8 +2668,8 @@ fn a_target_set_that_may_have_landed_is_settled_by_one_read() {
 }
 
 /// The cap of each of the four calls: the method entry names one write,
-/// and a second write on the same call is `Refused(Unsupported)` with
-/// nothing sent beyond the one that went.
+/// and a second write on the same call answers a write that may have
+/// landed, with nothing sent beyond the one that went.
 #[test]
 fn each_kind_and_target_call_holds_to_its_one_write() {
     let m = mapping();
@@ -2498,15 +2693,15 @@ fn each_kind_and_target_call_holds_to_its_one_write() {
     );
     assert_eq!(
         writes_tickets::set_kind(&mut w, &key("7"), Some(&wit::Kind::Bug)),
-        Err(Outcome::Refused(Refusal::Unsupported))
+        Err(maybe(Passing::Unreachable))
     );
     assert_eq!(
         writes_tickets::new_target(&mut w, "v2", None),
-        Err(Outcome::Refused(Refusal::Unsupported))
+        Err(maybe(Passing::Unreachable))
     );
     assert_eq!(
         writes_tickets::edit_target(&mut w, &"3".to_string(), &wit::TargetEdit::Close),
-        Err(Outcome::Refused(Refusal::Unsupported))
+        Err(maybe(Passing::Unreachable))
     );
     assert_eq!(
         fake.operations(),
@@ -2531,7 +2726,7 @@ fn each_kind_and_target_call_holds_to_its_one_write() {
     );
     assert_eq!(
         writes_tickets::set_target(&mut w, &key("7"), Some(&"13".to_string())),
-        Err(Outcome::Refused(Refusal::Unsupported))
+        Err(maybe(Passing::Unreachable))
     );
     // The second call reads the issue, as it does on any call; the cap
     // stops its write before the request.
@@ -2661,8 +2856,9 @@ fn an_assign_reads_the_account_and_posts_the_login_it_answered() {
 }
 
 /// The cap of the assign: the entry names one write; a second on the
-/// same call is refused with nothing sent beyond the one that went, and
-/// the read of the refused call asks nothing past its cap.
+/// same call answers a write that may have landed with nothing sent
+/// beyond the one that went, and the read of the refused call asks
+/// nothing past its cap.
 #[test]
 fn an_assign_holds_to_the_one_write_its_entry_names() {
     let m = mapping();
@@ -2674,7 +2870,7 @@ fn an_assign_holds_to_the_one_write_its_entry_names() {
     assert_eq!(writes_tickets::assign(&mut w, &key("7"), "102"), Ok(()));
     assert_eq!(
         writes_tickets::assign(&mut w, &key("7"), "102"),
-        Err(Outcome::Refused(Refusal::Unsupported))
+        Err(maybe(Passing::Unreachable))
     );
     assert_eq!(
         fake.operations(),
@@ -2821,8 +3017,8 @@ fn a_part_answer_without_the_child_is_held() {
 }
 
 /// The cap of the part added: the entry names one write; the second
-/// call's post is refused before the request, its reads alone having
-/// gone.
+/// call's post answers a write that may have landed before the request,
+/// its reads alone having gone.
 #[test]
 fn a_part_added_holds_to_the_one_write_its_entry_names() {
     let m = mapping();
@@ -2838,7 +3034,7 @@ fn a_part_added_holds_to_the_one_write_its_entry_names() {
     );
     assert_eq!(
         writes_tickets::add_part(&mut w, &key("7"), &key("12")),
-        Err(Outcome::Refused(Refusal::Unsupported))
+        Err(maybe(Passing::Unreachable))
     );
     assert_eq!(
         fake.operations(),
@@ -3136,8 +3332,8 @@ fn a_read_of_the_wait_begun_fails_closed_with_nothing_sent() {
 }
 
 /// The cap of the wait begun: the entry names one write; the second
-/// call's post is refused before the request, its reads alone having
-/// gone.
+/// call's post answers a write that may have landed before the request,
+/// its reads alone having gone.
 #[test]
 fn a_wait_begun_holds_to_the_one_write_its_entry_names() {
     let m = mapping();
@@ -3156,7 +3352,7 @@ fn a_wait_begun_holds_to_the_one_write_its_entry_names() {
     );
     assert_eq!(
         writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
-        Err(Outcome::Refused(Refusal::Unsupported))
+        Err(maybe(Passing::Unreachable))
     );
     assert_eq!(
         fake.operations(),
@@ -3340,8 +3536,8 @@ fn a_take_off_refused_before_the_reads_asks_nothing() {
 }
 
 /// The cap of the take off: the entry names one write; the second
-/// call's remove is refused before the request, its reads alone having
-/// gone.
+/// call's remove answers a write that may have landed before the
+/// request, its reads alone having gone.
 #[test]
 fn a_take_off_holds_to_the_one_write_its_entry_names() {
     let m = mapping();
@@ -3360,7 +3556,7 @@ fn a_take_off_holds_to_the_one_write_its_entry_names() {
     );
     assert_eq!(
         writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
-        Err(Outcome::Refused(Refusal::Unsupported))
+        Err(maybe(Passing::Unreachable))
     );
     assert_eq!(
         fake.operations(),

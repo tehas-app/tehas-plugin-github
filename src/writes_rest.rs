@@ -63,7 +63,7 @@
 //! drive it over the shell in the component and over a counting fake in
 //! their laws.
 
-use tehas_ports::{Outcome, Pool, Refusal, Sent};
+use tehas_ports::{Outcome, Passing, Pool, Refusal, Sent};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::routes::{self, Call, Kind, Mapping};
@@ -464,8 +464,11 @@ impl<'a, T: Transport> Writer<'a, T> {
     /// read. Done is the value; not sent is `Unavailable { sent: No }`
     /// with the passing failure the write met; anything else stays
     /// `sent: Maybe`. Every other failure is the write's answer as it is.
-    /// A write past the writer's cap is `Refused(Unsupported)` before the
-    /// send, by the one rule of the cap, `routes::writes_over`.
+    /// A write past the writer's cap reaches no sender, by the one rule
+    /// of the cap, `routes::writes_over`: `Refused(Unsupported)` where
+    /// this call has sent no write yet, and a write that may have landed
+    /// where one has gone already, the call holding a write the site
+    /// has.
     pub fn send_settled<V>(
         &mut self,
         write: &Write,
@@ -485,7 +488,21 @@ impl<'a, T: Transport> Writer<'a, T> {
         let mut planned = self.made.clone();
         planned.push(would.clone());
         if routes::writes_over(|op| mapping.is_write(op), self.most, &planned).is_some() {
-            return Err(Outcome::Refused(Refusal::Unsupported));
+            // The cap stops the write; what it says depends on whether
+            // this call has already sent one. With none gone, the call
+            // is refused outright. With a write already made, the call
+            // holds a write the site has: the answer is a write that may
+            // have landed, never the refusal of a write that sent
+            // nothing, so the caller goes back and reads instead of
+            // taking the call for nothing done.
+            return Err(if self.made.is_empty() {
+                Outcome::Refused(Refusal::Unsupported)
+            } else {
+                Outcome::Unavailable {
+                    why: Passing::Unreachable,
+                    sent: Sent::Maybe,
+                }
+            });
         }
         let request = outbound(mapping, write, &self.given, &self.read, &self.carried)
             .map_err(Outcome::Refused)?;
@@ -906,19 +923,54 @@ mod tests {
         }
     }
 
-    /// A writer capped at one write refuses a second, `Refused(Unsupported)`
-    /// with nothing sent, through the cap the harness proves
-    /// (`routes::writes_over`); a conditional follow counts like any
-    /// write; capped at two, both leave.
+    /// A writer that has sent no write yet refuses its first write past
+    /// the cap, `Refused(Unsupported)` with nothing sent, through the cap
+    /// the harness proves (`routes::writes_over`); capped at two, a write
+    /// and a conditional follow both leave.
     #[test]
     fn a_write_past_the_cap_is_refused_before_the_send() {
+        let m = mapping();
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(0);
+        assert_eq!(
+            w.send(&create("needs-work"), landed),
+            Err(Outcome::Refused(Refusal::Unsupported))
+        );
+        assert_eq!(w.asked(), 0);
+        assert!(fake.asked.is_empty(), "a write past the cap was sent");
+
+        let mut fake = host(vec![status(422, "{}"), status(200, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(2);
+        let mut first = create("needs-work");
+        first.taken = Some(422);
+        assert!(w.send(&first, landed).is_ok());
+        let follow = Write {
+            operation: "labels.update",
+            arguments: vec![("name".to_string(), "needs-work".to_string())],
+            body: Some(vec![("color", Field::Given("ff0000".to_string()))]),
+            trigger: Some(("labels.create".to_string(), 422)),
+            taken: None,
+        };
+        assert!(w.send(&follow, landed).is_ok());
+        assert_eq!(fake.asked.len(), 2);
+    }
+
+    /// A cap that trips after a write has already gone on this call
+    /// answers a write that may have landed, never the refusal of a
+    /// write that sent nothing: the call holds a write the site has, and
+    /// a caller told that nothing happened would make it again. The
+    /// refused write asks nothing, plain and conditional alike, as the
+    /// step's `stop` in `writes_tickets` holds the same rule for a whole
+    /// step.
+    #[test]
+    fn a_cap_that_trips_after_a_write_answers_a_write_that_may_have_landed() {
         let m = mapping();
         let mut fake = host(vec![status(201, "{}")]);
         let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(1);
         assert!(w.send(&create("needs-work"), landed).is_ok());
         assert_eq!(
             w.send(&create("needs-work"), landed),
-            Err(Outcome::Refused(Refusal::Unsupported))
+            Err(maybe(Passing::Unreachable))
         );
         assert_eq!(w.asked(), 1);
         assert_eq!(fake.asked.len(), 1, "a write past the cap was sent");
@@ -935,21 +987,12 @@ mod tests {
             trigger: Some(("labels.create".to_string(), 422)),
             taken: None,
         };
-        assert_eq!(
-            w.send(&follow, landed),
-            Err(Outcome::Refused(Refusal::Unsupported))
-        );
+        assert_eq!(w.send(&follow, landed), Err(maybe(Passing::Unreachable)));
         assert_eq!(
             fake.asked.len(),
             1,
             "a conditional follow past the cap was sent"
         );
-
-        let mut fake = host(vec![status(422, "{}"), status(200, "{}")]);
-        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(2);
-        assert!(w.send(&first, landed).is_ok());
-        assert!(w.send(&follow, landed).is_ok());
-        assert_eq!(fake.asked.len(), 2);
     }
 
     /// A settle reads once: a second read in the same settle asks no

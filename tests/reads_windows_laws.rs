@@ -876,3 +876,38 @@ fn pages_running_past_the_cap_are_cut() {
         "the count sent the first page, the cap stopped the run"
     );
 }
+
+/// The walked history document selects the project's id beside its
+/// events: an answer that names no project is no answer of it,
+/// `Unread(Malformed)`, never events answered beside an unknown
+/// project.
+#[test]
+fn a_walked_history_page_that_names_no_project_is_no_answer() {
+    let good = history_page(
+        NUMBER,
+        false,
+        None,
+        vec![event_node(
+            "AssignedEvent",
+            "2026-02-02T10:00:00Z",
+            "TE_A",
+            json!({}),
+        )],
+    );
+    assert!(
+        reads_windows::events_page(&good).is_ok(),
+        "the page reads with its id"
+    );
+    let mut answer: Value = serde_json::from_slice(&good).expect("the page is json");
+    let removed = answer["data"]["repository"]
+        .as_object_mut()
+        .expect("a project")
+        .remove("databaseId");
+    assert!(removed.is_some(), "the page names the project by its id");
+    let no_id = serde_json::to_vec(&answer).expect("the answer is json");
+    assert_eq!(
+        reads_windows::events_page(&no_id).err(),
+        Some(Unread::Malformed),
+        "a walked page of no project"
+    );
+}

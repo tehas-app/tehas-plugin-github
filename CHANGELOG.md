@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.15 (2026-12-20)
+
+The fifteenth alpha of the plugin line for the 2.2 cores. What a person may do on a project is now read by the factory itself, and an attached file is fetched by its real name. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- What an account may do on the project is asked with the factory's own token, and the factory reads the answer itself. Before, it took the plugin's word for it. An answer about another account is refused (tehas-app/tehas-factory#5243)
+- A custom role on a project counts as read access, never as more (tehas-app/tehas-factory#5243)
+- An attached file with a name like `Cargo.lock`, `.env.example` or `report..txt` can be fetched. The name was held to the rules of a git tag, which refuse such names (tehas-app/tehas-plugin-github#295)
+- An answer that does not name the project it is about is no answer: the list, the history, the queue of open work and the board say so instead of reading on (tehas-app/tehas-plugin-github#61)
+- A filter for a closing number or an author's id that is no number is refused before anything goes out. Numbers are compared by their value, so one written with a zero in front finds the same change or account (tehas-app/tehas-plugin-github#61)
+- An edit is judged by its bytes. Text that differs only in the line endings GitHub keeps is not sent again, and a lone carriage return in the text is sent and settles as done when it landed (tehas-app/tehas-plugin-github#64)
+- A call that meets its limit of writes after it has written something answers that the write may have landed, so the factory reads again. It said before that nothing had happened (tehas-app/tehas-plugin-github#64)
+- A failed write is reported under the port it belongs to, tickets, blueprints or code host, and not as unknown (tehas-app/tehas-plugin-github#45)
+
+### Known issues
+
+- This release needs the factory that comes with it, tehas v2.2.0-alpha.16: an older one refuses it.
+- Nothing can be done as a person yet: the question who a person is, asked with their own token, is not served (tehas-app/tehas-plugin-github#296).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- A project whose name begins with a dot, as `.github`, gets no token.
+
 ## v2.0.0-alpha.14 (2026-12-19)
 
 The fourteenth alpha of the plugin line for the 2.2 cores. An issue with an edited comment can be read, the list of open changes answers everything the industry asks of it, and the release carries its kit for the containers. For test hosts only: interfaces may still change between alphas.
@@ -682,14 +704,14 @@ tehas 2.1 carries. The code is the code of v1.0.0-rc.10.
   masked, and a law holds it.
 - The changes read by number and the changes read by a merge or an
   update time are asked through the recorded transport like every other
-  replayed read, with no answer rewritten in code. Their requests have
-  no recording of the right shape, so each is a row of
+  replayed read, and their replayed laws rewrite no answer. Their
+  requests have no recording of the right shape, so each is a row of
   tests/replay/NOT_SERVED.md (tehas-app/tehas-factory#4606) and answers
   as the site not reached. Every unit law is held where it asks: a
-  graphql request with no exchange and no row fails it, and only a
-  closed list of laws of answers no recording holds may compose one;
-  that list shrinks as recordings land under
-  tehas-app/tehas-factory#4606.
+  graphql request with no exchange and no row fails it, and the answer
+  side cases are held only by the closed list of composing laws, the
+  laws that compose an answer no recording holds; that list shrinks as
+  recordings land under tehas-app/tehas-factory#4606.
 - tests/replay/NOT_SERVED.md names every filter and ask of a served read
   the component still refuses, each with its reason and
   tehas-app/tehas-plugin-github#57: bodies, more than one mark and more

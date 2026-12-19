@@ -5,7 +5,7 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "identity.user_by_id",
+      "identity.standing_account",
       "identity.standing_permission"
     ]
   },

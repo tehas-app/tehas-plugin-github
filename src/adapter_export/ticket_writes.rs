@@ -27,7 +27,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         step: wit_site::Step,
     ) -> (wit_site::AppliedStepPart, Option<wit_site::PostedCommentId>) {
         let most = mapping()
-            .and_then(|m| m.writes_of("ticket-writes.apply"))
+            .and_then(|m| m.writes_of(routes::write_methods::TICKET_APPLY))
             .unwrap_or(0);
         let mut given = marked(some_words([step.note.as_ref()]), &step.markers);
         for m in step.unmark.iter().chain(step.mark.iter()) {
@@ -37,7 +37,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
             given.extend(reason_words(reason));
         }
         given.push(key_word(&key));
-        self.wrote("ticket-writes.apply", given, |w| {
+        self.wrote(routes::write_methods::TICKET_APPLY, given, |w| {
             writes_tickets::apply(w, &key, &step, most)
         })
         .map_or_else(
@@ -62,7 +62,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     fn prepare(&self) -> Result<(), wit_site::Unprepared> {
         let mut stopped = None;
         self.wrote(
-            "ticket-writes.prepare",
+            routes::write_methods::TICKET_PREPARE,
             writes_marks::prepare_words(),
             |w| {
                 writes_marks::prepare(w).map_err(|(mark, outcome)| {
@@ -75,14 +75,16 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     }
 
     fn prepare_one(&self, mark: wit_site::Mark) -> Answer<()> {
-        self.wrote("ticket-writes.prepare_one", mark_words(&mark), |w| {
-            writes_marks::prepare_one(w, &mark)
-        })
+        self.wrote(
+            routes::write_methods::TICKET_PREPARE_ONE,
+            mark_words(&mark),
+            |w| writes_marks::prepare_one(w, &mark),
+        )
     }
 
     fn ensure_mark(&self, spec: wit_site::MarkSpec) -> Answer<()> {
         let given = some_words([Some(&spec.name), spec.colour.as_ref(), spec.about.as_ref()]);
-        self.wrote("ticket-writes.ensure_mark", given, |w| {
+        self.wrote(routes::write_methods::TICKET_ENSURE_MARK, given, |w| {
             writes_marks::ensure_mark(w, &spec)
         })
     }
@@ -90,7 +92,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     fn mark(&self, key: wit_site::TicketKey, mark: wit_site::Mark) -> Answer<()> {
         let mut given = mark_words(&mark);
         given.push(key_word(&key));
-        self.wrote("ticket-writes.mark", given, |w| {
+        self.wrote(routes::write_methods::TICKET_MARK, given, |w| {
             writes_marks::mark(w, &key, &mark)
         })
     }
@@ -98,7 +100,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     fn unmark(&self, key: wit_site::TicketKey, mark: wit_site::Mark) -> Answer<()> {
         let mut given = mark_words(&mark);
         given.push(key_word(&key));
-        self.wrote("ticket-writes.unmark", given, |w| {
+        self.wrote(routes::write_methods::TICKET_UNMARK, given, |w| {
             writes_marks::unmark(w, &key, &mark)
         })
     }
@@ -106,7 +108,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     fn close(&self, key: wit_site::TicketKey, reason: wit_site::CloseReason) -> Answer<()> {
         let mut given = reason_words(&reason);
         given.push(key_word(&key));
-        self.wrote("ticket-writes.close", given, |w| {
+        self.wrote(routes::write_methods::TICKET_CLOSE, given, |w| {
             writes_tickets::close(w, &key, &reason)
         })
     }
@@ -118,7 +120,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     ) -> Answer<Option<wit_site::At>> {
         let mut given = reason_words(&reason);
         given.push(key_word(&key));
-        self.wrote("ticket-writes.close_at", given, |w| {
+        self.wrote(routes::write_methods::TICKET_CLOSE_AT, given, |w| {
             writes_tickets::close_at(w, &key, &reason)
         })
     }
@@ -130,7 +132,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
         let given = marked(vec![key_word(&key), body.clone()], &markers);
-        self.wrote("ticket-writes.note", given, |w| {
+        self.wrote(routes::write_methods::TICKET_NOTE, given, |w| {
             writes_tickets::note(w, &key, &body, &markers)
         })
     }
@@ -151,7 +153,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         if let Some(target) = &new.target {
             given.push(target.clone());
         }
-        self.wrote("ticket-writes.file", given, |w| {
+        self.wrote(routes::write_methods::TICKET_FILE, given, |w| {
             writes_tickets::file(w, &new)
         })
     }
@@ -167,7 +169,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         let mut given = some_words([title.as_ref(), text.as_ref()]);
         given.push(key_word(&key));
         let given = marked(given, &markers.set);
-        self.wrote("ticket-writes.edit", given, |w| {
+        self.wrote(routes::write_methods::TICKET_EDIT, given, |w| {
             writes_tickets::edit(w, &key, title.as_deref(), text.as_deref(), &markers, &since)
         })
     }
@@ -180,7 +182,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         if let Some(wit_site::Kind::Other(name)) = &kind {
             given.push(name.clone());
         }
-        self.wrote("ticket-writes.set_kind", given, |w| {
+        self.wrote(routes::write_methods::TICKET_SET_KIND, given, |w| {
             writes_tickets::set_kind(w, &key, kind.as_ref())
         })
     }
@@ -191,7 +193,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// waits on.
     fn wait_on(&self, key: wit_site::TicketKey, on: wit_site::Item) -> Answer<()> {
         let given = vec![key_word(&key), item_word(&on)];
-        self.wrote("ticket-writes.wait_on", given, |w| {
+        self.wrote(routes::write_methods::TICKET_WAIT_ON, given, |w| {
             writes_tickets::wait_on(w, &key, &on)
         })
     }
@@ -202,7 +204,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// waited on.
     fn stop_waiting(&self, key: wit_site::TicketKey, on: wit_site::Item) -> Answer<()> {
         let given = vec![key_word(&key), item_word(&on)];
-        self.wrote("ticket-writes.stop_waiting", given, |w| {
+        self.wrote(routes::write_methods::TICKET_STOP_WAITING, given, |w| {
             writes_tickets::stop_waiting(w, &key, &on)
         })
     }
@@ -211,7 +213,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// account read; the words the call gives are the key and the id.
     fn assign(&self, key: wit_site::TicketKey, who: wit_site::AccountId) -> Answer<()> {
         let given = vec![key_word(&key), who.clone()];
-        self.wrote("ticket-writes.assign", given, |w| {
+        self.wrote(routes::write_methods::TICKET_ASSIGN, given, |w| {
             writes_tickets::assign(w, &key, &who)
         })
     }
@@ -220,7 +222,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// and child reads; the words the call gives are the two keys.
     fn add_part(&self, parent: wit_site::TicketKey, child: wit_site::TicketKey) -> Answer<()> {
         let given = vec![key_word(&parent), key_word(&child)];
-        self.wrote("ticket-writes.add_part", given, |w| {
+        self.wrote(routes::write_methods::TICKET_ADD_PART, given, |w| {
             writes_tickets::add_part(w, &parent, &child)
         })
     }
@@ -235,7 +237,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
                 given.push(word);
             }
         }
-        self.wrote("ticket-writes.new_target", given, |w| {
+        self.wrote(routes::write_methods::TICKET_NEW_TARGET, given, |w| {
             writes_tickets::new_target(w, &title, due)
         })
     }
@@ -254,7 +256,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
                 given.push(word);
             }
         }
-        self.wrote("ticket-writes.edit_target", given, |w| {
+        self.wrote(routes::write_methods::TICKET_EDIT_TARGET, given, |w| {
             writes_tickets::edit_target(w, &id, &edit)
         })
     }
@@ -271,7 +273,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         if let Some(word) = &target {
             given.push(word.clone());
         }
-        self.wrote("ticket-writes.set_target", given, |w| {
+        self.wrote(routes::write_methods::TICKET_SET_TARGET, given, |w| {
             writes_tickets::set_target(w, &key, target.as_ref())
         })
     }

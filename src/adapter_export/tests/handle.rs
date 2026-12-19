@@ -2619,17 +2619,18 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
     let on_a_page = [
             // comments_of_a_touched_page_the_walk_holds_not_are_refused
             // and comments_by_id_refuses_a_touched_id_the_walk_holds_not_for_that_id_alone
-            // and comments_by_id_refuses_a_touched_id_whose_edit_names_no_editor
-            // (tests/reads_issue_laws.rs)
+            // (tests/reads_issue_laws.rs; an edit that names no editor is
+            // served with the site's ghost, never a refusal, held by
+            // comments_by_id_answers_a_touched_id_whose_edit_names_no_editor_with_the_ghost)
             (
-                "blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment the edits walk holds not, or one whose edit names no editor, or one whose newest version is deleted or names no text",
+                "blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment the edits walk holds not, or one whose newest version is deleted or names no text",
                 "tehas-app/tehas-plugin-github#57",
             ),
             // a_change_whose_edited_comment_the_walk_holds_not_is_refused
             // and a_change_with_files_running_to_a_second_page_is_cut
             // (tests/reads_issue_laws.rs)
             (
-                "code_host.change with a conversation comment the edits walk holds not, or one whose edit names no editor, or one whose newest version is deleted or names no text",
+                "code_host.change with a conversation comment the edits walk holds not, or one whose newest version is deleted or names no text",
                 "tehas-app/tehas-plugin-github#57",
             ),
             (

@@ -360,10 +360,10 @@ pub fn read_permission_of_marker(body: &[u8], id: u64) -> Got<wit_site::Standing
 enum Pass {
     /// The pass settled on an answer.
     Answer(Result<wit_site::Standing, Outcome>),
-    /// The account was read, and the permission read under this login
-    /// found nothing: the login may have been renamed between the two
-    /// reads.
-    Unfound(String),
+    /// The account was read, and the permission read under its login
+    /// found nothing: GitHub's nothing under an answered account, which
+    /// [`standing`] answers none at once, the pair never asked twice.
+    Unfound,
 }
 
 /// One pass of [`standing`] (the factory's `standing_once`): the
@@ -373,23 +373,23 @@ enum Pass {
 /// builds nothing ([`host_call`]). An organisation holds no standing of
 /// its own on a repository, and an App no collaborator permission: both
 /// answer `Standing::None` from the account read alone, without the
-/// permission read. The login the account read gives still carries the
-/// retry: the two passes are held to one login below.
+/// permission read. The permission read finding nothing is `Unfound`:
+/// standing answers it none, and the pair is never asked a second time.
 fn standing_once<A: Ask>(host: &mut A, id: u64) -> Pass {
     let answer = match host.ask(ACCOUNT_BY_ID, word_call("id", &id.to_string())) {
         Ok(answer) => answer,
         Err(why) => return Pass::Answer(Err(why)),
     };
-    let login = match read_user(&answer.body, id) {
-        Ok(Holder::User(login)) => login,
+    match read_user(&answer.body, id) {
+        Ok(Holder::User(_)) => {}
         Ok(Holder::Organisation) | Ok(Holder::Bot) => {
             return Pass::Answer(Ok(wit_site::Standing::None))
         }
         Err(word) => return Pass::Answer(Err(unread(word))),
-    };
+    }
     match host.ask(STANDING_PERMISSION, host_call()) {
         Ok(answer) => Pass::Answer(read_permission(&answer.body, id).map_err(unread)),
-        Err(Outcome::NotFound) => Pass::Unfound(login),
+        Err(Outcome::NotFound) => Pass::Unfound,
         Err(other) => Pass::Answer(Err(other)),
     }
 }
@@ -398,27 +398,23 @@ fn standing_once<A: Ask>(host: &mut A, id: u64) -> Pass {
 /// the factory's `standing`: the account read of the id, then the
 /// permission read of that account under the credential the call took,
 /// its login the host's own word, the answer's grant word read through
-/// the cap. `NotFound` when no account has the id,
-/// or when the permission read finds nothing twice under the same
-/// login (a repository the token cannot see); an account with no access
-/// answers `Standing::None` (on a public repository GitHub answers
-/// every account `Read`). The permission answer must name the id asked.
-/// A login renamed between the two reads, to a free login or a taken
-/// one, is read once more, then `Unread(Inconsistent)`; an account read
-/// that comes out `Unread(Inconsistent)` is made once more whole.
+/// the cap. `NotFound` when no account has the id; an account with no
+/// access answers `Standing::None` (on a public repository GitHub
+/// answers every account `Read`), and so does the permission read that
+/// finds nothing, at its first reading: the pair is asked once, never
+/// a second time (the host holds its plan to one call), and GitHub's
+/// nothing under an answered account is none, never a refusal. The
+/// permission answer must name the id asked; an answer read as
+/// `Unread(Inconsistent)` is made once more, then it stands.
 pub fn standing<A: Ask>(host: &mut A, who: &str) -> Result<wit_site::Standing, Outcome> {
     let id = id_of(who)?;
     match standing_once(host, id) {
         Pass::Answer(Err(Outcome::Unread(Unread::Inconsistent))) => match standing_once(host, id) {
             Pass::Answer(answer) => answer,
-            Pass::Unfound(_) => Err(Outcome::Unread(Unread::Inconsistent)),
+            Pass::Unfound => Err(Outcome::Unread(Unread::Inconsistent)),
         },
         Pass::Answer(answer) => answer,
-        Pass::Unfound(login) => match standing_once(host, id) {
-            Pass::Answer(answer) => answer,
-            Pass::Unfound(again) if fold(&again) == fold(&login) => Err(Outcome::NotFound),
-            Pass::Unfound(_) => Err(Outcome::Unread(Unread::Inconsistent)),
-        },
+        Pass::Unfound => Ok(wit_site::Standing::None),
     }
 }
 

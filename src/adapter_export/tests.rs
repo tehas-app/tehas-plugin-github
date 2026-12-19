@@ -64,9 +64,10 @@ pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
 /// `tests/replay/NOT_SERVED.md` names it, or fails the law.
 ///
 /// The laws past the first twenty two each name their reason above
-/// them. They hold what an answer says, and the factory host's replay
-/// holds the request bodies alone: it checks the body each graphql
-/// exchange sends against what its gate sends, and never what an
+/// them. They hold what an answer says, and the factory host's replay law
+/// (tehas-app/tehas-factory#4569) checks the body of each graphql
+/// exchange against what its gate sends for the port call the
+/// plugin's replay names, and holds the requests alone, never what an
 /// answer holds. So the answer side cases need answers composed here
 /// until recordings of them land. The list shrinks as they land under
 /// tehas-app/tehas-factory#4606.
@@ -214,6 +215,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_whole_events_window_cuts_when_the_page_says_more",
     "the_last_events_window_walks_under_the_component_number",
     "the_numbered_ask_carries_exactly_the_number_of_the_call",
+    "the_changes_filter_words_are_refused_unasked_or_taken_by_value",
     "a_numbered_ask_cuts_before_any_request_and_falls_on_a_forged_word",
     "a_number_the_site_holds_no_change_for_is_left_out_while_the_project_stands",
     "numbers_the_site_holds_none_for_answer_an_empty_list_while_the_project_stands",

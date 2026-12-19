@@ -727,6 +727,197 @@ fn a_cr_only_blueprint_edit_is_not_sent() {
     assert_eq!(methods(&fake), ["GET"], "a CR only edit was sent");
 }
 
+/// A body that holds a lone carriage return the stored one has not is a
+/// change, not a carriage-return difference: the revision sheds every
+/// carriage return, so the edit is known by its bytes. The lone return
+/// goes out, and the write that may have landed settles on the bytes:
+/// the read-back body with its lone return kept is the edit done, and
+/// the issue still without it answers that nothing was sent.
+#[test]
+fn a_lone_cr_blueprint_edit_is_sent_and_settled_by_its_bytes() {
+    let m = mapping();
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    let stored = v["body"].as_str().expect("a body");
+    let lone = stored
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    assert_ne!(lone.replace("\r\n", "\n"), stored.replace("\r\n", "\n"));
+
+    let landed = with("issue-7.json", &[("body", lone.clone().into())]);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &landed),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lone]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lone),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "a lone return edit that landed was not done"
+    );
+    assert_eq!(
+        methods(&fake),
+        ["GET", "PATCH", "GET"],
+        "a lone return edit was not sent"
+    );
+
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &sample("issue-7.json")),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lone]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lone),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got,
+        Err(Outcome::Unavailable {
+            why: Passing::Timeout,
+            sent: Sent::No,
+        }),
+        "an issue still without the lone return was taken for the edit landed"
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+}
+
+/// The settle of a lone return edit holds the site's keeping, not the
+/// sent bytes: a site that turns the lone carriage return it was given
+/// into a line feed has landed the edit — the read-back body is the
+/// sent bytes with the site's own line end, no longer the one from
+/// before the edit — and the edit answers as landed, though its
+/// revision stands beside the sent one.
+#[test]
+fn a_lone_cr_blueprint_edit_lands_when_the_site_makes_the_return_a_line_feed() {
+    let m = mapping();
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    let stored = v["body"].as_str().expect("a body");
+    let lone = stored
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    let kept = lone.replace('\r', "\n");
+    assert_ne!(kept, lone);
+    assert_ne!(
+        revision_of(v["title"].as_str().unwrap_or_default(), &kept),
+        issue_7_revision(),
+        "the site's answer must not stand at the sent revision"
+    );
+    let landed = with("issue-7.json", &[("body", kept.into())]);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &landed),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lone]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lone),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "the site's own line feed was held against a landed edit"
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+}
+
+/// And so where the site drops the lone carriage return it was given:
+/// the body it answers is the sent bytes shed of it, no longer the one
+/// from before the edit, and the edit answers as landed.
+#[test]
+fn a_lone_cr_blueprint_edit_lands_when_the_site_drops_the_return() {
+    let m = mapping();
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    let stored = v["body"].as_str().expect("a body");
+    let lone = stored
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    let dropped = lone.replace('\r', "");
+    assert_ne!(dropped, stored);
+    let landed = with("issue-7.json", &[("body", dropped.into())]);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &landed),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lone]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lone),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "a shed lone return was held against a landed edit"
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+}
+
+/// The settle of a blueprint edit of the title alone holds the
+/// revision, not the body: such an edit never changes the body, so a
+/// send that may have landed is Done by one read where the revision
+/// answered is the one the edit was to leave and that revision differs
+/// from the one before the edit. The body standing unchanged beside it
+/// is no bar.
+#[test]
+fn a_title_alone_blueprint_edit_is_done_at_the_revision_it_was_to_leave() {
+    let m = mapping();
+    let retitled = "Plan: the widget settings page";
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    assert_ne!(retitled, v["title"].as_str().unwrap_or_default());
+    assert_ne!(
+        revision_of(retitled, v["body"].as_str().unwrap_or_default()),
+        issue_7_revision(),
+        "the retitled answer must not stand at the revision before the edit"
+    );
+    let landed = with("issue-7.json", &[("title", retitled.into())]);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &landed),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[retitled]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        Some(retitled),
+        None,
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "the revision the title-alone edit was to leave was held against it"
+    );
+    assert_eq!(
+        methods(&fake),
+        ["GET", "PATCH", "GET"],
+        "a title-alone edit that landed was not sent once and read once"
+    );
+}
+
 // ------------------------------------------------ (b) the comment edit
 
 const QUESTION_ID: &str = "2501230002";

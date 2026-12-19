@@ -418,45 +418,144 @@ fn the_fetch_refuses_in_plain_words_before_any_request() {
 // What the segment's type refuses, the walk refuses whole, before any
 // request: one law for each refusal, each with its plain word.
 
-/// A file name that begins with a dot is no file of the stores.
+/// The host keeps files whose name begins with a dot: the file segment
+/// holds to the host's rule for a file, not to the git tag rule, so
+/// the dot-front name is planned whole at each of the three stores
+/// (tehas-app/tehas-plugin-github#295).
 #[test]
-fn a_file_that_begins_with_a_dot_refuses_whole() {
-    for link in [
+fn a_file_may_begin_with_a_dot() {
+    let got = reads_fetch::plan(
         "https://github.com/user-attachments/files/3/.hidden",
+        "acme",
+        "widget",
+    )
+    .expect("a dot-front file of the site's own store");
+    assert_eq!(got.method, "fetch-files");
+    assert_eq!(
+        got.arguments[1],
+        ("file".to_string(), ".hidden".to_string())
+    );
+    let got = reads_fetch::plan(
         "https://github.com/acme/widget/files/3/.hidden",
+        "acme",
+        "widget",
+    )
+    .expect("a dot-front file of the named project");
+    assert_eq!(got.method, "fetch-repo-files");
+    let got = reads_fetch::plan(
         "https://user-images.githubusercontent.com/123/.x.png",
+        "acme",
+        "widget",
+    )
+    .expect("a dot-front file of the images store");
+    assert_eq!(got.method, "fetch-images");
+}
+
+/// A file name that ends with a dot is a name of the stores: only the
+/// lone dot and its double are none, a trailing dot alone stands.
+#[test]
+fn a_file_may_end_with_a_dot() {
+    for (link, method) in [
+        (
+            "https://github.com/user-attachments/files/3/report.",
+            "fetch-files",
+        ),
+        (
+            "https://github.com/acme/widget/files/3/x.",
+            "fetch-repo-files",
+        ),
     ] {
-        assert!(
-            reads_fetch::plan(link, "acme", "widget").is_none(),
-            "{link} begins a name with a dot"
-        );
+        let got = reads_fetch::plan(link, "acme", "widget")
+            .unwrap_or_else(|| panic!("{link} ends a name with a dot and stands"));
+        assert_eq!(got.method, method, "{link}");
     }
 }
 
-/// A file name that ends with a dot is no file of the stores.
+/// The lock word serves a file and refuses no fetch: a name ending in
+/// the lock word is a file of the stores, while an asset id is a value
+/// of the tag type and stays refused whole (tehas-app/tehas-plugin-github#295).
 #[test]
-fn a_file_that_ends_with_a_dot_refuses_whole() {
-    for link in [
-        "https://github.com/user-attachments/files/3/report.",
-        "https://github.com/acme/widget/files/3/x.",
-    ] {
-        assert!(
-            reads_fetch::plan(link, "acme", "widget").is_none(),
-            "{link} ends a name with a dot"
-        );
-    }
-}
-
-/// A file name that ends with .lock is no file of the stores.
-#[test]
-fn a_file_that_ends_with_lock_refuses_whole() {
-    for link in [
+fn the_lock_word_serves_a_file_and_not_an_asset_id() {
+    let got = reads_fetch::plan(
         "https://github.com/user-attachments/files/3/build.lock",
-        "https://github.com/acme/widget/assets/7/build.lock",
-    ] {
+        "acme",
+        "widget",
+    )
+    .expect("a lock-named file of the site's own store");
+    assert_eq!(got.method, "fetch-files");
+    assert_eq!(
+        got.arguments,
+        [
+            ("no".to_string(), "3".to_string()),
+            ("file".to_string(), "build.lock".to_string()),
+        ]
+    );
+    assert!(
+        reads_fetch::plan(
+            "https://github.com/acme/widget/assets/7/build.lock",
+            "acme",
+            "widget"
+        )
+        .is_none(),
+        "an asset id holds to the tag rule, which refuses the lock word"
+    );
+}
+
+/// The changelog's claim at the one opening the host calls: files of
+/// the stores whose names the tag rule once refused are fetched by
+/// their real names, the plan, the request and the path sent alike
+/// (tehas-app/tehas-plugin-github#295).
+#[test]
+fn the_stores_files_are_fetched_by_their_real_names() {
+    name_the_project();
+    let cases = [
+        SinkCase {
+            link: "https://github.com/user-attachments/files/3/Cargo.lock",
+            origin: "web",
+            method: "GET",
+            path: "/user-attachments/files/{no}/{file}",
+            args: &[("no", "3"), ("file", "Cargo.lock")],
+        },
+        SinkCase {
+            link: "https://github.com/acme/widget/files/4/report..txt",
+            origin: "web",
+            method: "GET",
+            path: "/{owner}/{name}/files/{no}/{file}",
+            args: &[("no", "4"), ("file", "report..txt")],
+        },
+        SinkCase {
+            link: "https://user-images.githubusercontent.com/12345/photo.png",
+            origin: "images",
+            method: "GET",
+            path: "/{uid}/{file}",
+            args: &[("uid", "12345"), ("file", "photo.png")],
+        },
+    ];
+    for case in cases {
+        let got = Blueprints::default()
+            .fetch(case.link.to_string(), "1048576".to_string())
+            .unwrap_or_else(|outcome| panic!("{}: {outcome:?}", case.link));
+        assert_eq!(got.origin, case.origin, "{}", case.link);
+        assert_eq!(got.method, case.method, "{}", case.link);
+        assert_eq!(got.path, case.path, "{}", case.link);
+        assert_eq!(
+            got.args,
+            case.args
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<Vec<_>>(),
+            "{}: the caller's words of the route alone",
+            case.link
+        );
         assert!(
-            reads_fetch::plan(link, "acme", "widget").is_none(),
-            "{link} ends a name with the lock word"
+            got.headers.is_empty(),
+            "{}: no token on the road, the credential is the gate's",
+            case.link
+        );
+        assert!(
+            <Site as wit_site::Guest>::meter().is_empty(),
+            "{}: the component asks nothing for the sink",
+            case.link
         );
     }
 }
@@ -648,6 +747,59 @@ fn every_answered_name_is_handed_on_decoded() {
             got.last().map(|(_, v)| v.as_str()),
             Some(plain),
             "{link} must hand the host the plain name"
+        );
+    }
+}
+
+/// A name written with an escape of the plus is a name with a plus:
+/// the rule is held to the DECODED name, which is what the host
+/// sends. The plan names the file with the plus, the request builds,
+/// and the path sent carries the plus plain, the host encoding it
+/// again on the road (tehas-app/tehas-plugin-github#295).
+#[test]
+fn a_name_written_with_an_escape_of_the_plus_goes_out_with_a_plus() {
+    name_the_project();
+    let link = "https://github.com/user-attachments/files/7/c%2Bplus.md";
+    let got = arguments(link);
+    assert_eq!(
+        got,
+        vec![
+            ("no".to_string(), "7".to_string()),
+            ("file".to_string(), "c+plus.md".to_string()),
+        ],
+        "the escaped plus names the file with a plus"
+    );
+    let got = Blueprints::default()
+        .fetch(link.to_string(), "1048576".to_string())
+        .expect("the plus-named file builds its request");
+    assert_eq!(got.path, "/user-attachments/files/{no}/{file}");
+    assert!(
+        got.args
+            .iter()
+            .any(|(k, v)| k == "file" && v == "c+plus.md"),
+        "the path sent carries the plus: {:?}",
+        got.args
+    );
+}
+
+/// A name that decodes to a slash, a percent, a space or a byte
+/// outside visible ASCII is no file of the stores: the rule of the
+/// host is held to the DECODED name, so an escape hiding such a byte
+/// refuses the whole link before any request, at each of the three
+/// stores (tehas-app/tehas-plugin-github#295).
+#[test]
+fn a_name_that_decodes_to_an_address_byte_is_refused() {
+    for link in [
+        "https://github.com/acme/widget/files/7/a%2Fb.txt",
+        "https://github.com/user-attachments/files/7/a%25b.png",
+        "https://github.com/user-attachments/files/7/a%20b.png",
+        "https://github.com/acme/widget/files/7/a%00b.txt",
+        "https://github.com/acme/widget/files/7/gr%C3%BCn.md",
+        "https://user-images.githubusercontent.com/123/a%7Fb.png",
+    ] {
+        assert!(
+            reads_fetch::plan(link, OWNER, REPO).is_none(),
+            "{link} decodes to a byte the host never sends in a name"
         );
     }
 }

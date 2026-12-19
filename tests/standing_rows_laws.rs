@@ -1,15 +1,14 @@
 //! The standing rows of tehas-app/tehas-plugin-github#238: the carve-out
 //! of the standing entry, the group read the port asks with no
-//! credential at all, and the collaborator permission read of the
-//! account the taken credential belongs to, whose answer the host reads
-//! from the row. These are the unit's own named laws. The entry's pair with
-//! the rows cannot be held by the manifest's pairing law while the
-//! vendored standing-row law stands: it admits `identity.standing` into
-//! a row of itself alone, and this reach opens no such row, so the
-//! account read rides the factory row's route and, since the standing
-//! read moved onto the new operation with
-//! tehas-app/tehas-plugin-github#244, the permission read rides the
-//! unit's own taken row. The probe below reads the vendored rule itself,
+//! credential at all, and the collaborator permission read of the very
+//! account the caller named, which now stands with the account read
+//! under the method `identity.standing` and the factory credential, so
+//! the host reads a named account's standing from the entry alone
+//! (the ruling of 2026-12-19 on tehas-app/tehas-factory#5243). These are
+//! the unit's own named laws. The vendored standing-row law admits
+//! `identity.standing` into rows of itself alone, and this reach opens
+//! exactly two such rows, each of the standing method alone and of the
+//! factory credential. The probe below reads the vendored rule itself,
 //! so a re-vendor that lifts the cause breaks the law and forces a
 //! revisit. Everything here is names and shapes: no value of any
 //! credential, real or invented, stands in a row, a law or a fixture of
@@ -101,17 +100,13 @@ fn words(value: &Value) -> BTreeSet<(String, String, String)> {
     out
 }
 
-/// (Row one.) The standing method rides its own row alone: the vendored
-/// standing-row law admits `identity.standing` into a row of itself
-/// alone, and the reach opens exactly that row: the account read of the
-/// standing entry rides a factory row of the standing method alone, no
-/// other method listed beside it. Every rest route the standing entry
-/// sends that binds no taken value is listed by that row; a route that
-/// binds a taken value (the unit's own taken permission read does) needs
-/// no listing, for a method of the component may name a route that binds
-/// a taken value and the row of that route answers the credential port.
-/// The entry's two reads classify as proved below. The temporary branch
-/// this law replaces lived in `tests/test_manifest.py`.
+/// (Rows one and two.) The standing method rides its own rows alone: the
+/// vendored standing-row law admits `identity.standing` into rows of
+/// itself alone, and this reach opens exactly two such rows: the account
+/// read of the call's own id, and the permission read of the very account
+/// the caller named; every rest route the standing entry sends is
+/// listed by its row. The temporary branch this law replaces lived in
+/// `tests/test_manifest.py`.
 #[test]
 fn the_standing_method_rides_its_own_row_alone() {
     let sent: BTreeSet<(String, String, String)> = entry_operations("identity.standing")
@@ -127,24 +122,6 @@ fn the_standing_method_rides_its_own_row_alone() {
             })
         })
         .collect();
-    // Which sent routes bind a taken value: their table routes hold one.
-    let binds_taken = |at: &(String, String, String)| -> bool {
-        table()["routes"]
-            .as_array()
-            .expect("the routes")
-            .iter()
-            .find(|r| {
-                r["kind"] == "rest"
-                    && r["origin"] == at.0
-                    && r["method"] == at.1
-                    && r["path"] == at.2
-            })
-            .is_some_and(|r| {
-                r["variables"]
-                    .as_array()
-                    .is_some_and(|vs| vs.iter().any(|v| v["source"] == "taken"))
-            })
-    };
     let mut own_rows = 0;
     let mut listed: BTreeSet<(String, String, String)> = BTreeSet::new();
     for row in rows() {
@@ -178,29 +155,22 @@ fn the_standing_method_rides_its_own_row_alone() {
         }
     }
     assert_eq!(
-        own_rows, 1,
-        "the reach opens its one row of the standing method alone"
+        own_rows, 2,
+        "the reach opens its two rows of the standing method alone: the account read of the call's own id, and the permission read of the very account the caller named"
     );
     for at in &sent {
-        if binds_taken(at) {
-            assert!(
-                !listed.contains(at),
-                "the taken-binding route {at:?} is listed by a row, yet its own row answers the credential port"
-            );
-            continue;
-        }
         assert!(
             listed.contains(at),
-            "the standing entry sends {at:?}, which binds no taken value, and no row of the reach lists it"
+            "the standing entry sends {at:?}, and no row of the reach lists it"
         );
     }
 }
 
-/// (Row one.) The entry's two reads classify as proved: the account read
-/// answers at the factory row's route `/user/{id}`, held by the ports as
-/// an exact row of credential factory, and the permission read is the
-/// unit's own taken read, whose path shape the reach holds to the taken
-/// credential alone.
+/// (Rows one and two.) The entry's two reads classify as proved: the
+/// account read answers at the factory row's route `/user/{id}`, held by
+/// the ports as an exact row of credential factory, and the permission
+/// read answers at its own row of the standing method alone, of the
+/// factory credential, the frozen arbitrary-account read riding the root.
 #[test]
 fn the_standing_entry_reads_the_factory_row_and_the_root() {
     let reach: tehas_ports::Reach = serde_json::from_value(manifest()["adapter"]["reach"].clone())
@@ -217,11 +187,9 @@ fn the_standing_entry_reads_the_factory_row_and_the_root() {
         tehas_ports::Class::Factory,
         "the account read rides the factory row"
     );
-    // The frozen arbitrary-account path stands under the root: no exact
-    // row of the reach holds its path under the factory credential. The
-    // only row of that shape is the unit's own, of the taken credential,
-    // and it answers the taken account's own read, which the standing
-    // entry now sends.
+    // The one row of the permission shape is the standing row, of the
+    // factory credential; the frozen arbitrary-account read still rides
+    // the root with no row of its own.
     let shape_of = |p: &str| -> Vec<String> {
         p.split('/')
             .map(|s| {
@@ -238,27 +206,18 @@ fn the_standing_entry_reads_the_factory_row_and_the_root() {
         .exact
         .iter()
         .filter(|row| shape_of(&row.path) == frozen_shape)
-        .map(|row| {
-            serde_json::to_string(&row.credential)
-                .expect("a credential word")
-                .trim_matches('"')
-                .to_string()
-        })
+        .map(|row| row.path.clone())
         .collect();
-    assert!(
-        !holders.iter().any(|c| c == "factory"),
-        "a row of the factory credential holds the permission path: {holders:?}"
-    );
     assert_eq!(
         holders,
-        vec!["taken".to_string()],
-        "the permission path stands under the root, its one row the unit's taken read"
+        vec![STANDING_PATH.to_string()],
+        "the standing row holds the permission path, of the factory credential above; the frozen arbitrary-account read holds no row of its own"
     );
     let operations = entry_operations("identity.standing");
     assert!(
-        operations.contains(&"identity.user_by_id".to_string())
+        operations.contains(&"identity.standing_account".to_string())
             && operations.contains(&"identity.standing_permission".to_string()),
-        "the standing entry sends its two reads: the account read and the permission read of the taken account"
+        "the standing entry sends its two reads on its own two routes: the account read of the call's id and the permission read of the very account the caller named"
     );
 }
 
@@ -317,10 +276,10 @@ fn a_shared_row_for_the_standing_method_is_refused_by_the_vendored_law() {
 }
 
 /// (Rows two and three, and BC1 and BC2 on the row side.) The standing
-/// permission row exists, names its route alone, is of the taken
-/// credential, holds its answer, no show and no page, and its account
-/// word is the host's; its method names no other row. The row's answer
-/// is how the standing reads reach the host: the level the permission
+/// permission row exists, names its route alone, is of the factory
+/// credential beside the account read's row, holds its closed standings,
+/// shows no page, and its account word is the host's. The answer is how
+/// the standing reads reach the host: the level the permission
 /// read answers under `role_name`, and the account as its id and login
 /// whole, so the host reads the answer and never the component. Since
 /// the standing read stands (tehas-app/tehas-plugin-github#244), the
@@ -338,13 +297,20 @@ fn the_standing_permission_row_is_the_hosts_alone() {
     assert_eq!(standing.len(), 1, "one row reads the standing permission");
     let row = &standing[0];
     assert_eq!(
-        row["credential"], "taken",
-        "the row is of the taken credential, never the factory's"
+        row["credential"], "factory",
+        "the row stands under the standing entry with the factory credential, so the host reads the named account's standing from the entry alone"
     );
     assert_eq!(
         row["methods"],
-        serde_json::json!(["credentials.standing_permission"]),
-        "the row answers the standing read's own credential port alone"
+        serde_json::json!(["identity.standing"]),
+        "the row answers the standing entry alone, beside the account read's row"
+    );
+    // The closed standings table; a word outside it reads none, and no
+    // other word of the package names levels for this row.
+    assert_eq!(
+        row["answer"]["standings"],
+        serde_json::json!({"read": "read", "triage": "triage", "write": "write", "maintain": "maintain", "admin": "admin", "none": "none"}),
+        "the row carries the closed standings table, and nothing else names its levels"
     );
     // The answer the standing read reads: the level the read answers as
     // the port words it, the account id and login whole as the other
@@ -358,7 +324,7 @@ fn the_standing_permission_row_is_the_hosts_alone() {
         }),
         "the row holds the standing answer the host reads, level and account whole"
     );
-    for field in ["show", "pages", "form", "grants", "app", "at"] {
+    for field in ["show", "pages", "form", "grants", "app", "levels", "at"] {
         assert!(
             row.get(field).is_none(),
             "the standing permission row carries a {field} of its own"
@@ -373,6 +339,11 @@ fn the_standing_permission_row_is_the_hosts_alone() {
         words(row),
         words(&route("identity.standing_permission")),
         "the row is its route variable for variable"
+    );
+    assert_eq!(
+        route("identity.standing_permission")["credential"],
+        "factory",
+        "the route stands with the factory credential beside its row, as the equality laws hold every row whole to its route; the taken login is admitted on this route alone by the pin, and refused on every other factory route (tehas-plugin-github#238, the exception tehas-app/tehas-factory#5243)"
     );
     // The read that asks this operation now stands
     // (tehas-app/tehas-plugin-github#244): the standing entry sends it,
@@ -443,6 +414,59 @@ fn the_standing_permission_row_is_the_hosts_alone() {
             "argument".to_string()
         )]),
         "the group is the call's own word, no locator's name"
+    );
+}
+
+/// (The head's own rule, the ruling of 2026-12-19 on
+/// tehas-app/tehas-factory#5243.) The standing account read takes its id
+/// from the argument of the call itself, as the group question row takes
+/// its group: a component naming another id than the one the caller gave
+/// gets no row. The row beside it keeps its id the component's own word,
+/// held there by the table's equality laws, which hold every row whole to
+/// the route its own methods name: the standing rows read their own two
+/// routes, and the shared route of the assignable, the assign and the
+/// filed-by reads keeps its id the component's word.
+#[test]
+fn the_standing_account_read_fills_its_id_from_the_call() {
+    let standing: Vec<Value> = rows()
+        .into_iter()
+        .filter(|r| {
+            r["path"] == "/user/{id}" && r["methods"] == serde_json::json!(["identity.standing"])
+        })
+        .collect();
+    assert_eq!(
+        standing.len(),
+        1,
+        "one row of the standing method reads the account"
+    );
+    assert_eq!(
+        words(&standing[0]),
+        BTreeSet::from([(
+            "id".to_string(),
+            "bigid".to_string(),
+            "argument".to_string()
+        )]),
+        "the id is the call's own word, as the group row's word is the call's"
+    );
+    let reach: tehas_ports::Reach = serde_json::from_value(manifest()["adapter"]["reach"].clone())
+        .expect("the reach reads as the ports read it");
+    let row = reach
+        .exact
+        .iter()
+        .find(|r| r.path == "/user/{id}" && r.methods.iter().any(|m| m == "identity.standing"))
+        .expect("the standing account row stands");
+    let values = tehas_ports::reach::edge::Values {
+        project: "octocat/hello".to_string(),
+        scope: None,
+        code: None,
+        back: None,
+        name: None,
+        client: None,
+    };
+    assert!(
+        row.render(&reach, &values, &tehas_ports::reach::edge::Taken::default())
+            .is_err(),
+        "a call that gave no id word fills no standing row: the host fills the word from the call alone, never the component's"
     );
 }
 
@@ -543,11 +567,58 @@ fn the_frozen_permission_route_stands_whole() {
     );
     let standing = entry_operations("identity.standing");
     assert!(
-        standing.contains(&"identity.user_by_id".to_string())
+        standing.contains(&"identity.standing_account".to_string())
             && standing.contains(&"identity.standing_permission".to_string())
-            && !standing.contains(&"identity.permission".to_string()),
-        "the standing entry sends the account read and the taken permission read, and the frozen operation no more"
+            && !standing.contains(&"identity.permission".to_string())
+            && !standing.contains(&"identity.user_by_id".to_string()),
+        "the standing entry sends its two reads on its own routes, and the frozen operation or the shared one no more"
     );
+    // The shared route rides its three shared entries alone, back at the
+    // component's id word (the cure of 2026-12-19, tehas-app/tehas-
+    // factory#5243): a shared row flipped to the call's own word would
+    // answer the assign, the filed-by and the assignable reads with an
+    // id the caller picked, and the table's equality law refuses it.
+    assert_eq!(
+        words(&route("identity.user_by_id")),
+        BTreeSet::from([("id".to_string(), "bigid".to_string(), "adapter".to_string())]),
+        "the shared route keeps the id the component names"
+    );
+    let mut owners: Vec<String> = table()["methods"]
+        .as_object()
+        .expect("the methods map")
+        .iter()
+        .filter(|(_, e)| {
+            e["operations"]
+                .as_array()
+                .expect("an entry's operations")
+                .iter()
+                .any(|o| o == "identity.user_by_id")
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    owners.sort();
+    assert_eq!(
+        owners,
+        vec![
+            "identity.assignable".to_string(),
+            "ticket-writes.assign".to_string(),
+            "tickets.filed_by".to_string()
+        ],
+        "the shared route rides its three shared entries alone, not the standing entry"
+    );
+    // The standing account route is its twin in the table: same method
+    // and path, its id the call's own word, the factory credential.
+    assert_eq!(
+        words(&route("identity.standing_account")),
+        BTreeSet::from([(
+            "id".to_string(),
+            "bigid".to_string(),
+            "argument".to_string()
+        )]),
+        "the standing account route fills its id from the call"
+    );
+    assert_eq!(route("identity.standing_account")["path"], "/user/{id}");
+    assert_eq!(route("identity.standing_account")["credential"], "factory");
 }
 
 /// (BC4.) The no-show refusal, a new law: the collaborator permission

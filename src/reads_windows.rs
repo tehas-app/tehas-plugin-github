@@ -194,7 +194,13 @@ fn issue_of(answer: &Value) -> Got<(&Value, Option<u64>)> {
         .get("repository")
         .filter(|r| r.is_object())
         .ok_or(Unread::Malformed)?;
-    let here = repository.get("databaseId").and_then(Value::as_u64);
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(
+        repository
+            .get("databaseId")
+            .and_then(Value::as_u64)
+            .ok_or(Unread::Malformed)?,
+    );
     let issue = repository
         .get("issue")
         .filter(|i| i.is_object())

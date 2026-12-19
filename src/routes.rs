@@ -285,6 +285,20 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
             }
             Ok(())
         }
+        "filename" => {
+            if value.is_empty()
+                || value.len() > 255
+                || value == "."
+                || value == ".."
+                || value.contains(['/', '?', '#', '%', '\\'])
+                || !value.bytes().all(|b| (0x21..=0x7e).contains(&b))
+            {
+                return bad(
+                    "a filename is one to two hundred fifty-five bytes of visible ASCII, no separator of an address, and never the lone dot nor its double",
+                );
+            }
+            Ok(())
+        }
         "label" => {
             if value.is_empty()
                 || value.len() > 50
@@ -505,7 +519,18 @@ impl Mapping {
                         // carries none: the load fails closed rather
                         // than let the host fill a taken word from the
                         // installation account (tehas-plugin-github#238).
-                        "taken" => credential_word(r, v) && r.credential != "factory",
+                        // The one admitted exception, the manager's
+                        // ruling of 2026-12-19 (tehas-app/tehas-factory
+                        // #5243): the standing permission route alone
+                        // may carry its taken word under the factory
+                        // credential, and there only the word the pin
+                        // table holds by route, name, type and position
+                        // [`CREDENTIAL_WORDS`].
+                        "taken" => {
+                            credential_word(r, v)
+                                && (r.credential != "factory"
+                                    || r.operation == STANDING_PERMISSION_ROUTE)
+                        }
                         "holder" => writes && credential_word(r, v),
                         _ => false,
                     })
@@ -676,6 +701,12 @@ pub fn path_row(write: &str) -> Option<&'static Carrier> {
 // another route, of another type, or of a position the row does not
 // spell refuses the whole mapping at [`load`], fail closed.
 
+/// The one route of the factory credential that may carry a taken
+/// word: the standing permission read, and there only the word the
+/// pin table [`CREDENTIAL_WORDS`] holds for it (tehas-app/tehas-factory
+/// #5243; every other route keeps the rule of tehas-plugin-github#238).
+const STANDING_PERMISSION_ROUTE: &str = "identity.standing_permission";
+
 /// One word a credential row spells: the route it stands on, the
 /// name, its type, its source word, and whether the route's template
 /// holds it as a path segment (a word the row sends in its body
@@ -686,9 +717,12 @@ const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 11] = [
     ("credentials.token", "name", "text(100)", "instance", false),
     ("credentials.bot", "bot", "login", "taken", true),
     // The standing read's own words: the instance pair under the row's
-    // own name and the login of the account the taken person credential
-    // belongs to, admitted on this route alone, the taken word never on
-    // the factory credential (tehas-plugin-github#238).
+    // own name and the login of the account the caller named,
+    // admitted on this route alone; the taken word stays refused on the
+    // factory credential everywhere else (tehas-plugin-github#238, the
+    // exception tehas-app/tehas-factory#5243). The taken login comes
+    // from the host's own reading of the account row. The host compares
+    // the id of both answers with the argument.
     (
         "identity.standing_permission",
         "name",
@@ -856,6 +890,118 @@ const WRITE_SET: [(&str, bool); 25] = [
     ("credentials.token", false),
     ("credentials.exchange", false),
     ("credentials.manifest", false),
+];
+
+/// The write methods the export calls, named once here: every call site
+/// in `adapter_export` takes one of these words, and one law holds the
+/// list against the `methods` map of the committed mapping, each name an
+/// entry whose count of writes is one or more and every entry of writes
+/// a name here. The three realms' entries answer under their own word:
+/// `ticket-writes.*`, `blueprint-writes.*` and `code-host-writes.*`.
+pub mod write_methods {
+    /// `ticket_writes.apply`: the step of parts, one count.
+    pub const TICKET_APPLY: &str = "ticket-writes.apply";
+    /// `ticket_writes.mark`.
+    pub const TICKET_MARK: &str = "ticket-writes.mark";
+    /// `ticket_writes.unmark`.
+    pub const TICKET_UNMARK: &str = "ticket-writes.unmark";
+    /// `ticket_writes.ensure-mark`.
+    pub const TICKET_ENSURE_MARK: &str = "ticket-writes.ensure_mark";
+    /// `ticket_writes.prepare`: the held marks, made and coloured.
+    pub const TICKET_PREPARE: &str = "ticket-writes.prepare";
+    /// `ticket_writes.prepare-one`.
+    pub const TICKET_PREPARE_ONE: &str = "ticket-writes.prepare_one";
+    /// `ticket_writes.close`.
+    pub const TICKET_CLOSE: &str = "ticket-writes.close";
+    /// `ticket_writes.close-at`.
+    pub const TICKET_CLOSE_AT: &str = "ticket-writes.close_at";
+    /// `ticket_writes.note`.
+    pub const TICKET_NOTE: &str = "ticket-writes.note";
+    /// `ticket_writes.edit`.
+    pub const TICKET_EDIT: &str = "ticket-writes.edit";
+    /// `ticket_writes.set-kind`.
+    pub const TICKET_SET_KIND: &str = "ticket-writes.set_kind";
+    /// `ticket_writes.set-target`.
+    pub const TICKET_SET_TARGET: &str = "ticket-writes.set_target";
+    /// `ticket_writes.new-target`.
+    pub const TICKET_NEW_TARGET: &str = "ticket-writes.new_target";
+    /// `ticket_writes.file`.
+    pub const TICKET_FILE: &str = "ticket-writes.file";
+    /// `ticket_writes.assign`.
+    pub const TICKET_ASSIGN: &str = "ticket-writes.assign";
+    /// `ticket_writes.edit-target`.
+    pub const TICKET_EDIT_TARGET: &str = "ticket-writes.edit_target";
+    /// `ticket_writes.add-part`.
+    pub const TICKET_ADD_PART: &str = "ticket-writes.add_part";
+    /// `ticket_writes.wait-on`.
+    pub const TICKET_WAIT_ON: &str = "ticket-writes.wait_on";
+    /// `ticket_writes.stop-waiting`.
+    pub const TICKET_STOP_WAITING: &str = "ticket-writes.stop_waiting";
+    /// `blueprint_writes.open`.
+    pub const BLUEPRINT_OPEN: &str = "blueprint-writes.open";
+    /// `blueprint_writes.edit`.
+    pub const BLUEPRINT_EDIT: &str = "blueprint-writes.edit";
+    /// `blueprint_writes.comment`.
+    pub const BLUEPRINT_COMMENT: &str = "blueprint-writes.comment";
+    /// `blueprint_writes.edit-comment`.
+    pub const BLUEPRINT_EDIT_COMMENT: &str = "blueprint-writes.edit_comment";
+    /// `code_host_writes.open-change`.
+    pub const CODE_HOST_OPEN_CHANGE: &str = "code-host-writes.open_change";
+    /// `code_host_writes.mark-change`.
+    pub const CODE_HOST_MARK_CHANGE: &str = "code-host-writes.mark_change";
+    /// `code_host_writes.propose`: the files, the commit, the branch
+    /// and the change, one count.
+    pub const CODE_HOST_PROPOSE: &str = "code-host-writes.propose";
+    /// `code_host_writes.unmark-change`.
+    pub const CODE_HOST_UNMARK_CHANGE: &str = "code-host-writes.unmark_change";
+    /// `code_host_writes.comment-change`.
+    pub const CODE_HOST_COMMENT_CHANGE: &str = "code-host-writes.comment_change";
+    /// `code_host_writes.edit-change`.
+    pub const CODE_HOST_EDIT_CHANGE: &str = "code-host-writes.edit_change";
+    /// `code_host_writes.close-change`.
+    pub const CODE_HOST_CLOSE_CHANGE: &str = "code-host-writes.close_change";
+    /// `code_host_writes.merge`.
+    pub const CODE_HOST_MERGE: &str = "code-host-writes.merge";
+    /// `code_host_writes.tag`.
+    pub const CODE_HOST_TAG: &str = "code-host-writes.tag";
+}
+
+/// The one list of [`write_methods`]: the write methods the export
+/// calls, each name once. The law `the_write_methods_are_the_entries_of_writes`
+/// in `tests/methods_laws.rs` holds it to the `methods` map both ways.
+pub const WRITE_METHODS: [&str; 32] = [
+    write_methods::TICKET_APPLY,
+    write_methods::TICKET_MARK,
+    write_methods::TICKET_UNMARK,
+    write_methods::TICKET_ENSURE_MARK,
+    write_methods::TICKET_PREPARE,
+    write_methods::TICKET_PREPARE_ONE,
+    write_methods::TICKET_CLOSE,
+    write_methods::TICKET_CLOSE_AT,
+    write_methods::TICKET_NOTE,
+    write_methods::TICKET_EDIT,
+    write_methods::TICKET_SET_KIND,
+    write_methods::TICKET_SET_TARGET,
+    write_methods::TICKET_NEW_TARGET,
+    write_methods::TICKET_FILE,
+    write_methods::TICKET_ASSIGN,
+    write_methods::TICKET_EDIT_TARGET,
+    write_methods::TICKET_ADD_PART,
+    write_methods::TICKET_WAIT_ON,
+    write_methods::TICKET_STOP_WAITING,
+    write_methods::BLUEPRINT_OPEN,
+    write_methods::BLUEPRINT_EDIT,
+    write_methods::BLUEPRINT_COMMENT,
+    write_methods::BLUEPRINT_EDIT_COMMENT,
+    write_methods::CODE_HOST_OPEN_CHANGE,
+    write_methods::CODE_HOST_MARK_CHANGE,
+    write_methods::CODE_HOST_PROPOSE,
+    write_methods::CODE_HOST_UNMARK_CHANGE,
+    write_methods::CODE_HOST_COMMENT_CHANGE,
+    write_methods::CODE_HOST_EDIT_CHANGE,
+    write_methods::CODE_HOST_CLOSE_CHANGE,
+    write_methods::CODE_HOST_MERGE,
+    write_methods::CODE_HOST_TAG,
 ];
 
 // ------------------------------------------- the shell's one request builder
@@ -1688,12 +1834,49 @@ mod tests {
     fn the_exact_rows_and_their_routes_are_equal() {
         let m = committed();
         let r = reach();
+        // The operations of each entry of the table's methods map: a row
+        // pairs with the route its own methods name, so the standing
+        // rows bind to their own routes and every other row to its own
+        // (the ruling of 2026-12-19 on tehas-app/tehas-factory#5243);
+        // a row whose path no entry names keeps the table's route of
+        // that path, the credential rows pairing in
+        // `tests/app_setup_laws.rs`.
+        let entries: Vec<(String, Vec<String>)> =
+            serde_json::from_str::<serde_json::Value>(include_str!("routes.json"))
+                .expect("the table reads")["methods"]
+                .as_object()
+                .expect("the methods map")
+                .iter()
+                .map(|(name, entry)| {
+                    (
+                        name.clone(),
+                        entry["operations"]
+                            .as_array()
+                            .map(|ops| {
+                                ops.iter()
+                                    .map(|o| o.as_str().expect("an operation word").to_string())
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    )
+                })
+                .collect();
+        let names_route = |operation: &str, methods: &[String]| -> bool {
+            entries.iter().any(|(name, ops)| {
+                methods.iter().any(|m| m == name) && ops.iter().any(|o| o == operation)
+            })
+        };
         for row in &r.exact {
-            let route = m.routes.iter().find(|x| {
+            let fits = |x: &Route| {
                 x.origin == row.origin
                     && x.method.as_deref() == Some(row.method.as_str())
                     && x.path.as_deref() == Some(row.path.as_str())
-            });
+            };
+            let route = m
+                .routes
+                .iter()
+                .find(|x| fits(x) && names_route(&x.operation, &row.methods))
+                .or_else(|| m.routes.iter().find(|x| fits(x)));
             assert!(
                 route.is_some(),
                 "{} {} names no route of the table",
@@ -2031,8 +2214,8 @@ mod tests {
             "the route is its three host words and nothing else"
         );
         assert_eq!(
-            route.credential, "taken",
-            "the word names the taken account's own login"
+            route.credential, "factory",
+            "the row answers under the standing entry with the factory credential; the taken login is the host's own word, admitted on this route alone by the pin"
         );
         let built = request(&m, "identity.standing_permission", &call(&[], &[]))
             .expect("the host fills every word of the route");
@@ -2070,8 +2253,9 @@ mod tests {
             "the frozen route keeps its adapter login"
         );
         // And the account word stands on its route alone: no other
-        // route of the table asks the taken account login of the
-        // permission path.
+        // route of the table asks the taken account login at all, and
+        // the pin holds it to this route, this name, this type and the
+        // path place alone.
         for r in m
             .routes
             .iter()
@@ -2079,12 +2263,7 @@ mod tests {
         {
             for v in r.variables.iter().filter(|v| v.source == "taken") {
                 assert!(
-                    !(v.name == "account-login"
-                        && v.ty == "login"
-                        && r.credential == "taken"
-                        && r.path
-                            .as_deref()
-                            .is_some_and(|p| p.ends_with("/permission"))),
+                    !(v.name == "account-login" && v.ty == "login"),
                     "{} asks the standing account word too",
                     r.operation
                 );
@@ -2093,46 +2272,113 @@ mod tests {
     }
 
     /// The taken word is the taken credential's own figure, so a route
-    /// of the factory credential carries none: the load fails closed on
-    /// that nonsense shape, never falling the host back to the
-    /// installation account (tehas-plugin-github#238). The committed
-    /// mapping loads whole: no committed route carries a taken word on
-    /// the factory credential, and the word pinned to the standing
-    /// permission route is refused on a route of any other name.
+    /// of the factory credential carries none (tehas-plugin-github#238)
+    /// but the one admitted exception, the standing permission route
+    /// (the ruling of 2026-12-19 on tehas-app/tehas-factory#5243), and
+    /// there only the word the pin table holds by route, name, type and
+    /// position. The committed mapping loads whole with that route of
+    /// the factory credential; the same shape on any other operation
+    /// refuses the load, the pinned route with another word, another
+    /// type or another place refuses it, and a taken word on any other
+    /// factory route stays refused.
     #[test]
     fn a_taken_word_on_the_factory_credential_refuses_the_load() {
-        let committed_text = include_str!("routes.json");
-        let mut table: serde_json::Value =
-            serde_json::from_str(committed_text).expect("the committed table reads");
-        {
-            let routes = table["routes"]
-                .as_array_mut()
-                .expect("the routes of the table");
-            let route = routes
-                .iter_mut()
-                .find(|r| r["operation"] == "identity.standing_permission")
-                .expect("the standing permission route");
-            route["credential"] = serde_json::Value::String("factory".to_string());
+        fn mutate(change: impl FnOnce(&mut serde_json::Value)) -> String {
+            let mut table: serde_json::Value = serde_json::from_str(include_str!("routes.json"))
+                .expect("the committed table reads");
+            change(&mut table);
+            table.to_string()
         }
+        let standing = |table: &serde_json::Value| -> usize {
+            table["routes"]
+                .as_array()
+                .expect("the routes of the table")
+                .iter()
+                .position(|r| r["operation"] == "identity.standing_permission")
+                .expect("the standing permission route")
+        };
         assert!(
-            load(&table.to_string()).is_err(),
-            "a taken word on the factory credential fails the load closed"
+            load(include_str!("routes.json")).is_ok(),
+            "the committed mapping loads whole, the pinned taken word of the standing permission route of the factory credential among them"
         );
+        // The same shape on any other operation refuses the whole load.
         assert!(
-            load(committed_text).is_ok(),
-            "the committed mapping loads whole"
-        );
-        let text = r#"{"mapping":1,"origins":[{"id":"api","host":"h","credential":"factory"}],
-            "routes":[{"operation":"op","kind":"rest","method":"GET",
-            "path":"/repos/{owner}/{repo}/collaborators/{account-login}/permission",
-            "origin":"api","pools":["calls"],
-            "credential":"taken","variables":[
-            {"name":"owner","ty":"word","source":"instance"},
-            {"name":"repo","ty":"word","source":"instance"},
-            {"name":"account-login","ty":"login","source":"taken"}]}]}"#;
-        assert!(
-            load(text).is_err(),
+            load(&mutate(|t| {
+                let at = standing(t);
+                t["routes"][at]["operation"] =
+                    serde_json::Value::String("identity.standing_twin".to_string());
+            }))
+            .is_err(),
             "the word stands on its pinned route alone"
+        );
+        // The pinned route with another word refuses it.
+        assert!(
+            load(&mutate(|t| {
+                let at = standing(t);
+                t["routes"][at]["variables"][2]["name"] =
+                    serde_json::Value::String("bot".to_string());
+            }))
+            .is_err(),
+            "the pin names the word, never another"
+        );
+        // The pinned route with a word of another type refuses it.
+        assert!(
+            load(&mutate(|t| {
+                let at = standing(t);
+                t["routes"][at]["variables"][2]["ty"] =
+                    serde_json::Value::String("text(100)".to_string());
+            }))
+            .is_err(),
+            "the pin names the type, never another"
+        );
+        // The pinned route with the word out of the path refuses it.
+        assert!(
+            load(&mutate(|t| {
+                let at = standing(t);
+                t["routes"][at]["path"] = serde_json::Value::String(
+                    "/repos/{owner}/{name}/collaborators/permission".to_string(),
+                );
+            }))
+            .is_err(),
+            "the pin names the place, never another"
+        );
+        // A taken word on any other factory route stays refused (238).
+        assert!(
+            load(&mutate(|t| {
+                let routes = t["routes"].as_array_mut().expect("the routes of the table");
+                let frozen = routes
+                    .iter_mut()
+                    .find(|r| r["operation"] == "identity.permission")
+                    .expect("the frozen route stands");
+                frozen["path"] = serde_json::Value::String(
+                    "/repos/{owner}/{repo}/collaborators/{account-login}/permission".to_string(),
+                );
+                frozen["variables"]
+                    .as_array_mut()
+                    .expect("the frozen route's variables")
+                    .push(serde_json::json!({"name": "account-login", "ty": "login", "source": "taken"}));
+            }))
+            .is_err(),
+            "a taken word on another factory route fails the load closed, never falling the host back to the installation account"
+        );
+        // The clause that bars a taken word on the factory credential
+        // holds its own case: the bot's taken login with nothing else
+        // changed. The bot route keeps its taken credential; making it
+        // a factory route puts its taken word on the factory credential
+        // off the pinned route, and the load refuses (the bar of
+        // tehas-plugin-github#238, the single exception of
+        // tehas-app/tehas-factory#5243).
+        assert!(
+            load(&mutate(|t| {
+                let routes = t["routes"].as_array_mut().expect("the routes of the table");
+                let bot = routes
+                    .iter_mut()
+                    .find(|r| r["operation"] == "credentials.bot")
+                    .expect("the bot route stands");
+                bot["credential"] = serde_json::Value::String("factory".to_string());
+            }))
+            .is_err(),
+            "the bot keeps its taken credential: a taken word under the factory credential stands on the pinned route alone"
         );
     }
 
@@ -2179,6 +2425,151 @@ mod tests {
         assert!(check_value("cursor", "c=c ").is_err(), "a space is none");
         assert!(check_value("cursor", "c%c").is_err(), "an escape is none");
         assert!(check_value("cursor", "v1:abc").is_err(), "a colon is none");
+    }
+
+    /// The file kind is known to the validator, whole: the names the
+    /// stores keep are Ok, the separators of an address, a lone dot and
+    /// an invisible byte are refused, and the four rows of the shipped
+    /// mapping declare the kind on their file word
+    /// (tehas-app/tehas-plugin-github#295).
+    #[test]
+    fn the_file_kind_is_known_to_the_validator() {
+        for name in [
+            "Cargo.lock",
+            ".env.example",
+            "report..txt",
+            "photo.png",
+            "x.",
+            ".hidden",
+        ] {
+            assert!(
+                check_value("filename", name).is_ok(),
+                "{name} is a file of the stores"
+            );
+        }
+        for name in [
+            "",
+            ".",
+            "..",
+            "a/b",
+            "a\\b",
+            "a?b",
+            "a#b",
+            "a%b",
+            "a b",
+            &"c".repeat(256),
+        ] {
+            assert!(
+                check_value("filename", name).is_err(),
+                "{name} is no file of the stores"
+            );
+        }
+        let m = committed();
+        for op in [
+            "blueprints.user_file",
+            "blueprints.repo_file",
+            "blueprints.image",
+            "blueprints.user_asset_s3",
+        ] {
+            let route = m.route(op).expect("the row stands");
+            assert!(
+                route.variables.iter().any(|v| v.ty == "filename"),
+                "{op} declares the file kind on its file word"
+            );
+        }
+    }
+
+    /// A plain png of the shipped mapping builds its sink's request:
+    /// the file name fills its template part beside the number, the
+    /// path goes as the mapping names it, and no word of the host's
+    /// stands among the caller's.
+    #[test]
+    fn a_plain_png_of_the_shipped_mapping_builds_its_request() {
+        let m = committed();
+        let call = Call {
+            arguments: vec![
+                ("no".to_string(), "21".to_string()),
+                ("file".to_string(), "photo.png".to_string()),
+            ],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        let out =
+            request(&m, "blueprints.user_file", &call).expect("a plain png fills the file route");
+        assert_eq!(out.path, "/user-attachments/files/{no}/{file}");
+        assert_eq!(
+            out.args,
+            vec![
+                ("no".to_string(), "21".to_string()),
+                ("file".to_string(), "photo.png".to_string()),
+            ]
+        );
+    }
+
+    /// The walking law over the shipped mapping: every kind word a
+    /// route declares is either read by the validator or stands on
+    /// the list below as a named exception, each with its reason
+    /// beside it. That law would have caught filename: the file kind
+    /// of the stores walked unknown until
+    /// tehas-app/tehas-plugin-github#295 gave it its arm.
+    #[test]
+    fn every_kind_word_of_the_mapping_is_known_or_named() {
+        // The kinds the validator does not read, each named with its
+        // reason: the host fills these words at the last trusted hop
+        // and no sink ever asks them, so no arm is owed and none is
+        // silently admitted by this law.
+        const EXCEPTIONS: [(&str, &str); 8] = [
+            (
+                "bool",
+                "the host fills the use words of a persisted operation",
+            ),
+            ("client", "the host fills the credential's client words"),
+            ("code", "the host fills the sign-in code at the callback"),
+            ("link", "the host fills the callback address"),
+            (
+                "list(text(32))",
+                "the host fills the state and type lists of a persisted operation",
+            ),
+            (
+                "list(text(32))?",
+                "the host fills the optional state list of a persisted operation",
+            ),
+            (
+                "list(text(255))?",
+                "the host fills the optional label list of a persisted operation",
+            ),
+            (
+                "text(255)?",
+                "the host fills the optional scalars of a persisted operation",
+            ),
+        ];
+        let m = committed();
+        let mut unknown: Vec<&str> = Vec::new();
+        for route in &m.routes {
+            for var in &route.variables {
+                let read = check_value(&var.ty, "probe");
+                if matches!(&read, Err(why) if why.ends_with("names no typed value of the mapping"))
+                    && !unknown.contains(&var.ty.as_str())
+                {
+                    unknown.push(&var.ty);
+                }
+            }
+        }
+        unknown.sort();
+        let mut named: Vec<&str> = EXCEPTIONS.iter().map(|(word, _)| *word).collect();
+        named.sort();
+        assert_eq!(
+            unknown, named,
+            "every kind word of the mapping is known to the validator or named as an exception"
+        );
+        for (word, reason) in EXCEPTIONS {
+            assert!(
+                !reason.is_empty(),
+                "{word} stands on the list with its reason"
+            );
+        }
     }
 
     /// The carrier table's law: every row names its five things and a

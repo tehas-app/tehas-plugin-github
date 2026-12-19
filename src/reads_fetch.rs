@@ -6,13 +6,19 @@
 //! whole address, before any request. A value is one segment held to
 //! the factory's plain rule: no slash, no whole-dot part, no escaped
 //! slash, backslash or dot, every escape a whole one. A value of the
-//! segment's tag type is held to what the type itself refuses, on its
-//! decoded value: the host encodes what it sends, so the walk hands
-//! the host the word plain with no percent of the link left in it,
-//! and a name that begins with a dot, ends with a dot or ends with
-//! .lock, holds a slash, a space, a control byte, a question mark, a
-//! hash or a percent, or decodes to nothing at all, is no file of the
-//! stores. The last three refusals came with
+//! segment's kind is held to what the kind itself refuses, on its
+//! DECODED value, which is what the host sends: the host encodes what
+//! it is given, so the walk hands the host the word plain with no
+//! percent of the link left in it. A file of the stores is held to
+//! the host's rule for a file, the filename kind of the mapping: one
+//! to two hundred fifty-five bytes of visible ASCII, no separator of
+//! an address, and never the lone dot nor its double; the names the
+//! stores keep, a dot in front, a dot at the end and the lock word
+//! alike, are fetched by their real names
+//! (tehas-app/tehas-plugin-github#295). An asset id is a value of
+//! the tag type and stays held to the tag rule, which refuses a dot
+//! in front, a dot at the end and the lock word. The refusals of a
+//! question mark, a hash and a percent came with
 //! tehas-app/tehas-plugin-github#97: on a fetch the host encodes what
 //! it sends, and the host refuses a question mark, a hash and a
 //! percent in a part of a path, so a decoded name that holds one of
@@ -55,7 +61,7 @@ pub fn plan(link: &str, owner: &str, repo: &str) -> Option<Plan> {
                 arguments: vec![("id".to_string(), id)],
             }),
             ["user-attachments", "files", no, file] => bigid(no)
-                .then(|| tag_value(file))
+                .then(|| filename_value(file))
                 .flatten()
                 .map(|file| Plan {
                     method: "fetch-files",
@@ -72,7 +78,7 @@ pub fn plan(link: &str, owner: &str, repo: &str) -> Option<Plan> {
             }
             [who, which, "files", no, file] => {
                 (*who == owner && *which == repo && bigid(no) && tag(repo))
-                    .then(|| tag_value(file))
+                    .then(|| filename_value(file))
                     .flatten()
                     .map(|file| Plan {
                         method: "fetch-repo-files",
@@ -84,7 +90,7 @@ pub fn plan(link: &str, owner: &str, repo: &str) -> Option<Plan> {
     }
     let parts: Vec<&str> = path(link.strip_prefix(IMAGES)?)?.split('/').collect();
     match parts.as_slice() {
-        [uid, file] if number(uid) => tag_value(file).map(|file| Plan {
+        [uid, file] if number(uid) => filename_value(file).map(|file| Plan {
             method: "fetch-images",
             arguments: vec![
                 ("uid".to_string(), uid.to_string()),
@@ -130,6 +136,25 @@ fn tag_value(word: &str) -> Option<String> {
     {
         return None;
     }
+    Some(value)
+}
+
+/// A file name of the stores handed to the host decoded. Every escape
+/// must be a whole one (the walk held the word's shape before this),
+/// and the rule of the host is held to the DECODED name, which is
+/// what the host sends: the filename kind of the mapping, one to two
+/// hundred fifty-five bytes of visible ASCII, no separator of an
+/// address, and never the lone dot nor its double. The names the
+/// stores keep ride this rule whole, and a name written with an
+/// escape of a plus is a name with a plus
+/// (tehas-app/tehas-plugin-github#295). The rule stands in one place,
+/// with the kind, in [`crate::routes::check_value`].
+fn filename_value(word: &str) -> Option<String> {
+    if !text(word) {
+        return None;
+    }
+    let value = decoded(word)?;
+    crate::routes::check_value("filename", &value).ok()?;
     Some(value)
 }
 

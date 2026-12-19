@@ -1300,3 +1300,63 @@ fn walk_filter(states: world::ChangeStates) -> wit_site::ChangeFilter {
 fn recording_of(name: &str) -> Vec<u8> {
     answer_of(&format!("code-host/{name}"), Form::Body).body
 }
+
+/// The closing filter and the author account id of the changes read are
+/// words the component decides before any ask and holds by value: a
+/// closing word or an account id that is no number is the ports'
+/// `Refused(Invalid)` with nothing asked, and a word of leading zeros
+/// names the number it stands for: a closing word of `07` takes the
+/// change closing blueprint 7, and an account id of `0102` is the
+/// author of id 102, never a word asked as it stands and answered with
+/// an empty list.
+#[test]
+fn the_changes_filter_words_are_refused_unasked_or_taken_by_value() {
+    name_the_project();
+    let mut node = walked_node(21, Some(102), "2026-01-02T00:00:00Z");
+    node["closingIssuesReferences"] = serde_json::json!({
+        "totalCount": 1,
+        "nodes": [{"number": 7,
+                   "repository": {"databaseId": 7, "nameWithOwner": "acme/widget"}}],
+    });
+    let page = walked_page(1, false, None, vec![node]);
+    let filter = |closing: &[&str], account: Option<&str>| wit_site::ChangeFilter {
+        closing: closing.iter().map(|w| w.to_string()).collect(),
+        author: account.map(|id| world::Author::Account(id.to_string())),
+        ..walk_filter(world::ChangeStates::All)
+    };
+    let (got, asked) = through(vec![super::tests::answered(200, &[], &page)], || {
+        CodeHost::default().changes(filter(&["07"], None), 100)
+    });
+    let nos: Vec<String> = got
+        .expect("the 07 closing shape names the number it stands for")
+        .into_iter()
+        .map(|c| c.no)
+        .collect();
+    assert_eq!(nos, ["21"]);
+    assert_eq!(asked.len(), 1);
+    let (got, asked) = through(vec![super::tests::answered(200, &[], &page)], || {
+        CodeHost::default().changes(filter(&[], Some("0102")), 100)
+    });
+    let nos: Vec<String> = got
+        .expect("the 0102 account shape names the id it stands for")
+        .into_iter()
+        .map(|c| c.no)
+        .collect();
+    assert_eq!(nos, ["21"]);
+    assert_eq!(asked.len(), 1);
+    for (what, closing, account) in [
+        ("a closing word of no number", &["7x"][..], None),
+        ("an empty closing word", &[""][..], None),
+        ("an account id of no number", &[][..], Some("10a")),
+    ] {
+        let (got, asked) = through(Vec::new(), || {
+            CodeHost::default().changes(filter(closing, account), 100)
+        });
+        let refused = got.expect_err(what);
+        assert!(
+            matches!(refused, wit_site::Outcome::Refused(world::Refusal::Invalid)),
+            "{what}: {refused:?}"
+        );
+        assert!(asked.is_empty(), "{what} asked the site");
+    }
+}

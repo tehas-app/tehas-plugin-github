@@ -253,6 +253,30 @@ pub fn foreign_text(text: &str) -> bool {
     wrappers(text) > 0 || !crate::reads_rest::read_markers(text).1.is_empty()
 }
 
+/// Whether `new` and `now` are the same bytes once every CRLF has been
+/// made an LF: the site's own line ends are its keeping, so an edit
+/// that differs only in them is no change and is not sent; a carriage
+/// return that stands alone in the body is a byte of the text, so an
+/// edit that adds or sheds one is a change and must go.
+pub fn kept_after_crlf(new: &str, now: &str) -> bool {
+    new.replace("\r\n", "\n") == now.replace("\r\n", "\n")
+}
+
+/// Whether the body `again` a site read back is the body `sent` as the
+/// site kept it, and no longer the body `before` that stood before the
+/// edit: the bytes sent, their lone carriage returns kept, turned into
+/// line feeds, or shed — a line end the site does not hold is the
+/// site's to keep, and a body whose bytes the call sent, no longer the
+/// old ones, says the edit landed. A body equal to `before` is no such
+/// answer: nothing there changed.
+pub fn kept_as_sent(again: &str, sent: &str, before: &str) -> bool {
+    again != before
+        && (kept_after_crlf(again, sent)
+            || again.replace("\r\n", "\n").replace('\r', "\n")
+                == sent.replace("\r\n", "\n").replace('\r', "\n")
+            || again.replace("\r\n", "\n") == sent.replace("\r\n", "\n").replace('\r', ""))
+}
+
 // ------------------------------------------------- the text and layout
 
 /// The body of `text` and `markers` written on the item `item`, as the

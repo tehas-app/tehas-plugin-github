@@ -4893,6 +4893,24 @@
       ]
     },
     {
+      "operation": "identity.standing_account",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/user/{id}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "id",
+          "ty": "bigid",
+          "source": "argument"
+        }
+      ]
+    },
+    {
       "operation": "identity.standing_permission",
       "kind": "rest",
       "method": "GET",
@@ -4901,7 +4919,7 @@
       "pools": [
         "calls"
       ],
-      "credential": "taken",
+      "credential": "factory",
       "variables": [
         {
           "name": "owner",
@@ -5026,7 +5044,7 @@
         },
         {
           "name": "file",
-          "ty": "tag",
+          "ty": "filename",
           "source": "adapter"
         }
       ]
@@ -5098,7 +5116,7 @@
         },
         {
           "name": "file",
-          "ty": "tag",
+          "ty": "filename",
           "source": "adapter"
         }
       ]
@@ -5124,7 +5142,7 @@
         },
         {
           "name": "file",
-          "ty": "tag",
+          "ty": "filename",
           "source": "adapter"
         }
       ]
@@ -5150,7 +5168,7 @@
         },
         {
           "name": "file",
-          "ty": "tag",
+          "ty": "filename",
           "source": "adapter"
         }
       ]
@@ -5410,7 +5428,7 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "identity.user_by_id",
+        "identity.standing_account",
         "identity.standing_permission"
       ]
     },

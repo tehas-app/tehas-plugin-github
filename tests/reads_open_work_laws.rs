@@ -783,3 +783,41 @@ fn reads_open_work_a_closer_past_what_one_question_asks_fails_its_item() {
         "the closer whose labels are a hundred and one over the one it gives is no digest"
     );
 }
+
+/// The queue documents select the project's id beside their rows, plain
+/// and with the history and the closing changes beside them: an answer
+/// that names no project is no answer of them, `Unread(Malformed)`,
+/// never a queue whose parts and closers could compare two missing ids
+/// as equal.
+#[test]
+fn reads_open_work_a_page_that_names_no_project_is_malformed() {
+    let body = recorded("work/closing-many/work-first.json");
+    let mut answer: Value = serde_json::from_slice(&body).expect("the recording is json");
+    let removed = answer["data"]["repository"]
+        .as_object_mut()
+        .expect("a project")
+        .remove("databaseId");
+    assert!(
+        removed.is_some(),
+        "the recording names the project by its id"
+    );
+    let no_id = serde_json::to_vec(&answer).expect("the answer is json");
+    for (what, read) in [
+        (
+            "events",
+            reads_open_work::open_work_events as fn(&[u8]) -> _,
+        ),
+        ("changes", reads_open_work::open_work_changes),
+        ("both", reads_open_work::open_work_events_changes),
+    ] {
+        assert_eq!(
+            read(&no_id).err(),
+            Some(Unread::Malformed),
+            "the queue with {what} of no project"
+        );
+        assert!(
+            read(&body).is_ok(),
+            "the queue with {what} reads with its id"
+        );
+    }
+}
