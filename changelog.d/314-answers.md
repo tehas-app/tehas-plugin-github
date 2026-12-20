@@ -9,8 +9,10 @@
   before read it as an answer that cannot be read. Through the
   factory's host none reaches it: the host follows a read's redirect
   only onto a route of the call in flight and refuses any other once
-  sent, which the plugin reads as `Unavailable`. An issue moved to
-  another repository is therefore told as unavailable, not as moved.
+  sent, which the plugin reads as `Unavailable`. A REST read of an
+  issue moved to another repository, which GitHub redirects to a
+  `/repositories/` path no route names, is therefore told as
+  unavailable, not as moved.
 - A check run whose App no longer exists (the site answers
   `"app": null`) is kept: the run reads as no run of any standing App,
   and the list beside it stays readable, where it before made the
