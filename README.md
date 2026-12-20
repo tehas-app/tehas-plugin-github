@@ -1,17 +1,14 @@
 # tehas-plugin-github
 
 The GitHub adapter of tehas, delivered as a blessed adapter plugin
-(`kind: "adapter"`) that implements the `tehas:adapter@2.0.0` world: the
+(`kind: "adapter"`) that implements the `tehas:adapter@3.0.0` world: the
 one implementation of the GitHub port, called by the core on its own
 path.
 
-This is the landing repository for the port that the epic
+The code came here from tehas-factory, from the port that the epic
 [tehas-app/tehas-factory#3321](https://github.com/tehas-app/tehas-factory/issues/3321)
-spiked and is porting. It holds the skeleton today: the manifest, the
-architecture test and the gate. The code stays in tehas-factory's
-`console/github` while it is split into a pure decision core and one
-`http.request` shell module there, and moves here in one step with
-tehas-factory#3326.
+spiked, in one step with tehas-factory#3326. The factory holds no copy
+of it any more.
 
 - The rules this plugin meets are tehas-standard [`std4/plugins.md`](https://github.com/tehas-app/tehas-standard/blob/std4/std4/plugins.md):
   §2a (adapter plugins), §8 (one component, exact imports), §13 (the

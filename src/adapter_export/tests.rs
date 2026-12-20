@@ -1,3 +1,4 @@
+use super::real_table;
 use super::recorded_transport;
 use super::recorded_transport::{answer_of, exchanges, Form, Recorded};
 use super::*;
@@ -19,7 +20,13 @@ mod tickets;
 /// past them.
 type Faked = (Vec<Outbound>, Vec<Result<Answer, Error>>);
 
+/// A site of one thread's law, which answers each request by what it
+/// asks, whatever the order the asks come in.
+type Answering = Box<dyn FnMut(&Outbound) -> Result<Answer, Error>>;
+
 thread_local! {
+    static ANSWERING: RefCell<Option<Answering>> = const { RefCell::new(None) };
+    static GATE: RefCell<Option<&'static str>> = const { RefCell::new(None) };
     static FAKED: RefCell<Option<Faked>> = const { RefCell::new(None) };
     static REPLAY: RefCell<Option<Recorded>> = const { RefCell::new(None) };
 }
@@ -45,6 +52,19 @@ pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
         };
         composed_graphql_allowed(request);
         asked.push(request.clone());
+        // Behind the gate of a method, a request its entry does not
+        // take is refused there, and no reply of the law is used up.
+        if GATE.with(|gate| {
+            gate.borrow()
+                .is_some_and(|method| !let_through(method, request))
+        }) {
+            return Err(Error::Refused(Rule::Route));
+        }
+        if let Some(answer) =
+            ANSWERING.with(|site| site.borrow_mut().as_mut().map(|answers| answers(request)))
+        {
+            return answer;
+        }
         match replies.len() {
             0 => Err(Error::Refused(Rule::Route)),
             1 => replies[0].clone(),
@@ -289,6 +309,9 @@ const COMPOSING_LAWS: &[&str] = &[
     // number: composed answers of the number word, no recording gives
     // a whole forward page or the disagreeing number.
     "changed_files_asks_the_number_it_was_given_and_no_other_word",
+    "changed_files_walks_every_page_under_the_mark_of_the_page_before",
+    "changed_files_past_a_bound_are_cut_and_no_page_follows",
+    "changed_files_that_fail_or_disagree_in_the_middle_are_not_answered",
     "the_activity_requests_carry_the_number_and_hold_the_answer_to_it",
     // The person's own read beside the stored query (tehas-
     // app/tehas-plugin-github#296): the factory arm of `me` answers the
@@ -313,6 +336,37 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_page_refuses_a_last_note_window_past_the_hundred_before_any_request",
     "the_one_ticket_twin_walks_back_to_fill_a_window_past_the_hundred",
     "the_apart_twin_without_room_in_the_call_cuts_its_ticket_alone",
+    // One ticket's apart read refused beside a queue that answers, and
+    // the walks of one ticket behind the gate of their own method: no
+    // recording gives a queue page beside the pages of one ticket.
+    "a_refused_apart_read_leaves_its_ticket_unread_and_the_queue_answers",
+    "refused_notes_of_one_ticket_leave_it_unread_and_the_queue_answers",
+    "two_refused_issues_of_one_read_are_reported_once",
+    "a_refusal_of_the_queues_own_document_ends_the_read",
+    "the_open_work_reads_a_busy_ticket_behind_its_own_gate",
+    "the_open_work_reads_every_note_behind_its_own_gate",
+    // The room of the apart reads beside the queue's own pages: queues of
+    // many pages with issues of many pages of their own, which no
+    // recording holds.
+    "fifty_busy_issues_leave_the_queues_next_page_its_room",
+    "one_issue_of_many_pages_is_cut_alone_and_its_neighbours_answer",
+    "the_notes_read_apart_leave_the_queues_next_page_its_room",
+    "one_issue_of_many_pages_of_notes_is_cut_alone",
+    "an_issue_of_the_bound_is_whole_and_one_past_it_is_cut",
+    "the_longest_queue_reads_to_its_end_beside_busy_issues",
+    "a_site_that_gives_out_after_the_queue_leaves_the_neighbours_answers",
+    "a_lost_actor_in_an_apart_read_still_ends_the_read",
+    "a_denied_apart_read_names_its_issue",
+    "what_happens_to_one_issue_is_never_a_denial_of_the_read",
+    "an_issue_whose_people_are_not_named_is_still_whole",
+    "no_limit_in_an_apart_read_is_a_denial_of_the_read",
+    "the_shortest_histories_are_read_first",
+    "the_issues_with_a_mark_of_the_factory_are_read_first",
+    "the_notes_of_an_issue_with_a_mark_of_the_factory_are_read_first",
+    "an_issue_the_filter_leaves_out_is_asked_nothing_apart",
+    "a_window_the_newest_page_fills_reads_a_long_history_whole",
+    "the_history_last_window_stands_behind_its_own_gate",
+    "the_ticket_with_a_window_of_history_stands_behind_its_own_gate",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
@@ -348,6 +402,73 @@ pub(crate) fn through<R>(
         .map(|(asked, _)| asked)
         .unwrap_or_default();
     (got, asked)
+}
+
+/// [`through`] behind the gate of `method`: a request the method's entry
+/// of the committed table does not take is refused before any reply, as
+/// the host refuses it.
+pub(crate) fn behind<R>(
+    method: &'static str,
+    replies: Vec<Result<Answer, Error>>,
+    law: impl FnOnce() -> R,
+) -> (R, Vec<Outbound>) {
+    GATE.with(|gate| *gate.borrow_mut() = Some(method));
+    let got = through(replies, law);
+    GATE.with(|gate| gate.borrow_mut().take());
+    got
+}
+
+/// [`behind`] the gate of `method`, the site answering each request by
+/// what it asks in place of replies given in turn.
+pub(crate) fn answering<R>(
+    method: &'static str,
+    site: impl FnMut(&Outbound) -> Result<Answer, Error> + 'static,
+    law: impl FnOnce() -> R,
+) -> (R, Vec<Outbound>) {
+    ANSWERING.with(|held| *held.borrow_mut() = Some(Box::new(site)));
+    let got = behind(method, Vec::new(), law);
+    ANSWERING.with(|held| held.borrow_mut().take());
+    got
+}
+
+/// Whether the entry of `method` takes `request`, by the repository's
+/// one judge of a send ([`real_table::judge`]): one of the entry's own
+/// operations is the one asked, and the words the component gave are the
+/// ones its route leaves to the component, none of them missing. A
+/// persisted request names its operation; a rest request is the route of
+/// its method and path template.
+fn let_through(method: &str, request: &Outbound) -> bool {
+    let table = real_table::table();
+    let body: serde_json::Value = request
+        .body
+        .as_deref()
+        .and_then(|body| serde_json::from_slice(body).ok())
+        .unwrap_or_default();
+    let variables: Vec<(String, String)> = body["variables"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, word)| {
+            let word = word
+                .as_str()
+                .map_or_else(|| word.to_string(), str::to_string);
+            (name.clone(), word)
+        })
+        .collect();
+    let send = real_table::Send {
+        arguments: &request.args,
+        query: &request.query,
+        variables: &variables,
+    };
+    real_table::entry_operations_of(&table, method)
+        .iter()
+        .filter(|operation| {
+            let route = real_table::route_of(&table, operation);
+            route["method"] == request.method.as_str()
+                && route["path"] == request.path.as_str()
+                && (route["kind"] != "graphql" || body["operation"] == operation.as_str())
+        })
+        .any(|operation| real_table::judge(&table, method, operation, &send).is_ok())
 }
 
 /// A filter that narrows nothing.

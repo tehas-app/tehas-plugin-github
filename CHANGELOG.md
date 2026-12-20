@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+## v2.0.0-beta.2 (2026-12-20)
+
+The second beta of the plugin for tehas 2.2. The open work of the board is answered when issues have a long history, a pull request with many files is read whole, an attached file keeps the name the person gave it, and the `gh` of the containers runs more reads on a read-only instance. The interface between tehas and the plugin is that of v2.0.0-beta.1. For test hosts only.
+
+### Changes
+
+Coming from v2.0.0-beta.1:
+
+- The open work of the board reads an open issue with a long history of marks and titles: its events and its notes are read in documents of their own after the queue's last page. What is read for one issue, and for all such issues in one read, has a limit. An issue past it is given as unread, never as whole, and every other issue of the queue is still answered
+- When the open issues with a long history are more than one read of the board has room for, those that carry a mark of the factory (`tehas:ready`, `tehas:running`, `epic` and the others) are read first, and after them the ones with the shortest history. A label of the project's own does not change the order
+- A part of one issue that is refused, or that the time or the rate limit of the read leaves no room for, leaves that issue unread, and the rest of the open work is answered beside it. The reason is in the reports of the read. A refusal of the queue's own document still ends the read, and so does GitHub's answer that the App is signed out or denied. When a denial comes to the read of a single issue, the log names the issue
+- The newest events of one ticket, asked by `tickets.history` and by the ticket read with a window of history, are read with the issue's number on every page
+- A 403 that carries `retry-after`, or GitHub's earlier words for a secondary limit, is read as a rate limit, not as a denied access
+- A pull request with more than 100 changed files is read whole, page by page. GitHub lists at most 3000 files of a pull request, so one with 3000 files or more is refused as cut, and is never shown in part as if it were whole (tehas-app/tehas-plugin-github#316)
+- The plugin gives an attached file the name the person gave it, as the words of its link hold it; tehas does not show it yet: `two words.txt`, where the address on GitHub says `two.words.txt`. A character that cannot stand in a file name is a `_`. The name in the address is taken where the link has no words, and where the words end in another way than that name, as in `[see the log](.../log.txt)`
+- On a read-only instance `gh api` reads a project, a branch, a check or a search of any name, when the name stands in the path or is given as a field. A name with the letters "mutation" in it, as in a branch `fix-mutation`, made the guard take the read for a write, and the read was not run. A graphql query that is no mutation and has the word in its own text is not run and ends with exit 64 and a line that says why: give such a name as a field, `-F name=...`. So do a graphql query sent with `-X GET`, the bare word `mutation` as the whole endpoint, and, when `operationName` is given, a document that holds a mutation and does not begin with it
+- On a read-only instance a graphql query that is no mutation runs with `-X POST` too, which is what `gh` sends for it anyway
+- The setup guide of the GitHub App names the settings, the files and the commands as tehas 2.2 has them: `TEHAS_ADAPTER_APP_ID`, `adapter-app.pem` and `tehas adapter check`. A host of 2.1 may keep its older names until 2.3, and the guide lists them
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one checks its sum before it uses it. How to update a host stands in the notes of that release.
+- This release needs tehas v2.2.0-beta.1 or later, as v2.0.0-beta.1 did.
+- Your GitHub App needs no permission that v2.0.0-beta.1 did not need.
+- A host that still has the names of 2.1, such as `TEHAS_GITHUB_APP_ID` and `github-app.pem`, is read by tehas 2.2, which gives a notice with the new name of each. Rename them before 2.3, which no longer reads them. The setup guide lists both names of each.
+
+### Known issues
+
+- The proofs of `src/status.rs` under Kani, the model checker, were not run for this beta.
+- The whole history of one issue, asked by itself, is refused as cut when it has more than 100 events. The newest events of it are read, and so is the open work of the board (tehas-app/tehas-plugin-github#301).
+- A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000 (tehas-app/tehas-plugin-github#316).
+- A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#312).
+- One odd entry can make a whole list unreadable: an issue closed by a project board, an App installation of an enterprise, a check whose App no longer exists. A comment last edited by a deleted account is read, but the list of who edited the comments of that issue is not (tehas-app/tehas-plugin-github#314).
+- When a wait is added or taken away, what the issue waits for already is read to the first 30. The list of the projects an App is installed for is read to the first 30 too (tehas-app/tehas-plugin-github#314).
+- A search for the issues of a milestone asks with the number of the milestone, and GitHub's search takes its title, so it can miss them (tehas-app/tehas-plugin-github#314).
+- An issue that was moved to another project, and a request that GitHub refuses for its content, are told as an answer that cannot be read (tehas-app/tehas-plugin-github#314).
+- A sub-issue, or an issue that another one waits for, that lies in another repository is compared by its number alone, so it can be taken for the issue of the same number in this one (tehas-app/tehas-plugin-github#314).
+- A label that was archived counts as one that can be used (tehas-app/tehas-plugin-github#314).
+- An account name with an underscore, as a company's managed accounts have, is refused (tehas-app/tehas-plugin-github#314).
+- A project whose name begins with a dot, as `.github`, or ends in `.lock` gets no token, so a factory cannot work on it (tehas-app/tehas-plugin-github#310).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- The pull request of a cycle is still opened by `gh` in its container, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5181).
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+
 ## v2.0.0-beta.1 (2026-12-20)
 
 The first beta of the plugin for tehas 2.2. In 2.1 the plugin came with tehas but was switched off by default. In 2.2 tehas itself has no GitHub code any more: what it reads and writes there goes through this plugin, with one exception under Known issues. From here on the interface only grows: nothing that a factory uses is taken away or renamed before v2.0.0. For test hosts only.

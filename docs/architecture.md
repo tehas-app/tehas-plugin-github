@@ -51,7 +51,7 @@ Container level (C4). Today the repository holds:
 | The schema copy | the host's manifest schema, pinned by sha256 | `schema/` |
 | The manifest test | that the manifest fits the schema and the adapter rules | `tests/test_manifest.py` |
 | The adapter's source | GitHub's routes, fields, headers and statuses; the pure decisions and, in one shell module, the effects | `src/` (R11 to R14 count here) |
-| The world's copy | the `tehas:adapter@2.0.0` world, byte copies of the factory's `adapter.wit`, `http.wit`, `log.wit` and `blobs.wit` | `wit/` |
+| The world's copy | the `tehas:adapter@3.0.0` world, byte copies of the factory's `adapter.wit`, `credential.wit`, `http.wit`, `log.wit` and `blobs.wit` | `wit/` |
 | The routes table | this repository's own method-and-shape mapping: it began as the factory's bytes and names its methods, the `methods` map and the rest routes they send; the factory's copy moves with it | `src/routes.json`, copied to `dist/routes.json` by `bin/build` |
 | The vendoring rows | what each crate under `crates/` was copied from, and at which revision | `crates/PROVENANCE`, copied to `dist/PROVENANCE` by `bin/build` |
 | The build command and the packer | the one build, offline, and the release package with its index and digest | `bin/build`, `tools/pack.py`, held by `tests/test_package.py` |
@@ -71,8 +71,8 @@ their calls met). The core and the seam take the
 world from the bindings, never from the shell (R8). The
 native shape that came with the move, the built-in adapter's `gh` and
 `curl` effect code and the port readers over them, was removed whole:
-nothing here called it, and the factory runs its own frozen copy until
-tehas-factory#3327 deletes it. The served reads of the caller work
+nothing here called it, and the factory's own copy is deleted too
+(tehas-factory#3327). The served reads of the caller work
 (tehas-factory#3325) answer over the typed seam; the readers of their
 answers return the same way.
 
@@ -83,11 +83,11 @@ answers return the same way.
 | The manifest's shape | tehas-factory, `api/plugin-manifest.schema.json` | `schema/` here, a byte copy pinned by sha256 (0 hand copies) |
 | The origins GitHub is reached at: each id, host and credential flag | `tehas-plugin.json`, which the host's schema and the vetted entry read | the origins of `src/routes.json`, the plugin's own table, whose ids and hosts `tests/test_manifest.py` ties to the manifest's whole (1 tied copy); `ORIGINS` in `tests/test_manifest.py`, the pin of part 10.1's values, compared whole (1 tied copy); the vetted entry, which must name the same set with the same flags (by design). The mapping's credential word for `web` is `person` while the manifest's flag is false; the host's gate attaches a credential only where the flag is true, no route of the mapping rides `web`, and a test holds that no route names a credential on an origin whose flag is false; the factory's mapping is to say `none` for `web` (tehas-app/tehas-factory#3341), and the word stays known here until it does |
 | GitHub's route table: each operation's kind, method, path template, origin, pools, typed keys and credential kind, and each port method's credential, writes, routes and intent | `src/routes.json`, the plugin's own table, pinned by sha256 | `dist/routes.json`, the copy `bin/build` makes (by construction); no route, origin or pool is written in the component's code (0 code copies): which operations are writes, and which is conditional, is read from the mapping (`Mapping::is_write`, its `writes` pool and `when`), and the most writes of each method from its `methods` map (`Mapping::writes_of`), the cap the writer of each write call holds; the test `the_writes_are_the_routes_on_the_writes_pool` holds it; the writes the Kani proof of the write cap names, since a proof cannot read the file within a bound, have one home: `WRITE_SET` in `src/routes.rs` behind `#[cfg(any(test, kani))]`, which the stand-in for `Mapping::is_write` the proof uses and that same test both read (1 tied copy), so a rename in the list turns the test red |
-| GitHub's routes, fields and statuses | this repository: `src/` and its own route table, `src/routes.json`; the factory's `console/github` copy is frozen until tehas-factory#3327 deletes it | nowhere else (the factory's architecture test counts them) |
+| GitHub's routes, fields and statuses | this repository: `src/` and its own route table, `src/routes.json` | nowhere else (the factory's architecture test counts them) |
 | The adapter world's types | tehas-factory, `api/adapter` | `wit/`, byte copies; in code only through `src/bindings.rs`, which the core, the seam, the shell and the export share (0 hand copies) |
 | What each host error means in the ports' words | `transport::failure`, the one table in `src/transport.rs` | nowhere else |
 | What each status of the site reads as in the ports' words, and the limit words | `status::decode` in `src/status.rs`, the one table, section 8 | nowhere else in this repository: the funnel calls it and no other module reads a status; the host reads a status for its sink alone, in its own table, whose own comment says the adapter maps a status itself everywhere else |
-| The closed set's twenty words and their GitHub labels, and the rule a project's mark name keeps | `src/table.rs`, the plugin its one owner (decision 178) | the factory's `console/github` copy, frozen until tehas-factory#3327 deletes it; the host inverts the words at the site open |
+| The closed set's twenty words and their GitHub labels, and the rule a project's mark name keeps | `src/table.rs`, the plugin its one owner (decision 178) | the host inverts the words at the site open |
 | The reports a handle tallies | `Reports` in `src/adapter_export.rs`, drained by `take_reports` | nowhere else; the row shape is the world's `report` record |
 
 **Ports, adapters and fakes.** The ports and their fakes are the
@@ -114,7 +114,7 @@ that the adapter maps the status itself.
 | 403, not a limit | `Forbidden` |
 | 404, 410 | `NotFound` |
 | 405, the writes pool | passes to the write's own reader, as a 2xx does: no read asks on that pool, and that 405 is an answer the write reads itself, the merge's `Refused(NotMergeable)` beside its 409; a 405 of every other pool fails closed as an unread answer, and a 404 of the writes pool is still `NotFound` |
-| 429, or 403 with `x-ratelimit-remaining: 0` or GitHub's words of a limit in the body, with a readable `x-ratelimit-reset` | `Spent{pool, until}`: the pool is the first pool the route names, and `until` is the reset as GitHub gave it |
+| 429, or 403 with `x-ratelimit-remaining: 0`, a `retry-after` or GitHub's words of a limit in the body, with a readable `x-ratelimit-reset` | `Spent{pool, until}`: the pool is the first pool the route names, and `until` is the reset as GitHub gave it |
 | the same, with no readable reset | `Unavailable{Server, Maybe}` |
 | 500 to 599 | `Unavailable{Server, Maybe}` |
 | any other status | `Unread(Malformed)` |

@@ -404,7 +404,9 @@ fn data(body: &[u8]) -> Got<Value> {
 /// `more` tells the found past the window, so an overshoot says the
 /// whole holds more. `first` is a page already read beside the digest,
 /// its number the caller held to the one asked; where none stands, the
-/// walk asks the document itself.
+/// walk asks the document itself. The number is the component's own word
+/// on this document: every page of the walk asks it, and each page's
+/// answer is held to it besides ([`ask_page`]).
 pub fn events_back<A: Ask>(
     host: &mut A,
     operation: &str,
@@ -414,12 +416,13 @@ pub fn events_back<A: Ask>(
     vouch: Asked,
     keep: &mut dyn FnMut(&Walked) -> bool,
 ) -> Result<(Vec<Walked>, bool), Outcome> {
+    let words = vec![("number".to_string(), number.to_string())];
     let (overshot, pages) = walk(
         host,
         &Question {
             operation,
             number,
-            words: &[],
+            words: &words,
         },
         wanted,
         first.map(|page| (page.number, page.events, page.more, page.cursor)),

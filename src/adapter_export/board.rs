@@ -22,6 +22,19 @@ const LIST_PAGES: usize = 50;
 /// at the cap is `Unread(Cut)`.
 const QUEUE_PAGES_MAX: usize = 80;
 
+/// The pages one walk of one issue turns at most beside the queue, its
+/// events or its notes: the thousand events the factory's own window
+/// takes, a hundred to a page. A longer list is that issue's
+/// `Unread(Cut)`, never a part of it handed over as the whole.
+const ISSUE_PAGES_MAX: usize = 10;
+
+/// The pages every issue read apart may turn together in one queue
+/// read, asked after the queue's own last page. The asks go out one
+/// after another inside the one time the host gives the call, so this
+/// bounds their time as well as their number; it holds the newest notes
+/// of one whole queue page, asked issue by issue.
+const APART_PAGES_MAX: usize = 30;
+
 /// Issues one queue page asks for, the factory's `ISSUE_PAGE`.
 const QUEUE_PAGE: usize = 25;
 
@@ -33,10 +46,18 @@ struct WorkHost {
     spent: usize,
 }
 
+impl WorkHost {
+    /// The requests the one count still lets out.
+    fn calls_left(&self) -> usize {
+        (CALLS_MAX - 1).saturating_sub(self.spent)
+    }
+}
+
 /// The note documents the reads ask that no port method serves: the
 /// twins ride the gates of the served read that asks them, judged by
 /// the entry that carries them. The queue twins stand under the queue
-/// read's own row, the one-ticket twin under the work item's.
+/// read's own row, the one-ticket twin under the work item's; both reads
+/// ask that one, and the entry of each lists it.
 const NOTES_DOCUMENTS: [(&str, &str); 5] = [
     ("OpenWorkNotes", "open-work"),
     ("OpenWorkChangesNotes", "open-work"),
@@ -47,7 +68,7 @@ const NOTES_DOCUMENTS: [(&str, &str); 5] = [
 
 impl Ask for WorkHost {
     fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome> {
-        if self.spent + 1 >= CALLS_MAX {
+        if self.calls_left() == 0 {
             return Err(Outcome::Unread(Unread::Cut));
         }
         self.spent += 1;
@@ -469,9 +490,39 @@ fn open_work_shape(ask: &wit_site::BoardAsk) -> (&'static str, &'static str, boo
     (operation, plain, events, changes, notes)
 }
 
+/// One item as the queue's own pages left it, before any apart read.
+struct Walked {
+    number: String,
+    entry: QueueEntry,
+    /// The busy ticket's plan, its history still to be read apart.
+    busy: Option<crate::reads_open_work::Apart>,
+    /// Whether its notes are still to be read apart.
+    notes: bool,
+}
+
+impl Walked {
+    /// Whether the issue carries a mark of the factory's own. A label of
+    /// the project is none: an issue template can give it to anyone who
+    /// files an issue.
+    fn carries_own_mark(&self) -> bool {
+        let work = match (&self.busy, &self.entry) {
+            (Some(busy), _) => &busy.work,
+            (None, QueueEntry::Whole(work)) => work.as_ref(),
+            (None, _) => return false,
+        };
+        work.ticket.digest.marks.iter().any(|mark| {
+            use wit_site::Mark;
+            matches!(
+                mark,
+                Mark::Act(_) | Mark::State(_) | Mark::Choice(_) | Mark::Epic
+            )
+        })
+    }
+}
+
 /// What one turn of the walk came to: its items, or a moved count.
 enum QueueWalk {
-    Done(Vec<(String, QueueEntry)>),
+    Done(Vec<Walked>),
     Drift(u64),
 }
 
@@ -491,9 +542,6 @@ struct QueueShape<'a> {
     /// What the ask takes of each ticket's notes: the page twin carries
     /// the newest window beside the page; the whole walks apart.
     notes: NotesAsk,
-    /// The ask the walk answers: its windows keep the history a busy
-    /// ticket's apart read answers.
-    ask: &'a wit_site::BoardAsk,
 }
 
 /// One item of the walked queue as the read answers it: whole, the
@@ -513,20 +561,19 @@ enum QueueEntry {
 /// page says nothing follows, and the items then number the count. Past
 /// the bound or the cap it is `Unread(Cut)`; a moving count is
 /// [`QueueWalk::Drift`]. Each item keeps its own word: an error lying
-/// under one issue of a page fails that item alone, and a busy ticket
-/// reads its own events document back under the marks it gives (see
-/// [`apart_walk`]), its walk starting only where all its pages fit what
-/// the call has left, the queue page never asked again by it.
+/// under one issue of a page fails that item alone. No issue is read
+/// apart here: what one needs beside its page waits until the queue's
+/// last page is read ([`Aparts`]), so no issue takes the room or the time
+/// of the queue's own pages.
 fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, Outcome> {
     let QueueShape {
         narrow,
         bound,
         cap,
         notes,
-        ask,
         ..
     } = *shape;
-    let mut read: Vec<(String, QueueEntry)> = Vec::new();
+    let mut read: Vec<Walked> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut cursors: BTreeSet<String> = BTreeSet::new();
     let mut total: Option<u64> = None;
@@ -538,7 +585,7 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
     let mut kept = 0usize;
     loop {
         let asked_with = cursor.clone();
-        let (page, rung) = ask_page(host, shape, asked_with.as_deref(), kept)?;
+        let (page, rung, unnoted) = ask_page(host, shape, asked_with.as_deref(), kept)?;
         kept = rung;
         pages += 1;
         match total {
@@ -560,67 +607,17 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
             if !seen.insert(number.clone()) {
                 return Err(Outcome::Unread(Unread::Inconsistent));
             }
-            let mut entry = match answer {
+            let entry = match answer {
                 crate::reads_open_work::ItemAnswer::Whole(work) => QueueEntry::Whole(work),
                 crate::reads_open_work::ItemAnswer::Unread(word) => QueueEntry::Unread(word),
                 crate::reads_open_work::ItemAnswer::Forbidden => QueueEntry::Forbidden,
             };
-            // A busy ticket reads its own events document back under
-            // the marks the document gives, alone: its walk starts
-            // only where all its pages fit what the call has left,
-            // no room is its `Unread(Cut)`, and its page-mates always
-            // answer. The queue page is never asked again by it.
-            if let Some(busy) = apart {
-                entry = if host.spent + usize::try_from(busy.pages).unwrap_or(usize::MAX)
-                    >= CALLS_MAX
-                {
-                    QueueEntry::Unread(Unread::Cut)
-                } else {
-                    match apart_walk(host, ask, &number, &busy.carried) {
-                        Ok(took) => {
-                            let mut work = busy.work;
-                            work.ticket.history = took;
-                            QueueEntry::Whole(Box::new(work))
-                        }
-                        // The apart read's words are the ticket's own,
-                        // alone: even the site's word that it holds no
-                        // such issue now disagrees with the page that
-                        // named it, which is the item's inconsistent
-                        // word, never the walk's.
-                        Err(Outcome::Unread(word)) => QueueEntry::Unread(word),
-                        Err(Outcome::NotFound) => QueueEntry::Unread(Unread::Inconsistent),
-                        Err(outcome) => return Err(outcome),
-                    }
-                };
-            }
-            // The whole depth walks every note apart: the one-ticket
-            // twin, page after page under the marks it answers. The
-            // item keeps its own word where the answer never vouched
-            // it whole; the walk cuts only at the bound of the call.
-            if matches!(notes, NotesAsk::All) {
-                if let QueueEntry::Whole(work) = &entry {
-                    let link = work.ticket.digest.link.clone();
-                    match notes_walk(host, &number, &link) {
-                        Ok(took) => {
-                            if let QueueEntry::Whole(work) = &mut entry {
-                                work.notes = took;
-                            }
-                        }
-                        // The unread words of one ticket's notes are
-                        // that ticket's own, alone, the too-large
-                        // word standing as its cut. A word of the
-                        // call or the actor ends the read as ever.
-                        Err(Outcome::Unread(word)) => {
-                            entry = QueueEntry::Unread(note_word(word));
-                        }
-                        Err(Outcome::NotFound) => {
-                            entry = QueueEntry::Unread(Unread::Inconsistent);
-                        }
-                        Err(outcome) => return Err(outcome),
-                    }
-                }
-            }
-            read.push((number, entry));
+            read.push(Walked {
+                number,
+                entry,
+                busy: apart,
+                notes: unnoted || matches!(notes, NotesAsk::All),
+            });
         }
         if !page.more {
             break;
@@ -643,6 +640,16 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
     Ok(QueueWalk::Done(read))
 }
 
+/// Whether the ask holds a whole window of the history, which stands the
+/// walk of a ticket's own document to its last page.
+fn whole_asked(ask: &wit_site::BoardAsk) -> bool {
+    matches!(&ask.history, Some(wit_site::Window::Whole(_)))
+        || ask
+            .history_by_kind
+            .iter()
+            .any(|(_, window)| matches!(window, wit_site::Window::Whole(_)))
+}
+
 /// The ticket's own events document, walked back under the marks the
 /// document gives: page after page under the marks its pages answer.
 /// The ask decides the walk before it begins: where it holds a Whole
@@ -652,11 +659,10 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
 /// The document's end must find the marks vouched over every page the
 /// walk has seen, else the ports' `Unread(Inconsistent)`; the kept
 /// history of a walked-to-end document says nothing more stands. The
-/// room of the call
-/// is held against the whole walk, never against the pages one hopes
-/// for: a page saying earlier events stand outside continues only where
-/// the history's pages by its own count all fit what the call has
-/// left, and no room is `Unread(Cut)`. Every ask names the document
+/// walk turns `most` pages and no more: a page saying earlier events
+/// stand outside continues only where one more is left, and where a
+/// whole walk is asked and the answer counts the history, only where all
+/// its pages fit; no room is `Unread(Cut)`. Every ask names the document
 /// with the number the component holds, the shape of the change
 /// documents' questions ([`super::one_number`]), the cursor handed on
 /// from page to page as the walked calls do; the queue page is no part
@@ -668,6 +674,7 @@ fn apart_walk(
     ask: &wit_site::BoardAsk,
     number: &str,
     carried: &[String],
+    most: usize,
 ) -> Result<wit_site::TookTicketEvent, Outcome> {
     crate::routes::check_value("number", number).map_err(|_| Outcome::Refused(Refusal::Invalid))?;
     let asked = number
@@ -676,11 +683,8 @@ fn apart_walk(
     // The ask decides the walk before it begins: any Whole window
     // stands the walk to the last page, last windows alone may stop
     // at a vouch.
-    let whole = matches!(&ask.history, Some(wit_site::Window::Whole(_)))
-        || ask
-            .history_by_kind
-            .iter()
-            .any(|(_, window)| matches!(window, wit_site::Window::Whole(_)));
+    let whole = whole_asked(ask);
+    let mut turned = 0usize;
     let mut nodes: Vec<serde_json::Value> = Vec::new();
     let mut events: Vec<wit_site::TicketEvent> = Vec::new();
     let mut cursor: Option<String> = None;
@@ -690,6 +694,7 @@ fn apart_walk(
             None => vec![("number", number)],
         };
         let answer = host.ask("IssueEventsLast", changes_call(&words))?;
+        turned += 1;
         let page =
             crate::reads_open_work::apart_page(&answer.body, asked).map_err(Outcome::Unread)?;
         // The walk goes from the newest page back, so each further
@@ -715,13 +720,14 @@ fn apart_walk(
             .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
         // The walk continues only where the whole of it fits: where
         // the answer counts the history, the room is held against all
-        // its pages with room to spare, never against the pages one
-        // hopes for; where none stands, the next ask alone is held,
-        // and the call's one count stops the walk.
-        let pages = page.total.map_or(1, |total| {
-            total.div_ceil(crate::reads_open_work::EVENTS_PAGE as u64)
-        });
-        if host.spent + usize::try_from(pages).unwrap_or(usize::MAX) >= CALLS_MAX {
+        // its pages, never against the pages one hopes for; where none
+        // stands, or the walk may stop before the end, the next page
+        // alone is held.
+        let pages = page
+            .total
+            .filter(|_| whole)
+            .map_or(0, crate::reads_open_work::history_pages);
+        if pages.max(turned + 1) > most {
             return Err(Outcome::Unread(Unread::Cut));
         }
         cursor = Some(next);
@@ -756,16 +762,16 @@ const CUT_NOTE_TEXT: usize = 200;
 /// down, the 12, the 6, the floor 5, never the same size twice and never
 /// a size above the kept one. The rung of the size that answered is
 /// given back for the rest of the walk. Refused at the floor, the
-/// standing page stands for the rest and every ticket's notes go apart
-/// to the one-ticket twin: the ticket too large even alone is
-/// `Unread(Cut)` alone while the page stands, and the walk holds the
-/// floor for its later turns.
+/// standing page stands for the rest and the answer's last word says its
+/// notes are not read: every ticket's go apart to the one-ticket twin
+/// after the queue, the ticket too large even alone being `Unread(Cut)`
+/// alone, and the walk holds the floor for its later turns.
 fn ask_page(
     host: &mut WorkHost,
     shape: &QueueShape<'_>,
     cursor: Option<&str>,
     kept: usize,
-) -> Result<(crate::reads_open_work::WorkPage, usize), Outcome> {
+) -> Result<(crate::reads_open_work::WorkPage, usize, bool), Outcome> {
     let QueueShape {
         operation,
         plain,
@@ -780,7 +786,7 @@ fn ask_page(
         let page =
             crate::reads_open_work::work_page(&answer.body, events, changes, not_read, false)
                 .map_err(Outcome::Unread)?;
-        return Ok((page, kept));
+        return Ok((page, kept, false));
     }
     let notes_word = crate::reads_open_work::NOTES_PAGE.to_string();
     for rung in kept..crate::reads_open_work::PAGE_LADDER.len() {
@@ -800,7 +806,7 @@ fn ask_page(
             Err(outcome) => return Err(outcome),
         };
         match crate::reads_open_work::work_page(&answer.body, events, changes, not_read, true) {
-            Ok(page) => return Ok((page, rung)),
+            Ok(page) => return Ok((page, rung, false)),
             // An answer the twin's own reader says too large to give
             // whole is asked smaller too, from the same cursor.
             Err(Unread::TooLarge) => continue,
@@ -808,18 +814,13 @@ fn ask_page(
         }
     }
     // Refused at the floor. The standing page answers the queue for the
-    // rest of the walk, and every ticket's notes are asked of the
-    // one-ticket twin alone: the ticket too large even there is
-    // `Unread(Cut)` alone while the page stands. The walk holds the
-    // floor rung, so its later turns ask no size above it.
+    // rest of the walk, and every ticket's notes are left to the
+    // one-ticket twin. The walk holds the floor rung, so its later turns
+    // ask no size above it.
     let answer = host.ask(plain, walked_call("cursor", cursor))?;
-    let mut page =
-        crate::reads_open_work::work_page(&answer.body, events, changes, not_read, false)
-            .map_err(Outcome::Unread)?;
-    for item in &mut page.items {
-        attach_notes(host, item)?;
-    }
-    Ok((page, crate::reads_open_work::PAGE_LADDER.len() - 1))
+    let page = crate::reads_open_work::work_page(&answer.body, events, changes, not_read, false)
+        .map_err(Outcome::Unread)?;
+    Ok((page, crate::reads_open_work::PAGE_LADDER.len() - 1, true))
 }
 
 /// The one-ticket twin: the newest notes of one ticket, asked by the
@@ -873,20 +874,22 @@ fn twin_window(
 /// Every note of one ticket, walked back under the marks the twin
 /// gives: page after page under the start cursor it answers, each older
 /// page standing BEFORE what is gathered, the whole oldest first. The
-/// room is held against all its pages by the page's own count, never
-/// against the pages one hopes for: no room, and a list past the
-/// largest bound the call can take, are the ticket's own
-/// `Unread(Cut)` — Cut only at that bound, never for the notes' number
-/// by itself, which the window tells instead.
+/// walk turns `most` pages and no more, held against all its pages by the
+/// page's own count, never against the pages one hopes for: no room, and
+/// a list past the largest bound the call can take, are the ticket's own
+/// `Unread(Cut)`.
 fn notes_walk(
     host: &mut WorkHost,
     number: &str,
     link: &str,
+    most: usize,
 ) -> Result<wit_site::TookComment, Outcome> {
     let mut items: Vec<wit_site::Comment> = Vec::new();
     let mut before: Option<String> = None;
+    let mut turned = 0usize;
     let more = loop {
         let page = twin_page(host, number, link, before.as_deref())?;
+        turned += 1;
         items.splice(0..0, page.items);
         if u64::try_from(items.len()).unwrap_or(u64::MAX) > u64::from(tehas_ports::ALL_MAX.get()) {
             return Err(Outcome::Unread(Unread::Cut));
@@ -894,10 +897,8 @@ fn notes_walk(
         if !page.more {
             break false;
         }
-        let pages = page.total.map_or(1, |total| {
-            total.div_ceil(crate::reads_open_work::NOTES_PAGE as u64)
-        });
-        if host.spent + usize::try_from(pages).unwrap_or(usize::MAX) >= CALLS_MAX {
+        let pages = page.total.map_or(0, crate::reads_open_work::history_pages);
+        if pages.max(turned + 1) > most {
             return Err(Outcome::Unread(Unread::Cut));
         }
         before = Some(page.cursor.ok_or(Outcome::Unread(Unread::Malformed))?);
@@ -926,60 +927,166 @@ fn hold_notes(took: &wit_site::TookComment, keep: u32, cut: bool) -> wit_site::T
     }
 }
 
-/// The word of one ticket's notes, held as that ticket's own: the
-/// too-large word stands as the cut the floor gives it, and every
-/// other unread word marks the ticket with its own. A word of the
-/// call or the actor never comes this way: it ends the read.
-fn note_word(word: Unread) -> Unread {
-    match word {
-        Unread::TooLarge => Unread::Cut,
-        word => word,
-    }
+/// The apart reads of one queue read, made after the queue's own last
+/// page: the pages they may still turn, and what stopped them. The
+/// queue is whole by then, so what one issue cannot have read is that
+/// issue's own unread word and never its neighbours'.
+struct Aparts<'a> {
+    board: &'a Board,
+    host: &'a mut WorkHost,
+    ask: &'a wit_site::BoardAsk,
+    /// What the one count stood at when the queue was read.
+    from: usize,
+    /// Whether a refused request was recorded in this read.
+    refused: bool,
+    /// Whether the site or the time of the call gave out: no further
+    /// request goes out.
+    stopped: bool,
 }
 
-/// The notes of one item of a page the twin refused at the floor: the
-/// one-ticket twin asked once for its newest window. The unread word
-/// of one ticket's notes is that ticket's own word, never the queue's:
-/// it marks the ticket unread with that word, its apart plan gone with
-/// it, and every other ticket answers beside the standing page. A word
-/// of the call or the actor, signed out, forbidden, a timeout, ends
-/// the read as ever.
-fn attach_notes(
-    host: &mut WorkHost,
-    item: &mut crate::reads_open_work::QueueItem,
-) -> Result<(), Outcome> {
-    let link = match (&item.answer, &item.apart) {
-        (crate::reads_open_work::ItemAnswer::Whole(work), _) => work.ticket.digest.link.clone(),
-        (_, Some(busy)) => busy.work.ticket.digest.link.clone(),
-        _ => return Ok(()),
-    };
-    let notes = match twin_page(host, &item.number, &link, None) {
-        Ok(notes) => notes,
-        Err(Outcome::Unread(word)) => {
-            item.answer = crate::reads_open_work::ItemAnswer::Unread(note_word(word));
-            item.apart = None;
-            return Ok(());
+impl Aparts<'_> {
+    /// The pages the next walk may turn: those of one walk, of all the
+    /// apart reads together and of the call, whichever is least.
+    fn pages_left(&self) -> usize {
+        if self.stopped {
+            return 0;
         }
-        // The site holding no such issue now disagrees with the page
-        // that named it: the item's own word, as the apart read holds it.
-        Err(Outcome::NotFound) => {
-            item.answer = crate::reads_open_work::ItemAnswer::Unread(Unread::Inconsistent);
-            item.apart = None;
-            return Ok(());
+        let used = self.host.spent.saturating_sub(self.from);
+        ISSUE_PAGES_MAX
+            .min(APART_PAGES_MAX.saturating_sub(used))
+            .min(self.host.calls_left())
+    }
+
+    /// Every item of the queue, in its order, with what it needed beside
+    /// its page. An issue the ask's filter leaves out is asked nothing
+    /// apart and answers no item. The issues that carry a mark of the
+    /// factory's own are walked first, so the histories that anyone can
+    /// make long take no room from them; then the shortest histories, so
+    /// a long one takes no room a short one needed.
+    fn aparts_read(mut self, mut items: Vec<Walked>) -> Result<Vec<(String, QueueEntry)>, Outcome> {
+        items.retain(|item| match (&item.busy, &item.entry) {
+            (Some(busy), _) => stands(&busy.work, &self.ask.filter),
+            (None, entry) => keeps(entry, &self.ask.filter),
+        });
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by_key(|at| {
+            let item = &items[*at];
+            let pages = item.busy.as_ref().map_or(0, |busy| busy.pages);
+            (!item.carries_own_mark(), pages)
+        });
+        for at in order {
+            let item = &mut items[at];
+            if let Some(busy) = item.busy.take() {
+                item.entry = self.history_apart(&item.number, busy)?;
+            }
+            if !item.notes {
+                continue;
+            }
+            if let QueueEntry::Whole(work) = &mut item.entry {
+                match self.notes_apart(&item.number, &work.ticket.digest.link)? {
+                    Ok(took) => work.notes = took,
+                    Err(word) => item.entry = QueueEntry::Unread(word),
+                }
+            }
         }
-        Err(outcome) => return Err(outcome),
-    };
-    let took = wit_site::TookComment {
-        items: notes.items,
-        more: notes.more,
-    };
-    if let crate::reads_open_work::ItemAnswer::Whole(work) = &mut item.answer {
-        work.notes = took.clone();
+        Ok(items
+            .into_iter()
+            .map(|item| (item.number, item.entry))
+            .collect())
     }
-    if let Some(busy) = &mut item.apart {
-        busy.work.notes = took;
+
+    /// The busy ticket with its history read from its own document
+    /// ([`apart_walk`]). A whole walk starts only where all its pages, by
+    /// the queue page's count, fit its room; one that may stop earlier
+    /// starts where a page is left.
+    fn history_apart(
+        &mut self,
+        number: &str,
+        busy: crate::reads_open_work::Apart,
+    ) -> Result<QueueEntry, Outcome> {
+        let most = self.pages_left();
+        let planned = if whole_asked(self.ask) { busy.pages } else { 1 };
+        if planned > most {
+            return Ok(QueueEntry::Unread(Unread::Cut));
+        }
+        let got = apart_walk(self.host, self.ask, number, &busy.carried, most);
+        Ok(match self.own_word(number, got)? {
+            Ok(took) => {
+                let mut work = busy.work;
+                work.ticket.history = took;
+                QueueEntry::Whole(Box::new(work))
+            }
+            Err(word) => QueueEntry::Unread(word),
+        })
     }
-    Ok(())
+
+    /// The ticket's notes from the one-ticket twin: every one at the whole
+    /// depth ([`notes_walk`]), else its newest window, asked once. An
+    /// answer too large even for the one ticket is its cut.
+    fn notes_apart(
+        &mut self,
+        number: &str,
+        link: &str,
+    ) -> Result<Got<wit_site::TookComment>, Outcome> {
+        let most = self.pages_left();
+        if most == 0 {
+            return Ok(Err(Unread::Cut));
+        }
+        let got = if matches!(notes_of(self.ask), NotesAsk::All) {
+            notes_walk(self.host, number, link, most)
+        } else {
+            twin_page(self.host, number, link, None).map(|page| wit_site::TookComment {
+                items: page.items,
+                more: page.more,
+            })
+        };
+        Ok(self.own_word(number, got)?.map_err(|word| match word {
+            Unread::TooLarge => Unread::Cut,
+            word => word,
+        }))
+    }
+
+    /// One apart read's answer, its failure as that ticket's own word
+    /// where it is one: an unread word as it stands; the site's word that
+    /// it holds no such issue, which disagrees with the page that named
+    /// it, as inconsistent; a refused request as the ticket's cut, the
+    /// refusal recorded once for the read. A timeout, a site that does
+    /// not answer and a spent limit are the ticket's cut too, recorded,
+    /// and no further apart read is asked: the queue was read whole
+    /// before them, so its other issues stand. The actor signed out or
+    /// forbidden is no ticket's word and ends the read: an issue moved or
+    /// deleted is no such issue or an error in the answer, never a denial
+    /// of the request. A report has no place for the issue, so the log's
+    /// line names the one whose read was forbidden.
+    fn own_word<T>(&mut self, number: &str, got: Result<T, Outcome>) -> Result<Got<T>, Outcome> {
+        let outcome = match got {
+            Ok(value) => return Ok(Ok(value)),
+            Err(outcome) => outcome,
+        };
+        match outcome {
+            Outcome::Unread(word) => return Ok(Err(word)),
+            Outcome::NotFound => return Ok(Err(Unread::Inconsistent)),
+            Outcome::Refused(_) => {
+                if !self.refused {
+                    self.refused = true;
+                    self.board.recorded("board", outcome);
+                }
+            }
+            Outcome::Unavailable { .. } | Outcome::Spent { .. } => {
+                self.stopped = true;
+                self.board.recorded("board", outcome);
+            }
+            outcome => {
+                if outcome == Outcome::Forbidden {
+                    crate::wit_shell::tell(&format!(
+                        "open work not read: GitHub denied the read of issue {number}"
+                    ));
+                }
+                return Err(outcome);
+            }
+        }
+        Ok(Err(Unread::Cut))
+    }
 }
 
 /// Whether the walk has gathered what each last window of the ask
@@ -1173,9 +1280,14 @@ fn holds(item: QueueEntry, ask: &wit_site::BoardAsk) -> QueueEntry {
 /// any, its kind and its target as asked. An item the answer does not
 /// vouch keeps its entry: the page cannot say it stands out.
 fn keeps(item: &QueueEntry, filter: &wit_site::Filter) -> bool {
-    let QueueEntry::Whole(work) = item else {
-        return true;
-    };
+    match item {
+        QueueEntry::Whole(work) => stands(work, filter),
+        QueueEntry::Unread(_) | QueueEntry::Forbidden => true,
+    }
+}
+
+/// Whether the work a page read stands where the ask narrows.
+fn stands(work: &wit_site::WorkItem, filter: &wit_site::Filter) -> bool {
     let digest = &work.ticket.digest;
     filter
         .carrying
@@ -1249,7 +1361,8 @@ fn target_list_carried(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
 }
 
 impl Board {
-    /// The queue walked to its end, the whole read sharing one count
+    /// The queue walked to its end and then what single issues need
+    /// beside it ([`Aparts`]), the whole read sharing one count
     /// ([`WorkHost`]). A second walk starts only where all its pages
     /// fit the room left; a count that moves twice, a number twice, a
     /// mark twice and a list short of its count are
@@ -1287,11 +1400,20 @@ impl Board {
             bound,
             cap,
             notes,
-            ask,
         };
         loop {
             match queue_walk(&mut host, &shape) {
-                Ok(QueueWalk::Done(items)) => return Ok(items),
+                Ok(QueueWalk::Done(items)) => {
+                    let aparts = Aparts {
+                        board: self,
+                        from: host.spent,
+                        host: &mut host,
+                        ask,
+                        refused: false,
+                        stopped: false,
+                    };
+                    return aparts.aparts_read(items);
+                }
                 Ok(QueueWalk::Drift(total)) => {
                     if drifted {
                         return Err(Outcome::Unread(Unread::Inconsistent));
@@ -1328,7 +1450,8 @@ impl Board {
             .map(crate::table::mark_name)
             .collect();
         let carried = crate::reads_open_work::kept(&not_read, labels);
-        apart_walk(host, ask, number, &carried)
+        let most = host.calls_left();
+        apart_walk(host, ask, number, &carried, most)
     }
 
     /// The ticket's own closers document, asked once: the slot of the
@@ -1484,8 +1607,8 @@ impl wit_site::GuestBoard for Board {
     /// vouch whole is unread, alone, and an error lying under one
     /// issue's node gives that item its own word, refused or unread,
     /// while the page answers the rest; a busy ticket reads its own
-    /// events document back under the marks it gives ([`apart_walk`]),
-    /// its page-mates always answering. A mark, a kind or a target
+    /// events document back after the queue's last page ([`Aparts`]),
+    /// its neighbours always answering. A mark, a kind or a target
     /// narrows the page itself ([`keeps`]); its carried parts are held
     /// to the ask's window ([`holds`]). The ask is kept before any
     /// request ([`open_work_carried`]).
@@ -1500,7 +1623,6 @@ impl wit_site::GuestBoard for Board {
             .map_err(|outcome| self.recorded("board", outcome))?;
         let items = items
             .into_iter()
-            .filter(|(_, item)| keeps(item, &ask.filter))
             .map(|(number, item)| (number, holds(item, &ask)))
             .collect();
         let items = self.within("board", items, bound)?;
@@ -1581,7 +1703,8 @@ impl wit_site::GuestBoard for Board {
             }
             NotesAsk::All => {
                 let link = work.ticket.digest.link.clone();
-                work.notes = notes_walk(&mut host, &number, &link)
+                let most = host.calls_left();
+                work.notes = notes_walk(&mut host, &number, &link, most)
                     .map_err(|outcome| self.recorded("board", outcome))?;
             }
         }

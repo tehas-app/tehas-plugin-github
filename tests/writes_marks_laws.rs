@@ -736,6 +736,36 @@ fn the_name_check_and_the_removal_refuse_the_same_bad_names() {
     }
 }
 
+/// The path the ports' edge fills for a row of one `label` part.
+fn label_part(name: &str) -> Result<String, String> {
+    use tehas_ports::reach::{edge, Exact};
+    let manifest: Value =
+        serde_json::from_str(include_str!("../tehas-plugin.json")).expect("the manifest is JSON");
+    let reach: tehas_ports::Reach = serde_json::from_value(manifest["adapter"]["reach"].clone())
+        .expect("the reach reads as the ports read it");
+    let row: Exact = serde_json::from_value(serde_json::json!({
+        "origin": "api",
+        "method": "GET",
+        "path": "/labels/{name}",
+        "vars": { "name": { "ty": "label", "source": "taken" } },
+        "keys": {},
+        "credential": "none",
+        "methods": ["identity.me"]
+    }))
+    .expect("the row reads as the ports read it");
+    let call = edge::Values {
+        project: "acme/widgets".to_string(),
+        scope: None,
+        code: None,
+        back: None,
+        name: None,
+        client: None,
+    };
+    let mut taken = edge::Taken::default();
+    taken.seed("name", name);
+    row.render(&reach, &call, &taken).map(|filled| filled.path)
+}
+
 /// A mark carrying the dot, the space and the slash of a project's own
 /// name reads its road over the shipped table: put on by one `POST` and
 /// taken off by one `DELETE` naming the same label, unencoded in the
@@ -771,23 +801,18 @@ fn a_dotted_spaced_slashed_mark_goes_on_and_off_over_the_shipped_table() {
         arg(fake.of("issue_labels.remove")[0], "name"),
         Some("area/ui 1.0")
     );
-    // The one segment of the edge's encoder, and the refusals beside it.
-    use tehas_ports::reach::edge::encode_path_value;
+    // The one segment the edge fills, and the refusals beside it.
     assert_eq!(
-        encode_path_value("label", "area/ui 1.0"),
-        Some("area%2Fui%201.0".to_string())
+        label_part("area/ui 1.0").as_deref(),
+        Ok("/labels/area%2Fui%201.0")
     );
     assert_eq!(
-        encode_path_value("label", "v1.0"),
-        Some("v1.0".to_string()),
+        label_part("v1.0").as_deref(),
+        Ok("/labels/v1.0"),
         "the dot stands"
     );
     for wild in ["/lead", "trail/", "a//b", "a/./b", "a/../b"] {
-        assert_eq!(
-            encode_path_value("label", wild),
-            None,
-            "{wild} is no segment"
-        );
+        assert!(label_part(wild).is_err(), "{wild} is no segment");
     }
     let long = "x".repeat(51);
     assert!(

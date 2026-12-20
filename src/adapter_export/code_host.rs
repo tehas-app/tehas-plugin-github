@@ -433,28 +433,22 @@ impl wit_site::GuestCodeHost for CodeHost {
             .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
-    /// The files a change changes, whole: the number is checked before
-    /// any request ([`Handle::asked_number`]) and the request carries
-    /// exactly that number — the document (`BoardMoreFiles`) asks its
-    /// change by a word of this component, and the first page names no
-    /// cursor. Its answer selects no number of its change, so the
-    /// request carrying the call's number alone is the hold there is:
-    /// no word of the answer can disagree with the number asked, and
-    /// none can answer for another change.
+    /// The files a change changes, whole: every page of the board
+    /// document, up to the bound or the most GitHub lists, else
+    /// `Unread(Cut)` (`reads_rest::issue::changed_files`). The number
+    /// is checked before any request, and each request carries exactly
+    /// that number beside the mark of the page before.
     fn changed_files(
         &self,
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangedFile> {
-        self.asked_number("code_host", Some(&no))?;
-        let files = self.read_asked(
-            "code_host",
-            "changed-files",
-            one_number(&no),
-            Some(ASKED_PULL),
-            read_changed_files,
-        )?;
-        self.within("code_host", files, bound)
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_rest::issue::changed_files(&mut host, &no, bound)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// A served persisted read: the body names `PullEvents` and gives

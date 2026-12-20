@@ -3653,33 +3653,6 @@ pub fn what(body: &[u8]) -> Got<Vec<Slot<wit_site::Item>>> {
     })
 }
 
-/// The changed-files read (`BoardMoreFiles`): the files a change changes,
-/// whole: the count its nodes and the page info saying nothing follows.
-pub fn changed_files(body: &[u8]) -> Got<wit_site::WholeChangedFile> {
-    worded(changed_files_answer(body))
-}
-
-/// The changed-files answer read.
-fn changed_files_answer(body: &[u8]) -> Read<wit_site::WholeChangedFile> {
-    let answer = data(body)?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let pull = repository.get("pullRequest").filter(|p| !p.is_null())?;
-    let files = pull.get("files").filter(|f| !f.is_null())?;
-    let total = files.get("totalCount").and_then(Value::as_u64)?;
-    let nodes = take!(last_page(files, ONE_PAGE));
-    let out = nodes
-        .iter()
-        .map(|node| {
-            Some(wit_site::ChangedFile {
-                path: text(node, "path").filter(|p| !p.is_empty())?.to_string(),
-                added: u32_of(node, "additions")?,
-                deleted: u32_of(node, "deletions")?,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(counted(total, out.len(), Some(ONE_PAGE)).map(|()| out))
-}
-
 // The code host realm's readers: the changes page and the change's
 // timeline. The words of the values are the factory's, held in its
 // GitHub port; these readers read them the same way (R1).

@@ -522,8 +522,9 @@ const SERVED_READS: &[ServedRead] = &[
         operation: "IssueEvents",
     },
     // The window last of the history: the last document's own
-    // cursor is the component's word, the walk carrying the mark
-    // the page before answered, and no other word of its own.
+    // cursor and the issue's number are the component's words, the
+    // walk giving the number on every page and the mark the page
+    // before answered, and no other word of its own.
     ServedRead {
         port: "tickets",
         method: "history-last",
@@ -1589,8 +1590,8 @@ const NO_PROJECT: Asked = Asked::Vouched(&["repository"]);
 /// `IssueParts`) ask their one ticket.
 const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
 
-/// Where the change documents (`PullEvents`, `BoardMoreFiles`) ask their
-/// one change.
+/// Where the change's timeline document (`PullEvents`) asks its one
+/// change.
 const ASKED_PULL: Asked = Asked::Vouched(&["repository", "pullRequest"]);
 
 /// Where the aliased bodies document (`BodiesHistory`) asks one blueprint
@@ -1732,15 +1733,6 @@ fn read_body_edits_of(
     body: &[u8],
 ) -> Got<Vec<Slot<wit_site::WholeEdit>>> {
     crate::reads_graphql::body_edits_of(body)
-}
-
-/// The reader of the changed-files read: the files a change changes,
-/// whole.
-fn read_changed_files(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<wit_site::WholeChangedFile> {
-    crate::reads_graphql::changed_files(body)
 }
 
 /// The reader of the as-blockers read: each number the site names, with
@@ -2826,6 +2818,10 @@ crate::bindings::export!(Site with_types_in crate::bindings);
 #[cfg(test)]
 #[path = "../tests/recorded_transport/mod.rs"]
 mod recorded_transport;
+
+#[cfg(test)]
+#[path = "../tests/real_table/mod.rs"]
+mod real_table;
 
 #[cfg(test)]
 mod tests;

@@ -2283,6 +2283,99 @@ fn naming_the_instance_names_the_files_a_text_links_to() {
     );
 }
 
+/// The names of the files `text` links to, once the project is named.
+fn names_in(text: &str) -> Vec<Option<String>> {
+    name_the_instance();
+    Blueprints::attachments_in(&Blueprints::default(), text.to_string())
+        .into_iter()
+        .map(|file| file.name)
+        .collect()
+}
+
+/// GitHub cleans the name it puts into the address of a file, and the
+/// words of the link hold the name the person gave it: that one is the
+/// file's name, and the link stays as it stands in the text.
+#[test]
+fn a_file_has_the_name_the_words_of_its_link_hold() {
+    let store = "https://github.com/user-attachments/files";
+    for (words, address, want) in [
+        ("report..txt", "report.txt", "report..txt"),
+        ("tilde~name.txt", "tilde.name.txt", "tilde~name.txt"),
+        ("two words.txt", "two.words.txt", "two words.txt"),
+        (
+            "p\u{e4}\u{e4}t\u{f6}s.md",
+            "paatos.md",
+            "p\u{e4}\u{e4}t\u{f6}s.md",
+        ),
+        ("LOG.TXT", "log.txt", "LOG.TXT"),
+        ("Makefile", "Makefile", "Makefile"),
+        // Brackets and the backslash markdown puts before a mark.
+        ("a [1].txt", "a.1.txt", "a [1].txt"),
+        (r"a\_b \[x.txt", "a_b.x.txt", "a_b [x.txt"),
+    ] {
+        let link = format!("{store}/7/{address}");
+        for text in [
+            format!("see [{words}]({link}) and more"),
+            format!("[other]\n- [{words}](<{link}>)"),
+            format!("[first](https://example.com/a) [{words}]({link} \"a title\")"),
+        ] {
+            assert_eq!(names_in(&text), [Some(want.to_string())], "{text}");
+            let files = Blueprints::attachments_in(&Blueprints::default(), text.clone());
+            assert_eq!((&files[0].id, &files[0].link), (&link, &link), "{text}");
+        }
+    }
+    let image = "![my photo.png](https://user-images.githubusercontent.com/1/2-x.png)";
+    assert_eq!(names_in(image), [Some("my photo.png".to_string())]);
+}
+
+/// Where the words of a link hold no name of the file, the address's
+/// name stands: a link with no words, words of another ending, by which
+/// a caller would take the file for another kind, and words that make no
+/// name. An asset has no name, whatever its words are.
+#[test]
+fn a_file_whose_link_words_are_no_name_keeps_the_name_of_its_address() {
+    let link = "https://github.com/user-attachments/files/7/log.txt";
+    let long = format!("[{}.txt]({link})", "x".repeat(252));
+    for text in [
+        link.to_string(),
+        format!("({link})"),
+        format!("[]({link})"),
+        format!("[see the log]({link})"),
+        format!("[log.html]({link})"),
+        format!("[log.txt\nmore.txt]({link})"),
+        format!("other.txt]({link})"),
+        format!(r"\[other.txt]({link})"),
+        format!("[other.txt] ({link})"),
+        long,
+    ] {
+        assert_eq!(names_in(&text), [Some("log.txt".to_string())], "{text}");
+    }
+    let asset = "![shot.png](https://github.com/user-attachments/assets/7-a)";
+    assert_eq!(names_in(asset), [None]);
+}
+
+/// A typed name is made safe for the name of one file: nothing in it
+/// leaves the folder, breaks the line, reads as an escape or hides.
+#[test]
+fn a_typed_name_is_made_safe_for_a_file_name() {
+    for (words, want) in [
+        ("../../etc/a.txt", ".._.._etc_a.txt"),
+        (r"c:\\dir\\a.txt", "c:_dir_a.txt"),
+        ("a%2fb.txt", "a_2fb.txt"),
+        ("a.html?.txt", "a.html_.txt"),
+        ("a\u{0}\tb\r.txt", "a__b_.txt"),
+        ("a\u{202e}b\u{200b}.txt", "a_b_.txt"),
+        ("  a.txt ", "a.txt"),
+    ] {
+        let text = format!("[{words}](https://github.com/acme/widget/files/7/x.txt)");
+        assert_eq!(names_in(&text), [Some(want.to_string())], "{words:?}");
+    }
+    for words in [".", "..", " "] {
+        let text = format!("[{words}](https://github.com/acme/widget/files/7/x)");
+        assert_eq!(names_in(&text), [Some("x".to_string())], "{words:?}");
+    }
+}
+
 /// Without the naming, no file is named: the rule of the site's own
 /// store is a word of the site, and the component knows no site.
 #[test]
@@ -2812,15 +2905,17 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
                 "tehas-app/tehas-plugin-github#57",
             ),
             // a_change_whose_edited_comment_the_walk_holds_not_is_refused
-            // and a_change_with_files_running_to_a_second_page_is_cut
-            // (tests/reads_issue_laws.rs)
+            // and a_change_of_as_many_files_as_the_site_lists_is_cut
+            // (tests/reads_issue_laws.rs), and
+            // changed_files_past_a_bound_are_cut_and_no_page_follows
+            // (src/adapter_export/tests/code_host.rs)
             (
                 "code_host.change with a conversation comment the edits walk holds not, or one whose newest version is deleted or names no text",
                 "tehas-app/tehas-plugin-github#57",
             ),
             (
-                "code_host.change with files that run to a second page",
-                "tehas-app/tehas-plugin-github#57",
+                "code_host.change and code_host.changed-files of a change of 3000 files or more",
+                "tehas-app/tehas-plugin-github#316",
             ),
         ];
     let rows = super::recorded_transport::refused_ask_rows();
