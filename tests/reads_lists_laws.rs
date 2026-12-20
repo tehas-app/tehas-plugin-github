@@ -490,15 +490,40 @@ fn a_page_mark_that_breaks_the_rule_refuses_before_the_next_ask() {
     );
 }
 
-/// Past the ten-page cap it is the cut word, never a short list.
+/// A project of more than a thousand open issues still gives the few
+/// that carry any of the marks asked, though the site narrows the list
+/// by none of them.
 #[test]
-fn the_walk_past_the_tenth_page_is_cut() {
+fn a_marked_issue_past_the_first_thousand_is_found() {
     let mut host = Fake::default();
-    for page in 0..10u64 {
+    for page in 0..20u64 {
+        let nodes = (1..=100)
+            .map(|n| {
+                let number = page * 100 + n;
+                let marks: &[&str] = if number == 1950 { &[RUNNING] } else { &[] };
+                node(number, "OPEN", &at(1), &at(2), marks)
+            })
+            .collect();
+        host = host.with(
+            ISSUE_LIST,
+            list_page(Some(2000), page < 19, Some(MARK), nodes),
+        );
+    }
+    let asked = filter(Some(true), Vec::new(), both(), None, None);
+    let whole = reads_lists::narrowed_list(&mut host, &asked, 200).expect("the marked issue");
+    assert_eq!(whole.len(), 1);
+    assert_eq!(host.asked_count(), 20);
+}
+
+/// Past its page cap it is the cut word, never a short list.
+#[test]
+fn the_walk_past_the_fiftieth_page_is_cut() {
+    let mut host = Fake::default();
+    for page in 0..50u64 {
         host = host.with(
             ISSUE_LIST,
             list_page(
-                Some(11),
+                Some(51),
                 true,
                 Some(MARK),
                 vec![node(20 + page, "OPEN", &at(1), &at(2), &[])],
@@ -511,11 +536,7 @@ fn the_walk_past_the_tenth_page_is_cut() {
         50,
     );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Cut)));
-    assert_eq!(
-        host.asked_count(),
-        10,
-        "the cap holds the walk to ten pages"
-    );
+    assert_eq!(host.asked_count(), 50, "the cap holds the walk");
 }
 
 /// The whole answers ordered created, then number.
@@ -1255,6 +1276,85 @@ fn a_long_title_is_searched_for_by_its_first_words() {
     assert!(q.ends_with(" \"käyttäjä\""), "{q}");
     let q = search(&format!("{} short", "x".repeat(300))).expect("the word that fits");
     assert!(q.ends_with(" in:title short"), "{q}");
+}
+
+/// The marks of a filter whose string is too long, for a project of a
+/// long name, are asked in two searches, and the tickets of both are
+/// answered as one: each once, the newest updated first, no more than
+/// asked, and more where one was left out.
+#[test]
+fn a_search_too_long_for_one_string_is_asked_in_parts() {
+    let project = format!("{}/{}", "o".repeat(39), "r".repeat(60));
+    let marks: Vec<String> = (1..=9).map(|n| format!("tehas:state-{n}")).collect();
+    let asked = filter(
+        Some(false),
+        Vec::new(),
+        marks.iter().map(|name| mark(name)).collect(),
+        None,
+        None,
+    );
+    assert_eq!(
+        reads_lists::search_words(Some(&project), &asked, true),
+        None
+    );
+    let closed = |number: u64, hour: u64, marks: &[&str]| {
+        let mut hit = hit_of(number, &at(hour), marks, HERE, "o/r", None);
+        hit["state"] = json!("CLOSED");
+        hit
+    };
+    let read = |first: u32| {
+        let mut host = Fake::default()
+            .with(
+                SEARCH_ISSUES,
+                first_page(
+                    false,
+                    vec![
+                        closed(21, 5, &["tehas:state-1", "tehas:state-9"]),
+                        closed(22, 3, &["tehas:state-2"]),
+                    ],
+                ),
+            )
+            .with(
+                SEARCH_ISSUES,
+                first_page(
+                    false,
+                    vec![
+                        closed(21, 5, &["tehas:state-1", "tehas:state-9"]),
+                        closed(23, 4, &["tehas:state-6"]),
+                    ],
+                ),
+            );
+        let took = reads_lists::recent_took(&mut host, Some(&project), &asked, first)
+            .expect("the closed tickets");
+        let numbers: Vec<String> = took
+            .items
+            .iter()
+            .map(|digest| match &digest.key {
+                wit::TicketKey::Number(number) => number.clone(),
+                wit::TicketKey::Key(key) => panic!("{key}"),
+            })
+            .collect();
+        (host, numbers, took.more)
+    };
+    let (host, numbers, more) = read(3);
+    assert_eq!(
+        (numbers, more),
+        (vec!["21".into(), "23".into(), "22".into()], false)
+    );
+    let strings: Vec<String> = (0..host.asked_count())
+        .map(|at| host.variables(at)[0].1.clone())
+        .collect();
+    assert_eq!(strings.len(), 2);
+    for (string, half) in strings.iter().zip(marks.chunks(5)) {
+        assert!(string.len() <= 255);
+        let labels: Vec<String> = half.iter().map(|name| format!("\"{name}\"")).collect();
+        assert!(
+            string.contains(&format!(" label:{} ", labels.join(","))),
+            "{string}"
+        );
+    }
+    let (_, numbers, more) = read(2);
+    assert_eq!((numbers, more), (vec!["21".into(), "23".into()], true));
 }
 
 /// The recent search walk's first ask carries the composed string as

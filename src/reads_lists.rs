@@ -130,6 +130,12 @@ const LIST_PAGES: usize = 50;
 /// still says more after that is cut, never read on.
 const PAGES_MAX: u32 = 10;
 
+/// The most pages the walk of the narrowed list turns. The site narrows
+/// that list by one mark at most, so a filter of any of several marks
+/// reads every ticket of its state to keep a few: five thousand of them,
+/// in half of the requests one call may make.
+const NARROWED_PAGES: usize = 50;
+
 /// The word each walked document takes the component's page cursor
 /// under.
 const CURSOR: &str = "cursor";
@@ -464,7 +470,7 @@ fn number_of(digest: &wit_site::TicketDigest) -> Option<u64> {
 /// component keeps what the filter takes: a kind or a second mark the
 /// connection cannot narrow is kept here, never asked away. Past
 /// `bound` kept tickets it is the cut word with no page more asked,
-/// as past the ten-page cap; a list that ends short of its own count,
+/// as past [`NARROWED_PAGES`]; a list that ends short of its own count,
 /// and a number answered twice, are the inconsistent word; the whole
 /// answers ordered created, then number.
 pub fn narrowed_list<A: Ask>(
@@ -481,7 +487,7 @@ pub fn narrowed_list<A: Ask>(
         Some(name) => (ISSUE_LIST_MARKED, Some(name)),
         None => (ISSUE_LIST, None),
     };
-    for _ in 1..=PAGES_MAX {
+    for _ in 1..=NARROWED_PAGES {
         let mut variables = Vec::new();
         if let Some(word) = &name {
             variables.push((LABEL.to_string(), word.clone()));
@@ -541,14 +547,77 @@ pub fn narrowed_list<A: Ask>(
 /// parent is answered held to the hit's own repository. Past the
 /// ten-page cap without one more kept than the wanted the walk cannot
 /// tell whether more stands, and reads the inconsistent word.
+///
+/// A filter of any of many marks whose string is too long for the site is
+/// asked in several searches ([`recent_searches`]). The newest of all its
+/// tickets are among the newest of each search, so the answers joined,
+/// each ticket once and the newest updated first, are the answer of the
+/// one string.
 pub fn recent_took<A: Ask>(
     host: &mut A,
     project: Option<&str>,
     filter: &wit_site::Filter,
     first: u32,
 ) -> Result<wit_site::TookTicketDigest, Outcome> {
+    if let Some(q) = search_words(project, filter, true) {
+        return recent_of(host, project, filter, first, q);
+    }
+    let searches =
+        recent_searches(project, filter).ok_or(Outcome::Refused(Refusal::Unsupported))?;
     let wanted = usize::try_from(first).unwrap_or(usize::MAX);
-    let q = search_words(project, filter, true).ok_or(Outcome::Refused(Refusal::Unsupported))?;
+    let mut seen: BTreeSet<Option<u64>> = BTreeSet::new();
+    let mut items: Vec<wit_site::TicketDigest> = Vec::new();
+    let mut more = false;
+    for (filter, q) in searches {
+        let took = recent_of(host, project, &filter, first, q)?;
+        more |= took.more;
+        for digest in took.items {
+            if seen.insert(number_of(&digest)) {
+                items.push(digest);
+            }
+        }
+    }
+    items.sort_by_key(|digest| std::cmp::Reverse(digest.updated));
+    more |= items.len() > wanted;
+    items.truncate(wanted);
+    Ok(wit_site::TookTicketDigest { items, more })
+}
+
+/// The searches that find what the filter takes, each with the filter it
+/// answers: one where its string fits, else the marks of `carrying_any`
+/// halved until each half's string does. None where a filter of one mark
+/// has no string.
+fn recent_searches(
+    project: Option<&str>,
+    filter: &wit_site::Filter,
+) -> Option<Vec<(wit_site::Filter, String)>> {
+    if let Some(q) = search_words(project, filter, true) {
+        return Some(vec![(filter.clone(), q)]);
+    }
+    let marks = &filter.carrying_any;
+    if marks.len() < 2 {
+        return None;
+    }
+    let mut searches = Vec::new();
+    for half in marks.chunks(marks.len().div_ceil(2)) {
+        let half = wit_site::Filter {
+            carrying_any: half.to_vec(),
+            ..filter.clone()
+        };
+        searches.extend(recent_searches(project, &half)?);
+    }
+    Some(searches)
+}
+
+/// The recent read of one search string `q`, the one of `filter`.
+fn recent_of<A: Ask>(
+    host: &mut A,
+    project: Option<&str>,
+    filter: &wit_site::Filter,
+    first: u32,
+    q: String,
+) -> Result<wit_site::TookTicketDigest, Outcome> {
+    let wanted = usize::try_from(first).unwrap_or(usize::MAX);
     // The one-page document takes the search string as the component's
     // own word too: the read composes it once and carries it on the
     // first page, the walked pages and the re-read alike, never a
