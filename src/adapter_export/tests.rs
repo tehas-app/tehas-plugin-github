@@ -55,16 +55,18 @@ pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
 }
 
 /// The operations the entry `entry` of the committed `methods` map
-/// lists: the routes the host lets a call of that entry send.
+/// lists: the routes the host lets a call of that entry send. An entry
+/// the map does not hold lists none, and the host lets it send nothing.
 fn entry_operations(entry: &str) -> Vec<String> {
     let table: serde_json::Value =
         serde_json::from_str(include_str!("../routes.json")).expect("the committed table");
     table["methods"][entry]["operations"]
         .as_array()
-        .unwrap_or_else(|| panic!("{entry}: no entry of the methods map"))
-        .iter()
-        .map(|op| op.as_str().expect("an operation").to_string())
-        .collect()
+        .map_or_else(Vec::new, |ops| {
+            ops.iter()
+                .map(|op| op.as_str().expect("an operation").to_string())
+                .collect()
+        })
 }
 
 /// Whether `request` is a request of the route `operation`: its origin,
