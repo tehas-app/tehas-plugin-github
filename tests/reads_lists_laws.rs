@@ -20,7 +20,7 @@ use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome::State;
 use github_adapter::reads_lists::{
     self, CLOSED_SINCE, CLOSED_SINCE_MARKED, ISSUE_LIST, ISSUE_LIST_MARKED, LABELS_WITH_IDS,
-    SEARCH_COUNT, SEARCH_ISSUES, SEARCH_ISSUES_PAGE,
+    SEARCH_COUNT, SEARCH_ISSUES, SEARCH_ISSUES_PAGE, TARGETS,
 };
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
@@ -108,7 +108,7 @@ impl Ask for Fake {
             "{operation}: a persisted route fills no template word"
         );
         assert!(
-            call.query.is_empty(),
+            call.query.is_empty() || operation == TARGETS,
             "{operation}: no query keys of its own"
         );
         assert!(call.body.is_none(), "{operation}: a read sends no payload");
@@ -151,6 +151,23 @@ fn filter(
 /// A project mark of the given label word.
 fn mark(name: &str) -> wit::Mark {
     wit::Mark::Project(name.to_string())
+}
+
+/// The milestones list as the site answers it: one page that says no
+/// more, each entry its number, its title, and the counts it stands by.
+fn milestones(items: &[(u64, &str)]) -> Value {
+    json!(items
+        .iter()
+        .map(|(number, title)| json!({
+            "number": number,
+            "title": title,
+            "due_on": null,
+            "created_at": STAMP,
+            "state": "open",
+            "open_issues": 1,
+            "closed_issues": 2,
+        }))
+        .collect::<Vec<Value>>())
 }
 
 /// The seconds the site's clock stands at, three hours apart.
@@ -490,15 +507,40 @@ fn a_page_mark_that_breaks_the_rule_refuses_before_the_next_ask() {
     );
 }
 
-/// Past the ten-page cap it is the cut word, never a short list.
+/// A project of more than a thousand open issues still gives the few
+/// that carry any of the marks asked, though the site narrows the list
+/// by none of them.
 #[test]
-fn the_walk_past_the_tenth_page_is_cut() {
+fn a_marked_issue_past_the_first_thousand_is_found() {
     let mut host = Fake::default();
-    for page in 0..10u64 {
+    for page in 0..20u64 {
+        let nodes = (1..=100)
+            .map(|n| {
+                let number = page * 100 + n;
+                let marks: &[&str] = if number == 1950 { &[RUNNING] } else { &[] };
+                node(number, "OPEN", &at(1), &at(2), marks)
+            })
+            .collect();
+        host = host.with(
+            ISSUE_LIST,
+            list_page(Some(2000), page < 19, Some(MARK), nodes),
+        );
+    }
+    let asked = filter(Some(true), Vec::new(), both(), None, None);
+    let whole = reads_lists::narrowed_list(&mut host, &asked, 200).expect("the marked issue");
+    assert_eq!(whole.len(), 1);
+    assert_eq!(host.asked_count(), 20);
+}
+
+/// Past its page cap it is the cut word, never a short list.
+#[test]
+fn the_walk_past_the_fiftieth_page_is_cut() {
+    let mut host = Fake::default();
+    for page in 0..50u64 {
         host = host.with(
             ISSUE_LIST,
             list_page(
-                Some(11),
+                Some(51),
                 true,
                 Some(MARK),
                 vec![node(20 + page, "OPEN", &at(1), &at(2), &[])],
@@ -511,11 +553,7 @@ fn the_walk_past_the_tenth_page_is_cut() {
         50,
     );
     assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Cut)));
-    assert_eq!(
-        host.asked_count(),
-        10,
-        "the cap holds the walk to ten pages"
-    );
+    assert_eq!(host.asked_count(), 50, "the cap holds the walk");
 }
 
 /// The whole answers ordered created, then number.
@@ -1043,10 +1081,14 @@ fn the_every_mark_string_repeats_the_marks_qualifier_word() {
 }
 
 /// The any-of string joins its values with commas inside one
-/// qualifier word: never a second word, never a boolean word.
+/// qualifier word: never a second word, never a boolean word. The
+/// milestone rides by its title, the site's own word (the search takes
+/// no number), resolved by the targets walk the count asks first.
 #[test]
 fn the_any_of_string_joins_its_marks_in_one_qualifier_word() {
-    let mut host = Fake::default().with(SEARCH_COUNT, count_answer(0));
+    let mut host = Fake::default()
+        .with(TARGETS, milestones(&[(3, "the target")]))
+        .with(SEARCH_COUNT, count_answer(0));
     let asked = filter(
         Some(false),
         Vec::new(),
@@ -1056,14 +1098,63 @@ fn the_any_of_string_joins_its_marks_in_one_qualifier_word() {
     );
     reads_lists::site_count(&mut host, Some(PROJECT), &asked).expect("the count");
     assert_eq!(
-        host.variables(0),
+        host.operations(),
+        [TARGETS, SEARCH_COUNT],
+        "the target is resolved by the walk before the count is asked"
+    );
+    assert_eq!(
+        host.variables(1),
         vec![(
             "q".to_string(),
             format!(
-                "repo:{PROJECT} is:issue is:closed label:\"acme:one\",\"acme:two\" milestone:3"
+                "repo:{PROJECT} is:issue is:closed label:\"acme:one\",\"acme:two\" milestone:\"the target\""
             )
         )],
-        "any of several joins inside one qualifier word"
+        "any of several joins inside one qualifier word, the milestone named by its title"
+    );
+}
+
+/// The search asks a milestone by its title, the site's own word, never
+/// by its number: the filter's number is resolved against the targets
+/// walk, the title goes out quoted as a name of its characters ask,
+/// and a target the site holds not is the port's absence, told before
+/// the search is asked and never a quiet empty list.
+#[test]
+fn a_target_filter_asks_by_title_and_an_unknown_target_is_absence() {
+    let mut host = Fake::default()
+        .with(TARGETS, milestones(&[(3, "the target")]))
+        .with(SEARCH_ISSUES, first_page(false, Vec::new()));
+    let asked = filter(None, Vec::new(), Vec::new(), None, Some("3"));
+    reads_lists::recent_took(&mut host, Some(PROJECT), &asked, 5).expect("the took");
+    assert_eq!(
+        host.operations(),
+        [TARGETS, SEARCH_ISSUES],
+        "the walk resolves the title before the search asks"
+    );
+    let words = host
+        .variables(1)
+        .into_iter()
+        .find(|(name, _)| name == "q")
+        .expect("the search string")
+        .1;
+    assert_eq!(
+        words,
+        format!("repo:{PROJECT} is:issue milestone:\"the target\" sort:updated"),
+        "the milestone rides by its title, quoted, never by its number"
+    );
+    let mut host = Fake::default()
+        .with(TARGETS, milestones(&[(3, "the target")]))
+        .with(SEARCH_ISSUES, first_page(false, Vec::new()));
+    let asked = filter(None, Vec::new(), Vec::new(), None, Some("9"));
+    assert_eq!(
+        reads_lists::recent_took(&mut host, Some(PROJECT), &asked, 5).err(),
+        Some(Outcome::NotFound),
+        "no milestone of that number stands on the site"
+    );
+    assert_eq!(
+        host.operations(),
+        [TARGETS],
+        "the search of an unknown target is never asked"
     );
 }
 
@@ -1129,6 +1220,7 @@ fn every_string_sent_carries_the_repository_qualifier_first_and_whole() {
     assert_eq!(host.asked_count(), 0, "no named instance asks nothing");
 
     let mut host = Fake::default()
+        .with(TARGETS, milestones(&[(3, "the target")]))
         .with(
             SEARCH_ISSUES,
             first_page(true, vec![hit(21, &at(5), &["acme:triage"])]),
@@ -1155,7 +1247,7 @@ fn every_string_sent_carries_the_repository_qualifier_first_and_whole() {
     );
     reads_lists::recent_took(&mut host, Some(PROJECT), &asked, 5).expect("the recent took");
     let words = host
-        .variables(1)
+        .variables(2)
         .into_iter()
         .find(|(name, _)| name == "q")
         .expect("the search string")
@@ -1207,6 +1299,133 @@ fn the_composed_search_string_carries_the_repository_qualifier_first_and_whole()
         None,
         "a search of no word asks nothing"
     );
+}
+
+/// Every word of other than plain letters and digits goes out quoted, so
+/// that the host's gate takes a title as a person writes it: with an
+/// accented letter, an apostrophe or a bracket. A dash, an ellipsis or a
+/// backslash ends a word, and a word no quotes can carry is left out.
+#[test]
+fn a_title_of_any_letters_is_searched_for() {
+    let title = |words: &str| {
+        reads_lists::compose_search(PROJECT, words, wit::Within::Titles, None).map(|q| {
+            q.strip_prefix(&format!("repo:{PROJECT} is:issue in:title "))
+                .expect("the component's own words first")
+                .to_string()
+        })
+    };
+    for (words, want) in [
+        ("Café menu isn't shown", "\"Café\" menu \"isn't\" shown"),
+        ("Näyttö ei päivity", "\"Näyttö\" ei \"päivity\""),
+        (
+            "read [draft] 100% of a+b",
+            "read \"[draft]\" \"100%\" of \"a+b\"",
+        ),
+        ("Login — broken…again", "Login broken again"),
+        ("keep C:\\temp open", "keep \"C:\" temp open"),
+        ("ship \u{1f680} a - b now", "ship a b now"),
+        ("it\u{2019}s late", "late"),
+    ] {
+        assert_eq!(title(words).as_deref(), Some(want), "{words}");
+    }
+    assert_eq!(title("\u{1f680} -"), None, "no word to look for");
+}
+
+/// A long title is cut at a whole word to what one search string holds,
+/// counted in bytes, and a word too long for it alone is passed by.
+#[test]
+fn a_long_title_is_searched_for_by_its_first_words() {
+    let whole = format!("{}end", "käyttäjä ".repeat(40));
+    let search =
+        |words: &str| reads_lists::compose_search(PROJECT, words, wit::Within::Titles, None);
+    let q = search(&whole).expect("the words that fit");
+    assert!(q.len() <= 255, "{}", q.len());
+    assert!(
+        q.len() + " \"käyttäjä\"".len() > 255,
+        "no room is left over"
+    );
+    assert!(q.ends_with(" \"käyttäjä\""), "{q}");
+    let q = search(&format!("{} short", "x".repeat(300))).expect("the word that fits");
+    assert!(q.ends_with(" in:title short"), "{q}");
+}
+
+/// The marks of a filter whose string is too long, for a project of a
+/// long name, are asked in two searches, and the tickets of both are
+/// answered as one: each once, the newest updated first, no more than
+/// asked, and more where one was left out.
+#[test]
+fn a_search_too_long_for_one_string_is_asked_in_parts() {
+    let project = format!("{}/{}", "o".repeat(39), "r".repeat(60));
+    let marks: Vec<String> = (1..=9).map(|n| format!("tehas:state-{n}")).collect();
+    let asked = filter(
+        Some(false),
+        Vec::new(),
+        marks.iter().map(|name| mark(name)).collect(),
+        None,
+        None,
+    );
+    assert_eq!(
+        reads_lists::search_words(Some(&project), &asked, true, None),
+        None
+    );
+    let closed = |number: u64, hour: u64, marks: &[&str]| {
+        let mut hit = hit_of(number, &at(hour), marks, HERE, "o/r", None);
+        hit["state"] = json!("CLOSED");
+        hit
+    };
+    let read = |first: u32| {
+        let mut host = Fake::default()
+            .with(
+                SEARCH_ISSUES,
+                first_page(
+                    false,
+                    vec![
+                        closed(21, 5, &["tehas:state-1", "tehas:state-9"]),
+                        closed(22, 3, &["tehas:state-2"]),
+                    ],
+                ),
+            )
+            .with(
+                SEARCH_ISSUES,
+                first_page(
+                    false,
+                    vec![
+                        closed(21, 5, &["tehas:state-1", "tehas:state-9"]),
+                        closed(23, 4, &["tehas:state-6"]),
+                    ],
+                ),
+            );
+        let took = reads_lists::recent_took(&mut host, Some(&project), &asked, first)
+            .expect("the closed tickets");
+        let numbers: Vec<String> = took
+            .items
+            .iter()
+            .map(|digest| match &digest.key {
+                wit::TicketKey::Number(number) => number.clone(),
+                wit::TicketKey::Key(key) => panic!("{key}"),
+            })
+            .collect();
+        (host, numbers, took.more)
+    };
+    let (host, numbers, more) = read(3);
+    assert_eq!(
+        (numbers, more),
+        (vec!["21".into(), "23".into(), "22".into()], false)
+    );
+    let strings: Vec<String> = (0..host.asked_count())
+        .map(|at| host.variables(at)[0].1.clone())
+        .collect();
+    assert_eq!(strings.len(), 2);
+    for (string, half) in strings.iter().zip(marks.chunks(5)) {
+        assert!(string.len() <= 255);
+        let labels: Vec<String> = half.iter().map(|name| format!("\"{name}\"")).collect();
+        assert!(
+            string.contains(&format!(" label:{} ", labels.join(","))),
+            "{string}"
+        );
+    }
+    let (_, numbers, more) = read(2);
+    assert_eq!((numbers, more), (vec!["21".into(), "23".into()], true));
 }
 
 /// The recent search walk's first ask carries the composed string as
@@ -1308,7 +1527,7 @@ fn the_count_quotes_a_colon_label_exactly_as_the_walked_read_does() {
 fn a_label_holding_a_double_quote_is_refused_before_any_request() {
     let asked = filter(Some(true), vec![mark("acme:\"bot")], Vec::new(), None, None);
     assert_eq!(
-        reads_lists::search_words(Some(PROJECT), &asked, false),
+        reads_lists::search_words(Some(PROJECT), &asked, false, None),
         None,
         "a quoted name is no string at all"
     );
@@ -1517,7 +1736,7 @@ fn the_closed_walk_refuses_a_bad_mark_before_the_next_ask() {
 #[test]
 fn a_string_of_no_project_names_no_repository_and_no_wordless_mark_stands() {
     let asked = filter(None, vec![mark("acme:triage")], Vec::new(), None, None);
-    let words = reads_lists::search_words(None, &asked, false).expect("the string");
+    let words = reads_lists::search_words(None, &asked, false, None).expect("the string");
     assert_eq!(
         words, "is:issue label:\"acme:triage\"",
         "no project word stands"
@@ -1525,23 +1744,23 @@ fn a_string_of_no_project_names_no_repository_and_no_wordless_mark_stands() {
     let nameless = wit::Mark::Unknown;
     let asked = filter(None, vec![nameless.clone()], Vec::new(), None, None);
     assert_eq!(
-        reads_lists::search_words(Some(PROJECT), &asked, false),
+        reads_lists::search_words(Some(PROJECT), &asked, false, None),
         None
     );
     let asked = filter(None, Vec::new(), vec![nameless], None, None);
     assert_eq!(
-        reads_lists::search_words(Some(PROJECT), &asked, false),
+        reads_lists::search_words(Some(PROJECT), &asked, false, None),
         None
     );
     let asked = filter(None, Vec::new(), Vec::new(), Some(wit::Kind::Unknown), None);
     assert_eq!(
-        reads_lists::search_words(Some(PROJECT), &asked, false),
+        reads_lists::search_words(Some(PROJECT), &asked, false, None),
         None,
         "a kind of no word has no word for the string"
     );
     let asked = filter(None, Vec::new(), Vec::new(), None, Some("not-a-number"));
     assert_eq!(
-        reads_lists::search_words(Some(PROJECT), &asked, false),
+        reads_lists::search_words(Some(PROJECT), &asked, false, None),
         None,
         "a target of no number has no word for the string"
     );
@@ -1551,7 +1770,8 @@ fn a_string_of_no_project_names_no_repository_and_no_wordless_mark_stands() {
         reads_lists::search_words(
             Some(PROJECT),
             &filter(None, long, Vec::new(), None, None),
-            false
+            false,
+            None,
         ),
         None,
         "a string past the rule for the word is no string"

@@ -261,30 +261,30 @@ fn link_of<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
 /// A time a node may carry: the site's silence where the field is absent
 /// or null, and GitHub's strict shape where it stands. A time that is
 /// neither is no answer.
-fn may_read_time(node: &Value, key: &str) -> Option<()> {
+fn may_read_time(node: &Value, key: &str) -> Option<Option<i64>> {
     match node.get(key) {
-        None | Some(Value::Null) => Some(()),
-        Some(value) => value.as_str().and_then(from_iso).map(|_| ()),
+        None | Some(Value::Null) => Some(None),
+        Some(value) => value.as_str().and_then(from_iso).map(Some),
     }
 }
 
 /// A text a node may carry: the site's silence where the field is absent
 /// or null, and a word the site can spell where it stands. A text that
 /// is neither, the empty one among them, is no answer.
-fn may_read_text(node: &Value, key: &str) -> Option<()> {
+fn may_read_text<'a>(node: &'a Value, key: &str) -> Option<Option<&'a str>> {
     match node.get(key) {
-        None | Some(Value::Null) => Some(()),
-        Some(value) => value.as_str().filter(|s| !s.is_empty()).map(|_| ()),
+        None | Some(Value::Null) => Some(None),
+        Some(value) => value.as_str().filter(|s| !s.is_empty()).map(Some),
     }
 }
 
 /// A link a node may carry: the site's silence where the field is absent
 /// or null, and the world's web link where it stands, the same rule
 /// `link_of` holds a link it reads. A link that is neither is no answer.
-fn may_read_link(node: &Value, key: &str) -> Option<()> {
+fn may_read_link<'a>(node: &'a Value, key: &str) -> Option<Option<&'a str>> {
     match node.get(key) {
-        None | Some(Value::Null) => Some(()),
-        Some(_) => link_of(node, key).map(|_| ()),
+        None | Some(Value::Null) => Some(None),
+        Some(_) => link_of(node, key).map(Some),
     }
 }
 
@@ -1198,9 +1198,10 @@ pub(crate) fn revision_of(title: &str, body: &str) -> String {
 /// The ticket a node is, read whole: the number, the title and the body,
 /// the state, the link, the two times, the author, the type, the
 /// milestone, the labels beside the marks they spell, and the parent.
-/// `here` is the answered project's id: the parent of that id is named
-/// here, any other as the site names it there; None is an answer of no
-/// one project (a search), where every parent is named where it is. The
+/// `here` is the id of the project the ticket is of: the parent of that
+/// id is named here, any other as the site names it there; None is an
+/// answer that names no project, where every parent is named where it
+/// is. The
 /// parent key must be given: its absence is no answer. The marks held
 /// carry the ids the document selects; a label given without an id keeps
 /// the mark in the list of marks and holds none, the board's own second
@@ -1305,9 +1306,12 @@ fn ref_item_of(node: &Value, here: Option<u64>) -> Option<wit::RefItem> {
 /// What closed a ticket, from the site's closing event: a closer the
 /// event does not name is the hand of its actor; a PullRequest of this
 /// project names its change, one elsewhere names itself there with its
-/// link; a Commit names its commit, held to the port's rule. A closer
-/// the key does not give, or one of a kind the port does not know, is no
-/// answer.
+/// link; a Commit names its commit, held to the port's rule. A closer of
+/// a kind the port does not know (a board, a ProjectV2, whose close the
+/// document answers with its bare type name) is still a close: the
+/// ticket is closed, its closer the ports' `Unknown`, and the entry
+/// stands. Only an answer with no closer key at all, or a closer of no
+/// object shape, is no answer.
 fn closer_of(
     event: &Value,
     actor: Option<wit_site::Account>,
@@ -1337,7 +1341,12 @@ fn closer_of(
                 "Commit" => {
                     wit::Closer::Commit(text(closer, "oid").filter(|o| commit_ok(o))?.to_string())
                 }
-                _ => return None,
+                // A board close, and every other kind the port has no
+                // word for: a close, its closer the ports' `Unknown`,
+                // "a closer this copy does not know". The document asks
+                // these kinds nothing beside their type name, so this
+                // is all the site gives, and the entry stands.
+                _ => return Some(Some(wit::Closer::Unknown)),
             };
             Some(Some(closed))
         }
@@ -1993,8 +2002,8 @@ pub struct TypedHistory {
     pub number: u64,
     /// Each event, with the item type's `__typename` it was read from.
     pub events: Vec<(String, wit_site::TicketEvent)>,
-    /// The page says more follows.
-    pub more: bool,
+    /// The cursor to read on from, where the page says more follows.
+    pub next: Option<String>,
 }
 
 /// The history read (`IssueEvents`) with each event's `__typename`, as
@@ -2020,7 +2029,7 @@ pub fn history(body: &[u8]) -> Got<wit_site::TookTicketEvent> {
     let typed = history_typed(body)?;
     Ok(wit_site::TookTicketEvent {
         items: typed.events.into_iter().map(|(_, event)| event).collect(),
-        more: typed.more,
+        more: typed.next.is_some(),
     })
 }
 
@@ -2037,6 +2046,16 @@ fn history_of(body: &[u8]) -> Option<(u64, Got<TypedHistory>)> {
     Some((number, page))
 }
 
+/// The cursor a page read forward names to read on from, None where it
+/// says nothing follows: a page that says more follows and names none is
+/// no answer.
+fn next_of(page: &Value) -> Option<Option<String>> {
+    if !page.get("hasNextPage").and_then(Value::as_bool)? {
+        return Some(None);
+    }
+    Some(Some(page.get("endCursor")?.as_str()?.to_string()))
+}
+
 /// The events of the one issue of a history answer, numbered `number`.
 fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHistory> {
     let milestone = match issue.get("milestone") {
@@ -2048,10 +2067,7 @@ fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHisto
     };
     let events = issue.get("events").filter(|e| !e.is_null())?;
     let page = events.get("pageInfo").filter(|p| !p.is_null())?;
-    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
-    if more {
-        page.get("endCursor").and_then(Value::as_str)?;
-    }
+    let next = next_of(page)?;
     let nodes = events.get("nodes").and_then(Value::as_array)?;
     if nodes.len() > ONE_PAGE {
         return None;
@@ -2077,7 +2093,7 @@ fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHisto
     Some(TypedHistory {
         number,
         events: items,
-        more,
+        next,
     })
 }
 
@@ -2177,7 +2193,10 @@ fn note_edits_of(body: &[u8]) -> Read<wit_site::WholeEdit> {
 pub struct EditsNode {
     /// The comment's database id; a node that names none is no answer.
     pub id: u64,
-    /// Who last edited it, None where the site says it was never edited.
+    /// Who last edited it, None where the site says it was never
+    /// edited, and the site's ghost where the editor deleted their
+    /// account (the answer names the last edit and withholds the
+    /// editor: the editor gone, not an answer at odds with itself).
     pub editor: Option<wit_site::Account>,
     /// The stamp of the last edit, None where the site says it was
     /// never edited.
@@ -2268,7 +2287,7 @@ fn edits_page_of(body: &[u8], judge: Judge<'_>) -> Read<Option<EditsPage>> {
             None | Some(Value::Null) => None,
             Some(at) => Some(from_iso(at.as_str()?)?),
         };
-        let editor = match node.get("editor") {
+        let mut editor = match node.get("editor") {
             None | Some(Value::Null) => None,
             Some(editor) if editor.is_object() => Some(account_of(editor)?),
             Some(_) => return None,
@@ -2283,15 +2302,23 @@ fn edits_page_of(body: &[u8], judge: Judge<'_>) -> Read<Option<EditsPage>> {
         // other reader of this page holds every node to its words.
         // The walk takes an asked node's edit time with no editor as
         // that comment's own word: the walk tells it as the site's ghost.
+        // A judged node with the same shape is a deleted account too,
+        // and reads as the site's ghost, the same word the histories
+        // give it: an edit time the editor cannot vouch for is the
+        // editor gone, not an answer that disagrees with itself. The
+        // reverse shape — an editor with no edit time — stays the
+        // disagreement it always was.
         let judged = match &judge {
             Judge::All => true,
             Judge::Note(ours) => id == *ours,
             Judge::Asked(ids) => ids.contains(&id),
         };
         if last_edited.is_some() != editor.is_some() && judged {
-            let walk_own_word =
-                matches!(judge, Judge::Asked(_)) && last_edited.is_some() && editor.is_none();
-            if !walk_own_word {
+            if last_edited.is_some() {
+                if !matches!(judge, Judge::Asked(_)) {
+                    editor = Some(ghost());
+                }
+            } else {
                 return Some(Err(Unread::Inconsistent));
             }
         }
@@ -2682,7 +2709,10 @@ fn recent_answer(body: &[u8]) -> Read<(wit_site::TookTicketDigest, usize)> {
     let (nodes, more, given) = search_nodes(&answer)?;
     let mut items = Vec::with_capacity(nodes.len());
     for node in nodes {
-        items.push(take!(digest_of(node, None)));
+        // A search names no one project of its own: each hit names the one
+        // it is of, and a parent in that one is no other project's.
+        let here = repo_of(node).and_then(|(id, _)| id);
+        items.push(take!(digest_of(node, here)));
     }
     Some(Ok((wit_site::TookTicketDigest { items, more }, given)))
 }
@@ -2772,21 +2802,17 @@ fn kinds_answer(body: &[u8]) -> Read<wit_site::WholeKind> {
 /// holds none of ours where its name no mark can have, the held mark
 /// where the node stands whole, and the word for why it is no value:
 /// the id it keeps through a rename, the name as the site spells it,
-/// and a held mark whose coming time the site gives must give it in
-/// the site's own shape (the document selects it; the world's held
-/// mark carries no word for it, so it is read for its shape alone).
+/// and the time it was made where the site gives one, in the site's own
+/// shape (both documents of the marks select it).
 fn mark_held_of(node: &Value) -> Read<Option<wit_site::MarkHeld>> {
     let id = text(node, "id").filter(|s| !s.is_empty())?;
     let Some(mark) = mark_of(text(node, "name")?) else {
         return Some(Ok(None));
     };
-    may_read_time(node, "createdAt")?;
     Some(Ok(Some(wit_site::MarkHeld {
         mark,
         id: id.to_string(),
-        // The making time is the site's to keep; the read may see
-        // the word and holds none.
-        created: None,
+        created: may_read_time(node, "createdAt")?,
     })))
 }
 
@@ -3299,19 +3325,15 @@ fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> 
     Some(counted(total, parts.len(), Some(ONE_PAGE)).map(|()| parts))
 }
 
-/// One part node: named here or there with its open word, its title
-/// and its link read for their shape where the site gives them (the
-/// document selects them; the world's part carries no word for them).
+/// One part node: named here or there with its open word, and its title
+/// and its link where the answer gives them. A part the reader may not
+/// see, as one of another project, has neither.
 fn part_node(node: &Value, here: Option<u64>) -> Read<wit_site::Part> {
-    may_read_text(node, "title")?;
-    may_read_link(node, "url")?;
     Some(Ok(wit_site::Part {
         key: ref_ticket_of(node, here)?,
         open: open_of(text(node, "state")?)?,
-        // The title and the link are the site's to keep; the read may
-        // see the words and holds none.
-        title: None,
-        link: None,
+        title: may_read_text(node, "title")?.map(str::to_string),
+        link: may_read_link(node, "url")?.map(str::to_string),
     }))
 }
 
@@ -4070,19 +4092,27 @@ fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
 /// page that says more follows must give the cursor to read on from
 /// (the history's precedent); the times never reorder the list.
 pub fn activity(body: &[u8]) -> Got<wit_site::TookChangeEvent> {
-    activity_numbered(body)?.1
+    let (events, next) = activity_numbered(body)?.1?;
+    Ok(wit_site::TookChangeEvent {
+        items: events,
+        more: next.is_some(),
+    })
 }
+
+/// One page of a change's activity read forward: its events in the
+/// site's order, and the cursor to read on from where more follows.
+pub type ActivityPage = (Vec<wit_site::ChangeEvent>, Option<String>);
 
 /// The activity read (`PullEvents`) as [`activity`] reads it, the
 /// number of the pull request the site answered beside its page or its
 /// own word.
-pub fn activity_numbered(body: &[u8]) -> Held<u64, wit_site::TookChangeEvent> {
+pub fn activity_numbered(body: &[u8]) -> Held<u64, ActivityPage> {
     activity_of(body).ok_or(Unread::Malformed)
 }
 
 /// The activity answer read, the pull request's number first; None
 /// where no pull request's number reads.
-fn activity_of(body: &[u8]) -> Option<(u64, Got<wit_site::TookChangeEvent>)> {
+fn activity_of(body: &[u8]) -> Option<(u64, Got<ActivityPage>)> {
     let answer = data(body)?;
     let pull = answer
         .get("repository")
@@ -4093,13 +4123,10 @@ fn activity_of(body: &[u8]) -> Option<(u64, Got<wit_site::TookChangeEvent>)> {
 }
 
 /// The events of the one pull request of an activity answer.
-fn change_events_of(pull: &Value) -> Option<wit_site::TookChangeEvent> {
+fn change_events_of(pull: &Value) -> Option<ActivityPage> {
     let events = pull.get("events").filter(|e| !e.is_null())?;
     let page = events.get("pageInfo").filter(|p| !p.is_null())?;
-    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
-    if more {
-        page.get("endCursor").and_then(Value::as_str)?;
-    }
+    let next = next_of(page)?;
     let mut items = Vec::new();
     for node in nodes_of(events, ONE_PAGE)? {
         match change_event_of(node) {
@@ -4108,7 +4135,7 @@ fn change_events_of(pull: &Value) -> Option<wit_site::TookChangeEvent> {
             None => return None,
         }
     }
-    Some(wit_site::TookChangeEvent { items, more })
+    Some((items, next))
 }
 
 // The ticket and blueprint reads over the issue's REST read: what stands
@@ -4403,6 +4430,8 @@ pub struct DeltaIssue {
     pub closed: Option<i64>,
     /// When the site last saw it change.
     pub updated: i64,
+    /// Its parts, whole, or the word for why they cannot be read.
+    pub parts: Got<wit_site::WholePart>,
 }
 
 /// One page of the deltas' issues question: the issues it gives and the
@@ -4415,11 +4444,17 @@ pub fn delta_issues(body: &[u8]) -> Got<(Vec<DeltaIssue>, Option<String>)> {
 fn delta_issues_read(body: &[u8]) -> Read<(Vec<DeltaIssue>, Option<String>)> {
     let data = data(body)?;
     let repository = data.get("repository").filter(|r| !r.is_null())?;
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issues = repository.get("issues").filter(|i| i.is_object())?;
     let (nodes, next) = take!(delta_page(issues));
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
-        let digest = take!(digest_of(node, None));
+        let digest = take!(digest_of(node, here));
+        let parts = worded(parts_of(
+            node.get("subIssues").filter(|s| !s.is_null())?,
+            here,
+        ));
         let number = positive_number(node)?;
         let body = text(node, "body")?.to_string();
         let closed = match node.get("closedAt") {
@@ -4433,6 +4468,7 @@ fn delta_issues_read(body: &[u8]) -> Read<(Vec<DeltaIssue>, Option<String>)> {
             body,
             closed,
             updated,
+            parts,
         });
     }
     Some(Ok((out, next)))

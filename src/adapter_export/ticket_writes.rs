@@ -26,6 +26,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         key: wit_site::TicketKey,
         step: wit_site::Step,
     ) -> (wit_site::AppliedStepPart, Option<wit_site::PostedCommentId>) {
+        let _call = in_call("ticket-writes.apply");
         let most = mapping()
             .and_then(|m| m.writes_of(routes::write_methods::TICKET_APPLY))
             .unwrap_or(0);
@@ -60,6 +61,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// The one error names the mark the realm stopped at, with the
     /// outcome it met, written to the tally once.
     fn prepare(&self) -> Result<(), wit_site::Unprepared> {
+        let _call = in_call("ticket-writes.prepare");
         let mut stopped = None;
         self.wrote(
             routes::write_methods::TICKET_PREPARE,
@@ -75,6 +77,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     }
 
     fn prepare_one(&self, mark: wit_site::Mark) -> Answer<()> {
+        let _call = in_call("ticket-writes.prepare_one");
         self.wrote(
             routes::write_methods::TICKET_PREPARE_ONE,
             mark_words(&mark),
@@ -83,6 +86,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     }
 
     fn ensure_mark(&self, spec: wit_site::MarkSpec) -> Answer<()> {
+        let _call = in_call("ticket-writes.ensure_mark");
         let given = some_words([Some(&spec.name), spec.colour.as_ref(), spec.about.as_ref()]);
         self.wrote(routes::write_methods::TICKET_ENSURE_MARK, given, |w| {
             writes_marks::ensure_mark(w, &spec)
@@ -90,6 +94,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     }
 
     fn mark(&self, key: wit_site::TicketKey, mark: wit_site::Mark) -> Answer<()> {
+        let _call = in_call("ticket-writes.mark");
         let mut given = mark_words(&mark);
         given.push(key_word(&key));
         self.wrote(routes::write_methods::TICKET_MARK, given, |w| {
@@ -98,6 +103,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     }
 
     fn unmark(&self, key: wit_site::TicketKey, mark: wit_site::Mark) -> Answer<()> {
+        let _call = in_call("ticket-writes.unmark");
         let mut given = mark_words(&mark);
         given.push(key_word(&key));
         self.wrote(routes::write_methods::TICKET_UNMARK, given, |w| {
@@ -106,6 +112,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     }
 
     fn close(&self, key: wit_site::TicketKey, reason: wit_site::CloseReason) -> Answer<()> {
+        let _call = in_call("ticket-writes.close");
         let mut given = reason_words(&reason);
         given.push(key_word(&key));
         self.wrote(routes::write_methods::TICKET_CLOSE, given, |w| {
@@ -118,6 +125,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         key: wit_site::TicketKey,
         reason: wit_site::CloseReason,
     ) -> Answer<Option<wit_site::At>> {
+        let _call = in_call("ticket-writes.close_at");
         let mut given = reason_words(&reason);
         given.push(key_word(&key));
         self.wrote(routes::write_methods::TICKET_CLOSE_AT, given, |w| {
@@ -131,6 +139,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         body: String,
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
+        let _call = in_call("ticket-writes.note");
         let given = marked(vec![key_word(&key), body.clone()], &markers);
         self.wrote(routes::write_methods::TICKET_NOTE, given, |w| {
             writes_tickets::note(w, &key, &body, &markers)
@@ -141,6 +150,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// link answer what stands. What stops it is written to the tally
     /// once, through the funnel alone.
     fn file(&self, new: wit_site::NewTicket) -> Answer<wit_site::PostedTicketKey> {
+        let _call = in_call("ticket-writes.file");
         let mut given = vec![new.title.clone()];
         given.extend(body_words(&new.text));
         let mut given = marked(given, &new.markers);
@@ -166,6 +176,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         markers: wit_site::MarkerEdit,
         since: wit_site::Revision,
     ) -> Answer<wit_site::WebLink> {
+        let _call = in_call("ticket-writes.edit");
         let mut given = some_words([title.as_ref(), text.as_ref()]);
         given.push(key_word(&key));
         let given = marked(given, &markers.set);
@@ -178,6 +189,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// words the call gives are the key and, for a project's own type,
     /// its name. What stops it is written to the tally once.
     fn set_kind(&self, key: wit_site::TicketKey, kind: Option<wit_site::Kind>) -> Answer<()> {
+        let _call = in_call("ticket-writes.set_kind");
         let mut given = vec![key_word(&key)];
         if let Some(wit_site::Kind::Other(name)) = &kind {
             given.push(name.clone());
@@ -192,6 +204,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// gives are the key and, for a ticket, the key of the item it
     /// waits on.
     fn wait_on(&self, key: wit_site::TicketKey, on: wit_site::Item) -> Answer<()> {
+        let _call = in_call("ticket-writes.wait_on");
         let given = vec![key_word(&key), item_word(&on)];
         self.wrote(routes::write_methods::TICKET_WAIT_ON, given, |w| {
             writes_tickets::wait_on(w, &key, &on)
@@ -203,6 +216,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// call gives are the key and, for a ticket, the key of the item it
     /// waited on.
     fn stop_waiting(&self, key: wit_site::TicketKey, on: wit_site::Item) -> Answer<()> {
+        let _call = in_call("ticket-writes.stop_waiting");
         let given = vec![key_word(&key), item_word(&on)];
         self.wrote(routes::write_methods::TICKET_STOP_WAITING, given, |w| {
             writes_tickets::stop_waiting(w, &key, &on)
@@ -212,6 +226,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// The ticket assigned by its realm function, one `POST` after the
     /// account read; the words the call gives are the key and the id.
     fn assign(&self, key: wit_site::TicketKey, who: wit_site::AccountId) -> Answer<()> {
+        let _call = in_call("ticket-writes.assign");
         let given = vec![key_word(&key), who.clone()];
         self.wrote(routes::write_methods::TICKET_ASSIGN, given, |w| {
             writes_tickets::assign(w, &key, &who)
@@ -221,6 +236,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// The part added by its realm function, one `POST` after the parent
     /// and child reads; the words the call gives are the two keys.
     fn add_part(&self, parent: wit_site::TicketKey, child: wit_site::TicketKey) -> Answer<()> {
+        let _call = in_call("ticket-writes.add_part");
         let given = vec![key_word(&parent), key_word(&child)];
         self.wrote(routes::write_methods::TICKET_ADD_PART, given, |w| {
             writes_tickets::add_part(w, &parent, &child)
@@ -231,6 +247,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// the call gives are the title and the due date as the realm sends
     /// it, the day at noon UTC, a pure function of the call's own time.
     fn new_target(&self, title: String, due: Option<wit_site::At>) -> Answer<wit_site::TargetId> {
+        let _call = in_call("ticket-writes.new_target");
         let mut given = vec![title.clone()];
         if let Some(at) = due {
             if let Ok(word) = writes_tickets::due_text(at) {
@@ -247,6 +264,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
     /// retitle and a due date, the text and the day as the realm sends
     /// them.
     fn edit_target(&self, id: wit_site::TargetId, edit: wit_site::TargetEdit) -> Answer<()> {
+        let _call = in_call("ticket-writes.edit_target");
         let mut given = vec![id.clone()];
         if let wit_site::TargetEdit::Retitle(title) = &edit {
             given.push(title.clone());
@@ -269,6 +287,7 @@ impl wit_site::GuestTicketWrites for TicketWrites {
         key: wit_site::TicketKey,
         target: Option<wit_site::TargetId>,
     ) -> Answer<()> {
+        let _call = in_call("ticket-writes.set_target");
         let mut given = vec![key_word(&key)];
         if let Some(word) = &target {
             given.push(word.clone());

@@ -954,8 +954,7 @@ fn reads_graphql_a_parts_page_that_may_hold_more_answers_none() {
 }
 
 /// The parts read of a site that gives the title and the link beside the
-/// name: the parts still read whole, those two words held for their shape
-/// alone, the world's part carrying no word for them. The refusals: a
+/// name: the parts still read whole, with those two words. The refusals: a
 /// title the site spells empty, and a link that is no web link (composed
 /// from the IssueParts document's shape, where the two words now stand).
 #[test]
@@ -1017,6 +1016,36 @@ fn reads_graphql_the_search_read_gives_the_digests_and_the_word_for_more() {
     assert_eq!(parent.project, "octo/tools");
     assert_eq!(parent.item, "20");
     assert!(took.items[1].author.is_none());
+}
+
+/// A parent in the hit's own repository is named here, and one of
+/// another repository where it is: the search names no one project, so
+/// each hit's own says which.
+#[test]
+fn reads_graphql_a_search_hit_names_a_parent_of_its_own_project_here() {
+    let hit = |parent: u64, name: &str| {
+        let body = serde_json::json!({"data": {"search": {
+            "pageInfo": {"hasNextPage": false},
+            "nodes": [{"number": 21, "title": "Part", "body": "", "state": "OPEN",
+                "stateReason": null, "url": "https://github.com/acme/widget/issues/21",
+                "createdAt": "2026-02-02T09:00:00Z", "updatedAt": "2026-02-03T09:00:00Z",
+                "author": null, "issueType": null, "milestone": null,
+                "labels": {"totalCount": 0, "nodes": []},
+                "parent": {"number": 20,
+                    "repository": {"databaseId": parent, "nameWithOwner": name}},
+                "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}}]
+        }}});
+        let took = reads_graphql::recent(body.to_string().as_bytes()).expect("the hit");
+        took.items[0].parent.clone().expect("the parent")
+    };
+    assert!(matches!(
+        hit(7001, "acme/widget"),
+        outcome::RefTicketKey::Here(site::TicketKey::Number(number)) if number == "20"
+    ));
+    assert!(matches!(
+        hit(7101, "octo/tools"),
+        outcome::RefTicketKey::Elsewhere(at) if at.project == "octo/tools" && at.item == "20"
+    ));
 }
 
 /// The search refusals: a digest that cannot be read whole and a label
@@ -1423,6 +1452,131 @@ fn reads_graphql_the_closers_read_fails_closed_on_a_node_it_cannot_name() {
     let got = present(reads_graphql::several_with_closers(bad.as_bytes()).expect("one node"));
     assert_eq!(got.len(), 1);
     assert!(got[0].1.is_err(), "the node is unread alone");
+}
+
+/// The several-with-closers read of tickets closed by the board and by
+/// no hand at all: a closer of a kind the document does not ask about
+/// (a `ProjectV2`, the shape a board close answers) reads as the ports'
+/// `Closer::Unknown`, and a null closer with a null actor as none —
+/// both closed, both entries whole, the list never refused for the odd
+/// entry (composed from the IssuesWithClosers document's shape).
+#[test]
+fn reads_graphql_a_board_close_reads_as_the_ports_unknown_closer_and_the_list_stands() {
+    let closed = |number: u64, closer: &str| {
+        format!(
+            r#"{{"number":{number},"title":"Closed","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"https://github.com/acme/widget/issues/{number}","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null,"closedAt":"2026-10-29T06:24:50Z","closes":{{"nodes":[{{"__typename":"ClosedEvent","createdAt":"2026-10-29T06:24:50Z","actor":null,"stateReason":"COMPLETED","closer":{closer}}}]}},"subIssues":{{"totalCount":0}},"closedByPullRequestsReferences":{{"totalCount":0,"nodes":[]}}}}"#
+        )
+    };
+    let board = closed(947, r#"{"__typename":"ProjectV2"}"#);
+    let nohand = closed(951, "null");
+    let body = format!(
+        r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{board},"s2":{nohand}}}}}}}"#
+    );
+    let got = present(reads_graphql::several_with_closers(body.as_bytes()).expect("the closers"));
+    assert_eq!(
+        got.len(),
+        2,
+        "the odd entry is no reason to refuse the list"
+    );
+    let board = got[0].1.as_ref().expect("the board close reads whole");
+    assert_eq!(closer_word(board.closer.as_ref()), "unknown");
+    assert_eq!(state_word(&board.digest.state), "closed:done");
+    let nohand = got[1].1.as_ref().expect("the handless close reads whole");
+    assert_eq!(closer_word(nohand.closer.as_ref()), "none");
+    assert_eq!(state_word(&nohand.digest.state), "closed:done");
+}
+
+/// The by-number comment edits page of a deleted last editor: an
+/// answer that names the last edit and withholds the editor reads as
+/// the site's ghost (the account a gone editor leaves behind), the
+/// ghost node itself reads as ghost, and the page stands. The reverse
+/// shape — an editor named under no edit stamp — stays the
+/// disagreement it always was, `Unread(Inconsistent)`
+/// (composed from the IssueCommentEdits document's shape).
+#[test]
+fn reads_graphql_the_edits_page_takes_a_deleted_editor_as_the_sites_ghost() {
+    let node = |id: u64, at: serde_json::Value, editor: serde_json::Value| {
+        serde_json::json!({
+            "databaseId": id,
+            "lastEditedAt": at,
+            "editor": editor,
+            "userContentEdits": {"totalCount": 0, "nodes": []},
+        })
+    };
+    let page_body = |nodes: Vec<serde_json::Value>| {
+        serde_json::to_vec(&serde_json::json!({
+            "data": {
+                "repository": {
+                    "issueOrPullRequest": {
+                        "__typename": "Issue",
+                        "comments": {
+                            "totalCount": nodes.len(),
+                            "pageInfo": {"hasNextPage": false, "endCursor": null},
+                            "nodes": nodes,
+                        },
+                    },
+                },
+            },
+        }))
+        .unwrap()
+    };
+    let gone = node(
+        900,
+        serde_json::json!("2026-11-20T00:20:00Z"),
+        serde_json::Value::Null,
+    );
+    let ghosted = node(
+        901,
+        serde_json::json!("2026-11-20T00:25:00Z"),
+        serde_json::json!({"__typename": "Ghost", "login": "ghost"}),
+    );
+    let page = reads_graphql::edits_page(&page_body(vec![gone, ghosted]))
+        .expect("the page reads")
+        .expect("the issue answers");
+    assert_eq!(
+        page.nodes.len(),
+        2,
+        "the odd node is no reason to lose the page"
+    );
+    let gone = page
+        .nodes
+        .iter()
+        .find(|n| n.id == 900)
+        .expect("the gone node");
+    let editor = gone
+        .editor
+        .as_ref()
+        .expect("a deleted editor reads as the site's ghost");
+    assert_eq!(editor.login, "ghost");
+    assert!(editor.id.is_none(), "the ghost is of no id to ask by");
+    assert_eq!(editor.kind, outcome::AccountKind::Unknown);
+    assert!(
+        gone.last_edited.is_some(),
+        "the last edit stands beside the ghost"
+    );
+    let ghosted = page
+        .nodes
+        .iter()
+        .find(|n| n.id == 901)
+        .expect("the ghost node");
+    assert_eq!(
+        ghosted
+            .editor
+            .as_ref()
+            .expect("the ghost node names itself")
+            .login,
+        "ghost"
+    );
+    let reverse = node(
+        902,
+        serde_json::Value::Null,
+        serde_json::json!({"__typename": "User", "login": "octo", "databaseId": 9}),
+    );
+    assert_eq!(
+        reads_graphql::edits_page(&page_body(vec![reverse])).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "an editor under no edit stamp still disagrees with itself"
+    );
 }
 
 /// The several read of the two asked tickets: each number with its

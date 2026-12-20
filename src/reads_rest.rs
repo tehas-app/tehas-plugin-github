@@ -462,7 +462,7 @@ fn array(body: &[u8]) -> Option<Value> {
 }
 
 /// Whether the Link header names a next page.
-fn has_next(headers: &[(String, String)]) -> bool {
+pub(crate) fn has_next(headers: &[(String, String)]) -> bool {
     headers.iter().any(|(name, value)| {
         name.eq_ignore_ascii_case("link")
             && value.split(',').any(|part| {

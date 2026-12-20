@@ -2824,6 +2824,69 @@ fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
     assert_eq!(ticket.text, "Text of 20");
 }
 
+/// The ticket with the whole window reads the history on from the page
+/// beside its digest, on the history's own document, to its end; more
+/// events than the window holds are the cut.
+#[test]
+fn the_ticket_with_the_whole_window_reads_its_history_to_the_end() {
+    let event = |id: &str, at: &str| walked_node("ReopenedEvent", id, at, json!({}));
+    let page = |more: bool, nodes: Vec<serde_json::Value>| {
+        json!({
+            "pageInfo": {"hasNextPage": more, "endCursor": "Y3Vyc29yLWYx"},
+            "nodes": nodes,
+        })
+    };
+    let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../tests/recorded/reads_issue/issue-first-20.json"
+    ))
+    .expect("the recording reads");
+    first["data"]["repository"]["issue"]["events"] =
+        page(true, vec![event("TE_0", "2026-11-20T09:00:00Z")]);
+    let on = json!({"data": {"repository": {"databaseId": 7001, "issue": {
+        "number": 20, "milestone": null,
+        "events": page(false, vec![event("TE_1", "2026-11-20T10:00:00Z")]),
+    }}}});
+    let read = |bound: u32| {
+        through(
+            vec![
+                answered(200, &[], &marked_issue(20, "Text of 20", 3, false, false)),
+                answered(200, &[], first.to_string().as_bytes()),
+                answered(200, &[], on.to_string().as_bytes()),
+            ],
+            || {
+                Tickets::default().ticket(
+                    wit_site::TicketKey::Number("20".to_string()),
+                    wit_site::Depth::Cut(world::DepthCut { notes: 0 }),
+                    Some(wit_site::Window::Whole(bound)),
+                )
+            },
+        )
+    };
+    let (got, asked) = read(2);
+    let history = got.expect("the ticket with its whole history").history;
+    assert!(!history.more);
+    assert_eq!(
+        history
+            .items
+            .iter()
+            .map(|event| event.event_id.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("TE_0"), Some("TE_1")]
+    );
+    let question: serde_json::Value =
+        serde_json::from_slice(asked[2].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        question,
+        json!({"operation": "IssueEvents", "variables": {"cursor": "Y3Vyc29yLWYx"}})
+    );
+    let (got, _) = read(1);
+    assert!(matches!(
+        got.expect_err("two events past a window of one"),
+        wit_site::Outcome::Unread(world::Unread::Cut)
+    ));
+}
+
 // ---------------------------------------------- the site's own answers
 //
 // The five answers of the site answer from the text, the named
@@ -3124,17 +3187,19 @@ fn page_answers_the_project_page_and_a_list_the_filter_can_say() {
 }
 
 /// A filter no page can say answers none: the tickets waiting on one
-/// named ticket, the parts of one, the mentions of one, and a mark of
-/// no word the table cannot spell.
+/// named ticket, the parts of one, the mentions of one, the tickets of
+/// one milestone (whose page word is a title this copy holds no host to
+/// look up), and a mark of no word the table cannot spell.
 #[test]
 fn page_refuses_a_filter_its_page_cannot_say() {
     name_the_instance("acme", "widget");
-    for widen in ["blocker", "part", "mention", "mark of no word"] {
+    for widen in ["blocker", "part", "mention", "target", "mark of no word"] {
         let mut filter = super::tests::any_filter();
         match widen {
             "blocker" => filter.blocker = Some(wit_site::TicketKey::Number("7".to_string())),
             "part" => filter.part = Some(wit_site::TicketKey::Number("7".to_string())),
             "mention" => filter.mention = Some(wit_site::TicketKey::Number("7".to_string())),
+            "target" => filter.target = Some("3".to_string()),
             _ => filter.carrying = vec![wit_site::Mark::Unknown],
         }
         assert!(
@@ -3144,22 +3209,20 @@ fn page_refuses_a_filter_its_page_cannot_say() {
     }
 }
 
-/// The fields answer empty where the site gives their words: a part
-/// keeps its key and open word and holds neither title nor link though
-/// the node carries both, and a mark-held keeps its mark and id and
-/// holds no making time though the node says one. The readers ask no
-/// one: no request leaves while these read.
+/// A part has its title and its link where the node carries them, and
+/// neither where it carries none, as for a part the reader may not see;
+/// a mark the project holds has the time it was made. The readers ask
+/// no one: no request leaves while these read.
 #[test]
-fn the_copied_fields_answer_empty() {
+fn a_part_has_its_title_and_a_held_mark_its_time() {
     let parts_body = json!({
         "data": {"repository": {"databaseId": 7001, "issue": {"number": 20, "subIssues": {
             "totalCount": 2, "pageInfo": {"hasNextPage": false}, "nodes": [
                 {"number": 21, "state": "OPEN", "title": "a part",
                  "url": "https://github.com/acme/widget/issues/21",
                  "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
-                {"number": 22, "state": "CLOSED", "title": "another part",
-                 "url": "https://github.com/acme/widget/issues/22",
-                 "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+                {"number": 22, "state": "CLOSED",
+                 "repository": {"databaseId": 7101, "nameWithOwner": "octo/tools"}},
             ],
         }}}}
     })
@@ -3170,11 +3233,19 @@ fn the_copied_fields_answer_empty() {
     assert_eq!(number, 20, "the number the answer gave");
     let parts = parts.expect("the parts read whole");
     assert_eq!(parts.len(), 2, "both parts stand");
-    assert!(
-        parts
-            .iter()
-            .all(|part| part.title.is_none() && part.link.is_none()),
-        "a part answers empty where the site gives its words: {parts:?}"
+    let words: Vec<(Option<&str>, Option<&str>)> = parts
+        .iter()
+        .map(|part| (part.title.as_deref(), part.link.as_deref()))
+        .collect();
+    assert_eq!(
+        words,
+        [
+            (
+                Some("a part"),
+                Some("https://github.com/acme/widget/issues/21")
+            ),
+            (None, None),
+        ]
     );
     let marks_body = json!({
         "data": {"repository": {"labels": {
@@ -3190,10 +3261,10 @@ fn the_copied_fields_answer_empty() {
         page.nodes.into_iter().flatten().collect();
     assert_eq!(marks.len(), 1, "the mark stands");
     assert_eq!(marks[0].id, "LA_1", "the id the answer gave");
-    assert!(
-        marks[0].created.is_none(),
-        "a mark-held answers empty where the site says a time: {:?}",
-        marks[0].created
+    assert_eq!(
+        marks[0].created,
+        Some(1_770_022_800),
+        "2026-02-02T09:00:00Z, when the label was made"
     );
 }
 
@@ -3232,8 +3303,9 @@ fn name_the_project() {
 }
 
 /// One page of the deltas' issues question, its next cursor beside it.
+/// The document selects the project's id, so the page carries it.
 fn delta_issues_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
-    json!({"data": {"repository": {"issues": {
+    json!({"data": {"repository": {"databaseId": 7001, "issues": {
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -3254,7 +3326,9 @@ fn delta_issue_node(
         "createdAt": DELTA_S0, "updatedAt": updated,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null,
-        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed})
+        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
+        "subIssues": {"totalCount": 0, "nodes": [],
+            "pageInfo": {"hasNextPage": false, "endCursor": null}}})
 }
 
 /// The seconds the cursor marks `at` by, as the site writes it.
@@ -3264,8 +3338,8 @@ fn delta_epoch(at: &str) -> i64 {
 
 /// The tickets delta reads its issues oldest first, carries the cursor
 /// of the place it reached, gives the text apart from its markers and
-/// the parts the read asked none of as empty; and a cursor it did not
-/// write is refused before any ask.
+/// the parts of each issue, none of which these nodes carry; and a
+/// cursor it did not write is refused before any ask.
 #[test]
 fn the_ticket_delta_reads_its_issues_and_carries_the_cursor() {
     name_the_project();
@@ -3297,7 +3371,7 @@ fn the_ticket_delta_reads_its_issues_and_carries_the_cursor() {
     );
     assert!(
         delta.tickets.iter().all(|t| t.parts.is_empty()),
-        "the parts are the parts read's alone: this read asks none"
+        "these issues carry no part: {delta:?}"
     );
     assert!(
         delta.notes.is_empty(),

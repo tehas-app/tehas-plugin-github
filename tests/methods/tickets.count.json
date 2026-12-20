@@ -1,9 +1,11 @@
 {
   "name": "tickets.count",
   "reads": [
-    "SearchCount"
+    "SearchCount",
+    "tickets.targets"
   ],
   "entry_rows": [
-    "tickets.count"
+    "tickets.count",
+    "tickets.targets"
   ]
 }

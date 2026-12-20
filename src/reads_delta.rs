@@ -868,7 +868,8 @@ fn link_next(part: &str) -> Option<String> {
 // more: never the cut outcome.
 
 /// The tickets since a cursor: the issues the site lists, oldest first
-/// up to the bound, each whole but for its notes and history. The notes
+/// up to the bound, each with its parts and whole but for its notes and
+/// history. The notes
 /// of the world's record are the conversation read's alone; this delta
 /// gives none, as the industry's holds it.
 pub fn tickets<A: Ask>(
@@ -881,21 +882,24 @@ pub fn tickets<A: Ask>(
     let no_comments: Vec<Entry<(u64, wit_site::Comment)>> = Vec::new();
     let took = take(&mut place, items.entries, no_comments, bound as usize);
     let gave = !took.items.is_empty();
-    let tickets = took
-        .items
-        .into_iter()
-        .map(|(_, issue)| {
-            let (text, _markers) = read_markers_of(&issue.body, Some(issue.number));
-            wit_out::TicketChange {
-                digest: issue.digest,
-                text,
-                closed: issue.closed,
-                // The parts are read whole only where the parts read
-                // answers them; this read asks none and holds none.
-                parts: Vec::new(),
-            }
-        })
-        .collect();
+    let mut tickets = Vec::with_capacity(took.items.len());
+    for (_, issue) in took.items {
+        let (text, _markers) = read_markers_of(&issue.body, Some(issue.number));
+        // More parts than the document's one page holds are too many for
+        // this read, and are never told as fewer.
+        let parts = issue.parts.map_err(|word| {
+            Outcome::Unread(match word {
+                Unread::Cut => Unread::TooLarge,
+                other => other,
+            })
+        })?;
+        tickets.push(wit_out::TicketChange {
+            digest: issue.digest,
+            text,
+            closed: issue.closed,
+            parts,
+        });
+    }
     Ok(wit_site::TicketDelta {
         tickets,
         notes: Vec::new(),
@@ -906,13 +910,32 @@ pub fn tickets<A: Ask>(
 
 /// The blueprints since a cursor: the issues the site lists and the
 /// comments on them, oldest first up to the bound. A comment is a
-/// blueprint's when its issue link names a blueprint this pass read.
+/// blueprint's when its issue link names a blueprint this pass read. A
+/// pass that a standing comment left with nothing to give is made again
+/// at once, as for the changes ([`changes`]).
 pub fn blueprints<A: Ask>(
     host: &mut A,
     instance: &Instance,
     from: Option<&str>,
     bound: u32,
 ) -> Result<wit_site::BlueprintDelta, Outcome> {
+    let (first, held) = blueprints_pass(host, instance, from, bound)?;
+    if !held {
+        return Ok(first);
+    }
+    let (mut again, held) = blueprints_pass(host, instance, Some(&first.next), bound)?;
+    again.more &= !held;
+    Ok(again)
+}
+
+/// One pass of the blueprints delta, and whether a standing comment left
+/// it with nothing to give.
+fn blueprints_pass<A: Ask>(
+    host: &mut A,
+    instance: &Instance,
+    from: Option<&str>,
+    bound: u32,
+) -> Result<(wit_site::BlueprintDelta, bool), Outcome> {
     let mut place = Place::parse(Of::Blueprints, from)?;
     let ItemsRead {
         entries,
@@ -956,12 +979,13 @@ pub fn blueprints<A: Ask>(
         .into_iter()
         .map(|(_, (number, comment))| (number.to_string(), comment))
         .collect();
-    Ok(wit_site::BlueprintDelta {
+    let delta = wit_site::BlueprintDelta {
         blueprints,
         comments,
         next: place.cursor(),
         more: took.more || ((!ended || !comments_ended) && gave) || stalled,
-    })
+    };
+    Ok((delta, stalled && !gave))
 }
 
 /// The changes since a cursor: the pull requests the site lists and the
@@ -970,12 +994,34 @@ pub fn blueprints<A: Ask>(
 /// its issue link names a change this pass read; the change read runs
 /// first, and a comment of a change made meanwhile stands until the next
 /// pass reads it (tehas-factory#5006).
+///
+/// A delta that says more never holds nothing. Where such a comment left a
+/// pass with nothing to give, the next pass is made here at once; where
+/// the list still does not give the change, the delta says no more waits,
+/// and the comment stands behind its cursor for the next read.
 pub fn changes<A: Ask>(
     host: &mut A,
     instance: &Instance,
     from: Option<&str>,
     bound: u32,
 ) -> Result<wit_site::ChangeDelta, Outcome> {
+    let (first, held) = changes_pass(host, instance, from, bound)?;
+    if !held {
+        return Ok(first);
+    }
+    let (mut again, held) = changes_pass(host, instance, Some(&first.next), bound)?;
+    again.more &= !held;
+    Ok(again)
+}
+
+/// One pass of the changes delta, and whether a standing comment left it
+/// with nothing to give.
+fn changes_pass<A: Ask>(
+    host: &mut A,
+    instance: &Instance,
+    from: Option<&str>,
+    bound: u32,
+) -> Result<(wit_site::ChangeDelta, bool), Outcome> {
     let mut place = Place::parse(Of::Changes, from)?;
     let read = changes_from(host, &place, bound as usize)?;
     let CommentsRead {
@@ -1012,10 +1058,11 @@ pub fn changes<A: Ask>(
         .into_iter()
         .map(|(_, (number, comment))| (number.to_string(), comment))
         .collect();
-    Ok(wit_site::ChangeDelta {
+    let delta = wit_site::ChangeDelta {
         changes,
         comments,
         next: place.cursor(),
         more: took.more || ((!read.inner.ended || !comments_ended) && gave) || stalled,
-    })
+    };
+    Ok((delta, stalled && !gave))
 }

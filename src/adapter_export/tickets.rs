@@ -211,9 +211,10 @@ impl wit_site::GuestTickets for Tickets {
     /// the window the depth gives, whole of the ports' bound at depth
     /// all — the one question is the pages document: the digest's beside
     /// and the first history page are one answer, and the whole window
-    /// is that one page (a page that says more, or more events than the
-    /// bound, is `Unread(Cut)`), while the last window walks the walked
-    /// document on from the first page's mark
+    /// reads the history's own document on from that page's cursor
+    /// ([`events_whole`](crate::reads_windows::events_whole); more
+    /// events than the bound are `Unread(Cut)`), while the last window
+    /// walks the walked document on from the first page's mark
     /// ([`events_back`](crate::reads_windows::events_back)). The 404 of
     /// the digest is judged for absence by the one repository read
     /// before the pages question is asked.
@@ -223,6 +224,7 @@ impl wit_site::GuestTickets for Tickets {
         depth: wit_site::Depth,
         history: Option<wit_site::Window>,
     ) -> Answer<wit_site::Ticket> {
+        let _call = in_call("tickets.ticket");
         let window = match history {
             Some(window) => Some(window),
             None => match depth {
@@ -265,14 +267,16 @@ impl wit_site::GuestTickets for Tickets {
         let beside = beside.map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
         let history = match window {
             wit_site::Window::Whole(bound) => {
-                let (answered, events, more) = crate::reads_windows::whole_page(&answer.body)
-                    .map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
-                self.held_to("tickets", &number, &answered)?;
-                if more {
-                    return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
-                }
-                let items = events.into_iter().map(|(_, event)| event).collect();
-                let items = self.within("tickets", items, bound)?;
+                let items = crate::reads_windows::events_whole(
+                    &mut host,
+                    crate::reads_windows::ISSUE_EVENTS,
+                    number,
+                    bound as usize,
+                    Some(&answer.body),
+                    ASKED_ISSUE,
+                    &mut |_| true,
+                )
+                .map_err(|outcome| self.recorded("tickets", outcome))?;
                 wit_site::TookTicketEvent { items, more: false }
             }
             wit_site::Window::Last(wanted) => {
@@ -303,6 +307,7 @@ impl wit_site::GuestTickets for Tickets {
     ///
     /// [`what`]: crate::reads_graphql::what
     fn what_is(&self, number: String) -> Answer<wit_site::Item> {
+        let _call = in_call("tickets.what_is");
         let mut answers = self.batch(
             "tickets",
             "what-is",
@@ -321,6 +326,7 @@ impl wit_site::GuestTickets for Tickets {
     /// named at its alias or the word for the one number it fails for
     /// ([`Handle::batch`]).
     fn what_are(&self, numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Item>)> {
+        let _call = in_call("tickets.what_are");
         let answers = self.batch(
             "tickets",
             "what-are",
@@ -336,6 +342,7 @@ impl wit_site::GuestTickets for Tickets {
         filter: wit_site::Filter,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTicketDigest> {
+        let _call = in_call("tickets.list");
         self.filtered(&filter, Carries::IssueList)?;
         let mut host = IssueAsk {
             port: "tickets",
@@ -346,6 +353,7 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     fn recent(&self, filter: wit_site::Filter, first: u32) -> Answer<wit_site::TookTicketDigest> {
+        let _call = in_call("tickets.recent");
         self.filtered(&filter, Carries::Search)?;
         let mut host = IssueAsk {
             port: "tickets",
@@ -356,6 +364,7 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     fn count(&self, filter: wit_site::Filter) -> Answer<String> {
+        let _call = in_call("tickets.count");
         self.filtered(&filter, Carries::Search)?;
         let mut host = IssueAsk {
             port: "tickets",
@@ -372,6 +381,7 @@ impl wit_site::GuestTickets for Tickets {
         &self,
         keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::TicketDigest>)> {
+        let _call = in_call("tickets.several");
         let answers = self.batch("tickets", "several", &keys, ticket_number, read_several);
         each_key(&keys, answers)
     }
@@ -382,6 +392,7 @@ impl wit_site::GuestTickets for Tickets {
         &self,
         keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::WithCloser>)> {
+        let _call = in_call("tickets.several_with_closers");
         let answers = self.batch(
             "tickets",
             "several-with-closers",
@@ -392,9 +403,10 @@ impl wit_site::GuestTickets for Tickets {
         each_key(&keys, answers)
     }
 
-    /// The window whole, read in the forward document's one page: a page
-    /// that says more follows, or more events than the bound, is
-    /// `Unread(Cut)`. The window last walks the last document back from
+    /// The window whole, read page after page on the forward document to
+    /// its end ([`events_whole`](crate::reads_windows::events_whole)):
+    /// more events than the bound, and a history past the requests of one
+    /// call, are `Unread(Cut)`. The window last walks the last document back from
     /// the newest: the pages carry the component's cursor, the walk
     /// stops when it has found more than the window asks or the history
     /// began, and `more` tells the overshoot
@@ -408,14 +420,15 @@ impl wit_site::GuestTickets for Tickets {
     /// request
     /// ([`history_item_types`](crate::reads_graphql::history_item_types)).
     /// With no `only` every event is answered, of any type. The key is
-    /// checked before any request and the issue answered held to it
-    /// ([`Handle::asked_number`], [`Handle::read_numbered`]).
+    /// checked before any request and the issue every page answers held
+    /// to it ([`Handle::asked_number`]).
     fn history(
         &self,
         key: wit_site::TicketKey,
         window: wit_site::Window,
         only: Option<Vec<wit_site::HappenedKind>>,
     ) -> Answer<wit_site::TookTicketEvent> {
+        let _call = in_call("tickets.history");
         let number = self.asked_number("tickets", ticket_number(&key))?;
         let Some(types) = crate::reads_graphql::history_item_types(only.as_deref()) else {
             return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
@@ -431,11 +444,11 @@ impl wit_site::GuestTickets for Tickets {
                     && kinds.contains(&crate::reads_graphql::kind_of_happening(&event.what))
             }
         };
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
         if let wit_site::Window::Last(wanted) = window {
-            let mut host = IssueAsk {
-                port: "tickets",
-                caller: self.caller.clone(),
-            };
             let (events, more) = crate::reads_windows::events_back(
                 &mut host,
                 crate::reads_windows::ISSUE_EVENTS_LAST,
@@ -450,17 +463,16 @@ impl wit_site::GuestTickets for Tickets {
             return Ok(wit_site::TookTicketEvent { items, more });
         }
         let bound = self.whole_window("tickets", &window)?;
-        let took = self.read_numbered("tickets", "history", number, ASKED_ISSUE, read_history)?;
-        if took.more {
-            return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
-        }
-        let kept = took
-            .events
-            .into_iter()
-            .filter(|(typename, event)| asked(typename, event))
-            .map(|(_, event)| event)
-            .collect();
-        let items = self.within("tickets", kept, bound)?;
+        let items = crate::reads_windows::events_whole(
+            &mut host,
+            crate::reads_windows::ISSUE_EVENTS,
+            number,
+            bound as usize,
+            None,
+            ASKED_ISSUE,
+            &mut |(typename, event)| asked(typename, event),
+        )
+        .map_err(|outcome| self.recorded("tickets", outcome))?;
         Ok(wit_site::TookTicketEvent { items, more: false })
     }
 
@@ -489,6 +501,7 @@ impl wit_site::GuestTickets for Tickets {
         key: wit_site::TicketKey,
         window: wit_site::Window,
     ) -> Answer<wit_site::TookComment> {
+        let _call = in_call("tickets.notes");
         if let wit_site::Window::Last(wanted) = window {
             let number = self.asked_number("tickets", ticket_number(&key))?;
             let mut host = IssueAsk {
@@ -557,6 +570,7 @@ impl wit_site::GuestTickets for Tickets {
         id: wit_site::CommentId,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
+        let _call = in_call("tickets.note_edits");
         let asked = match id.parse::<u64>() {
             Ok(asked) if crate::markers_edit::number(&id, BIGID_DIGITS) => asked,
             _ => {
@@ -608,6 +622,7 @@ impl wit_site::GuestTickets for Tickets {
     /// request and the issue answered held to it ([`Handle::asked_number`],
     /// [`Handle::read_numbered`]).
     fn blockers(&self, key: wit_site::TicketKey) -> Answer<wit_site::WholeBlocker> {
+        let _call = in_call("tickets.blockers");
         let number = self.asked_number("tickets", ticket_number(&key))?;
         self.read_numbered("tickets", "blockers", number, ASKED_ISSUE, read_blockers)
     }
@@ -622,6 +637,7 @@ impl wit_site::GuestTickets for Tickets {
     /// inconsistent word, and the ports' whole bound and the page cap
     /// cut, never a short list.
     fn parts(&self, key: wit_site::TicketKey) -> Answer<wit_site::WholePart> {
+        let _call = in_call("tickets.parts");
         let number = self.asked_number("tickets", ticket_number(&key))?;
         let mut ask = IssueAsk {
             port: "tickets",
@@ -648,6 +664,7 @@ impl wit_site::GuestTickets for Tickets {
         since: wit_site::At,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeClosedTicket> {
+        let _call = in_call("tickets.closed_since");
         self.filtered(&filter, Carries::ClosedWalk)?;
         let mut host = IssueAsk {
             port: "tickets",
@@ -675,6 +692,7 @@ impl wit_site::GuestTickets for Tickets {
         open: Option<bool>,
         first: u32,
     ) -> Answer<wit_site::TookTicketDigest> {
+        let _call = in_call("tickets.search");
         let call = self.search_call("tickets", &words, within, open)?;
         let (took, given) = self.read_words("tickets", "search", call, read_recent)?;
         self.at_most("tickets", given, first)?;
@@ -699,6 +717,7 @@ impl wit_site::GuestTickets for Tickets {
         since: wit_site::At,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeFiled> {
+        let _call = in_call("tickets.filed_by");
         let mut host = IssueAsk {
             port: "tickets",
             caller: self.caller.clone(),
@@ -738,6 +757,7 @@ impl wit_site::GuestTickets for Tickets {
         key: wit_site::MarkerKey,
         open: Option<bool>,
     ) -> Answer<wit_site::WholeTicketKey> {
+        let _call = in_call("tickets.find_marked");
         // Every argument is checked before any call: a refusal asks
         // nothing, and is written to the tally once.
         let label = crate::table::mark_name(&mark);
@@ -761,6 +781,7 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     fn kinds(&self) -> Answer<wit_site::WholeKind> {
+        let _call = in_call("tickets.kinds");
         self.read_words("tickets", "kinds", no_words(), read_kinds)
     }
 
@@ -770,6 +791,7 @@ impl wit_site::GuestTickets for Tickets {
     /// more pages than the page cap, are `Unread(Cut)`, never a short
     /// list, and the moving whole count asks once more before it fails.
     fn marks(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeMarkHeld> {
+        let _call = in_call("tickets.marks");
         let mut host = IssueAsk {
             port: "tickets",
             caller: self.caller.clone(),
@@ -789,6 +811,7 @@ impl wit_site::GuestTickets for Tickets {
     /// more targets than the bound, and a walk still running at the
     /// page cap, are `Unread(Cut)`, never a short list.
     fn targets(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeTarget> {
+        let _call = in_call("tickets.targets");
         let mut ask = IssueAsk {
             port: "tickets",
             caller: self.caller.clone(),
@@ -819,6 +842,7 @@ impl wit_site::GuestTickets for Tickets {
         from: Option<wit_site::Cursor>,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::TicketDelta> {
+        let _call = in_call("tickets.delta");
         if instance().is_none() {
             return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
         }

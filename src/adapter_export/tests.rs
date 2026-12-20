@@ -36,6 +36,7 @@ thread_local! {
 /// fake host, or, where the law set neither, the host's refusal of a
 /// route it does not hold, so no law ever reaches the world's import.
 pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
+    held_to_the_call(request);
     let replayed = REPLAY.with(|replay| {
         replay
             .borrow_mut()
@@ -73,6 +74,211 @@ pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
     })
 }
 
+/// The operations the entry `entry` of the committed `methods` map
+/// lists: the routes the host lets a call of that entry send. An entry
+/// the map does not hold lists none, and the host lets it send nothing.
+fn entry_operations(entry: &str) -> Vec<String> {
+    let table: serde_json::Value =
+        serde_json::from_str(include_str!("../routes.json")).expect("the committed table");
+    table["methods"][entry]["operations"]
+        .as_array()
+        .map_or_else(Vec::new, |ops| {
+            ops.iter()
+                .map(|op| op.as_str().expect("an operation").to_string())
+                .collect()
+        })
+}
+
+/// Whether `request` is a request of the route `operation`: its origin,
+/// its method and its path template, and for a persisted read the
+/// operation its body names, as the host matches a request to the
+/// routes of the call in flight.
+fn of_route(request: &Outbound, operation: &str) -> bool {
+    let Some(route) = mapping().and_then(|m| m.route(operation)) else {
+        return false;
+    };
+    let named = |body: &[u8]| {
+        serde_json::from_slice::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| v["operation"].as_str().map(str::to_string))
+    };
+    route.origin == request.origin
+        && route.method.as_deref() == Some(request.method.as_str())
+        && route.path.as_deref() == Some(request.path.as_str())
+        && (route.kind != routes::Kind::Graphql
+            || request.body.as_deref().and_then(named).as_deref() == Some(operation))
+}
+
+/// The host's gate over every request of a unit law: a request made
+/// in a port call is held to the routes that call's entry lists, as
+/// the host holds it, and one outside them fails the law, whatever a
+/// fake would have answered. A request no port call stands behind (a
+/// law that drives a funnel itself) has no entry to be held to.
+fn held_to_the_call(request: &Outbound) {
+    let Some(entry) = call_in_flight() else {
+        return;
+    };
+    assert!(
+        entry_operations(entry)
+            .iter()
+            .any(|op| of_route(request, op)),
+        "{entry} asks {} {} {} of {}, a route its entry of src/routes.json \
+         does not list: the host refuses it",
+        request.method,
+        request.path,
+        request
+            .body
+            .as_deref()
+            .map(String::from_utf8_lossy)
+            .unwrap_or_default(),
+        request.origin,
+    );
+}
+
+/// The port word of a realm's trait, `GuestCodeHost` the port
+/// `code-host`.
+fn port_of_trait(name: &str) -> String {
+    let mut port = String::new();
+    for c in name.trim_start_matches("Guest").chars() {
+        if c.is_ascii_uppercase() && !port.is_empty() {
+            port.push('-');
+        }
+        port.push(c.to_ascii_lowercase());
+    }
+    port
+}
+
+/// Every method entry of the committed `methods` map is opened as its
+/// call by its port method, first thing, and by that entry's own name:
+/// the call in flight every request is held to stands behind every
+/// port method the host gates. A port method no entry names opens no
+/// call, and no opening names an entry the map does not hold.
+#[test]
+fn every_port_method_of_an_entry_opens_its_call_first() {
+    let sources = [
+        include_str!("blueprint_writes.rs"),
+        include_str!("blueprints.rs"),
+        include_str!("board.rs"),
+        include_str!("code_host.rs"),
+        include_str!("code_host_writes.rs"),
+        include_str!("identity.rs"),
+        include_str!("ticket_writes.rs"),
+        include_str!("tickets.rs"),
+    ];
+    let table: serde_json::Value =
+        serde_json::from_str(include_str!("../routes.json")).expect("the committed table");
+    let entries: BTreeSet<String> = table["methods"]
+        .as_object()
+        .expect("a methods map")
+        .keys()
+        .cloned()
+        .collect();
+    let mut opened: BTreeSet<String> = BTreeSet::new();
+    let mut openings = 0;
+    for source in sources {
+        openings += source.matches("in_call(\"").count();
+        let mut port: Option<String> = None;
+        let mut lines = source.lines();
+        while let Some(line) = lines.next() {
+            if let Some(rest) = line.strip_prefix("impl wit_site::") {
+                port = rest
+                    .split_whitespace()
+                    .next()
+                    .filter(|name| name.starts_with("Guest"))
+                    .map(port_of_trait);
+                continue;
+            }
+            if line == "}" {
+                port = None;
+                continue;
+            }
+            let Some(port) = &port else {
+                continue;
+            };
+            let Some(name) = line
+                .strip_prefix("    fn ")
+                .and_then(|rest| rest.split(['(', '<']).next())
+            else {
+                continue;
+            };
+            let entry = format!("{port}.{name}");
+            if !entries.contains(&entry) {
+                continue;
+            }
+            let mut signature = line;
+            while !(signature.starts_with("    ")
+                && !signature.starts_with("     ")
+                && signature.ends_with('{'))
+            {
+                signature = lines.next().expect("the signature ends");
+            }
+            assert_eq!(
+                lines.next().map(str::trim),
+                Some(format!("let _call = in_call(\"{entry}\");").as_str()),
+                "{entry}: the port method does not open its call first"
+            );
+            assert!(opened.insert(entry.clone()), "{entry}: opened twice");
+        }
+    }
+    assert_eq!(
+        opened, entries,
+        "every entry of the methods map is opened by its port method"
+    );
+    assert_eq!(
+        openings,
+        opened.len(),
+        "a call opened outside its port method"
+    );
+}
+
+/// The gate of the unit laws is the host's: a request of a route the
+/// call's entry lists passes, and one it does not list fails the law.
+#[test]
+fn the_unit_laws_host_holds_a_request_to_the_call_in_flight() {
+    let m = mapping().expect("the committed mapping");
+    let count = |filter: &str| {
+        routes::request(
+            m,
+            crate::reads_lists::SEARCH_COUNT,
+            &Call {
+                arguments: Vec::new(),
+                query: Vec::new(),
+                variables: vec![("q".to_string(), filter.to_string())],
+                body: None,
+                trigger: None,
+            },
+        )
+        .expect("the count request")
+    };
+    let targets = routes::request(
+        m,
+        crate::reads_lists::TARGETS,
+        &Call {
+            arguments: Vec::new(),
+            query: vec![
+                ("per_page".to_string(), "100".to_string()),
+                ("state".to_string(), "all".to_string()),
+                ("page".to_string(), "1".to_string()),
+            ],
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        },
+    )
+    .expect("the targets request");
+    {
+        let _call = in_call("tickets.count");
+        held_to_the_call(&count("repo:acme/widget is:issue"));
+        held_to_the_call(&targets);
+    }
+    let refused = std::panic::catch_unwind(|| {
+        let _call = in_call("tickets.notes");
+        held_to_the_call(&targets);
+    });
+    assert!(refused.is_err(), "tickets.notes lists no targets route");
+    assert_eq!(call_in_flight(), None, "the call closes with its opening");
+}
+
 /// The unit laws that answer a graphql request with an answer
 /// composed in code rather than a recording: each holds a case no
 /// recording of the document's shape holds (a status, a site that
@@ -99,6 +305,9 @@ const COMPOSING_LAWS: &[&str] = &[
     // The filtered walks of `src/reads_lists.rs` answer with composed
     // pages: the kept filter, the page words and the search string.
     "the_filtered_walks_answer_what_the_documents_now_carry",
+    // The pages past the first of a whole window: no recording holds one.
+    "the_ticket_with_the_whole_window_reads_its_history_to_the_end",
+    "the_further_event_pages_of_all_changes_have_one_limit",
     // The walked parts: pages no recording holds, the moved count and
     // the mark that answers twice.
     "the_parts_walk_answers_a_world_beyond_one_page_whole",
@@ -292,7 +501,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_files_walk_falls_on_a_drifted_count_and_cuts_before_a_second_page",
     "the_closings_ask_each_blueprint_once_and_skip_one_that_is_not_there",
     "the_events_are_asked_of_the_kept_changes_alone_and_carry_their_number",
-    "the_whole_events_window_cuts_when_the_page_says_more",
+    "the_whole_events_window_reads_on_for_ten_pages_and_no_more",
     "the_last_events_window_walks_under_the_component_number",
     "the_numbered_ask_carries_exactly_the_number_of_the_call",
     "the_changes_filter_words_are_refused_unasked_or_taken_by_value",

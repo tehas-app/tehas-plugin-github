@@ -795,15 +795,38 @@ pub fn add_part<T: Transport>(
     if up == down {
         return Err(Outcome::Refused(Refusal::Cycle));
     }
-    match w.read(PARENT, &issue_call(&down), |_, _, b| parent_of(b)) {
-        Ok(said) if said == up => return Ok(()),
-        Ok(_) => return Err(invalid()),
-        Err(Outcome::NotFound) => {}
+    // The child's parent is read first. A parent of another number is
+    // another parent at once; the asked number must still be held to
+    // its repository, so the site's word for it (the `repository` the
+    // answer gives an issue of another repository) is judged once the
+    // child's own read has named the home.
+    let held = match w.read(PARENT, &issue_call(&down), |_, _, b| parent_of(b)) {
+        Ok(held) => Some(held),
+        Err(Outcome::NotFound) => None,
         Err(other) => return Err(unsent(other)),
+    };
+    if let Some((said, _)) = &held {
+        if said != &up {
+            return Err(invalid());
+        }
     }
-    let figure = w
-        .read(ISSUE, &issue_call(&down), |_, _, b| item_id_of(b, &down))
+    let (figure, home) = w
+        .read(ISSUE, &issue_call(&down), |_, _, b| {
+            item_id_and_home_of(b, &down)
+        })
         .map_err(unsent)?;
+    if let Some((_, repo)) = &held {
+        match repo {
+            // The site puts the parent of this repository: no word of
+            // another, and the number already stands.
+            None => return Ok(()),
+            Some(repo) if same_home(repo, &home) => return Ok(()),
+            // A parent of another repository is another parent, its
+            // number shared or not: numbers only say within one
+            // repository.
+            Some(_) => return Err(invalid()),
+        }
+    }
     let write = Write {
         operation: SUB_ISSUES,
         arguments: bound(&up),
@@ -829,20 +852,65 @@ fn one_issue(body: &[u8], asked: [&str; 2]) -> Did<()> {
     }
 }
 
-/// The number of the parent an answer names, held to be an issue: an
-/// answer that does not read is `Unread(Malformed)`, and a pull request
-/// standing as a parent is another parent, `Refused(Invalid)` with
-/// nothing sent.
-fn parent_of(body: &[u8]) -> Did<String> {
+/// The number of the parent an answer names, held to be an issue, and
+/// the repository the site names for it ([`named_home`], None where the
+/// answer names none): an answer that does not read is `Unread(Malformed)`,
+/// and a pull request standing as a parent is another parent,
+/// `Refused(Invalid)` with nothing sent.
+fn parent_of(body: &[u8]) -> Did<(String, Option<String>)> {
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     if v.get("pull_request").is_some_and(|p| !p.is_null()) {
         return Err(invalid());
     }
-    v.get("number")
+    let number = v
+        .get("number")
         .and_then(Value::as_u64)
         .filter(|n| *n > 0)
         .map(|n| n.to_string())
-        .ok_or_else(malformed)
+        .ok_or_else(malformed)?;
+    Ok((number, named_home(&v)?))
+}
+
+/// The repository an issue of GitHub's answer is named in, `owner/name`,
+/// read from what the answer holds (GitHub's issue schema in its
+/// published REST description): the `repository` object, by its owner's
+/// `login` and its `name`, else its `full_name`; where no object stands,
+/// the `repository_url` beside it, `.../repos/{owner}/{name}`. None where
+/// the answer names neither, so nothing holds it apart from the home;
+/// `Unread(Malformed)` where what stands is of no shape GitHub gives.
+fn named_home(v: &Value) -> Did<Option<String>> {
+    let text = |v: &Value, k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    match v.get("repository") {
+        Some(repo @ Value::Object(_)) => {
+            let owner = repo.get("owner").and_then(|o| text(o, "login"));
+            match (owner, text(repo, "name")) {
+                (Some(owner), Some(name)) => Ok(Some(format!("{owner}/{name}"))),
+                _ => text(repo, "full_name")
+                    .filter(|f| f.split('/').count() == 2 && !f.split('/').any(str::is_empty))
+                    .map(Some)
+                    .ok_or_else(malformed),
+            }
+        }
+        None | Some(Value::Null) => match v.get("repository_url") {
+            None | Some(Value::Null) => Ok(None),
+            Some(url) => {
+                let url = url.as_str().ok_or_else(malformed)?;
+                home_of_repository_url(url).map(Some)
+            }
+        },
+        Some(_) => Err(malformed()),
+    }
+}
+
+/// Whether two repositories, `owner/name` each, are one: GitHub holds
+/// owners and names without regard to case.
+fn same_home(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
 }
 
 /// The figure of an issue its own issue read answers: the read is held
@@ -850,12 +918,30 @@ fn parent_of(body: &[u8]) -> Did<String> {
 /// figure of a child before its part is posted, and of an issue before
 /// a wait is begun with it.
 fn item_id_of(body: &[u8], number: &str) -> Did<u64> {
+    item_id_and_home_of(body, number).map(|(figure, _)| figure)
+}
+
+/// The figure beside the repository the issue's own read names it in:
+/// the figure of a wait begun, and the home every waiting list and
+/// every parent is compared by: the repository the answer names
+/// ([`named_home`], its `repository` object or its `repository_url`),
+/// and only where it names neither, the issue's own link.
+fn item_id_and_home_of(body: &[u8], number: &str) -> Did<(u64, String)> {
     issue_of(body, number)?;
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
-    v.get("id")
+    let figure = v
+        .get("id")
         .and_then(Value::as_u64)
         .filter(|i| *i > 0)
-        .ok_or_else(malformed)
+        .ok_or_else(malformed)?;
+    if let Some(home) = named_home(&v)? {
+        return Ok((figure, home));
+    }
+    let link = v
+        .get("html_url")
+        .and_then(Value::as_str)
+        .ok_or_else(malformed)?;
+    Ok((figure, home_of_link(link)?))
 }
 
 /// `ticket_writes.wait-on`: the ticket `key` begins to wait on the item
@@ -892,18 +978,25 @@ pub fn wait_on<T: Transport>(
     // in one question: each figure of `id`, held whole, and each one's
     // waiting list. The first figure is read to hold the answer whole;
     // the path binds the waiting issue, so only the other rides the
-    // body.
-    let _ = w
-        .read(ISSUE, &issue_call(&no), |_, _, b| item_id_of(b, &no))
+    // body. The waiting issue's own link names the repository every
+    // wait is held in: owner, name and number together.
+    let (_, home) = w
+        .read(ISSUE, &issue_call(&no), |_, _, b| {
+            item_id_and_home_of(b, &no)
+        })
         .map_err(unsent)?;
     let theirs = w
         .read(ISSUE, &issue_call(&on_no), |_, _, b| item_id_of(b, &on_no))
         .map_err(unsent)?;
     let mine_waits = w
-        .read(BLOCKED_BY, &issue_call(&no), |_, _, b| blocked_by_of(b))
+        .read(BLOCKED_BY, &issue_call(&no), |_, h, b| {
+            blocked_by_of(h, b, &home)
+        })
         .map_err(unsent)?;
     let theirs_waits = w
-        .read(BLOCKED_BY, &issue_call(&on_no), |_, _, b| blocked_by_of(b))
+        .read(BLOCKED_BY, &issue_call(&on_no), |_, h, b| {
+            blocked_by_of(h, b, &home)
+        })
         .map_err(unsent)?;
     // The decimals `ticket_number` holds, never 0: the figures of the
     // two issues, held against the lists whole. The walk looks for the
@@ -914,7 +1007,7 @@ pub fn wait_on<T: Transport>(
     if mine_waits.contains(&blocking) {
         return Ok(());
     }
-    no_loop_of_waits(w, waiter, theirs_waits)?;
+    no_loop_of_waits(w, waiter, theirs_waits, &home)?;
     let write = Write {
         operation: WAIT,
         arguments: bound(&no),
@@ -966,18 +1059,25 @@ pub fn stop_waiting<T: Transport>(
     // Both issues and both waiting lists read before any decision, as
     // the industry reads them in one question. The figure of the other
     // issue rides the path; the first figure is read to hold that
-    // answer whole.
-    let _ = w
-        .read(ISSUE, &issue_call(&no), |_, _, b| item_id_of(b, &no))
+    // answer whole, and its link names the repository every wait is
+    // held in.
+    let (_, home) = w
+        .read(ISSUE, &issue_call(&no), |_, _, b| {
+            item_id_and_home_of(b, &no)
+        })
         .map_err(unsent)?;
     let theirs = w
         .read(ISSUE, &issue_call(&on_no), |_, _, b| item_id_of(b, &on_no))
         .map_err(unsent)?;
     let mine_waits = w
-        .read(BLOCKED_BY, &issue_call(&no), |_, _, b| blocked_by_of(b))
+        .read(BLOCKED_BY, &issue_call(&no), |_, h, b| {
+            blocked_by_of(h, b, &home)
+        })
         .map_err(unsent)?;
     let _ = w
-        .read(BLOCKED_BY, &issue_call(&on_no), |_, _, b| blocked_by_of(b))
+        .read(BLOCKED_BY, &issue_call(&on_no), |_, h, b| {
+            blocked_by_of(h, b, &home)
+        })
         .map_err(unsent)?;
     // The decimals `ticket_number` holds, never 0: the wait is there
     // only when the other issue stands in the ticket's own list.
@@ -1017,6 +1117,7 @@ fn no_loop_of_waits<T: Transport>(
     w: &mut Writer<'_, T>,
     key: u64,
     mut frontier: Vec<u64>,
+    home: &str,
 ) -> Did<()> {
     let mut seen: Vec<u64> = Vec::new();
     loop {
@@ -1036,7 +1137,7 @@ fn no_loop_of_waits<T: Transport>(
         let mut next = Vec::new();
         for number in frontier {
             let call = issue_call(&number.to_string());
-            match w.read(BLOCKED_BY, &call, |_, _, b| blocked_by_of(b)) {
+            match w.read(BLOCKED_BY, &call, |_, h, b| blocked_by_of(h, b, home)) {
                 Ok(list) => next.extend(list),
                 Err(Outcome::NotFound) => {}
                 Err(o) => return Err(unsent(o)),
@@ -1047,20 +1148,96 @@ fn no_loop_of_waits<T: Transport>(
 }
 
 /// The issues an answer lists as what an issue waits on, by their
-/// numbers: the route runs under the instance's repository, so every
-/// member is this project's issue. An answer that is no list, or holds
-/// a member whose number does not read, is `Unread(Malformed)`.
-fn blocked_by_of(body: &[u8]) -> Did<Vec<u64>> {
+/// numbers: a member of another repository (its `repository` object or
+/// its `repository_url` says so, [`named_home`]) is no wait of this
+/// project's ticket and is left out — numbers are only unique within
+/// one repository, and a wait is held by owner, name and number
+/// together; a member whose repository is of no shape GitHub gives is
+/// left out alone, never the list. The route answers the first
+/// thirty by default: a Link that promises a next page says the site
+/// holds more waits than this answer gives, which the port tells as
+/// `Unread(Cut)`, past the cap, never as a wait gone. An answer that
+/// is no list, or holds a member whose number does not read, is
+/// `Unread(Malformed)`.
+fn blocked_by_of(headers: &[(String, String)], body: &[u8], home: &str) -> Did<Vec<u64>> {
+    if promises_more(headers) {
+        return Err(Outcome::Unread(Unread::Cut));
+    }
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     let list = v.as_array().ok_or_else(malformed)?;
-    list.iter()
-        .map(|i| {
-            i.get("number")
-                .and_then(Value::as_u64)
-                .filter(|n| *n > 0)
-                .ok_or_else(malformed)
-        })
-        .collect()
+    let mut numbers = Vec::with_capacity(list.len());
+    for member in list {
+        let number = member
+            .get("number")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)
+            .ok_or_else(malformed)?;
+        // A member whose repository is of no shape GitHub gives is that
+        // member's `Unread(Malformed)` alone: it is left out, as no wait
+        // known of this repository, and the list beside it stands.
+        match named_home(member) {
+            Ok(None) => numbers.push(number),
+            Ok(Some(repo)) if same_home(&repo, home) => numbers.push(number),
+            Ok(Some(_)) | Err(_) => {}
+        }
+    }
+    Ok(numbers)
+}
+
+/// Whether the page marks of an answer promise a next page: the Link
+/// header holds `rel="next"` among its parts.
+fn promises_more(headers: &[(String, String)]) -> bool {
+    headers.iter().any(|(name, value)| {
+        name.eq_ignore_ascii_case("link")
+            && value.split(',').any(|part| {
+                part.split(';').any(|mark| {
+                    let mark = mark.trim();
+                    mark.eq_ignore_ascii_case("rel=\"next\"")
+                        || mark.eq_ignore_ascii_case("rel=next")
+                })
+            })
+    })
+}
+
+/// The repository a `repository_url` names, `owner/name`, cut by the
+/// url's fixed shape from its end, `.../repos/{owner}/{name}`: the last
+/// two segments are the name and the owner, and the one before them is
+/// `repos`. Never cut at the first `/repos/`: an owner whose login is
+/// `repos`, or a repository of that name, is a repository like any.
+fn home_of_repository_url(url: &str) -> Did<String> {
+    let mut parts = url.rsplitn(4, '/');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(name), Some(owner), Some("repos"), Some(_))
+            if !owner.is_empty() && !name.is_empty() =>
+        {
+            Ok(format!("{owner}/{name}"))
+        }
+        _ => Err(malformed()),
+    }
+}
+
+/// The repository the issue's own link names, `owner/name`, cut by the
+/// link's fixed shape from its end, `.../{owner}/{name}/issues/{number}`:
+/// the home every wait and part is compared by, GitHub's words for the
+/// instance's repository as the site itself answers them. Never cut at
+/// the first `/issues/`: a repository named `issues` is a repository
+/// like any, and its own waits are its own.
+fn home_of_link(link: &str) -> Did<String> {
+    let mut parts = link.rsplitn(5, '/');
+    match (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) {
+        (Some(number), Some("issues"), Some(name), Some(owner), Some(_))
+            if !number.is_empty() && !name.is_empty() && !owner.is_empty() =>
+        {
+            Ok(format!("{owner}/{name}"))
+        }
+        _ => Err(malformed()),
+    }
 }
 
 /// The answer of a write to the issue `number`: a number that does not

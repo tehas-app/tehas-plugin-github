@@ -240,6 +240,115 @@ fn the_facts_ask_their_four_rows_in_order() {
     );
 }
 
+/// One installation as GitHub's published description gives it: its
+/// `target_type` and its `account`, GitHub's simple user (a user or an
+/// organisation, by its login), its enterprise object (a slug and no
+/// login), or null.
+fn installation(id: u64, target_type: &str, account: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "app_id": 1,
+        "app_slug": "tehas-bot",
+        "target_id": id,
+        "target_type": target_type,
+        "repository_selection": "selected",
+        "account": account,
+    })
+}
+
+/// GitHub's simple user of an organisation, by its login.
+fn organisation(login: &str) -> serde_json::Value {
+    serde_json::json!({ "login": login, "id": 7, "node_id": "O_kgDOA", "type": "Organization", "site_admin": false })
+}
+
+/// GitHub's enterprise object: named by its slug, with no login.
+fn enterprise(slug: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": 9,
+        "node_id": "E_kgDOA",
+        "name": "Acme Corporation",
+        "slug": slug,
+        "html_url": format!("https://github.com/enterprises/{slug}"),
+        "created_at": "2024-01-01T00:00:00Z",
+        "updated_at": "2024-01-01T00:00:00Z",
+        "avatar_url": "https://avatars.githubusercontent.com/b/9",
+    })
+}
+
+/// An installation that belongs to an enterprise answers the account
+/// by GitHub's enterprise object, a slug and no login: an enterprise
+/// is no login, so its entry is left out and the list beside it stands,
+/// never its slug told as an organisation of that login. An
+/// installation whose account is null names no one and is left out
+/// alike. An account of another shape, naming no loggable name, is no
+/// installation the site describes, and the list is then no
+/// installation list, `Malformed`.
+#[test]
+fn an_enterprise_or_a_null_installation_is_left_out_and_the_list_stands() {
+    let list = serde_json::json!([
+        installation(1, "Organization", organisation("acme")),
+        installation(2, "Enterprise", enterprise("acme-corp")),
+        installation(3, "Organization", serde_json::Value::Null),
+        installation(4, "Organization", organisation("widgets")),
+    ]);
+    let mut host =
+        host_of_the_facts().only(credential::INSTALLATIONS, answer(200, &list.to_string()));
+    let facts = credential::app(&mut host)
+        .expect("an enterprise and a null account among the installations");
+    assert_eq!(
+        facts.on,
+        vec!["acme".to_string(), "widgets".to_string()],
+        "the enterprise and the null account left out, the list whole"
+    );
+    let mut host = host_of_the_facts().only(
+        credential::INSTALLATIONS,
+        answer(
+            200,
+            r#"[{"account":{"login":"acme"}},{"account":{"type":"Team","name":"gone"}}]"#,
+        ),
+    );
+    assert_eq!(
+        credential::app(&mut host).err(),
+        Some(Outcome::Unread(Unread::Malformed)),
+        "an account naming nothing loggable is no installation"
+    );
+}
+
+/// GitHub answers the App's installations thirty to a page, with a
+/// Link that names the next page where more stand: such a list is cut,
+/// the ports' `Unread(Cut)`, never the first thirty told as all of
+/// them; no row asks the next page, for the realm's rows take no query
+/// key, and the installation of the project is not asked after.
+#[test]
+fn an_installations_list_with_a_next_page_is_cut() {
+    let list: Vec<serde_json::Value> = (1..=30)
+        .map(|n| installation(n, "Organization", organisation(&format!("org{n}"))))
+        .collect();
+    let mut host = host_of_the_facts().only(
+        credential::INSTALLATIONS,
+        Ok(Answer {
+            status: 200,
+            headers: vec![(
+                "link".to_string(),
+                "<https://api.github.com/app/installations?page=2>; rel=\"next\", \
+                 <https://api.github.com/app/installations?page=2>; rel=\"last\""
+                    .to_string(),
+            )],
+            body: serde_json::Value::Array(list).to_string().into_bytes(),
+        }),
+    );
+    assert_eq!(
+        credential::app(&mut host).err(),
+        Some(Outcome::Unread(Unread::Cut)),
+        "thirty installations of more were told as all of them"
+    );
+    assert_eq!(
+        host.operations(),
+        vec![credential::APP, credential::BOT, credential::INSTALLATIONS],
+        "a row was asked after a cut list"
+    );
+}
+
 /// A 404 of the last row answers the facts without this project: the
 /// other three rows still answered whole, and the facts keep them.
 #[test]
