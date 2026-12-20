@@ -327,8 +327,10 @@ fn the_add_part_reads_the_parent_and_the_child_and_posts_once() {
     assert!(tickets.take_reports().is_empty());
 }
 
-/// A child whose parent is the ticket asked is done with the read
-/// alone: the parent is asked, nothing is sent.
+/// A child whose parent is the ticket asked is done with the reads and
+/// nothing sent: the parent is asked, and the child's own read names
+/// the repository the parent's number must stand in before the wait is
+/// called done.
 #[test]
 fn a_part_already_there_is_done_with_nothing_sent() {
     let tickets = TicketWrites {
@@ -341,11 +343,16 @@ fn a_part_already_there_is_done_with_nothing_sent() {
         headers: Vec::new(),
         body: br#"{"number":7,"html_url":"https://github.com/acme/widget/issues/7","title":"Plan","body":"","state":"open","comments":0}"#.to_vec(),
     });
-    let (got, asked) = through(vec![parent], || {
+    let child = Ok(Answer {
+        status: 200,
+        headers: Vec::new(),
+        body: br#"{"id":3001230012,"number":12,"html_url":"https://github.com/acme/widget/issues/12","title":"Part","body":"","state":"open","comments":0}"#.to_vec(),
+    });
+    let (got, asked) = through(vec![parent, child], || {
         tickets.add_part(key(), wit_site::TicketKey::Number("12".to_string()))
     });
     got.expect("the part already there");
-    assert_eq!(asked.len(), 1, "the post asked beyond the read: {asked:?}");
+    assert_eq!(asked.len(), 2, "the post asked beyond the reads: {asked:?}");
     assert!(tickets.take_reports().is_empty());
 }
 

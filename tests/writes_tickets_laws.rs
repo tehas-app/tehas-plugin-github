@@ -2897,16 +2897,19 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
         fake.body_of(SUB_ISSUES),
         serde_json::json!({ "sub_issue_id": 3001230012u64 })
     );
-    // The parent asked is already the parent: done with the read alone.
+    // The parent asked is already the parent: done with the reads, the
+    // child's own read held first to name the repository the parent
+    // must share.
     let mut fake = Fake::new(&m)
         .under(&[PARENT, GET, SUB_ISSUES])
-        .on(PARENT, parent_of_no(7));
+        .on(PARENT, parent_of_no(7))
+        .on(GET, answer(200, "issue-12.json"));
     let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
     assert_eq!(
         writes_tickets::add_part(&mut w, &key("7"), &key("12")),
         Ok(())
     );
-    assert_eq!(fake.operations(), [PARENT], "beyond the read");
+    assert_eq!(fake.operations(), [PARENT, GET], "beyond the reads");
     // Another parent, and a pull request standing as one: refused, the
     // child never moved.
     for other in [
@@ -2968,6 +2971,51 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
         );
         assert!(fake.asked.is_empty(), "{up} {down}: a request went out");
     }
+}
+
+/// A number alone names no issue, nor a parent: the asked number in
+/// another repository (the answer's own `repository` says so) is
+/// another parent, `Refused(Invalid)`, and the asked number named in
+/// this project's own repository is the parent already held. The
+/// child's own read names the home both are compared in.
+#[test]
+fn a_parent_of_another_repository_is_another_parent() {
+    let m = mapping();
+    // The asked number in another repository: another parent, refused
+    // after the child read has named the home, and the child never moves.
+    let mut fake = Fake::new(&m)
+        .under(&[PARENT, GET, SUB_ISSUES])
+        .on(
+            PARENT,
+            raw(200, r#"{"number":7,"repository":"other/thing"}"#),
+        )
+        .on(GET, answer(200, "issue-12.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        invalid(),
+        "the foreign seven was no parent of acme/widget"
+    );
+    assert_eq!(fake.operations(), [PARENT, GET], "no post went");
+    // The asked number named in this repository: the parent already
+    // held, done with the reads.
+    let mut fake = Fake::new(&m)
+        .under(&[PARENT, GET, SUB_ISSUES])
+        .on(
+            PARENT,
+            raw(200, r#"{"number":7,"repository":"acme/widget"}"#),
+        )
+        .on(GET, answer(200, "issue-12.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+    assert_eq!(
+        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+        Ok(())
+    );
+    assert_eq!(
+        fake.operations(),
+        [PARENT, GET],
+        "a post went for a parent already held here"
+    );
 }
 
 /// GitHub's published description of the post that adds a part answers
@@ -3052,6 +3100,18 @@ fn waiting(numbers: &[u64]) -> Result<Answer, Error> {
     let list: Vec<Value> = numbers
         .iter()
         .map(|n| serde_json::json!({ "id": 3_001_230_000u64 + n, "number": n }))
+        .collect();
+    raw(200, &Value::Array(list).to_string())
+}
+
+/// The same list with each member named in one repository, `owner/name`:
+/// the shape GitHub gives a member of another one.
+fn waiting_in(numbers: &[(u64, &str)]) -> Result<Answer, Error> {
+    let list: Vec<Value> = numbers
+        .iter()
+        .map(|(n, repo)| {
+            serde_json::json!({ "id": 3_001_230_000u64 + n, "number": n, "repository": repo })
+        })
         .collect();
     raw(200, &Value::Array(list).to_string())
 }
@@ -3186,6 +3246,51 @@ fn a_waiting_list_the_site_promises_more_of_is_cut_and_never_told_gone() {
         fake.operations(),
         [GET, GET, BLOCKED_BY],
         "the walk stops at the cut list, nothing posts"
+    );
+}
+
+/// A number alone names no issue: a waiting member of another
+/// repository carrying the blocking issue's number is no wait this
+/// ticket already holds, and the wait is asked of the site. A member
+/// the site names in this project's own repository is held by its
+/// number, the wait already there.
+#[test]
+fn a_waiting_member_of_another_repository_is_no_wait_already_there() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting_in(&[(12, "other/thing")]))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(WAIT, answer(201, "issue-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, WAIT],
+        "the foreign twelve was no wait of acme/widget"
+    );
+    // The same number named in the waiting issue's own repository is
+    // the wait already there: held by owner, name and number.
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting_in(&[(12, "acme/widget")]))
+        .on(BLOCKED_BY, waiting(&[]));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY],
+        "a post went for a wait already there in its own repository"
     );
 }
 
