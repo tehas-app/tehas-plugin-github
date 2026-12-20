@@ -500,6 +500,26 @@ struct Walked {
     notes: bool,
 }
 
+impl Walked {
+    /// Whether the issue carries a mark of the factory's own. A label of
+    /// the project is none: an issue template can give it to anyone who
+    /// files an issue.
+    fn carries_own_mark(&self) -> bool {
+        let work = match (&self.busy, &self.entry) {
+            (Some(busy), _) => &busy.work,
+            (None, QueueEntry::Whole(work)) => work.as_ref(),
+            (None, _) => return false,
+        };
+        work.ticket.digest.marks.iter().any(|mark| {
+            use wit_site::Mark;
+            matches!(
+                mark,
+                Mark::Act(_) | Mark::State(_) | Mark::Choice(_) | Mark::Epic
+            )
+        })
+    }
+}
+
 /// What one turn of the walk came to: its items, or a moved count.
 enum QueueWalk {
     Done(Vec<Walked>),
@@ -939,15 +959,21 @@ impl Aparts<'_> {
 
     /// Every item of the queue, in its order, with what it needed beside
     /// its page. An issue the ask's filter leaves out is asked nothing
-    /// apart and answers no item. The shortest histories are walked
-    /// first, so a long one takes no room a short one needed.
+    /// apart and answers no item. The issues that carry a mark of the
+    /// factory's own are walked first, so the histories that anyone can
+    /// make long take no room from them; then the shortest histories, so
+    /// a long one takes no room a short one needed.
     fn aparts_read(mut self, mut items: Vec<Walked>) -> Result<Vec<(String, QueueEntry)>, Outcome> {
         items.retain(|item| match (&item.busy, &item.entry) {
             (Some(busy), _) => stands(&busy.work, &self.ask.filter),
             (None, entry) => keeps(entry, &self.ask.filter),
         });
         let mut order: Vec<usize> = (0..items.len()).collect();
-        order.sort_by_key(|at| items[*at].busy.as_ref().map_or(0, |busy| busy.pages));
+        order.sort_by_key(|at| {
+            let item = &items[*at];
+            let pages = item.busy.as_ref().map_or(0, |busy| busy.pages);
+            (!item.carries_own_mark(), pages)
+        });
         for at in order {
             let item = &mut items[at];
             if let Some(busy) = item.busy.take() {

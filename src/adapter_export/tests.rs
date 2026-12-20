@@ -361,6 +361,8 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_history_last_window_stands_behind_its_own_gate",
     "the_ticket_with_a_window_of_history_stands_behind_its_own_gate",
 ];
+    "the_issues_with_a_mark_of_the_factory_are_read_first",
+    "the_notes_of_an_issue_with_a_mark_of_the_factory_are_read_first",
 
 /// A graphql request answered by the thread's fake host fails the law
 /// unless the law is one of [`COMPOSING_LAWS`]: no other law answers a

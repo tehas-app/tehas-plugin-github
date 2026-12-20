@@ -5130,13 +5130,15 @@ impl Project {
     /// The issue as the queue page gives it, its notes' newest window
     /// beside it.
     fn node(&self, no: u64) -> serde_json::Value {
-        let mark = Self::label();
+        let mark = self.label_of(no);
         let node = match self.counted.get(&no).or_else(|| self.events.get(&no)) {
             None => queue_node(no, no_labels(), no_events(), no_closers(), None, None),
             Some(pages) => carrying_window(
                 mark,
                 no,
                 events_counted(
+    /// The labels of the busy issues that carry another than the epic's.
+    labels: std::collections::BTreeMap<u64, &'static str>,
                     vec![at(mark, "2026-01-04T00:00:00Z", false)],
                     pages * 100,
                     true,
@@ -5159,10 +5161,15 @@ impl Project {
         let no = || named("number").expect("a number").parse().expect("digits");
         match operation.as_str() {
             "IssueEventsLast" => {
+    /// The label a busy issue carries.
+    fn label_of(&self, no: u64) -> &'static str {
+        self.labels.get(&no).copied().unwrap_or_else(Self::label)
+    }
+
                 let no: u64 = no();
                 let more = page + 1 < self.events[&no];
                 let mark = format!("e{}", page + 1);
-                let event = at(Self::label(), "2026-01-03T00:00:00Z", false);
+                let event = at(self.label_of(no), "2026-01-03T00:00:00Z", false);
                 reply(events_last(no, vec![event], more, more.then_some(&mark)))
             }
             "OneTicketNotes" => {
@@ -5469,3 +5476,71 @@ fn a_window_the_newest_page_fills_reads_a_long_history_whole() {
     assert_eq!(whole_and_cut(&got), (vec!["1", "2"], vec![]));
     assert_eq!(aparts(&asked), 1);
 }
+/// The issues that carry a mark of the factory's own are read before any
+/// other: fifteen issues of two pages each under a label of the project
+/// would fill the room, and one of three pages after them in the list is
+/// whole under an act, a state, a choice or the epic. Under the project's
+/// own label it waits for the shorter ones and is cut.
+#[test]
+fn the_issues_with_a_mark_of_the_factory_are_read_first() {
+    use wit_site::{Act, Choice, Mark, State};
+    let read = |label: &'static str| {
+        let project = Project {
+            labels: (1..=15)
+                .map(|no| (no, "bug"))
+                .chain([(16, label)])
+                .collect(),
+            ..Project::of(17, (1..=15).map(|no| (no, 2)).chain([(16, 3)]))
+        };
+        let (got, asked) = project.read(&Board::default(), poll_ask());
+        assert!(aparts(&asked) <= 30, "the room is what it was");
+        got.expect("the queue answers")
+    };
+    for mark in [
+        Mark::Act(Act::Approve),
+        Mark::State(State::Running),
+        Mark::Choice(Choice::Lean),
+        Mark::Epic,
+    ] {
+        let got = read(crate::table::label(&mark).expect("a mark of the factory"));
+        assert_eq!(keys_of(&got.items), numbers(1..=17), "in the list's order");
+        let (whole, cut) = whole_and_cut(&got);
+        assert_eq!(whole, numbers((1..=13).chain([16, 17])), "{mark:?}");
+        assert_eq!(cut, ["14", "15"], "{mark:?}");
+    }
+    let got = read("help wanted");
+    let (whole, cut) = whole_and_cut(&got);
+    assert_eq!(whole, numbers((1..=15).chain([17])));
+    assert_eq!(cut, ["16"], "a label of the project gives no turn");
+}
+
+/// The same turn for the notes read apart: past the room of thirty, the
+/// last issue of the list is read where it carries the factory's mark.
+#[test]
+fn the_notes_of_an_issue_with_a_mark_of_the_factory_are_read_first() {
+    let site = Project::of(40, []);
+    let (got, asked) = answering(
+        "board.open_work",
+        move |request| {
+            let answer = site.answer(request)?;
+            if apart_ask(request) {
+                return Ok(answer);
+            }
+            let mut page: serde_json::Value =
+                serde_json::from_slice(&answer.body).expect("a queue page");
+            let nodes = page["data"]["repository"]["issues"]["nodes"].as_array_mut();
+            for node in nodes.expect("the page's issues") {
+                if node["number"] == 40 {
+                    node["labels"] = labels_of(&[(Project::label(), "L1")]);
+                }
+            }
+            reply(page.to_string().into_bytes())
+        },
+        || Board::default().open_work(every_note(), u32::MAX),
+    );
+    let got = got.expect("the queue answers");
+    let (whole, _) = whole_and_cut(&got);
+    assert_eq!(whole, numbers((1..=29).chain([40])));
+    assert_eq!(aparts(&asked), 30, "the room of all apart reads");
+}
+
