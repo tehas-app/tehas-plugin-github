@@ -36,7 +36,8 @@ struct WorkHost {
 /// The note documents the reads ask that no port method serves: the
 /// twins ride the gates of the served read that asks them, judged by
 /// the entry that carries them. The queue twins stand under the queue
-/// read's own row, the one-ticket twin under the work item's.
+/// read's own row, the one-ticket twin under the work item's; both reads
+/// ask that one, and the entry of each lists it.
 const NOTES_DOCUMENTS: [(&str, &str); 5] = [
     ("OpenWorkNotes", "open-work"),
     ("OpenWorkChangesNotes", "open-work"),
@@ -582,14 +583,7 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
                             work.ticket.history = took;
                             QueueEntry::Whole(Box::new(work))
                         }
-                        // The apart read's words are the ticket's own,
-                        // alone: even the site's word that it holds no
-                        // such issue now disagrees with the page that
-                        // named it, which is the item's inconsistent
-                        // word, never the walk's.
-                        Err(Outcome::Unread(word)) => QueueEntry::Unread(word),
-                        Err(Outcome::NotFound) => QueueEntry::Unread(Unread::Inconsistent),
-                        Err(outcome) => return Err(outcome),
+                        Err(outcome) => QueueEntry::Unread(apart_word(outcome)?),
                     }
                 };
             }
@@ -606,17 +600,9 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
                                 work.notes = took;
                             }
                         }
-                        // The unread words of one ticket's notes are
-                        // that ticket's own, alone, the too-large
-                        // word standing as its cut. A word of the
-                        // call or the actor ends the read as ever.
-                        Err(Outcome::Unread(word)) => {
-                            entry = QueueEntry::Unread(note_word(word));
+                        Err(outcome) => {
+                            entry = QueueEntry::Unread(note_word(apart_word(outcome)?));
                         }
-                        Err(Outcome::NotFound) => {
-                            entry = QueueEntry::Unread(Unread::Inconsistent);
-                        }
-                        Err(outcome) => return Err(outcome),
                     }
                 }
             }
@@ -926,6 +912,22 @@ fn hold_notes(took: &wit_site::TookComment, keep: u32, cut: bool) -> wit_site::T
     }
 }
 
+/// The word of one ticket's apart read that failed, where it is that
+/// ticket's own, alone: an unread word as it stands; a refused request,
+/// the part of the ticket that was not given, as its cut; and the site's
+/// word that it holds no such issue, which disagrees with the page that
+/// named it, as inconsistent. What is the word of the call or the actor,
+/// signed out, forbidden, a spent budget, a timeout, is no ticket's own
+/// and comes back as the outcome that ends the read.
+fn apart_word(outcome: Outcome) -> Result<Unread, Outcome> {
+    match outcome {
+        Outcome::Unread(word) => Ok(word),
+        Outcome::Refused(_) => Ok(Unread::Cut),
+        Outcome::NotFound => Ok(Unread::Inconsistent),
+        outcome => Err(outcome),
+    }
+}
+
 /// The word of one ticket's notes, held as that ticket's own: the
 /// too-large word stands as the cut the floor gives it, and every
 /// other unread word marks the ticket with its own. A word of the
@@ -938,12 +940,11 @@ fn note_word(word: Unread) -> Unread {
 }
 
 /// The notes of one item of a page the twin refused at the floor: the
-/// one-ticket twin asked once for its newest window. The unread word
-/// of one ticket's notes is that ticket's own word, never the queue's:
-/// it marks the ticket unread with that word, its apart plan gone with
-/// it, and every other ticket answers beside the standing page. A word
-/// of the call or the actor, signed out, forbidden, a timeout, ends
-/// the read as ever.
+/// one-ticket twin asked once for its newest window. The word of one
+/// ticket's notes ([`apart_word`]) is that ticket's own, never the
+/// queue's: it marks the ticket unread with that word, its apart plan
+/// gone with it, and every other ticket answers beside the standing
+/// page. A word of the call or the actor ends the read as ever.
 fn attach_notes(
     host: &mut WorkHost,
     item: &mut crate::reads_open_work::QueueItem,
@@ -955,19 +956,12 @@ fn attach_notes(
     };
     let notes = match twin_page(host, &item.number, &link, None) {
         Ok(notes) => notes,
-        Err(Outcome::Unread(word)) => {
-            item.answer = crate::reads_open_work::ItemAnswer::Unread(note_word(word));
+        Err(outcome) => {
+            let word = note_word(apart_word(outcome)?);
+            item.answer = crate::reads_open_work::ItemAnswer::Unread(word);
             item.apart = None;
             return Ok(());
         }
-        // The site holding no such issue now disagrees with the page
-        // that named it: the item's own word, as the apart read holds it.
-        Err(Outcome::NotFound) => {
-            item.answer = crate::reads_open_work::ItemAnswer::Unread(Unread::Inconsistent);
-            item.apart = None;
-            return Ok(());
-        }
-        Err(outcome) => return Err(outcome),
     };
     let took = wit_site::TookComment {
         items: notes.items,

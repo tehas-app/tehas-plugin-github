@@ -8,18 +8,22 @@
     "OpenWorkNotes",
     "OpenWorkChangesNotes",
     "OpenWorkEventsNotes",
-    "OpenWorkEventsChangesNotes"
+    "OpenWorkEventsChangesNotes",
+    "IssueEventsLast",
+    "OneTicketNotes"
   ],
   "entry_rows": [
     "board.open-work",
     "board.open-work-events",
     "board.open-work-changes",
-    "board.open-work-events-changes"
+    "board.open-work-events-changes",
+    "board.work-item-events"
   ],
   "row_reads": [
     "OpenWork",
     "OpenWorkEvents",
     "OpenWorkChanges",
-    "OpenWorkEventsChanges"
+    "OpenWorkEventsChanges",
+    "IssueEventsLast"
   ]
 }

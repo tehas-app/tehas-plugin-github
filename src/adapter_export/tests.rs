@@ -1,3 +1,4 @@
+use super::real_table;
 use super::recorded_transport;
 use super::recorded_transport::{answer_of, exchanges, Form, Recorded};
 use super::*;
@@ -20,6 +21,7 @@ mod tickets;
 type Faked = (Vec<Outbound>, Vec<Result<Answer, Error>>);
 
 thread_local! {
+    static GATE: RefCell<Option<&'static str>> = const { RefCell::new(None) };
     static FAKED: RefCell<Option<Faked>> = const { RefCell::new(None) };
     static REPLAY: RefCell<Option<Recorded>> = const { RefCell::new(None) };
 }
@@ -45,6 +47,14 @@ pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
         };
         composed_graphql_allowed(request);
         asked.push(request.clone());
+        // Behind the gate of a method, a request its entry does not
+        // take is refused there, and no reply of the law is used up.
+        if GATE.with(|gate| {
+            gate.borrow()
+                .is_some_and(|method| !let_through(method, request))
+        }) {
+            return Err(Error::Refused(Rule::Route));
+        }
         match replies.len() {
             0 => Err(Error::Refused(Rule::Route)),
             1 => replies[0].clone(),
@@ -316,6 +326,16 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_page_refuses_a_last_note_window_past_the_hundred_before_any_request",
     "the_one_ticket_twin_walks_back_to_fill_a_window_past_the_hundred",
     "the_apart_twin_without_room_in_the_call_cuts_its_ticket_alone",
+    // One ticket's apart read refused beside a queue that answers, and
+    // the walks of one ticket behind the gate of their own method: no
+    // recording gives a queue page beside the pages of one ticket.
+    "a_refused_apart_read_leaves_its_ticket_unread_and_the_queue_answers",
+    "refused_notes_of_one_ticket_leave_it_unread_and_the_queue_answers",
+    "a_refusal_of_the_queues_own_document_ends_the_read",
+    "the_open_work_reads_a_busy_ticket_behind_its_own_gate",
+    "the_open_work_reads_every_note_behind_its_own_gate",
+    "the_history_last_window_stands_behind_its_own_gate",
+    "the_ticket_with_a_window_of_history_stands_behind_its_own_gate",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
@@ -351,6 +371,60 @@ pub(crate) fn through<R>(
         .map(|(asked, _)| asked)
         .unwrap_or_default();
     (got, asked)
+}
+
+/// [`through`] behind the gate of `method`: a request the method's entry
+/// of the committed table does not take is refused before any reply, as
+/// the host refuses it.
+pub(crate) fn behind<R>(
+    method: &'static str,
+    replies: Vec<Result<Answer, Error>>,
+    law: impl FnOnce() -> R,
+) -> (R, Vec<Outbound>) {
+    GATE.with(|gate| *gate.borrow_mut() = Some(method));
+    let got = through(replies, law);
+    GATE.with(|gate| gate.borrow_mut().take());
+    got
+}
+
+/// Whether the entry of `method` takes `request`, by the repository's
+/// one judge of a send ([`real_table::judge`]): one of the entry's own
+/// operations is the one asked, and the words the component gave are the
+/// ones its route leaves to the component, none of them missing. A
+/// persisted request names its operation; a rest request is the route of
+/// its method and path template.
+fn let_through(method: &str, request: &Outbound) -> bool {
+    let table = real_table::table();
+    let body: serde_json::Value = request
+        .body
+        .as_deref()
+        .and_then(|body| serde_json::from_slice(body).ok())
+        .unwrap_or_default();
+    let variables: Vec<(String, String)> = body["variables"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, word)| {
+            let word = word
+                .as_str()
+                .map_or_else(|| word.to_string(), str::to_string);
+            (name.clone(), word)
+        })
+        .collect();
+    let send = real_table::Send {
+        arguments: &request.args,
+        query: &request.query,
+        variables: &variables,
+    };
+    real_table::entry_operations_of(&table, method)
+        .iter()
+        .filter(|operation| {
+            let route = real_table::route_of(&table, operation);
+            route["method"] == request.method.as_str()
+                && route["path"] == request.path.as_str()
+                && (route["kind"] != "graphql" || body["operation"] == operation.as_str())
+        })
+        .any(|operation| real_table::judge(&table, method, operation, &send).is_ok())
 }
 
 /// A filter that narrows nothing.

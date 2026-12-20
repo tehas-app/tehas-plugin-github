@@ -2819,6 +2819,10 @@ crate::bindings::export!(Site with_types_in crate::bindings);
 mod recorded_transport;
 
 #[cfg(test)]
+#[path = "../tests/real_table/mod.rs"]
+mod real_table;
+
+#[cfg(test)]
 mod tests;
 
 /// Kani proofs of the funnel's pure part (#6): the request a call

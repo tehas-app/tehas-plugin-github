@@ -4892,3 +4892,179 @@ fn the_open_work_of_every_caller_costs_one_request_for_25_open_issues() {
         }
     }
 }
+
+// ---------------------------------- one ticket's apart read refused, and
+// the walks of one ticket behind the gate of the open work's own entry.
+
+/// The keys of the items that answer whole, and of those unread as cut.
+fn whole_and_cut(got: &wit_site::OpenWork) -> (Vec<&str>, Vec<&str>) {
+    let kept = |cut: bool| {
+        got.items
+            .iter()
+            .filter(|(_, item)| match item {
+                Ok(_) => !cut,
+                Err(outcome) => cut && unread_as(outcome, Unread::Cut),
+            })
+            .map(|(key, _)| match key {
+                wit_site::TicketKey::Number(word) | wit_site::TicketKey::Key(word) => word.as_str(),
+            })
+            .collect()
+    };
+    (kept(false), kept(true))
+}
+
+/// The host's refusal of a request, before it is sent.
+fn refusal() -> Result<Answer, Error> {
+    Err(Error::Refused(Rule::Body))
+}
+
+/// A refused apart read is the word of the one ticket it was asked for:
+/// that ticket is unread, on the first page of its walk and on a later
+/// one, never read as whole with a part of its history, and the tickets
+/// before and after it answer, another busy one among them.
+#[test]
+fn a_refused_apart_read_leaves_its_ticket_unread_and_the_queue_answers() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = |no: u64| carrying(label, no, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let plain = |no: u64| queue_node(no, no_labels(), no_events(), no_closers(), None, None);
+    let events = |no: u64, earlier: bool| {
+        reply(events_last(
+            no,
+            vec![marked(label, "L1", "2026-01-03T00:00:00Z", false)],
+            earlier,
+            earlier.then_some("c_back"),
+        ))
+    };
+    for refused_walk in [vec![refusal()], vec![events(7, true), refusal()]] {
+        let mut replies = vec![reply(queue_body(
+            &[plain(6), busy(7), busy(8), plain(9)],
+            4,
+            false,
+        ))];
+        replies.extend(refused_walk);
+        replies.push(events(8, false));
+        let handle = Board::default();
+        let (got, _) = through(replies, || handle.open_work(history_ask(), 50));
+        let got = got.expect("the queue answers beside the refused ticket");
+        assert_eq!(
+            keys_of(&got.items),
+            ["6", "7", "8", "9"],
+            "none is left out"
+        );
+        assert_eq!(
+            whole_and_cut(&got),
+            (vec!["6", "8", "9"], vec!["7"]),
+            "the refused ticket alone is unread"
+        );
+    }
+}
+
+/// Refused notes of one ticket are its own word too, on both roads that
+/// ask them apart: the whole depth, and the page refused for its size at
+/// the floor.
+#[test]
+fn refused_notes_of_one_ticket_leave_it_unread_and_the_queue_answers() {
+    let all = wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..board_ask(any_filter())
+    };
+    let whole = vec![
+        reply(queue_body(&quiet_pages(1, 3), 3, false)),
+        twin_of(1),
+        refusal(),
+        twin_of(3),
+    ];
+    let floor = refused_page_with_twins(vec![twin_of(1), refusal(), twin_of(3)]);
+    for (ask, replies) in [(all, whole), (last_notes(100), floor)] {
+        let (got, _) = through(replies, || Board::default().open_work(ask, 50));
+        let got = got.expect("the queue answers beside the refused notes");
+        assert_eq!(
+            whole_and_cut(&got),
+            (vec!["1", "3"], vec!["2"]),
+            "the ticket whose notes were refused alone is unread"
+        );
+    }
+}
+
+/// A refusal of the queue's own document ends the read, on the first
+/// page and on a later one: no list of a part stands for the queue. It
+/// is recorded once.
+#[test]
+fn a_refusal_of_the_queues_own_document_ends_the_read() {
+    let first = reply(queue_body(&queue_nodes(1, 25), 30, true));
+    for replies in [vec![refusal()], vec![first, refusal()]] {
+        let handle = Board::default();
+        let (got, _) = through(replies, || handle.open_work(history_ask(), 50));
+        let got = got.expect_err("the queue itself was refused");
+        assert_eq!(
+            word(&got),
+            outcome_word(Outcome::Refused(Refusal::Invalid)),
+            "{got:?}"
+        );
+        assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+    }
+}
+
+/// The open work's own entry takes the walk of a busy ticket's events:
+/// behind its gate the ticket reads whole over both pages, and every
+/// page of the walk gives the number.
+#[test]
+fn the_open_work_reads_a_busy_ticket_behind_its_own_gate() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying(label, 7, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let page = |at: &str, removal: bool, mark: Option<&str>| {
+        reply(events_last(
+            7,
+            vec![marked(label, "L1", at, removal)],
+            mark.is_some(),
+            mark,
+        ))
+    };
+    let (got, asked) = behind(
+        "board.open_work",
+        vec![
+            reply(queue_body(&[busy, mate], 2, false)),
+            page("2026-01-02T00:00:00Z", true, Some("c_back")),
+            page("2026-01-03T00:00:00Z", false, None),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let got = got.expect("the gate takes every document of the walk");
+    let work = got.items[0].1.as_ref().expect("the busy ticket is whole");
+    assert_eq!(work.ticket.history.items.len(), 2, "both pages are read");
+    assert!(got.items[1].1.is_ok(), "its page-mate answers");
+    assert_eq!(
+        question_of(&asked[1]),
+        ("IssueEventsLast".to_string(), words(&[("number", "7")]))
+    );
+    assert_eq!(
+        question_of(&asked[2]),
+        (
+            "IssueEventsLast".to_string(),
+            words(&[("number", "7"), ("cursor", "c_back")])
+        )
+    );
+}
+
+/// The open work's own entry takes the one-ticket notes document, which
+/// the whole depth asks for every ticket of the page.
+#[test]
+fn the_open_work_reads_every_note_behind_its_own_gate() {
+    let ask = wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..board_ask(any_filter())
+    };
+    let (got, asked) = behind(
+        "board.open_work",
+        vec![
+            reply(queue_body(&quiet_pages(1, 2), 2, false)),
+            twin_of(1),
+            twin_of(2),
+        ],
+        || Board::default().open_work(ask, 50),
+    );
+    let got = got.expect("the gate takes the notes document");
+    assert_eq!(whole_and_cut(&got), (vec!["1", "2"], vec![]));
+    assert_eq!(twin_count(&asked), 2, "one ask a ticket");
+}
