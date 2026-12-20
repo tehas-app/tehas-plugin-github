@@ -381,8 +381,8 @@ mod tests {
     /// A 403 that carries a `retry-after` is a limit and no denial,
     /// whatever the header holds and whatever case its name has: spent
     /// until the reset the answer gave, and the passing failure where it
-    /// gave none, no time being read from the wait itself. Any other
-    /// status reads as it did.
+    /// gave none, no time being read from the wait itself. Every
+    /// other status reads as it did.
     #[test]
     fn a_403_that_names_a_wait_is_a_limit() {
         for (name, value) in [

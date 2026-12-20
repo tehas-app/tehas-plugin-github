@@ -48,7 +48,7 @@ struct WorkHost {
 
 impl WorkHost {
     /// The requests the one count still lets out.
-    fn room(&self) -> usize {
+    fn calls_left(&self) -> usize {
         (CALLS_MAX - 1).saturating_sub(self.spent)
     }
 }
@@ -68,7 +68,7 @@ const NOTES_DOCUMENTS: [(&str, &str); 5] = [
 
 impl Ask for WorkHost {
     fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome> {
-        if self.room() == 0 {
+        if self.calls_left() == 0 {
             return Err(Outcome::Unread(Unread::Cut));
         }
         self.spent += 1;
@@ -927,21 +927,21 @@ struct Aparts<'a> {
 impl Aparts<'_> {
     /// The pages the next walk may turn: those of one walk, of all the
     /// apart reads together and of the call, whichever is least.
-    fn most(&self) -> usize {
+    fn pages_left(&self) -> usize {
         if self.stopped {
             return 0;
         }
         let used = self.host.spent.saturating_sub(self.from);
         ISSUE_PAGES_MAX
             .min(APART_PAGES_MAX.saturating_sub(used))
-            .min(self.host.room())
+            .min(self.host.calls_left())
     }
 
     /// Every item of the queue, in its order, with what it needed beside
     /// its page. An issue the ask's filter leaves out is asked nothing
     /// apart and answers no item. The shortest histories are walked
     /// first, so a long one takes no room a short one needed.
-    fn read(mut self, mut items: Vec<Walked>) -> Result<Vec<(String, QueueEntry)>, Outcome> {
+    fn aparts_read(mut self, mut items: Vec<Walked>) -> Result<Vec<(String, QueueEntry)>, Outcome> {
         items.retain(|item| match (&item.busy, &item.entry) {
             (Some(busy), _) => stands(&busy.work, &self.ask.filter),
             (None, entry) => keeps(entry, &self.ask.filter),
@@ -951,13 +951,13 @@ impl Aparts<'_> {
         for at in order {
             let item = &mut items[at];
             if let Some(busy) = item.busy.take() {
-                item.entry = self.history(&item.number, busy)?;
+                item.entry = self.history_apart(&item.number, busy)?;
             }
             if !item.notes {
                 continue;
             }
             if let QueueEntry::Whole(work) = &mut item.entry {
-                match self.notes(&item.number, &work.ticket.digest.link)? {
+                match self.notes_apart(&item.number, &work.ticket.digest.link)? {
                     Ok(took) => work.notes = took,
                     Err(word) => item.entry = QueueEntry::Unread(word),
                 }
@@ -973,18 +973,18 @@ impl Aparts<'_> {
     /// ([`apart_walk`]). A whole walk starts only where all its pages, by
     /// the queue page's count, fit its room; one that may stop earlier
     /// starts where a page is left.
-    fn history(
+    fn history_apart(
         &mut self,
         number: &str,
         busy: crate::reads_open_work::Apart,
     ) -> Result<QueueEntry, Outcome> {
-        let most = self.most();
+        let most = self.pages_left();
         let planned = if whole_asked(self.ask) { busy.pages } else { 1 };
         if planned > most {
             return Ok(QueueEntry::Unread(Unread::Cut));
         }
         let got = apart_walk(self.host, self.ask, number, &busy.carried, most);
-        Ok(match self.kept(got)? {
+        Ok(match self.own_word(got)? {
             Ok(took) => {
                 let mut work = busy.work;
                 work.ticket.history = took;
@@ -997,8 +997,12 @@ impl Aparts<'_> {
     /// The ticket's notes from the one-ticket twin: every one at the whole
     /// depth ([`notes_walk`]), else its newest window, asked once. An
     /// answer too large even for the one ticket is its cut.
-    fn notes(&mut self, number: &str, link: &str) -> Result<Got<wit_site::TookComment>, Outcome> {
-        let most = self.most();
+    fn notes_apart(
+        &mut self,
+        number: &str,
+        link: &str,
+    ) -> Result<Got<wit_site::TookComment>, Outcome> {
+        let most = self.pages_left();
         if most == 0 {
             return Ok(Err(Unread::Cut));
         }
@@ -1010,7 +1014,7 @@ impl Aparts<'_> {
                 more: page.more,
             })
         };
-        Ok(self.kept(got)?.map_err(|word| match word {
+        Ok(self.own_word(got)?.map_err(|word| match word {
             Unread::TooLarge => Unread::Cut,
             word => word,
         }))
@@ -1025,7 +1029,7 @@ impl Aparts<'_> {
     /// and no further apart read is asked: the queue was read whole
     /// before them, so its other issues stand. The actor signed out or
     /// forbidden is no ticket's word and ends the read.
-    fn kept<T>(&mut self, got: Result<T, Outcome>) -> Result<Got<T>, Outcome> {
+    fn own_word<T>(&mut self, got: Result<T, Outcome>) -> Result<Got<T>, Outcome> {
         let outcome = match got {
             Ok(value) => return Ok(Ok(value)),
             Err(outcome) => outcome,
@@ -1372,7 +1376,7 @@ impl Board {
                         refused: false,
                         stopped: false,
                     };
-                    return aparts.read(items);
+                    return aparts.aparts_read(items);
                 }
                 Ok(QueueWalk::Drift(total)) => {
                     if drifted {
@@ -1410,7 +1414,7 @@ impl Board {
             .map(crate::table::mark_name)
             .collect();
         let carried = crate::reads_open_work::kept(&not_read, labels);
-        let most = host.room();
+        let most = host.calls_left();
         apart_walk(host, ask, number, &carried, most)
     }
 
@@ -1663,7 +1667,7 @@ impl wit_site::GuestBoard for Board {
             }
             NotesAsk::All => {
                 let link = work.ticket.digest.link.clone();
-                let most = host.room();
+                let most = host.calls_left();
                 work.notes = notes_walk(&mut host, &number, &link, most)
                     .map_err(|outcome| self.recorded("board", outcome))?;
             }
