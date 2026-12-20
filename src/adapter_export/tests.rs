@@ -20,7 +20,12 @@ mod tickets;
 /// past them.
 type Faked = (Vec<Outbound>, Vec<Result<Answer, Error>>);
 
+/// A site of one thread's law, which answers each request by what it
+/// asks, whatever the order the asks come in.
+type Answering = Box<dyn FnMut(&Outbound) -> Result<Answer, Error>>;
+
 thread_local! {
+    static ANSWERING: RefCell<Option<Answering>> = const { RefCell::new(None) };
     static GATE: RefCell<Option<&'static str>> = const { RefCell::new(None) };
     static FAKED: RefCell<Option<Faked>> = const { RefCell::new(None) };
     static REPLAY: RefCell<Option<Recorded>> = const { RefCell::new(None) };
@@ -54,6 +59,11 @@ pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
                 .is_some_and(|method| !let_through(method, request))
         }) {
             return Err(Error::Refused(Rule::Route));
+        }
+        if let Some(answer) =
+            ANSWERING.with(|site| site.borrow_mut().as_mut().map(|answers| answers(request)))
+        {
+            return answer;
         }
         match replies.len() {
             0 => Err(Error::Refused(Rule::Route)),
@@ -334,6 +344,20 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_refusal_of_the_queues_own_document_ends_the_read",
     "the_open_work_reads_a_busy_ticket_behind_its_own_gate",
     "the_open_work_reads_every_note_behind_its_own_gate",
+    // The room of the apart reads beside the queue's own pages: queues of
+    // many pages with issues of many pages of their own, which no
+    // recording holds.
+    "fifty_busy_issues_leave_the_queues_next_page_its_room",
+    "one_issue_of_many_pages_is_cut_alone_and_its_neighbours_answer",
+    "the_notes_read_apart_leave_the_queues_next_page_its_room",
+    "one_issue_of_many_pages_of_notes_is_cut_alone",
+    "an_issue_of_the_bound_is_whole_and_one_past_it_is_cut",
+    "the_longest_queue_reads_to_its_end_beside_busy_issues",
+    "a_site_that_gives_out_after_the_queue_leaves_the_neighbours_answers",
+    "a_lost_actor_in_an_apart_read_still_ends_the_read",
+    "the_shortest_histories_are_read_first",
+    "an_issue_the_filter_leaves_out_is_asked_nothing_apart",
+    "a_window_the_newest_page_fills_reads_a_long_history_whole",
     "the_history_last_window_stands_behind_its_own_gate",
     "the_ticket_with_a_window_of_history_stands_behind_its_own_gate",
 ];
@@ -384,6 +408,19 @@ pub(crate) fn behind<R>(
     GATE.with(|gate| *gate.borrow_mut() = Some(method));
     let got = through(replies, law);
     GATE.with(|gate| gate.borrow_mut().take());
+    got
+}
+
+/// [`behind`] the gate of `method`, the site answering each request by
+/// what it asks in place of replies given in turn.
+pub(crate) fn answering<R>(
+    method: &'static str,
+    site: impl FnMut(&Outbound) -> Result<Answer, Error> + 'static,
+    law: impl FnOnce() -> R,
+) -> (R, Vec<Outbound>) {
+    ANSWERING.with(|held| *held.borrow_mut() = Some(Box::new(site)));
+    let got = behind(method, Vec::new(), law);
+    ANSWERING.with(|held| held.borrow_mut().take());
     got
 }
 
