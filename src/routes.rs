@@ -2050,6 +2050,34 @@ mod tests {
         );
     }
 
+    /// `name` typed `tag` of the instance loads on each of the three
+    /// routes the folder table names, and the same table on a fourth
+    /// route refuses the load (tehas-app/tehas-plugin-github#307).
+    #[test]
+    fn the_folder_word_loads_on_the_three_named_routes_and_refuses_a_fourth() {
+        let text = |operation: &str| {
+            format!(
+                r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],
+                "routes":[{{"operation":"{operation}","kind":"rest","method":"GET",
+                "path":"/{{owner}}/{{name}}/assets/{{no}}","origin":"api","pools":["calls"],
+                "credential":"factory","variables":[
+                {{"name":"owner","ty":"login","source":"instance"}},
+                {{"name":"name","ty":"tag","source":"instance"}},
+                {{"name":"no","ty":"bigid","source":"adapter"}}]}}]}}"#
+            )
+        };
+        for op in ["blueprints.repo_asset", "blueprints.repo_file", "code_host.commit_archive"] {
+            assert!(
+                load(&text(op)).is_ok(),
+                "{op}: the folder word is the instance's own on its route"
+            );
+        }
+        assert!(
+            load(&text("files.read")).is_err(),
+            "the fourth route let the folder word of the instance in"
+        );
+    }
+
     /// No adapter word of a persisted route stands under a locator's name,
     /// the same table under a plain word loads (tehas-app/tehas-plugin-github#307).
     #[test]
