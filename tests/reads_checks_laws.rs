@@ -736,6 +736,37 @@ fn a_run_that_names_no_app_or_no_check_suite_is_malformed() {
     }
 }
 
+/// A run whose App no longer exists answers `"app": null` (the shape
+/// GitHub gives for a run of a deleted App): the run is kept, read as
+/// no run of any App that stands, and the list beside it stays
+/// readable. One odd entry never makes the whole list unreadable.
+#[test]
+fn a_run_whose_app_no_longer_exists_is_kept_and_the_list_stands() {
+    let runs = vec![
+        serde_json::json!({"id": 11, "app": Value::Null, "check_suite": {"id": 71},
+            "name": "gone-app", "status": "completed", "conclusion": "success"}),
+        serde_json::json!({"id": 12, "app": {"id": 4}, "check_suite": {"id": 72},
+            "name": "build", "status": "completed", "conclusion": "success"}),
+    ];
+    let page =
+        serde_json::to_vec(&serde_json::json!({"total_count": 2, "check_runs": runs})).unwrap();
+    let mut host = Fake::default()
+        .with(CHECK_RUNS, page)
+        .with(STATUSES, empty_statuses());
+    let c = reads_checks::checks(&mut host, AT, None).expect("the list stands");
+    assert_eq!(
+        names(&c),
+        ["gone-app", "build"],
+        "the odd entry is no reason to drop the list"
+    );
+    assert_eq!(overall_word(&c), "pass");
+    assert_eq!(
+        host.operations(),
+        vec![CHECK_RUNS, STATUSES],
+        "a null App names no slug, so no workflow read"
+    );
+}
+
 /// A status state the reading does not know is a finished run of no
 /// known end, never a pass: alone, and beside passing runs.
 #[test]
