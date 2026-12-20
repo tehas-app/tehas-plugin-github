@@ -66,7 +66,10 @@
   unknown target is the ports' `NotFound` told before the search asks,
   where the string before sent `milestone:<number>`, which the search
   reads as the title of a milestone no project has.
-- The open work lists in its entry the routes its busy tickets ask,
-  the issue's own events document and the one-ticket notes document,
-  which the host would before have refused, so a queue holding a busy
-  ticket could not be read whole.
+- The open work (`board.open_work`) lists in its entry the two
+  documents its busy tickets ask, `IssueEventsLast` and
+  `OneTicketNotes`, which the host would before have refused, so a
+  queue holding a busy ticket could not be read whole. This widens that
+  method's entry by those two routes; the fault was older than this
+  change and was found by its new law that holds every request to the
+  entry of its call.
