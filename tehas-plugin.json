@@ -681,7 +681,7 @@
       "objects.githubusercontent.com"
     ],
     "kit_names": ["gh", "gh-cli"],
-    "kit_sha256": "25f1bf72d7364decd1f2fc2f605b548da0b52fbb9de14cb5ae7c41ebe35ee7bf",
+    "kit_sha256": "67fc0f6ce917636f7b4293e2bcf5dbcad89f0c6e534f5afcb32a6ec99a0e674d",
     "token_shapes": [
       { "prefix": "ghp_", "rest": "alnum", "least": 16 },
       { "prefix": "gho_", "rest": "alnum", "least": 16 },
