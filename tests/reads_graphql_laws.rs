@@ -1425,6 +1425,38 @@ fn reads_graphql_the_closers_read_fails_closed_on_a_node_it_cannot_name() {
     assert!(got[0].1.is_err(), "the node is unread alone");
 }
 
+/// The several-with-closers read of tickets closed by the board and by
+/// no hand at all: a closer of a kind the document does not ask about
+/// (a `ProjectV2`, the shape a board close answers) reads as the ports'
+/// `Closer::Unknown`, and a null closer with a null actor as none —
+/// both closed, both entries whole, the list never refused for the odd
+/// entry (composed from the IssuesWithClosers document's shape).
+#[test]
+fn reads_graphql_a_board_close_reads_as_the_ports_unknown_closer_and_the_list_stands() {
+    let closed = |number: u64, closer: &str| {
+        format!(
+            r#"{{"number":{number},"title":"Closed","body":"","state":"CLOSED","stateReason":"COMPLETED","url":"https://github.com/acme/widget/issues/{number}","createdAt":"2026-10-28T18:24:27Z","updatedAt":"2026-10-29T06:24:50Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null,"closedAt":"2026-10-29T06:24:50Z","closes":{{"nodes":[{{"__typename":"ClosedEvent","createdAt":"2026-10-29T06:24:50Z","actor":null,"stateReason":"COMPLETED","closer":{closer}}}]}},"subIssues":{{"totalCount":0}},"closedByPullRequestsReferences":{{"totalCount":0,"nodes":[]}}}}"#
+        )
+    };
+    let board = closed(947, r#"{"__typename":"ProjectV2"}"#);
+    let nohand = closed(951, "null");
+    let body = format!(
+        r#"{{"data":{{"repository":{{"databaseId":1411216280,"s0":{board},"s2":{nohand}}}}}}}"#
+    );
+    let got = present(reads_graphql::several_with_closers(body.as_bytes()).expect("the closers"));
+    assert_eq!(
+        got.len(),
+        2,
+        "the odd entry is no reason to refuse the list"
+    );
+    let board = got[0].1.as_ref().expect("the board close reads whole");
+    assert_eq!(closer_word(board.closer.as_ref()), "unknown");
+    assert_eq!(state_word(&board.digest.state), "closed:done");
+    let nohand = got[1].1.as_ref().expect("the handless close reads whole");
+    assert_eq!(closer_word(nohand.closer.as_ref()), "none");
+    assert_eq!(state_word(&nohand.digest.state), "closed:done");
+}
+
 /// The several read of the two asked tickets: each number with its
 /// digest whole, the marks of the site kept beside the answer. The read
 /// asks nothing of closers or merged changes, so a node that carries

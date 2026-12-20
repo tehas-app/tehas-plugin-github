@@ -1305,9 +1305,12 @@ fn ref_item_of(node: &Value, here: Option<u64>) -> Option<wit::RefItem> {
 /// What closed a ticket, from the site's closing event: a closer the
 /// event does not name is the hand of its actor; a PullRequest of this
 /// project names its change, one elsewhere names itself there with its
-/// link; a Commit names its commit, held to the port's rule. A closer
-/// the key does not give, or one of a kind the port does not know, is no
-/// answer.
+/// link; a Commit names its commit, held to the port's rule. A closer of
+/// a kind the port does not know (a board, a ProjectV2, whose close the
+/// document answers with its bare type name) is still a close: the
+/// ticket is closed, its closer the ports' `Unknown`, and the entry
+/// stands. Only an answer with no closer key at all, or a closer of no
+/// object shape, is no answer.
 fn closer_of(
     event: &Value,
     actor: Option<wit_site::Account>,
@@ -1337,7 +1340,12 @@ fn closer_of(
                 "Commit" => {
                     wit::Closer::Commit(text(closer, "oid").filter(|o| commit_ok(o))?.to_string())
                 }
-                _ => return None,
+                // A board close, and every other kind the port has no
+                // word for: a close, its closer the ports' `Unknown`,
+                // "a closer this copy does not know". The document asks
+                // these kinds nothing beside their type name, so this
+                // is all the site gives, and the entry stands.
+                _ => return Some(Some(wit::Closer::Unknown)),
             };
             Some(Some(closed))
         }
