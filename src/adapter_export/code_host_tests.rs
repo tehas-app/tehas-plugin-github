@@ -518,9 +518,9 @@ fn the_role_names_the_answer_and_the_legacy_word_follows_its_absence() {
 /// A name of no login shape is the ports' `Refused(Invalid)`, recorded,
 /// before any request: the name would stand in the path, so no such
 /// name is ever asked of the site. The shapes refused are the ones the
-/// site's published rule for an account name refuses: an underscore, a
-/// hyphen at either end or twice together, a space, a slash, a name
-/// past thirty-nine.
+/// site's published rule for an account name refuses: an underscore
+/// outside a managed user's `<handle>_<shortcode>`, a hyphen at either
+/// end or twice together, a space, a slash, a name past thirty-nine.
 #[test]
 fn a_name_of_no_login_shape_is_refused_before_any_request() {
     for login in [
@@ -547,15 +547,17 @@ fn a_name_of_no_login_shape_is_refused_before_any_request() {
 }
 
 /// The shapes the site's published rule for an account name allows
-/// stand as names of the read too: a hyphen between letters, and the
+/// stand as names of the read too: a hyphen between letters, the
 /// `[bot]` suffix a GitHub App carries — thirty-nine of the name held
-/// with the suffix and without it alike — each asked of the site on
-/// its one permission read.
+/// with the suffix and without it alike — and the `<handle>_<shortcode>`
+/// github.com names a managed user of an enterprise by, each asked of
+/// the site on its one permission read.
 #[test]
 fn a_hyphen_between_and_the_bot_suffix_are_names_asked() {
     for login in [
         "a-bot",
         "octocat[bot]",
+        "mona-cat_octo",
         &"a".repeat(39),
         &("a".repeat(39) + "[bot]"),
     ] {
