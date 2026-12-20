@@ -269,7 +269,10 @@ fn label_word(name: &str) -> Option<String> {
 /// marks of `carrying_any` joined with commas inside one qualifier word
 /// (any of several asked), the kind word where the filter names a kind,
 /// the target word where it names one, and the update sort where
-/// `sorted` asks the newest updated first. A mark name holding a colon
+/// `sorted` asks the newest updated first. The target word asks the
+/// milestone by its title, the site's own word for it (`target_title`
+/// resolves the filter's number); `None` when the filter names a
+/// target and no title stands beside it. A mark name holding a colon
 /// stands quoted (see [`label_word`]); a name holding a double quote is
 /// no string at all. `None` when the instance
 /// names no repository, a mark is of no word, of more than one word or
@@ -286,6 +289,7 @@ pub fn search_words(
     project: Option<&str>,
     filter: &wit_site::Filter,
     sorted: bool,
+    target_title: Option<&str>,
 ) -> Option<String> {
     let mut words: Vec<String> = Vec::new();
     if let Some(project) = project {
@@ -317,7 +321,14 @@ pub fn search_words(
     }
     if let Some(target) = &filter.target {
         routes::check_value("number", target).ok()?;
-        words.push(format!("milestone:{target}"));
+        // The site's search takes a milestone by its title, never by
+        // its number: the caller has resolved the filter's number
+        // against the site's own targets walk ([`target_title`]), and
+        // a target no walk has answered spells no string. The title
+        // goes out as a label word goes out: plain when its characters
+        // all stand plain, quoted when it holds another's.
+        let title = target_title?;
+        words.push(format!("milestone:{}", label_word(title)?));
     }
     if sorted {
         words.push("sort:updated".to_string());
@@ -525,7 +536,16 @@ pub fn recent_took<A: Ask>(
     first: u32,
 ) -> Result<wit_site::TookTicketDigest, Outcome> {
     let wanted = usize::try_from(first).unwrap_or(usize::MAX);
-    let q = search_words(project, filter, true).ok_or(Outcome::Refused(Refusal::Unsupported))?;
+    // The search asks a milestone by its title: the number the filter
+    // names is resolved against the site's own targets walk first, and
+    // a target the site does not hold is the port's word for absence,
+    // never a quiet empty list.
+    let title = match &filter.target {
+        Some(number) => Some(target_title(host, number)?.ok_or(Outcome::NotFound)?),
+        None => None,
+    };
+    let q = search_words(project, filter, true, title.as_deref())
+        .ok_or(Outcome::Refused(Refusal::Unsupported))?;
     // The one-page document takes the search string as the component's
     // own word too: the read composes it once and carries it on the
     // first page, the walked pages and the re-read alike, never a
@@ -678,10 +698,16 @@ pub fn site_count<A: Ask>(
 ) -> Result<String, Outcome> {
     // The count asks with the component's own string alone, so the
     // repository qualifier must stand in it: a read of no named
-    // instance is refused before this ask, never asked site-wide.
+    // instance is refused before this ask, never asked site-wide. A
+    // target is resolved to its title by the targets walk, and one the
+    // site holds not is absence, never a quiet zero.
     let project = project.ok_or(Outcome::Refused(Refusal::Unsupported))?;
-    let q =
-        search_words(Some(project), filter, false).ok_or(Outcome::Refused(Refusal::Unsupported))?;
+    let title = match &filter.target {
+        Some(number) => Some(target_title(host, number)?.ok_or(Outcome::NotFound)?),
+        None => None,
+    };
+    let q = search_words(Some(project), filter, false, title.as_deref())
+        .ok_or(Outcome::Refused(Refusal::Unsupported))?;
     let answer = host.ask(SEARCH_COUNT, call(vec![(Q.to_string(), q)]))?;
     reads_graphql::count(&answer.body).map_err(bad)
 }
@@ -803,6 +829,19 @@ pub fn targets<A: Ask>(host: &mut A, bound: usize) -> Result<wit_site::WholeTarg
         }
     }
     Err(Outcome::Unread(Unread::Cut))
+}
+
+/// The title the site answers for the milestone the filter names by
+/// its `number`: the targets walk asked whole (to its own cap, never
+/// cut short before it) and the milestone of that number sought in it.
+/// None where the walk has answered and holds no such milestone; the
+/// walk's own outcome, `Cut` among them, where the walk cannot answer.
+pub fn target_title<A: Ask>(host: &mut A, number: &str) -> Result<Option<String>, Outcome> {
+    let held = targets(host, (REST_PAGE as usize) * (TARGETS_PAGES as usize) + 1)?;
+    Ok(held
+        .into_iter()
+        .find(|item| item.id == number)
+        .map(|item| item.title))
 }
 
 /// One pass of a ticket's walked connection, the parts today, and the

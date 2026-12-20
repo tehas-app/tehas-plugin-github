@@ -2645,10 +2645,17 @@ impl wit_site::Guest for Site {
                 crate::site_words::page_link(&project, &crate::site_words::Page::Project)
             }
             wit_site::SitePage::Tickets(filter) => {
-                if filter.blocker.is_some() || filter.part.is_some() || filter.mention.is_some() {
+                // A target names no page word either: the page spells
+                // a milestone by title alone, and this copy holds no
+                // host to ask the site for the title.
+                if filter.blocker.is_some()
+                    || filter.part.is_some()
+                    || filter.mention.is_some()
+                    || filter.target.is_some()
+                {
                     return None;
                 }
-                let query = crate::reads_lists::search_words(Some(&project), &filter, false)?;
+                let query = crate::reads_lists::search_words(Some(&project), &filter, false, None)?;
                 crate::site_words::page_link(&project, &crate::site_words::Page::Tickets(query))
             }
             wit_site::SitePage::Unknown => None,
