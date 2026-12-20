@@ -917,8 +917,10 @@ fn hold_notes(took: &wit_site::TookComment, keep: u32, cut: bool) -> wit_site::T
 /// the part of the ticket that was not given, as its cut; and the site's
 /// word that it holds no such issue, which disagrees with the page that
 /// named it, as inconsistent. What is the word of the call or the actor,
-/// signed out, forbidden, a spent budget, a timeout, is no ticket's own
-/// and comes back as the outcome that ends the read.
+/// signed out, forbidden, the site's budget spent, a timeout, is no
+/// ticket's own and comes back as the outcome that ends the read. The
+/// host's own cut of the call is an unread word, and stays with the
+/// ticket as its cut.
 fn apart_word(outcome: Outcome) -> Result<Unread, Outcome> {
     match outcome {
         Outcome::Unread(word) => Ok(word),
