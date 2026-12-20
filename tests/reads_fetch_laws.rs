@@ -803,3 +803,45 @@ fn a_name_that_decodes_to_an_address_byte_is_refused() {
         );
     }
 }
+
+/// The bound of the image store's account figure, alone: nine digits
+/// pass, ten are refused, a word that is not digits alone is refused
+/// (tehas-app/tehas-plugin-github#307).
+#[test]
+fn the_image_store_refuses_an_account_number_of_ten_digits() {
+    let got = plan("https://user-images.githubusercontent.com/123456789/x.png")
+        .expect("an account of nine digits is the store's own");
+    assert_eq!(
+        got.arguments[0],
+        ("uid".to_string(), "123456789".to_string())
+    );
+    assert!(
+        plan("https://user-images.githubusercontent.com/1234567890/x.png").is_none(),
+        "ten digits is no account figure of the store"
+    );
+    assert!(
+        plan("https://user-images.githubusercontent.com/1234x6789/x.png").is_none(),
+        "a word that is not digits alone is refused"
+    );
+}
+
+/// The all of dots part: dots as a whole image name refuse the address,
+/// two, three and four of them, while a name with dots inside loads;
+/// the filename rule behind refuses the lone dot and its double too,
+/// so for two dots this wall is not alone (tehas-app/tehas-plugin-github#307).
+#[test]
+fn the_all_of_dots_part_refuses_the_image_name_alone() {
+    for dots in ["..", "...", "...."] {
+        assert!(
+            plan(&format!(
+                "https://user-images.githubusercontent.com/7/{dots}"
+            ))
+            .is_none(),
+            "{dots} is no name of the store"
+        );
+    }
+    assert!(
+        plan("https://user-images.githubusercontent.com/7/a...a.png").is_some(),
+        "dots inside a name are no refusal"
+    );
+}
