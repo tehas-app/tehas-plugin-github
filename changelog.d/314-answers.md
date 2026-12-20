@@ -4,10 +4,13 @@
   (422 Validation Failed, 400 Bad Request) as the ports'
   `Refused(Invalid)`, the refusal for content, where it before told it
   as an answer that cannot be read.
-- An issue or repository that moved is told as moved: a 301 now reads
-  as the ports' `Conflict(Lost::Elsewhere)`, "moved to another
-  project", where the table before told it as an answer that cannot be
-  read.
+- The status table reads a 301, should one reach it, as the ports'
+  `Conflict(Lost::Elsewhere)`, "moved to another project", where it
+  before read it as an answer that cannot be read. Through the
+  factory's host none reaches it: the host follows a read's redirect
+  only onto a route of the call in flight and refuses any other once
+  sent, which the plugin reads as `Unavailable`. An issue moved to
+  another repository is therefore told as unavailable, not as moved.
 - A check run whose App no longer exists (the site answers
   `"app": null`) is kept: the run reads as no run of any standing App,
   and the list beside it stays readable, where it before made the
@@ -27,14 +30,19 @@
   enterprise's slug is never told as an organisation's login.
 - The App's installations past GitHub's first page of thirty (a Link
   holding a next page) read as the ports' `Unread(Cut)`, where the
-  first thirty were before told as all of them.
+  first thirty were before told as all of them. Past thirty
+  installations the list is cut and nothing is assumed: an App
+  installed more than thirty times gets no facts at all until the
+  list is paged.
 - A waiting list the site promises more of (a Link holding a next page
   beside the thirty it answers by default) reads as the ports'
   `Unread(Cut)`, past the cap: a wait beyond the answered page is
   never told as gone, and nothing is sent on a half-read list.
 - A wait or a parent in another repository is held by owner, name and
   number together, not by the number alone, read from the
-  `repository` object or the `repository_url` GitHub gives the issue:
+  `repository` object or the `repository_url` GitHub gives the issue,
+  a url cut by its fixed shape from its end, so a repository named
+  `issues` or one owned by the login `repos` keeps its own waits:
   a waiting member or a parent the site names in another repository
   no longer matches a local number, where it before could tell a wait
   as already there or a parent as already held. A waiting member whose
@@ -50,7 +58,13 @@
   refused as no login before any request.
 - A recent list or a count narrowed to a milestone asks the search by
   the milestone's title, the word the site's own search takes, the
-  filter's number resolved against the site's milestones first; an
+  filter's number resolved against the site's milestones first (the
+  milestones route listed in both reads' entries of the methods map,
+  as the host asks of every route a call sends); an
   unknown target is the ports' `NotFound` told before the search asks,
   where the string before sent `milestone:<number>`, which the search
   reads as the title of a milestone no project has.
+- The open work lists in its entry the routes its busy tickets ask,
+  the issue's own events document and the one-ticket notes document,
+  which the host would before have refused, so a queue holding a busy
+  ticket could not be read whole.
