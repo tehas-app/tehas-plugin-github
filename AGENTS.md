@@ -110,6 +110,13 @@ change is done.
   `.github/` (the release workflow among them), `.tehas/`,
   `scripts/architecture.py`, `scripts/architecture_test.py`, `schema/`
   and `bin/verify`. Say in the pull request when one is wrong.
+- **The changelog.** A change people notice gets an entry, but not in
+  `CHANGELOG.md`, where two open pull requests conflict. Add
+  `changelog.d/<issue>.md`, or with no issue the branch's name with each `/`
+  a `-`, under `### Changes` or `### Known issues`, as in tehas-factory.
+  The pull request that opens a release runs `python3 -I
+  scripts/collect_changelog.py`, which moves the entries under
+  `## Unreleased` and removes their files.
 - **No secrets.** No token, key or credential in code, tests, logs or
   issues; the host holds the credential and it never enters the engine.
 - **Style.** Prose plain, in short sentences, joined by commas, colons
