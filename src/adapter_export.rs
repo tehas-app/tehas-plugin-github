@@ -522,8 +522,9 @@ const SERVED_READS: &[ServedRead] = &[
         operation: "IssueEvents",
     },
     // The window last of the history: the last document's own
-    // cursor is the component's word, the walk carrying the mark
-    // the page before answered, and no other word of its own.
+    // cursor and the issue's number are the component's words, the
+    // walk giving the number on every page and the mark the page
+    // before answered, and no other word of its own.
     ServedRead {
         port: "tickets",
         method: "history-last",
