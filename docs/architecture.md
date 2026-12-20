@@ -114,7 +114,7 @@ that the adapter maps the status itself.
 | 403, not a limit | `Forbidden` |
 | 404, 410 | `NotFound` |
 | 405, the writes pool | passes to the write's own reader, as a 2xx does: no read asks on that pool, and that 405 is an answer the write reads itself, the merge's `Refused(NotMergeable)` beside its 409; a 405 of every other pool fails closed as an unread answer, and a 404 of the writes pool is still `NotFound` |
-| 429, or 403 with `x-ratelimit-remaining: 0` or GitHub's words of a limit in the body, with a readable `x-ratelimit-reset` | `Spent{pool, until}`: the pool is the first pool the route names, and `until` is the reset as GitHub gave it |
+| 429, or 403 with `x-ratelimit-remaining: 0`, a `retry-after` or GitHub's words of a limit in the body, with a readable `x-ratelimit-reset` | `Spent{pool, until}`: the pool is the first pool the route names, and `until` is the reset as GitHub gave it |
 | the same, with no readable reset | `Unavailable{Server, Maybe}` |
 | 500 to 599 | `Unavailable{Server, Maybe}` |
 | any other status | `Unread(Malformed)` |

@@ -30,8 +30,8 @@ pub fn pool(first: Option<&str>) -> Pool {
 }
 
 /// What the answer's headers say to the table, read once by
-/// [`read_headers`]: the reset the answer gave, and whether its
-/// remaining count says the budget is spent. The reader is split from
+/// [`read_headers`]: the reset the answer gave, whether its remaining
+/// count says the budget is spent, and whether it names a wait. The reader is split from
 /// the table so each is proven alone: the reader over the headers,
 /// the table over every reading the reader can give.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +42,11 @@ pub struct Headers {
     pub reset: Option<i64>,
     /// Whether `x-ratelimit-remaining` says no budget is left.
     pub no_budget: bool,
+    /// Whether the answer carries a `retry-after`, whatever it holds: the
+    /// site says it only to a caller it asks to wait. Its value is a
+    /// count from a now the component does not know, so no time is read
+    /// from it.
+    pub retry_after: bool,
 }
 
 /// The answer's headers, read by their first header of each name,
@@ -51,6 +56,7 @@ pub fn read_headers(headers: &[(String, String)]) -> Headers {
     Headers {
         reset: read_reset(headers),
         no_budget: no_budget_left(headers),
+        retry_after: header(headers, b"retry-after").is_some(),
     }
 }
 
@@ -86,7 +92,7 @@ fn decode_read(status: u16, read: &Headers, body: &[u8], pool: Pool) -> Option<O
         405 if pool == Pool::Writes => None,
         401 => Some(Outcome::SignedOut),
         403 => {
-            if read.no_budget || says_limit(body) {
+            if read.no_budget || read.retry_after || says_limit(body) {
                 Some(spent_or_passing(read, pool))
             } else {
                 Some(Outcome::Forbidden)
@@ -372,6 +378,41 @@ mod tests {
         }
     }
 
+    /// A 403 that carries a `retry-after` is a limit and no denial,
+    /// whatever the header holds and whatever case its name has: spent
+    /// until the reset the answer gave, and the passing failure where it
+    /// gave none, no time being read from the wait itself. Any other
+    /// status reads as it did.
+    #[test]
+    fn a_403_that_names_a_wait_is_a_limit() {
+        for (name, value) in [
+            ("retry-after", "30"),
+            ("Retry-After", ""),
+            ("RETRY-AFTER", "soon"),
+        ] {
+            let wait = headers(&[("x-ratelimit-remaining", "5"), (name, value)]);
+            assert_eq!(
+                decode(403, &wait, b"{}", Pool::Calls),
+                Some(server_maybe()),
+                "{name}"
+            );
+            let reset = headers(&[(name, value), ("x-ratelimit-reset", "12345")]);
+            let spent = Outcome::Spent {
+                pool: Pool::Priced,
+                until: At::new(12345),
+            };
+            assert_eq!(
+                decode(403, &reset, b"{}", Pool::Priced),
+                Some(spent),
+                "{name}"
+            );
+            assert_eq!(
+                decode(404, &wait, b"{}", Pool::Calls),
+                Some(Outcome::NotFound)
+            );
+        }
+    }
+
     /// Only a zero of the remaining header says no budget left: five
     /// reads as budget kept, and a zero padded with room reads as zero.
     #[test]
@@ -531,7 +572,7 @@ mod proofs {
     /// The table proofs' stand-in for the header reader: any reading
     /// the reader can give, and every such reading, chosen freely: the
     /// reset none or the seconds of any non-negative count, the budget
-    /// flag either way. It over-approximates on purpose: the reader's
+    /// flag and the wait flag either way. It over-approximates on purpose: the reader's
     /// exhaustive test holds that every reading the real reader gives
     /// is one this can give, so a claim of the table proven over every
     /// reading this chooses holds for every header list of the bounds.
@@ -543,6 +584,7 @@ mod proofs {
                 None
             },
             no_budget: kani::any(),
+            retry_after: kani::any(),
         }
     }
 
@@ -727,7 +769,7 @@ mod proofs {
         } else if status == 401 {
             assert!(got == Some(Outcome::SignedOut));
         } else if status == 403 {
-            if read.no_budget || body_says_limit(&body) {
+            if read.no_budget || read.retry_after || body_says_limit(&body) {
                 assert!(got == spent_row(read.reset));
             } else {
                 assert!(got == Some(Outcome::Forbidden));
