@@ -1457,6 +1457,99 @@ fn reads_graphql_a_board_close_reads_as_the_ports_unknown_closer_and_the_list_st
     assert_eq!(state_word(&nohand.digest.state), "closed:done");
 }
 
+/// The by-number comment edits page of a deleted last editor: an
+/// answer that names the last edit and withholds the editor reads as
+/// the site's ghost (the account a gone editor leaves behind), the
+/// ghost node itself reads as ghost, and the page stands. The reverse
+/// shape — an editor named under no edit stamp — stays the
+/// disagreement it always was, `Unread(Inconsistent)`
+/// (composed from the IssueCommentEdits document's shape).
+#[test]
+fn reads_graphql_the_edits_page_takes_a_deleted_editor_as_the_sites_ghost() {
+    let node = |id: u64, at: serde_json::Value, editor: serde_json::Value| {
+        serde_json::json!({
+            "databaseId": id,
+            "lastEditedAt": at,
+            "editor": editor,
+            "userContentEdits": {"totalCount": 0, "nodes": []},
+        })
+    };
+    let page_body = |nodes: Vec<serde_json::Value>| {
+        serde_json::to_vec(&serde_json::json!({
+            "data": {
+                "repository": {
+                    "issueOrPullRequest": {
+                        "__typename": "Issue",
+                        "comments": {
+                            "totalCount": nodes.len(),
+                            "pageInfo": {"hasNextPage": false, "endCursor": null},
+                            "nodes": nodes,
+                        },
+                    },
+                },
+            },
+        }))
+        .unwrap()
+    };
+    let gone = node(
+        900,
+        serde_json::json!("2026-11-20T00:20:00Z"),
+        serde_json::Value::Null,
+    );
+    let ghosted = node(
+        901,
+        serde_json::json!("2026-11-20T00:25:00Z"),
+        serde_json::json!({"__typename": "Ghost", "login": "ghost"}),
+    );
+    let page = reads_graphql::edits_page(&page_body(vec![gone, ghosted]))
+        .expect("the page reads")
+        .expect("the issue answers");
+    assert_eq!(
+        page.nodes.len(),
+        2,
+        "the odd node is no reason to lose the page"
+    );
+    let gone = page
+        .nodes
+        .iter()
+        .find(|n| n.id == 900)
+        .expect("the gone node");
+    let editor = gone
+        .editor
+        .as_ref()
+        .expect("a deleted editor reads as the site's ghost");
+    assert_eq!(editor.login, "ghost");
+    assert!(editor.id.is_none(), "the ghost is of no id to ask by");
+    assert_eq!(editor.kind, outcome::AccountKind::Unknown);
+    assert!(
+        gone.last_edited.is_some(),
+        "the last edit stands beside the ghost"
+    );
+    let ghosted = page
+        .nodes
+        .iter()
+        .find(|n| n.id == 901)
+        .expect("the ghost node");
+    assert_eq!(
+        ghosted
+            .editor
+            .as_ref()
+            .expect("the ghost node names itself")
+            .login,
+        "ghost"
+    );
+    let reverse = node(
+        902,
+        serde_json::Value::Null,
+        serde_json::json!({"__typename": "User", "login": "octo", "databaseId": 9}),
+    );
+    assert_eq!(
+        reads_graphql::edits_page(&page_body(vec![reverse])).err(),
+        Some(tehas_ports::Unread::Inconsistent),
+        "an editor under no edit stamp still disagrees with itself"
+    );
+}
+
 /// The several read of the two asked tickets: each number with its
 /// digest whole, the marks of the site kept beside the answer. The read
 /// asks nothing of closers or merged changes, so a node that carries

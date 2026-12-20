@@ -2185,7 +2185,10 @@ fn note_edits_of(body: &[u8]) -> Read<wit_site::WholeEdit> {
 pub struct EditsNode {
     /// The comment's database id; a node that names none is no answer.
     pub id: u64,
-    /// Who last edited it, None where the site says it was never edited.
+    /// Who last edited it, None where the site says it was never
+    /// edited, and the site's ghost where the editor deleted their
+    /// account (the answer names the last edit and withholds the
+    /// editor: the editor gone, not an answer at odds with itself).
     pub editor: Option<wit_site::Account>,
     /// The stamp of the last edit, None where the site says it was
     /// never edited.
@@ -2276,7 +2279,7 @@ fn edits_page_of(body: &[u8], judge: Judge<'_>) -> Read<Option<EditsPage>> {
             None | Some(Value::Null) => None,
             Some(at) => Some(from_iso(at.as_str()?)?),
         };
-        let editor = match node.get("editor") {
+        let mut editor = match node.get("editor") {
             None | Some(Value::Null) => None,
             Some(editor) if editor.is_object() => Some(account_of(editor)?),
             Some(_) => return None,
@@ -2291,15 +2294,23 @@ fn edits_page_of(body: &[u8], judge: Judge<'_>) -> Read<Option<EditsPage>> {
         // other reader of this page holds every node to its words.
         // The walk takes an asked node's edit time with no editor as
         // that comment's own word: the walk tells it as the site's ghost.
+        // A judged node with the same shape is a deleted account too,
+        // and reads as the site's ghost, the same word the histories
+        // give it: an edit time the editor cannot vouch for is the
+        // editor gone, not an answer that disagrees with itself. The
+        // reverse shape — an editor with no edit time — stays the
+        // disagreement it always was.
         let judged = match &judge {
             Judge::All => true,
             Judge::Note(ours) => id == *ours,
             Judge::Asked(ids) => ids.contains(&id),
         };
         if last_edited.is_some() != editor.is_some() && judged {
-            let walk_own_word =
-                matches!(judge, Judge::Asked(_)) && last_edited.is_some() && editor.is_none();
-            if !walk_own_word {
+            if last_edited.is_some() {
+                if !matches!(judge, Judge::Asked(_)) {
+                    editor = Some(ghost());
+                }
+            } else {
                 return Some(Err(Unread::Inconsistent));
             }
         }
