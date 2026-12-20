@@ -3056,6 +3056,25 @@ fn waiting(numbers: &[u64]) -> Result<Answer, Error> {
     raw(200, &Value::Array(list).to_string())
 }
 
+/// The list of numbers with the site promising a next page beside it:
+/// the Link of a first page of thirty, more waits following.
+fn waiting_more(numbers: &[u64]) -> Result<Answer, Error> {
+    let list: Vec<Value> = numbers
+        .iter()
+        .map(|n| serde_json::json!({ "id": 3_001_230_000u64 + n, "number": n }))
+        .collect();
+    Ok(Answer {
+        status: 200,
+        headers: vec![(
+            "link".to_string(),
+            "<https://api.github.com/repos/acme/widget/issues/7/blocked_by?per_page=30&page=2>; rel=\"next\", \
+             <https://api.github.com/repos/acme/widget/issues/7/blocked_by?per_page=30&page=1>; rel=\"first\""
+                .to_string(),
+        )],
+        body: Value::Array(list).to_string().into_bytes(),
+    })
+}
+
 /// The item the laws ask: a ticket by its number.
 fn ticket_on(n: &str) -> wit::Item {
     wit::Item::Ticket(key(n))
@@ -3142,6 +3161,32 @@ fn a_wait_begun_reads_both_issues_and_posts_the_figure_the_other_answered() {
         );
         assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, WAIT]);
     }
+}
+
+/// What a ticket waits on is answered thirty to a page: a Link that
+/// promises another page says the site holds more waits than this
+/// answer gives, and the read is the ports' `Unread(Cut)`, past the
+/// cap — a wait beyond the cap is never told as gone, and nothing is
+/// sent on a half-read list.
+#[test]
+fn a_waiting_list_the_site_promises_more_of_is_cut_and_never_told_gone() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting_more(&[]));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Err(Outcome::Unread(Unread::Cut)),
+        "the empty page of a promised longer list says nothing of the waits past it"
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY],
+        "the walk stops at the cut list, nothing posts"
+    );
 }
 
 /// The refusals of the wait begun, all of them before any request: a

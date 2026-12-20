@@ -900,10 +900,12 @@ pub fn wait_on<T: Transport>(
         .read(ISSUE, &issue_call(&on_no), |_, _, b| item_id_of(b, &on_no))
         .map_err(unsent)?;
     let mine_waits = w
-        .read(BLOCKED_BY, &issue_call(&no), |_, _, b| blocked_by_of(b))
+        .read(BLOCKED_BY, &issue_call(&no), |_, h, b| blocked_by_of(h, b))
         .map_err(unsent)?;
     let theirs_waits = w
-        .read(BLOCKED_BY, &issue_call(&on_no), |_, _, b| blocked_by_of(b))
+        .read(BLOCKED_BY, &issue_call(&on_no), |_, h, b| {
+            blocked_by_of(h, b)
+        })
         .map_err(unsent)?;
     // The decimals `ticket_number` holds, never 0: the figures of the
     // two issues, held against the lists whole. The walk looks for the
@@ -974,10 +976,12 @@ pub fn stop_waiting<T: Transport>(
         .read(ISSUE, &issue_call(&on_no), |_, _, b| item_id_of(b, &on_no))
         .map_err(unsent)?;
     let mine_waits = w
-        .read(BLOCKED_BY, &issue_call(&no), |_, _, b| blocked_by_of(b))
+        .read(BLOCKED_BY, &issue_call(&no), |_, h, b| blocked_by_of(h, b))
         .map_err(unsent)?;
     let _ = w
-        .read(BLOCKED_BY, &issue_call(&on_no), |_, _, b| blocked_by_of(b))
+        .read(BLOCKED_BY, &issue_call(&on_no), |_, h, b| {
+            blocked_by_of(h, b)
+        })
         .map_err(unsent)?;
     // The decimals `ticket_number` holds, never 0: the wait is there
     // only when the other issue stands in the ticket's own list.
@@ -1036,7 +1040,7 @@ fn no_loop_of_waits<T: Transport>(
         let mut next = Vec::new();
         for number in frontier {
             let call = issue_call(&number.to_string());
-            match w.read(BLOCKED_BY, &call, |_, _, b| blocked_by_of(b)) {
+            match w.read(BLOCKED_BY, &call, |_, h, b| blocked_by_of(h, b)) {
                 Ok(list) => next.extend(list),
                 Err(Outcome::NotFound) => {}
                 Err(o) => return Err(unsent(o)),
@@ -1047,10 +1051,15 @@ fn no_loop_of_waits<T: Transport>(
 }
 
 /// The issues an answer lists as what an issue waits on, by their
-/// numbers: the route runs under the instance's repository, so every
-/// member is this project's issue. An answer that is no list, or holds
-/// a member whose number does not read, is `Unread(Malformed)`.
-fn blocked_by_of(body: &[u8]) -> Did<Vec<u64>> {
+/// numbers. The route answers the first thirty by default: a Link that
+/// promises a next page says the site holds more waits than this
+/// answer gives, which the port tells as `Unread(Cut)`, past the cap,
+/// never as a wait gone. An answer that is no list, or holds a member
+/// whose number does not read, is `Unread(Malformed)`.
+fn blocked_by_of(headers: &[(String, String)], body: &[u8]) -> Did<Vec<u64>> {
+    if promises_more(headers) {
+        return Err(Outcome::Unread(Unread::Cut));
+    }
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     let list = v.as_array().ok_or_else(malformed)?;
     list.iter()
@@ -1061,6 +1070,21 @@ fn blocked_by_of(body: &[u8]) -> Did<Vec<u64>> {
                 .ok_or_else(malformed)
         })
         .collect()
+}
+
+/// Whether the page marks of an answer promise a next page: the Link
+/// header holds `rel="next"` among its parts.
+fn promises_more(headers: &[(String, String)]) -> bool {
+    headers.iter().any(|(name, value)| {
+        name.eq_ignore_ascii_case("link")
+            && value.split(',').any(|part| {
+                part.split(';').any(|mark| {
+                    let mark = mark.trim();
+                    mark.eq_ignore_ascii_case("rel=\"next\"")
+                        || mark.eq_ignore_ascii_case("rel=next")
+                })
+            })
+    })
 }
 
 /// The answer of a write to the issue `number`: a number that does not
