@@ -14,9 +14,13 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+mod real_table;
+
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
+use github_adapter::bindings::tehas::adapter::outcome::State;
 use github_adapter::reads_lists::{
-    self, CLOSED_SINCE, ISSUE_LIST, SEARCH_COUNT, SEARCH_ISSUES, SEARCH_ISSUES_PAGE,
+    self, CLOSED_SINCE, CLOSED_SINCE_MARKED, ISSUE_LIST, ISSUE_LIST_MARKED, LABELS_WITH_IDS,
+    SEARCH_COUNT, SEARCH_ISSUES, SEARCH_ISSUES_PAGE,
 };
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
@@ -548,7 +552,9 @@ fn the_whole_list_answers_ordered_created_then_number() {
 
 /// The component keeps what the filter takes from every page it read:
 /// a second mark and a kind the document cannot narrow are kept here,
-/// never asked away and never lost on a later page.
+/// never asked away and never lost on a later page. The walk rides its
+/// marked twin under the one name and the plain one else, so both
+/// answer the same pages.
 #[test]
 fn the_walk_keeps_the_filter_from_every_page_it_read() {
     let mut page_one = node(21, "OPEN", &at(1), &at(2), &["acme:triage"]);
@@ -557,15 +563,18 @@ fn the_walk_keeps_the_filter_from_every_page_it_read() {
     both["issueType"] = json!({ "name": "Bug" });
     let mut last = node(23, "OPEN", &at(3), &at(4), &["acme:triage", "acme:ready"]);
     last["issueType"] = json!({ "name": "Bug" });
-    let mut host = Fake::default()
-        .with(
-            ISSUE_LIST,
-            list_page(Some(3), true, Some(MARK), vec![page_one]),
-        )
-        .with(
-            ISSUE_LIST,
-            list_page(Some(3), false, None, vec![both, last]),
-        );
+    let mut host = Fake::default();
+    for operation in [ISSUE_LIST, ISSUE_LIST_MARKED] {
+        host = host
+            .with(
+                operation,
+                list_page(Some(3), true, Some(MARK), vec![page_one.clone()]),
+            )
+            .with(
+                operation,
+                list_page(Some(3), false, None, vec![both.clone(), last.clone()]),
+            );
+    }
     let asked = filter(
         Some(true),
         vec![mark("acme:triage"), mark("acme:ready")],
@@ -580,6 +589,132 @@ fn the_walk_keeps_the_filter_from_every_page_it_read() {
         "the two carrying both marks and of the kind"
     );
     assert_eq!(host.asked_count(), 2, "the kept filter asks no extra page");
+}
+
+// -------------------------------------------- the marked roads' one label
+
+const RUNNING: &str = "tehas:running";
+const SHIPPED: &str = "tehas:shipped";
+const RUNNED: [&str; 1] = [RUNNING];
+const BOTH: [&str; 2] = [RUNNING, SHIPPED];
+type Marks = Vec<wit::Mark>;
+type Words = (String, String);
+type Case = (&'static str, Marks, Marks, Option<&'static str>, usize);
+
+/// The mark's label as the one word the marked road's variable asks.
+fn label_word(name: &str) -> (String, String) {
+    ("label".to_string(), name.to_string())
+}
+
+fn running() -> wit::Mark {
+    wit::Mark::State(State::Running)
+}
+
+fn shipped() -> wit::Mark {
+    wit::Mark::State(State::Shipped)
+}
+
+fn both() -> Marks {
+    vec![running(), shipped()]
+}
+
+fn judge_send(table: &Value, method: &str, op: &str, words: &[Words]) -> Result<(), String> {
+    let send = real_table::Send {
+        arguments: &[],
+        query: &[],
+        variables: words,
+    };
+    real_table::judge(table, method, op, &send)
+}
+
+/// The shapes both walked reads answer alike: filter words, the one
+/// label the marked twin must carry (None asks the plain twin, with no
+/// label word at all), tickets kept.
+fn cases() -> Vec<Case> {
+    vec![
+        // The dispatcher's poll (`tickets.list`, open false, carrying
+        // the running mark) asks the marked twin under exactly the one
+        // label that mark is named by; before this word the send was
+        // refused, the host knowing no label names of the site.
+        ("running", vec![running()], vec![], Some(RUNNING), 2),
+        // Two marks of carrying ask the marked twin under one label, the
+        // first's: the second is narrowed by the takes from the answer,
+        // so one name is enough and never wrong.
+        ("both marks", both(), vec![], Some(RUNNING), 1),
+        // Any of several asks the plain twin with no label word at all,
+        // any of exactly one asks the marked twin under that one mark's
+        // name, and no marks the plain twin: never an empty word.
+        ("any of several", vec![], both(), None, 2),
+        ("any one", vec![], vec![shipped()], Some(SHIPPED), 1),
+        ("no marks", vec![], vec![], None, 2),
+    ]
+}
+
+/// The road one list walk reads, either twin answering under its own
+/// count: the first page says more and names its mark, the second
+/// closes the walk.
+fn list_pages() -> Fake {
+    let n = |num: u64, marks: &[&str]| node(num, "CLOSED", &at(1), &at(10), marks);
+    let mut host = Fake::default();
+    for operation in [ISSUE_LIST, ISSUE_LIST_MARKED] {
+        host = host
+            .with(
+                operation,
+                list_page(Some(2), true, Some(MARK), vec![n(21, &RUNNED)]),
+            )
+            .with(
+                operation,
+                list_page(Some(2), false, None, vec![n(22, &BOTH)]),
+            );
+    }
+    host
+}
+
+/// The walked list asks its marked twin when the marks name one label,
+/// and the plain one when they name none: the marked ask carries the
+/// name alone, beside the cursor, on the first ask and every page after;
+/// the takes keep from the answer what one name cannot say.
+#[test]
+fn the_walked_list_carries_the_one_label_its_marks_name() {
+    for (name, carrying, any, label, kept) in cases() {
+        let asked = filter(Some(false), carrying, any, None, None);
+        let mut host = list_pages();
+        let whole = reads_lists::narrowed_list(&mut host, &asked, 50).expect("the walked list");
+        assert_eq!(whole.len(), kept, "{name}");
+        let (twin, want) = match label {
+            Some(word) => (ISSUE_LIST_MARKED, vec![label_word(word)]),
+            None => (ISSUE_LIST, Vec::new()),
+        };
+        assert_eq!(host.operations(), vec![twin; 2], "{name}: the twin asked");
+        assert_eq!(host.variables(0), want, "{name}: the first ask");
+        let mut later = want.clone();
+        later.push(("cursor".to_string(), MARK.to_string()));
+        assert_eq!(host.variables(1), later, "{name}: every page after");
+    }
+}
+
+/// The closed walk over its pair: the marked twin asked under the name
+/// beside the component's stamp, the plain twin asked with no label word
+/// where the list leaves it out too.
+#[test]
+fn the_closed_walk_carries_the_label_whole_as_the_list_does() {
+    for (name, carrying, any, label, kept) in cases() {
+        let asked = filter(None, carrying, any, None, None);
+        let n = |num: u64, marks: &[&str]| closed_node(num, &at(1), &at(10), &at(10), marks);
+        let page = || closed_page(Some(2), false, None, vec![n(21, &RUNNED), n(22, &BOTH)]);
+        let mut host = Fake::default()
+            .with(CLOSED_SINCE, page())
+            .with(CLOSED_SINCE_MARKED, page());
+        let whole = reads_lists::closed_since(&mut host, &asked, SINCE, 50).expect("closed");
+        assert_eq!(whole.len(), kept, "{name}");
+        let stamp = ("since".to_string(), STAMP.to_string());
+        let (twin, first) = match label {
+            Some(word) => (CLOSED_SINCE_MARKED, vec![stamp, label_word(word)]),
+            None => (CLOSED_SINCE, vec![stamp]),
+        };
+        assert_eq!(host.operations(), vec![twin], "{name}: the twin asked");
+        assert_eq!(host.variables(0), first, "{name}: beside the stamp");
+    }
 }
 
 /// The first page of the recent read, given raw past the `first` the
@@ -876,7 +1011,7 @@ fn the_every_mark_string_repeats_the_marks_qualifier_word() {
         host.variables(0),
         vec![(
             "q".to_string(),
-            format!("repo:{PROJECT} is:issue is:open label:acme:triage label:acme:ready type:Bug")
+            format!("repo:{PROJECT} is:issue is:open label:\"acme:triage\" label:\"acme:ready\" type:Bug")
         )],
         "every mark repeats the mark's own qualifier word"
     );
@@ -900,7 +1035,9 @@ fn the_any_of_string_joins_its_marks_in_one_qualifier_word() {
         host.variables(0),
         vec![(
             "q".to_string(),
-            format!("repo:{PROJECT} is:issue is:closed label:acme:one,acme:two milestone:3")
+            format!(
+                "repo:{PROJECT} is:issue is:closed label:\"acme:one\",\"acme:two\" milestone:3"
+            )
         )],
         "any of several joins inside one qualifier word"
     );
@@ -909,29 +1046,37 @@ fn the_any_of_string_joins_its_marks_in_one_qualifier_word() {
 /// Every string sent carries the repository qualifier of the host's
 /// instance words, first and whole: it is the first word of the string
 /// and no other word names a repository, because no mark, kind or
-/// target word may widen it or stand in its place. A mark or a kind of
-/// more than one word, and a read while the host names no instance,
-/// are refused before any request.
+/// target word may widen it or stand in its place. A kind of more than
+/// one word, and a read while the host names no instance, are refused
+/// before any request; a mark of more than one word goes out inside
+/// double quotes, the reader's phrase, and widens nothing (tehas-
+/// app/tehas-plugin-github#305).
 #[test]
 fn every_string_sent_carries_the_repository_qualifier_first_and_whole() {
     let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
     let wide = filter(None, vec![mark("two words")], Vec::new(), None, None);
-    let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &wide);
-    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    reads_lists::site_count(&mut host, Some(PROJECT), &wide)
+        .expect("a mark of two words is asked quoted");
     assert_eq!(
-        host.asked_count(),
-        0,
-        "a mark word of two words asks nothing"
+        host.variables(0),
+        vec![(
+            "q".to_string(),
+            format!("repo:{PROJECT} is:issue label:\"two words\"")
+        )],
+        "the two words ride quoted behind the repository qualifier, which stands first and whole"
     );
 
     let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
     let wide_any = filter(None, Vec::new(), vec![mark("two words")], None, None);
-    let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &wide_any);
-    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    reads_lists::site_count(&mut host, Some(PROJECT), &wide_any)
+        .expect("an any-of mark of two words is asked quoted");
     assert_eq!(
-        host.asked_count(),
-        0,
-        "an any-of word of two words asks nothing"
+        host.variables(0),
+        vec![(
+            "q".to_string(),
+            format!("repo:{PROJECT} is:issue label:\"two words\"")
+        )],
+        "the any-of two words ride quoted inside one qualifier word"
     );
 
     let mut host = Fake::default().with(SEARCH_COUNT, count_answer(4));
@@ -1037,6 +1182,141 @@ fn the_composed_search_string_carries_the_repository_qualifier_first_and_whole()
         reads_lists::compose_search(PROJECT, "\"\"", wit::Within::Titles, Some(false)),
         None,
         "a search of no word asks nothing"
+    );
+}
+
+/// The recent search walk's first ask carries the composed string as
+/// its one given word and no `first` of the component's: the host fills
+/// the `first` from the call in flight and holds the answer to it, so
+/// no ask of the walk ever names that variable itself.
+#[test]
+fn the_recent_walk_asks_its_first_page_with_the_composed_string_and_no_first() {
+    let mut host = Fake::default()
+        .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &[])]))
+        .with(
+            SEARCH_ISSUES_PAGE,
+            search_page(Some(1), false, None, vec![hit(21, &at(5), &[])]),
+        );
+    let asked = filter(
+        Some(true),
+        vec![mark("acme:triage")],
+        Vec::new(),
+        None,
+        None,
+    );
+    reads_lists::recent_took(&mut host, Some(PROJECT), &asked, 5).expect("the recent took");
+    assert_eq!(
+        host.variables(0),
+        vec![(
+            "q".to_string(),
+            format!("repo:{PROJECT} is:issue is:open label:\"acme:triage\" sort:updated")
+        )],
+        "the first ask carries the composed string as its one given word"
+    );
+    for at in 0..host.asked_count() {
+        assert!(
+            host.variables(at).iter().all(|(name, _)| name != "first"),
+            "ask {at} of the walk sends no first of the component's"
+        );
+    }
+}
+
+/// The count quotes a colon label exactly as the walked read does: the
+/// one quoting rule of `label_word` serves both strings, and both stand
+/// quoted whole so the site reads one label name, never two.
+#[test]
+fn the_count_quotes_a_colon_label_exactly_as_the_walked_read_does() {
+    let asked = filter(
+        Some(true),
+        vec![mark("acme:triage")],
+        Vec::new(),
+        None,
+        None,
+    );
+    let mut host = Fake::default().with(SEARCH_COUNT, count_answer(2));
+    reads_lists::site_count(&mut host, Some(PROJECT), &asked).expect("the count");
+    let counted = host
+        .variables(0)
+        .into_iter()
+        .find(|(name, _)| name == "q")
+        .expect("the count's string")
+        .1;
+    let mut host = Fake::default()
+        .with(
+            SEARCH_ISSUES,
+            first_page(true, vec![hit(21, &at(5), &["acme:triage"])]),
+        )
+        .with(
+            SEARCH_ISSUES_PAGE,
+            search_page(
+                Some(1),
+                false,
+                None,
+                vec![hit(21, &at(5), &["acme:triage"])],
+            ),
+        );
+    reads_lists::recent_took(&mut host, Some(PROJECT), &asked, 5).expect("the walk");
+    let walked = host
+        .variables(0)
+        .into_iter()
+        .find(|(name, _)| name == "q")
+        .expect("the walk's string")
+        .1;
+    // The walk sorts by update; the count needs no sort word. Beside
+    // that word the two strings must stand alike, quote included.
+    assert_eq!(
+        counted,
+        walked.replace(" sort:updated", ""),
+        "the count quotes the colon label exactly as the walked read"
+    );
+    assert_eq!(
+        counted,
+        format!("repo:{PROJECT} is:issue is:open label:\"acme:triage\""),
+        "the colon label stands quoted whole in both strings"
+    );
+}
+
+/// A label name holding a double quote gets no answer before any
+/// request: the string is no string at all, so the count and the walk
+/// refuse while asking nothing, and no `q` the site could close early
+/// ever leaves the component.
+#[test]
+fn a_label_holding_a_double_quote_is_refused_before_any_request() {
+    let asked = filter(Some(true), vec![mark("acme:\"bot")], Vec::new(), None, None);
+    assert_eq!(
+        reads_lists::search_words(Some(PROJECT), &asked, false),
+        None,
+        "a quoted name is no string at all"
+    );
+    let mut host = Fake::default().with(SEARCH_COUNT, count_answer(1));
+    let outcome = reads_lists::site_count(&mut host, Some(PROJECT), &asked);
+    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    assert_eq!(
+        host.asked_count(),
+        0,
+        "a label holding a quote asks nothing"
+    );
+    let mut host =
+        Fake::default().with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &[])]));
+    let outcome = reads_lists::recent_took(&mut host, Some(PROJECT), &asked, 5);
+    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    assert_eq!(
+        host.asked_count(),
+        0,
+        "a label holding a quote asks nothing on the walk either"
+    );
+    let mut host = Fake::default();
+    let outcome = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), vec![mark("a\"b")], None, None),
+        5,
+    );
+    assert_eq!(outcome.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+    assert_eq!(
+        host.asked_count(),
+        0,
+        "an any-of name holding a quote asks nothing"
     );
 }
 
@@ -1215,7 +1495,7 @@ fn a_string_of_no_project_names_no_repository_and_no_wordless_mark_stands() {
     let asked = filter(None, vec![mark("acme:triage")], Vec::new(), None, None);
     let words = reads_lists::search_words(None, &asked, false).expect("the string");
     assert_eq!(
-        words, "is:issue label:acme:triage",
+        words, "is:issue label:\"acme:triage\"",
         "no project word stands"
     );
     let nameless = wit::Mark::Unknown;
@@ -1252,4 +1532,482 @@ fn a_string_of_no_project_names_no_repository_and_no_wordless_mark_stands() {
         None,
         "a string past the rule for the word is no string"
     );
+}
+
+/// The real-table law of the walk and the count: every send they make
+/// stands under the entry that serves it, judged against the generated
+/// table. The search string rides as the one word the adapter may
+/// give, of the kind the table names; the size of the page stays the
+/// call's word, never given; the cursor rides only where a walk page
+/// carries it.
+#[test]
+fn every_send_of_the_walk_and_the_count_stands_in_the_table() {
+    let table = real_table::table();
+    let asked = filter(
+        Some(true),
+        vec![mark("acme:triage")],
+        Vec::new(),
+        None,
+        None,
+    );
+    let mut host = Fake::default()
+        .with(
+            SEARCH_ISSUES,
+            first_page(true, vec![hit(21, &at(5), &["acme:triage"])]),
+        )
+        .with(
+            SEARCH_ISSUES_PAGE,
+            search_page(
+                Some(1),
+                false,
+                None,
+                vec![hit(21, &at(5), &["acme:triage"])],
+            ),
+        );
+    reads_lists::recent_took(&mut host, Some(PROJECT), &asked, 5).expect("the walk");
+    assert!(
+        host.asked_count() >= 2,
+        "the front re-read asks beside the pages"
+    );
+    for (operation, variables) in &host.asked {
+        let send = real_table::Send {
+            arguments: &[],
+            query: &[],
+            variables,
+        };
+        real_table::judge(&table, "tickets.recent", operation, &send)
+            .unwrap_or_else(|why| panic!("the walk falls the table law on {operation}: {why}"));
+    }
+    let mut host = Fake::default().with(SEARCH_COUNT, count_answer(2));
+    reads_lists::site_count(&mut host, Some(PROJECT), &asked).expect("the count");
+    for (operation, variables) in &host.asked {
+        let send = real_table::Send {
+            arguments: &[],
+            query: &[],
+            variables,
+        };
+        real_table::judge(&table, "tickets.count", operation, &send)
+            .unwrap_or_else(|why| panic!("the count falls the table law: {why}"));
+    }
+}
+
+// The walked marks: the labels of the project, page by page under the
+// cursor the last page answered.
+
+/// The page of the walked marks: the whole count the walk pins its
+/// pages to, the word that more follows, the mark to continue from,
+/// and the labels the page gives.
+fn marks_answer(total: Option<u64>, more: bool, cursor: Option<&str>, nodes: Vec<Value>) -> Value {
+    json!({"data": {"repository": {"labels": {
+        "totalCount": total,
+        "pageInfo": {"hasNextPage": more, "endCursor": cursor},
+        "nodes": nodes,
+    }}}})
+}
+
+/// `count` labels from `from`: each with the id it keeps through a
+/// rename and a name of the word table, all markable, none twice.
+fn mark_nodes(from: u64, count: u64) -> Vec<Value> {
+    (from..from + count)
+        .map(|i| json!({"id": format!("LA_{i}"), "name": format!("area{i}")}))
+        .collect()
+}
+
+/// The pages of a planted world of `total` labels, a hundred to a page
+/// and the last saying nothing follows: each page stands by the same
+/// whole count and hands the next its own mark.
+fn planted_pages(total: u64) -> Vec<Value> {
+    let pages = total.div_ceil(100);
+    (0..pages)
+        .map(|page| {
+            let last = page + 1 == pages;
+            let mark = (!last).then(|| format!("MARK{page}"));
+            marks_answer(
+                Some(total),
+                !last,
+                mark.as_deref(),
+                mark_nodes(page * 100, (total - page * 100).min(100)),
+            )
+        })
+        .collect()
+}
+
+/// The walk of the marks: the first page asks with no cursor of its
+/// own, and every page after asks with the cursor the page before
+/// answered, that cursor standing as the word the table lets the
+/// component give. The whole read is judged by the real table, page
+/// by page, beside the served entry that carries it.
+#[test]
+fn the_marks_walk_asks_with_the_cursor_the_last_page_answered() {
+    let mut host = Fake::default()
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(3), true, Some(MARK), mark_nodes(0, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(3), false, None, mark_nodes(2, 1)),
+        );
+    let marks = reads_lists::marks_held(&mut host, 50).expect("the three marks");
+    assert_eq!(marks.len(), 3, "all three stand, in the site's order");
+    assert_eq!(marks[2].id, "LA_2");
+    assert!(
+        host.variables(0).is_empty(),
+        "the first page asks no cursor: {:?}",
+        host.variables(0)
+    );
+    assert_eq!(
+        host.variables(1),
+        vec![(String::from("cursor"), String::from(MARK))],
+        "the second page asks with the cursor the first answered"
+    );
+    let table = real_table::table();
+    for (operation, variables) in &host.asked {
+        let send = real_table::Send {
+            arguments: &[],
+            query: &[],
+            variables,
+        };
+        real_table::judge(&table, "tickets.marks", operation, &send).unwrap_or_else(|why| {
+            panic!("the marks walk falls the table law on {operation}: {why}")
+        });
+    }
+}
+
+/// A planted world of more than a page answers whole: the pages stand
+/// by the count the first page said, and the walk spends one ask per
+/// page of the call's own hundred, no ask more. Ninety labels are one
+/// ask, two hundred and fifty three pages, a thousand ten.
+#[test]
+fn the_marks_walk_answers_the_whole_planted_world_under_the_first_pages_count() {
+    let mut host = Fake::default().with(
+        LABELS_WITH_IDS,
+        marks_answer(Some(90), false, None, mark_nodes(0, 90)),
+    );
+    let marks = reads_lists::marks_held(&mut host, 200).expect("the ninety");
+    assert_eq!(marks.len(), 90);
+    assert_eq!(host.asked_count(), 1, "ninety labels are one ask");
+
+    let mut host = Fake::default();
+    for page in planted_pages(250) {
+        host = host.with(LABELS_WITH_IDS, page);
+    }
+    let marks = reads_lists::marks_held(&mut host, 300).expect("the two hundred fifty");
+    assert_eq!(marks.len(), 250, "the planted world answers whole");
+    assert_eq!(host.asked_count(), 3, "two hundred fifty is three pages");
+
+    let mut host = Fake::default();
+    for page in planted_pages(1000) {
+        host = host.with(LABELS_WITH_IDS, page);
+    }
+    let marks = reads_lists::marks_held(&mut host, 1000).expect("the thousand");
+    assert_eq!(marks.len(), 1000);
+    assert_eq!(
+        host.asked_count(),
+        10,
+        "a thousand is ten pages, one ask each"
+    );
+}
+
+/// A cursor that repeats itself is refused: a page handing on the very
+/// mark the walk already read under fails the read the inconsistent
+/// word, and no ask goes out under the repeated mark.
+#[test]
+fn the_marks_walk_refuses_a_cursor_that_repeats_itself() {
+    let mut host = Fake::default()
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(4), true, Some(MARK), mark_nodes(0, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(4), true, Some(MARK), mark_nodes(2, 2)),
+        );
+    let got = reads_lists::marks_held(&mut host, 50);
+    assert_eq!(
+        got.err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "the repeated mark"
+    );
+    assert_eq!(
+        host.asked_count(),
+        2,
+        "the repeated mark is never asked under"
+    );
+}
+
+/// The named page cap bounds the walk: the queue that still says more
+/// after the tenth page is the cut word, never read on, and no
+/// eleventh page is asked.
+#[test]
+fn the_named_page_cap_bounds_the_marks_walk() {
+    let mut host = Fake::default();
+    for page in 0..11 {
+        host = host.with(
+            LABELS_WITH_IDS,
+            marks_answer(
+                Some(1100),
+                true,
+                Some(&format!("MARK{page}")),
+                mark_nodes(page * 100, 100),
+            ),
+        );
+    }
+    let got = reads_lists::marks_held(&mut host, 2000);
+    assert_eq!(
+        got.err(),
+        Some(Outcome::Unread(Unread::Cut)),
+        "the cap cuts"
+    );
+    assert_eq!(
+        host.asked_count(),
+        10,
+        "the walk turns ten pages and no more"
+    );
+}
+
+/// The caller's bound cuts the walk: the page whose kept marks pass
+/// the bound is the cut word with no page more asked, never a short
+/// list handed over.
+#[test]
+fn the_marks_bound_cuts_the_walk_with_no_further_page() {
+    let mut host = Fake::default()
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(6), true, Some(MARK), mark_nodes(0, 3)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(6), false, None, mark_nodes(3, 3)),
+        );
+    let got = reads_lists::marks_held(&mut host, 2);
+    assert_eq!(
+        got.err(),
+        Some(Outcome::Unread(Unread::Cut)),
+        "the bound cuts"
+    );
+    assert_eq!(
+        host.asked_count(),
+        1,
+        "the bound cuts before the second ask"
+    );
+}
+
+/// The moving total asks once more and then answers Inconsistent: a
+/// count that moves between two pages starts the walk once more, and
+/// a second walk whose count moves too is the inconsistent word.
+#[test]
+fn a_moving_marks_total_asks_once_more_and_then_answers_inconsistent() {
+    let mut host = Fake::default()
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(4), true, Some(MARK), mark_nodes(0, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(5), true, Some(MARK), mark_nodes(2, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(4), true, Some(MARK), mark_nodes(0, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(5), true, Some("MARK2"), mark_nodes(2, 2)),
+        );
+    let got = reads_lists::marks_held(&mut host, 50);
+    assert_eq!(
+        got.err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "a second moving count"
+    );
+    assert_eq!(
+        host.asked_count(),
+        4,
+        "the walk turned twice, two pages each"
+    );
+}
+
+/// The moving total that stands on the second walk answers whole: the
+/// count asked once more, and the world that stands by one count the
+/// second time reads as the whole list it is.
+#[test]
+fn a_moving_marks_total_that_stands_on_the_second_walk_answers_whole() {
+    let mut host = Fake::default()
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(3), true, Some(MARK), mark_nodes(0, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(9), true, Some(MARK), mark_nodes(2, 1)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(3), true, Some(MARK), mark_nodes(0, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(3), false, None, mark_nodes(2, 1)),
+        );
+    let marks = reads_lists::marks_held(&mut host, 50).expect("the whole list");
+    assert_eq!(marks.len(), 3, "the second walk answers whole");
+    assert_eq!(
+        host.asked_count(),
+        4,
+        "the drift cost the two asks it started again"
+    );
+}
+
+/// A mark or an id answered twice is no answer, across the pages as
+/// within one: the walk holds each id and each mark's name to once.
+#[test]
+fn a_mark_or_an_id_answered_twice_across_the_marks_pages_is_inconsistent() {
+    let mut host = Fake::default()
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(4), true, Some(MARK), mark_nodes(0, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(
+                Some(4),
+                false,
+                None,
+                vec![
+                    json!({"id": "LA_1", "name": "area1"}),
+                    json!({"id": "LA_9", "name": "area9"}),
+                ],
+            ),
+        );
+    let got = reads_lists::marks_held(&mut host, 50);
+    assert_eq!(
+        got.err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "the id the first page already gave"
+    );
+    let same_name = marks_answer(Some(4), true, Some(MARK), mark_nodes(0, 2));
+    let mut host = Fake::default().with(LABELS_WITH_IDS, same_name).with(
+        LABELS_WITH_IDS,
+        marks_answer(
+            Some(4),
+            false,
+            None,
+            vec![
+                json!({"id": "LA_8", "name": "area1"}),
+                json!({"id": "LA_9", "name": "area9"}),
+            ],
+        ),
+    );
+    let got = reads_lists::marks_held(&mut host, 50);
+    assert_eq!(
+        got.err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "the name the first page already gave"
+    );
+}
+
+/// A marks page that says more follows and names no mark to read
+/// under is the cut word with nothing asked: the walk cannot stand,
+/// nor say what stands past the page.
+#[test]
+fn a_marks_page_that_says_more_with_no_mark_to_read_under_is_cut() {
+    let mut host = Fake::default().with(
+        LABELS_WITH_IDS,
+        marks_answer(Some(200), true, None, mark_nodes(0, 100)),
+    );
+    let got = reads_lists::marks_held(&mut host, 300);
+    assert_eq!(
+        got.err(),
+        Some(Outcome::Unread(Unread::Cut)),
+        "no mark to read under"
+    );
+    assert_eq!(host.asked_count(), 1);
+}
+
+/// A page mark that breaks the rule for the word is the ports'
+/// `Refused(Invalid)` before the ask that would carry it, with no
+/// further request: a text this component never wrote is no cursor.
+#[test]
+fn the_marks_walk_refuses_a_page_mark_that_breaks_the_rule_before_the_next_ask() {
+    let mut host = Fake::default()
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(4), true, Some("no such mark!"), mark_nodes(0, 2)),
+        )
+        .with(
+            LABELS_WITH_IDS,
+            marks_answer(Some(4), false, None, mark_nodes(2, 2)),
+        );
+    let got = reads_lists::marks_held(&mut host, 50);
+    assert_eq!(
+        got.err(),
+        Some(Outcome::Refused(Refusal::Invalid)),
+        "no such mark"
+    );
+    assert_eq!(
+        host.asked_count(),
+        1,
+        "the bad mark stops the walk before the ask"
+    );
+}
+
+/// The real-table law of the marked roads: the one label the marked
+/// walks send stands as the adapter word of the generated table, of the
+/// scalar kind the table names, on the cursor pages alike, with no
+/// argument word of the component's among the variables; the plain twin
+/// stands with no label word at all. A send that names a second name,
+/// or an empty word, falls the judge by its name.
+#[test]
+fn the_label_send_of_the_walked_reads_stands_in_the_table() {
+    let table = real_table::table();
+    let asked = filter(Some(false), vec![running()], vec![], None, None);
+    let mut host = list_pages();
+    reads_lists::narrowed_list(&mut host, &asked, 50).expect("the walked list");
+    assert_eq!(
+        host.operations(),
+        vec![ISSUE_LIST_MARKED; 2],
+        "the marked twin rides the walk"
+    );
+    for (operation, words) in &host.asked {
+        let why = judge_send(&table, "tickets.list", operation, words);
+        assert!(why.is_ok(), "{operation} label send: {why:?}");
+    }
+    let n = |num: u64, marks: &[&str]| closed_node(num, &at(1), &at(10), &at(10), marks);
+    let page = || closed_page(Some(1), false, None, vec![n(21, &RUNNED)]);
+    let mut host = Fake::default()
+        .with(CLOSED_SINCE, page())
+        .with(CLOSED_SINCE_MARKED, page());
+    reads_lists::closed_since(&mut host, &asked, SINCE, 50).expect("the closed list");
+    assert_eq!(
+        host.operations(),
+        vec![CLOSED_SINCE_MARKED],
+        "the marked twin rides the closed walk"
+    );
+    for (operation, words) in &host.asked {
+        let why = judge_send(&table, "tickets.closed_since", operation, words);
+        assert!(why.is_ok(), "{operation} label send: {why:?}");
+    }
+    // The plain twin, asked when no single name stands, with no label
+    // word of its own.
+    let node = node(21, "CLOSED", &at(1), &at(10), &RUNNED);
+    let mut host = Fake::default().with(ISSUE_LIST, list_page(Some(1), false, None, vec![node]));
+    reads_lists::narrowed_list(&mut host, &filter(None, vec![], vec![], None, None), 50)
+        .expect("the plain list");
+    assert_eq!(
+        host.operations(),
+        vec![ISSUE_LIST],
+        "the plain twin rides where no name stands"
+    );
+    for (operation, words) in &host.asked {
+        let why = judge_send(&table, "tickets.list", operation, words);
+        assert!(why.is_ok(), "{operation} plain send: {why:?}");
+    }
+    let two = format!("{RUNNING},{SHIPPED}");
+    for bad in [two.as_str(), ""] {
+        let variables = vec![("label".to_string(), bad.to_string())];
+        let why = judge_send(&table, "tickets.list", ISSUE_LIST_MARKED, &variables)
+            .expect_err("a second name and the empty word are no label word");
+        assert!(why.contains("label"), "{bad:?}: falls by name: {why}");
+    }
 }

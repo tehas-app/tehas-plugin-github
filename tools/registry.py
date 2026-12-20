@@ -81,6 +81,23 @@ def specs() -> tuple[Spec, dict[str, Spec], dict[str, Spec]]:
             raise Bad(f"{p.relative_to(ROOT)}: needs a whole number \"order\"")
         if r.get("operation") != p.stem:
             raise Bad(f"{p.relative_to(ROOT)}: its operation is {r.get('operation')!r}; the file is named for it")
+        # The host's wall (console/adapter-api/src/http/grant.rs, and the
+        # load of console/adapter/src/host/table.rs): every variable of a
+        # rest route must stand in its path, as a brace the fill renders,
+        # or name a word of its body; a variable of no place refuses the
+        # table at the load. The credential ports' own rows (a taken or
+        # holder figure, an App or taken credential, a credentials.*
+        # operation) are left out of every plan there and stand no check.
+        if r.get("kind") == "rest" and not (
+            {"taken", "holder"} & {v.get("source") for v in r.get("variables", [])}
+            or r.get("credential") in ("app", "taken")
+            or str(r.get("operation", "")).startswith("credentials.")
+        ):
+            braces = {s[1:-1] for s in str(r.get("path", "")).split("/") if len(s) > 1 and s.startswith("{") and s.endswith("}")}
+            bodies = {w.get("name") for w in r.get("body", []) if isinstance(w, dict)}
+            for v in r.get("variables", []):
+                if v.get("name") not in braces | bodies:
+                    raise Bad(f"{p.relative_to(ROOT)}: {r.get('operation')}: {v.get('name')} is a source of no variable")
         routes[p.stem] = r
     methods: dict[str, Spec] = {}
     for p in sorted((SPECS / "methods").glob("*.json")):

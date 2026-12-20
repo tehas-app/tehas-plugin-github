@@ -1062,13 +1062,16 @@ fn reads_graphql_a_kinds_answer_that_may_be_cut_answers_none() {
     assert!(reads_graphql::kinds(twice.as_bytes()).is_err());
 }
 
-/// The marks read of the live repository: the thirty-seven labels, in the
-/// site's order, each with the id the board read saw; the closed set's
-/// words and the project's own names held apart.
+/// The first page of the marks walk of the live repository: the
+/// thirty-seven labels, in the site's order, each with the id the board
+/// read saw; the closed set's words and the project's own names held
+/// apart; the page saying nothing follows.
 #[test]
 fn reads_graphql_the_marks_read_holds_the_labels_with_their_ids() {
-    let marks =
-        reads_graphql::marks_held(&recorded("vocabulary/live/labels-first.json")).expect("marks");
+    let page = reads_graphql::marks_page(&recorded("vocabulary/live/labels-first.json"))
+        .expect("the marks page");
+    assert!(!page.page.more, "the live page says nothing follows");
+    let marks: Vec<site::MarkHeld> = page.nodes.into_iter().flatten().collect();
     assert_eq!(marks.len(), 37);
     assert_eq!(mark_word(&marks[0].mark), "project:accessibility");
     assert_eq!(marks[0].id, "LA_kwDOVB1zmM8AAAAC72ed4g");
@@ -1085,19 +1088,35 @@ fn reads_graphql_the_marks_read_holds_the_labels_with_their_ids() {
     assert!(marks.iter().all(|m| !m.id.is_empty()));
 }
 
-/// The marks refusals: a page saying more follows, a label with no id,
-/// one mark twice and one id twice (composed from the LabelsWithIds
+/// The marks refusals, page by page: a page saying more follows reads
+/// whole, for the walk to continue under its mark; a label with no id
+/// is no answer (the walk's page law); one mark twice and one id twice
+/// stand until the walk holds them to once (its own laws), the page
+/// giving them as it found them (composed from the LabelsWithIds
 /// document's shape).
 #[test]
 fn reads_graphql_a_marks_answer_that_cannot_be_vouched_answers_none() {
-    let more = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[{"id":"LA_1","name":"bug"}]}}}}"#;
-    assert!(reads_graphql::marks_held(more.as_bytes()).is_err());
-    let no_id = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"name":"bug"}]}}}}"#;
-    assert!(reads_graphql::marks_held(no_id.as_bytes()).is_err());
+    let more = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":true,"endCursor":"Y3Vyc29y"},"nodes":[{"id":"LA_1","name":"bug"}]}}}}"#;
+    let page = reads_graphql::marks_page(more.as_bytes()).expect("the page says more");
+    assert!(
+        page.page.more,
+        "the word that more follows stands for the walk"
+    );
+    assert_eq!(page.page.cursor.as_deref(), Some("Y3Vyc29y"));
     let twice = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"LA_1","name":"bug"},{"id":"LA_2","name":"bug"}]}}}}"#;
-    assert!(reads_graphql::marks_held(twice.as_bytes()).is_err());
+    let page = reads_graphql::marks_page(twice.as_bytes()).expect("the page gives both");
+    assert_eq!(
+        page.nodes.len(),
+        2,
+        "the page does not hold the marks to once"
+    );
     let same_id = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"LA_1","name":"bug"},{"id":"LA_1","name":"tehas:ready"}]}}}}"#;
-    assert!(reads_graphql::marks_held(same_id.as_bytes()).is_err());
+    let page = reads_graphql::marks_page(same_id.as_bytes()).expect("the page gives both");
+    assert_eq!(
+        page.nodes.len(),
+        2,
+        "the page does not hold the ids to once"
+    );
 }
 
 /// The marks read when the site gives the coming time beside the id, as
@@ -1110,7 +1129,8 @@ fn reads_graphql_a_marks_answer_that_cannot_be_vouched_answers_none() {
 #[test]
 fn reads_graphql_the_marks_read_holds_a_come_time_where_the_site_gives_one() {
     let shaped = r#"{"data":{"repository":{"labels":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"LA_1","createdAt":"2026-01-05T10:00:00Z","name":"bug"},{"id":"LA_2","createdAt":null,"name":"tehas:ready"}]}}}}"#;
-    let marks = reads_graphql::marks_held(shaped.as_bytes()).expect("the two marks");
+    let page = reads_graphql::marks_page(shaped.as_bytes()).expect("the two marks");
+    let marks: Vec<site::MarkHeld> = page.nodes.into_iter().flatten().collect();
     assert_eq!(marks.len(), 2);
     assert_eq!(marks[0].id, "LA_1");
     assert_eq!(marks[1].id, "LA_2");
@@ -1118,12 +1138,63 @@ fn reads_graphql_the_marks_read_holds_a_come_time_where_the_site_gives_one() {
         "\"createdAt\":\"2026-01-05T10:00:00Z\"",
         "\"createdAt\":\"05/01/2026 10:00\"",
     );
-    assert!(reads_graphql::marks_held(late.as_bytes()).is_err());
+    assert!(reads_graphql::marks_page(late.as_bytes()).is_err());
     let counted = shaped.replace(
         "\"createdAt\":\"2026-01-05T10:00:00Z\"",
         "\"createdAt\":1767614400",
     );
-    assert!(reads_graphql::marks_held(counted.as_bytes()).is_err());
+    assert!(reads_graphql::marks_page(counted.as_bytes()).is_err());
+}
+
+/// One page of the walked marks: the walked connection's own words, the
+/// whole count the walk pins its pages to, the word that more follows
+/// and the mark to continue from, beside the nodes: a node whose name
+/// no mark can have holds none of ours and stands as none, a node with
+/// no id is no answer at all, and a page giving more nodes than the
+/// document's own hundred is no answer it can give (composed from the
+/// LabelsWithIds document's shape).
+#[test]
+fn reads_graphql_one_marks_page_gives_the_connection_words_and_its_nodes() {
+    let shaped = r#"{"data":{"repository":{"labels":{"totalCount":3,"pageInfo":{"hasNextPage":true,"endCursor":"Y3Vyc29yLW9uZQ"},"nodes":[{"id":"LA_1","createdAt":"2026-01-05T10:00:00Z","name":"bug"},{"id":"LA_2","name":"no#mark#here"},{"id":"LA_3","name":"tehas:ready"}]}}}}"#;
+    let page = reads_graphql::marks_page(shaped.as_bytes()).expect("one page");
+    assert_eq!(page.page.total, Some(3));
+    assert!(page.page.more, "the page says more follows");
+    assert_eq!(page.page.cursor.as_deref(), Some("Y3Vyc29yLW9uZQ"));
+    assert_eq!(page.nodes.len(), 3);
+    let first = page.nodes[0].as_ref().expect("the held mark");
+    assert_eq!(first.id, "LA_1");
+    assert!(
+        page.nodes[1].is_none(),
+        "a name no mark can have holds none of ours"
+    );
+    assert_eq!(page.nodes[2].as_ref().expect("the third mark").id, "LA_3");
+    let late = shaped.replace(
+        "\"createdAt\":\"2026-01-05T10:00:00Z\"",
+        "\"createdAt\":\"05/01/2026 10:00\"",
+    );
+    assert!(
+        reads_graphql::marks_page(late.as_bytes()).is_err(),
+        "a time in no shape GitHub writes is no answer"
+    );
+    let no_id = shaped.replace(
+        "{\"id\":\"LA_3\",\"name\":\"tehas:ready\"}",
+        "{\"name\":\"tehas:ready\"}",
+    );
+    assert!(
+        reads_graphql::marks_page(no_id.as_bytes()).is_err(),
+        "a label with no id is no answer"
+    );
+    let past: Vec<String> = (0..101)
+        .map(|i| format!(r#"{{"id":"LA_{i}","name":"area{i}"}}"#))
+        .collect();
+    let crowded = format!(
+        r#"{{"data":{{"repository":{{"labels":{{"totalCount":101,"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{}]}}}}}}}}"#,
+        past.join(",")
+    );
+    assert!(
+        reads_graphql::marks_page(crowded.as_bytes()).is_err(),
+        "a page of 101 nodes is no answer the document can give"
+    );
 }
 
 /// The list read of the five tickets: every digest whole, the marks of
@@ -1839,7 +1910,7 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
         );
         assert!(reads_graphql::closed_since(body).is_err(), "closed_since");
         assert!(reads_graphql::kinds(body).is_err(), "kinds");
-        assert!(reads_graphql::marks_held(body).is_err(), "marks_held");
+        assert!(reads_graphql::marks_page(body).is_err(), "marks_page");
         assert!(reads_graphql::list(body).is_err(), "list");
         assert!(reads_graphql::count(body).is_err(), "count");
         assert!(
@@ -2224,7 +2295,7 @@ fn reads_graphql_more_nodes_than_the_documents_first_is_malformed() {
         labels.join(",")
     );
     malformed(
-        reads_graphql::marks_held(marks.as_bytes()).map(|v| v.len()),
+        reads_graphql::marks_page(marks.as_bytes()).map(|v| v.nodes.len()),
         "marks of 101",
     );
     let refs: Vec<String> = (0..101)

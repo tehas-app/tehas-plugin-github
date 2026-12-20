@@ -18,6 +18,11 @@
       "name": "name",
       "ty": "text(255)",
       "source": "instance"
+    },
+    {
+      "name": "after",
+      "ty": "cursor",
+      "source": "adapter"
     }
   ],
   "order": 761

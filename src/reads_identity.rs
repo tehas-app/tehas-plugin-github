@@ -62,6 +62,14 @@ pub const STANDING_PERMISSION: &str = "identity.standing_permission";
 /// repository.
 pub const ASSIGNEE: &str = "identity.assignee_check";
 
+/// The account read of the handle's own credential, the person's `me`
+/// of tehas-app/tehas-plugin-github#296: the rest row of class person,
+/// asked wordless, for the account GitHub gives the credential the call
+/// took is no word a caller could name. A handle of a person asks it
+/// where every other handle asks the stored query `Viewer`: no stored
+/// query may ride a person's credential (tehas-app/tehas-factory#5228).
+pub const ME_PERSON: &str = "identity.me";
+
 /// The most assignee checks one assignable read turns, the factory's
 /// bound: a login renamed between the reads is asked once more, and a
 /// read that still has not settled at the bound is no answer.
@@ -469,6 +477,57 @@ pub fn account_by_login<A: Ask>(host: &mut A, login: &str) -> Result<wit_site::A
     let asked = rest_login(login)?;
     let answer = host.ask(ACCOUNT_BY_LOGIN, word_call("who", &asked))?;
     let (holder, said, id) = read_login(&answer.body, &asked).map_err(unread)?;
+    let kind = match holder {
+        Holder::User(_) => wit_out::AccountKind::Person,
+        Holder::Bot => wit_out::AccountKind::Bot,
+        Holder::Organisation => return Err(Outcome::NotFound),
+    };
+    Ok(wit_site::Account {
+        realm: wit_site::Realm::CodeHost,
+        login: folded(said.strip_suffix("[bot]").unwrap_or(&said)),
+        id: Some(id.to_string()),
+        kind,
+    })
+}
+
+/// The account the handle's own credential is (the person's `me` of
+/// tehas-app/tehas-plugin-github#296), read as strictly as the other
+/// account reads are read: the whole id number, a non-empty login of
+/// the mapping's word, one of the three types GitHub gives an account,
+/// and a `[bot]` that agrees with its type. There is no asked account
+/// to hold the answer to: what it does not read is `Unread(Malformed)`,
+/// and a `[bot]` beside another type is `Unread(Inconsistent)`, as in
+/// [`read_login`].
+fn read_own(body: &[u8]) -> Got<(Holder, String, u64)> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| Unread::Malformed)?;
+    let id = v
+        .get("id")
+        .and_then(Value::as_u64)
+        .filter(|id| *id > 0)
+        .ok_or(Unread::Malformed)?;
+    let said = account_login(&v).ok_or(Unread::Malformed)?;
+    let holder = match v.get("type").and_then(Value::as_str) {
+        Some("User") => Holder::User(said.to_string()),
+        Some("Organization") => Holder::Organisation,
+        Some("Bot") => Holder::Bot,
+        _ => return Err(Unread::Malformed),
+    };
+    let bot = said.ends_with("[bot]");
+    if (holder == Holder::Bot) != bot {
+        return Err(Unread::Inconsistent);
+    }
+    Ok((holder, said.to_string(), id))
+}
+
+/// The account of the person's own token, as [`account_by_login`] gives
+/// an account: the one wordless read of [`ME_PERSON`], its answer read
+/// by [`read_own`]; the world's login, folded, a bot without its
+/// `[bot]`, and the kind the answer says. An organisation is no
+/// account here: `NotFound`, as for the login read; a bot answers its
+/// kind, for the read says whose the token is and nothing else.
+pub fn me<A: Ask>(host: &mut A) -> Result<wit_site::Account, Outcome> {
+    let answer = host.ask(ME_PERSON, host_call())?;
+    let (holder, said, id) = read_own(&answer.body).map_err(unread)?;
     let kind = match holder {
         Holder::User(_) => wit_out::AccountKind::Person,
         Holder::Bot => wit_out::AccountKind::Bot,

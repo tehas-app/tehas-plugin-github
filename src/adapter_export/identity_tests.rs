@@ -40,8 +40,9 @@ fn worlds(outcome: Outcome) -> String {
     word(&crate::bindings::outcome_to_world(outcome))
 }
 
-/// The served reads, whole: the two rest reads, the viewer read,
-/// the persisted code host reads, the ticket realm's reads, the
+/// The served reads, whole: the two rest reads, the viewer read and
+/// the person's own read beside it, the persisted code host reads, the
+/// ticket realm's reads, the
 /// blueprint realm's edits and the board's files, each named beside the
 /// port and method it answers and the operation of the mapping it
 /// calls. A read joins [`SERVED_READS`] only when the component
@@ -54,6 +55,9 @@ fn worlds(outcome: Outcome) -> String {
 fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
         ("identity", "me", "Viewer"),
+        // The person's own read beside the stored query (tehas-
+        // app/tehas-plugin-github#296): the rest row of class person.
+        ("identity", "me-person", "identity.me"),
         ("identity", "standing", "identity.user_by_id"),
         (
             "identity",
@@ -66,6 +70,128 @@ fn the_served_reads_are_the_reads_the_component_answers() {
     ];
     let got = served_of("identity");
     assert_eq!(got, want);
+}
+
+/// The handle of a signed-in person, as the host opens it: the actor
+/// carries a keyring key, never a token (tehas-app/tehas-plugin-github#296).
+fn person_handle() -> Identity {
+    Identity {
+        by: Some(wit_site::Actor::Person("own-key".to_string())),
+        ..Default::default()
+    }
+}
+
+/// The person handle's `me` (tehas-app/tehas-plugin-github#296): the
+/// account of its own token is read by the rest row of class person,
+/// never the stored query. The ask is the one bare ask of `/user` (nothing names
+/// an account: the token is the ask), the answer read as its own: the
+/// world's login folded, the whole id, the kind the answer says.
+#[test]
+fn the_person_handle_reads_the_account_of_its_own_token() {
+    let person = person_handle();
+    let (got, asked) = through(vec![recording("reads_identity/user-102.json")], || {
+        person.me()
+    });
+    let account = got.expect("the person behind the token is Bob");
+    assert_eq!(account.login, "bob");
+    assert_eq!(account.id.as_deref(), Some("102"));
+    assert_eq!(account.kind, world::AccountKind::Person);
+    assert_eq!(account.realm, wit_site::Realm::CodeHost);
+    assert_eq!(asked.len(), 1, "the one rest row, and no stored query");
+    assert_eq!(asked[0].origin, "api");
+    assert_eq!(asked[0].method, "GET");
+    assert_eq!(asked[0].path, "/user");
+    assert!(
+        asked[0].args.is_empty()
+            && asked[0].query.is_empty()
+            && asked[0].headers.is_empty()
+            && asked[0].body.is_none(),
+        "the account of the token asks bare: nothing names an account"
+    );
+}
+
+/// The factory handle's `me` changes not at all (tehas-
+/// app/tehas-plugin-github#296): under the factory's own actor the
+/// stored query still rides. The ask is the one ask of the `/graphql` row, the
+/// viewer answer read into the ports' account as it always was.
+#[test]
+fn the_factory_handle_still_asks_the_stored_viewer() {
+    let ours = Identity {
+        by: Some(wit_site::Actor::Ours(
+            crate::bindings::tehas::adapter::outcome::Scope::Full,
+        )),
+        ..Default::default()
+    };
+    let (got, asked) = through(vec![recording("identity/me-app.json")], || ours.me());
+    let account = got.expect("the viewer came back");
+    assert_eq!(
+        account.login, "tehas-bot",
+        "the stored query's own answer, folded"
+    );
+    assert_eq!(account.id.as_deref(), Some("900"));
+    assert_eq!(account.kind, world::AccountKind::Unknown);
+    assert_eq!(asked.len(), 1, "the stored query, not the rest row");
+    assert_eq!(asked[0].path, "/graphql");
+}
+
+/// What the person's own read will not answer as an account: no id and
+/// a type GitHub never gives are `Unread(Malformed)`, a `[bot]` beside
+/// another type is `Unread(Inconsistent)`, an organisation is no
+/// account (`NotFound`, as for the login read), and the site's refusal
+/// of the token crosses whole as `SignedOut`, written once on the
+/// handle's tally, each on the one ask and with nothing asked after. A
+/// bot's own token does answer: the bot's kind, its login without the
+/// suffix.
+#[test]
+fn the_persons_own_read_holds_its_answer_to_an_account() {
+    for body in [
+        r#"{"login":"bob","type":"User"}"#,
+        r#"{"id":5,"login":"bob","type":"Ghost"}"#,
+    ] {
+        let (got, asked) = through(vec![whole(body)], || person_handle().me());
+        assert_eq!(
+            word(&got.unwrap_err()),
+            worlds(Outcome::Unread(Unread::Malformed)),
+            "{body}"
+        );
+        assert_eq!(asked.len(), 1, "{body}: the one row, asked once");
+    }
+    let (got, _) = through(
+        vec![whole(r#"{"id":5,"login":"bob","type":"Bot"}"#)],
+        || person_handle().me(),
+    );
+    assert_eq!(
+        word(&got.unwrap_err()),
+        worlds(Outcome::Unread(Unread::Inconsistent)),
+        "a [bot] beside another type answers none"
+    );
+    let (got, asked) = through(vec![recording("reads_identity/user-108.json")], || {
+        person_handle().me()
+    });
+    assert_eq!(
+        word(&got.unwrap_err()),
+        worlds(Outcome::NotFound),
+        "an organisation is no account of the realm"
+    );
+    assert_eq!(asked.len(), 1, "the one row, asked once");
+    let (got, _) = through(vec![recording("reads_identity/user-900.json")], || {
+        person_handle().me()
+    });
+    let account = got.expect("a bot's own token is a bot");
+    assert_eq!(
+        account.login, "tehas-bot",
+        "the bot's login without its suffix"
+    );
+    assert_eq!(account.kind, world::AccountKind::Bot);
+    // The refusal of the token crosses whole, the way every rest call's
+    // does, and stands once on the tally.
+    let person = person_handle();
+    let (got, _) = through(vec![status_of(401)], || person.me());
+    assert_eq!(word(&got.unwrap_err()), worlds(Outcome::SignedOut));
+    let reports = person.take_reports();
+    assert_eq!(reports.len(), 1, "one outcome, one row");
+    assert_eq!(word(&reports[0].outcome), worlds(Outcome::SignedOut));
+    assert_eq!(reports[0].port, world::PortName::Identity);
 }
 
 /// The standing read through the bound fake host: the account read
@@ -488,7 +614,7 @@ fn no_word_of_a_credential_call_ever_leaves() {
 
 /// The identity exports answer what they kept after the tokens left:
 /// the tally of a handle made now drains empty, the login read still
-/// answers the account in its one question, and the six served reads
+/// answers the account in its one question, and the seven served reads
 /// of the realm stand in the list the component answers whole.
 #[test]
 fn the_identity_exports_answer_what_they_kept() {
@@ -503,5 +629,5 @@ fn the_identity_exports_answer_what_they_kept() {
         "the account of the kept login read"
     );
     assert_eq!(asked.len(), 1, "the kept read asks its one question");
-    assert_eq!(served_of("identity").len(), 6, "the reads the realm keeps");
+    assert_eq!(served_of("identity").len(), 7, "the reads the realm keeps");
 }

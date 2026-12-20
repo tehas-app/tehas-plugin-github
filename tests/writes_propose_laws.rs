@@ -1,22 +1,26 @@
 //! The laws of the code host realm's propose writes
-//! (`src/writes_propose.rs`): the files as blobs, the tree, the one
-//! commit, the branch, the change. Each exchange replays through a
+//! (`src/writes_propose.rs`): the files as text in the tree, one blob
+//! for a file that is no text, the one commit, the branch, the change. Each exchange replays through a
 //! counting fake transport keyed by operation name, as the change laws
 //! do: the fake names each request by the route of the mapping whose
 //! method and path template it carries, answers it from that
 //! operation's queue of recorded answers, and keeps what it was asked;
 //! the files answer through the realm's `Files` seam by sum.
 //!
-//! The register work (tehas-app/tehas-factory#3325) now holds the six
-//! git rows this call's entry names in the committed text; the move of
-//! a standing branch is the seventh, and no row is held for it yet.
-//! These laws load the committed text and append the git rows of the
-//! entry — the rows only, on the same origin and credential as every
-//! api route — so the realm is driven over what the shipped mapping
-//! will hold, move included, while one law
+//! The register work (tehas-app/tehas-factory#3325) holds six of the
+//! git rows this call's entry names in the committed text, and this
+//! work's move of a standing branch, `git.ref.update`, is the seventh,
+//! held there beside them. These laws load the committed text and
+//! append their own copy of the rows (the rows only, on the same
+//! origin and credential as every api route) so the realm is driven
+//! over what the shipped mapping holds, move included, while the twin
+//! law (`every_appended_git_row_equals_its_committed_twin`) pins every
+//! appended copy to its committed twin and one law
 //! (`without_the_git_routes_the_realm_fails_closed`) holds what the
-//! committed text itself answers once this work's rows are taken out
-//! of it again. The recordings are those of
+//! committed text itself answers once all seven rows are taken out of
+//! it again. A file of valid UTF-8 with no NUL rides the one tree call
+//! as its own text; the one blob stands for a file that is no text, or
+//! whose bytes will not fit the tree's one body. The recordings are those of
 //! `tests/recorded/writes_propose`, each named in its PROVENANCE.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -42,20 +46,20 @@ const GIT_ROWS: &str = r#"[
  {"operation":"git.tree","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/trees","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
  {"operation":"git.commit","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/commits","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
  {"operation":"git.ref","kind":"rest","method":"POST","path":"/repos/{owner}/{repo}/git/refs","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"}]},
- {"operation":"git.ref.update","kind":"rest","method":"PATCH","path":"/repos/{owner}/{repo}/git/refs/{ref}","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"ref","source":"adapter"}]},
- {"operation":"git.ref.get","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/git/ref/{ref}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"sha","source":"adapter"}]},
- {"operation":"git.compare","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/compare/{range}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"range","ty":"sha","source":"adapter"}]}
+ {"operation":"git.ref.update","kind":"rest","method":"PATCH","path":"/repos/{owner}/{repo}/git/refs/{ref}","origin":"api","pools":["writes"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"ref","source":"intent"}]},
+ {"operation":"git.ref.get","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/git/ref/{ref}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"ref","ty":"text(1024)","source":"adapter"}]},
+ {"operation":"git.compare","kind":"rest","method":"GET","path":"/repos/{owner}/{repo}/compare/{range}","origin":"api","pools":["calls"],"credential":"factory","variables":[{"name":"owner","ty":"text(100)","source":"instance"},{"name":"repo","ty":"text(100)","source":"instance"},{"name":"range","ty":"text(1024)","source":"adapter"}]}
 ]"#;
 
-/// The six operations the entry names, which the register work now
-/// holds in the committed text: each appended row of `GIT_ROWS` has a
-/// twin there. The seventh, `git.ref.update`, has none: no committed
-/// row names the move of a standing branch yet.
-const THE_SIX: [&str; 6] = [
+/// The seven operations the entry names, all held in the committed
+/// text (six by the register work, the move of a standing branch by
+/// this work): each appended row of `GIT_ROWS` has its twin there.
+const THE_SEVEN: [&str; 7] = [
     "git.blob",
     "git.tree",
     "git.commit",
     "git.ref",
+    "git.ref.update",
     "git.ref.get",
     "git.compare",
 ];
@@ -84,12 +88,11 @@ fn appended_row(operation: &str) -> routes::Route {
     the_row(&rows, operation, "GIT_ROWS")
 }
 
-/// The committed mapping with the git rows appended. The register work
-/// now holds the six of the entry in the committed text itself, so the
-/// committed copy answers — the search takes the first row of an
-/// operation — and the appended one only shadows it; the twin law holds
-/// the two copies equal. Only the move, `git.ref.update`, answers from
-/// the appended copy, no committed row holding it yet.
+/// The committed mapping with the git rows appended. The committed
+/// text holds all seven rows of the entry, so the committed copy
+/// answers (the search takes the first row of an operation) and the
+/// appended one only shadows it; the twin law holds the two copies
+/// equal, the move's among them.
 fn mapping() -> Mapping {
     let mut committed: Value =
         serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
@@ -99,7 +102,7 @@ fn mapping() -> Mapping {
         .expect("routes")
         .extend(rows);
     let m = routes::load(&committed.to_string()).expect("the mapping with the git rows loads");
-    for op in THE_SIX {
+    for op in THE_SEVEN {
         assert_eq!(
             m.route(op),
             Some(&committed_row(op)),
@@ -110,22 +113,13 @@ fn mapping() -> Mapping {
 }
 
 /// The committed mapping with this work's git rows taken out again:
-/// what the component reads once the six rows the entry names are
+/// what the component reads once the seven rows the entry names are
 /// removed from the committed text — the mapping of the world before
-/// the register work, which the fail-closed law presses. `git.ref.update`
-/// is no row of the committed text either: no row is held for the move
-/// yet, and the laws press it from `GIT_ROWS` alone.
+/// the register work, which the fail-closed law presses.
 fn committed_without_the_git_rows() -> Mapping {
     let mut committed: Value =
         serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
-    const ADDED: [&str; 6] = [
-        "git.blob",
-        "git.tree",
-        "git.commit",
-        "git.ref",
-        "git.ref.get",
-        "git.compare",
-    ];
+    const ADDED: [&str; 7] = THE_SEVEN;
     let rows = committed["routes"].as_array_mut().expect("routes");
     rows.retain(|r| {
         !ADDED.contains(
@@ -554,11 +548,11 @@ fn standing(m: &Mapping) -> Fake {
 
 // ------------------------------------------------------------------ laws
 
-/// The clean proposal: the reads first, then one blob of the file's
-/// sum with its bytes in base64, the tree over `base` with the file's
-/// entry, the one commit of the message and that base its one parent,
-/// the branch created at the commit, and one open of the change; the
-/// answer names the change and the head it opened at.
+/// The clean proposal: the reads first, then the one tree over `base`
+/// carrying the file's entry as its own text, never its base64, the one commit of the
+/// message and that base its one parent, the branch created at the
+/// commit, and one open of the change; no blob stands between the reads
+/// and the tree. The answer names the change and the head it opened at.
 #[test]
 fn the_proposal_uploads_builds_makes_places_and_opens() {
     let m = mapping();
@@ -580,7 +574,6 @@ fn the_proposal_uploads_builds_makes_places_and_opens() {
             "repos.get",
             "pulls.by_head",
             "git.ref.get",
-            "git.blob",
             "git.tree",
             "git.commit",
             "git.ref",
@@ -589,15 +582,16 @@ fn the_proposal_uploads_builds_makes_places_and_opens() {
             "pulls.create",
         ]
     );
-    assert_eq!(fake.writes(), 5);
+    assert_eq!(fake.writes(), 4);
     assert_eq!(files.asked, vec![(FILE_SHA.to_string(), 0, 8)]);
     assert_eq!(
-        body(fake.of("git.blob")[0]),
-        json!({"content": FILE_B64, "encoding": "base64"})
-    );
-    assert_eq!(
         body(fake.of("git.tree")[0]),
-        json!({"base_tree": BASE, "tree": [{"path": PATH, "mode": "100644", "type": "blob", "sha": BLOB_SHA}]})
+        json!({"base_tree": BASE, "tree": [{"path": PATH, "mode": "100644", "type": "blob", "content": "Widget.\n"}]})
+    );
+    assert_ne!(
+        body(fake.of("git.tree")[0])["tree"][0]["content"],
+        json!(FILE_B64),
+        "never base64"
     );
     assert_eq!(
         body(fake.of("git.commit")[0]),
@@ -739,10 +733,11 @@ fn two_open_changes_are_unread_inconsistent() {
 
 /// The inputs the port's rules hold before any request: an unknown
 /// takeover rule, a summed body, marker syntax, a head that is not the
-/// branch, names outside git's rules, a base that is no commit, paths
-/// that are no product files, sums that are no sums, a path named
-/// twice, one sum with two lengths — each answers `refused` of
-/// `invalid` at the branch with nothing asked and no file read.
+/// branch, names outside git's rules, a base that is no commit, a
+/// branch that is its own base commit or the branch the change asks
+/// against, paths that are no product files, sums that are no sums, a
+/// path named twice, one sum with two lengths: each answers `refused`
+/// of `invalid` at the branch with nothing asked and no file read.
 #[test]
 fn a_bad_input_is_refused_before_any_request() {
     let m = mapping();
@@ -775,6 +770,14 @@ fn a_bad_input_is_refused_before_any_request() {
         }),
         ("a base ref of a question mark", |p| {
             p.change.base = "ma?in".to_string();
+        }),
+        ("a branch that is its own base", |p| {
+            p.branch = p.base.clone();
+            p.change.head = p.base.clone();
+        }),
+        ("a branch that is the change's base", |p| {
+            p.branch = "main".to_string();
+            p.change.head = "main".to_string();
         }),
         ("a short base commit", |p| {
             p.base = "abc".to_string();
@@ -839,8 +842,8 @@ fn a_bad_input_is_refused_before_any_request() {
 
 /// `never` and `own-without-change` never move a standing branch, nor
 /// may they answer that they could tell it was theirs: the component
-/// knows no word of its own account. The commit was made; the branch
-/// stands where it was.
+/// knows no word of its own account. The tree and the commit were made;
+/// the branch stands where it was.
 #[test]
 fn a_standing_branch_is_never_moved_by_never_or_own_without_change() {
     let m = mapping();
@@ -856,7 +859,7 @@ fn a_standing_branch_is_never_moved_by_never_or_own_without_change() {
         assert_eq!(done, [wit_site::ProposalPart::Commit], "{takeover:?}");
         assert_eq!(part, wit_site::ProposalPart::Branch, "{takeover:?}");
         assert!(is_refused_exists(&outcome), "{takeover:?}: {outcome:?}");
-        assert_eq!(fake.writes(), 3, "{takeover:?}");
+        assert_eq!(fake.writes(), 2, "{takeover:?}");
         assert!(
             !fake.operations().contains(&"git.ref.update")
                 && !fake.operations().contains(&"git.ref"),
@@ -893,7 +896,6 @@ fn same_shape_moves_only_the_one_commit_the_proposal_made() {
             "pulls.by_head",
             "git.ref.get",
             "git.compare",
-            "git.blob",
             "git.tree",
             "git.commit",
             "git.ref.update",
@@ -978,7 +980,7 @@ fn a_branch_at_this_proposals_commit_needs_no_move() {
 fn a_write_that_may_have_landed_stops_the_call_and_is_never_sent_again() {
     let m = mapping();
     let p = proposal();
-    for (failed, asked) in [("git.blob", 4), ("git.tree", 5), ("git.commit", 6)] {
+    for (failed, asked) in [("git.tree", 4), ("git.commit", 5)] {
         let mut fake = builds(&m).instead(failed, timeout());
         let mut files = FakeFiles::one();
         let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
@@ -994,7 +996,7 @@ fn a_write_that_may_have_landed_stops_the_call_and_is_never_sent_again() {
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
     assert_eq!(part, wit_site::ProposalPart::Branch);
     assert!(is_maybe_timeout(&outcome), "{outcome:?}");
-    assert_eq!(fake.asked.len(), 7, "past a Maybe nothing is asked");
+    assert_eq!(fake.asked.len(), 6, "past a Maybe nothing is asked");
     // The change: the commit and the branch are made; the open's own
     // one settle read finds no change of the head, and it stays Maybe.
     let mut fake = builds(&m).instead("pulls.create", timeout());
@@ -1015,7 +1017,6 @@ fn a_write_that_may_have_landed_stops_the_call_and_is_never_sent_again() {
             "repos.get",
             "pulls.by_head",
             "git.ref.get",
-            "git.blob",
             "git.tree",
             "git.commit",
             "git.ref",
@@ -1051,7 +1052,6 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
             "pulls.by_head",
             "git.ref.get",
             "git.compare",
-            "git.blob",
             "git.tree",
             "git.commit",
             "git.ref.update",
@@ -1070,7 +1070,7 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
     assert!(is_maybe_timeout(&outcome), "{outcome:?}");
     assert_eq!(
         fake.operations().len(),
-        9,
+        8,
         "the settle read is the last ask"
     );
     assert_eq!(fake.of("git.ref.get").len(), 2, "exactly one settle read");
@@ -1100,8 +1100,8 @@ fn an_answer_that_does_not_hold_is_unread() {
     let p = proposal();
     let cases = [
         (
-            "a blob answer with no sha",
-            "git.blob",
+            "a tree answer with no sha",
+            "git.tree",
             raw(201, "{}"),
             wit_site::ProposalPart::Commit,
             vec![],
@@ -1115,7 +1115,7 @@ fn an_answer_that_does_not_hold_is_unread() {
             wit_site::ProposalPart::Commit,
             vec![],
             is_unread_malformed,
-            6,
+            5,
         ),
         (
             "the branch read of another name",
@@ -1142,7 +1142,7 @@ fn an_answer_that_does_not_hold_is_unread() {
             wit_site::ProposalPart::Branch,
             vec![wit_site::ProposalPart::Commit],
             is_unread_inconsistent,
-            7,
+            6,
         ),
     ];
     for (what, operation, poisoned, part, done, holds, asked) in cases {
@@ -1164,7 +1164,7 @@ fn an_answer_that_does_not_hold_is_unread() {
 fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
     let m = mapping();
     let p = proposal();
-    for operation in ["git.blob", "git.tree", "git.commit"] {
+    for operation in ["git.tree", "git.commit"] {
         let mut fake = builds(&m).instead(
             operation,
             raw(422, "{\"message\":\"Unprocessable Entity\"}"),
@@ -1193,7 +1193,6 @@ fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
             "repos.get",
             "pulls.by_head",
             "git.ref.get",
-            "git.blob",
             "git.tree",
             "git.commit",
             "git.ref",
@@ -1232,7 +1231,6 @@ fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
             "pulls.by_head",
             "git.ref.get",
             "git.compare",
-            "git.blob",
             "git.tree",
             "git.commit",
             "git.ref.update",
@@ -1242,14 +1240,16 @@ fn a_422_is_the_ports_word_and_the_branchs_422_is_read_apart() {
 }
 
 /// Files are read in pieces by sum from byte 0, the bytes joined are
-/// what the blob carries; one sum of two paths uploads one blob; a sum
-/// of no bytes asks no read; a file short of its sum is the unread it
-/// is, and no blob goes of it.
+/// what the tree entry carries as the file's own text; one sum of two
+/// paths is read once and fills both entries; a sum of no bytes asks no
+/// read yet still fills its entry with the empty content; a file short
+/// of its sum is the unread it is, and no tree goes of it.
 #[test]
-fn files_are_read_in_pieces_by_sum_and_one_sum_uploads_one_blob() {
+fn files_are_read_in_pieces_by_sum_and_one_sum_fills_every_entry_of_it() {
     let m = mapping();
-    // The piece at a time: two asks cover the sum, base64 of the join.
-    let big = vec![7u8; 1_500_000];
+    // The piece at a time: two asks cover the sum, the text of the
+    // join; its bytes stand in the body as they are, unescaped.
+    let big = vec![b'A'; 1_500_000];
     let big_sha = "1c".repeat(32);
     let mut p = proposal();
     p.files = vec![("big.bin".to_string(), sum(&big_sha, big.len()))];
@@ -1260,19 +1260,25 @@ fn files_are_read_in_pieces_by_sum_and_one_sum_uploads_one_blob() {
         files.asked,
         vec![(big_sha.clone(), 0, 1 << 20), (big_sha, 1 << 20, 451_424)]
     );
-    let content = body(fake.of("git.blob")[0])["content"]
+    let content = body(fake.of("git.tree")[0])["tree"][0]["content"]
         .as_str()
         .expect("the content")
         .to_string();
-    assert_eq!(content.len(), big.len().div_ceil(3) * 4);
-    assert!(content.bytes().all(|b| b.is_ascii()), "base64 is ASCII");
-    // One sum, two paths: one blob, two entries of the same sha.
+    assert_eq!(
+        content.as_bytes(),
+        big.as_slice(),
+        "the entry carries the file's own bytes"
+    );
+    assert!(
+        !fake.operations().contains(&"git.blob"),
+        "a file that stands in the one body went as a blob"
+    );
+    // One sum, two paths: read once, two entries of the same content.
     let mut p = proposal();
     p.files.push(("README.md".to_string(), sum(FILE_SHA, 8)));
     let mut fake = builds(&m);
     let mut files = FakeFiles::one();
     press(&m, &mut fake, &mut files, &p).expect("both paths");
-    assert_eq!(fake.of("git.blob").len(), 1, "one sum uploads one blob");
     assert_eq!(files.asked.len(), 1, "one sum is read once");
     let entries = body(fake.of("git.tree")[0])["tree"]
         .as_array()
@@ -1281,9 +1287,9 @@ fn files_are_read_in_pieces_by_sum_and_one_sum_uploads_one_blob() {
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0]["path"], json!(PATH));
     assert_eq!(entries[1]["path"], json!("README.md"));
-    assert_eq!(entries[0]["sha"], json!(BLOB_SHA));
-    assert_eq!(entries[1]["sha"], json!(BLOB_SHA));
-    // No bytes promised, no read asked: the empty file still uploads.
+    assert_eq!(entries[0]["content"], json!("Widget.\n"));
+    assert_eq!(entries[1]["content"], json!("Widget.\n"));
+    // No bytes promised, no read asked: the empty file still fills.
     let empty_sha = "2d".repeat(32);
     let mut p = proposal();
     p.files = vec![("empty".to_string(), sum(&empty_sha, 0))];
@@ -1291,8 +1297,11 @@ fn files_are_read_in_pieces_by_sum_and_one_sum_uploads_one_blob() {
     let mut files = FakeFiles::one().with(empty_sha, Vec::new());
     press(&m, &mut fake, &mut files, &p).expect("the empty file proposed");
     assert!(files.asked.is_empty(), "a sum of no bytes asks no read");
-    assert_eq!(body(fake.of("git.blob")[0])["content"], json!(""));
-    // Short of its sum: the answer cannot be read whole, and no blob
+    assert_eq!(
+        body(fake.of("git.tree")[0])["tree"][0]["content"],
+        json!("")
+    );
+    // Short of its sum: the answer cannot be read whole, and no tree
     // is sent.
     let short_sha = "3e".repeat(32);
     let mut p = proposal();
@@ -1308,8 +1317,222 @@ fn files_are_read_in_pieces_by_sum_and_one_sum_uploads_one_blob() {
         vec![(short_sha.clone(), 0, 8), (short_sha, 5, 3)]
     );
     assert!(
+        !fake.operations().contains(&"git.tree"),
+        "a short file filled a tree"
+    );
+}
+
+/// Ten small files make the one tree call, each entry carrying its
+/// bytes as their own text: no blob stands in the call at all.
+#[test]
+fn ten_small_files_make_one_tree_and_no_blob() {
+    let m = mapping();
+    let mut p = proposal();
+    p.files = Vec::new();
+    let mut files = FakeFiles::one();
+    for n in 0..10_u8 {
+        let sha = format!("{:02x}", n).repeat(32);
+        files = files.with(sha.clone(), FILE_BYTES.to_vec());
+        p.files
+            .push((format!("src/w{n}.rs"), sum(&sha, FILE_BYTES.len())));
+    }
+    let mut fake = builds(&m);
+    press(&m, &mut fake, &mut files, &p).expect("ten files in one tree");
+    assert!(
         !fake.operations().contains(&"git.blob"),
-        "a short file was uploaded"
+        "a blob went for a file the one body carries"
+    );
+    assert_eq!(fake.of("git.tree").len(), 1, "one tree call");
+    assert_eq!(fake.writes(), 4, "tree, commit, branch, open");
+    let entries = body(fake.of("git.tree")[0])["tree"]
+        .as_array()
+        .expect("the tree")
+        .clone();
+    assert_eq!(entries.len(), 10);
+    assert!(
+        entries
+            .iter()
+            .all(|e| e["content"] == json!("Widget.\n") && e["type"] == json!("blob")),
+        "an entry did not carry its bytes: {entries:?}"
+    );
+}
+
+/// A file that is no text, no UTF-8 or a NUL, rides the one blob, base64 there.
+#[test]
+fn a_file_that_is_no_text_rides_the_blob_with_its_sha_alone_in_the_tree() {
+    let m = mapping();
+    for by in [vec![0xff_u8, 0xfe, 0xc3, 0x28], b"a\0b\n".to_vec()] {
+        let mut p = proposal();
+        p.files
+            .push(("o.bin".to_string(), sum(&"9f".repeat(32), by.len())));
+        let mut fake = builds(&m);
+        let mut files = FakeFiles::one().with("9f".repeat(32), by);
+        press(&m, &mut fake, &mut files, &p).expect("the blob and the tree");
+        assert_eq!(body(fake.of("git.blob")[0])["encoding"], json!("base64"));
+        let entries = tree_of(&fake);
+        assert_eq!(entries[1]["sha"], json!(BLOB_SHA), "not named by the blob");
+        assert!(entries[1].get("content").is_none(), "bytes went twice");
+    }
+}
+
+/// Two files that are no text are more than the one blob: refused whole.
+#[test]
+fn two_files_that_are_no_text_refuse_the_proposal_whole_before_the_first_write() {
+    let m = mapping();
+    let (a, b) = ("9a".repeat(32), "9b".repeat(32));
+    let (na, nb) = (vec![0xff_u8, 0xfe, 0xff, 0xfe], b"a\0b\n".to_vec());
+    let mut p = proposal();
+    p.files.push(("a.bin".to_string(), sum(&a, 4)));
+    p.files.push(("b.bin".to_string(), sum(&b, 4)));
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one().with(a, na).with(b, nb);
+    let (_, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert_eq!(part, wit_site::ProposalPart::Commit);
+    assert!(is_refused_invalid(&outcome), "{outcome:?}");
+    assert_eq!(fake.writes(), 0, "a write went");
+}
+
+/// Forty paths of one sum weigh forty times; over the true count, no write goes.
+#[test]
+fn forty_paths_of_one_sum_weigh_forty_times() {
+    let m = mapping();
+    let mut p = proposal();
+    for n in 0..39 {
+        p.files.push((format!("f{n}.md"), sum(FILE_SHA, 8)));
+    }
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one();
+    press(&m, &mut fake, &mut files, &p).expect("forty paths of one file");
+    let entries = tree_of(&fake);
+    assert!(entries.len() == 40 && entries.iter().all(|e| e["content"] == json!("Widget.\n")));
+    let (big, bin) = ("7c".repeat(32), "7d".repeat(32));
+    let (kb, nb) = (vec![b'k'; 200_000], vec![0xff_u8, 0xfe, 0xff, 0xfe]);
+    let mut p = proposal();
+    for n in 0..40 {
+        p.files.push((format!("g{n}.md"), sum(&big, 200_000)));
+    }
+    p.files.push(("bin/x".to_string(), sum(&bin, 4)));
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one().with(big, kb).with(bin, nb);
+    let (_, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert_eq!(part, wit_site::ProposalPart::Commit);
+    assert!(is_refused_invalid(&outcome), "{outcome:?}");
+    assert_eq!(fake.writes(), 0, "a write went before the true count");
+}
+
+/// The fake site does what GitHub does: trees write `content` as it stands and
+/// never decode, blobs decode base64, and only there; every path comes back
+/// with the file's very bytes, quote, backslash, line end and umlaut alike.
+#[test]
+fn the_site_writes_back_the_very_bytes_the_proposal_gave() {
+    let m = mapping();
+    let odd: Vec<Vec<u8>> = vec![
+        vec![0xff_u8, 0xfe, b'x', b'x', 0xc3, 0x28],
+        b"say \"widget\" \\".to_vec(),
+        b"line one\nline two\r\n".to_vec(),
+        "umlaut ümlaut\n".as_bytes().to_vec(),
+        b"back\\slash".to_vec(),
+    ];
+    let names = ["bin/x", "odd0", "odd1", "odd2", "odd3"];
+    let mut p = proposal();
+    let mut files = FakeFiles::one();
+    for (n, bytes) in odd.iter().enumerate() {
+        let sha = format!("{:02x}", 0x8e_usize + n).repeat(32);
+        files = files.with(sha.clone(), bytes.clone());
+        p.files.push((names[n].to_string(), sum(&sha, bytes.len())));
+    }
+    let mut fake = builds(&m);
+    press(&m, &mut fake, &mut files, &p).expect("text and blob together");
+    let blob = body(fake.of("git.blob")[0]);
+    let stored = from_base64(blob["content"].as_str().expect("the blob's bytes"));
+    let entries = tree_of(&fake);
+    for (entry, gav) in entries[1..].iter().zip(&odd) {
+        let wrote: &[u8] = match entry.get("content").and_then(Value::as_str) {
+            Some(text) => text.as_bytes(),
+            None => stored.as_slice(),
+        };
+        assert_eq!(wrote, gav.as_slice(), "{}: bytes differ", entry["path"]);
+    }
+}
+
+fn from_base64(text: &str) -> Vec<u8> {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let (mut out, mut bits) = (Vec::new(), 0_u32);
+    for (n, c) in text.bytes().take_while(|c| *c != b'=').enumerate() {
+        bits = bits << 6 | T.iter().position(|&x| x == c).expect("a base64 byte") as u32;
+        if n % 4 == 3 {
+            out.extend_from_slice(&[(bits >> 16) as u8, (bits >> 8) as u8, bits as u8]);
+            bits = 0;
+        }
+    }
+    out
+}
+
+fn tree_of(fake: &Fake) -> Vec<Value> {
+    let tree = body(fake.of("git.tree")[0])["tree"].clone();
+    tree.as_array().expect("the tree").clone()
+}
+
+/// One file whose base64 will not stand in the tree's one body sends
+/// as the call's one blob, and the tree names it by the sha the blob
+/// answer gave: one blob, one tree.
+#[test]
+fn one_file_too_big_for_the_body_goes_as_the_call_s_one_blob() {
+    let m = mapping();
+    let big_sha = "4a".repeat(32);
+    let big = vec![9u8; 3_500_000];
+    assert!(3_500_000_u64.div_ceil(3) * 4 > 4 * 1024 * 1024);
+    let mut p = proposal();
+    p.files = vec![("big.bin".to_string(), sum(&big_sha, big.len()))];
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one().with(big_sha.clone(), big);
+    press(&m, &mut fake, &mut files, &p).expect("the blob and the tree");
+    assert_eq!(fake.of("git.blob").len(), 1, "the one blob");
+    assert_eq!(fake.of("git.tree").len(), 1, "the one tree");
+    assert_eq!(body(fake.of("git.blob")[0])["encoding"], json!("base64"));
+    let entries = body(fake.of("git.tree")[0])["tree"]
+        .as_array()
+        .expect("the tree")
+        .clone();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["sha"], json!(BLOB_SHA), "named by the blob");
+    assert!(entries[0].get("content").is_none(), "no bytes twice");
+}
+
+/// Two files whose base64 will not stand in the one body are more than
+/// one blob: the proposal is refused whole at the commit part before
+/// the first write, no tree and no branch left behind, nothing asked
+/// of the host and nothing read of the files.
+#[test]
+fn two_files_too_big_for_the_body_are_refused_whole_before_the_first_write() {
+    let m = mapping();
+    let one = vec![9u8; 3_500_000];
+    let a = "4a".repeat(32);
+    let b = "5b".repeat(32);
+    let mut p = proposal();
+    p.files = vec![
+        ("big-a.bin".to_string(), sum(&a, one.len())),
+        ("big-b.bin".to_string(), sum(&b, one.len())),
+    ];
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one()
+        .with(a.clone(), one.clone())
+        .with(b.clone(), one);
+    let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+    assert!(done.is_empty());
+    assert_eq!(part, wit_site::ProposalPart::Commit);
+    assert!(is_refused_invalid(&outcome), "{outcome:?}");
+    // The count runs before the first write: the reads went, no write
+    // did: no blob, no tree, no branch, no open.
+    assert_eq!(fake.writes(), 0, "a write went before the count");
+    assert_eq!(
+        fake.operations(),
+        ["repos.get", "pulls.by_head", "git.ref.get"],
+        "the refusal is the first word after the reads"
+    );
+    assert!(
+        files.asked.is_empty(),
+        "a file was read for a refused proposal"
     );
 }
 
@@ -1321,14 +1544,14 @@ fn files_are_read_in_pieces_by_sum_and_one_sum_uploads_one_blob() {
 fn a_word_the_call_did_not_give_is_refused_before_the_send() {
     let m = mapping();
     for (gone, writes) in [
-        // The file path is held before its upload.
+        // Every file path is held before the tree that would carry it.
         (vec![PATH], 0),
-        // The base joins the tree body, after the uploads.
-        (vec![BASE], 1),
+        // The base joins the tree body, which it names whole.
+        (vec![BASE], 0),
         // The message joins the commit body, after the tree.
-        (vec![MESSAGE], 2),
+        (vec![MESSAGE], 1),
         // The branch joins the branch body, after the commit.
-        (vec![BRANCH], 3),
+        (vec![BRANCH], 2),
     ] {
         let p = proposal();
         let words = minus(given(&p), &gone);
@@ -1338,7 +1561,7 @@ fn a_word_the_call_did_not_give_is_refused_before_the_send() {
             stopped(propose(&mut fake, &m, &words, &p, &mut files, u32::MAX));
         assert!(is_refused_invalid(&outcome), "{gone:?}: {outcome:?}");
         assert_eq!(fake.writes(), writes, "{gone:?}: {:?}", fake.operations());
-        if writes <= 2 {
+        if writes <= 1 {
             assert!(done.is_empty(), "{gone:?}");
             assert_eq!(part, wit_site::ProposalPart::Commit, "{gone:?}");
         } else {
@@ -1367,7 +1590,7 @@ fn a_word_the_call_did_not_give_is_refused_before_the_send() {
 fn a_write_past_the_cap_is_refused_before_the_send() {
     let m = mapping();
     let p = proposal();
-    // Capped at one: the blob is sent, the tree would be the second.
+    // Capped at one: the tree is sent, the commit would be the second.
     let mut fake = builds(&m);
     let mut files = FakeFiles::one();
     let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 1));
@@ -1375,23 +1598,23 @@ fn a_write_past_the_cap_is_refused_before_the_send() {
     assert_eq!(part, wit_site::ProposalPart::Commit);
     assert!(is_refused_unsupported(&outcome), "{outcome:?}");
     assert_eq!(fake.writes(), 1);
-    // Capped at three: the commit is made; the branch would be the
-    // fourth write.
+    // Capped at two: the commit is made; the branch would be the
+    // third write.
     let mut fake = builds(&m);
     let mut files = FakeFiles::one();
-    let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 3));
+    let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 2));
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
     assert_eq!(part, wit_site::ProposalPart::Branch);
     assert!(is_refused_unsupported(&outcome), "{outcome:?}");
-    assert_eq!(fake.writes(), 3);
+    assert_eq!(fake.writes(), 2);
     assert!(!fake.operations().contains(&"git.ref"));
-    // Capped at four: the git part lands all four of its writes, and
-    // the change's open, the fifth of the call, is refused before the
+    // Capped at three: the git part lands all three of its writes, and
+    // the change's open, the fourth of the call, is refused before the
     // send: the entry names the writes of the whole call, not of one
     // part of it.
     let mut fake = builds(&m);
     let mut files = FakeFiles::one();
-    let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 4));
+    let (done, part, outcome) = stopped(propose(&mut fake, &m, &given(&p), &p, &mut files, 3));
     assert_eq!(
         done,
         [
@@ -1401,13 +1624,14 @@ fn a_write_past_the_cap_is_refused_before_the_send() {
     );
     assert_eq!(part, wit_site::ProposalPart::Change);
     assert!(is_refused_unsupported(&outcome), "{outcome:?}");
-    assert_eq!(fake.writes(), 4);
+    assert_eq!(fake.writes(), 3);
     assert!(!fake.operations().contains(&"pulls.create"));
-    // Capped at five: the whole call fits its entry, open included.
+    // Capped at four: the whole call fits its entry, open included;
+    // the figure the entry holds, five, leaves room for the spare.
     let mut fake = builds(&m);
     let mut files = FakeFiles::one();
-    propose(&mut fake, &m, &given(&p), &p, &mut files, 5).expect("five covers the call");
-    assert_eq!(fake.writes(), 5);
+    propose(&mut fake, &m, &given(&p), &p, &mut files, 4).expect("four covers the call");
+    assert_eq!(fake.writes(), 4);
 }
 
 /// Without the git routes — the committed text with this work's six
@@ -1431,31 +1655,99 @@ fn without_the_git_routes_the_realm_fails_closed() {
     assert!(files.asked.is_empty());
 }
 
-/// The register work now holds the six rows of the entry in the
-/// committed text: every appended copy of `GIT_ROWS` equals its
-/// committed twin, so a change to a committed row that the appended
-/// copy misses fails the laws loudly instead of pressing on under the
-/// shadowed copy. The move rides alone: no committed row names
-/// `git.ref.update` yet, and this law holds that premise too.
+/// The committed text now holds all seven rows of the entry, the move
+/// among them: every appended copy of `GIT_ROWS` equals its committed
+/// twin, so a change to a committed row that the appended copy misses
+/// fails the laws loudly instead of pressing on under the shadowed
+/// copy.
 #[test]
 fn every_appended_git_row_equals_its_committed_twin() {
-    for op in THE_SIX {
+    for op in THE_SEVEN {
         assert_eq!(
             appended_row(op),
             committed_row(op),
             "{op}: the law file and the committed table drifted apart"
         );
     }
-    let committed: Value =
-        serde_json::from_str(include_str!("../src/routes.json")).expect("the committed mapping");
-    let holds_the_move = committed["routes"]
-        .as_array()
-        .expect("routes")
-        .iter()
-        .any(|r| r["operation"] == json!("git.ref.update"));
+}
+
+/// Every value the plugin puts into a path of the propose roads is held
+/// to the type its row of the shipped table names: over the clean
+/// proposal and over the standing move, each path argument of every
+/// asked request keeps that type at the component's own gate
+/// ([`routes::check_value`]) and at the reach's own hold
+/// ([`tehas_ports::reach::kind_ok`]) both: the branch tail and the
+/// compare range as `text(1024)`, the move's ref under the code's own
+/// `heads/` as `ref`, the words of every row beside them. The mark's
+/// encoded slash rides the edge's encoder, named in the marks' laws;
+/// nothing here sends one.
+#[test]
+fn every_value_put_into_a_path_is_held_to_its_tables_type() {
+    let m = mapping();
+    let clean_p = proposal();
+    let mut fake = builds(&m);
+    let mut files = FakeFiles::one();
+    press(&m, &mut fake, &mut files, &clean_p).expect("the clean proposal asked");
+    let mut moved_p = proposal();
+    same_shape(&mut moved_p);
+    let mut moved = standing(&m).on("git.ref.update", answer(200, "ref-at-commit.json"));
+    let mut files = FakeFiles::one();
+    propose(
+        &mut moved,
+        &m,
+        &given(&moved_p),
+        &moved_p,
+        &mut files,
+        u32::MAX,
+    )
+    .expect("the move asked");
     assert!(
-        !holds_the_move,
-        "the move has a committed row: the helper, the header and this law need retelling"
+        !fake.asked.is_empty() && !moved.asked.is_empty(),
+        "nothing asked to hold"
+    );
+    for (op, request) in fake.asked.iter().chain(moved.asked.iter()) {
+        let route = m.route(op).expect("a route of the shipped table");
+        for var in &route.variables {
+            if var.source == "instance" {
+                continue;
+            }
+            let Some((_, value)) = request.args.iter().find(|(n, _)| *n == var.name) else {
+                continue;
+            };
+            let ty = var.ty.strip_suffix('?').unwrap_or(&var.ty);
+            assert!(
+                tehas_ports::reach::kind_ok(ty, value),
+                "{op}: {value} is no {ty} to the reach"
+            );
+            assert!(
+                routes::check_value(ty, value).is_ok(),
+                "{op}: {value} is no {ty} to the gate"
+            );
+        }
+    }
+}
+
+/// The moved branch is the call's own branch and nothing else: the one
+/// `git.ref.update` carries the one path argument, the call's branch
+/// under the code's own `heads/`, and no other branch-shaped word of
+/// the call rides into it (the component's own check beside the host's
+/// intent wall).
+#[test]
+fn the_moved_branch_is_the_calls_own_branch_and_nothing_else() {
+    let m = mapping();
+    let mut p = proposal();
+    same_shape(&mut p);
+    let mut words = given(&p);
+    words.push("heads/main".to_string());
+    let mut fake = standing(&m).on("git.ref.update", answer(200, "ref-at-commit.json"));
+    let mut files = FakeFiles::one();
+    propose(&mut fake, &m, &words, &p, &mut files, u32::MAX).expect("moved");
+    let moved = fake.of("git.ref.update");
+    assert_eq!(moved.len(), 1, "one move of the branch");
+    assert_eq!(
+        moved[0].args,
+        vec![("ref".to_string(), format!("heads/{BRANCH}"))],
+        "a word beside the call's own branch rode the move"
     );
 }
 

@@ -575,9 +575,10 @@ fn milestone_json(over: &[(&str, serde_json::Value)]) -> serde_json::Value {
     m
 }
 
-/// The targets read: two milestones, the first open with a due date,
-/// the second closed with none; ids are the numbers, counts the site's,
-/// and a page whose Link names a next page is the cut.
+/// The targets page read: two milestones, the first open with a due
+/// date, the second closed with none; ids are the numbers, counts the
+/// site's, and a page whose Link names a next page is an answer of the
+/// walk with its more word true, never the cut.
 #[test]
 fn reads_rest_milestones_decode_whole() {
     let body = serde_json::to_vec(&serde_json::json!([
@@ -591,7 +592,8 @@ fn reads_rest_milestones_decode_whole() {
         ]),
     ]))
     .unwrap();
-    let read = reads_rest::milestones(&[], &body).expect("the list decodes");
+    let (read, more) = reads_rest::milestones(&[], &body).expect("the page decodes");
+    assert!(!more, "no Link names a next page");
     assert_eq!(read.len(), 2);
     let first = &read[0];
     assert_eq!(first.id, "41");
@@ -607,11 +609,10 @@ fn reads_rest_milestones_decode_whole() {
     assert_eq!((second.open_count, second.closed_count), (0, 11));
 
     let link = vec![("link".to_string(), "<https://api.github.com/repositories/1/milestones?per_page=100&page=2>; rel=\"next\", <https://api.github.com/repositories/1/milestones?per_page=100&page=9>; rel=\"last\"".to_string())];
-    assert_eq!(
-        reads_rest::milestones(&link, &body).err(),
-        Some(tehas_ports::Unread::Cut),
-        "one page of a longer list is never the whole list"
-    );
+    let (read, more) = reads_rest::milestones(&link, &body)
+        .expect("a page that says more follows is the walk's answer");
+    assert!(more, "the Link header names a next page");
+    assert_eq!(read.len(), 2, "the page reads whole beside its more word");
 }
 
 /// A milestone of a field it always has that does not read is no

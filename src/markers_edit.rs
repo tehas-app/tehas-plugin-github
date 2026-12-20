@@ -54,10 +54,10 @@ impl Rendered {
 /// out with its space (the in-tree table.rs:136-262, `marker_text`),
 /// held to read back through the crate's one reader
 /// (`reads_rest::read_markers`) as exactly the one marker it was made
-/// from. None for a marker that is not writable (tehas-ports
-/// marker.rs:461), one whose words do not read back as itself, a block
-/// whose note holds marker syntax, and a project's own marker, whose
-/// words the table does not hold.
+/// from, industry's three among them ([`project_words`]). None for a
+/// marker that is not writable (tehas-ports marker.rs:461), one whose
+/// words do not read back as itself, a block whose note holds marker
+/// syntax, and a project's own marker of a name 1.0 wrote no form of.
 pub fn render(m: &wit_site::Marker) -> Option<Rendered> {
     let words = words(m).ok()?;
     let (text, markers) = crate::reads_rest::read_markers(&words);
@@ -81,7 +81,9 @@ fn words_of_marker(m: &wit_site::Marker) -> Option<String> {
 }
 
 /// [`render`] with why not: `Invalid` for a marker that is not
-/// writable, `Unsupported` for a project's own (markers.rs:240-247).
+/// writable and for a project marker the reader would not read back,
+/// `Unsupported` for a project's own marker of a name 1.0 wrote no form
+/// of (markers.rs:240-247).
 fn words(m: &wit_site::Marker) -> Result<String, Refusal> {
     use wit_site::Marker as M;
     let invalid = Err(Refusal::Invalid);
@@ -193,9 +195,78 @@ fn words(m: &wit_site::Marker) -> Result<String, Refusal> {
             }
             format!("<!-- tehas:declined question={q} -->")
         }
-        M::Project(_) => return Err(Refusal::Unsupported),
+        M::Project(p) => return project_words(p),
         M::Unreadable(_) | M::Bare(_) | M::Unknown => return invalid,
     })
+}
+
+/// A project marker in the form 1.0 wrote its name in (v2.1.3
+/// marker_write.rs:186-222): the hold as `<!-- industry:hold k=v ... -->`
+/// with its fields in order, om's marker as `<!-- tehas-om
+/// fingerprint=<16 lower hex> -->` for its one field, and the
+/// millwright's own question as `<!-- tehas:millwright asked=<v> -->`
+/// for its one field. A field name and value are held to [`plain`], as
+/// 1.0 held them; a field the kind does not write, and a key that is
+/// not the one its fields make, are `Refused(Invalid)` (marker_write.rs:
+/// 181-183 and its doc: such a marker does not read back). A name 1.0
+/// wrote no form of is `Refused(Unsupported)`, as before.
+fn project_words(p: &wit_out::MarkerProject) -> Result<String, Refusal> {
+    let ok = p
+        .fields
+        .iter()
+        .all(|(k, v)| !k.is_empty() && !k.contains('=') && plain(k) && plain(v));
+    if !ok {
+        return Err(Refusal::Invalid);
+    }
+    match p.name.as_str() {
+        crate::reads_rest::HOLD => {
+            if p.key.is_some() {
+                return Err(Refusal::Invalid);
+            }
+            let mut line = format!("<!-- {}", crate::reads_rest::HOLD);
+            for (k, v) in &p.fields {
+                line.push_str(&format!(" {k}={v}"));
+            }
+            Ok(format!("{line} -->"))
+        }
+        crate::reads_rest::OM => match (p.fields.as_slice(), p.key.as_deref()) {
+            ([(k, v)], Some(key))
+                if k == crate::reads_rest::OM_FINGERPRINT && key == format!("fingerprint={v}") =>
+            {
+                Ok(format!(
+                    "<!-- {} {}={v} -->",
+                    crate::reads_rest::OM_WORD,
+                    crate::reads_rest::OM_FINGERPRINT
+                ))
+            }
+            _ => Err(Refusal::Invalid),
+        },
+        crate::reads_rest::ASKED => match (p.fields.as_slice(), p.key.as_deref()) {
+            ([(k, v)], Some(key))
+                if k == crate::reads_rest::ASKED_FIELD && key == format!("asked={v}") =>
+            {
+                Ok(format!(
+                    "<!-- tehas:millwright {}={v} -->",
+                    crate::reads_rest::ASKED_FIELD
+                ))
+            }
+            _ => Err(Refusal::Invalid),
+        },
+        _ => Err(Refusal::Unsupported),
+    }
+}
+
+/// A project marker's field name or value as it may be written: no white
+/// space, no comment opening or close, nothing of ours (v2.1.3
+/// marker_write.rs:149-154, `plain`). The close is looked for as `-->`
+/// alone, as 1.0 looked for it: white space is refused before it, so a
+/// space before it could never stand, and a value like `a-->b` would
+/// close the comment early.
+fn plain(s: &str) -> bool {
+    !s.contains(char::is_whitespace)
+        && !s.contains("-->")
+        && !s.contains("<!--")
+        && !foreign_text(s)
 }
 
 /// A decimal of at most `digits` digits, no leading zero, never 0.
@@ -230,16 +301,24 @@ fn key_text(v: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'/' | b'-'))
         && !v.bytes().all(|b| b.is_ascii_digit())
 }
+/// The prefixes after a comment's opening that make the comment ours:
+/// tehas's, the prefix of industry's own markers' names, and om's 1.0
+/// word (v2.1.3 marker_write.rs:89-99, `prefixes`).
+const WRAPPER_PREFIXES: [&str; 3] = ["tehas:", "industry:", "tehas-om"];
+
 /// How many of our wrappers, opening or closing, stand in `text`: each
-/// `<!--` that white space and then `tehas:` or `/tehas:`, in any case,
-/// follow (markers.rs:216-227).
+/// `<!--` that white space and then `tehas:`, `industry:` or
+/// `tehas-om`, each maybe `/`ed, in any case, follows
+/// (markers.rs:216-227; v2.1.3 marker_write.rs:104-124, `wrappers_at`).
 fn wrappers(text: &str) -> usize {
     text.match_indices("<!--")
         .filter(|(at, _)| {
             let rest = text[at + 4..].trim_start_matches(char::is_whitespace);
             let rest = rest.strip_prefix('/').unwrap_or(rest);
-            rest.get(..6)
-                .is_some_and(|w| w.eq_ignore_ascii_case("tehas:"))
+            WRAPPER_PREFIXES.iter().any(|p| {
+                rest.get(..p.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(p))
+            })
         })
         .count()
 }
@@ -287,7 +366,8 @@ pub fn kept_as_sent(again: &str, sent: &str, before: &str) -> bool {
 /// that holds marker syntax, a marker that cannot be written or is of
 /// another item, a text the reader would trim beside a marker, a whole
 /// that would not read back as given. `Refused(Unsupported)`: a
-/// project's own marker, two markers that would each be the first line.
+/// project's own marker of a name 1.0 wrote no form of, two markers
+/// that would each be the first line.
 pub fn written(text: &str, markers: &[wit_site::Marker], item: u64) -> Did<String> {
     compose_checked(Part::Call(text.to_string()), &called(markers), item).map(|c| c.bytes())
 }
@@ -922,21 +1002,26 @@ fn words_of(s: &str) -> String {
 }
 
 /// The words of a marker the table writes, `Refused(Invalid)` for one
-/// it cannot and `Refused(Unsupported)` for a project's own marker
+/// it cannot write or would not read back and `Refused(Unsupported)`
+/// for a project's own marker of a name 1.0 wrote no form of
 /// (markers.rs:237-247).
 fn rendered(m: &wit_site::Marker) -> Did<Rendered> {
-    match m {
-        wit_site::Marker::Project(_) => Err(Outcome::Refused(Refusal::Unsupported)),
-        _ => render(m).ok_or_else(invalid),
+    match words(m) {
+        Ok(_) => render(m).ok_or_else(invalid),
+        Err(Refusal::Unsupported) => Err(Outcome::Refused(Refusal::Unsupported)),
+        Err(_) => Err(invalid()),
     }
 }
 
-/// Whether a marker's kind goes on the first line (markers.rs:140-142).
+/// Whether a marker's kind goes on the first line (markers.rs:140-142;
+/// v2.1.3 marker_write.rs:58-64, `place`: industry's hold leads too,
+/// 1.0's hold reader takes it from the first line alone).
 fn leads(m: &wit_site::Marker) -> bool {
-    matches!(
-        m,
-        wit_site::Marker::Millwright(_) | wit_site::Marker::Finish(_)
-    )
+    match m {
+        wit_site::Marker::Millwright(_) | wit_site::Marker::Finish(_) => true,
+        wit_site::Marker::Project(p) => p.name == crate::reads_rest::HOLD,
+        _ => false,
+    }
 }
 
 /// Whether a marker names another blueprint than the item `item` in a

@@ -272,6 +272,78 @@ fn the_manifest_carries_the_credential_rows() {
     }
 }
 
+/// The two rows of GET /user, the table's first pair of rows of one
+/// place under two credentials (tehas-app/tehas-plugin-github#296):
+/// the pairing joins the credential beside the place, so it holds with
+/// the two rows written in either order. The order of the place alone
+/// changes which row stands first, and that order decides nothing.
+#[test]
+fn the_two_rows_of_the_account_place_pair_by_credential_in_either_order() {
+    let pair: Vec<Value> = rows()
+        .into_iter()
+        .filter(|r| r["origin"] == "api" && r["method"] == "GET" && r["path"] == "/user")
+        .collect();
+    assert_eq!(pair.len(), 2, "the account place holds exactly its pair");
+    let taken = pair
+        .iter()
+        .find(|r| r["credential"] == "taken")
+        .expect("the taken row of the exchange");
+    let person = pair
+        .iter()
+        .find(|r| r["credential"] == "person")
+        .expect("the person row of the own account read");
+    let names = |r: &Value, name: &str| {
+        r["methods"]
+            .as_array()
+            .expect("a row names its methods")
+            .iter()
+            .any(|m| m == name)
+    };
+    assert!(
+        names(taken, "credentials.signed_in"),
+        "the taken row answers the token's read"
+    );
+    assert!(
+        names(person, "identity.me"),
+        "the person row answers the own read"
+    );
+    for first_taken in [true, false] {
+        let ordered: Vec<&Value> = if first_taken {
+            vec![taken, person]
+        } else {
+            vec![person, taken]
+        };
+        assert_eq!(
+            ordered[0]["credential"],
+            if first_taken { "taken" } else { "person" },
+            "the pair truly stands in the other order"
+        );
+        for asked in &ordered {
+            let paired = ordered.iter().copied().find(|x| {
+                x["origin"] == asked["origin"]
+                    && x["method"] == asked["method"]
+                    && x["path"] == asked["path"]
+                    && x["credential"] == asked["credential"]
+            });
+            assert_eq!(
+                paired,
+                Some(*asked),
+                "the call of a credential answers the row of its credential, whoever of the pair stands first"
+            );
+            let stranger = ordered.iter().copied().find(|x| {
+                x["origin"] == asked["origin"]
+                    && x["method"] == asked["method"]
+                    && x["path"] == asked["path"]
+                    && x["credential"] == "factory"
+            });
+            assert_eq!(
+                stranger, None,
+                "no row of the place rides a credential that holds none there, in either order"
+            );
+        }
+    }
+}
+
 #[test]
 fn every_row_holds_only_the_fields_the_host_reads() {
     let all = ROW_FIELDS.iter().copied().collect::<BTreeSet<_>>();
@@ -1255,12 +1327,19 @@ fn each_credential_route_equals_its_row() {
         let path = r["path"].as_str().expect("a path");
         // The row's route is the one its own methods name, where the
         // table's entries name one; a row whose path no entry names
-        // keeps the table's route of that path (5243).
+        // keeps the table's route of that path (5243). The credential
+        // joins the place: the ports' side-by-side law lets two rows
+        // stand on one origin, method and path under different
+        // credentials (the two rows of `/user` of
+        // tehas-app/tehas-plugin-github#296), and the fallback of that
+        // path alone would pair a row with the other credential's route.
         let entries = entry_operations();
+        let credential = r["credential"].as_str().expect("a credential");
         let fits = |x: &routes::Route| {
             x.origin == origin
                 && x.method.as_deref() == Some(method)
                 && x.path.as_deref() == Some(path)
+                && x.credential == credential
         };
         let named = |operation: &str| -> bool {
             r["methods"]

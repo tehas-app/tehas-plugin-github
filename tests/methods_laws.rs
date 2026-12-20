@@ -760,11 +760,13 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         }),
     );
 
-    // The proposal: the reads, the uploads, the tree, the commit, the
-    // branch made and the change opened over the absent branch; and,
+    // The proposal: the reads, the tree carrying the file as content,
+    // the commit, the branch made and the change opened over the absent
+    // branch; the one blob of the file the tree's body will not carry;
     // over a standing branch a `same-shape` rule may not move, the
-    // compare. The one file answers through the realm's `Files` seam by
-    // its sum, the bytes the laws' recording promises.
+    // compare; and the move of the standing branch the rule may take.
+    // The files answer through the realm's `Files` seam by their sums,
+    // the bytes each sum promises.
     let base = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4";
     let branch = "tehas/finish-7";
     let propose_change = || wit::NewChange {
@@ -800,6 +802,7 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             branch,
             "Propose finish 7",
             "src/widget.rs",
+            "big.bin",
         ])
     };
     let propose_fake = || {
@@ -825,6 +828,10 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             .on(
                 "git.ref",
                 ok(201, recorded("writes_propose", "ref-at-commit.json")),
+            )
+            .on(
+                "git.ref.update",
+                ok(200, recorded("writes_propose", "ref-at-commit.json")),
             )
             .on(
                 "pulls.create",
@@ -860,16 +867,52 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             })),
         ),
     );
+    // The file the tree's one body will not carry goes as the call's
+    // one blob before the tree names it by its sha.
+    let mut blobbed = proposal(out::Takeover::Never);
+    blobbed.files = vec![(
+        "big.bin".to_string(),
+        out::Sum {
+            sha256: "1c".repeat(32),
+            len: "3500000".to_string(),
+        },
+    )];
+    add(
+        "code-host-writes.propose",
+        propose_asked(propose_fake().under("code-host-writes.propose"), &blobbed),
+    );
+    // The standing branch the `same-shape` rule may move: the compare
+    // finds the one commit of the proposal's message, and the branch is
+    // moved by the force update.
+    add(
+        "code-host-writes.propose",
+        propose_asked(
+            propose_fake()
+                .instead(
+                    "git.ref.get",
+                    ok(200, recorded("writes_propose", "ref-there.json")),
+                )
+                .on(
+                    "git.compare",
+                    ok(200, recorded("writes_propose", "compare-one.json")),
+                )
+                .under("code-host-writes.propose"),
+            &proposal(out::Takeover::SameShape(out::TakeoverSameShape {
+                message: "Propose finish 7".to_string(),
+            })),
+        ),
+    );
     out
 }
 
-/// The realm's `Files` seam for the method drives: the one file the
-/// proposal names, its bytes whole in one answer.
+/// The realm's `Files` seam for the method drives: every sum asked
+/// answers the bytes it promises, whatever their length, so a file of
+/// any promised size is read whole.
 struct OneFile;
 
 impl writes_propose::Files for OneFile {
-    fn read(&mut self, _: &out::Sum, _: u32, _: u32) -> Did<Vec<u8>> {
-        Ok(b"Widget.\n".to_vec())
+    fn read(&mut self, _: &out::Sum, _: u32, len: u32) -> Did<Vec<u8>> {
+        Ok(vec![b'x'; usize::try_from(len).unwrap_or(usize::MAX)])
     }
 }
 

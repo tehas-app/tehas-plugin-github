@@ -166,15 +166,21 @@ impl wit_site::GuestBlueprints for Blueprints {
         Ok(edits_within(answers, bound))
     }
 
+    /// The site's search beside the tickets' own: the one-page document
+    /// asked with the string the component composes itself from the
+    /// caller's words, the place and the state, the named instance's
+    /// repository first and whole ([`Handle::search_call`]); the host
+    /// fills the `first` alone. No naming and no word of the caller
+    /// refuse before any ask, as the tickets' search does.
     fn search(
         &self,
-        _words: String,
-        _within: wit_site::Within,
-        _open: Option<bool>,
+        words: String,
+        within: wit_site::Within,
+        open: Option<bool>,
         first: u32,
     ) -> Answer<wit_site::TookBlueprintHit> {
-        let (took, given) =
-            self.read_words("blueprints", "search", no_words(), read_blueprint_hits)?;
+        let call = self.search_call("blueprints", &words, within, open)?;
+        let (took, given) = self.read_words("blueprints", "search", call, read_blueprint_hits)?;
         self.at_most("blueprints", given, first)?;
         Ok(took)
     }

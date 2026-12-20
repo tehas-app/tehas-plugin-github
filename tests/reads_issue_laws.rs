@@ -10,6 +10,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
+mod real_table;
+
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as wit_out;
 use github_adapter::reads_rest::issue::{self as reads_issue, Answered, Ask};
@@ -46,9 +48,11 @@ struct Fake {
     /// The variables each call carried, beside [`Fake::asked`] in the
     /// same order: empty on every ask of these reads, save the body
     /// edit document of a read that knows its number
-    /// (tehas-app/tehas-plugin-github#196) and the by-number edits
-    /// walk, which carries the number and its page mark
-    /// (tehas-app/tehas-plugin-github#133).
+    /// (tehas-app/tehas-plugin-github#196), the by-number edits walk,
+    /// which carries the number and its page mark
+    /// (tehas-app/tehas-plugin-github#133), and the board's files
+    /// question of the change read, which carries the change's own
+    /// number (tehas-app/tehas-plugin-github#305).
     vars: Vec<(String, Vec<(String, String)>)>,
 }
 
@@ -108,15 +112,27 @@ impl Ask for Fake {
         // Every ask of these reads carries no variable of its own,
         // save the body edit document of a read that knows its
         // number, which carries the number with the question
-        // (tehas-app/tehas-plugin-github#196), and the by-number
-        // edits walk, which carries the number and, past the first
-        // page, the cursor the last page gave
-        // (tehas-app/tehas-plugin-github#133).
+        // (tehas-app/tehas-plugin-github#196), the by-number edits
+        // walk, which carries the number and, past the first page,
+        // the cursor the last page gave
+        // (tehas-app/tehas-plugin-github#133), and the board's files
+        // question of the change read, which carries the change's own
+        // number (tehas-app/tehas-plugin-github#305).
         if operation == "BodyEdit" {
             assert_eq!(
                 call.variables.len(),
                 1,
                 "the body document carries its number alone"
+            );
+            assert_eq!(
+                call.variables[0].0, "number",
+                "the carried word is the number"
+            );
+        } else if operation == "BoardMoreFiles" {
+            assert_eq!(
+                call.variables.len(),
+                1,
+                "the board files question carries its number alone"
             );
             assert_eq!(
                 call.variables[0].0, "number",
@@ -799,18 +815,14 @@ fn comments_past_the_bound_or_past_the_page_are_cut() {
     let mut next = Fake::default().with("issues.get", recorded("issues-get-7.json"));
     next.answer(
         "tickets.notes",
-        Ok(answered(
-            vec![(
-                "Link".to_string(),
-                "<https://api.github.com/x?page=2>; rel=\"next\"".to_string(),
-            )],
-            recorded("comments-7.json"),
-        )),
+        Ok(answered(link_next(2), recorded("comments-7.json"))),
     );
-    assert_eq!(
-        reads_issue::comments(&mut next, "7", 100).err(),
-        Some(Outcome::Unread(Unread::Cut))
+    next.answer(
+        "tickets.notes",
+        Ok(answered(Vec::new(), talk_page(Vec::new()))),
     );
+    let got = reads_issue::comments(&mut next, "7", 100).expect("the next page ends the walk");
+    assert_eq!(got.len(), 2, "the page that says nothing ends the walk");
 
     let mut more = json("issues-get-7.json");
     more["comments"] = 0.into();
@@ -822,7 +834,118 @@ fn comments_past_the_bound_or_past_the_page_are_cut() {
         Some(Outcome::Unread(Unread::Cut)),
         "the page holds more than the bound though the count said none"
     );
-    assert_eq!(drift.asked[1].2, page("1", "1"), "a page of the bound");
+    assert_eq!(
+        drift.asked[1].2,
+        page("100", "1"),
+        "the route's own page of a hundred"
+    );
+}
+
+/// The Link header of a page that names the next.
+fn link_next(page: usize) -> Vec<(String, String)> {
+    vec![(
+        "Link".to_string(),
+        format!("<https://api.github.com/x?page={page}>; rel=\"next\""),
+    )]
+}
+
+/// A page of the planted thousand: a hundred comments, ids from `from`,
+/// the Link header naming the next page where one stands.
+fn talk_pages(from: u64, next: bool) -> Result<Answered, Outcome> {
+    let items = (0..100u64)
+        .map(|i| talk_comment(from + i, MADE, MADE, "Lee"))
+        .collect();
+    let headers = if next { link_next(2) } else { Vec::new() };
+    Ok(answered(headers, talk_page(items)))
+}
+
+/// The walk of the blueprint's comments: pages of the route's own
+/// hundred, the page numbers rising, until a page says nothing follows
+/// it. A thousand comments read whole in ten page requests of the
+/// call's own hundred, each page asked of a hundred.
+#[test]
+fn the_walk_of_the_blueprints_comments_reads_a_thousand_in_ten_page_requests() {
+    let mut count = json("issues-get-7.json");
+    count["comments"] = 1000.into();
+    let mut host = Fake::default().with("issues.get", count.to_string().into_bytes());
+    for p in 0..10u64 {
+        host.answer("tickets.notes", talk_pages(p * 100 + 1, p < 9));
+    }
+    let got = reads_issue::comments(&mut host, "7", 1000).expect("the thousand read whole");
+    assert_eq!(got.len(), 1000, "every comment of the ten pages held");
+    let pages: Vec<_> = host
+        .asked
+        .iter()
+        .filter(|(op, _, _)| op == "tickets.notes")
+        .collect();
+    assert_eq!(pages.len(), 10, "ten page requests, no more");
+    for (p, asked) in pages.iter().enumerate() {
+        assert_eq!(
+            asked.2,
+            page("100", &(p + 1).to_string()),
+            "the route's hundred"
+        );
+    }
+}
+
+/// A comment the pages tell twice is the read's
+/// `Unread(Inconsistent)`: the ids must rise from the one before, and
+/// the twice way asks the read once more and the second word stands.
+#[test]
+fn a_comment_told_twice_by_the_pages_leaves_the_second_inconsistent_standing() {
+    let mut count = json("issues-get-7.json");
+    count["comments"] = 4.into();
+    let mut host = Fake::default().with("issues.get", count.to_string().into_bytes());
+    let page = talk_pages(1, true)
+        .map(|a| answered(a.headers, a.body))
+        .unwrap();
+    host.answer("tickets.notes", Ok(page));
+    let got = reads_issue::comments(&mut host, "7", 100);
+    assert_eq!(got.err(), Some(Outcome::Unread(Unread::Inconsistent)));
+    let pages = host
+        .asked
+        .iter()
+        .filter(|(op, _, _)| op == "tickets.notes")
+        .count();
+    assert_eq!(
+        pages, 4,
+        "the twice way asks the pages once more, no third time"
+    );
+}
+
+/// The walk cuts at the caller's bound: a page taken past it answers
+/// `Unread(Cut)`, never a short list handed over.
+#[test]
+fn the_walk_of_the_blueprints_comments_cuts_at_the_bound() {
+    let mut count = json("issues-get-7.json");
+    count["comments"] = 150.into();
+    let mut host = Fake::default().with("issues.get", count.to_string().into_bytes());
+    host.answer("tickets.notes", talk_pages(1, true));
+    host.answer("tickets.notes", talk_pages(101, false));
+    let got = reads_issue::comments(&mut host, "7", 150);
+    assert_eq!(got.err(), Some(Outcome::Unread(Unread::Cut)));
+    let pages = host
+        .asked
+        .iter()
+        .filter(|(op, _, _)| op == "tickets.notes")
+        .count();
+    assert_eq!(pages, 2, "the bound cuts during the walk, never past it");
+}
+
+/// The one count of the call is shared by the walk's pages: the
+/// hundredth request is never issued, the read that would ask it
+/// answers `Unread(Cut)` before the host cuts it off.
+#[test]
+fn the_walk_spends_the_calls_room_and_the_further_ask_answers_cut() {
+    let mut count = json("issues-get-7.json");
+    count["comments"] = 100_000.into();
+    let mut host = Fake::default().with("issues.get", count.to_string().into_bytes());
+    for p in 0..120u64 {
+        host.answer("tickets.notes", talk_pages(p * 100 + 1, true));
+    }
+    let got = reads_issue::comments(&mut host, "7", 100_000);
+    assert_eq!(got.err(), Some(Outcome::Unread(Unread::Cut)));
+    assert_eq!(host.asked.len(), 99, "the read issues no hundredth request");
 }
 
 /// A comment the page says was touched asks the by-number document
@@ -1772,15 +1895,37 @@ fn a_change_is_read_whole_in_the_factorys_order() {
         change.reviews[1].notes[0].path, None,
         "its text is a note of the whole change"
     );
-    // The question's words came with nothing of the call's own.
+    // The two persisted questions give no argument and no query of the
+    // call; the board's files carry the change's own number as their
+    // one variable, and the editors' question carries nothing at all,
+    // its number the word of the route's argument that the host fills.
     for (op, arguments, query) in &host.asked {
         if op == "BoardMoreFiles" || op == "ChangeEdits" {
             assert!(
                 arguments.is_empty() && query.is_empty(),
-                "{op}: a persisted question gives no word"
+                "{op}: a persisted question gives no argument and no query"
             );
         }
     }
+    let files = host
+        .vars
+        .iter()
+        .find(|(op, _)| op == "BoardMoreFiles")
+        .expect("the files question was asked");
+    assert_eq!(
+        files.1,
+        vec![("number".to_string(), "7".to_string())],
+        "the board's files carry the change's own number"
+    );
+    let edits = host
+        .vars
+        .iter()
+        .find(|(op, _)| op == "ChangeEdits")
+        .expect("the editors' question was asked");
+    assert!(
+        edits.1.is_empty(),
+        "the editors' question carries no word: the host fills its number"
+    );
 }
 
 /// More than the bound, or more files than the site ever lists, is the
@@ -3398,4 +3543,92 @@ fn the_work_item_digest_carries_the_authors_standing() {
         standing(&item.ticket.digest),
         format!("{:?}", Some(wit_out::Relation::Collaborator))
     );
+}
+
+/// The real-table law of the blueprint walk: every send of a touched
+/// comment page stands under the entry that serves the blueprint,
+/// judged against the generated table. The pages of the talk and the
+/// editors' walk carry only words the table lets the component give,
+/// each of the kind the table names, and no word of the instance or
+/// of the call leaves with them (tehas-app/tehas-plugin-github#305).
+#[test]
+fn the_blueprint_walk_sends_only_words_of_the_table() {
+    let body = json("comments-7-touched.json")[0]["body"]
+        .as_str()
+        .expect("the touched comment names its body")
+        .to_string();
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("tickets.notes", recorded("comments-7-touched.json"))
+        .with_walk(
+            vec![walk_node_body(
+                2501240001,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                &body,
+            )],
+            false,
+            None,
+        );
+    reads_issue::comments(&mut host, "7", 100).expect("the page is served whole");
+    assert_eq!(
+        host.operations(),
+        ["issues.get", "tickets.notes", "IssueCommentEdits"],
+        "the walk asks its three questions"
+    );
+    let table = real_table::table();
+    for (at, (operation, arguments, query)) in host.asked.iter().enumerate() {
+        let send = real_table::Send {
+            arguments,
+            query,
+            variables: &host.vars[at].1,
+        };
+        real_table::judge(&table, "blueprints.several", operation, &send).unwrap_or_else(|why| {
+            panic!("the blueprint walk falls the table law on {operation}: {why}")
+        });
+    }
+}
+
+/// The real-table law over the whole change read: every send of the
+/// read stands under the entry that serves the change, judged against
+/// the generated table: the pull read, the notes read, the reviews,
+/// the comments, the board's files and the editors' question
+/// (tehas-app/tehas-plugin-github#305). The board's files carry the
+/// change's own number, the adapter word the route demands of the
+/// component; only a cursor of a walk's first page may stand unwritten,
+/// and no other adapter word of a route may. As a red record this law
+/// falls the moment that number leaves the files ask.
+#[test]
+fn the_change_read_sends_only_words_of_the_table() {
+    let mut host = Fake::default()
+        .with("pulls.get", pull_body(&[]))
+        .with("tickets.notes", notes_body(2, 901))
+        .with("BoardMoreFiles", files_body(2, false))
+        .with("pulls.reviews", reviews_body())
+        .with("pulls.review_comments", review_notes_body())
+        .with("ChangeEdits", edits_body(HEAD, "2026-11-03T11:00:00Z"));
+    reads_issue::change(&mut host, "7", 100).expect("the change reads whole");
+    assert_eq!(
+        host.operations(),
+        [
+            "pulls.get",
+            "tickets.notes",
+            "BoardMoreFiles",
+            "pulls.reviews",
+            "pulls.review_comments",
+            "ChangeEdits",
+        ],
+        "the six questions of the whole read, the last the editors'"
+    );
+    let table = real_table::table();
+    for (at, (operation, arguments, query)) in host.asked.iter().enumerate() {
+        let send = real_table::Send {
+            arguments,
+            query,
+            variables: &host.vars[at].1,
+        };
+        real_table::judge(&table, "code-host.change", operation, &send).unwrap_or_else(|why| {
+            panic!("the change read falls the table law on {operation}: {why}")
+        });
+    }
 }

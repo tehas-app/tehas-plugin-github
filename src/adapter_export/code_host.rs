@@ -1,6 +1,40 @@
 use super::*;
 use crate::reads_rest::issue::Ask;
 use serde_json::Value;
+use std::collections::BTreeSet;
+
+/// The pages the whole releases walk turns at most, the walk's own cap
+/// beside the board walker's: a list still saying more at the cap is
+/// `Unread(Cut)`, never a part of it handed over as the whole.
+const RELEASE_PAGES_MAX: usize = 50;
+
+/// The pages the whole tags walk turns at most, the walk's own cap
+/// beside the board walker's: a list still saying more at the cap is
+/// `Unread(Cut)`, never a part of it handed over as the whole.
+const TAG_PAGES_MAX: usize = 50;
+
+/// How the tags walk stopped short of the whole: a rule of the walk
+/// told as it stands, the moved count that asks the read once more, or
+/// a failed ask the tally already holds its row for.
+enum Stopped {
+    Rule(Outcome),
+    Drift,
+    Asked(wit_site::Outcome),
+}
+
+/// The words of one page of the tags walk: the mark the page before
+/// answered, where one stands. The first page names none.
+fn tags_call(cursor: Option<&str>) -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: cursor
+            .map(|mark| vec![("after".to_string(), mark.to_string())])
+            .unwrap_or_default(),
+        body: None,
+        trigger: None,
+    }
+}
 
 /// The reader of the may-write read: whether the account may write,
 /// as the factory's `may_write_of` reads the permission answer
@@ -32,6 +66,16 @@ fn read_may_write(_headers: &[(String, String)], body: &[u8]) -> Got<bool> {
 /// kept whole at this seam).
 fn read_recent_tags(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::TookTag> {
     crate::reads_graphql::recent_tags(body)
+}
+
+/// The reader of one page of the tags walk: the page's own count, its
+/// word on whether more follows and its cursor to read on from, the
+/// page's tags, under [`crate::reads_graphql::tags_page`].
+fn read_tags_page(
+    _headers: &[(String, String)],
+    body: &[u8],
+) -> Got<crate::reads_graphql::TagsPage> {
+    crate::reads_graphql::tags_page(body)
 }
 
 impl CodeHost {
@@ -98,6 +142,115 @@ impl CodeHost {
         }
         taken.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
         self.within("code_host", taken, bound)
+    }
+
+    /// The walk of the whole releases list: the first page as today,
+    /// and while a page's Link header names a next the walk asks the
+    /// next page number, every release held once, a release the pages
+    /// tell twice stopping the walk as `Unread(Inconsistent)`. The list
+    /// ends on a page that names no next; more kept than the bound is
+    /// `Unread(Cut)` with none of the list handed over, never a short
+    /// list, and a list still saying more at [`RELEASE_PAGES_MAX`] pages
+    /// is the cut too. Stops travel unrecorded like the tags walk's:
+    /// [`CodeHost::releases`] records the word that stands.
+    fn releases_walked(&self, bound: wit_site::Bound) -> Result<wit_site::WholeRelease, Stopped> {
+        let size = bound.clamp(1, PAGE_SIZE_MAX);
+        let mut taken: wit_site::WholeRelease = Vec::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut pages = 0usize;
+        loop {
+            let page = match self.read_words(
+                "code_host",
+                "releases",
+                releases_words(size, pages + 1),
+                crate::reads_rest::recent_releases,
+            ) {
+                Ok(page) => page,
+                Err(outcome) => return Err(Stopped::Asked(outcome)),
+            };
+            pages += 1;
+            for release in page.items {
+                if !seen.insert(release.id.clone()) {
+                    return Err(Stopped::Rule(Outcome::Unread(Unread::Inconsistent)));
+                }
+                taken.push(release);
+            }
+            if taken.len() > bound as usize {
+                return Err(Stopped::Rule(Outcome::Unread(Unread::Cut)));
+            }
+            if !page.more {
+                break;
+            }
+            if pages >= RELEASE_PAGES_MAX {
+                return Err(Stopped::Rule(Outcome::Unread(Unread::Cut)));
+            }
+        }
+        Ok(taken)
+    }
+
+    /// The walk of the whole tags list: the pages of `Tags` turned
+    /// under the marks the pages themselves answered, the first page
+    /// naming no cursor of its own. The first page pins the count the
+    /// site says the list holds; a page whose count moved between the
+    /// pages stopped the walk as moved, a cursor the pages repeat and a
+    /// tag told twice stop it as `Unread(Inconsistent)` kept where they
+    /// stand, and more taken than the bound, or a list still saying more
+    /// at [`TAG_PAGES_MAX`] pages, stop it as `Unread(Cut)`: never a
+    /// part of the list handed over as the whole. A page saying more
+    /// names the cursor to read on from, of the host's own shape for
+    /// the word or the ports' `Refused(Invalid)`.
+    fn tags_walked(&self, bound: wit_site::Bound) -> Result<wit_site::WholeTag, Stopped> {
+        let mut taken: wit_site::WholeTag = Vec::new();
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut cursors: BTreeSet<String> = BTreeSet::new();
+        let mut total: Option<u64> = None;
+        let mut pages = 0usize;
+        let mut cursor: Option<String> = None;
+        loop {
+            let page = match self.read_words(
+                "code_host",
+                "tags",
+                tags_call(cursor.as_deref()),
+                read_tags_page,
+            ) {
+                Ok(page) => page,
+                Err(outcome) => return Err(Stopped::Asked(outcome)),
+            };
+            pages += 1;
+            match total {
+                None => total = Some(page.total),
+                Some(pin) if pin != page.total => return Err(Stopped::Drift),
+                Some(_) => {}
+            }
+            for tag in page.tags {
+                if !seen.insert(tag.name.clone()) {
+                    return Err(Stopped::Rule(Outcome::Unread(Unread::Inconsistent)));
+                }
+                taken.push(tag);
+            }
+            if taken.len() > bound as usize {
+                return Err(Stopped::Rule(Outcome::Unread(Unread::Cut)));
+            }
+            if !page.more {
+                break;
+            }
+            let next = page
+                .cursor
+                .ok_or(Stopped::Rule(Outcome::Unread(Unread::Malformed)))?;
+            crate::routes::check_value("cursor", &next)
+                .map_err(|_| Stopped::Rule(Outcome::Refused(Refusal::Invalid)))?;
+            if !cursors.insert(next.clone()) {
+                return Err(Stopped::Rule(Outcome::Unread(Unread::Inconsistent)));
+            }
+            if pages >= TAG_PAGES_MAX {
+                return Err(Stopped::Rule(Outcome::Unread(Unread::Cut)));
+            }
+            cursor = Some(next);
+        }
+        if taken.len() as u64 != total.unwrap_or_default() {
+            return Err(Stopped::Drift);
+        }
+        Ok(taken)
     }
 }
 
@@ -487,12 +640,25 @@ impl wit_site::GuestCodeHost for CodeHost {
         Ok(Some(held))
     }
 
-    /// A served persisted read: the body names `Tags` and gives no
-    /// variable, and the 2xx answer reads into the ports' whole of
-    /// tags: no page that may hold more is answered as whole.
+    /// A served persisted read: the body names `Tags`, and the whole
+    /// list arrives by walking its pages under [`CodeHost::tags_walked`],
+    /// the component giving the page mark alone from the second page.
+    /// The one word that asks the whole read once more is the moved
+    /// count: the second word then stands, whole or
+    /// `Unread(Inconsistent)`; every other stop stands as told.
     fn tags(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeTag> {
-        let tags = self.read_words("code_host", "tags", no_words(), read_tags)?;
-        self.within("code_host", tags, bound)
+        let walked = match self.tags_walked(bound) {
+            Err(Stopped::Drift) => self.tags_walked(bound),
+            other => other,
+        };
+        match walked {
+            Ok(tags) => Ok(tags),
+            Err(Stopped::Drift) => {
+                Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)))
+            }
+            Err(Stopped::Rule(outcome)) => Err(self.recorded("code_host", outcome)),
+            Err(Stopped::Asked(outcome)) => Err(outcome),
+        }
     }
 
     /// The newest `first` tags, answered whole over the time-ordered
@@ -544,17 +710,27 @@ impl wit_site::GuestCodeHost for CodeHost {
 
     /// A served read: the caller's word is the list's size under the
     /// route's listed key; the 2xx answer reads into the ports' whole
-    /// of releases, and every other arm reads by the two tables. One
-    /// page: a Link that names a next page, or more releases than the
-    /// bound, is `Unread(Cut)`.
+    /// of releases by the walk of [`CodeHost::releases_walked`], and
+    /// every other arm reads by the two tables. The one word that asks
+    /// the whole walk once more is a release the pages told twice: a
+    /// release published between two pages pushes the last one of a
+    /// page onto the next, and the second word of the walk then stands,
+    /// whole or `Unread(Inconsistent)`; every other stop stands as told.
     fn releases(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeRelease> {
-        let releases = self.read_words(
-            "code_host",
-            "releases",
-            releases_words(bound),
-            crate::reads_rest::releases,
-        )?;
-        self.within("code_host", releases, bound)
+        let walked = match self.releases_walked(bound) {
+            Err(Stopped::Rule(Outcome::Unread(Unread::Inconsistent))) => {
+                self.releases_walked(bound)
+            }
+            other => other,
+        };
+        match walked {
+            Ok(releases) => Ok(releases),
+            Err(Stopped::Rule(outcome)) => Err(self.recorded("code_host", outcome)),
+            Err(Stopped::Drift) => {
+                Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)))
+            }
+            Err(Stopped::Asked(outcome)) => Err(outcome),
+        }
     }
 
     /// A served read: the caller's word is the size of the page under

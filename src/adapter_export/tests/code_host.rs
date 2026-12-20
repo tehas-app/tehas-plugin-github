@@ -309,6 +309,149 @@ fn the_recent_releases_take_their_first_and_answer_more_from_the_link() {
     assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
 }
 
+/// One page of the planted releases world: the releases numbered
+/// `from` to `to`, and the Link header naming page `next` as the next
+/// one where it is given.
+fn releases_page(from: u64, to: u64, next: Option<u32>) -> Result<Answer, Error> {
+    let items: Vec<String> = (from..=to)
+        .map(|i| {
+            format!(
+                r#"{{"id":{i},"tag_name":"v{i}","name":null,"draft":false,"prerelease":false,"published_at":"2026-11-26T14:09:53Z","body":null,"assets":[],"html_url":"https://github.com/acme/widget/releases/tag/v{i}"}}"#
+            )
+        })
+        .collect();
+    Ok(Answer {
+        status: 200,
+        headers: next.map_or_else(Vec::new, |page| {
+            vec![(
+                "link".to_string(),
+                format!(
+                    "<https://api.github.com/repos/acme/widget/releases?page={page}>; rel=\"next\""
+                ),
+            )]
+        }),
+        body: format!("[{}]", items.join(",")).into_bytes(),
+    })
+}
+
+/// The planted world of a hundred and seventy one releases answers
+/// whole: the walk asks the first page of a hundred, reads its Link
+/// header name a next, asks the second page number, and the second
+/// page names none. Two pages, a hundred and seventy one items, two
+/// requests, nothing cut.
+#[test]
+fn a_hundred_and_seventy_one_releases_answer_whole_in_two_pages_and_two_requests() {
+    let (got, asked) = through(
+        vec![
+            releases_page(1, 100, Some(2)),
+            releases_page(101, 171, None),
+        ],
+        || CodeHost::default().releases(200),
+    );
+    let all = got.expect("the list of a hundred and seventy one answers whole");
+    assert_eq!(all.len(), 171, "the pages sum to the list");
+    assert_eq!(asked.len(), 2, "one request a page, the walk asks no more");
+    assert_eq!(
+        asked[0].query,
+        [
+            ("per_page".to_string(), "100".to_string()),
+            ("page".to_string(), "1".to_string())
+        ]
+    );
+    assert_eq!(
+        asked[1].query,
+        [
+            ("per_page".to_string(), "100".to_string()),
+            ("page".to_string(), "2".to_string())
+        ]
+    );
+}
+
+/// The walk holds every release once and cuts at the caller's bound,
+/// never handing over a short list: a second page that carries the
+/// keeps past the bound is `Unread(Cut)`, a release the pages tell
+/// twice is `Unread(Inconsistent)`, and a list still saying more at the
+/// walk's own page cap is the cut too. A release the pages tell twice
+/// asks the whole walk once more, and the second word stands.
+#[test]
+fn the_releases_walk_cuts_at_the_bound_the_cap_and_a_release_told_twice() {
+    let (got, asked) = through(
+        vec![releases_page(1, 2, Some(2)), releases_page(3, 4, None)],
+        || CodeHost::default().releases(2),
+    );
+    assert!(unread_as(&got.expect_err("over the bound"), Unread::Cut));
+    assert_eq!(
+        asked.len(),
+        2,
+        "the cut comes when the keeps pass the bound"
+    );
+    let (got, asked) = through(
+        vec![
+            releases_page(1, 2, Some(2)),
+            releases_page(2, 3, None),
+            releases_page(1, 2, Some(2)),
+            releases_page(2, 3, None),
+        ],
+        || CodeHost::default().releases(200),
+    );
+    assert!(
+        unread_as(
+            &got.expect_err("a release told twice"),
+            Unread::Inconsistent
+        ),
+        "the second copy of a release, once more told, is no answer"
+    );
+    assert_eq!(asked.len(), 4, "the whole walk is asked once more");
+    let running: Vec<Result<Answer, Error>> = (1..=50u32)
+        .map(|page| releases_page(page as u64, page as u64, Some(page + 1)))
+        .collect();
+    let (got, asked) = through(running, || CodeHost::default().releases(100));
+    assert!(
+        unread_as(&got.expect_err("still running at the cap"), Unread::Cut),
+        "a list still saying more at the cap is the cut, not a part"
+    );
+    assert_eq!(asked.len(), 50, "the walk turns no page past the cap");
+}
+
+/// A release published between two pages pushes the last one of page
+/// one onto page two: the walk would see it twice and refuse. As the
+/// tags walk does, the whole walk is asked once more: the settled
+/// pages answer whole in four requests. A release the pages keep
+/// telling twice leaves the second `Unread(Inconsistent)` standing,
+/// the walk asking its pages once more and no more.
+#[test]
+fn a_release_published_between_the_pages_is_walked_once_more() {
+    let (got, asked) = through(
+        vec![
+            releases_page(2, 4, Some(2)),
+            releases_page(4, 6, None),
+            releases_page(3, 5, Some(2)),
+            releases_page(6, 8, None),
+        ],
+        || CodeHost::default().releases(200),
+    );
+    let all = got.expect("the once more answers the shifting list whole");
+    assert_eq!(all.len(), 6, "the six releases of the settled pages");
+    assert_eq!(asked.len(), 4, "two pages, the whole walk once more");
+    let (got, asked) = through(
+        vec![
+            releases_page(1, 2, Some(2)),
+            releases_page(2, 3, None),
+            releases_page(1, 2, Some(2)),
+            releases_page(2, 3, None),
+        ],
+        || CodeHost::default().releases(200),
+    );
+    assert!(
+        unread_as(
+            &got.expect_err("the second word stands"),
+            Unread::Inconsistent
+        ),
+        "a release told twice in both readings is no answer"
+    );
+    assert_eq!(asked.len(), 4, "the walk asks its pages once more, no more");
+}
+
 /// The file of a release, a sink: the limit word is checked before
 /// any request, a size past the route's own cap refused there, the
 /// release of the tag is read and held, and the file named must be
@@ -720,6 +863,153 @@ fn a_failing_recent_tags_read_fails_the_call() {
         word(&crate::bindings::outcome_to_world(Outcome::Forbidden))
     );
     asked_time_ordered_tags(&asked);
+}
+
+/// One page of the planted tags world: `count` tags named by `mark`,
+/// the count the site says the list holds, and the page info's own
+/// word on whether more follows and with what cursor to read on from.
+fn tags_answer(total: u64, mark: &str, count: u64, more: bool, cursor: Option<&str>) -> Vec<u8> {
+    let nodes: Vec<String> = (0..count)
+        .map(|i| {
+            format!(
+                r#"{{"name":"{mark}{i}","target":{{"__typename":"Commit","oid":"0123456789abcdef0123456789abcdef01234567"}}}}"#
+            )
+        })
+        .collect();
+    let end = cursor.map_or_else(|| "null".to_string(), |c| format!("\"{c}\""));
+    format!(
+        r#"{{"data":{{"repository":{{"refs":{{"totalCount":{total},"pageInfo":{{"hasNextPage":{more},"endCursor":{end}}},"nodes":[{}]}}}}}}}}"#,
+        nodes.join(",")
+    )
+    .into_bytes()
+}
+
+/// The tags read walks its pages under the one walker's rules: the
+/// first page names no cursor, the second asks under the cursor the
+/// page before gave, and the list ends where a page says nothing
+/// follows. Two pages answer a hundred and fifty one tags in two
+/// requests, the first carrying no word of its own.
+#[test]
+fn the_tags_walk_turns_the_pages_under_the_cursor_the_page_gives() {
+    let first = tags_answer(151, "a", 100, true, Some("c1"));
+    let second = tags_answer(151, "b", 51, false, None);
+    let (got, asked) = through(
+        vec![answered(200, &[], &first), answered(200, &[], &second)],
+        || CodeHost::default().tags(200),
+    );
+    let all = got.expect("the list of a hundred and fifty one tags answers whole");
+    assert_eq!(all.len(), 151, "the pages sum to the count pinned");
+    assert_eq!(asked.len(), 2, "one request a page");
+    assert_eq!(operation_of(&asked[0]), "Tags");
+    let body: serde_json::Value =
+        serde_json::from_slice(asked[0].body.as_deref().expect("a graphql body")).expect("json");
+    assert_eq!(
+        body["variables"],
+        serde_json::json!({}),
+        "the first page names no cursor"
+    );
+    let body: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_deref().expect("a graphql body")).expect("json");
+    assert_eq!(
+        body["variables"],
+        serde_json::json!({ "after": "c1" }),
+        "the walk carries the page mark alone"
+    );
+}
+
+/// The walk's refusals and cuts, each by the one walker's rules: a
+/// cursor that repeats is `Unread(Inconsistent)`, a count that moves
+/// between pages asks the whole read once more and the second move
+/// stands, a list the caller will not take cuts at the bound, and a
+/// list still saying more at the walk's own page cap is the cut.
+#[test]
+fn the_tags_walk_refuses_a_repeat_a_drift_and_cuts_at_the_bound_and_cap() {
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &tags_answer(151, "a", 100, true, Some("c1"))),
+            answered(200, &[], &tags_answer(151, "b", 51, true, Some("c1"))),
+        ],
+        || CodeHost::default().tags(200),
+    );
+    assert!(
+        unread_as(&got.expect_err("a cursor told twice"), Unread::Inconsistent),
+        "the walk refuses a cursor the pages repeat"
+    );
+    assert_eq!(asked.len(), 2, "the refusal stops the walk where it stands");
+    let drift = || {
+        vec![
+            answered(200, &[], &tags_answer(200, "a", 100, true, Some("c1"))),
+            answered(200, &[], &tags_answer(199, "b", 100, true, Some("c2"))),
+            answered(200, &[], &tags_answer(200, "a", 100, true, Some("c1"))),
+            answered(200, &[], &tags_answer(200, "b", 100, false, None)),
+        ]
+    };
+    let (got, asked) = through(drift(), || CodeHost::default().tags(200));
+    let all = got.expect("the moved count is asked once more and the second stands whole");
+    assert_eq!(all.len(), 200, "the read made once more answers whole");
+    assert_eq!(
+        asked.len(),
+        4,
+        "two attempts of two pages, the walk asks no more"
+    );
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &tags_answer(200, "a", 100, true, Some("c1"))),
+            answered(200, &[], &tags_answer(200, "b", 21, false, None)),
+        ],
+        || CodeHost::default().tags(120),
+    );
+    assert!(unread_as(&got.expect_err("over the bound"), Unread::Cut));
+    assert_eq!(
+        asked.len(),
+        2,
+        "the bound cuts, never a short list handed over"
+    );
+    let running: Vec<Result<Answer, Error>> = (1..=50u64)
+        .map(|page| {
+            answered(
+                200,
+                &[],
+                &tags_answer(
+                    5000,
+                    &format!("p{page}"),
+                    1,
+                    true,
+                    Some(&format!("c{page}")),
+                ),
+            )
+        })
+        .collect();
+    let (got, asked) = through(running, || CodeHost::default().tags(100));
+    assert!(
+        unread_as(&got.expect_err("still running at the cap"), Unread::Cut),
+        "a list still saying more at the cap is the cut, not a part"
+    );
+    assert_eq!(asked.len(), 50, "the walk turns no page past the cap");
+}
+
+/// The drift that stands: the read made once more moves again, and the
+/// second `Unread(Inconsistent)` is the answer, no third attempt made.
+#[test]
+fn a_tags_count_moving_twice_leaves_the_second_inconsistent_standing() {
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &tags_answer(200, "a", 100, true, Some("c1"))),
+            answered(200, &[], &tags_answer(199, "b", 100, false, None)),
+            answered(200, &[], &tags_answer(200, "a", 100, true, Some("c1"))),
+            answered(200, &[], &tags_answer(198, "b", 100, false, None)),
+        ],
+        || CodeHost::default().tags(200),
+    );
+    assert!(unread_as(
+        &got.expect_err("the second move stands"),
+        Unread::Inconsistent
+    ));
+    assert_eq!(
+        asked.len(),
+        4,
+        "the twice way asks the read once more, no third time"
+    );
 }
 
 #[test]

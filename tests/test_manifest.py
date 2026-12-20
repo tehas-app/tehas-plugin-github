@@ -144,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "20aecd545ee43c0c4161bc4abff6cfa8c65155902a2e301e08d5761474583aaa"
+ROUTES_SHA256 = "923cdbe00be651a2fa8944e87d6b733cf4aae3422d898c4379ead665a08c69cc"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -378,6 +378,12 @@ class Data(unittest.TestCase):
                     in ("IssueEventsLast", "PullEventsLast")
                     and name == "cursor"
                 ) or (
+                    # The apart history read of a busy queue ticket
+                    # asks by the number the component holds itself,
+                    # the word of the ticket the page vouched.
+                    route.get("operation") == "IssueEventsLast"
+                    and name == "number"
+                ) or (
                     # The changes walk: the page cursor the walked pulls
                     # list carries, on the list, its viewer twin and the
                     # two Bodies twins (tehas-app/tehas-plugin-github#145).
@@ -401,6 +407,18 @@ class Data(unittest.TestCase):
                     route.get("operation") == "BoardPullsFiles"
                     and name == "cursor"
                 ) or (
+                    # The open work queue walk: the page mark the walked
+                    # queue carries on its four documents, the words the
+                    # read speaks itself page to page.
+                    route.get("operation")
+                    in (
+                        "OpenWork",
+                        "OpenWorkEvents",
+                        "OpenWorkChanges",
+                        "OpenWorkEventsChanges",
+                    )
+                    and name == "cursor"
+                ) or (
                     route.get("operation") == "BoardMoreFiles"
                     and name in ("number", "files")
                 ) or (
@@ -411,26 +429,72 @@ class Data(unittest.TestCase):
                     route.get("operation") == "PullEventsLast"
                     and name in ("cursor", "number")
                 ) or (
+                    # The notes twins of the open work queue walk: the
+                    # page size and the note window the read halves and
+                    # names itself, beside the page mark the standing
+                    # documents already speak (tehas-app/
+                    # tehas-plugin-github#300).
+                    route.get("operation")
+                    in (
+                        "OpenWorkNotes",
+                        "OpenWorkChangesNotes",
+                        "OpenWorkEventsNotes",
+                        "OpenWorkEventsChangesNotes",
+                    )
+                    and name in ("cursor", "first", "notes")
+                ) or (
+                    # The one-ticket twin: the number no open-work port
+                    # call names, the window it holds and the mark it
+                    # walks back under, as the apart history read's own
+                    # number was ruled.
+                    route.get("operation") == "OneTicketNotes"
+                    and name in ("number", "notes", "before")
+                ) or (
                     # The walks of the filtered tickets reads: the page
                     # mark the walked pages carry, the stamp of the
                     # closed walk, and the search string of the walked
-                    # search and of the count.
+                    # search and of the count; the two marked twins ride
+                    # the same words as the plain documents, and the
+                    # walked parts of a ticket carry the page mark too.
                     route.get("operation")
                     in (
                         "IssueList",
+                        "IssueListMarked",
+                        "IssueParts",
                         "SearchIssuesPage",
                         "ClosedSince",
+                        "ClosedSinceMarked",
                         "DeltaIssues",
                         "DeltaPullsOldest",
+                        # The walked marks: the page mark the marks
+                        # walk carries on both labels documents.
+                        "LabelsHeld",
+                        "LabelsWithIds",
                     )
                     and name == "cursor"
                 ) or (
-                    route.get("operation") in ("ClosedSince", "DeltaIssues")
+                    route.get("operation")
+                    in ("ClosedSince", "ClosedSinceMarked", "DeltaIssues")
                     and name == "since"
                 ) or (
+                    # The label of the one mark the marked walks ask: the
+                    # one word the component composes itself, the host
+                    # knowing no label names of the site.
                     route.get("operation")
-                    in ("SearchIssuesPage", "SearchCount")
+                    in ("IssueListMarked", "ClosedSinceMarked")
+                    and name == "label"
+                ) or (
+                    # The search string the component composes itself,
+                    # from its own filter words: on the first page, on
+                    # the walked page and on the count.
+                    route.get("operation")
+                    in ("SearchIssues", "SearchIssuesPage", "SearchCount")
                     and name == "q"
+                ) or (
+                    # The tags walk: the page mark it carries on the
+                    # tags document and its time-ordered twin.
+                    route.get("operation") in ("Tags", "TagsByTime")
+                    and name == "after"
                 )
                 if variable.get("source") == "adapter":
                     self.assertIn(
@@ -440,6 +504,10 @@ class Data(unittest.TestCase):
                             ("IssueCommentEdits", "cursor", "cursor"),
                             ("BodyEdit", "number", "number"),
                             ("IssueEventsLast", "cursor", "cursor"),
+                            # the apart history read of a busy queue
+                            # ticket asks its own number, the word the
+                            # component speaks page to page.
+                            ("IssueEventsLast", "number", "number"),
                             ("PullEventsLast", "cursor", "cursor"),
                             ("BoardClosed", "after", "cursor"),
                             ("BoardClosed", "since", "datetime"),
@@ -450,25 +518,65 @@ class Data(unittest.TestCase):
                             ("BoardTargetClosers", "after", "cursor"),
                             ("BoardTargetClosers", "since", "datetime"),
                             ("IssueList", "cursor", "cursor"),
+                            ("IssueParts", "cursor", "cursor"),
+                            ("IssueListMarked", "cursor", "cursor"),
+                            ("IssueListMarked", "label", "label"),
                             ("SearchIssuesPage", "cursor", "cursor"),
+                            # the search string the component composes
+                            # itself, on the first page as on the
+                            # walked page and the count.
+                            ("SearchIssues", "q", "text(255)"),
                             ("SearchIssuesPage", "q", "text(255)"),
                             ("SearchCount", "q", "text(255)"),
                             ("ClosedSince", "cursor", "cursor"),
                             ("ClosedSince", "since", "datetime"),
+                            ("ClosedSinceMarked", "cursor", "cursor"),
+                            ("ClosedSinceMarked", "since", "datetime"),
+                            ("ClosedSinceMarked", "label", "label"),
                             ("DeltaIssues", "cursor", "cursor"),
                             ("DeltaIssues", "since", "datetime"),
                             ("DeltaPullsOldest", "cursor", "cursor"),
+                            # the page mark the marks walk carries on
+                            # both labels documents.
+                            ("LabelsHeld", "cursor", "cursor"),
+                            ("LabelsWithIds", "cursor", "cursor"),
         ("PullsList", "after", "cursor"),
         ("PullsListBodies", "after", "cursor"),
         ("PullsListViewer", "after", "cursor"),
         ("PullsListViewerBodies", "after", "cursor"),
         ("BoardPulls", "cursor", "cursor"),
         ("BoardPullsFiles", "cursor", "cursor"),
+        ("OpenWork", "cursor", "cursor"),
+        ("OpenWorkEvents", "cursor", "cursor"),
+        ("OpenWorkChanges", "cursor", "cursor"),
+        ("OpenWorkEventsChanges", "cursor", "cursor"),
+        # The notes twins: the page size and the note window the walk
+        # halves and names itself, beside the page mark (tehas-app/
+        # tehas-plugin-github#300).
+        ("OpenWorkNotes", "cursor", "cursor"),
+        ("OpenWorkNotes", "first", "number"),
+        ("OpenWorkNotes", "notes", "number"),
+        ("OpenWorkChangesNotes", "cursor", "cursor"),
+        ("OpenWorkChangesNotes", "first", "number"),
+        ("OpenWorkChangesNotes", "notes", "number"),
+        ("OpenWorkEventsNotes", "cursor", "cursor"),
+        ("OpenWorkEventsNotes", "first", "number"),
+        ("OpenWorkEventsNotes", "notes", "number"),
+        ("OpenWorkEventsChangesNotes", "cursor", "cursor"),
+        ("OpenWorkEventsChangesNotes", "first", "number"),
+        ("OpenWorkEventsChangesNotes", "notes", "number"),
+        # The one-ticket twin of the notes family: the number the read
+        # holds, its window, and the mark to walk back under.
+        ("OneTicketNotes", "number", "number"),
+        ("OneTicketNotes", "notes", "number"),
+        ("OneTicketNotes", "before", "cursor"),
         ("BoardMoreFiles", "number", "number"),
         ("BoardMoreFiles", "files", "cursor"),
         ("BoardOnePull", "number", "number"),
         ("PullEvents", "number", "number"),
         ("PullEventsLast", "number", "number"),
+        ("Tags", "after", "cursor"),
+        ("TagsByTime", "after", "cursor"),
                         ),
                         f"{route.get('operation')}: {name} is no ruled adapter word",
                     )

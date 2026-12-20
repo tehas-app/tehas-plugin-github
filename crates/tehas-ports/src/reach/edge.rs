@@ -561,17 +561,20 @@ impl Exact {
         if !takes {
             return Err("a filled value is not of the kind its row declared");
         }
-        let part = match &var.after {
+        let mut part = match &var.after {
             Some(a) => format!("{raw}{a}"),
             None => raw,
         };
-        if in_path && (part.contains(['/', '?', '#', '%']) || part.chars().any(char::is_control)) {
-            // A value that goes into a path holds no slash to make a
-            // second part, no question mark or hash to end the path, no
-            // percent to speak an encoded byte and no control character,
-            // the literal behind it included: the route check sees the
-            // very bytes that are sent, and nothing is encoded on the way.
-            return Err("a path part holds a separator, a percent or a control");
+        if in_path {
+            // The segment rule of the kind: a value of no `label` holds
+            // no slash to make a second part, no question mark or hash
+            // to end the path, no percent to speak an encoded byte and
+            // no control character, the literal behind it included: the
+            // route check sees the very bytes that are sent. A mark goes
+            // encoded inside one segment, its own bytes held to the
+            // `label` kind above.
+            part = encode_path_value(ty, &part)
+                .ok_or("a path part holds a separator, a percent or a control")?;
         }
         Ok(part)
     }
@@ -812,6 +815,51 @@ impl Exact {
             },
         }
     }
+}
+
+/// The value of one path part as the edge sends it: the kind's own
+/// segment rule, the encoder of the words that leave. Every kind but the
+/// `label` keeps the separators to itself: no slash to make a second
+/// part, no question mark or hash to end the path, no percent to speak
+/// an encoded byte, no control character. A mark goes encoded INSIDE
+/// ONE SEGMENT: the slash rides its percent form, the space rides its
+/// percent form, the dot stands; a value that begins or ends with a
+/// slash, has an empty part, or has a part that is a dot or two dots,
+/// is no segment. None is the refusal, named by the rule, never by the
+/// value.
+pub fn encode_path_value(ty: &str, value: &str) -> Option<String> {
+    if ty == "label" {
+        return label_segment(value);
+    }
+    if value.contains(['/', '?', '#', '%']) || value.chars().any(char::is_control) {
+        return None;
+    }
+    Some(value.to_string())
+}
+
+/// The mark `value` as one encoded path segment, or None when it is no
+/// segment: the slash and the space in their percent forms, the dot
+/// left as it is, and no other byte of the `label` kind's alphabet.
+fn label_segment(value: &str) -> Option<String> {
+    if value.is_empty()
+        || value.starts_with('/')
+        || value.ends_with('/')
+        || value
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
+    {
+        return None;
+    }
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        match b {
+            b'/' => out.push_str("%2F"),
+            b' ' => out.push_str("%20"),
+            _ if b.is_ascii_alphanumeric() || b":-_.".contains(&b) => out.push(b as char),
+            _ => return None,
+        }
+    }
+    Some(out)
 }
 
 /// Walk a take path through an answer: a word into an object, `0` into
@@ -1997,7 +2045,11 @@ mod tests {
     // goes into a path holds no slash, no question mark, no hash sign,
     // no percent sign and no control character, the literal behind it
     // included. Nothing is encoded on the way: the route check sees the
-    // very bytes that are sent. Each check is the gate's own, called
+    // very bytes that are sent, the one exception being the `label`: a
+    // mark goes as one segment the edge itself encodes, the slash and
+    // the space in their percent forms and the dot left standing
+    // (tehas-app/tehas-plugin-github#304, read for the GET of an encoded
+    // slash). Each check is the gate's own, called
     // where it stands in the ports (msg 8621); the law beside
     // `each_type_refuses_what_is_outside_it` in `adapter-api` pairs the
     // kind word with the gate's type and says both sides take the same
@@ -2139,9 +2191,52 @@ mod tests {
     fn a_label_is_fifty_word_characters() {
         filled_ok("label", "kind:bug");
         filled_ok("label", &"l".repeat(50));
-        filled_refused("label", "a b");
+        // The mark's dot, space and slash stand: the edge takes them as
+        // one encoded segment below, where a spaced mark was refused.
+        filled_ok("label", "a b");
+        filled_ok("label", "area/ui.1");
         filled_refused("label", "a\nb");
         filled_refused("label", &"l".repeat(51));
+    }
+
+    /// The mark encoder, on the road a mark takes: the slash and the
+    /// space ride their percent forms inside the one segment, the dot
+    /// stands, and what no segment is is refused: a value that begins or
+    /// ends with a slash, has an empty part, or has a part that is a dot
+    /// or two dots. Every other kind keeps its refusal of the slash
+    /// whole, and the 51st byte is none of the `label` kind at all.
+    #[test]
+    fn a_mark_goes_encoded_into_one_segment_and_the_wild_names_are_none() {
+        assert_eq!(
+            encode_path_value("label", "area/ui 1.0"),
+            Some("area%2Fui%201.0".to_string()),
+            "the slash and the space are encoded, the dot stands"
+        );
+        for bad in ["/lead", "trail/", "a//b", "a/./b", "a/../b", ""] {
+            assert_eq!(
+                encode_path_value("label", bad),
+                None,
+                "{bad:?} is no segment"
+            );
+        }
+        assert_eq!(
+            encode_path_value("label", &"l".repeat(51)),
+            None,
+            "51 bytes"
+        );
+        // Every other kind refuses the slash whole, unencoded.
+        assert_eq!(encode_path_value("text(20)", "a/b"), None);
+        assert_eq!(
+            encode_path_value("text(20)", "a-b_x.1"),
+            Some("a-b_x.1".to_string())
+        );
+        // The filled path carries the encoded segment whole.
+        let r = reach();
+        let v = values();
+        let rendered = typed_row("x", "label")
+            .render(&r, &v, &taken("x", "area/ui 1.0"))
+            .expect("a mark fills its part");
+        assert_eq!(rendered.path, "/v9/things/area%2Fui%201.0");
     }
 
     #[test]

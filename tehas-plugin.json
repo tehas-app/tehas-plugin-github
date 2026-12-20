@@ -365,6 +365,15 @@
         },
         {
           "origin": "api",
+          "method": "GET",
+          "path": "/user",
+          "vars": {},
+          "keys": {},
+          "credential": "person",
+          "methods": ["identity.me"]
+        },
+        {
+          "origin": "api",
           "method": "POST",
           "path": "/app-manifests/{code}/conversions",
           "vars": {
@@ -536,7 +545,7 @@
           "order": ["asc", "desc"]
         },
         "scope": "repo",
-        "plain": ["is", "in", "label", "no", "sort", "state"],
+        "plain": ["is", "in", "label", "no", "sort", "state", "type", "milestone"],
         "dated": ["closed", "created", "updated"],
         "refused": ["AND", "NOT", "OR"]
       },

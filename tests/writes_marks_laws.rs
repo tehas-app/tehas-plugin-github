@@ -666,12 +666,13 @@ fn ensure_mark_makes_the_label_or_puts_it_back_with_one_patch() {
     );
 }
 
-/// A mark name the `label` path type refuses, one with a space, a dot
-/// or a slash, is `Refused(Invalid)` before `labels.create`, the same on
-/// every call: the put back of its 422 could never name it, so nothing
-/// is made that the method could not bring to its spec again.
+/// A project's own mark name, with the space, the dot or the slash it
+/// carries, is no longer refused by the `label` path type: the create
+/// goes, and the put back of its 422 names it just as whole, so the
+/// method can bring the label it made to its spec again. The edge's
+/// encoder takes the name into one segment on the way out.
 #[test]
-fn ensure_mark_of_a_name_the_label_path_refuses_sends_nothing() {
+fn ensure_mark_of_a_name_with_space_dot_or_slash_goes_and_names_itself() {
     let m = mapping();
     for name in ["needs review", "area/ui", "v1.0"] {
         let spec = wit::MarkSpec {
@@ -680,7 +681,7 @@ fn ensure_mark_of_a_name_the_label_path_refuses_sends_nothing() {
             about: None,
         };
         let fake = Fake::new(&m)
-            .on("labels.create", answer(201, "labels-create-escalated.json"))
+            .on("labels.create", answer(422, "labels-create-exists.json"))
             .on("labels.update", answer(200, "labels-create-escalated.json"));
         let (got, fake) = run(
             &m,
@@ -688,13 +689,115 @@ fn ensure_mark_of_a_name_the_label_path_refuses_sends_nothing() {
             vec![name.to_string(), "ff0000".to_string()],
             |w| writes_marks::ensure_mark(w, &spec),
         );
-        assert_eq!(got, Err(invalid()), "{name}");
-        assert!(
-            fake.operations().is_empty(),
-            "{name}: {:?}",
-            fake.operations()
+        assert_eq!(got, Ok(()), "{name}");
+        assert_eq!(
+            fake.operations(),
+            ["labels.create", "labels.update"],
+            "{name}"
+        );
+        assert_eq!(
+            body(fake.of("labels.create")[0])["name"],
+            serde_json::json!(name)
+        );
+        assert_eq!(
+            arg(fake.of("labels.update")[0], "name"),
+            Some(name),
+            "{name}"
         );
     }
+}
+
+/// The check of a mark name and the road that takes a label off refuse
+/// the very same names: one list walks both. A name whose parts hold an
+/// empty part, a single dot or two dots is no name the host's segment
+/// rule lets stand, so no mark is put on only to stand never taken off.
+#[test]
+fn the_name_check_and_the_removal_refuse_the_same_bad_names() {
+    let m = mapping();
+    let fake = || Fake::new(&m).on("issue_labels.remove", raw(204, ""));
+    let drive = |name: &str| {
+        let mark = wit::Mark::Project(name.to_string());
+        run(&m, fake(), given("27", &mark), |w| {
+            writes_marks::unmark(w, &number("27"), &mark)
+        })
+    };
+    for name in ["", "/", "/x", "x/", "a//b", "a/./b", "a/../b", ".", ".."] {
+        assert!(!table::is_mark_name(name), "{name:?}: broken segment");
+        let (got, fake) = drive(name);
+        assert_eq!(got, Err(invalid()), "{name:?}");
+        assert!(fake.asked.is_empty(), "{name:?}: sent despite the bad name");
+    }
+    for name in ["area", "area-1", "part_2", "mark:x-1_2"] {
+        assert!(table::is_mark_name(name), "{name:?}");
+        let (got, fake) = drive(name);
+        assert_eq!(got, Ok(()), "{name:?}");
+        assert_eq!(fake.operations(), ["issue_labels.remove"], "{name:?}");
+        assert_eq!(arg(fake.of("issue_labels.remove")[0], "name"), Some(name));
+    }
+}
+
+/// A mark carrying the dot, the space and the slash of a project's own
+/// name reads its road over the shipped table: put on by one `POST` and
+/// taken off by one `DELETE` naming the same label, unencoded in the
+/// argument as the host's encoder takes it. That encoder goes into one
+/// segment: the slash and the space in their percent forms, the dot
+/// standing; a name that leads or trails a slash, holds an empty part,
+/// or holds a part that is the dot or its double, is no segment to it,
+/// and a name past fifty bytes is none to the table's own hold. GitHub
+/// was read only for the GET of an encoded slash
+/// (tehas-app/tehas-factory#5609's evidence); the delete road was not
+/// tried live.
+#[test]
+fn a_dotted_spaced_slashed_mark_goes_on_and_off_over_the_shipped_table() {
+    let m = mapping();
+    let mark = wit::Mark::Project("area/ui 1.0".to_string());
+    let fake = Fake::new(&m).on("issue_labels.add", answer(200, "issue-labels-add-20.json"));
+    let (got, fake) = run(&m, fake, given("9", &mark), |w| {
+        writes_marks::mark(w, &number("9"), &mark)
+    });
+    assert_eq!(got, Ok(()));
+    assert_eq!(fake.operations(), ["issue_labels.add"]);
+    assert_eq!(
+        body(fake.of("issue_labels.add")[0]),
+        serde_json::json!({ "labels": ["area/ui 1.0"] })
+    );
+    let fake = Fake::new(&m).on("issue_labels.remove", raw(200, "[]"));
+    let (got, fake) = run(&m, fake, given("9", &mark), |w| {
+        writes_marks::unmark(w, &number("9"), &mark)
+    });
+    assert_eq!(got, Ok(()));
+    assert_eq!(fake.operations(), ["issue_labels.remove"]);
+    assert_eq!(
+        arg(fake.of("issue_labels.remove")[0], "name"),
+        Some("area/ui 1.0")
+    );
+    // The one segment of the edge's encoder, and the refusals beside it.
+    use tehas_ports::reach::edge::encode_path_value;
+    assert_eq!(
+        encode_path_value("label", "area/ui 1.0"),
+        Some("area%2Fui%201.0".to_string())
+    );
+    assert_eq!(
+        encode_path_value("label", "v1.0"),
+        Some("v1.0".to_string()),
+        "the dot stands"
+    );
+    for wild in ["/lead", "trail/", "a//b", "a/./b", "a/../b"] {
+        assert_eq!(
+            encode_path_value("label", wild),
+            None,
+            "{wild} is no segment"
+        );
+    }
+    let long = "x".repeat(51);
+    assert!(
+        !tehas_ports::reach::kind_ok("label", &long),
+        "fifty bytes is the hold"
+    );
+    assert!(
+        routes::check_value("label", &long).is_err(),
+        "and the gate's too"
+    );
 }
 
 // ------------------------------------------------- (e) the marks prepared

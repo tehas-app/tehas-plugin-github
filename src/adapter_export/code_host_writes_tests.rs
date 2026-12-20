@@ -131,8 +131,6 @@ const P_BRANCH: &str = "tehas/finish-7";
 const P_PATH: &str = "src/widget.rs";
 const P_FILE_SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const P_FILE_BYTES: &[u8] = b"Widget.\n";
-const P_FILE_B64: &str = "V2lkZ2V0Lgo=";
-const P_BLOB_SHA: &str = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
 const P_TREE_SHA: &str = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2";
 const P_COMMIT_SHA: &str = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
 const P_HEAD_SHA: &str = "e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7";
@@ -171,11 +169,13 @@ fn give_file() {
     blobs::give(P_FILE_SHA, P_FILE_BYTES.to_vec());
 }
 
-/// The proposal made whole: the reads first, then the uploads, the
-/// tree, the commit, the branch and the open — ten requests in the
-/// realm's order, the blobs gate asked for the sum's bytes once —
-/// and the answer names the change and the head it opened at. A call
-/// that brought the proposal about writes nothing on the tally.
+/// The proposal made whole: the reads first, then the tree carrying
+/// the file as its own text, never its base64, the commit, the branch and the
+/// open: nine requests in the realm's order, the blobs gate asked for
+/// the sum's bytes once, and the answer names the change and the head
+/// it opened at. No blob stands in the call: the one body carries the
+/// file. A call that brought the proposal about writes nothing on the
+/// tally.
 #[test]
 fn the_proposal_asks_the_routes_and_the_blobs_gate_and_answers_through_the_handle() {
     give_file();
@@ -192,7 +192,6 @@ fn the_proposal_asks_the_routes_and_the_blobs_gate_and_answers_through_the_handl
         })
     };
     let repo = include_str!("../../tests/recorded/writes_propose/repos-get-widget.json");
-    let blob = include_str!("../../tests/recorded/writes_propose/blob-created.json");
     let tree = include_str!("../../tests/recorded/writes_propose/tree-created.json");
     let made = include_str!("../../tests/recorded/writes_propose/commit-created.json");
     let placed = include_str!("../../tests/recorded/writes_propose/ref-at-commit.json");
@@ -202,7 +201,6 @@ fn the_proposal_asks_the_routes_and_the_blobs_gate_and_answers_through_the_handl
             json(200, repo),
             json(200, "[]"),
             json(404, "{\"message\":\"Not Found\"}"),
-            json(201, blob),
             json(201, tree),
             json(201, made),
             json(201, placed),
@@ -219,44 +217,39 @@ fn the_proposal_asks_the_routes_and_the_blobs_gate_and_answers_through_the_handl
         "https://github.com/acme/widget/pull/41"
     );
     assert_eq!(proposed.head, P_COMMIT_SHA);
-    assert_eq!(asked.len(), 10, "{asked:?}");
+    assert_eq!(asked.len(), 9, "{asked:?}");
     let body_of = |request: &crate::transport::Outbound| {
         let bytes = request.body.as_deref().expect("a body");
         serde_json::from_slice::<serde_json::Value>(bytes).expect("json")
     };
     assert_eq!(asked[3].method, "POST");
-    assert_eq!(asked[3].path, "/repos/{owner}/{repo}/git/blobs");
+    assert_eq!(asked[3].path, "/repos/{owner}/{repo}/git/trees");
     assert_eq!(
         body_of(&asked[3]),
-        serde_json::json!({ "content": P_FILE_B64, "encoding": "base64" })
-    );
-    assert_eq!(asked[4].path, "/repos/{owner}/{repo}/git/trees");
-    assert_eq!(
-        body_of(&asked[4]),
         serde_json::json!({
             "base_tree": P_BASE,
-            "tree": [{ "path": P_PATH, "mode": "100644", "type": "blob", "sha": P_BLOB_SHA }]
+            "tree": [{ "path": P_PATH, "mode": "100644", "type": "blob", "content": "Widget.\n" }]
         })
     );
-    assert_eq!(asked[5].path, "/repos/{owner}/{repo}/git/commits");
+    assert_eq!(asked[4].path, "/repos/{owner}/{repo}/git/commits");
     assert_eq!(
-        body_of(&asked[5]),
+        body_of(&asked[4]),
         serde_json::json!({
             "message": "Propose finish 7\n",
             "tree": P_TREE_SHA,
             "parents": [P_BASE]
         })
     );
-    assert_eq!(asked[6].method, "POST");
-    assert_eq!(asked[6].path, "/repos/{owner}/{repo}/git/refs");
+    assert_eq!(asked[5].method, "POST");
+    assert_eq!(asked[5].path, "/repos/{owner}/{repo}/git/refs");
     assert_eq!(
-        body_of(&asked[6]),
+        body_of(&asked[5]),
         serde_json::json!({ "ref": format!("refs/heads/{P_BRANCH}"), "sha": P_COMMIT_SHA })
     );
-    assert_eq!(asked[9].method, "POST");
-    assert_eq!(asked[9].path, "/repos/{owner}/{repo}/pulls");
+    assert_eq!(asked[8].method, "POST");
+    assert_eq!(asked[8].path, "/repos/{owner}/{repo}/pulls");
     assert_eq!(
-        body_of(&asked[9]),
+        body_of(&asked[8]),
         serde_json::json!({
             "title": "Finish issue #7 from a stopped cycle",
             "head": P_BRANCH,

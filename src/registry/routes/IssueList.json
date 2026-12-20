@@ -30,11 +30,6 @@
       "source": "argument"
     },
     {
-      "name": "labels",
-      "ty": "list(text(255))?",
-      "source": "argument"
-    },
-    {
       "name": "milestone",
       "ty": "text(255)?",
       "source": "argument"

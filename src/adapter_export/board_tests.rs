@@ -12,6 +12,38 @@ use wit_site::GuestBoard;
 /// operation), the mapping names its route, its document stands in
 /// the corpus, and a typed reader reads its answer into the ports'
 /// value. This law is the list the registration must match.
+/// The law that would have seen the cursor's source: a read that asks
+/// its list twice speaks the cursor itself, so the route table must
+/// hold that word as the component's, a `cursor` of source `adapter`
+/// and no source `argument`: an argument the component cannot fill is
+/// a walk whose every page is page one. The request side of the same
+/// law stands in `src/adapter_export/tests/board.rs`, where the walked
+/// pages answer under the mark the page before gave.
+#[test]
+fn the_walked_reads_hold_their_cursor_as_the_components_own_word() {
+    let mapping = crate::routes::parse(include_str!("../routes.json"))
+        .expect("the shipped table reads as a mapping");
+    for operation in [
+        "OpenWork",
+        "OpenWorkEvents",
+        "OpenWorkChanges",
+        "OpenWorkEventsChanges",
+        "IssueEventsLast",
+    ] {
+        let route = mapping.route(operation).expect("the operation has a route");
+        let cursor = route
+            .variables
+            .iter()
+            .find(|word| word.name == "cursor")
+            .expect("the operation asks a cursor");
+        assert_eq!(cursor.ty, "cursor", "{operation}: the mark is a cursor");
+        assert_eq!(
+            cursor.source, "adapter",
+            "{operation}: the mark is the component's word to speak"
+        );
+    }
+}
+
 #[test]
 fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
@@ -40,9 +72,8 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "work-item-beside", "IssueFirst"),
         ("board", "work-item-edit", "BodyEdit"),
         ("board", "work-item-seen", "repos.get"),
-        ("board", "work-item-events", "OpenWorkEvents"),
-        ("board", "work-item-changes", "OpenWorkChanges"),
-        ("board", "work-item-events-changes", "OpenWorkEventsChanges"),
+        ("board", "work-item-events", "IssueEventsLast"),
+        ("board", "work-item-closers", "IssuesWithClosers"),
     ];
     let got = served_of("board");
     assert_eq!(got, want);

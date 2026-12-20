@@ -95,7 +95,7 @@ pub(crate) fn counted(total: u64, given: usize, first: Option<usize>) -> Got<()>
 /// The nodes of one page of a connection its document asks `first` of:
 /// more nodes than that is no answer the document can give, so it does
 /// not parse as it, and every node must be a whole object.
-fn nodes_of(conn: &Value, first: usize) -> Option<&Vec<Value>> {
+pub(crate) fn nodes_of(conn: &Value, first: usize) -> Option<&Vec<Value>> {
     let nodes = conn.get("nodes").and_then(Value::as_array)?;
     if nodes.len() > first || nodes.iter().any(|n| !n.is_object()) {
         return None;
@@ -152,16 +152,69 @@ pub(crate) const TAGS: &str = "refs/tags/";
 
 /// The data of a whole answer: JSON that is an object, no `errors` that
 /// says anything, and a `data` that is not null. None is the refusal.
+/// `remove` lifts the subtree out of the answer by ownership, so the
+/// peak holds the tree once and not twice.
 pub(crate) fn data(body: &[u8]) -> Option<Value> {
-    let v: Value = serde_json::from_slice(body).ok()?;
-    let answer = v.as_object()?;
+    let mut whole: Value = serde_json::from_slice(body).ok()?;
+    let answer = whole.as_object_mut()?;
     if answer
         .get("errors")
         .is_some_and(|e| e.as_array().is_none_or(|a| !a.is_empty()))
     {
         return None;
     }
-    answer.get("data").filter(|d| !d.is_null()).cloned()
+    answer.remove("data").filter(|d| !d.is_null())
+}
+
+/// What an error lying under one issue of the walked queue page gives
+/// that item alone: the forbidden word where the error says FORBIDDEN,
+/// the inconsistent word for any other error (the factory's
+/// `failed_by`, `port/board/work.rs`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IssueWord {
+    /// The error says FORBIDDEN: the actor may not read this issue.
+    Forbidden,
+    /// Another error's word: the answer does not add up for this issue.
+    Inconsistent,
+}
+
+/// The data of a walked queue page answer beside the errors it
+/// carries, as the factory's `issue_page` takes them: every error
+/// must lie under `repository.issues.nodes` at a numeric place, each
+/// such error giving the item under it the word [`IssueWord`] holds
+/// (the caller holds those words to places its nodes actually give).
+/// An error outside the issue nodes, an error whose place the read
+/// cannot name, an `errors` that is neither absent, null nor a list,
+/// a `data` that is absent or null and a body that does not parse are
+/// none whatever the errors say: the read whole is no answer, the
+/// `Malformed` [`data`] gives today. The one place the shape of a
+/// persisted answer's errors is known (R1); the plain readers keep
+/// holding their answers by [`data`] and the keyed and aliased reads
+/// by [`not_found_paths`], as they stand.
+pub(crate) fn page_data(body: &[u8]) -> Option<(Value, Vec<(usize, IssueWord)>)> {
+    let mut whole: Value = serde_json::from_slice(body).ok()?;
+    let answer = whole.as_object_mut()?;
+    let mut placed = Vec::new();
+    if let Some(errors) = answer.get("errors").filter(|e| !e.is_null()) {
+        for error in errors.as_array()? {
+            let word = if text(error, "type") == Some("FORBIDDEN") {
+                IssueWord::Forbidden
+            } else {
+                IssueWord::Inconsistent
+            };
+            let path = error.get("path").and_then(Value::as_array)?;
+            match path.as_slice() {
+                [root, issues, nodes, at, ..]
+                    if root == "repository" && issues == "issues" && nodes == "nodes" =>
+                {
+                    placed.push((usize::try_from(at.as_u64()?).ok()?, word));
+                }
+                _ => return None,
+            }
+        }
+    }
+    let data = answer.remove("data").filter(|d| !d.is_null())?;
+    Some((data, placed))
 }
 
 /// The error type GitHub gives an answer whose budget is spent, the
@@ -811,6 +864,44 @@ fn recent_tags_of(body: &[u8]) -> Read<wit_site::TookTag> {
     Some(Ok(wit_site::TookTag {
         items,
         more: has_next,
+    }))
+}
+
+/// One page of the tags walk: the count the site says the list holds,
+/// whether the page info says more follows and with what cursor to read
+/// on from, and the page's tags, in the list's own order. The walk owns
+/// the rules between the pages; a page of its own that says more with
+/// no cursor to read on from is no page, `Unread(Malformed)`.
+pub struct TagsPage {
+    pub total: u64,
+    pub more: bool,
+    pub cursor: Option<String>,
+    pub tags: wit_site::WholeTag,
+}
+
+/// The tags page read (`Tags`): one page of the walked list, the
+/// walk's own per-page read beside the standing whole read above.
+pub fn tags_page(body: &[u8]) -> Got<TagsPage> {
+    worded(tags_page_of(body))
+}
+
+/// The tags page answer read.
+fn tags_page_of(body: &[u8]) -> Read<TagsPage> {
+    let answer = data(body)?;
+    let (total, has_next, end, nodes) = refs_of(&answer)?;
+    let tags = nodes
+        .iter()
+        .copied()
+        .map(tag_of)
+        .collect::<Option<Vec<_>>>()?;
+    if has_next {
+        end?;
+    }
+    Some(Ok(TagsPage {
+        total,
+        more: has_next,
+        cursor: end.map(str::to_string),
+        tags,
     }))
 }
 
@@ -1946,12 +2037,20 @@ fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHisto
 /// than a null node is no answer at all: only a missing node may carry
 /// an error, and an erroring non-null node is the whole read refused.
 fn nodes_answer(body: &[u8]) -> Option<(String, Vec<Value>)> {
-    let value: Value = serde_json::from_slice(body).ok()?;
-    let answer = value.get("data").filter(|d| !d.is_null())?;
-    let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let here = text(repository, "id").filter(|i| !i.is_empty())?;
-    let nodes = answer.get("nodes").and_then(Value::as_array)?;
-    let errors = match value.get("errors") {
+    let mut whole: Value = serde_json::from_slice(body).ok()?;
+    let answer = whole.as_object_mut()?;
+    let data = answer.get_mut("data").filter(|d| !d.is_null())?;
+    let repository = data.get("repository").filter(|r| r.is_object())?;
+    let here = text(repository, "id")
+        .filter(|i| !i.is_empty())?
+        .to_string();
+    // The nodes leave the tree by ownership: the vendored serde_json
+    // holds no into_array, so the object arm lifts the array out.
+    let nodes = match data.as_object_mut()?.remove("nodes") {
+        Some(Value::Array(nodes)) => nodes,
+        _ => return None,
+    };
+    let errors = match answer.get("errors") {
         None | Some(Value::Null) => Vec::new(),
         Some(errors) => errors.as_array()?.to_vec(),
     };
@@ -1987,7 +2086,7 @@ fn nodes_answer(body: &[u8]) -> Option<(String, Vec<Value>)> {
     if !named_all {
         return None;
     }
-    Some((here.to_string(), nodes.to_vec()))
+    Some((here, nodes))
 }
 
 /// The note edits read (`CommentsHistory`): the whole edit history of the
@@ -2418,6 +2517,67 @@ fn parts_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholePart>)> {
     Some((number, worded(parts)))
 }
 
+/// One page of a ticket's walked connection, the parts today, and the
+/// walk would take any other connection of a ticket that speaks the
+/// same page words: the number of the issue the answer answers, the
+/// count, page word and cursor of the walked connection, and each
+/// node's value beside the word that holds it to once across the
+/// pages: the project the node names and its own number.
+#[derive(Debug)]
+pub struct TicketPage<V> {
+    /// The number of the issue the answer answers.
+    pub number: u64,
+    /// The count, page word and cursor of the walked connection.
+    pub page: PageWord,
+    /// Each node: its holding word, and the value, or the word for
+    /// why the node is no value.
+    pub items: Vec<(String, Got<V>)>,
+}
+
+/// One page of a ticket's walked connection: the field of the answered
+/// issue the document walks and the node reader the caller gives.
+fn ticket_page<V>(
+    body: &[u8],
+    field: &str,
+    node: fn(&Value, Option<u64>) -> Read<V>,
+) -> Read<TicketPage<V>> {
+    let answer = data(body)?;
+    let repository = answer.get("repository").filter(|r| r.is_object())?;
+    // The document selects the project's id: an answer without it is no answer.
+    let here = repository.get("databaseId").and_then(Value::as_u64)?;
+    let issue = repository.get("issue").filter(|i| i.is_object())?;
+    let number = positive_number(issue)?;
+    let conn = issue.get(field).filter(|c| !c.is_null())?;
+    let page = page_words(conn)?;
+    let mut items = Vec::new();
+    for item in nodes_of(conn, ONE_PAGE)? {
+        let word = format!(
+            "{}/{}",
+            item.get("repository")
+                .and_then(|r| r.get("nameWithOwner"))
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            item.get("number")
+                .and_then(Value::as_u64)
+                .unwrap_or_default(),
+        );
+        match node(item, Some(here)) {
+            Some(read) => items.push((word, read)),
+            None => return Some(Err(Unread::Malformed)),
+        }
+    }
+    Some(Ok(TicketPage {
+        number,
+        page,
+        items,
+    }))
+}
+
+/// One page of the parts read (`IssueParts`).
+pub fn parts_page(body: &[u8]) -> Got<TicketPage<wit_site::Part>> {
+    worded(ticket_page(body, "subIssues", part_node))
+}
+
 /// The nodes of a search answer, with how many raw nodes it gave: more
 /// raw nodes than a page of the search holds is no answer the document
 /// gives, counted before anything is dropped; then items that are no
@@ -2557,46 +2717,61 @@ fn kinds_answer(body: &[u8]) -> Read<wit_site::WholeKind> {
     Some(Ok(out))
 }
 
-/// The marks read (`LabelsWithIds`): the marks the site holds, each with
-/// the id it keeps through a rename, whole and in the site's order: a
-/// name no mark can have is skipped, a mark or an id given twice is no
-/// answer, a label without an id cannot be held, and a held mark whose
-/// coming time the site gives must give it in the site's own shape (the
-/// document selects it; the world's held mark carries no word for it, so
-/// it is read for its shape alone).
-pub fn marks_held(body: &[u8]) -> Got<wit_site::WholeMarkHeld> {
-    worded(marks_held_answer(body))
+/// The mark one node of a labels connection holds: the word that it
+/// holds none of ours where its name no mark can have, the held mark
+/// where the node stands whole, and the word for why it is no value:
+/// the id it keeps through a rename, the name as the site spells it,
+/// and a held mark whose coming time the site gives must give it in
+/// the site's own shape (the document selects it; the world's held
+/// mark carries no word for it, so it is read for its shape alone).
+fn mark_held_of(node: &Value) -> Read<Option<wit_site::MarkHeld>> {
+    let id = text(node, "id").filter(|s| !s.is_empty())?;
+    let Some(mark) = mark_of(text(node, "name")?) else {
+        return Some(Ok(None));
+    };
+    may_read_time(node, "createdAt")?;
+    Some(Ok(Some(wit_site::MarkHeld {
+        mark,
+        id: id.to_string(),
+        // The making time is the site's to keep; the read may see
+        // the word and holds none.
+        created: None,
+    })))
 }
 
-/// The marks answer read.
-fn marks_held_answer(body: &[u8]) -> Read<wit_site::WholeMarkHeld> {
+/// One page of the walked marks (`LabelsWithIds`, and its twin
+/// `LabelsHeld` beside the same connection): the held marks the page
+/// gives beside the count, page word and cursor of the walked
+/// connection. A label without an id, a name the site spells in no
+/// word at all, and a page giving more nodes than the document's own
+/// hundred are no answer the page can give.
+#[derive(Debug)]
+pub struct MarksPage {
+    /// The count, page word and cursor of the walked connection.
+    pub page: PageWord,
+    /// Each node's held mark; a node whose name no mark can have holds
+    /// none of ours and stands as none. The connection's count counts
+    /// every node, so the walk counts these.
+    pub nodes: Vec<Option<wit_site::MarkHeld>>,
+}
+
+/// One page of the marks walk (`LabelsWithIds`).
+pub fn marks_page(body: &[u8]) -> Got<MarksPage> {
+    worded(marks_page_answer(body))
+}
+
+/// The marks page read, None where it does not parse.
+fn marks_page_answer(body: &[u8]) -> Read<MarksPage> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
-    let nodes = take!(last_page(
-        repository.get("labels").filter(|l| !l.is_null())?,
-        ONE_PAGE
-    ));
-    let mut out: Vec<wit_site::MarkHeld> = Vec::new();
-    let mut ids: BTreeSet<&str> = BTreeSet::new();
-    let mut names: BTreeSet<String> = BTreeSet::new();
+    let labels = repository.get("labels").filter(|l| !l.is_null())?;
+    let page = page_words(labels)?;
+    let nodes = nodes_of(labels, ONE_PAGE)?;
+    let mut held = Vec::new();
     for node in nodes {
-        let id = text(node, "id").filter(|s| !s.is_empty())?;
-        let Some(mark) = mark_of(text(node, "name")?) else {
-            continue;
-        };
-        may_read_time(node, "createdAt")?;
-        if !ids.insert(id) || !names.insert(crate::table::mark_name(&mark)) {
-            return Some(Err(Unread::Inconsistent));
-        }
-        out.push(wit_site::MarkHeld {
-            mark,
-            id: id.to_string(),
-            // The making time is the site's to keep; the read may see
-            // the word and holds none.
-            created: None,
-        });
+        held.push(take!(mark_held_of(node)));
     }
-    Some(Ok(out))
+    Some(Ok(MarksPage { page, nodes: held }))
 }
 
 /// The list read (`IssueList`): the filter's tickets, whole: the page
@@ -3029,6 +3204,16 @@ pub fn several_with_closers(body: &[u8]) -> Got<Vec<Slot<wit_site::WithCloser>>>
     aliased_holding_id(body, with_closer_of)
 }
 
+/// The slots of a closers-shaped aliased document, each node read by
+/// `read`: the batch's reader, open beside it to the one reader of the
+/// work item read, which asks the document for its own ticket.
+pub(crate) fn closers_slots<V>(
+    body: &[u8],
+    read: impl Fn(&Value, Option<u64>) -> Option<Got<V>>,
+) -> Got<Vec<Slot<V>>> {
+    aliased_holding_id(body, read)
+}
+
 /// The several read (`IssuesWithClosers`): each alias's slot, a node with
 /// its digest whole, the marks of the site kept beside it. The read asks
 /// nothing of the closers or the merged changes, so a node that carries
@@ -3051,22 +3236,27 @@ pub fn several(body: &[u8]) -> Got<Vec<Slot<wit_site::TicketDigest>>> {
 fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> {
     let total = sub_issues.get("totalCount").and_then(Value::as_u64)?;
     let nodes = take!(last_page(sub_issues, ONE_PAGE));
-    let parts = nodes
-        .iter()
-        .map(|node| {
-            may_read_text(node, "title")?;
-            may_read_link(node, "url")?;
-            Some(wit_site::Part {
-                key: ref_ticket_of(node, here)?,
-                open: open_of(text(node, "state")?)?,
-                // The title and the link are the site's to keep; the
-                // read may see the words and holds none.
-                title: None,
-                link: None,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
+    let mut parts = Vec::with_capacity(nodes.len());
+    for node in &nodes {
+        parts.push(take!(part_node(node, here)));
+    }
     Some(counted(total, parts.len(), Some(ONE_PAGE)).map(|()| parts))
+}
+
+/// One part node: named here or there with its open word, its title
+/// and its link read for their shape where the site gives them (the
+/// document selects them; the world's part carries no word for them).
+fn part_node(node: &Value, here: Option<u64>) -> Read<wit_site::Part> {
+    may_read_text(node, "title")?;
+    may_read_link(node, "url")?;
+    Some(Ok(wit_site::Part {
+        key: ref_ticket_of(node, here)?,
+        open: open_of(text(node, "state")?)?,
+        // The title and the link are the site's to keep; the read may
+        // see the words and holds none.
+        title: None,
+        link: None,
+    }))
 }
 
 /// What an open issue waits on, whole: the count its nodes, each named

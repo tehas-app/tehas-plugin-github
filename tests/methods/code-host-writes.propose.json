@@ -11,8 +11,11 @@
       "git.tree",
       "git.commit",
       "git.ref",
+      "git.ref.update",
       "pulls.create"
     ]
   },
-  "shim_values": []
+  "shim_values": [
+    "ref"
+  ]
 }

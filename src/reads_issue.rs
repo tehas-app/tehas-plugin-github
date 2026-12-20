@@ -112,6 +112,23 @@ fn question() -> Call {
     }
 }
 
+/// The words of a persisted question that names its change: the number
+/// stands as the component's own word, the one word the board
+/// document's route lets the component give (the files read of the code
+/// host carries the same one number with its request,
+/// `adapter_export::code_host`'s `changed_files`); the host fills the
+/// repository's words from the instance alone, and the first page names
+/// no cursor.
+fn question_numbered(number: u64) -> Call {
+    Call {
+        arguments: Vec::new(),
+        query: Vec::new(),
+        variables: vec![("number".to_string(), number.to_string())],
+        body: None,
+        trigger: None,
+    }
+}
+
 /// The number a read asks by, checked before any request by the routes'
 /// own `number` rule: a number that breaks it is `Refused(Invalid)`.
 fn asked_number(word: &str) -> Result<u64, Outcome> {
@@ -609,18 +626,22 @@ fn blueprint_of(
 
 /// The comments read: the issue's rest read, so a pull request's number
 /// is `NotFound` and a count past `bound` is `Unread(Cut)` with no page
-/// read (`port/blueprints.rs`, `comments`, `whole_comments`); then one
-/// page of its comments (`tickets.notes`), `bound` a page, never more
-/// than GitHub's hundred. A Link that names a next page is `Unread(Cut)`:
-/// one page of a longer list is never the whole list, and more comments
-/// than `bound` is `Unread(Cut)`. Each comment is read as
-/// [`reads_rest::issue_comments`] reads it; a comment the page says was
-/// touched asks the by-number document beside the page (tehas-app/
+/// read (`port/blueprints.rs`, `comments`, `whole_comments`); then the
+/// pages of its comments (`tickets.notes`), the route's own fixed
+/// hundred a page, turned under [`comments_whole`] until a page says
+/// nothing follows it, the walk cutting at the bound and its own page
+/// cap and never handing over a part as the whole. A read that comes
+/// out `Unread(Inconsistent)` is made once more, whole, the way
+/// [`twice`] runs the reads of a changing issue. Each comment is read
+/// as [`reads_rest::issue_comments`] reads it; a comment the page says
+/// was touched asks the by-number document beside the page (tehas-app/
 /// tehas-plugin-github#133): its editor and edit stamp come from that
 /// answer, never from the page alone, and a touched comment the walk
 /// holds not, or holds in a shape that answers no editor, is the
 /// read's `Refused(Unsupported)`. The read shares one request count
-/// ([`Counted`]) over its pages and walks.
+/// ([`Counted`]) over its pages and walks: the further read of the
+/// call keeps what the walk leaves, and the read that would issue the
+/// hundredth answers `Unread(Cut)` before the host cuts it off.
 pub fn comments<A: Ask>(
     host: &mut A,
     no: &str,
@@ -637,16 +658,56 @@ pub fn comments<A: Ask>(
         if issue.comments > bound {
             return Err(unread(Unread::Cut));
         }
-        let size = bound.clamp(1, PER_PAGE);
-        let page = notes_page(host, number, size, 1)?;
-        if page.next || page.comments.len() > bound {
-            return Err(unread(Unread::Cut));
-        }
-        if page.comments.len() > size {
+        comments_whole(host, number, bound)
+    })
+}
+
+/// The pages of the issue's comments, the route's own fixed hundred a
+/// page and the page numbers rising, turned until a page says nothing
+/// follows it (the Link header's word, the way the rest answers a
+/// list): every comment held once, its number rising from the one
+/// before and its time not going back, or `Unread(Inconsistent)`; a
+/// page holding more than its size is the read's own word too; more
+/// taken than the bound is `Unread(Cut)`, never a short list handed
+/// over, and a list still saying more at [`COMMENT_PAGES_MAX`] pages
+/// is the cut. The pages draw on the call's one [`Counted`], so the
+/// hundredth request is never issued.
+fn comments_whole<A: Ask>(
+    host: &mut A,
+    number: u64,
+    bound: usize,
+) -> Result<wit_site::WholeComment, Outcome> {
+    let mut all: wit_site::WholeComment = Vec::new();
+    let mut before: Option<(u64, i64)> = None;
+    let mut pages = 0usize;
+    loop {
+        let page = notes_page(host, number, PER_PAGE, pages + 1)?;
+        pages += 1;
+        if page.comments.len() > PER_PAGE {
             return Err(unread(Unread::Inconsistent));
         }
-        Ok(page.comments)
-    })
+        for comment in page.comments {
+            let id = comment
+                .id
+                .parse::<u64>()
+                .map_err(|_| unread(Unread::Inconsistent))?;
+            if before.is_some_and(|(prev, at)| id <= prev || comment.created < at) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            before = Some((id, comment.created));
+            all.push(comment);
+        }
+        if all.len() > bound {
+            return Err(unread(Unread::Cut));
+        }
+        if !page.next {
+            break;
+        }
+        if pages >= COMMENT_PAGES_MAX {
+            return Err(unread(Unread::Cut));
+        }
+    }
+    Ok(all)
 }
 
 /// `blueprints.comments-by-id`: each comment read by its REST number,
@@ -742,9 +803,9 @@ const CALLS_MAX: usize = 100;
 /// The count of the one port call beside its host: every shape of the
 /// comment reads draws on it, so the walk of the last page and the
 /// pages before it cannot pass the hundredth request between them.
-struct Counted<'a, A> {
-    inner: &'a mut A,
-    spent: usize,
+pub(crate) struct Counted<'a, A> {
+    pub(crate) inner: &'a mut A,
+    pub(crate) spent: usize,
 }
 
 impl<A: Ask> Ask for Counted<'_, A> {
@@ -1274,11 +1335,16 @@ pub const PULL_REVIEWS: &str = "pulls.reviews";
 /// A page of the pull request's review comments.
 pub const PULL_NOTES: &str = "pulls.review_comments";
 
-/// A change's files, one page of the board document.
+/// A change's files, one page of the board document, asked with the
+/// change's own number: the route's `number` is a word of this
+/// component, of the kind the table names number and not optional, and
+/// the first page of the walk names no cursor.
 pub const BOARD_FILES: &str = "BoardMoreFiles";
 
 /// What the pull request's rest read does not give, one persisted
-/// question beside the change read.
+/// question beside the change read. Its `number` is of the route's
+/// argument: the host fills it from the port call in flight, so this
+/// question carries no word of its own.
 pub const CHANGE_EDITS: &str = "ChangeEdits";
 
 /// The change `no`, read whole, and once more when the read comes out
@@ -1362,9 +1428,13 @@ fn change_once<A: Ask>(
         change_conversation(host, number, &stamp)
     })?;
     // The files: one page of the board document, which must hold the
-    // count; the page that says more follows is the cut, for its next
-    // page asks its cursor, which is no word the host fills.
-    let answer = host.ask(BOARD_FILES, question())?;
+    // count. The ask carries the change's own number, the word the
+    // route demands of this component (tehas-app/tehas-plugin-github#305),
+    // the files read of the code host carries the same, and the
+    // first page names no cursor; the page that says more follows is
+    // the cut, for its next page asks its cursor, which is no word the
+    // host fills.
+    let answer = host.ask(BOARD_FILES, question_numbered(number))?;
     let files = reads_graphql::changed_files(&answer.body).map_err(unread)?;
     if files.len() != stamp.files {
         return Err(unread(Unread::Inconsistent));
@@ -1461,7 +1531,10 @@ fn change_once<A: Ask>(
     }
     // The question, asked last so every part of the answer is of one
     // moment: its head and time must still be the first read's
-    // (`port/code_host/change.rs`, the last question).
+    // (`port/code_host/change.rs`, the last question). Its route takes
+    // its number from the argument, which the host fills from the call
+    // in flight, so this question carries no word, unlike the board's
+    // files above, whose number is the component's own to give.
     let answer = host.ask(CHANGE_EDITS, question())?;
     let gives = reads_graphql::change_edits(&answer.body).map_err(unread)?;
     if gives.no != number || gives.head != stamp.head || gives.updated != stamp.updated {

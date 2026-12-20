@@ -130,8 +130,10 @@ class Standing(unittest.TestCase):
     # and without its nested closers.
     DIGEST_FILLING = {
         "IssueList",
+        "IssueListMarked",
         "ClosedMarked",
         "ClosedSince",
+        "ClosedSinceMarked",
         "IssuesWithClosers",
         "SearchIssues",
         "SearchIssuesPage",
@@ -139,6 +141,10 @@ class Standing(unittest.TestCase):
         "OpenWorkChanges",
         "OpenWorkEvents",
         "OpenWorkEventsChanges",
+        "OpenWorkNotes",
+        "OpenWorkChangesNotes",
+        "OpenWorkEventsNotes",
+        "OpenWorkEventsChangesNotes",
         "BoardClosed",
         "BoardClosedClosers",
         "BoardTarget",
@@ -240,23 +246,31 @@ class Replay(unittest.TestCase):
 
 class Search(unittest.TestCase):
     """The cross-check the factory line asks for: the search words the
-    corpus carries are exactly the nine the factory's search rule
-    replays, no more and none fewer. The corpus carries them through
-    the manifest's reach search rule, the one held variable of its
-    found-root documents: the plain qualifiers and the dated ones."""
+    corpus carries are exactly the nine the factory's search rule held
+    plus the two the vet gained, no more and none fewer. The corpus
+    carries them through the manifest's reach search rule, the one held
+    variable of its found-root documents: the plain qualifiers and the
+    dated ones."""
 
-    # The nine of the factory's search rule
-    # (adapter-api/src/http/search_rule.rs, the qualifiers a search may
-    # hold beside its one repo scope), as the factory's replay reads them.
+    # Nine of the factory's search rule
+    # (adapter-api/src/http/search_rule.rs at tehas-app/tehas-factory
+    # v2.1.3: is, label, sort, closed, created, updated, in, state, no),
+    # the qualifiers a search may hold beside its one repo scope, as the
+    # factory's replay reads them, plus the two the vet gained (type and
+    # milestone, tehas-app/tehas-plugin-github#305): the reads compose
+    # them into the search string when searching by kind and target, and
+    # the vetted reach of the manifest carries what the reads send.
     QUALIFIERS = {
         "closed",
         "created",
         "in",
         "is",
         "label",
+        "milestone",
         "no",
         "sort",
         "state",
+        "type",
         "updated",
     }
 
@@ -264,7 +278,9 @@ class Search(unittest.TestCase):
         manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
         self.search: dict[str, object] = manifest["adapter"]["reach"]["search"]
 
-    def test_the_corpus_search_words_are_the_nine_of_the_factory(self) -> None:
+    def test_the_corpus_search_words_are_the_rule_nine_plus_the_two_of_the_vet(
+        self,
+    ) -> None:
         plain = self.search["plain"]
         dated = self.search["dated"]
         assert isinstance(plain, list) and isinstance(dated, list)
@@ -274,8 +290,8 @@ class Search(unittest.TestCase):
             self.QUALIFIERS,
             f"the search words the corpus carries are {sorted(words)}",
         )
-        self.assertEqual(len(words), 9, "the nine as they stand today")
-        self.assertEqual(len(plain), 6, "the plain six")
+        self.assertEqual(len(words), 11, "the eleven as they stand today")
+        self.assertEqual(len(plain), 8, "the plain eight")
         self.assertEqual(len(dated), 3, "the dated three")
 
 

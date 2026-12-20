@@ -1,10 +1,11 @@
 //! The filtered walks of the tickets realm: the narrowed list, the
-//! recent search walk, the site's own count, and the closed-since walk.
-//! Each asks one of the walked persisted documents page by page under
-//! the cursor the last page answered, the cursor, the closed stamp and
-//! the search string words being the component's own, named as the
-//! mapping declares them; every other word of the documents is the
-//! host's, filled from the port call in flight. The widened texts
+//! recent search walk, the site's own count, the closed-since walk,
+//! its marked twin, and the walked marks. Each asks one of the walked
+//! persisted documents page by page under the cursor the last page
+//! answered, the cursor, the closed stamp, the one mark's label and the
+//! search string words being the component's own, named as the mapping
+//! declares them; every other word of the documents is the host's,
+//! filled from the port call in flight. The widened texts
 //! carry the walked connection's own count: the count of every page
 //! must agree with the count of the connection the walk reads, and the
 //! read that cannot stand by one count across its pages is the ports'
@@ -44,7 +45,9 @@
 
 use std::collections::BTreeSet;
 
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Outcome, Refusal, Unread, ALL_MAX};
+
+use crate::reads_graphql::Got;
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
@@ -53,13 +56,23 @@ use crate::reads_rest::issue::Ask;
 use crate::routes::{self, Call};
 
 /// The narrowed issues list, walked page by page with the component's
-/// cursor; the host fills the state, mark and milestone words of the
-/// filter from the call in flight.
+/// cursor; the host fills the state and milestone words of the filter
+/// from the call in flight, and knows no label word of its own. The
+/// read asks it when its marks give no one name to walk under.
 pub const ISSUE_LIST: &str = "IssueList";
 
+/// The marked twin of the narrowed issues list: the same page asked
+/// under the one label its `$label` names, the word the component gives
+/// itself beside the cursor; the host fills the state and milestone
+/// words of the filter from the call in flight. The read asks it when
+/// its marks give one name to walk under, so no list of labels ever
+/// stands anywhere.
+pub const ISSUE_LIST_MARKED: &str = "IssueListMarked";
+
 /// The one page of the site's search: the recent read's first page and
-/// the search read's whole ask, the host filling the query and the
-/// `first` from the call in flight, as today.
+/// the search read's whole ask. The search string is the component's
+/// own word there as on the walked pages and the count; the host fills
+/// the `first` from the call in flight and holds the answer to it.
 pub const SEARCH_ISSUES: &str = "SearchIssues";
 
 /// The walked page of the site's search: the recent read's pages of a
@@ -73,8 +86,45 @@ pub const SEARCH_COUNT: &str = "SearchCount";
 
 /// The issues closed at or after an asked time, walked page by page
 /// under the component's cursor and the component's stamp; the host
-/// fills the mark and milestone words of the filter from the call.
+/// fills the milestone word of the filter from the call, and knows no
+/// label word of its own. The read asks it when its marks give no one
+/// name to walk under.
 pub const CLOSED_SINCE: &str = "ClosedSince";
+
+/// The marks the project holds (`LabelsWithIds`), walked page by page
+/// under the component's cursor; the host fills the project's words
+/// from the instance alone.
+pub const LABELS_WITH_IDS: &str = "LabelsWithIds";
+
+/// The marked twin of the closed walk: the same page asked under the
+/// one label its `$label` names, the word the component gives itself
+/// beside the cursor and the stamp; the host fills the milestone word of
+/// the filter from the call. The read asks it when its marks give one
+/// name to walk under, so no list of labels ever stands anywhere.
+pub const CLOSED_SINCE_MARKED: &str = "ClosedSinceMarked";
+
+/// The rest list of the project's milestones (`tickets.targets`),
+/// walked page by page under the page number the component asks as a
+/// key the route lists, the twin of the releases read.
+pub const TARGETS: &str = "tickets.targets";
+
+/// The largest page the site answers a rest list with.
+const REST_PAGE: u32 = 100;
+
+/// The parts document (`IssueParts`), walked page by page under the
+/// mark the last page answered.
+pub const PARTS: &str = "IssueParts";
+
+/// The most pages one walk of the targets list turns, a named cap
+/// beside the cap the walked documents stand under: the list that still
+/// says more after that is cut, never read on.
+const TARGETS_PAGES: u32 = 10;
+
+/// The most pages one walk of a ticket's walked connection turns, the
+/// parts today and any other connection the walk would take alike, the
+/// one walker's own cap: the list that still says more after that is
+/// cut, never read on.
+const LIST_PAGES: usize = 50;
 
 /// The most pages one walk turns, the sources' page cap: the list that
 /// still says more after that is cut, never read on.
@@ -90,6 +140,28 @@ const Q: &str = "q";
 
 /// The word the closed document takes the component's stamp under.
 const SINCE: &str = "since";
+
+/// The word the marked twins take the component's one label under.
+const LABEL: &str = "label";
+
+/// The one name the walked reads ask their marked twin under: the label
+/// of the first mark of `carrying`, or of the one mark of
+/// `carrying_any` where it names exactly one, spelled by
+/// [`crate::table::mark_name`] as the reads spell marks when they match
+/// them, and held to the table's rule for a label word. A filter of no
+/// marks, an any of several, and a mark the table gives no word for each
+/// give no name at all: the read then asks the plain twin, so never an
+/// empty word and never a second name.
+fn one_mark_name(filter: &wit_site::Filter) -> Option<String> {
+    let mark = match (filter.carrying.first(), filter.carrying_any.len()) {
+        (Some(first), _) => first,
+        (None, 1) => filter.carrying_any.first()?,
+        (None, _) => return None,
+    };
+    let name = crate::table::mark_name(mark);
+    routes::check_value("label", &name).ok()?;
+    Some(name)
+}
 
 /// Whether a digested ticket is an item of the filter asked: open or
 /// closed as asked, carrying every mark of `carrying`, at least one of
@@ -164,6 +236,31 @@ pub fn kind_word(kind: &wit_site::Kind) -> Option<&str> {
     }
 }
 
+/// The mark's name as one label value of the string: a name of no word
+/// or of a double quote is `None`, such a name must not break out of
+/// the word that carries it, so the ask gets no answer before any
+/// request and no q stands whose quote the site could close early. The
+/// host's own reader of a search string (tehas-ports' reach search
+/// rule) takes a label value as one plain item only where every
+/// character is an ASCII letter, a digit, an underscore, a dot or a
+/// dash: such a name goes out plain. A name of other characters goes
+/// out wrapped in double quotes, which the same reader reads as a
+/// phrase and may hold any text, so the colon never splits the word,
+/// and a name of a slash or a space asks whole instead of refusing the
+/// string or falling away.
+fn label_word(name: &str) -> Option<String> {
+    if name.is_empty() || name.contains('"') {
+        return None;
+    }
+    if name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+    {
+        return Some(name.to_string());
+    }
+    Some(format!("\"{name}\""))
+}
+
 /// The search string of the filter, as the site reads it, for `project`
 /// (`owner/name`, the repository words the host's instance gives): the
 /// repository qualifier of that project first and whole, the item kind
@@ -172,9 +269,12 @@ pub fn kind_word(kind: &wit_site::Kind) -> Option<&str> {
 /// marks of `carrying_any` joined with commas inside one qualifier word
 /// (any of several asked), the kind word where the filter names a kind,
 /// the target word where it names one, and the update sort where
-/// `sorted` asks the newest updated first. `None` when the instance
-/// names no repository, a mark is of no word or of more than one word,
-/// a kind is the unknown or of more than one word, or the whole string
+/// `sorted` asks the newest updated first. A mark name holding a colon
+/// stands quoted (see [`label_word`]); a name holding a double quote is
+/// no string at all. `None` when the instance
+/// names no repository, a mark is of no word, of more than one word or
+/// of a quote, a kind is the unknown or of more than one word, or the
+/// whole string
 /// breaks the mapping's rule for the search word: what even the search
 /// words cannot say is refused before any request, never filtered away
 /// afterwards. No mark, kind or target word can widen the repository
@@ -198,20 +298,13 @@ pub fn search_words(
         None => {}
     }
     for mark in &filter.carrying {
-        let name = crate::table::mark_name(mark);
-        if name.is_empty() || name.contains(' ') {
-            return None;
-        }
-        words.push(format!("label:{name}"));
+        let word = label_word(&crate::table::mark_name(mark))?;
+        words.push(format!("label:{word}"));
     }
     if !filter.carrying_any.is_empty() {
         let mut joined = Vec::with_capacity(filter.carrying_any.len());
         for mark in &filter.carrying_any {
-            let name = crate::table::mark_name(mark);
-            if name.is_empty() || name.contains(' ') {
-                return None;
-            }
-            joined.push(name);
+            joined.push(label_word(&crate::table::mark_name(mark))?);
         }
         words.push(format!("label:{}", joined.join(",")));
     }
@@ -244,8 +337,9 @@ pub fn search_words(
 /// quoted, so it never widens the repository qualifier nor stands in
 /// its place; the caller's own quotes are dropped. `None` when no word
 /// of the caller stands: nothing is asked of a search that names
-/// nothing to look for. The body of the factory's compose search, kept
-/// here as one plain function so the factory side ports it by name.
+/// nothing to look for, nor one whose whole string breaks the mapping's
+/// rule for the search word. The body of the factory's compose search,
+/// kept here as one plain function so the factory side ports it by name.
 pub fn compose_search(
     project: &str,
     words: &str,
@@ -278,7 +372,10 @@ pub fn compose_search(
             q.push_str(&word);
         }
     }
-    any.then_some(q)
+    if !any || routes::check_value("text(255)", &q).is_err() {
+        return None;
+    }
+    Some(q)
 }
 
 /// Whether the site could read `word` as more than a word: a qualifier,
@@ -335,9 +432,11 @@ fn number_of(digest: &wit_site::TicketDigest) -> Option<u64> {
 }
 
 /// The narrowed list (`tickets.list`): the issues list document walked
-/// page by page under the cursor the last page answered, the host
-/// filling the filter's state, mark and milestone words from the call
-/// in flight. Every page's count agrees with the walked connection's
+/// page by page under the cursor the last page answered, its marked twin
+/// asked when the one-mark choice gives a name (the word the name alone)
+/// and the plain one when it gives none, the host filling the filter's
+/// state and milestone words from the call in flight. Every page's
+/// count agrees with the walked connection's
 /// own count, every number stands once, and of every page the
 /// component keeps what the filter takes: a kind or a second mark the
 /// connection cannot narrow is kept here, never asked away. Past
@@ -355,12 +454,19 @@ pub fn narrowed_list<A: Ask>(
     let mut read: u64 = 0;
     let mut total: Option<u64> = None;
     let mut cursor: Option<String> = None;
+    let (operation, name) = match one_mark_name(filter) {
+        Some(name) => (ISSUE_LIST_MARKED, Some(name)),
+        None => (ISSUE_LIST, None),
+    };
     for _ in 1..=PAGES_MAX {
         let mut variables = Vec::new();
+        if let Some(word) = &name {
+            variables.push((LABEL.to_string(), word.clone()));
+        }
         if let Some(word) = &cursor {
             variables.push((CURSOR.to_string(), word.clone()));
         }
-        let answer = host.ask(ISSUE_LIST, call(variables))?;
+        let answer = host.ask(operation, call(variables))?;
         let page = reads_graphql::issue_page(&answer.body).map_err(bad)?;
         same_count(&mut total, page.page.total)?;
         for digest in page.nodes {
@@ -420,7 +526,12 @@ pub fn recent_took<A: Ask>(
 ) -> Result<wit_site::TookTicketDigest, Outcome> {
     let wanted = usize::try_from(first).unwrap_or(usize::MAX);
     let q = search_words(project, filter, true).ok_or(Outcome::Refused(Refusal::Unsupported))?;
-    let answer = host.ask(SEARCH_ISSUES, call(Vec::new()))?;
+    // The one-page document takes the search string as the component's
+    // own word too: the read composes it once and carries it on the
+    // first page, the walked pages and the re-read alike, never a
+    // `first` of its own: the host fills that and holds the answer to
+    // it.
+    let answer = host.ask(SEARCH_ISSUES, call(vec![(Q.to_string(), q.clone())]))?;
     let (took, given) = reads_graphql::recent_given(&answer.body).map_err(bad)?;
     if given > wanted {
         return Err(Outcome::Unread(Unread::Malformed));
@@ -491,7 +602,7 @@ pub fn recent_took<A: Ask>(
             }
         }
         if kept.len() > wanted {
-            if front_moved(host, filter, &front)? {
+            if front_moved(host, filter, &front, &q)? {
                 return Err(Outcome::Unread(Unread::Inconsistent));
             }
             kept.truncate(wanted);
@@ -501,7 +612,7 @@ pub fn recent_took<A: Ask>(
             });
         }
         if !page.page.more {
-            if front_moved(host, filter, &front)? {
+            if front_moved(host, filter, &front, &q)? {
                 return Err(Outcome::Unread(Unread::Inconsistent));
             }
             return Ok(wit_site::TookTicketDigest {
@@ -536,15 +647,17 @@ fn front_of(kept: &[wit_site::TicketDigest]) -> Vec<(String, i64)> {
 }
 
 /// The first page read again: the one-page document asked once more as
-/// it was asked first, its kept front held against the one the walk
+/// it was asked first, under the very string the read opened with, its
+/// kept front held against the one the walk
 /// opened with. True when the front moved, which no answer of a
 /// standing list may do between the reads.
 fn front_moved<A: Ask>(
     host: &mut A,
     filter: &wit_site::Filter,
     front: &[(String, i64)],
+    q: &str,
 ) -> Result<bool, Outcome> {
-    let answer = host.ask(SEARCH_ISSUES, call(Vec::new()))?;
+    let answer = host.ask(SEARCH_ISSUES, call(vec![(Q.to_string(), q.to_string())]))?;
     let (took, _) = reads_graphql::recent_given(&answer.body).map_err(bad)?;
     let kept: Vec<wit_site::TicketDigest> = took
         .items
@@ -574,10 +687,12 @@ pub fn site_count<A: Ask>(
 }
 
 /// The closed-since read (`tickets.closed-since`): the closed document
-/// walked page by page under the cursor the last page answered, the
+/// walked page by page under the cursor the last page answered and the
 /// stamp the component's own word written before the first ask and
-/// every page after, the mark and milestone words of the filter the
-/// host's from the call in flight. The site's since filter takes a
+/// every page after, its marked twin asked when the one-mark choice
+/// gives a name (the word the name alone) and the plain one when it
+/// gives none, the milestone word of the filter the host's from the call
+/// in flight. The site's since filter takes a
 /// ticket touched since the time, not one closed then: the read keeps
 /// the tickets whose own closing time stands at or after it alone, and
 /// keeps what the filter takes of every page, the kind last. Past
@@ -597,12 +712,19 @@ pub fn closed_since<A: Ask>(
     let mut read: u64 = 0;
     let mut total: Option<u64> = None;
     let mut cursor: Option<String> = None;
+    let (operation, name) = match one_mark_name(filter) {
+        Some(name) => (CLOSED_SINCE_MARKED, Some(name)),
+        None => (CLOSED_SINCE, None),
+    };
     for _ in 1..=PAGES_MAX {
         let mut variables = vec![(SINCE.to_string(), at.clone())];
+        if let Some(word) = &name {
+            variables.push((LABEL.to_string(), word.clone()));
+        }
         if let Some(word) = &cursor {
             variables.push((CURSOR.to_string(), word.clone()));
         }
-        let answer = host.ask(CLOSED_SINCE, call(variables))?;
+        let answer = host.ask(operation, call(variables))?;
         let page = reads_graphql::closed_page(&answer.body).map_err(bad)?;
         same_count(&mut total, page.page.total)?;
         for ticket in page.tickets {
@@ -632,6 +754,269 @@ pub fn closed_since<A: Ask>(
         cursor = Some(next);
     }
     Err(Outcome::Unread(Unread::Cut))
+}
+
+/// The targets read (`tickets.targets`): the milestones list walked
+/// page by page, the first page asked as the one-page read asked it
+/// (the size of the list clamped to the page the site answers, every
+/// state alike) and every page after it named by the component itself
+/// under the page key the route lists. Every milestone of every page is
+/// kept once, in the site's order: a milestone answered on two pages is
+/// the inconsistent word. The walk ends on a page that names no next
+/// page; more milestones than the caller's bound, and a walk still
+/// running at the page cap, are the cut word, never a short list. The
+/// page number rides the query beside the size and the state words,
+/// the twin of the releases read; the route holds no variable of the
+/// component's.
+pub fn targets<A: Ask>(host: &mut A, bound: usize) -> Result<wit_site::WholeTarget, Outcome> {
+    let size = (bound as u32).clamp(1, REST_PAGE).to_string();
+    let mut kept: wit_site::WholeTarget = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for page in 1..=TARGETS_PAGES {
+        let answer = host.ask(
+            TARGETS,
+            Call {
+                arguments: Vec::new(),
+                query: vec![
+                    ("per_page".to_string(), size.clone()),
+                    ("state".to_string(), "all".to_string()),
+                    ("page".to_string(), page.to_string()),
+                ],
+                variables: Vec::new(),
+                body: None,
+                trigger: None,
+            },
+        )?;
+        let (items, more) =
+            crate::reads_rest::milestones(&answer.headers, &answer.body).map_err(bad)?;
+        for item in items {
+            if !seen.insert(item.id.clone()) {
+                return Err(Outcome::Unread(Unread::Inconsistent));
+            }
+            kept.push(item);
+            if kept.len() > bound {
+                return Err(Outcome::Unread(Unread::Cut));
+            }
+        }
+        if !more {
+            return Ok(kept);
+        }
+    }
+    Err(Outcome::Unread(Unread::Cut))
+}
+
+/// One pass of a ticket's walked connection, the parts today, and the
+/// walk would take any other connection of a ticket that speaks the
+/// same page words: the document asked by the number the call carries
+/// (the host's word, named by no page), every page after the first
+/// under the mark the last page answered, held to the mapping's rule
+/// for the word before any ask carries it. The first page pins the
+/// count and every page stands by it; the answer must be the issue
+/// asked, a null issue the site's own word for none; every item and
+/// every mark stands once. A page that says more and names no mark is
+/// malformed; more items than the bound, and a walk still running at
+/// the cap, are the cut, never a short list; a list that ends short of
+/// its own count is the inconsistent word. A count that disagrees page
+/// to page is the inconsistent word too, the walk's own word that the
+/// item changed under it.
+fn walked_pages<A: Ask, V>(
+    host: &mut A,
+    operation: &str,
+    number: u64,
+    bound: usize,
+    read: fn(&[u8]) -> Got<reads_graphql::TicketPage<V>>,
+    drift: &mut bool,
+) -> Result<Vec<V>, Outcome> {
+    let mut kept: Vec<V> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut cursors: BTreeSet<String> = BTreeSet::new();
+    let mut total: Option<u64> = None;
+    let mut cursor: Option<String> = None;
+    for _ in 1..=LIST_PAGES {
+        let mut variables = Vec::new();
+        if let Some(mark) = &cursor {
+            variables.push((CURSOR.to_string(), mark.clone()));
+        }
+        let answer = host.ask(operation, call(variables))?;
+        if reads_graphql::holds_none(&answer.body, reads_graphql::ASKED_ISSUE) {
+            return Err(Outcome::NotFound);
+        }
+        let page = read(&answer.body).map_err(bad)?;
+        if page.number != number {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        let given = page.page.total.ok_or(Outcome::Unread(Unread::Malformed))?;
+        match total {
+            None => total = Some(given),
+            Some(pin) if pin != given => {
+                *drift = true;
+                return Err(Outcome::Unread(Unread::Inconsistent));
+            }
+            Some(_) => {}
+        }
+        for (word, item) in page.items {
+            let item = item.map_err(bad)?;
+            if !seen.insert(word) {
+                return Err(Outcome::Unread(Unread::Inconsistent));
+            }
+            kept.push(item);
+            if kept.len() > bound {
+                return Err(Outcome::Unread(Unread::Cut));
+            }
+        }
+        if !page.page.more {
+            let read = u64::try_from(kept.len()).unwrap_or(u64::MAX);
+            if total.is_some_and(|want| want != read) {
+                return Err(Outcome::Unread(Unread::Inconsistent));
+            }
+            return Ok(kept);
+        }
+        let Some(next) = page.page.cursor else {
+            return Err(Outcome::Unread(Unread::Malformed));
+        };
+        held_cursor(&next)?;
+        if !cursors.insert(next.clone()) {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        cursor = Some(next);
+    }
+    Err(Outcome::Unread(Unread::Cut))
+}
+
+/// The walked connection of one ticket, whole: the walk of
+/// [`walked_pages`], made once more when a count disagrees page to
+/// page, the second answer standing whole, of any word.
+pub fn ticket_walk<A: Ask, V>(
+    host: &mut A,
+    operation: &str,
+    number: u64,
+    bound: usize,
+    read: fn(&[u8]) -> Got<reads_graphql::TicketPage<V>>,
+) -> Result<Vec<V>, Outcome> {
+    let mut drift = false;
+    let got = walked_pages(host, operation, number, bound, read, &mut drift);
+    if got.is_err() && drift {
+        let mut moved = false;
+        return walked_pages(host, operation, number, bound, read, &mut moved);
+    }
+    got
+}
+
+/// The parts read (`tickets.parts`): the parts document walked page by
+/// page to the ports' whole, under the ports' own whole bound, the
+/// number of the issue filled by the host from the call in flight.
+pub fn parts<A: Ask>(host: &mut A, number: u64) -> Result<wit_site::WholePart, Outcome> {
+    ticket_walk(
+        host,
+        PARTS,
+        number,
+        ALL_MAX.get() as usize,
+        reads_graphql::parts_page,
+    )
+}
+
+/// The way one turn of the marks walk ends: the marks whole, the word
+/// that the whole count moved under it between two pages, or the
+/// failure and its word.
+enum MarksWalk {
+    /// The marks whole, in the site's order.
+    Whole(wit_site::WholeMarkHeld),
+    /// The whole count the site stands by moved between two pages: the
+    /// walk may be started once more.
+    Moved,
+    /// The walk failed, and the ports' word for it.
+    Failed(Outcome),
+}
+
+/// The marks the project holds (`tickets.marks`): the labels walked
+/// page by page under the cursor the last page answered, the cursor
+/// the component's own word, named as the mapping declares it, and
+/// every other word of the document the host's, filled from the
+/// instance alone. The pages stand by one count, the first page's: a
+/// count that moves between two pages starts the walk once more, and a
+/// walk whose count moves a second time is the inconsistent word, as
+/// is a mark or an id answered twice, across the pages or within one,
+/// and a whole list whose nodes do not number the count its pages
+/// stood by. Past `bound` held marks it is the cut word with no page
+/// more asked, as past the ten-page cap; a page that says more follows
+/// and names no mark to continue from is the cut word, and a mark this
+/// component never wrote is the ports' `Refused(Invalid)` before the
+/// ask that would carry it, with no further request.
+pub fn marks_held<A: Ask>(host: &mut A, bound: usize) -> Result<wit_site::WholeMarkHeld, Outcome> {
+    let mut asked_once_more = false;
+    loop {
+        match marks_walk(host, bound) {
+            MarksWalk::Whole(marks) => return Ok(marks),
+            MarksWalk::Moved => {
+                if asked_once_more {
+                    return Err(Outcome::Unread(Unread::Inconsistent));
+                }
+                asked_once_more = true;
+            }
+            MarksWalk::Failed(outcome) => return Err(outcome),
+        }
+    }
+}
+
+/// One turn of the marks walk, to its end, its cap or its failure: the
+/// pages of `LabelsWithIds` turned under the marks the pages themselves
+/// answered, their nodes counted whole (a name no mark can have holds
+/// none of ours and still stands in the connection's count), the held
+/// marks kept to the caller's bound.
+fn marks_walk<A: Ask>(host: &mut A, bound: usize) -> MarksWalk {
+    let mut all: Vec<wit_site::MarkHeld> = Vec::new();
+    let mut ids: BTreeSet<String> = BTreeSet::new();
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    let mut cursors: BTreeSet<String> = BTreeSet::new();
+    let mut total: Option<u64> = None;
+    let mut read: u64 = 0;
+    let mut cursor: Option<String> = None;
+    for _ in 1..=PAGES_MAX {
+        let mut variables = Vec::new();
+        if let Some(word) = &cursor {
+            variables.push((CURSOR.to_string(), word.clone()));
+        }
+        let answer = match host.ask(LABELS_WITH_IDS, call(variables)) {
+            Ok(answer) => answer,
+            Err(outcome) => return MarksWalk::Failed(outcome),
+        };
+        let page = match reads_graphql::marks_page(&answer.body) {
+            Ok(page) => page,
+            Err(word) => return MarksWalk::Failed(bad(word)),
+        };
+        // The whole count the site stands by is the first page's: a
+        // page that stands by another moved under the walk.
+        if same_count(&mut total, page.page.total).is_err() {
+            return MarksWalk::Moved;
+        }
+        read += page.nodes.len() as u64;
+        for mark in page.nodes.into_iter().flatten() {
+            if !ids.insert(mark.id.clone()) || !names.insert(crate::table::mark_name(&mark.mark)) {
+                return MarksWalk::Failed(Outcome::Unread(Unread::Inconsistent));
+            }
+            all.push(mark);
+            if all.len() > bound {
+                return MarksWalk::Failed(Outcome::Unread(Unread::Cut));
+            }
+        }
+        if !page.page.more {
+            if total.is_some_and(|want| want != read) {
+                return MarksWalk::Failed(Outcome::Unread(Unread::Inconsistent));
+            }
+            return MarksWalk::Whole(all);
+        }
+        let Some(next) = page.page.cursor else {
+            return MarksWalk::Failed(Outcome::Unread(Unread::Cut));
+        };
+        if let Err(outcome) = held_cursor(&next) {
+            return MarksWalk::Failed(outcome);
+        }
+        if !cursors.insert(next.clone()) {
+            return MarksWalk::Failed(Outcome::Unread(Unread::Inconsistent));
+        }
+        cursor = Some(next);
+    }
+    MarksWalk::Failed(Outcome::Unread(Unread::Cut))
 }
 
 /// The asked second as the site writes it, held to the mapping's own

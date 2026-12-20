@@ -6,8 +6,9 @@ impl wit_site::GuestIdentity for Identity {
     /// and asks nothing of the site, no request and no made-up account
     /// (10.2). The reads on it answer through the funnel, and the gates
     /// keep the ports' `Refused(Unsupported)` over what is not served.
-    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Identity> {
+    fn open(by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Identity> {
         Ok(wit_site::Identity::new(Identity {
+            by: Some(by),
             caller: Some(caller),
             ..Default::default()
         }))
@@ -20,7 +21,20 @@ impl wit_site::GuestIdentity for Identity {
     /// A served graphql read: the body names the persisted operation
     /// `Viewer` and gives no variable, and the 2xx answer reads into
     /// the ports' account; every other arm reads by the two tables.
+    /// The one exception is the handle of a person (tehas-
+    /// app/tehas-plugin-github#296): no stored query may ride a person's
+    /// credential, so that handle asks the account of its own token by
+    /// the rest row of class person (`reads_identity::me`), and the
+    /// factory's handle changes not at all.
     fn me(&self) -> Answer<wit_site::Account> {
+        if matches!(self.by, Some(wit_site::Actor::Person(_))) {
+            let mut host = IssueAsk {
+                port: "identity",
+                caller: self.caller.clone(),
+            };
+            return crate::reads_identity::me(&mut host)
+                .map_err(|outcome| self.recorded("identity", outcome));
+        }
         self.read_words("identity", "me", no_words(), read_viewer)
     }
 

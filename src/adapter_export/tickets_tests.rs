@@ -35,9 +35,13 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "recent-pages", "SearchIssuesPage"),
         ("tickets", "search", "SearchIssues"),
         ("tickets", "closed-since", "ClosedSince"),
+        // The marked twins of the two walked reads, registered beside
+        // the plain documents each rides with its one label word.
+        ("tickets", "closed-since-marked", "ClosedSinceMarked"),
         ("tickets", "kinds", "IssueTypes"),
         ("tickets", "marks", "LabelsWithIds"),
         ("tickets", "list", "IssueList"),
+        ("tickets", "list-marked", "IssueListMarked"),
         ("tickets", "count", "SearchCount"),
         ("tickets", "several-with-closers", "IssuesWithClosers"),
         ("tickets", "several", "IssuesWithClosers"),
@@ -1729,7 +1733,7 @@ fn find_marked_refuses_bad_words_before_any_call() {
             marked_key(),
         ),
         (
-            wit_site::Mark::Project("a/b".to_string()),
+            wit_site::Mark::Project("x".repeat(51)),
             marked_kind(),
             marked_key(),
         ),
@@ -2861,6 +2865,48 @@ fn the_site_answers_answer_from_the_text_and_the_naming_and_ask_no_one() {
     assert!(asked.is_empty(), "a site answer asks no host");
 }
 
+/// `holds_marker` tells an industry hold, om's fingerprint and a
+/// millwright question as ours: every comment opening that white space
+/// and then `tehas:`, `industry:` or `tehas-om` follows, either case,
+/// an optional `/` first, holds one (v2.1.3 marker_write.rs:89-124, the
+/// prefixes and the wrapper rule); an opening of no such prefix holds
+/// none, and neither does a word of ours without an opening. The answer
+/// asks no host.
+#[test]
+fn holds_marker_tells_the_industry_openers_as_ours() {
+    let ours = [
+        "a line <!-- tehas:blocked by=3 -->",
+        "a line <!--tehas:hold-cleared -->",
+        "a line <!-- /TEHAS:last-attempt -->",
+        "a line <!-- industry:hold by=jules -->",
+        "a line <!-- INDUSTRY:hold by=jules -->",
+        "a line <!-- /industry:hold by=jules -->",
+        "a line <!-- tehas-om fingerprint=0123456789abcdef -->",
+        "a line <!--   TEHAS-OM fingerprint=0123456789abcdef -->",
+        "a line <!--\t/tehas-om fingerprint=0123456789abcdef -->",
+    ];
+    let ((), asked) = through(Vec::new(), || {
+        for text in ours {
+            assert!(
+                <Site as wit_site::Guest>::holds_marker(text.to_string()),
+                "{text}"
+            );
+        }
+        for text in [
+            "plain text, no marker",
+            "a line <!-- industry-hold by=jules -->",
+            "a line <!-- other:hold -->",
+            "tehas:millwright asked=no-park -->",
+        ] {
+            assert!(
+                !<Site as wit_site::Guest>::holds_marker(text.to_string()),
+                "{text}"
+            );
+        }
+    });
+    assert!(asked.is_empty(), "a site answer asks no host");
+}
+
 /// A copy with no naming and a text of no own project answer their
 /// safe words: a bare number names no project this copy does not
 /// know, while an `owner/name#7` and a whole page name their own; a
@@ -3053,7 +3099,9 @@ fn the_copied_fields_answer_empty() {
     })
     .to_string()
     .into_bytes();
-    let marks = crate::reads_graphql::marks_held(&marks_body).expect("the marks answer reads");
+    let page = crate::reads_graphql::marks_page(&marks_body).expect("the marks answer reads");
+    let marks: Vec<crate::bindings::exports::tehas::adapter::site::MarkHeld> =
+        page.nodes.into_iter().flatten().collect();
     assert_eq!(marks.len(), 1, "the mark stands");
     assert_eq!(marks[0].id, "LA_1", "the id the answer gave");
     assert!(
@@ -3066,9 +3114,9 @@ fn the_copied_fields_answer_empty() {
 /// With no naming the delta answers the ports' `Refused(Unsupported)`
 /// before any ask: a pass reads for the named project, and the copy
 /// asks nothing of a site whose project it does not know. The realm
-/// keeps the thirty five served reads its table names, the delta read
-/// among them since the three deltas landed, and the account read the
-/// filed read joins.
+/// keeps the thirty seven served reads its table names, the delta read
+/// among them since the three deltas landed, the account read the filed
+/// read joins, and the two marked twins the walked reads ride.
 #[test]
 fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     let (got, asked) = through(Vec::new(), || Tickets::default().delta(None, 100));
@@ -3076,7 +3124,7 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     assert!(asked.is_empty(), "a refused read asks no host");
     assert_eq!(
         served_of("tickets").len(),
-        35,
+        37,
         "the reads the realm keeps, the delta joined, the account joined and none left"
     );
 }
@@ -3261,4 +3309,329 @@ fn the_ticket_delta_pages_on_by_its_cursor_with_none_given_twice() {
         body.contains(DELTA_S0),
         "the since word crosses as the component's own variable: {body}"
     );
+}
+
+// The walked targets: the milestones of the project, page by page.
+
+/// One milestone of the planted world, numbered `no`.
+fn milestone_listed(no: u64) -> serde_json::Value {
+    json!({
+        "number": no,
+        "title": format!("Milestone {no}"),
+        "due_on": null,
+        "created_at": "2026-11-01T09:00:00Z",
+        "state": "open",
+        "open_issues": 1,
+        "closed_issues": 0,
+    })
+}
+
+/// The pages of a world of `total` milestones, numbered 1 to `total`,
+/// `size` of them to a page: every page but the last names a next page
+/// in its Link header, the last names none.
+fn targets_pages(total: u64, size: u64) -> Vec<Result<Answer, Error>> {
+    let last_page = total.div_ceil(size.max(1));
+    (1..=total)
+        .collect::<Vec<u64>>()
+        .chunks(size.max(1) as usize)
+        .enumerate()
+        .map(|(i, items)| {
+            let page = i as u64 + 1;
+            let headers: Vec<(&str, &str)> = if page < last_page {
+                vec![(
+                    "link",
+                    "<https://api.github.com/repositories/1/milestones?per_page=100&page=2>; rel=\"next\"",
+                )]
+            } else {
+                Vec::new()
+            };
+            let body = serde_json::Value::Array(items.iter().map(|n| milestone_listed(*n)).collect())
+                .to_string()
+                .into_bytes();
+            answered(200, &headers, &body)
+        })
+        .collect()
+}
+
+/// The walked targets: a planted world of more milestones than one page
+/// answers whole, page by page to the end: their number, their order,
+/// nothing cut, and the request count named. The page number the
+/// component gives rides the query as a key the route lists, beside the
+/// per_page and state words, the twin of the releases read, and every
+/// page asks the number of the page.
+#[test]
+fn the_targets_walk_answers_a_world_beyond_one_page_whole() {
+    for (total, size, pages) in [(90u64, 90u64, 1usize), (250, 100, 3), (1000, 100, 10)] {
+        let (got, asked) = through(targets_pages(total, size), || {
+            Tickets::default().targets(total as u32)
+        });
+        assert!(got.is_ok(), "{total} milestones answer whole: {got:?}");
+        let got = got.unwrap_or_default();
+        assert_eq!(got.len(), total as usize, "all {total} milestones stand");
+        assert_eq!(
+            got.iter().map(|t| t.id.clone()).collect::<Vec<String>>(),
+            (1..=total).map(|n| n.to_string()).collect::<Vec<String>>(),
+            "the milestones stand in the site's order"
+        );
+        assert_eq!(asked.len(), pages, "one request per page, no more");
+        for (i, outbound) in asked.iter().enumerate() {
+            assert_eq!(outbound.origin, "api");
+            assert_eq!(outbound.method, "GET");
+            assert_eq!(outbound.path, "/repos/{owner}/{repo}/milestones");
+            assert!(outbound.args.is_empty(), "owner and repo are the host's");
+            assert_eq!(
+                outbound.query,
+                vec![
+                    ("per_page".to_string(), size.to_string()),
+                    ("state".to_string(), "all".to_string()),
+                    ("page".to_string(), (i + 1).to_string()),
+                ],
+                "page {} asks the size, every state, and its own number",
+                i + 1
+            );
+            assert!(outbound.body.is_none(), "a read sends no body");
+        }
+    }
+}
+
+/// The walked targets held to the caller's words: more milestones than
+/// the bound is the cut with the page that crossed it already asked,
+/// never a short list; a world still saying more at the page cap is the
+/// cut too, at the cap's count of requests; and a milestone answered on
+/// two pages is the inconsistent word, the second ask of the read.
+#[test]
+fn the_targets_walk_cuts_at_the_bound_and_the_cap_and_refuses_a_milestone_twice() {
+    let (got, asked) = through(targets_pages(6, 5), || Tickets::default().targets(5));
+    let outcome = got.expect_err("the bound does not hold");
+    assert!(
+        matches!(outcome, wit_site::Outcome::Unread(world::Unread::Cut)),
+        "{outcome:?}"
+    );
+    assert_eq!(asked.len(), 2, "the page that crossed the bound was asked");
+    let fat = (0..11u64)
+        .map(|p| {
+            let items: Vec<serde_json::Value> =
+                (1..=100u64).map(|n| milestone_listed(p * 100 + n)).collect();
+            answered(
+                200,
+                &[(
+                    "link",
+                    "<https://api.github.com/repositories/1/milestones?per_page=100&page=2>; rel=\"next\"",
+                )],
+                &serde_json::Value::Array(items).to_string().into_bytes(),
+            )
+        })
+        .collect();
+    let (got, asked) = through(fat, || Tickets::default().targets(1000));
+    let outcome = got.expect_err("the cap cuts the world that says more");
+    assert!(
+        matches!(outcome, wit_site::Outcome::Unread(world::Unread::Cut)),
+        "{outcome:?}"
+    );
+    assert_eq!(asked.len(), 10, "the walk stops at its own page cap");
+    let first = serde_json::Value::Array((1..=100u64).map(milestone_listed).collect())
+        .to_string()
+        .into_bytes();
+    let second =
+        serde_json::Value::Array([100u64, 101].iter().map(|n| milestone_listed(*n)).collect())
+            .to_string()
+            .into_bytes();
+    let (got, asked) = through(
+        vec![
+            answered(
+                200,
+                &[(
+                    "link",
+                    "<https://api.github.com/repositories/1/milestones?per_page=100&page=2>; rel=\"next\"",
+                )],
+                &first,
+            ),
+            answered(200, &[], &second),
+        ],
+        || Tickets::default().targets(200),
+    );
+    let outcome = got.expect_err("a milestone twice is no answer");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Unread(world::Unread::Inconsistent)
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(asked.len(), 2, "the repeat shows on the second page");
+}
+
+// The walked parts: a ticket's parts, page by page.
+
+/// A part of the planted world, numbered `no`, of the laws' project.
+fn part_listed(no: u64) -> serde_json::Value {
+    json!({
+        "number": no,
+        "title": format!("Part {no}"),
+        "url": format!("https://github.com/acme/widget/issues/{no}"),
+        "state": "OPEN",
+        "repository": {"databaseId": 1, "nameWithOwner": "acme/widget"},
+    })
+}
+
+/// The answer of one parts page: the issue seven, `items` under the
+/// connection's `total`, the page word `more` and its mark to continue
+/// from.
+fn parts_body(total: u64, items: &[u64], more: bool, mark: Option<&str>) -> Vec<u8> {
+    json!({ "data": { "repository": { "databaseId": 1, "issue": {
+        "number": 7,
+        "subIssues": {
+            "totalCount": total,
+            "pageInfo": {
+                "hasNextPage": more,
+                "endCursor": mark.map(str::to_string),
+            },
+            "nodes": items.iter().map(|n| part_listed(*n)).collect::<Vec<_>>(),
+        },
+    }}}})
+    .to_string()
+    .into_bytes()
+}
+
+/// The pages of a world of `total` parts, numbered 1 to `total`,
+/// `size` of them to a page, each page naming the mark the next asks
+/// with, the last naming none.
+fn parts_pages(total: u64, size: usize) -> Vec<Result<Answer, Error>> {
+    (1..=total)
+        .collect::<Vec<u64>>()
+        .chunks(size)
+        .enumerate()
+        .map(|(i, items)| {
+            let page = i + 1;
+            let more = page * size < total as usize;
+            let mark = format!("mark{page}");
+            answered(200, &[], &parts_body(total, items, more, Some(&mark)))
+        })
+        .collect()
+}
+
+/// The part's own word: the ticket it is, named here or there.
+fn part_word(part: &wit_site::Part) -> String {
+    match &part.key {
+        world::RefTicketKey::Here(wit_site::TicketKey::Number(word)) => word.clone(),
+        world::RefTicketKey::Here(wit_site::TicketKey::Key(word)) => format!("key:{word}"),
+        world::RefTicketKey::Elsewhere(at) => format!("{}#{}", at.project, at.item),
+    }
+}
+
+/// The walked parts: a planted world of more parts than one page
+/// answers whole: their number, their order, nothing cut, and the
+/// request count named. The first page names no word of its own, the
+/// number of the issue being the host's from the call in flight; each
+/// page after carries the mark the page before answered, the one
+/// cursor word the route holds as the component's own.
+#[test]
+fn the_parts_walk_answers_a_world_beyond_one_page_whole() {
+    for (total, size, pages) in [(90u64, 90usize, 1usize), (250, 100, 3), (1000, 100, 10)] {
+        let (got, asked) = through(parts_pages(total, size), || {
+            Tickets::default().parts(wit_site::TicketKey::Number("7".to_string()))
+        });
+        assert!(got.is_ok(), "{total} parts answer whole: {got:?}");
+        let got = got.unwrap_or_default();
+        assert_eq!(got.len(), total as usize, "all {total} parts stand");
+        assert_eq!(
+            got.iter().map(part_word).collect::<Vec<String>>(),
+            (1..=total).map(|n| n.to_string()).collect::<Vec<String>>(),
+            "the parts stand in the site's order"
+        );
+        assert_eq!(asked.len(), pages, "one request per page, no more");
+        for (i, outbound) in asked.iter().enumerate() {
+            assert_eq!(outbound.origin, "api");
+            assert_eq!(outbound.method, "POST");
+            assert_eq!(outbound.path, "/graphql");
+            assert!(outbound.args.is_empty() && outbound.query.is_empty());
+            let body =
+                String::from_utf8(outbound.body.clone().expect("a persisted body")).expect("utf-8");
+            assert!(body.contains("IssueParts"), "{body}");
+            if i == 0 {
+                assert!(
+                    body.contains("\"variables\":{}"),
+                    "the first page names no word of the component's: {body}"
+                );
+            } else {
+                assert!(
+                    body.contains(&format!("\"cursor\":\"mark{i}\"")),
+                    "page {} rides the mark the page before answered: {body}",
+                    i + 1
+                );
+            }
+        }
+    }
+}
+
+/// The walked parts held to the one walker's rules: a count that
+/// disagrees page to page is asked once more and the second such word
+/// stands; a mark answered twice is the inconsistent word; a page that
+/// says more and names no mark is malformed; a full page under a count
+/// past the port's whole bound is the cut, never a short list.
+#[test]
+fn the_parts_walk_asks_a_moved_count_once_more_and_holds_the_walk_to_its_words() {
+    // The count moves between the pages: the read is made once more,
+    // the pages asked again in their order, and the move stands.
+    let moved = vec![
+        answered(200, &[], &parts_body(250, &[1], true, Some("mark1"))),
+        answered(200, &[], &parts_body(251, &[2], true, Some("mark2"))),
+        answered(200, &[], &parts_body(250, &[1], true, Some("mark1"))),
+        answered(200, &[], &parts_body(251, &[2], true, Some("mark2"))),
+    ];
+    let (got, asked) = through(moved, || {
+        Tickets::default().parts(wit_site::TicketKey::Number("7".to_string()))
+    });
+    let outcome = got.expect_err("a count that moved is no answer");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Unread(world::Unread::Inconsistent)
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(asked.len(), 4, "the read is made once more, pages and all");
+    // A mark answered twice: the walk meets the same page again.
+    let again = vec![
+        answered(200, &[], &parts_body(2, &[1], true, Some("mark1"))),
+        answered(200, &[], &parts_body(2, &[2], true, Some("mark1"))),
+    ];
+    let (got, asked) = through(again, || {
+        Tickets::default().parts(wit_site::TicketKey::Number("7".to_string()))
+    });
+    let outcome = got.expect_err("a mark answered twice is no answer");
+    assert!(
+        matches!(
+            outcome,
+            wit_site::Outcome::Unread(world::Unread::Inconsistent)
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        asked.len(),
+        2,
+        "the walk meets the repeat on the second page"
+    );
+    // A page that says more and names no mark to continue from.
+    let (got, asked) = through(
+        vec![answered(200, &[], &parts_body(200, &[1], true, None))],
+        || Tickets::default().parts(wit_site::TicketKey::Number("7".to_string())),
+    );
+    let outcome = got.expect_err("more with no mark is no answer");
+    assert!(
+        matches!(outcome, wit_site::Outcome::Unread(world::Unread::Malformed)),
+        "{outcome:?}"
+    );
+    assert_eq!(asked.len(), 1, "the wordless page ends the read");
+    // A world past the ports' whole bound of a thousand: the walk cuts
+    // on the page that crosses it, the pages before it all asked.
+    let (got, asked) = through(parts_pages(1001, 100), || {
+        Tickets::default().parts(wit_site::TicketKey::Number("7".to_string()))
+    });
+    let outcome = got.expect_err("a thousand and one parts past the whole bound");
+    assert!(
+        matches!(outcome, wit_site::Outcome::Unread(world::Unread::Cut)),
+        "{outcome:?}"
+    );
+    assert_eq!(asked.len(), 11, "the page that crossed the bound was asked");
 }
