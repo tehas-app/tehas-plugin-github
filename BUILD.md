@@ -3,9 +3,9 @@
 The component builds here, reproducibly, and nowhere else (plugin
 specification 10.10). `wit/` holds the `tehas:adapter@3.0.0` world as
 the factory's adapter world freeze (tehas-factory#4527, on its `main`)
-has it: four byte copies of the factory's `api/adapter/`,
-`adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`. The factory's
-`shapes-3.0.0.txt` beside them is its own
+has it: five byte copies of the factory's `api/adapter/`,
+`adapter.wit`, `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`.
+The factory's `shapes-3.0.0.txt` beside them is its own
 drift list and is not copied. The world imports `outcome`, `http`, `log`
 and `blobs`, and its `http` is the request of tehas-factory#4335: the
 adapter names an origin id, a method, a route's path template with its
