@@ -626,7 +626,7 @@ fn ensure_mark_makes_the_label_or_puts_it_back_with_one_patch() {
     assert_eq!(arg(patch, "name"), Some("area-ui"));
     assert_eq!(
         body(patch),
-        serde_json::json!({ "color": "ff0000", "description": "The user interface" })
+        serde_json::json!({ "color": "ff0000", "description": "The user interface", "is_archived": false })
     );
 
     // The follow refused too: its answer, and no third request.
@@ -813,7 +813,9 @@ fn prepare_one_makes_the_mark_held() {
     let escalated = wit::Mark::State(State::Escalated);
     let (name, colour, about) = ESCALATED;
     let made = serde_json::json!({ "name": name, "color": colour, "description": about });
-    let back = serde_json::json!({ "new_name": name, "color": colour, "description": about });
+    let back = serde_json::json!({
+        "new_name": name, "color": colour, "description": about, "is_archived": false,
+    });
 
     // Right: read, and nothing written.
     let fake = Fake::new(&m).on("labels.get", answer(200, "labels-get-escalated.json"));
@@ -878,6 +880,39 @@ fn prepare_one_makes_the_mark_held() {
         })
     );
     assert_eq!(fake.operations(), ["labels.get"]);
+}
+
+/// An archived label is not held ready, whatever it is named by: the
+/// bring asks it as it asks a wrong one — one create and, on its 422,
+/// one `PATCH` that un-archives it, `is_archived` to false.
+#[test]
+fn prepare_one_brings_an_archived_label_back() {
+    let m = mapping();
+    let escalated = wit::Mark::State(State::Escalated);
+    let (name, colour, about) = ESCALATED;
+    let mut archived: Value =
+        serde_json::from_slice(&recorded("labels-get-escalated.json")).expect("json");
+    archived["is_archived"] = serde_json::json!(true);
+    let fake = Fake::new(&m)
+        .on("labels.get", raw(200, &archived.to_string()))
+        .on("labels.create", answer(422, "labels-create-exists.json"))
+        .on("labels.update", answer(200, "labels-create-escalated.json"));
+    let (got, fake) = run(&m, fake, writes_marks::mark_words(&escalated), |w| {
+        writes_marks::prepare_one(w, &escalated)
+    });
+    assert_eq!(got, Ok(()), "the archived label was left as held");
+    assert_eq!(
+        fake.operations(),
+        ["labels.get", "labels.create", "labels.update"],
+        "the archived label stood ready by its name alone"
+    );
+    assert_eq!(
+        body(fake.of("labels.update")[0]),
+        serde_json::json!({
+            "new_name": name, "color": colour, "description": about, "is_archived": false,
+        }),
+        "the put back un-archives what it makes ready"
+    );
 }
 
 /// `prepare` brings each label of the factory's table, in the order of
