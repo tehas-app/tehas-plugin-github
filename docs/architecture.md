@@ -114,8 +114,8 @@ that the adapter maps the status itself.
 | 403, not a limit | `Forbidden` |
 | 404, 410 | `NotFound` |
 | 405, the writes pool | passes to the write's own reader, as a 2xx does: no read asks on that pool, and that 405 is an answer the write reads itself, the merge's `Refused(NotMergeable)` beside its 409; a 405 of every other pool fails closed as an unread answer, and a 404 of the writes pool is still `NotFound` |
-| 429, or 403 with `x-ratelimit-remaining: 0`, a `retry-after` or GitHub's words of a limit in the body, with a readable `x-ratelimit-reset` | `Spent{pool, until}`: the pool is the first pool the route names, and `until` is the reset as GitHub gave it |
-| the same, with no readable reset | `Unavailable{Server, Maybe}` |
+| 429, or 403 with `x-ratelimit-remaining: 0`, a `retry-after` or GitHub's words of a limit in the body, with a readable time | `Spent{pool, until}`: the pool is the first pool the route names, and `until` is the `x-ratelimit-reset` as GitHub gave it; where the answer names a `retry-after` and calls are left, `until` is that wait counted from the answer's own `date`, for the reset is then the end of a budget that is not spent |
+| the same, with no readable time | `Unavailable{Server, Maybe}` |
 | 500 to 599 | `Unavailable{Server, Maybe}` |
 | any other status | `Unread(Malformed)` |
 
@@ -128,7 +128,8 @@ GitHub answers in ASCII. The host's answer allow-list carries six header
 names by default, so the rate-limit headers may be absent: a limit then
 reads by the body's words, GitHub's own words of a limit plain or
 secondary, and with no readable reset it reads as
-`Unavailable{Server, Maybe}`. The grant of the extra rate-limit headers
+`Unavailable{Server, Maybe}`. The manifest asks for the two rate-limit
+headers and for `date`. The grant of the extra rate-limit headers
 joins with the default vetted entry (tehas-app/tehas-factory#3345).
 
 The host's errors read through `transport::failure`, one table, the rule
@@ -143,7 +144,7 @@ a refusal names kept beside the outcome and never folded into it:
 | cut | `Unread(Cut)` | the paging limit: more than the bound |
 | spent | `Unread(Cut)` | the host's own budget of requests for the pass: a read cut short, which is how the host itself reads it |
 
-No clock. 2.0.0 rules `now` out, so a `Spent` carries the reset GitHub
+No clock. 2.0.0 rules `now` out, so a `Spent` carries the time GitHub
 gave, uncapped: no one-hour cap and no one-minute floor, which the
 native rules of the built-in adapter could only read with a clock. When
 no reset is readable the row answers `Unavailable{Server, Maybe}`,

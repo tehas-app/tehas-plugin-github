@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
+use github_adapter::bindings::tehas::adapter::outcome::RefTicketKey;
 use github_adapter::reads_delta::{self, Of, Place};
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
@@ -167,10 +168,17 @@ fn instance() -> Instance {
 
 /// One page of the issues connection of the deltas' question.
 fn issues_page(nodes: Vec<Value>, next: Option<&str>) -> Value {
-    json!({"data": {"repository": {"issues": {
+    json!({"data": {"repository": {"databaseId": 7001, "issues": {
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
+}
+
+/// The parts of an issue as the document selects them: these nodes, of
+/// `total` in all.
+fn parts(nodes: Vec<Value>, total: usize) -> Value {
+    json!({"totalCount": total, "nodes": nodes,
+        "pageInfo": {"hasNextPage": total > nodes.len(), "endCursor": "P"}})
 }
 
 /// One issue node of it, open or closed, with the fields the document
@@ -182,7 +190,8 @@ fn issue_node(number: u64, updated: &str, text: &str, closed: Option<&str>) -> V
         "createdAt": S0, "updatedAt": updated,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null,
-        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed})
+        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
+        "subIssues": parts(vec![], 0)})
 }
 
 /// One page of the pull requests connection of the changes delta.
@@ -280,6 +289,73 @@ fn the_ticket_delta_reads_its_issues_and_marks_the_second_it_got_to() {
     assert_eq!(
         host.asked,
         vec![("deltas.issues".to_string(), vec![], vec![])]
+    );
+}
+
+/// Each ticket has its parts, with their titles and their open words, and
+/// its parent: one of the same repository is named here, and only one of
+/// another repository elsewhere. A ticket of more parts than one page
+/// holds is never told with fewer: the delta is too large.
+#[test]
+fn the_ticket_delta_gives_each_ticket_its_parts_and_its_parent() {
+    let here = json!({"databaseId": 7001, "nameWithOwner": "acme/widget"});
+    let there = json!({"databaseId": 7101, "nameWithOwner": "octo/tools"});
+    let part = |number: u64, state: &str| {
+        json!({"number": number, "title": format!("Part {number}"), "state": state,
+            "url": format!("https://github.com/acme/widget/issues/{number}"),
+            "repository": here})
+    };
+    let mut whole = issue_node(7, S1, "a", None);
+    whole["subIssues"] = parts(vec![part(8, "OPEN"), part(9, "CLOSED")], 2);
+    whole["parent"] = json!({"number": 5, "repository": there});
+    let mut child = issue_node(8, S2, "b", None);
+    child["parent"] = json!({"number": 7, "repository": here});
+    let read = |nodes: Vec<Value>| {
+        let mut host = Fake::default().with("deltas.issues", body(&issues_page(nodes, None)));
+        reads_delta::tickets(&mut host, None, 5)
+    };
+
+    let tickets = read(vec![whole.clone(), child])
+        .expect("the tickets read")
+        .tickets;
+    let given: Vec<(Option<&str>, Option<&str>, bool)> = tickets[0]
+        .parts
+        .iter()
+        .map(|part| (part.title.as_deref(), part.link.as_deref(), part.open))
+        .collect();
+    assert_eq!(
+        given,
+        [
+            (
+                Some("Part 8"),
+                Some("https://github.com/acme/widget/issues/8"),
+                true
+            ),
+            (
+                Some("Part 9"),
+                Some("https://github.com/acme/widget/issues/9"),
+                false
+            ),
+        ]
+    );
+    assert!(tickets[1].parts.is_empty(), "this one has no parts");
+    assert!(
+        matches!(&tickets[0].digest.parent, Some(RefTicketKey::Elsewhere(at))
+            if at.project == "octo/tools" && at.item == "5"),
+        "{:?}",
+        tickets[0].digest.parent
+    );
+    assert!(
+        matches!(&tickets[1].digest.parent, Some(RefTicketKey::Here(wit::TicketKey::Number(no)))
+            if no == "7"),
+        "{:?}",
+        tickets[1].digest.parent
+    );
+
+    whole["subIssues"] = parts((1..=100).map(|n| part(n, "OPEN")).collect(), 101);
+    assert_eq!(
+        read(vec![whole]).err(),
+        Some(Outcome::Unread(Unread::TooLarge))
     );
 }
 
@@ -389,9 +465,11 @@ fn an_answer_that_is_no_answer_is_the_ports_unread_word() {
     // document can give.
     let mut host = Fake::default().with(
         "deltas.issues",
-        body(&json!({"data": {"repository": {"issues": {
-            "pageInfo": {"hasNextPage": true, "endCursor": null}, "nodes": []
-        }}}})),
+        body(
+            &json!({"data": {"repository": {"databaseId": 7001, "issues": {
+                "pageInfo": {"hasNextPage": true, "endCursor": null}, "nodes": []
+            }}}}),
+        ),
     );
     malformed(reads_delta::tickets(&mut host, None, 5));
 }
@@ -852,6 +930,62 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
     assert_eq!(second.comments[0].1.id, "502");
     assert!(!second.more);
     assert_eq!(second.next, format!("v1 changes i={T2}:9 c={T3}:502 p=-"));
+}
+
+/// A delta that says more holds something: where a standing comment left
+/// a pass nothing to give, the list is read again at once, and gives the
+/// change with its comment. Where the list does not give the change then
+/// either, no more is said to wait, and the cursor still stands before
+/// the comment.
+#[test]
+fn a_delta_that_says_more_is_never_empty() {
+    let place = format!("v1 changes i={T1}:8 c=- p=-");
+    let read = |second: Vec<Value>| {
+        let page = |nodes| Ok(answered(Vec::new(), body(&changes_page(nodes, None))));
+        let comment = json!([comment_row(502, 9, "on the new shape", S3)]);
+        let mut host = Fake::default()
+            .answer("deltas.changes", page(vec![pr_node(8, S1)]))
+            .answer("deltas.changes", page(second))
+            .with("deltas.comments", body(&comment))
+            .with("pulls.get", body(&json!({"number": 9, "updated_at": S2})));
+        let delta = reads_delta::changes(&mut host, &instance(), Some(&place), 5).expect("a delta");
+        (delta, host.count("deltas.changes"))
+    };
+    let (delta, reads) = read(vec![pr_node(8, S1), pr_node(9, S2)]);
+    assert_eq!((delta.changes.len(), delta.comments.len()), (1, 1));
+    assert!(!delta.more);
+    assert_eq!(reads, 2);
+
+    let (delta, reads) = read(vec![pr_node(8, S1)]);
+    assert!(delta.changes.is_empty() && delta.comments.is_empty());
+    assert!(!delta.more, "an empty delta says nothing waits");
+    assert_eq!(delta.next, place);
+    assert_eq!(reads, 2, "read once more and not again");
+}
+
+/// The same for the blueprints.
+#[test]
+fn a_blueprint_delta_that_says_more_is_never_empty() {
+    let place = format!("v1 blueprints i={T1}:7 c=- p=-");
+    let page = |nodes| Ok(answered(Vec::new(), body(&issues_page(nodes, None))));
+    let mut host = Fake::default()
+        .answer("deltas.issues", page(vec![issue_node(7, S1, "a", None)]))
+        .answer(
+            "deltas.issues",
+            page(vec![
+                issue_node(7, S1, "a", None),
+                issue_node(9, S2, "b", None),
+            ]),
+        )
+        .with(
+            "deltas.comments",
+            body(&json!([comment_row(502, 9, "a word", S3)])),
+        )
+        .with("issues.get", body(&json!({"number": 9, "updated_at": S2})));
+    let delta =
+        reads_delta::blueprints(&mut host, &instance(), Some(&place), 5).expect("the delta");
+    assert_eq!((delta.blueprints.len(), delta.comments.len()), (1, 1));
+    assert!(!delta.more);
 }
 
 // Fault three of tehas-factory#5006: a read with no cursor applies the

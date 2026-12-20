@@ -43,10 +43,13 @@ pub struct Headers {
     /// Whether `x-ratelimit-remaining` says no budget is left.
     pub no_budget: bool,
     /// Whether the answer carries a `retry-after`, whatever it holds: the
-    /// site says it only to a caller it asks to wait. Its value is a
-    /// count from a now the component does not know, so no time is read
-    /// from it.
+    /// site says it only to a caller it asks to wait.
     pub retry_after: bool,
+    /// The second that wait ends at: the `date` the same answer gave and
+    /// the seconds of its `retry-after` after it. The component holds no
+    /// clock, so the site's own word of now is the one it counts from;
+    /// None where either does not read.
+    pub wait_ends: Option<i64>,
 }
 
 /// The answer's headers, read by their first header of each name,
@@ -57,6 +60,7 @@ pub fn read_headers(headers: &[(String, String)]) -> Headers {
         reset: read_reset(headers),
         no_budget: no_budget_left(headers),
         retry_after: header(headers, b"retry-after").is_some(),
+        wait_ends: read_wait(headers),
     }
 }
 
@@ -105,16 +109,25 @@ fn decode_read(status: u16, read: &Headers, body: &[u8], pool: Pool) -> Option<O
     }
 }
 
-/// A limit is the pool spent until the reset GitHub itself gave; with
-/// no reset readable it is the passing failure of a site that says
-/// nothing of when. Nothing is guessed: no reset, no time. The one
+/// A limit is the pool spent until the time GitHub itself gave; with
+/// none readable it is the passing failure of a site that says nothing
+/// of when. An answer that names a wait while calls are left is the
+/// site's limit on too many calls at once: the reset is the end of the
+/// hour's budget, which is not spent, so the wait alone says when. With
+/// no calls left the reset says it, and the wait where no reset reads.
+/// Nothing is guessed: no word of when, no time. The one
 /// rule of a limit row, shared with the persisted answer's body word
 /// ([`crate::reads_graphql::spent_budget`]): the component holds no
 /// clock, so it carries the time the answer named whole; the hold of
 /// a far reset to the cap of an hour is the host's rule, the one the
 /// native path read with its clock.
 pub(crate) fn spent_or_passing(read: &Headers, pool: Pool) -> Outcome {
-    match read.reset {
+    let until = if read.retry_after && !read.no_budget {
+        read.wait_ends
+    } else {
+        read.reset.or(read.wait_ends)
+    };
+    match until {
         Some(until) => Outcome::Spent {
             pool,
             until: At::new(until),
@@ -170,7 +183,36 @@ fn says(body: &[u8], words: &[u8]) -> bool {
 /// reset the way a failed parse read before. A value ringed by a
 /// non-ASCII Unicode space is no room: it reads as no reset.
 fn read_reset(headers: &[(String, String)]) -> Option<i64> {
-    let value = header(headers, b"x-ratelimit-reset")?.trim_ascii();
+    read_seconds(header(headers, b"x-ratelimit-reset")?)
+}
+
+/// The second the answer's wait ends at: its `retry-after`, a decimal as
+/// the reset is, past its `date`.
+fn read_wait(headers: &[(String, String)]) -> Option<i64> {
+    let wait = read_seconds(header(headers, b"retry-after")?)?;
+    read_date(header(headers, b"date")?)
+        .filter(|sent| *sent >= 0)?
+        .checked_add(wait)
+}
+
+/// The second a `date` header names, in the one shape HTTP writes it in
+/// now (RFC 9110, 5.6.7): `Sun, 20 Dec 2026 16:08:19 GMT`.
+fn read_date(value: &[u8]) -> Option<i64> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let text = std::str::from_utf8(value).ok()?.trim();
+    let words: Vec<&str> = text.split(' ').collect();
+    let [_, day, month, year, time, "GMT"] = words.as_slice() else {
+        return None;
+    };
+    let month = MONTHS.iter().position(|name| name == month)? + 1;
+    crate::reads_graphql::from_iso(&format!("{year}-{month:02}-{day}T{time}Z"))
+}
+
+/// A count of seconds: a decimal of digits and nothing else.
+fn read_seconds(value: &[u8]) -> Option<i64> {
+    let value = value.trim_ascii();
     if value.is_empty() {
         return None;
     }
@@ -391,10 +433,10 @@ mod tests {
     }
 
     /// A 403 that carries a `retry-after` is a limit and no denial,
-    /// whatever the header holds and whatever case its name has: spent
-    /// until the reset the answer gave, and the passing failure where it
-    /// gave none, no time being read from the wait itself. Every
-    /// other status reads as it did.
+    /// whatever the header holds and whatever case its name has. With
+    /// no second read from the wait it is the passing failure, also
+    /// beside a reset: that one is the end of a budget which is not
+    /// spent. Every other status reads as it did.
     #[test]
     fn a_403_that_names_a_wait_is_a_limit() {
         for (name, value) in [
@@ -409,19 +451,63 @@ mod tests {
                 "{name}"
             );
             let reset = headers(&[(name, value), ("x-ratelimit-reset", "12345")]);
-            let spent = Outcome::Spent {
-                pool: Pool::Priced,
-                until: At::new(12345),
-            };
             assert_eq!(
                 decode(403, &reset, b"{}", Pool::Priced),
-                Some(spent),
+                Some(server_maybe()),
                 "{name}"
             );
             assert_eq!(
                 decode(404, &wait, b"{}", Pool::Calls),
                 Some(Outcome::NotFound)
             );
+        }
+    }
+
+    /// A limit with calls left is spent until the wait it names ends,
+    /// counted from the answer's own `date`, and not until the reset of
+    /// the hour. With no calls left the reset is the time, and the wait
+    /// only where no reset reads. A `date` or a wait of another shape
+    /// names no time.
+    #[test]
+    fn a_limit_with_calls_left_is_spent_until_its_wait_ends() {
+        const DATE: (&str, &str) = ("Date", "Sun, 20 Dec 2026 16:08:19 GMT");
+        const SENT: i64 = 1_797_782_899;
+        let reset = ("x-ratelimit-reset", "1797785000");
+        let until = |at| {
+            Some(Outcome::Spent {
+                pool: Pool::Calls,
+                until: At::new(at),
+            })
+        };
+        let left = ("x-ratelimit-remaining", "4900");
+        let none = ("x-ratelimit-remaining", "0");
+        let wait = ("retry-after", "60");
+        for code in [403, 429] {
+            for (given, want) in [
+                (vec![left, reset, wait, DATE], until(SENT + 60)),
+                (vec![reset, wait, DATE], until(SENT + 60)),
+                (vec![none, reset, wait, DATE], until(1_797_785_000)),
+                (vec![none, wait, DATE], until(SENT + 60)),
+                (vec![left, reset, wait], Some(server_maybe())),
+                (
+                    vec![left, reset, ("retry-after", "soon"), DATE],
+                    Some(server_maybe()),
+                ),
+                (
+                    vec![left, reset, wait, ("date", "2026-12-20T16:08:19Z")],
+                    Some(server_maybe()),
+                ),
+                (
+                    vec![left, wait, ("date", "Sun, 20 Dez 2026 16:08:19 GMT")],
+                    Some(server_maybe()),
+                ),
+            ] {
+                assert_eq!(
+                    decode(code, &headers(&given), b"{}", Pool::Calls),
+                    want,
+                    "{code} {given:?}"
+                );
+            }
         }
     }
 
@@ -585,7 +671,7 @@ mod proofs {
 
     /// The table proofs' stand-in for the header reader: any reading
     /// the reader can give, and every such reading, chosen freely: the
-    /// reset none or the seconds of any non-negative count, the budget
+    /// reset and the wait's end none or the seconds of any non-negative count, the budget
     /// flag and the wait flag either way. It over-approximates on purpose: the reader's
     /// exhaustive test holds that every reading the real reader gives
     /// is one this can give, so a claim of the table proven over every
@@ -599,6 +685,11 @@ mod proofs {
             },
             no_budget: kani::any(),
             retry_after: kani::any(),
+            wait_ends: if kani::any() {
+                Some(kani::any_where(|secs| *secs >= 0))
+            } else {
+                None
+            },
         }
     }
 
@@ -718,10 +809,19 @@ mod proofs {
         false
     }
 
-    /// What a limit row owes: the pool spent until the reading's reset,
+    /// The time a limit row owes: the end of the wait where the answer
+    /// names one with calls left, else the reset, else that end.
+    fn owed(read: &Headers) -> Option<i64> {
+        match (read.no_budget, read.retry_after, read.reset) {
+            (false, true, _) | (_, _, None) => read.wait_ends,
+            (_, _, reset) => reset,
+        }
+    }
+
+    /// What a limit row owes: the pool spent until the reading's time,
     /// and the passing failure when the reading holds none.
-    fn spent_row(reset: Option<i64>) -> Option<Outcome> {
-        match reset {
+    fn spent_row(read: &Headers) -> Option<Outcome> {
+        match owed(read) {
             Some(until) => Some(Outcome::Spent {
                 pool: Pool::Search,
                 until: At::new(until),
@@ -787,14 +887,14 @@ mod proofs {
             assert!(got == Some(Outcome::SignedOut));
         } else if status == 403 {
             if read.no_budget || read.retry_after || body_says_limit(&body) {
-                assert!(got == spent_row(read.reset));
+                assert!(got == spent_row(&read));
             } else {
                 assert!(got == Some(Outcome::Forbidden));
             }
         } else if status == 404 || status == 410 {
             assert!(got == Some(Outcome::NotFound));
         } else if status == 429 {
-            assert!(got == spent_row(read.reset));
+            assert!(got == spent_row(&read));
         } else if (500..=599).contains(&status) {
             assert!(got == Some(server_maybe()));
         } else {
@@ -843,8 +943,8 @@ mod proofs {
     }
 
     /// The table never guesses a time: a `Spent` carries the pool it was
-    /// handed and the very reset the reader read, a read time is never
-    /// negative, and with no reset read no answer reads as spent. The
+    /// handed and the very time the reader read, a read time is never
+    /// negative, and with no time read no answer reads as spent. The
     /// reader's exhaustive test ties a read reset to a header that
     /// carries a readable one, so this holds of every header list too.
     #[kani::proof]
@@ -858,10 +958,10 @@ mod proofs {
             Some(Outcome::Spent { pool, until }) => {
                 assert!(pool == Pool::Search);
                 assert!(until.secs() >= 0);
-                assert!(read.reset == Some(until.secs()));
+                assert!(owed(&read) == Some(until.secs()));
             }
             _ => {
-                if read.reset.is_none() {
+                if owed(&read).is_none() {
                     assert!(!matches!(got, Some(Outcome::Spent { .. })));
                 }
             }

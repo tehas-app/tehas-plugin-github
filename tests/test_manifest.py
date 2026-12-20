@@ -144,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "cfcaa5d0c48e61e795541ff8235cce990bab7b65f080c7a99da567867c0b20c6"
+ROUTES_SHA256 = "b85243f03c7c4fe0ba1eccf06a46ccd44d0ee8f9faf6c5287fd155230292f866"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -375,7 +375,7 @@ class Data(unittest.TestCase):
                     and name == "number"
                 ) or (
                     route.get("operation")
-                    in ("IssueEventsLast", "PullEventsLast")
+                    in ("IssueEvents", "IssueEventsLast", "PullEvents", "PullEventsLast")
                     and name == "cursor"
                 ) or (
                     # The apart history read of a busy queue ticket
@@ -508,6 +508,7 @@ class Data(unittest.TestCase):
                             ("IssueCommentEdits", "number", "number"),
                             ("IssueCommentEdits", "cursor", "cursor"),
                             ("BodyEdit", "number", "number"),
+                            ("IssueEvents", "cursor", "cursor"),
                             ("IssueEventsLast", "cursor", "cursor"),
                             # the apart history read of a busy queue
                             # ticket asks its own number, the word the
@@ -580,6 +581,7 @@ class Data(unittest.TestCase):
         ("BoardMoreFiles", "files", "cursor"),
         ("BoardOnePull", "number", "number"),
         ("PullEvents", "number", "number"),
+        ("PullEvents", "cursor", "cursor"),
         ("PullEventsLast", "number", "number"),
         ("Tags", "after", "cursor"),
         ("TagsByTime", "after", "cursor"),

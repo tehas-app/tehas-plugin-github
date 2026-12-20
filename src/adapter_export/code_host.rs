@@ -455,50 +455,49 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// the number as the component's word (the host fills the cursor
     /// and nothing else from the port call in flight), and the 2xx
     /// answer reads into the ports' took of change events, in the
-    /// site's order. The window whole, one page: a page that says more
-    /// follows, or more events than the bound, is `Unread(Cut)`. The
+    /// site's order. The window whole reads on page after page to the
+    /// activity's end
+    /// ([`pull_events_whole`](crate::reads_windows::pull_events_whole)):
+    /// more events than the bound, and an activity past the requests of
+    /// one call, are `Unread(Cut)`. The
     /// window last walks the last document back from the newest, the
     /// pages carrying the component's number and cursor and the events
     /// keeping the site's order
     /// ([`pull_events_back`](crate::reads_windows::pull_events_back)),
     /// `more` told from the overshoot. The number is checked before any
     /// request, the request carries exactly it, and the pull request
-    /// answered is held to it besides
-    /// ([`Handle::asked_number`], [`Handle::read_asked`], [`Handle::held`]).
+    /// answered is held to it besides ([`Handle::asked_number`]).
     fn activity(
         &self,
         no: wit_site::ChangeNo,
         window: wit_site::Window,
     ) -> Answer<wit_site::TookChangeEvent> {
         let number = self.asked_number("code_host", Some(&no))?;
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
         if let wit_site::Window::Last(wanted) = window {
-            let mut host = IssueAsk {
-                port: "code_host",
-                caller: self.caller.clone(),
-            };
             let (items, more) = crate::reads_windows::pull_events_back(
                 &mut host,
                 crate::reads_windows::PULL_EVENTS_LAST,
                 number,
                 wanted as usize,
-                crate::reads_graphql::Asked::Vouched(&["repository", "pullRequest"]),
+                ASKED_PULL,
             )
             .map_err(|outcome| self.recorded("code_host", outcome))?;
             return Ok(wit_site::TookChangeEvent { items, more });
         }
         let bound = self.whole_window("code_host", &window)?;
-        let (answered, item) = self.read_asked(
-            "code_host",
-            "activity",
-            one_number(&no),
-            Some(ASKED_PULL),
-            read_activity,
-        )?;
-        let took = self.held("code_host", &number, &answered, item)?;
-        if took.more {
-            return Err(self.recorded("code_host", Outcome::Unread(Unread::Cut)));
-        }
-        let items = self.within("code_host", took.items, bound)?;
+        let items = crate::reads_windows::pull_events_whole(
+            &mut host,
+            crate::reads_windows::PULL_EVENTS,
+            number,
+            bound as usize,
+            crate::reads_windows::WHOLE_PAGES,
+            ASKED_PULL,
+        )
+        .map_err(|outcome| self.recorded("code_host", outcome))?;
         Ok(wit_site::TookChangeEvent { items, more: false })
     }
 

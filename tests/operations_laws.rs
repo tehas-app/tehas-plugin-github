@@ -131,6 +131,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                         ("BodyEdit", "number", "number")
                             | ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
+                            | ("IssueEvents", "cursor", "cursor")
                             | ("IssueEventsLast", "number", "number")
                             | ("IssueEventsLast", "cursor", "cursor")
                             | ("PullEventsLast", "cursor", "cursor")
@@ -197,6 +198,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("OneTicketNotes", "before", "cursor")
                             | ("BoardOnePull", "number", "number")
                             | ("PullEvents", "number", "number")
+                            | ("PullEvents", "cursor", "cursor")
                             | ("PullEventsLast", "number", "number")
                             | ("Tags", "after", "cursor")
                             | ("TagsByTime", "after", "cursor")
@@ -443,11 +445,14 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
 /// The page-mark words kept by ruling, beside the `ids` above: the
 /// document declares `String` and the table answers with the committed
 /// word `cursor`, the page mark's own shape, the word the by-number
-/// comment edits walk carries between pages, and the walks of the last
-/// window carry on the two last-page documents.
-const MARK_EXCEPTIONS: [(&str, &str); 9] = [
+/// comment edits walk carries between pages, the walks of the last
+/// window carry on the two last-page documents, and the walks of the
+/// whole window on the two forward ones.
+const MARK_EXCEPTIONS: [(&str, &str); 11] = [
     ("IssueCommentEdits", "cursor"),
+    ("IssueEvents", "cursor"),
     ("IssueEventsLast", "cursor"),
+    ("PullEvents", "cursor"),
     ("PullEventsLast", "cursor"),
     ("IssueList", "cursor"),
     ("IssueListMarked", "cursor"),

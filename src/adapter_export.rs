@@ -904,7 +904,8 @@ const SERVED_READS: &[ServedRead] = &[
     },
     // The digest's beside with the whole window's one history
     // page, one answer; the pages document's cursor stays the
-    // host's null, as the ticket call carries none.
+    // host's null, as the ticket call carries none, and the walk
+    // reads on from there on the history's own document.
     ServedRead {
         port: "tickets",
         method: "ticket-pages-whole",
@@ -1292,23 +1293,6 @@ fn no_words() -> Call {
     }
 }
 
-/// A call of the one word the change documents (`BoardMoreFiles`,
-/// `BoardOnePull`, `PullEvents`, `PullEventsLast`) ask of this
-/// component: the number of the change the port call in flight names.
-/// The word is checked by the mapping's `number` rule before any call
-/// is built ([`Handle::asked_number`]), and it is the only number the
-/// request may carry: a request built from another word is no request
-/// of this call.
-fn one_number(no: &str) -> Call {
-    Call {
-        arguments: Vec::new(),
-        query: Vec::new(),
-        variables: vec![("number".to_string(), no.to_string())],
-        body: None,
-        trigger: None,
-    }
-}
-
 /// The caller's words of one page of the notes walk: the number of the
 /// ticket, the one template variable the route asks of the caller, and
 /// the page number under the route's listed keys, beside the page size
@@ -1649,15 +1633,6 @@ fn read_branch_checks(
     crate::reads_graphql::branch_checks_named(body)
 }
 
-/// The reader of the history read: the ticket's events, oldest first,
-/// beside the number of the issue answered.
-fn read_history(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<(u64, Got<crate::reads_graphql::TypedHistory>)> {
-    crate::reads_graphql::history_numbered(body)
-}
-
 /// The reader of the note edits read: one page of the by-number comment
 /// edits document, the comments it holds and the marks it carries, or
 /// the honest answer that the site holds no issue or change of the
@@ -1765,16 +1740,6 @@ fn read_pulls_by_number(
     body: &[u8],
 ) -> Got<(Option<u64>, Vec<Slot<wit_site::ChangeDigest>>)> {
     crate::reads_graphql::pulls_by_number(body)
-}
-
-/// The reader of the activity read: the change's events, in the site's
-/// order, with the word on whether the site holds more, beside the
-/// number of the pull request answered.
-fn read_activity(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<(u64, Got<wit_site::TookChangeEvent>)> {
-    crate::reads_graphql::activity_numbered(body)
 }
 
 /// The number of a ticket key, where it is one: a key given by its key

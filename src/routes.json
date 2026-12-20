@@ -1780,8 +1780,8 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         },
         {
           "name": "types",
@@ -3558,8 +3558,8 @@
         },
         {
           "name": "cursor",
-          "ty": "text(255)?",
-          "source": "argument"
+          "ty": "cursor",
+          "source": "adapter"
         }
       ]
     },
@@ -6227,6 +6227,7 @@
         "issues.get",
         "IssueFirst",
         "IssueFirstWhole",
+        "IssueEvents",
         "IssueFirstLast",
         "IssueEventsLast",
         "repos.get"
