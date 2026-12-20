@@ -5,6 +5,9 @@
     "BodyEdit",
     "tickets.notes"
   ],
+  "followed": [
+    "IssueCommentEdits"
+  ],
   "entry_rows": [
     "blueprints.several",
     "blueprints.blueprint-edit",

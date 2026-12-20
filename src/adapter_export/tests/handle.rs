@@ -498,7 +498,9 @@ fn a_keyed_read_holds_the_item_asked_before_the_word_of_its_nodes() {
             "8",
             parts("8"),
             parts("7"),
-            &cut,
+            // The walked read meets a page that says more and names no
+            // mark to continue from: the wordless page is malformed.
+            &malformed,
             Box::new(move || {
                 let handle = Tickets::default();
                 let got = failed(handle.parts(ticket()));
@@ -743,6 +745,10 @@ fn a_batch_read_of_a_project_the_site_holds_not_fails_not_found() {
 /// document can give, `Unread(Malformed)`, recorded.
 #[test]
 fn a_search_of_more_raw_nodes_than_its_first_reads_malformed() {
+    // The search reads compose their own string under the named
+    // instance's repository: without a naming they refuse before any
+    // ask, so the law names one.
+    name_the_instance();
     let padded = String::from_utf8(search_answer("null"))
         .expect("utf-8")
         .replacen(
@@ -829,12 +835,12 @@ fn an_unread_answer_names_its_word_through_the_funnel() {
             Box::new(move || Tickets::default().blockers(key()).err()),
         ),
         (
-            r#"{"data":{"repository":{"refs":{"totalCount":150,"pageInfo":{"hasNextPage":true,"endCursor":"c"},"nodes":[]}}}}"#,
+            r#"{"data":{"repository":{"refs":{"totalCount":3,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"name":"v1","target":{"__typename":"Commit","oid":"0123456789abcdef0123456789abcdef01234567"}},{"name":"v2","target":{"__typename":"Commit","oid":"0123456789abcdef0123456789abcdef01234567"}},{"name":"v3","target":{"__typename":"Commit","oid":"0123456789abcdef0123456789abcdef01234567"}}]}}}}"#,
             Unread::Cut,
-            Box::new(|| CodeHost::default().tags(500).err()),
+            Box::new(|| CodeHost::default().tags(2).err()),
         ),
         (
-            r#"{"data":{"repository":{"refs":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}"#,
+            r#"{"data":{"repository":{"refs":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"name":"v1","target":{"__typename":"Commit","oid":"0123456789abcdef0123456789abcdef01234567"}},{"name":"v1","target":{"__typename":"Commit","oid":"0123456789abcdef0123456789abcdef01234567"}}]}}}}"#,
             Unread::Inconsistent,
             Box::new(|| CodeHost::default().tags(500).err()),
         ),
@@ -933,11 +939,13 @@ fn a_window_whole_answers_within_its_bound_or_is_cut() {
     }
 }
 
-/// The notes and the releases read their one page whole: a Link that
-/// names a next page, or more items than the bound, is `Unread(Cut)`,
-/// never a page passed off as the whole list; a page within its bound
-/// answers whole. No page size of zero is ever asked: a bound of zero
-/// asks a page of one, so an item past it is seen and cut.
+/// The notes read its one page whole: a Link that names a next page,
+/// or more items than the bound, is `Unread(Cut)`, never a page passed
+/// off as the whole list; a page within its bound answers whole. The
+/// releases read walks its pages under its own laws; a list longer
+/// than the bound is the cut here too. No page size of zero is ever
+/// asked: a bound of zero asks a page of one, so an item past it is
+/// seen and cut.
 #[test]
 fn the_rest_lists_answer_whole_or_cut_and_never_ask_a_page_of_zero() {
     let key = || wit_site::TicketKey::Number("7".to_string());
@@ -948,23 +956,28 @@ fn the_rest_lists_answer_whole_or_cut_and_never_ask_a_page_of_zero() {
     let took = got.expect("the whole notes");
     assert_eq!(took.items.len(), 2);
     assert!(!took.more);
-    let (got, _) = through(vec![answered(200, &[NEXT], TWO_COMMENTS)], || {
-        Tickets::default().notes(key(), whole(5))
-    });
-    assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+    let (got, _) = through(
+        vec![
+            answered(200, &[NEXT], TWO_COMMENTS),
+            answered(200, &[], b"[]"),
+        ],
+        || Tickets::default().notes(key(), whole(5)),
+    );
+    let took = got.expect("the page that says nothing ends the walk");
+    assert_eq!(took.items.len(), 2);
     let (got, asked) = through(vec![answered(200, &[], TWO_COMMENTS)], || {
         Tickets::default().notes(key(), whole(0))
     });
     assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
-    assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
+    assert_eq!(
+        asked[0].query[0],
+        ("per_page".to_string(), "100".to_string()),
+        "the route's own fixed page of a hundred, never a page of zero"
+    );
     let (got, _) = through(vec![answered(200, &[], THREE_RELEASES)], || {
         CodeHost::default().releases(5)
     });
     assert_eq!(got.expect("the whole releases").len(), 3);
-    let (got, _) = through(vec![answered(200, &[NEXT], THREE_RELEASES)], || {
-        CodeHost::default().releases(500)
-    });
-    assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
     let (got, _) = through(vec![answered(200, &[], THREE_RELEASES)], || {
         CodeHost::default().releases(2)
     });
@@ -974,6 +987,132 @@ fn the_rest_lists_answer_whole_or_cut_and_never_ask_a_page_of_zero() {
     });
     assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
     assert_eq!(asked[0].query[0], ("per_page".to_string(), "1".to_string()));
+}
+
+/// One page of the planted notes world: `count` notes with ids from
+/// `from`, untouched, one author, the list as the rest answers it.
+fn notes_page_body(from: u64, count: u64) -> Vec<u8> {
+    let items: Vec<String> = (0..count)
+        .map(|i| {
+            let id = from + i;
+            format!(
+                r#"{{"id":{id},"node_id":"IC_{id}","html_url":"https://github.com/acme/widget/issues/7#issuecomment-{id}","body":"Word {id}.","created_at":"2026-11-20T10:00:00Z","updated_at":"2026-11-20T10:00:00Z","user":{{"login":"Lee","id":5,"type":"User"}}}}"#
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(",")).into_bytes()
+}
+
+/// The whole notes read walks its pages: the route's own fixed hundred
+/// a page, the page numbers rising, until a page says nothing follows.
+/// Two pages answer a hundred and fifty notes whole in two requests; a
+/// note the pages tell twice is `Unread(Inconsistent)`; more taken than
+/// the caller's bound is the cut, never a short list; and a list still
+/// saying more at the walk's own page cap is the cut, the walk turning
+/// no page past it.
+#[test]
+fn the_whole_notes_walk_turns_its_pages_and_cuts_where_the_walk_stops() {
+    let key = || wit_site::TicketKey::Number("7".to_string());
+    let q = |p: usize| {
+        vec![
+            ("per_page".to_string(), "100".to_string()),
+            ("page".to_string(), p.to_string()),
+        ]
+    };
+    let (got, asked) = through(
+        vec![
+            answered(200, &[NEXT], &notes_page_body(1, 100)),
+            answered(200, &[], &notes_page_body(101, 50)),
+        ],
+        || Tickets::default().notes(key(), wit_site::Window::Whole(200)),
+    );
+    let took = got.expect("the two pages answer whole");
+    assert_eq!(took.items.len(), 150, "every note of both pages held");
+    assert!(!took.more);
+    assert_eq!(asked.len(), 2, "one request a page");
+    assert_eq!(asked[0].query, q(1));
+    assert_eq!(asked[1].query, q(2));
+    let (got, asked) = through(
+        vec![
+            answered(200, &[NEXT], &notes_page_body(1, 100)),
+            answered(200, &[NEXT], &notes_page_body(101, 100)),
+        ],
+        || Tickets::default().notes(key(), wit_site::Window::Whole(150)),
+    );
+    assert!(unread_as(&got.expect_err("over the bound"), Unread::Cut));
+    assert_eq!(
+        asked.len(),
+        2,
+        "the bound cuts during the walk, never a part as the whole"
+    );
+    let (got, asked) = through(
+        vec![
+            answered(200, &[NEXT], &notes_page_body(1, 100)),
+            answered(200, &[], &notes_page_body(1, 100)),
+            answered(200, &[NEXT], &notes_page_body(1, 100)),
+            answered(200, &[], &notes_page_body(1, 100)),
+        ],
+        || Tickets::default().notes(key(), wit_site::Window::Whole(200)),
+    );
+    assert!(
+        unread_as(&got.expect_err("a note told twice"), Unread::Inconsistent),
+        "the walk holds every note once, once more told"
+    );
+    assert_eq!(asked.len(), 4, "the whole walk is asked once more");
+    let running: Vec<_> = (0..50u64)
+        .map(|p| answered(200, &[NEXT], &notes_page_body(p * 100 + 1, 100)))
+        .collect();
+    let (got, asked) = through(running, || {
+        Tickets::default().notes(key(), wit_site::Window::Whole(6000))
+    });
+    assert!(
+        unread_as(&got.expect_err("still running at the cap"), Unread::Cut),
+        "a list still saying more at the cap is the cut, not a part"
+    );
+    assert_eq!(asked.len(), 50, "the walk turns no page past the cap");
+}
+
+/// Notes stand oldest first, so a note published between two pages
+/// lands at the end and pushes nothing: it is a note deleted in between
+/// that shifts the pages, the last one of page one sliding onto page
+/// two, so that the walk would see it twice and refuse. As the tags
+/// walk does, the whole walk is asked once more: the settled pages
+/// answer whole in four requests. A note the pages keep telling twice
+/// leaves the second `Unread(Inconsistent)` standing, the walk asking
+/// its pages once more and no more.
+#[test]
+fn a_note_published_between_the_pages_is_walked_once_more() {
+    let key = || wit_site::TicketKey::Number("7".to_string());
+    let (got, asked) = through(
+        vec![
+            answered(200, &[NEXT], &notes_page_body(1, 3)),
+            answered(200, &[], &notes_page_body(3, 3)),
+            answered(200, &[NEXT], &notes_page_body(2, 3)),
+            answered(200, &[], &notes_page_body(5, 3)),
+        ],
+        || Tickets::default().notes(key(), wit_site::Window::Whole(200)),
+    );
+    let took = got.expect("the once more answers the shifting list whole");
+    assert_eq!(took.items.len(), 6, "the six notes of the settled pages");
+    assert!(!took.more);
+    assert_eq!(asked.len(), 4, "two pages, the whole walk once more");
+    let (got, asked) = through(
+        vec![
+            answered(200, &[NEXT], &notes_page_body(1, 3)),
+            answered(200, &[], &notes_page_body(3, 3)),
+            answered(200, &[NEXT], &notes_page_body(1, 3)),
+            answered(200, &[], &notes_page_body(3, 3)),
+        ],
+        || Tickets::default().notes(key(), wit_site::Window::Whole(200)),
+    );
+    assert!(
+        unread_as(
+            &got.expect_err("the second word stands"),
+            Unread::Inconsistent
+        ),
+        "a note told twice in both readings is no answer"
+    );
+    assert_eq!(asked.len(), 4, "the walk asks its pages once more, no more");
 }
 
 /// A method answers `Unread(Cut)` past its bound: a list the one
@@ -1311,18 +1450,18 @@ fn an_unregistered_operation_refuses() {
 }
 
 /// Each served read carries the caller's own words to the funnel:
-/// the number of the ticket and the page size of the window for
-/// the notes read, the size of the list for the releases read, and
-/// nothing else. A ticket named by a key and not a number gives no
-/// word for the route's `number`: no host is asked and the answer
-/// is the ports' invalid input, fail closed.
+/// the number of the ticket and the page number of the walk for the
+/// notes read, the page size there the route's own fixed word of a
+/// hundred, the size of the list for the releases read, and nothing
+/// else. A ticket named by a key and not a number gives no word for
+/// the route's `number`: no host is asked and the answer is the ports'
+/// invalid input, fail closed.
 #[test]
 fn the_served_reads_carry_their_words() {
     let m = mapping().expect("the committed mapping");
     let key = wit_site::TicketKey::Number("12".to_string());
-    let window = wit_site::Window::Whole(100);
     let mut host = fake(status(200));
-    let _ = ask(&mut host, m, "tickets.notes", &notes_words(&key, &window));
+    let _ = ask(&mut host, m, "tickets.notes", &notes_page_words(&key, 1));
     assert_eq!(host.asked.len(), 1);
     let asked = &host.asked[0];
     assert_eq!(asked.origin, "api");
@@ -1339,38 +1478,28 @@ fn the_served_reads_carry_their_words() {
     assert!(asked.headers.is_empty());
     assert!(asked.body.is_none());
 
-    // The whole window rides the same keys, the first page with it,
-    // and no page asks more than the page size GitHub answers.
+    // The walk carries the page number and no other word of its own:
+    // the second page rides the same fixed hundred, named two.
     let mut host = fake(status(200));
-    let _ = ask(
-        &mut host,
-        m,
-        "tickets.notes",
-        &notes_words(&key, &wit_site::Window::Whole(50)),
-    );
-    assert_eq!(
-        host.asked[0].query,
-        vec![
-            ("per_page".to_string(), "50".to_string()),
-            ("page".to_string(), "1".to_string()),
-        ]
-    );
-    let mut host = fake(status(200));
-    let _ = ask(
-        &mut host,
-        m,
-        "tickets.notes",
-        &notes_words(&key, &wit_site::Window::Whole(u32::MAX)),
-    );
+    let _ = ask(&mut host, m, "tickets.notes", &notes_page_words(&key, 2));
     assert_eq!(
         host.asked[0].query,
         vec![
             ("per_page".to_string(), "100".to_string()),
-            ("page".to_string(), "1".to_string()),
+            ("page".to_string(), "2".to_string()),
         ]
     );
     let mut host = fake(status(200));
-    let _ = ask(&mut host, m, "code_host.releases", &releases_words(100));
+    let _ = ask(&mut host, m, "tickets.notes", &notes_page_words(&key, 3));
+    assert_eq!(
+        host.asked[0].query,
+        vec![
+            ("per_page".to_string(), "100".to_string()),
+            ("page".to_string(), "3".to_string()),
+        ]
+    );
+    let mut host = fake(status(200));
+    let _ = ask(&mut host, m, "code_host.releases", &releases_words(100, 1));
     let asked = &host.asked[0];
     assert_eq!(asked.origin, "api");
     assert_eq!(asked.method, "GET");
@@ -1388,7 +1517,7 @@ fn the_served_reads_carry_their_words() {
         &mut host,
         m,
         "code_host.releases",
-        &releases_words(u32::MAX),
+        &releases_words(u32::MAX.clamp(1, PAGE_SIZE_MAX), 1),
     );
     assert_eq!(
         host.asked[0].query,
@@ -1405,10 +1534,7 @@ fn the_served_reads_carry_their_words() {
         &mut host,
         m,
         "tickets.notes",
-        &notes_words(
-            &wit_site::TicketKey::Key("somewhere/else".to_string()),
-            &window,
-        ),
+        &notes_page_words(&wit_site::TicketKey::Key("somewhere/else".to_string()), 1),
     );
     assert!(host.asked.is_empty(), "a request left on no number");
     assert!(

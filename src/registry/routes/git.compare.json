@@ -21,7 +21,7 @@
     },
     {
       "name": "range",
-      "ty": "sha",
+      "ty": "text(1024)",
       "source": "adapter"
     }
   ],

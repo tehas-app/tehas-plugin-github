@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "Viewer"
+      "Viewer",
+      "identity.me"
     ]
   },
   "served": [
@@ -14,6 +15,18 @@
       "method": "me",
       "operation": "Viewer",
       "order": 30
+    },
+    {
+      "port": "identity",
+      "method": "me-person",
+      "operation": "identity.me",
+      "order": 31,
+      "comment": [
+        "The person's own read (tehas-app/tehas-plugin-github#296): the handle",
+        "opened as a person asks the account of its own token by the rest row",
+        "of class person, never the stored query; the host sends it under the",
+        "person's credential alone."
+      ]
     }
   ]
 }

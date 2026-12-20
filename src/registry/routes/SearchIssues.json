@@ -12,7 +12,7 @@
     {
       "name": "q",
       "ty": "text(255)",
-      "source": "argument"
+      "source": "adapter"
     },
     {
       "name": "first",

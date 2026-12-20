@@ -1,15 +1,28 @@
 //! The code host realm's propose writes (tehas-app/tehas-plugin-github#56,
-//! unit G-CW2r): one proposal — the call's files uploaded as blobs, a
-//! tree built over the base commit, one commit whose one parent is that
-//! base, the branch placed at it, and the change opened. The export's
-//! propose method calls it: the shell's blobs gate answers its file
+//! unit G-CW2r, and #304 for the batched tree): one proposal, the one
+//! tree carrying the call's files as their own text over the base
+//! commit, at most one blob for the single file that cannot go as text,
+//! one commit whose one parent is that base, the branch placed
+//! at it, and the change opened. The export's propose method calls it:
+//! the shell's blobs gate answers its file
 //! reads, and the method's entry of the methods map names its count
-//! of writes. The committed mapping now holds the git rows
-//! this call's whole entry names; the move of a standing branch under
-//! a `same-shape` rule rides `git.ref.update`, which no row holds
-//! yet, so that one write fails closed, `Refused(Unsupported)`, before
-//! any request (10.1); the laws drive this module over a mapping
-//! extended with the git rows, that row among them.
+//! of writes. The committed mapping holds the seven git rows
+//! this call's whole entry names, the move of a standing branch under
+//! a `same-shape` rule among them: `git.ref.update`, whose one path
+//! word the host holds to the call's own branch under the entry's
+//! intent.
+//!
+//! The shape of the two bodies follows the API description GitHub
+//! itself publishes (github/rest-api-description,
+//! descriptions/api.github.com/api.github.com.json): a tree entry of
+//! `POST /repos/{owner}/{repo}/git/trees` has `path`, `mode`, `type`,
+//! `sha` and `content`, and no `encoding`; `content` is "The content
+//! you want this file to have. GitHub will write this blob out and use
+//! that SHA for this entry." Only `POST /repos/{owner}/{repo}/git/blobs`
+//! knows one: "The encoding used for `content`. Currently, `utf-8` and
+//! `base64` are supported." So a file of valid UTF-8 with no NUL rides
+//! the tree as its own text, and what is not text rides the one blob,
+//! base64 there.
 //!
 //! The rules are the ones [`writes_rest`] and [`writes_change`] hold:
 //!
@@ -26,11 +39,19 @@
 //!   the same change too, and [`Stood::differs`] tells the handle so
 //!   its tally reports what stands differs from what was asked. Two
 //!   open changes is `Unread(Inconsistent)`.
-//! - Then the writes, in order, each sent once: a blob per sum
-//!   (`git.blob`, files of one sum upload one blob), the tree
-//!   (`git.tree`), the commit (`git.commit`), and the branch
+//! - Then the writes, in order, each sent once: the one blob, when one
+//!   file rides it (`git.blob`), the tree (`git.tree`, its one call
+//!   carrying the files that are text as their own content and the
+//!   blob's entry as a sha), the commit (`git.commit`), and the branch
 //!   (`git.ref`, or its force move `git.ref.update`, settled by exactly
-//!   one read of the ref). A write that may have landed stays
+//!   one read of the ref). The tree's body is counted as it is truly
+//!   written (an escaped quote or line end taking two bytes, every
+//!   path weighing its file, so one file of forty paths weighs forty
+//!   times) before the first write, against the component's own
+//!   bound for one body: a proposal whose files ask for more than one
+//!   blob is refused whole, with no tree and no branch left behind, and
+//!   a proposal whose branch is its own base is refused before anything
+//!   is sent. A write that may have landed stays
 //!   `sent: Maybe` and is never sent again; the answer names the parts
 //!   already brought about, in order
 //!   ([`wit_site::AppliedProposalPart`]).
@@ -101,8 +122,17 @@ const PIECE: u32 = 1 << 20;
 const MODE: &str = "100644";
 /// The type of a file's tree entry.
 const TYPE: &str = "blob";
-/// The encoding the blob body names for the bytes it carries.
+/// The encoding only the blob body names for the bytes it carries: the
+/// tree has none, its `content` is written as it stands.
 const ENCODING: &str = "base64";
+/// The measurement stand-in for the blob entry's sha: forty hex, the
+/// length every sha holds, so the measured body weighs what the sent
+/// body will.
+const PLACEHOLDER_SHA: &str = "0000000000000000000000000000000000000000";
+/// The component's own bound for one body, in bytes: the host lets a
+/// call of given files up to 4 MiB and no more, so a count kept under
+/// this own bound never meets the host's bound as a surprise.
+const BODY_BOUND: u64 = 4 * 1024 * 1024;
 
 const BRANCH: wit_site::ProposalPart = wit_site::ProposalPart::Branch;
 const PART_COMMIT: wit_site::ProposalPart = wit_site::ProposalPart::Commit;
@@ -194,45 +224,101 @@ pub fn propose<T: Transport, F: Files>(
             }
             _ => false,
         };
-        // The commit part: the files as blobs, the tree over `base`, the
-        // one commit whose one parent is `base`.
-        let mut shas: Vec<(String, String)> = Vec::new();
-        let mut entries: Vec<Value> = Vec::new();
-        for (path, sum) in &p.files {
+        // The commit part: the one tree over `base` carrying the files
+        // as content, the one blob when one file rides it, the one
+        // commit whose one parent is `base`. Every path is one of the
+        // call's words before any of this is sent.
+        for (path, _) in &p.files {
             if !bump.word(path) {
                 return Err(stopped(&[], PART_COMMIT, invalid()));
             }
-            let sha = match shas.iter().find(|(s, _)| s == &sum.sha256) {
-                Some((_, sha)) => sha.clone(),
-                None => {
-                    let bytes = match read_pieces(files, sum) {
-                        Ok(bytes) => bytes,
-                        Err(outcome) => return Err(stopped(&[], PART_COMMIT, unsent(outcome))),
-                    };
-                    let body = json!({
-                        "content": base64(&bytes),
-                        "encoding": ENCODING,
-                    })
-                    .to_string()
-                    .into_bytes();
-                    match bump.send(BLOB, &[], Some(body), sha_of) {
-                        Ok(sha) => {
-                            shas.push((sum.sha256.clone(), sha.clone()));
-                            sha
-                        }
-                        Err(outcome) => return Err(stopped(&[], PART_COMMIT, outcome)),
+        }
+        // The count before the first write is the body as it is truly
+        // written: an escaped quote or line end takes two bytes, the
+        // paths stand in it, and every path carries its file, so one
+        // file named by forty paths weighs forty times. What the one
+        // body cannot carry rides the call's one blob: a file that is
+        // no text (no valid UTF-8, or a NUL, the byte the site may
+        // change on its way), and a file whose base64 oversteps the
+        // bound. Two such files is no proposal: told by length before a
+        // byte is read, and by nature after, always before the first
+        // write.
+        let b64 = |sum: &wit_out::Sum| -> u64 {
+            sum.len.parse::<u64>().unwrap_or_default().div_ceil(3) * 4
+        };
+        let mut sums: Vec<&wit_out::Sum> = Vec::new();
+        for (_, sum) in &p.files {
+            if !sums.iter().any(|s| s.sha256 == sum.sha256) {
+                sums.push(sum);
+            }
+        }
+        let mut blob: Option<&wit_out::Sum> = None;
+        for sum in &sums {
+            if b64(sum) > BODY_BOUND && blob.replace(*sum).is_some() {
+                return Err(stopped(&[], PART_COMMIT, invalid()));
+            }
+        }
+        // Each file is read once for this call, its nature told there:
+        // no valid UTF-8, or a NUL among its bytes, and it can only
+        // ride the blob. A second such file is no proposal.
+        let mut read: Vec<(String, Vec<u8>)> = Vec::new();
+        for sum in &sums {
+            if blob.is_some_and(|b| b.sha256 == sum.sha256) {
+                continue;
+            }
+            let file = match read_once(files, sum, &mut read) {
+                Ok(file) => file,
+                Err(outcome) => return Err(stopped(&[], PART_COMMIT, unsent(outcome))),
+            };
+            if !is_text(&file) {
+                if blob.is_some() {
+                    return Err(stopped(&[], PART_COMMIT, invalid()));
+                }
+                blob = Some(*sum);
+            }
+        }
+        // The whole tree body, built in memory and measured against
+        // the bound before the first write, its blob entry standing
+        // with the placeholder sha. Over the bound the largest text
+        // file rides the blob when the blob is still free; the slot
+        // taken, or the body still over, is refused whole.
+        let mut tree_body = build_tree_body(&p.files, &p.base, blob, PLACEHOLDER_SHA, &read);
+        if tree_body.len() as u64 > BODY_BOUND {
+            match sums.iter().max_by_key(|s| b64(s)) {
+                Some(largest) if blob.is_none() => {
+                    blob = Some(*largest);
+                    tree_body = build_tree_body(&p.files, &p.base, blob, PLACEHOLDER_SHA, &read);
+                    if tree_body.len() as u64 > BODY_BOUND {
+                        return Err(stopped(&[], PART_COMMIT, invalid()));
                     }
                 }
-            };
-            entries.push(json!({"path": path, "mode": MODE, "type": TYPE, "sha": sha}));
+                _ => return Err(stopped(&[], PART_COMMIT, invalid())),
+            }
         }
         if !bump.word(&p.base) {
             return Err(stopped(&[], PART_COMMIT, invalid()));
         }
-        let tree_body = json!({"base_tree": p.base, "tree": entries})
-            .to_string()
-            .into_bytes();
-        let tree = match bump.send(TREE, &[], Some(tree_body), sha_of) {
+        if let Some(sum) = blob {
+            let file = match read_once(files, sum, &mut read) {
+                Ok(file) => file,
+                Err(outcome) => return Err(stopped(&[], PART_COMMIT, unsent(outcome))),
+            };
+            let body = json!({"content": base64(&file), "encoding": ENCODING})
+                .to_string()
+                .into_bytes();
+            match bump.send(BLOB, &[], Some(body), sha_of) {
+                Ok(sha) => {
+                    tree_body = build_tree_body(&p.files, &p.base, blob, &sha, &read);
+                    // The finished body, measured once more before it
+                    // is sent: the count lets no body overstep.
+                    if tree_body.len() as u64 > BODY_BOUND {
+                        return Err(stopped(&[], PART_COMMIT, invalid()));
+                    }
+                }
+                Err(outcome) => return Err(stopped(&[], PART_COMMIT, outcome)),
+            }
+        }
+        let tree = match bump.send(TREE, &[], Some(tree_body.into_bytes()), sha_of) {
             Ok(tree) => tree,
             Err(outcome) => return Err(stopped(&[], PART_COMMIT, outcome)),
         };
@@ -599,8 +685,62 @@ fn read_pieces<F: Files>(files: &mut F, sum: &wit_out::Sum) -> Did<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The file `sum` names, read in pieces through [`Files`] and kept for
+/// this call: from `read` when this call read the sum already, so one
+/// sum is read once however many paths name it.
+fn read_once<F: Files>(
+    files: &mut F,
+    sum: &wit_out::Sum,
+    read: &mut Vec<(String, Vec<u8>)>,
+) -> Did<Vec<u8>> {
+    if let Some((_, bytes)) = read.iter().find(|(s, _)| s == &sum.sha256) {
+        return Ok(bytes.clone());
+    }
+    let bytes = read_pieces(files, sum)?;
+    read.push((sum.sha256.clone(), bytes.clone()));
+    Ok(bytes)
+}
+
+/// Whether a file's bytes may ride the tree as their own text: valid
+/// UTF-8 with no NUL, the byte the site may change on its way. What is
+/// not goes as the blob, base64 there.
+fn is_text(bytes: &[u8]) -> bool {
+    !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()
+}
+
+/// The tree's one body as it will be written: every path carrying its
+/// file's own text, serde_json escaping what it escapes, and the blob's
+/// entry the sha it names (the placeholder's while the body is
+/// measured before the blob is sent, forty hex either way). Every file
+/// of the tree stands in `read`, checked as text before this build.
+fn build_tree_body(
+    files: &[(String, wit_out::Sum)],
+    base: &str,
+    blob: Option<&wit_out::Sum>,
+    sha: &str,
+    read: &[(String, Vec<u8>)],
+) -> String {
+    let entries: Vec<Value> = files
+        .iter()
+        .map(|(path, sum)| {
+            if blob.is_some_and(|b| b.sha256 == sum.sha256) {
+                json!({"path": path, "mode": MODE, "type": TYPE, "sha": sha})
+            } else {
+                let (_, bytes) = read
+                    .iter()
+                    .find(|(s, _)| s == &sum.sha256)
+                    .expect("every file of the tree was read before this build");
+                json!({"path": path, "mode": MODE, "type": TYPE,
+                       "content": String::from_utf8(bytes.clone())
+                           .expect("checked as text before this build")})
+            }
+        })
+        .collect();
+    json!({"base_tree": base, "tree": entries}).to_string()
+}
+
 /// `bytes` in base64 (RFC 4648, padding included), the encoding the
-/// blob body names.
+/// one blob body names for the bytes it carries.
 fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -629,9 +769,10 @@ fn base64(bytes: &[u8]) -> String {
 /// What the port's rules hold every input to, before any request: the
 /// takeover rule known, the body text of no marker syntax, the branch
 /// and the heads of git's rules with the change's head the branch, the
-/// base forty hex, and each file a product path of a sum that is sixty-
-/// four hex with a byte count under 4 GiB — no path named twice, no sum
-/// named with two lengths.
+/// base forty hex, a branch that is neither its own base commit nor the
+/// branch the change asks against, and each file a product path of a sum
+/// that is sixty-four hex with a byte count under 4 GiB: no path named
+/// twice, no sum named with two lengths.
 fn held(p: &wit_site::Proposal) -> Did<()> {
     if matches!(p.takeover, wit_out::Takeover::Unknown) {
         return Err(invalid());
@@ -648,6 +789,8 @@ fn held(p: &wit_site::Proposal) -> Did<()> {
         || routes::check_value("ref", &new.base).is_err()
         || new.head != p.branch
         || routes::check_value("sha", &p.base).is_err()
+        || p.branch == p.base
+        || p.branch == new.base
     {
         return Err(invalid());
     }

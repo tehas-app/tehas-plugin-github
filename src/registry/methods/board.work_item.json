@@ -9,9 +9,9 @@
       "IssueFirst",
       "BodyEdit",
       "repos.get",
-      "OpenWorkEvents",
-      "OpenWorkChanges",
-      "OpenWorkEventsChanges"
+      "IssueEventsLast",
+      "IssuesWithClosers",
+      "OneTicketNotes"
     ]
   },
   "served": [
@@ -46,20 +46,14 @@
     {
       "port": "board",
       "method": "work-item-events",
-      "operation": "OpenWorkEvents",
+      "operation": "IssueEventsLast",
       "order": 710
     },
     {
       "port": "board",
-      "method": "work-item-changes",
-      "operation": "OpenWorkChanges",
+      "method": "work-item-closers",
+      "operation": "IssuesWithClosers",
       "order": 720
-    },
-    {
-      "port": "board",
-      "method": "work-item-events-changes",
-      "operation": "OpenWorkEventsChanges",
-      "order": 730
     }
   ]
 }

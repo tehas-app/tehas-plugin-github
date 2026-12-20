@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "IssueList"
+      "IssueList",
+      "IssueListMarked"
     ]
   },
   "served": [
@@ -14,6 +15,16 @@
       "method": "list",
       "operation": "IssueList",
       "order": 160
+    },
+    {
+      "port": "tickets",
+      "method": "list-marked",
+      "operation": "IssueListMarked",
+      "order": 161,
+      "comment": [
+        "The marked twin of the walked list: the same page asked",
+        "under the one label the read's marks name."
+      ]
     }
   ]
 }

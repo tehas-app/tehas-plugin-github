@@ -821,3 +821,99 @@ fn reads_open_work_a_page_that_names_no_project_is_malformed() {
         );
     }
 }
+
+/// The walked queue page: its total, its word that a further page
+/// follows and the mark to read on from, the items each answering on
+/// their own: an item whose events page says an earlier event stands
+/// outside keeps the page's own word and is handed on busy, with the
+/// plan of its apart read, while its page-mate answers whole.
+#[test]
+fn reads_open_work_the_walked_page_gives_its_mark_and_its_items_each_alone() {
+    let plain = work_node(7, &nothing(), &no_events(), &nothing());
+    let busy = work_node(
+        8,
+        &nothing(),
+        &events_conn(
+            vec![retitled("a", "b", "2026-01-04T00:00:00Z")],
+            150,
+            true,
+            Some("c_back"),
+        ),
+        &nothing(),
+    );
+    let page =
+        reads_open_work::work_page(&work_body(&[plain, busy], 2, true), true, false, &[], false)
+            .expect("a page that says more follows is the walk's own shape");
+    assert_eq!(page.total, 2, "the site's count of the whole list");
+    assert!(page.more, "the page says a further page follows");
+    assert_eq!(page.cursor.as_deref(), Some("NA"), "and names the mark");
+    assert!(
+        matches!(page.items[0].answer, reads_open_work::ItemAnswer::Whole(_)),
+        "the page-mate answers whole"
+    );
+    assert!(
+        matches!(
+            page.items[1].answer,
+            reads_open_work::ItemAnswer::Unread(Unread::Cut)
+        ),
+        "the busy ticket keeps the page's own word until its apart read answers: {:?}",
+        page.items[1].answer
+    );
+    let busy_plan = page.items[1]
+        .apart
+        .as_ref()
+        .expect("the busy ticket carries the plan of its apart read");
+    assert_eq!(
+        busy_plan.pages, 2,
+        "one hundred events to a page of the document"
+    );
+    assert!(busy_plan.carried.is_empty(), "the ticket carries no mark");
+}
+
+/// The marks the ask reads no events of stand aside from the vouch: a
+/// page that names no event of a carried mark named among them still
+/// vouches the ticket whole, where the same page without the stand-
+/// aside is an answer that does not add up.
+#[test]
+fn reads_open_work_a_carried_mark_named_in_marks_not_read_keeps_the_item_whole() {
+    let label = github_adapter::table::label(&Mark::Epic).expect("the epic has a label");
+    let node = work_node(
+        7,
+        &labels_conn(&[(label, "L1")]),
+        &events_conn(
+            vec![retitled("a", "b", "2026-01-04T00:00:00Z")],
+            1,
+            false,
+            None,
+        ),
+        &nothing(),
+    );
+    let body = work_body(&[node], 1, false);
+    let alone = reads_open_work::work_page(&body, true, false, &[], false).expect("the page reads");
+    assert!(
+        matches!(
+            alone.items[0].answer,
+            reads_open_work::ItemAnswer::Unread(Unread::Inconsistent)
+        ),
+        "a carried label no event of the page names vouches for nothing: {:?}",
+        alone.items[0].answer
+    );
+    assert!(
+        alone.items[0].apart.is_some(),
+        "the unvouched marks stand outside the page: the ticket is busy"
+    );
+    let stood_aside = reads_open_work::work_page(&body, true, false, &[label.to_string()], false)
+        .expect("the page reads");
+    assert!(
+        matches!(
+            stood_aside.items[0].answer,
+            reads_open_work::ItemAnswer::Whole(_)
+        ),
+        "the mark the ask reads no events of vouches for nothing and against nothing: {:?}",
+        stood_aside.items[0].answer
+    );
+    assert!(
+        stood_aside.items[0].apart.is_none(),
+        "the ticket that vouches needs no apart read"
+    );
+}

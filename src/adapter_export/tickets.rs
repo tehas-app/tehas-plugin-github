@@ -1,5 +1,18 @@
 use super::*;
 
+/// The pages the whole notes walk turns at most, the walk's own cap
+/// beside the board walker's: a list still saying more at the cap is
+/// `Unread(Cut)`, never a part of it handed over as the whole.
+const NOTE_PAGES_MAX: usize = 50;
+
+/// How the whole notes walk stopped short of the whole: a rule of the
+/// walk told as it stands, or a failed ask whose answer was recorded
+/// where it fell.
+enum NotesStopped {
+    Rule(Outcome),
+    Asked(wit_site::Outcome),
+}
+
 /// The document a filtered read asks, by what of a filter it carries.
 #[derive(Clone, Copy)]
 pub(crate) enum Carries {
@@ -96,13 +109,62 @@ impl Tickets {
     fn filtered(&self, filter: &wit_site::Filter, by: Carries) -> Answer<()> {
         checked_on(self, "tickets", filter_carried(filter, by))
     }
+
+    /// The walk of the whole notes list: the route's own fixed hundred
+    /// a page and the page numbers rising, until a page says nothing
+    /// follows it; each note held once by its rising id and its time
+    /// not going back; more than the bound, or a list still saying more
+    /// at [`NOTE_PAGES_MAX`] pages, the cut with none of the list handed
+    /// over, never a part as the whole. Stops travel unrecorded, like
+    /// the tags walk's: [`Tickets::notes`] records the word that stands.
+    fn notes_walked(
+        &self,
+        key: &wit_site::TicketKey,
+        bound: wit_site::Bound,
+    ) -> Result<Vec<wit_site::Comment>, NotesStopped> {
+        let mut items: wit_site::WholeComment = Vec::new();
+        let mut before: Option<(u64, i64)> = None;
+        let mut pages = 0usize;
+        loop {
+            let took = match self.read_words(
+                "tickets",
+                "notes",
+                notes_page_words(key, pages + 1),
+                crate::reads_rest::comments,
+            ) {
+                Ok(took) => took,
+                Err(outcome) => return Err(NotesStopped::Asked(outcome)),
+            };
+            pages += 1;
+            for comment in took.items {
+                let Ok(id) = comment.id.parse::<u64>() else {
+                    return Err(NotesStopped::Rule(Outcome::Unread(Unread::Inconsistent)));
+                };
+                if before.is_some_and(|(prev, at)| id <= prev || comment.created < at) {
+                    return Err(NotesStopped::Rule(Outcome::Unread(Unread::Inconsistent)));
+                }
+                before = Some((id, comment.created));
+                items.push(comment);
+            }
+            if items.len() > bound as usize {
+                return Err(NotesStopped::Rule(Outcome::Unread(Unread::Cut)));
+            }
+            if !took.more {
+                break;
+            }
+            if pages >= NOTE_PAGES_MAX {
+                return Err(NotesStopped::Rule(Outcome::Unread(Unread::Cut)));
+            }
+        }
+        Ok(items)
+    }
 }
 
 /// The instance's project as the search words spell it (`owner/name`),
 /// `None` while the host has named no instance: a search string of no
 /// project word then, which the walks answer as the sources answer a
 /// search of no named repository.
-fn project_word() -> Option<String> {
+pub(crate) fn project_word() -> Option<String> {
     instance().map(|held| {
         let (owner, name) = held.words();
         format!("{owner}/{name}")
@@ -405,10 +467,20 @@ impl wit_site::GuestTickets for Tickets {
     /// A served read: the caller's words go to the funnel, the number
     /// of the ticket and the window's page size; the 2xx answer reads
     /// into the ports' took of comments, and every other arm reads by
-    /// the two tables. The window whole, one page: a Link that names a
-    /// next page, or more notes than the bound, is `Unread(Cut)`. The
-    /// window last reads the issue's count first and walks the rest
-    /// pages from the count's page
+    /// the two tables. The window whole walks the pages the route
+    /// words, the route's own fixed hundred a page and the page
+    /// numbers rising, until a page says nothing follows it: each note
+    /// held once by its rising id and its time not going back, or
+    /// `Unread(Inconsistent)`; more than the bound, or a list still
+    /// saying more at [`NOTE_PAGES_MAX`] pages, is `Unread(Cut)`,
+    /// never a part of the list as the whole. The one word that asks
+    /// the whole walk once more is a note the pages told twice, the way
+    /// the tags walk does it: a note published between two pages pushes
+    /// the last one of a page onto the next, and the second word of the
+    /// walk then stands, whole or `Unread(Inconsistent)`; every other
+    /// stop stands as told. The window last reads the
+    /// issue's count first and walks the rest pages from the count's
+    /// page
     /// ([`notes_back`](crate::reads_windows::notes_back)): the key is
     /// then a number like the count's. The edited notes carry their
     /// editors, by [`fill_editors`].
@@ -443,16 +515,17 @@ impl wit_site::GuestTickets for Tickets {
             return Ok(wit_site::TookComment { items, more });
         }
         let bound = self.whole_window("tickets", &window)?;
-        let took = self.read_words(
-            "tickets",
-            "notes",
-            notes_words(&key, &window),
-            crate::reads_rest::comments,
-        )?;
-        if took.more {
-            return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
-        }
-        let mut items = self.within("tickets", took.items, bound)?;
+        let walked = match self.notes_walked(&key, bound) {
+            Err(NotesStopped::Rule(Outcome::Unread(Unread::Inconsistent))) => {
+                self.notes_walked(&key, bound)
+            }
+            other => other,
+        };
+        let mut items = match walked {
+            Ok(items) => items,
+            Err(NotesStopped::Rule(outcome)) => return Err(self.recorded("tickets", outcome)),
+            Err(NotesStopped::Asked(outcome)) => return Err(outcome),
+        };
         if let wit_site::TicketKey::Number(number) = &key {
             if let Ok(number) = number.parse::<u64>() {
                 let mut host = IssueAsk {
@@ -539,10 +612,27 @@ impl wit_site::GuestTickets for Tickets {
         self.read_numbered("tickets", "blockers", number, ASKED_ISSUE, read_blockers)
     }
 
-    /// The ticket's parts, whole, the key checked as the blockers' is.
+    /// The ticket's parts, whole, the key checked as the blockers' is,
+    /// the document walked page by page ([`crate::reads_lists::parts`])
+    /// under the mark the last page answered, the walk sharing the
+    /// call's hundred requests with the
+    /// [`crate::reads_rest::issue::Counted`] it asks under: a count
+    /// that moves between the pages reads once more and the second
+    /// such word stands, an item or a mark answered twice is the
+    /// inconsistent word, and the ports' whole bound and the page cap
+    /// cut, never a short list.
     fn parts(&self, key: wit_site::TicketKey) -> Answer<wit_site::WholePart> {
         let number = self.asked_number("tickets", ticket_number(&key))?;
-        self.read_numbered("tickets", "parts", number, ASKED_ISSUE, read_parts)
+        let mut ask = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        let mut host = crate::reads_rest::issue::Counted {
+            inner: &mut ask,
+            spent: 0,
+        };
+        crate::reads_lists::parts(&mut host, number)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     /// The tickets closed at or after `since`. The document's `since` is
@@ -567,14 +657,26 @@ impl wit_site::GuestTickets for Tickets {
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
+    /// The site's own search: the one-page document asked with the
+    /// search string the component composes itself from the caller's
+    /// words, the place of `within` and the state of `open`, the
+    /// repository qualifier of the named instance first and whole, each
+    /// caller word after, one word apiece, a word the site could read
+    /// as syntax standing quoted ([`crate::reads_lists::compose_search`]).
+    /// The host fills the `first` alone and holds the answer to it; the
+    /// component sends no `first` of its own. With no naming there is no
+    /// repository to name in the string: the read is the ports'
+    /// `Refused(Unsupported)` before any ask, and a search of no word
+    /// of the caller is `Refused(Invalid)`, nothing asked.
     fn search(
         &self,
-        _words: String,
-        _within: wit_site::Within,
-        _open: Option<bool>,
+        words: String,
+        within: wit_site::Within,
+        open: Option<bool>,
         first: u32,
     ) -> Answer<wit_site::TookTicketDigest> {
-        let (took, given) = self.read_words("tickets", "search", no_words(), read_recent)?;
+        let call = self.search_call("tickets", &words, within, open)?;
+        let (took, given) = self.read_words("tickets", "search", call, read_recent)?;
         self.at_most("tickets", given, first)?;
         Ok(took)
     }
@@ -662,25 +764,41 @@ impl wit_site::GuestTickets for Tickets {
         self.read_words("tickets", "kinds", no_words(), read_kinds)
     }
 
+    /// The marks the project holds, walked page by page under the
+    /// cursor the last page answered ([`crate::reads_lists::marks_held`]
+    /// holds the walk's words): more held marks than the bound, and
+    /// more pages than the page cap, are `Unread(Cut)`, never a short
+    /// list, and the moving whole count asks once more before it fails.
     fn marks(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeMarkHeld> {
-        let marks = self.read_words("tickets", "marks", no_words(), read_marks_held)?;
-        self.within("tickets", marks, bound)
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        crate::reads_lists::marks_held(&mut host, bound as usize)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
-    /// A served read: the caller's words are the size of the list and
-    /// the first page under the route's listed keys, beside the state
-    /// word that takes open and closed milestones alike; the 2xx answer
-    /// reads into the ports' whole of targets, and every other arm
-    /// reads by the two tables. One page: a Link that names a next
-    /// page, or more targets than the bound, is `Unread(Cut)`.
+    /// A served read, walked page by page ([`crate::reads_lists::targets`]):
+    /// every page asks the size of the list under the route's listed
+    /// keys beside the state word that takes open and closed milestones
+    /// alike and its own number under the page key the route lists, the
+    /// twin of the releases read, the walk sharing the call's hundred
+    /// requests with the [`crate::reads_rest::issue::Counted`] it asks
+    /// under.
+    /// A milestone answered on two pages is `Unread(Inconsistent)`;
+    /// more targets than the bound, and a walk still running at the
+    /// page cap, are `Unread(Cut)`, never a short list.
     fn targets(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeTarget> {
-        let targets = self.read_words(
-            "tickets",
-            "targets",
-            targets_words(bound),
-            crate::reads_rest::milestones,
-        )?;
-        self.within("tickets", targets, bound)
+        let mut ask = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        let mut host = crate::reads_rest::issue::Counted {
+            inner: &mut ask,
+            spent: 0,
+        };
+        crate::reads_lists::targets(&mut host, bound as usize)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
     /// The tickets since a cursor, oldest first up to the bound, on the

@@ -47,7 +47,7 @@ MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
 # every write goes over REST.
-OPERATIONS_SHA256 = "f64d76ef36022d3e1b22d3507825d4552d8348ba424ec01748eac2f54605f3c4"
+OPERATIONS_SHA256 = "79e6554f460a30c63ca7e8129265ac6ed3ba171a4aa837075a1d5d4fc74f9372"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names
@@ -163,6 +163,7 @@ SHIM_VALUES: dict[str, tuple[str, ...]] = {
 TARGETS: dict[str, tuple[str, str]] = {
     "no": ("no", "number"),
     "id": ("id", "bigid"),
+    "ref": ("ref", "ref"),
 }
 
 # The write routes the tickets share with the blueprints and the changes,
@@ -245,12 +246,18 @@ def under_root(path: str, root: dict[str, object]) -> bool:
 
 def fits_exact_row(route: dict[str, object], rows: list[dict[str, object]]) -> dict[str, object] | None:
     """The exact row of the reach `route` equals, or None: origin,
-    method and path one and the same."""
+    method, path and credential one and the same. The credential joins
+    the three because the reach lets two rows of one place stand side
+    by side under another credential (the ports' own law in
+    `crates/tehas-ports/src/reach.rs`, tehas-app/tehas-plugin-github#296),
+    and the host takes a row for the class of the call alone: a route
+    equals the row of its place of its credential, and no other."""
     for x in rows:
         if (
             x.get("origin") == route.get("origin")
             and x.get("method") == route.get("method", "GET")
             and x.get("path") == route.get("path")
+            and x.get("credential") == route.get("credential")
         ):
             return x
     return None
@@ -416,10 +423,21 @@ class Methods(unittest.TestCase):
     def test_a_write_methods_writes_cover_its_write_routes(self) -> None:
         t = table()
         writing = {text(r.get("operation")) for r in routes_of(t) if write_route(r)}
+        # A proposal writes its branch once: the creation of an absent
+        # branch (`git.ref`) and the move of a standing one
+        # (`git.ref.update`) are alternatives, exactly one of a call;
+        # and the one blob (`git.blob`) rides only when the tree's one
+        # body will not carry a file. The figure counts the writes of
+        # one call, not every route the method names.
+        alternatives = {"git.ref", "git.ref.update"}
+        conditional = {"git.blob"}
         for name, (writes, operations) in WRITES.items():
             sent = [o for o in operations if o in writing]
             self.assertTrue(sent, f"{name}: a write method that sends no write")
-            self.assertGreaterEqual(writes, len(sent), f"{name}: fewer writes than its write routes")
+            at_most = len([o for o in sent if o not in alternatives and o not in conditional])
+            at_most += min(1, len([o for o in sent if o in alternatives]))
+            at_most += len([o for o in sent if o in conditional])
+            self.assertGreaterEqual(writes, at_most, f"{name}: fewer writes than its write routes")
 
 
 class Intents(unittest.TestCase):
@@ -493,8 +511,17 @@ class Intents(unittest.TestCase):
                 continue
             op = text(route.get("operation"))
             naming = naming_of(methods, text(op))
-            targets = {tuple(intent_of(n).items()) for n in naming}
-            if targets == {()}:
+            # A method's intent speaks of this route only where the
+            # route names that word in its path: the proposal's `ref`
+            # binds the move of the branch, not the change the same
+            # call opens.
+            names = path_names(route)
+            targets = {
+                tuple(intent_of(n).items())
+                for n in naming
+                if any(field in names for (field, _) in intent_of(n).items())
+            }
+            if not targets or targets == {()}:
                 continue
             self.assertEqual(len(targets), 1, f"{op}: two targets, so it is unbound")
             [(field, ty)] = list(targets)[0]
@@ -778,11 +805,20 @@ class GateWords(unittest.TestCase):
                 self.assertFalse(ty.startswith("list("), f"{op}: {name} is a list the gate cannot fill")
                 if v.get("source") == "adapter":
                     bare = ty.rstrip("?")
-                    if (op, name) == ("contents.get", "path"):
-                        # The ruled exception, whole: the file read's
-                        # path is the value the component read first,
-                        # the whole way under the root, held to its
-                        # type (H14a, the comment at planned_of).
+                    if (op, name) in (
+                        ("contents.get", "path"),
+                        ("git.ref.get", "ref"),
+                        ("git.compare", "range"),
+                    ):
+                        # The whole-tail exceptions: these are the
+                        # reads' tails: the file read's path, the
+                        # branch the ref read takes (`heads/branch`),
+                        # and the compare's range (`base...head`),
+                        # each a value the component read or composed
+                        # first, the whole tail under the root held to
+                        # its type (H14a, the comment at planned_of;
+                        # tehas-app/tehas-plugin-github#304 for the
+                        # two git tails).
                         self.assertEqual(
                             ty, "text(1024)", f"{op}: {name} is no longer the whole read path"
                         )

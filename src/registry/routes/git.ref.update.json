@@ -1,0 +1,29 @@
+{
+  "operation": "git.ref.update",
+  "kind": "rest",
+  "method": "PATCH",
+  "path": "/repos/{owner}/{repo}/git/refs/{ref}",
+  "origin": "api",
+  "pools": [
+    "writes"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "ref",
+      "ty": "ref",
+      "source": "intent"
+    }
+  ],
+  "order": 877
+}

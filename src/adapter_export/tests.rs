@@ -6,7 +6,7 @@ use wit_site::{GuestBoard, GuestCodeHost, GuestTickets};
 
 mod blueprint_writes;
 mod blueprints;
-mod board;
+pub(crate) mod board;
 mod code_host;
 mod code_host_writes;
 mod handle;
@@ -79,16 +79,50 @@ const COMPOSING_LAWS: &[&str] = &[
     // The filtered walks of `src/reads_lists.rs` answer with composed
     // pages: the kept filter, the page words and the search string.
     "the_filtered_walks_answer_what_the_documents_now_carry",
+    // The walked parts: pages no recording holds, the moved count and
+    // the mark that answers twice.
+    "the_parts_walk_answers_a_world_beyond_one_page_whole",
+    "the_parts_walk_asks_a_moved_count_once_more_and_holds_the_walk_to_its_words",
+    "the_queue_walk_halves_on_the_word_the_guard_gives",
     "a_history_answers_the_kinds_asked_and_every_event_for_none",
     "a_history_keeps_its_only_and_refuses_a_kind_no_item_type_gives",
     "a_keyed_read_asks_only_a_number_and_answers_only_that_number",
     "a_keyed_read_holds_the_item_asked_before_the_word_of_its_nodes",
-    "a_work_item_carries_the_pages_history_and_closers_when_asked",
+    "a_work_item_answers_history_and_closers_from_the_tickets_own_documents",
     "an_open_changes_ask_the_document_cannot_answer_is_refused_before_any_request",
     "an_open_work_ask_no_reader_vouches_is_refused_before_any_request",
     "an_open_work_ask_the_page_carries_is_answered_from_the_page",
     "an_open_work_filter_of_no_word_is_refused_before_any_request",
-    "an_open_work_filter_the_page_narrows_is_answered_from_the_page",
+    "an_open_work_filter_the_page_narrows_is_answered_from_the_page", // The walked open-work queue: pages no recording holds, the marks
+    // the pages answer, the drift re-ask and the shared count.
+    "a_count_that_moves_between_pages_is_asked_once_more_and_a_second_move_fails",
+    "a_queue_past_the_bound_of_an_unfiltered_ask_is_cut_before_any_item",
+    "a_number_named_twice_in_the_walk_is_inconsistent",
+    "a_mark_named_twice_in_the_walk_is_inconsistent",
+    "the_walk_stops_cut_at_the_eightieth_page",
+    // The errors of the walked page by their paths and the busy
+    // ticket's apart walkback under the marks its document gives.
+    "an_error_under_one_issue_of_the_page_fails_that_item_alone_and_the_poll_lives",
+    "an_error_outside_the_issue_nodes_fails_the_walk_whole",
+    "an_error_naming_no_place_the_read_can_name_fails_the_walk_whole",
+    "a_busy_ticket_whose_apart_walkback_vouches_the_marks_reads_whole",
+    "a_busy_ticket_with_no_room_left_for_its_walkback_is_cut_alone_while_its_page_mates_answer",
+    "a_busy_ticket_walked_to_the_end_without_vouches_is_inconsistent_alone",
+    "a_busy_history_read_never_asks_the_queue_page_again",
+    // The whole ask reads the busy ticket to the end of its document;
+    // last windows alone stop the walk at a vouched page that holds
+    // each kind's newest.
+    "the_whole_ask_of_the_queue_reads_the_busy_ticket_to_its_end",
+    "last_windows_stop_the_walk_where_the_marks_vouch_and_their_counts_stand_gathered",
+    // The one second across the page edge settles by the contract:
+    // the removal outvouches and leaves after the addition, and two
+    // of one kind keep the site's order the gathering gives them.
+    "a_mark_taken_off_and_put_on_in_one_second_across_the_page_edge_never_vouches",
+    "the_one_second_across_the_page_edge_leaves_addition_before_removal",
+    "two_events_of_one_kind_in_one_second_across_the_page_edge_keep_the_sites_order",
+    "the_apart_history_leaves_carrying_the_number_the_component_holds",
+    "a_filtered_ask_walks_the_whole_list_and_answers_the_marks_it_narrows_to",
+    "sixty_pages_and_a_moving_count_leave_no_room_for_the_second_walk",
     "an_unread_answer_names_its_word_through_the_funnel",
     "a_read_keyed_by_a_name_asks_only_a_name_the_mapping_takes_and_answers_only_that_name",
     "a_search_hit_with_a_parent_is_refused",
@@ -166,6 +200,14 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_recent_tags_page_saying_more_with_nothing_to_say_so_is_the_reads_word",
     // A refused page fails the call, never a short list.
     "a_failing_recent_tags_read_fails_the_call",
+    // The tags read walks its pages under the one walker's rules: the
+    // second page asks under the cursor the page before gave; no
+    // recording of a two-page answer of Tags stands here yet.
+    "the_tags_walk_turns_the_pages_under_the_cursor_the_page_gives",
+    // The repeat, the drift asked once more, the bound and the cap.
+    "the_tags_walk_refuses_a_repeat_a_drift_and_cuts_at_the_bound_and_cap",
+    // The twice way: a count moving twice leaves the second word.
+    "a_tags_count_moving_twice_leaves_the_second_inconsistent_standing",
     // The windows last walk the walked documents page by page under the
     // component's own cursor: no recording of a two-page answer of
     // IssueEventsLast or PullEventsLast stands here yet, and the marks
@@ -192,8 +234,13 @@ const COMPOSING_LAWS: &[&str] = &[
     // The filter of the closed page, the closed walk and the list: each
     // law needs a page that holds the ticket the filter names beside
     // the ones it does not, or an empty answer to count the request by,
-    // and no recording gives either.
+    // and no recording gives either; the closers twin's rows are composed.
     "a_closed_work_filter_the_queue_cannot_carry_is_refused_before_any_request",
+    "the_closed_list_answers_the_newest_merged_closers_and_cuts_only_the_page_past_its_ten",
+    "the_target_list_answers_the_open_closers_of_a_members_ask",
+    "six_open_closers_cut_their_own_ticket_alone_while_the_neighbour_answers",
+    "the_whole_ask_orders_the_closers_open_first_and_the_ended_newest",
+    "the_whole_window_still_reads_every_state_of_the_twin",
     "a_closed_since_walk_refuses_a_broad_ask_and_keeps_only_the_tickets_its_words_name",
     "the_tickets_list_asks_the_filling_operation_and_keeps_only_the_tickets_its_words_name",
     // The open changes read, composed page by page: the walk and its
@@ -230,6 +277,29 @@ const COMPOSING_LAWS: &[&str] = &[
     // a whole forward page or the disagreeing number.
     "changed_files_asks_the_number_it_was_given_and_no_other_word",
     "the_activity_requests_carry_the_number_and_hold_the_answer_to_it",
+    // The person's own read beside the stored query (tehas-
+    // app/tehas-plugin-github#296): the factory arm of `me` answers the
+    // stored query on the fake host from the realm's own recording of
+    // it; no replayed law of the identity realm asks that row.
+    "the_factory_handle_still_asks_the_stored_viewer",
+    // The notes family (tehas-app/tehas-plugin-github#300): the page
+    // twins, the halving of a page too large for its own size and the
+    // one-ticket twin walked back under its marks — composed answers,
+    // no recording gives a queue page with note windows beside it.
+    "the_notes_page_of_the_busy_queue_reads_the_newest_hundred_bodies_in_one_request_beside_the_page",
+    "no_page_is_asked_twice_at_the_same_size_and_a_smaller_page_is_re_asked_from_the_same_cursor",
+    "the_staged_busy_page_halves_from_the_twenty_fifth_and_stands_at_the_floor_five",
+    "the_next_page_is_asked_at_the_size_that_answered_the_last",
+    "the_newest_window_tells_more_and_is_never_cut_for_the_number_of_notes",
+    "every_note_walked_back_under_the_marks_is_cut_only_at_the_bound_of_the_call",
+    "the_one_ticket_twin_answers_the_editor_of_every_note_as_the_notes_read_does",
+    "the_plain_open_work_reads_answer_by_the_standing_documents_alone",
+    "the_malformed_word_of_one_tickets_notes_marks_that_ticket_alone",
+    "the_notes_walk_that_runs_out_of_room_cuts_its_ticket_alone",
+    "the_signed_out_word_of_a_twin_ask_still_ends_the_whole_read",
+    "the_page_refuses_a_last_note_window_past_the_hundred_before_any_request",
+    "the_one_ticket_twin_walks_back_to_fill_a_window_past_the_hundred",
+    "the_apart_twin_without_room_in_the_call_cuts_its_ticket_alone",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

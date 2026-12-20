@@ -152,18 +152,74 @@ fn closer(number: u64, state: &str, closes: u64) -> serde_json::Value {
 /// One page answer of the composed nodes, with the page info's word
 /// on further pages.
 fn queue_body(nodes: &[serde_json::Value], total: u64, has_next: bool) -> Vec<u8> {
+    queue_marked(nodes, total, has_next, Some("NA"))
+}
+
+/// One walked page answer: the page info's word on a further page and
+/// the mark to read on from, where the page names one.
+pub(crate) fn queue_marked(
+    nodes: &[serde_json::Value],
+    total: u64,
+    has_next: bool,
+    end: Option<&str>,
+) -> Vec<u8> {
     serde_json::json!({
         "data": {
             "repository": {
                 "databaseId": 7001,
                 "issues": {
                     "totalCount": total,
-                    "pageInfo": {"hasNextPage": has_next, "endCursor": "NA"},
+                    "pageInfo": {"hasNextPage": has_next, "endCursor": end},
                     "nodes": nodes,
                 },
             },
         },
     })
+    .to_string()
+    .into_bytes()
+}
+
+/// The question beside the ticket read, of the ticket of that number.
+fn beside_of(number: u64) -> Vec<u8> {
+    serde_json::json!({"data": {"repository": {"databaseId": 7001, "issue": {
+        "number": number,
+        "parent": null,
+        "closes": {"nodes": []},
+        "blockedBy": {"totalCount": 0, "nodes": []},
+        "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []},
+        "mentions": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []},
+    }}}})
+    .to_string()
+    .into_bytes()
+}
+
+/// The ticket's own events document: the newest page of its history,
+/// the page info's word on earlier events and its mark.
+fn events_last(
+    number: u64,
+    nodes: Vec<serde_json::Value>,
+    earlier: bool,
+    start: Option<&str>,
+) -> Vec<u8> {
+    serde_json::json!({"data": {"repository": {"databaseId": 7001, "issue": {
+        "number": number,
+        "milestone": null,
+        "events": {
+            "pageInfo": {"hasPreviousPage": earlier, "startCursor": start},
+            "nodes": nodes,
+        },
+    }}}})
+    .to_string()
+    .into_bytes()
+}
+
+/// The ticket's own closers document: the slot of its number, with the
+/// changes the site links as closing it, each of this project.
+fn closers_doc(number: u64, closes: Vec<serde_json::Value>) -> Vec<u8> {
+    serde_json::json!({"data": {"repository": {"databaseId": 7001, "s0": {
+        "number": number,
+        "closedByPullRequestsReferences": {"totalCount": closes.len(), "nodes": closes},
+    }}}})
     .to_string()
     .into_bytes()
 }
@@ -321,40 +377,19 @@ fn a_closed_work_filter_the_queue_cannot_carry_is_refused_before_any_request() {
 }
 
 /// `board.open_work` keeps the rest of its ask: the page reads each
-/// ticket cut with no note and vouches no control ticket, keeps no
-/// window of a state but the open, and no item type of the site gives
-/// the priority or the unknown. A depth past a cut of no note, a
-/// control ticket, a history by kind of a kind no item type gives and
-/// closing changes of a state but the open each answer the ports'
-/// `Refused(Unsupported)`, recorded on the handle's tally, before any
-/// request. The marks not read narrow nothing the page reads, so they
-/// ask once, as the cut of no note does.
+/// ticket cut with no note, its twins answer the notes the depths ask,
+/// and the read vouches no control ticket, keeps no window of a state
+/// but the open, and no item type of the site gives the priority or the
+/// unknown. A control ticket, a history by kind of a kind no item type
+/// gives and closing changes of a state but the open each answer the
+/// ports' `Refused(Unsupported)`, recorded on the handle's tally,
+/// before any request. The marks not read narrow nothing the page
+/// reads, so they ask once, as the cut of no note does.
 #[test]
 fn an_open_work_ask_no_reader_vouches_is_refused_before_any_request() {
     let none = || answered(200, &[], b"{}");
     let ask = || board_ask(any_filter());
     let refusing: Vec<(&str, wit_site::BoardAsk)> = vec![
-        (
-            "a cut of notes",
-            wit_site::BoardAsk {
-                depth: world::Depth::Cut(world::DepthCut { notes: 5 }),
-                ..ask()
-            },
-        ),
-        (
-            "the last notes",
-            wit_site::BoardAsk {
-                depth: world::Depth::Last(world::DepthLast { notes: 0 }),
-                ..ask()
-            },
-        ),
-        (
-            "every note",
-            wit_site::BoardAsk {
-                depth: world::Depth::All,
-                ..ask()
-            },
-        ),
         (
             "a control ticket",
             wit_site::BoardAsk {
@@ -662,10 +697,6 @@ fn a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it() {
     );
     for widen in [
         wit_site::BoardAsk {
-            depth: world::Depth::All,
-            ..board_ask(any_filter())
-        },
-        wit_site::BoardAsk {
             control: Some(wit_site::TicketKey::Number("1".to_string())),
             ..board_ask(any_filter())
         },
@@ -704,9 +735,9 @@ fn a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it() {
 /// asks both, and the plain page otherwise. The window is kept: the
 /// whole window alone, a longer list the item's own `Unread(Cut)`; the
 /// newest of a last window, `more` for the older ones dropped. A page
-/// that says a further page follows fails the call, recorded, never a
-/// part of the queue handed over as the whole. An answer records
-/// nothing on the tally.
+/// that says a further page follows is read on from under the mark it
+/// answered: the walk and its laws stand beside this one. An answer
+/// records nothing on the tally.
 #[test]
 fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     let ask = || board_ask(any_filter());
@@ -845,23 +876,31 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     let work = got.items[0].1.as_ref().expect("the item answered");
     assert_eq!(work.ticket.history.items.len(), 1);
     assert_eq!(numbers_of(&work.changes.items), vec!["21"]);
-    let handle = Board::default();
-    let more = queue_body(std::slice::from_ref(&plain), 1, true);
-    let (got, asked) = through(vec![answered(200, &[], &more)], || {
-        handle.open_work(
-            wit_site::BoardAsk {
-                history: Some(wit_site::Window::Whole(3)),
-                ..ask()
-            },
-            50,
-        )
-    });
-    let got = got.expect_err("a page that says a further page follows");
-    assert_eq!(asked.len(), 1);
-    assert!(unread_as(&got, Unread::Cut), "{got:?}");
-    let rows = Board::take_reports(&handle);
-    assert_eq!(rows.len(), 1, "the failed read is recorded once");
-    assert!(unread_as(&rows[0].outcome, Unread::Cut));
+    // The queue is walked, never handed over in part: a page that says
+    // a further page follows is read on from, under the mark that page
+    // answered, and the first page asks by no mark of its own.
+    let second = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(
+        vec![
+            answered(200, &[], &queue_marked(&[plain], 2, true, Some("c1"))),
+            answered(200, &[], &queue_marked(&[second], 2, false, None)),
+        ],
+        || Board::default().open_work(ask(), 50),
+    );
+    let got = got.expect("the queue walked to its end");
+    assert_eq!(asked.len(), 2, "the second page under the first's mark");
+    assert_eq!(operation_of(&asked[1]), "OpenWork");
+    assert_eq!(
+        question_of(&asked[0]).1.get("cursor"),
+        None,
+        "the first page asks by no mark"
+    );
+    assert_eq!(
+        question_of(&asked[1]).1.get("cursor"),
+        Some(&serde_json::Value::from("c1")),
+        "the second page asks by the mark the page before answered"
+    );
+    assert_eq!(keys_of(&got.items), vec!["7", "8"], "both pages answer");
 }
 
 /// `board.open_work` narrows the whole page itself for a mark, a kind
@@ -970,142 +1009,135 @@ fn an_open_work_filter_the_page_narrows_is_answered_from_the_page() {
     assert!(got.items.is_empty(), "every item stands out of the narrow");
 }
 
-/// `board.work_item` keeps its ticket read under the repository and
-/// carries the page beside it where the ask reads one: the events page
-/// for a history, the changes page for the closing changes, the page
-/// with both for both. The page answers the ticket's own history and
-/// closers; a page that does not vouch whole, or holds no item of that
-/// number, fails the call, recorded: it cannot say the ticket stands
-/// open. A key that is no number is refused as the factory answers it,
-/// recorded once, before the ticket or the page is ever asked.
+/// `board.work_item` answers the ticket from its own documents: the
+/// ticket read's own, and where the ask reads one, the ticket's events
+/// document for the history and its own closers document for the
+/// closing changes. No queue page is hunted, so a closed ticket answers
+/// as an open one and a ticket past the first page answers whole. The
+/// apart documents are asked under the port call's number alone: the
+/// component speaks no word in their questions. A closers document that
+/// holds no slot of the number fails the read `Unread(Inconsistent)`,
+/// recorded once; a key that is no number is refused as the factory
+/// answers it, before anything is asked.
 #[test]
-fn a_work_item_carries_the_pages_history_and_closers_when_asked() {
+fn a_work_item_answers_history_and_closers_from_the_tickets_own_documents() {
     let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
-    let beside = || {
-        br#"{"data":{"repository":{"databaseId":7001,"issue":{"number":7,"parent":null,"closes":{"nodes":[]},"blockedBy":{"totalCount":0,"nodes":[]},"subIssues":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]},"mentions":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec()
-    };
     let number = || wit_site::TicketKey::Number("7".to_string());
-    let replies = |body: &[u8]| {
-        vec![
-            answered(200, &[], &issue),
-            answered(200, &[], &beside()),
-            answered(200, &[], body),
-        ]
+    let nine_nine_nine = || wit_site::TicketKey::Number("999".to_string());
+    let closers_ask = || wit_site::BoardAsk {
+        changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
+        ..board_ask(any_filter())
     };
-    let history = queue_node(
-        7,
-        no_labels(),
-        events_of(vec![retitled("a", "b", "2026-01-04T00:00:00Z")]),
-        no_closers(),
-        None,
-        None,
+    let mut closer21 = closer(21, "OPEN", 7);
+    closer21["baseRepository"] =
+        serde_json::json!({"databaseId": 7001, "nameWithOwner": "acme/widget"});
+    let trio = |no: u64, body: Vec<u8>, extra: Vec<u8>| {
+        vec![reply(body), reply(beside_of(no)), reply(extra)]
+    };
+    let (got, asked) = through(
+        trio(
+            7,
+            issue.clone(),
+            events_last(
+                7,
+                vec![
+                    marked("tehas:ready", "LA_7", "2026-01-03T00:00:00Z", false),
+                    retitled("a", "b", "2026-01-04T00:00:00Z"),
+                ],
+                false,
+                None,
+            ),
+        ),
+        || Board::default().work_item(number(), history_ask()),
     );
-    let closers = queue_node(
-        7,
-        no_labels(),
-        no_events(),
-        closers_of(vec![closer(21, "OPEN", 7)]),
-        None,
-        None,
+    let got = got.expect("the history from the ticket's own events document");
+    assert_eq!(
+        asked.len(),
+        3,
+        "the ticket read and its own document, no queue page"
     );
-    let both = queue_node(
-        7,
-        no_labels(),
-        events_of(vec![retitled("a", "b", "2026-01-04T00:00:00Z")]),
-        closers_of(vec![closer(21, "OPEN", 7)]),
-        None,
-        None,
+    assert_eq!(operation_of(&asked[2]), "IssueEventsLast");
+    assert_eq!(
+        question_of(&asked[2]).1,
+        words(&[("number", "7")]),
+        "the apart question carries the number the component holds"
     );
-    let absent = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
-    let (got, asked) = through(replies(&one_page(&history)), || {
-        Board::default().work_item(
-            number(),
-            wit_site::BoardAsk {
-                history: Some(wit_site::Window::Whole(10)),
-                ..board_ask(any_filter())
-            },
-        )
-    });
-    let got = got.expect("the ticket with the page's history");
-    assert_eq!(asked.len(), 3, "the page reads beside the ticket read");
-    assert_eq!(operation_of(&asked[2]), "OpenWorkEvents");
-    assert_eq!(got.ticket.history.items.len(), 1, "the page's event");
+    assert_eq!(
+        got.ticket.history.items.len(),
+        2,
+        "the events of the ticket's page"
+    );
     assert!(
         !got.ticket.history.more,
         "the page vouched the history whole"
     );
-    let (got, asked) = through(replies(&one_page(&closers)), || {
-        Board::default().work_item(
-            number(),
-            wit_site::BoardAsk {
-                changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
-                ..board_ask(any_filter())
-            },
-        )
-    });
-    let got = got.expect("the ticket with the page's closers");
-    assert_eq!(asked.len(), 3);
-    assert_eq!(operation_of(&asked[2]), "OpenWorkChanges");
+    let (got, asked) = through(
+        trio(7, issue.clone(), closers_doc(7, vec![closer21.clone()])),
+        || Board::default().work_item(number(), closers_ask()),
+    );
+    let got = got.expect("the closers from the ticket's own document");
+    assert_eq!(operation_of(&asked[2]), "IssuesWithClosers");
     assert_eq!(numbers_of(&got.changes.items), vec!["21"]);
-    let (got, asked) = through(replies(&one_page(&both)), || {
-        Board::default().work_item(
-            number(),
-            wit_site::BoardAsk {
-                history: Some(wit_site::Window::Whole(10)),
-                changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
-                ..board_ask(any_filter())
-            },
-        )
-    });
-    let got = got.expect("the ticket with both from one page");
-    assert_eq!(asked.len(), 3, "one page carries both");
-    assert_eq!(operation_of(&asked[2]), "OpenWorkEventsChanges");
-    assert_eq!(got.ticket.history.items.len(), 1);
+    // A closed ticket answers as an open one: the digest, the closers,
+    // never an unread word where the documents answer.
+    // The ticket read asks no last edit of a body that was never
+    // touched: the closed answer keeps its update at its creation.
+    let untouched = |no: u64, open: bool| {
+        let mut v: serde_json::Value =
+            serde_json::from_slice(&issue_body(no, open)).expect("the body reads");
+        v["updated_at"] = serde_json::json!("2026-11-20T09:00:00Z");
+        v.to_string().into_bytes()
+    };
+    let (got, _) = through(
+        trio(
+            7,
+            untouched(7, false),
+            closers_doc(7, vec![closer21.clone()]),
+        ),
+        || Board::default().work_item(number(), closers_ask()),
+    );
+    let got = got.expect("the closed ticket answers whole");
     assert_eq!(numbers_of(&got.changes.items), vec!["21"]);
+    // Past the first page of any queue, from its own documents alone.
+    let (got, asked) = through(
+        trio(
+            999,
+            untouched(999, true),
+            events_last(999, vec![], false, None),
+        ),
+        || Board::default().work_item(nine_nine_nine(), history_ask()),
+    );
+    let got = got.expect("a ticket of no first page answers whole");
+    assert_eq!(got.ticket.digest.title, "Blueprint 999");
+    assert!(
+        asked
+            .iter()
+            .filter(|request| request.path == "/graphql")
+            .all(|request| {
+                let (operation, _) = question_of(request);
+                operation != "OpenWork" && operation != "OpenWorkEvents"
+            }),
+        "the queue is never hunted"
+    );
+    // The closers document holding no slot of the number fails the
+    // read, recorded once.
     let handle = Board::default();
-    let (got, asked) = through(replies(&one_page(&absent)), || {
-        handle.work_item(
-            number(),
-            wit_site::BoardAsk {
-                history: Some(wit_site::Window::Whole(10)),
-                ..board_ask(any_filter())
-            },
-        )
-    });
-    let got = got.expect_err("the page holds no item of the number");
-    assert_eq!(asked.len(), 3, "the page was read before it failed");
+    let (got, _) = through(
+        trio(7, issue.clone(), closers_doc(8, vec![closer21])),
+        || handle.work_item(number(), closers_ask()),
+    );
+    let got = got.expect_err("no slot of the number stands in the document");
     assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
-    let rows = Board::take_reports(&handle);
-    assert_eq!(rows.len(), 1, "the failure is recorded once");
-    assert!(unread_as(&rows[0].outcome, Unread::Inconsistent));
-    let handle = Board::default();
-    let more = queue_body(std::slice::from_ref(&history), 1, true);
-    let (got, _) = through(replies(&more), || {
-        handle.work_item(
-            number(),
-            wit_site::BoardAsk {
-                history: Some(wit_site::Window::Whole(10)),
-                ..board_ask(any_filter())
-            },
-        )
-    });
-    let got = got.expect_err("a page that says a further page follows");
-    assert!(unread_as(&got, Unread::Cut), "{got:?}");
     assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+    // A key that is no number is refused before the ticket is asked.
     let handle = Board::default();
     let (got, asked) = through(Vec::new(), || {
-        handle.work_item(
-            wit_site::TicketKey::Key("ABC-1".to_string()),
-            wit_site::BoardAsk {
-                history: Some(wit_site::Window::Whole(10)),
-                ..board_ask(any_filter())
-            },
-        )
+        handle.work_item(wit_site::TicketKey::Key("ABC-1".to_string()), history_ask())
     });
     refused(&got.expect_err("a key that is no number cannot be asked by number"));
     assert!(
         asked.is_empty(),
-        "a key that is no number is refused before the ticket and the page are ever asked"
+        "nothing is asked of a key that is no number"
     );
     assert!(
         tallied_unsupported(&Board::take_reports(&handle)),
@@ -1113,40 +1145,1068 @@ fn a_work_item_carries_the_pages_history_and_closers_when_asked() {
     );
 }
 
-/// `board.closed_work` and `board.target_work` keep the closers twin's
-/// word: the twin asks the changes that closed each ticket of every
-/// state, so an ask whose closers name a state but the open is beyond
-/// what the twin expresses — the ports' `Refused(Unsupported)`,
-/// recorded once on the handle's tally, before any request.
+/// The plain queue nodes of a composed page, numbered from `from`.
+fn queue_nodes(from: u64, count: u64) -> Vec<serde_json::Value> {
+    (from..from + count)
+        .map(|no| queue_node(no, no_labels(), no_events(), no_closers(), None, None))
+        .collect()
+}
+
+/// A queue node of a ticket carrying the law's mark, with the events
+/// page the law hands it.
+fn carrying(label: &str, no: u64, events: Vec<serde_json::Value>) -> serde_json::Value {
+    queue_node(
+        no,
+        labels_of(&[(label, "L1")]),
+        events_of(events),
+        no_closers(),
+        None,
+        None,
+    )
+}
+
+/// One label event of the law's own mark, an addition or its removal.
+fn at(label: &str, at: &str, removal: bool) -> serde_json::Value {
+    marked(label, "L1", at, removal)
+}
+
+/// One label event of the named mark, an addition or its removal.
+fn marked(name: &str, id: &str, at: &str, removal: bool) -> serde_json::Value {
+    serde_json::json!({
+        "__typename": if removal { "UnlabeledEvent" } else { "LabeledEvent" },
+        "createdAt": at,
+        "actor": {"__typename": "User", "login": "dave", "databaseId": 104},
+        "label": {"id": id, "name": name},
+    })
+}
+
+/// The queue ask that reads each ticket's whole history window.
+fn history_ask() -> wit_site::BoardAsk {
+    wit_site::BoardAsk {
+        history: Some(wit_site::Window::Whole(10)),
+        ..board_ask(any_filter())
+    }
+}
+
+/// The site's answer carrying one composed page's body.
+fn reply(body: Vec<u8>) -> Result<Answer, Error> {
+    answered(200, &[], &body)
+}
+
+/// A count that moves between pages fails the walk, and the read asks
+/// its pages once more; a count that moves a second time, in that
+/// second walk, is `Unread(Inconsistent)`, recorded once.
 #[test]
-fn the_lists_refuse_closers_that_name_a_state_but_the_open() {
-    for (name, states) in [
-        ("the closed", world::ChangeStates::Closed),
-        ("the merged", world::ChangeStates::Merged),
+fn a_count_that_moves_between_pages_is_asked_once_more_and_a_second_move_fails() {
+    let front = || reply(queue_marked(&queue_nodes(1, 25), 30, true, Some("c1")));
+    let back = |total| reply(queue_marked(&queue_nodes(26, 5), total, false, None));
+    let (got, asked) = through(vec![front(), back(31), front(), back(30)], || {
+        Board::default().open_work(board_ask(any_filter()), 50)
+    });
+    let got = got.expect("the pages asked once more answer the same queue");
+    assert_eq!(asked.len(), 4, "the whole list is asked once more");
+    assert_eq!(got.items.len(), 30, "the second walk's items answer");
+    let handle = Board::default();
+    let (got, _) = through(vec![front(), back(31), front(), back(31)], || {
+        handle.open_work(board_ask(any_filter()), 50)
+    });
+    let got = got.expect_err("a count that moves again is no answer");
+    assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
+    let rows = Board::take_reports(&handle);
+    assert_eq!(rows.len(), 1, "the failed walk is recorded once");
+    assert!(unread_as(&rows[0].outcome, Unread::Inconsistent));
+}
+
+/// The first page of an unfiltered ask that says more tickets than the
+/// bound fails the whole read `Unread(Cut)`, no further page asked.
+#[test]
+fn a_queue_past_the_bound_of_an_unfiltered_ask_is_cut_before_any_item() {
+    let handle = Board::default();
+    let (got, asked) = through(
+        vec![reply(queue_marked(
+            &queue_nodes(1, 25),
+            51,
+            true,
+            Some("c1"),
+        ))],
+        || handle.open_work(board_ask(any_filter()), 50),
+    );
+    let got = got.expect_err("more tickets than the bound of the whole list");
+    assert!(unread_as(&got, Unread::Cut), "{got:?}");
+    assert_eq!(asked.len(), 1, "no further page is asked");
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// A number the walk reads twice is `Unread(Inconsistent)`, pages
+/// whole or not.
+#[test]
+fn a_number_named_twice_in_the_walk_is_inconsistent() {
+    let node = queue_node(7, no_labels(), no_events(), no_closers(), None, None);
+    let handle = Board::default();
+    let (got, asked) = through(
+        vec![reply(queue_marked(&[node.clone(), node], 2, false, None))],
+        || handle.open_work(board_ask(any_filter()), 50),
+    );
+    let got = got.expect_err("the same number twice on the walk");
+    assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// A mark the walk reads twice turns the same page again:
+/// `Unread(Inconsistent)`.
+#[test]
+fn a_mark_named_twice_in_the_walk_is_inconsistent() {
+    let handle = Board::default();
+    let (got, asked) = through(
+        vec![
+            reply(queue_marked(&queue_nodes(1, 2), 2, true, Some("c1"))),
+            reply(queue_marked(&[], 2, true, Some("c1"))),
+        ],
+        || handle.open_work(board_ask(any_filter()), 50),
+    );
+    let got = got.expect_err("the same mark twice on the walk");
+    assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
+    assert_eq!(asked.len(), 2);
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// A queue still saying more at the cap of eighty pages is
+/// `Unread(Cut)`, never a part handed over as the whole.
+#[test]
+fn the_walk_stops_cut_at_the_eightieth_page() {
+    let pages = (0..80u64)
+        .map(|i| {
+            reply(queue_marked(
+                &queue_nodes(i * 25 + 1, 25),
+                2_100,
+                true,
+                Some(format!("c{i}").as_str()),
+            ))
+        })
+        .collect();
+    let handle = Board::default();
+    let (got, asked) = through(pages, || handle.open_work(board_ask(any_filter()), 3_000));
+    let got = got.expect_err("a queue still running at the cap");
+    assert!(unread_as(&got, Unread::Cut), "{got:?}");
+    assert_eq!(
+        asked.len(),
+        80,
+        "the cap stops the walk, the host never does"
+    );
+}
+
+/// The events connection of a busy ticket under the site's own count:
+/// the page's word on earlier events and the mark to read back from
+/// beside a count no one page holds.
+fn events_counted(
+    nodes: Vec<serde_json::Value>,
+    total: u64,
+    earlier: bool,
+    start: Option<&str>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "totalCount": total,
+        "pageInfo": {"hasPreviousPage": earlier, "startCursor": start},
+        "nodes": nodes,
+    })
+}
+
+/// A queue node of a ticket carrying the law's mark, with the events
+/// window the law hands it whole.
+fn carrying_window(label: &str, no: u64, events: serde_json::Value) -> serde_json::Value {
+    queue_node(
+        no,
+        labels_of(&[(label, "L1")]),
+        events,
+        no_closers(),
+        None,
+        None,
+    )
+}
+
+/// The errors of a walked page answer, composed beside its data.
+fn queue_errors(
+    nodes: &[serde_json::Value],
+    total: u64,
+    errors: Vec<serde_json::Value>,
+) -> Vec<u8> {
+    serde_json::json!({
+        "data": {
+            "repository": {
+                "databaseId": 7001,
+                "issues": {
+                    "totalCount": total,
+                    "pageInfo": {"hasNextPage": false, "endCursor": null},
+                    "nodes": nodes,
+                },
+            },
+        },
+        "errors": errors,
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// One error of the site, with the path it names.
+fn site_error(path: serde_json::Value, kind: &str) -> serde_json::Value {
+    serde_json::json!({"message": "the site says no", "path": path, "type": kind})
+}
+
+/// The world's word for one outcome, for a comparison the ports'
+/// answer types do not carry.
+fn outcome_word(outcome: Outcome) -> String {
+    word(&crate::bindings::outcome_to_world(outcome))
+}
+
+/// An error lying under one issue of the walked page fails that item
+/// alone with the word the error gives, forbidden where it says
+/// FORBIDDEN and inconsistent else: the other items read whole from
+/// the same answer and the poll of the project lives.
+#[test]
+fn an_error_under_one_issue_of_the_page_fails_that_item_alone_and_the_poll_lives() {
+    let one = queue_node(1, no_labels(), no_events(), no_closers(), None, None);
+    let two = queue_node(2, no_labels(), no_events(), no_closers(), None, None);
+    let three = queue_node(3, no_labels(), no_events(), no_closers(), None, None);
+    let body = queue_errors(
+        &[one, two, three],
+        3,
+        vec![
+            site_error(
+                serde_json::json!(["repository", "issues", "nodes", 0, "title"]),
+                "FORBIDDEN",
+            ),
+            site_error(
+                serde_json::json!(["repository", "issues", "nodes", 1]),
+                "OOPS",
+            ),
+        ],
+    );
+    let (got, asked) = through(vec![reply(body)], || {
+        Board::default().open_work(board_ask(any_filter()), 50)
+    });
+    let got = got.expect("one error under one issue fails that item alone");
+    assert_eq!(asked.len(), 1, "the page answers from the one answer");
+    assert_eq!(
+        word(
+            got.items[0]
+                .1
+                .as_ref()
+                .expect_err("the refused issue alone")
+        ),
+        outcome_word(Outcome::Forbidden),
+        "the error said FORBIDDEN: the item keeps that word"
+    );
+    let second = got.items[1]
+        .1
+        .as_ref()
+        .expect_err("the unreadable issue alone");
+    assert!(unread_as(second, Unread::Inconsistent), "{second:?}");
+    assert!(got.items[2].1.is_ok(), "the rest of the page answers whole");
+}
+
+/// An error outside the issue nodes fails the read whole, as `data`
+/// refuses it today; an error naming a place the answer does not give
+/// fails it whole for the inconsistent word, the item it names having
+/// no number to answer with.
+#[test]
+fn an_error_outside_the_issue_nodes_fails_the_walk_whole() {
+    let one = queue_node(1, no_labels(), no_events(), no_closers(), None, None);
+    let handle = Board::default();
+    let (got, _) = through(
+        vec![reply(queue_errors(
+            std::slice::from_ref(&one),
+            1,
+            vec![site_error(
+                serde_json::json!(["repository", "issues", "totalCount"]),
+                "OOPS",
+            )],
+        ))],
+        || handle.open_work(board_ask(any_filter()), 50),
+    );
+    let got = got.expect_err("an error outside the issue nodes is no answer");
+    assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+    let handle = Board::default();
+    let (got, _) = through(
+        vec![reply(queue_errors(
+            &[one],
+            1,
+            vec![site_error(
+                serde_json::json!(["repository", "issues", "nodes", 7]),
+                "OOPS",
+            )],
+        ))],
+        || handle.open_work(board_ask(any_filter()), 50),
+    );
+    let got = got.expect_err("a place the answer does not give adds up to nothing");
+    assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// An error whose place the read cannot name fails the read whole, as
+/// `data` refuses it today, and data that does not parse fails the
+/// read whole whatever the errors say: the read fails, recorded once.
+#[test]
+fn an_error_naming_no_place_the_read_can_name_fails_the_walk_whole() {
+    let one = queue_node(1, no_labels(), no_events(), no_closers(), None, None);
+    let handle = Board::default();
+    let (got, _) = through(
+        vec![reply(queue_errors(
+            &[one],
+            1,
+            vec![serde_json::json!({"message": "the site says no"})],
+        ))],
+        || handle.open_work(board_ask(any_filter()), 50),
+    );
+    let got = got.expect_err("an error whose place the read cannot name is no answer");
+    assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+    let handle = Board::default();
+    let (got, asked) = through(
+        vec![reply(
+            br#"{"data": null, "errors": [{"message": "no", "path": ["repository","issues","nodes",0], "type": "OOPS"}]}"#
+                .to_vec(),
+        )],
+        || handle.open_work(board_ask(any_filter()), 50),
+    );
+    let got = got.expect_err("null data is no answer whatever the errors say");
+    assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+    assert_eq!(asked.len(), 1, "the answer is refused after the one ask");
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// The busy ticket reads its own events document back under the marks
+/// it gives, page after page under the marks the pages answer, and
+/// the vouched ticket answers whole while its page-mate answers too:
+/// the queue page is asked once and never again by the walk.
+#[test]
+fn a_busy_ticket_whose_apart_walkback_vouches_the_marks_reads_whole() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying(label, 7, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(&[busy, mate], 2, false)),
+            reply(events_last(
+                7,
+                vec![marked(label, "L1", "2026-01-02T00:00:00Z", true)],
+                true,
+                Some("c_back"),
+            )),
+            reply(events_last(
+                7,
+                vec![marked(label, "L1", "2026-01-03T00:00:00Z", false)],
+                false,
+                None,
+            )),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let got = got.expect("the walkback vouches the marks, the ticket reads whole");
+    let work = got.items[0]
+        .1
+        .as_ref()
+        .expect("the busy ticket answers whole at last");
+    assert_eq!(work.ticket.history.items.len(), 2, "both pages of the walk");
+    assert!(
+        !work.ticket.history.more,
+        "the walk reached the history's end"
+    );
+    assert!(got.items[1].1.is_ok(), "the page-mate always answers");
+    assert_eq!(asked.len(), 3, "the document, walked back over two pages");
+    assert_eq!(operation_of(&asked[1]), "IssueEventsLast");
+    assert_eq!(
+        question_of(&asked[2]).1["cursor"],
+        "c_back",
+        "the mark hands on"
+    );
+    assert_eq!(operation_of(&asked[0]), "OpenWorkEvents");
+}
+
+/// No room left for the walk answers the busy ticket `Unread(Cut)`
+/// alone: its walk starts only where all its pages, by the page's own
+/// count of the events, fit what the call has left, and no ask of the
+/// ticket's document goes out. Its page-mates answer.
+#[test]
+fn a_busy_ticket_with_no_room_left_for_its_walkback_is_cut_alone_while_its_page_mates_answer() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying_window(
+        label,
+        7,
+        events_counted(
+            vec![at(label, "2026-01-01T00:00:00Z", true)],
+            9_801,
+            true,
+            Some("c_back"),
+        ),
+    );
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(vec![reply(queue_body(&[busy, mate], 2, false))], || {
+        Board::default().open_work(history_ask(), 50)
+    });
+    let got = got.expect("the unplanned walk cuts the busy ticket alone");
+    let busy = got.items[0].1.as_ref().expect_err("no room for the walk");
+    assert!(unread_as(busy, Unread::Cut), "{busy:?}");
+    assert!(got.items[1].1.is_ok(), "the page-mate answers");
+    assert_eq!(
+        asked.len(),
+        1,
+        "no page of the document is asked without room"
+    );
+}
+
+/// A busy ticket walked to the end of its own document without the
+/// marks ever standing vouched is `Unread(Inconsistent)` alone: the
+/// document said nothing stood further back and still did not add up.
+/// Its page-mates answer.
+#[test]
+fn a_busy_ticket_walked_to_the_end_without_vouches_is_inconsistent_alone() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying(label, 7, vec![at(label, "2026-01-04T00:00:00Z", true)]);
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(&[busy, mate], 2, false)),
+            reply(events_last(
+                7,
+                vec![marked(label, "L1", "2026-01-04T00:00:00Z", true)],
+                true,
+                Some("c_back"),
+            )),
+            reply(events_last(
+                7,
+                vec![marked(label, "L1", "2026-01-01T00:00:00Z", true)],
+                false,
+                None,
+            )),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let got = got.expect("the walked-to-end ticket is unread alone");
+    let busy = got.items[0]
+        .1
+        .as_ref()
+        .expect_err("nothing further stood back and the marks never vouched");
+    assert!(unread_as(busy, Unread::Inconsistent), "{busy:?}");
+    assert!(got.items[1].1.is_ok(), "the page-mate answers whole");
+    assert_eq!(asked.len(), 3, "the walk read to the end");
+}
+
+/// No busy history read ever asks the queue page again: whatever the
+/// ticket's own document answers, the only queue ask of the call is
+/// the walked page itself, and every further request names the
+/// ticket's own events document.
+#[test]
+fn a_busy_history_read_never_asks_the_queue_page_again() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying(label, 7, vec![at(label, "2026-01-04T00:00:00Z", true)]);
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(&[busy, mate], 2, false)),
+            reply(events_last(7, vec![], true, Some("c_back"))),
+            reply(events_last(7, vec![], false, None)),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let _ = got.expect("the page and the walk answer");
+    let operations: Vec<String> = asked.iter().map(operation_of).collect();
+    assert_eq!(
+        operations,
+        vec!["OpenWorkEvents", "IssueEventsLast", "IssueEventsLast"],
+        "the queue page is asked once and never again by the apart read"
+    );
+}
+
+/// The dispatcher's ask, the marked and unmarked windows whole and the
+/// retitled window its newest alone, reads a busy ticket to the END
+/// of its own document: the newest page already vouches the carried
+/// marks and two hundred fifty events stand over three pages, and the
+/// ticket comes back whole with every one of them, never Cut, the
+/// queue page asked once and never again by the walk.
+#[test]
+fn the_whole_ask_of_the_queue_reads_the_busy_ticket_to_its_end() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying(label, 7, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let page = |first: u64, count: u64, earlier: bool, start: Option<&str>| {
+        reply(events_last(
+            7,
+            (0..count)
+                .map(|i| {
+                    let at = first + i;
+                    marked(
+                        label,
+                        "L1",
+                        &format!("2026-01-01T{:02}:{:02}:00Z", at / 60, at % 60),
+                        false,
+                    )
+                })
+                .collect(),
+            earlier,
+            start,
+        ))
+    };
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(std::slice::from_ref(&busy), 1, false)),
+            page(0, 100, true, Some("c2")),
+            page(100, 75, true, Some("c1")),
+            page(175, 75, false, None),
+        ],
+        || {
+            Board::default().open_work(
+                wit_site::BoardAsk {
+                    history_by_kind: vec![
+                        (wit_site::HappenedKind::Marked, wit_site::Window::Whole(300)),
+                        (
+                            wit_site::HappenedKind::Unmarked,
+                            wit_site::Window::Whole(300),
+                        ),
+                        (wit_site::HappenedKind::Retitled, wit_site::Window::Last(1)),
+                    ],
+                    ..board_ask(any_filter())
+                },
+                50,
+            )
+        },
+    );
+    let got = got.expect("the whole ask reads the busy ticket, not a cut");
+    let work = got.items[0]
+        .1
+        .as_ref()
+        .expect("the busy ticket answers whole at the end of its document");
+    assert_eq!(
+        work.ticket.history.items.len(),
+        250,
+        "every event of the three pages"
+    );
+    assert!(
+        !work.ticket.history.more,
+        "the walk reached the history's end, nothing more stands"
+    );
+    let operations: Vec<String> = asked.iter().map(operation_of).collect();
+    assert_eq!(
+        operations,
+        vec![
+            "OpenWorkEvents",
+            "IssueEventsLast",
+            "IssueEventsLast",
+            "IssueEventsLast"
+        ],
+        "the queue page once, the document walked to its end"
+    );
+}
+
+/// The same fixture under windows that are all last ones, sized so the
+/// first page already vouches the marks and holds each asked kind's
+/// newest: the document is asked once and the walk stops there.
+#[test]
+fn last_windows_stop_the_walk_where_the_marks_vouch_and_their_counts_stand_gathered() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying(label, 7, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let page = |first: u64, count: u64, earlier: bool, start: Option<&str>| {
+        reply(events_last(
+            7,
+            (0..count)
+                .map(|i| {
+                    let at = first + i;
+                    marked(
+                        label,
+                        "L1",
+                        &format!("2026-01-01T{:02}:{:02}:00Z", at / 60, at % 60),
+                        false,
+                    )
+                })
+                .collect(),
+            earlier,
+            start,
+        ))
+    };
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(std::slice::from_ref(&busy), 1, false)),
+            page(0, 100, true, Some("c2")),
+            page(100, 75, true, Some("c1")),
+            page(175, 75, false, None),
+        ],
+        || {
+            Board::default().open_work(
+                wit_site::BoardAsk {
+                    history_by_kind: vec![(
+                        wit_site::HappenedKind::Marked,
+                        wit_site::Window::Last(100),
+                    )],
+                    ..board_ask(any_filter())
+                },
+                50,
+            )
+        },
+    );
+    let got = got.expect("the last windows answer from the vouched first page");
+    let work = got.items[0]
+        .1
+        .as_ref()
+        .expect("the busy ticket answers whole from the first page");
+    assert_eq!(
+        work.ticket.history.items.len(),
+        100,
+        "the newest page, each kind holding its window"
+    );
+    let documents = asked
+        .iter()
+        .filter(|request| operation_of(request) == "IssueEventsLast")
+        .count();
+    assert_eq!(
+        documents, 1,
+        "the vouch stands and every window has its newest: no further page is asked"
+    );
+}
+
+/// The apart history question leaves carrying the number the component
+/// holds, on the work item's apart read and on every page of the busy
+/// ticket's walkback alike, the cursor handed on from page to page;
+/// and the committed route table hands that number to the component,
+/// type number and source adapter, as the files pages have it. A read
+/// whose request leaves without the number, or a route that hands it
+/// from the argument, falls this law by name.
+#[test]
+fn the_apart_history_leaves_carrying_the_number_the_component_holds() {
+    let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let (got, asked) = through(
+        vec![
+            reply(issue),
+            reply(beside_of(7)),
+            reply(events_last(
+                7,
+                vec![
+                    marked("tehas:ready", "LA_7", "2026-01-03T00:00:00Z", false),
+                    retitled("a", "b", "2026-01-04T00:00:00Z"),
+                ],
+                false,
+                None,
+            )),
+        ],
+        || Board::default().work_item(wit_site::TicketKey::Number("7".to_string()), history_ask()),
+    );
+    let _ = got.expect("the apart read answers from the ticket's own document");
+    let (operation, variables) = question_of(&asked[2]);
+    assert_eq!(operation, "IssueEventsLast");
+    assert_eq!(
+        variables,
+        words(&[("number", "7")]),
+        "the apart question carries the number the component holds"
+    );
+    let busy = carrying(label, 7, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(std::slice::from_ref(&busy), 1, false)),
+            reply(events_last(
+                7,
+                vec![marked(label, "L1", "2026-01-02T00:00:00Z", true)],
+                true,
+                Some("c_back"),
+            )),
+            reply(events_last(
+                7,
+                vec![marked(label, "L1", "2026-01-03T00:00:00Z", false)],
+                false,
+                None,
+            )),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let _ = got.expect("the walkback answers the busy ticket");
+    let (_, first) = question_of(&asked[1]);
+    assert_eq!(first["number"], "7", "the first page carries the number");
+    let (_, second) = question_of(&asked[2]);
+    assert_eq!(second["number"], "7", "every page of the walk carries it");
+    assert_eq!(
+        second["cursor"], "c_back",
+        "and the cursor hands on from page to page"
+    );
+    let table = crate::routes::load(include_str!("../../routes.json"))
+        .expect("the committed route table reads");
+    let route = table.route("IssueEventsLast").expect("the route stands");
+    let number = route
+        .variables
+        .iter()
+        .find(|variable| variable.name == "number")
+        .expect("the route names its number");
+    assert_eq!(number.ty, "number", "the number keeps its type");
+    assert_eq!(
+        number.source, "adapter",
+        "the route hands the number to the component, never from the argument"
+    );
+}
+
+/// A filtered ask walks the whole list to its end however long, the
+/// filter's keeps held to the bound as the answer stands.
+#[test]
+fn a_filtered_ask_walks_the_whole_list_and_answers_the_marks_it_narrows_to() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let pages: Vec<_> = (0..12u64)
+        .map(|i| {
+            let mut nodes = queue_nodes(i * 25 + 1, 25);
+            if i % 4 == 3 {
+                nodes[24] = carrying(label, i * 25 + 25, Vec::new());
+            }
+            reply(queue_marked(
+                &nodes,
+                300,
+                i < 11,
+                Some(format!("c{i}").as_str()),
+            ))
+        })
+        .collect();
+    let (got, asked) = through(pages, || {
+        Board::default().open_work(
+            board_ask(filter_of(
+                None,
+                vec![wit_site::Mark::Epic],
+                Vec::new(),
+                None,
+                None,
+            )),
+            200,
+        )
+    });
+    let got = got.expect("the marked three of three hundred, past their bound of the project");
+    assert_eq!(asked.len(), 12, "the whole list is walked to its end");
+    assert_eq!(
+        keys_of(&got.items),
+        vec!["100", "200", "300"],
+        "the three that carry"
+    );
+}
+
+/// A second walk starts only where all its pages fit what the read has
+/// left: sixty pages and a moving count leave no fit, `Unread(
+/// Inconsistent)` at once, asking nothing further.
+#[test]
+fn sixty_pages_and_a_moving_count_leave_no_room_for_the_second_walk() {
+    let pages: Vec<_> = (0..60u64)
+        .map(|i| {
+            reply(queue_marked(
+                &queue_nodes(i * 25 + 1, 25),
+                1_526,
+                true,
+                Some(format!("c{i}").as_str()),
+            ))
+        })
+        .collect();
+    let handle = Board::default();
+    let (got, asked) = through(
+        pages
+            .into_iter()
+            .chain(std::iter::once(reply(queue_marked(
+                &[],
+                1_527,
+                false,
+                None,
+            ))))
+            .collect(),
+        || handle.open_work(board_ask(any_filter()), 3_000),
+    );
+    let got = got.expect_err("the second walk would run past the call's hundred");
+    assert!(unread_as(&got, Unread::Inconsistent), "{got:?}");
+    assert_eq!(
+        asked.len(),
+        61,
+        "the second walk does not start: nothing further is asked"
+    );
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// `board.closed_work` and `board.target_work` keep the closers twin's
+/// word: an ask of the third state word, a window of a kept state that
+/// is no last one, and a window past the ten the twin asks are beyond
+/// what it expresses, refused before any request.
+#[test]
+fn the_lists_refuse_closers_no_answer_of_the_twin_can_keep() {
+    for (name, states, whole, n) in [
+        ("closed whole", world::ChangeStates::Closed, true, 10u32),
+        ("closed last", world::ChangeStates::Closed, false, 2),
+        ("open last eleven", world::ChangeStates::Open, false, 11),
+        ("merged last eleven", world::ChangeStates::Merged, false, 11),
+        ("open whole", world::ChangeStates::Open, true, 10),
+        ("merged whole", world::ChangeStates::Merged, true, 10),
     ] {
-        let asked_changes = || wit_site::BoardAsk {
-            changes: Some((states, wit_site::Window::Whole(10))),
-            ..board_ask(any_filter())
-        };
-        let handle = Board::default();
-        let (got, asked) = through(Vec::new(), || handle.closed_work(asked_changes(), 0, 5));
-        refused(&got.expect_err("closers of a state but the open"));
-        assert!(asked.is_empty(), "the closed list asked for {name} closers");
-        assert!(
-            tallied_unsupported(&Board::take_reports(&handle)),
-            "{name} closers are not on the closed list's tally"
-        );
         let handle = Board::default();
         let (got, asked) = through(Vec::new(), || {
-            handle.target_work(asked_changes(), "3".to_string(), 5)
+            handle.closed_work(closers_board_ask(states, whole, n), 0, 5)
         });
-        refused(&got.expect_err("closers of a state but the open"));
-        assert!(asked.is_empty(), "the target list asked for {name} closers");
-        assert!(
-            tallied_unsupported(&Board::take_reports(&handle)),
-            "{name} closers are not on the target list's tally"
-        );
+        refused_before_request(&handle, got, &asked, name);
+        let handle = Board::default();
+        let (got, asked) = through(Vec::new(), || {
+            handle.target_work(closers_board_ask(states, whole, n), "3".to_string(), 5)
+        });
+        refused_before_request(&handle, got, &asked, name);
     }
+}
+
+/// The refusal the guard owes an ask beyond the twin: refused, tallied once, nothing asked.
+fn refused_before_request<T: std::fmt::Debug>(
+    handle: &Board,
+    got: Result<T, wit_site::Outcome>,
+    asked: &[Outbound],
+    name: &str,
+) {
+    refused(&got.expect_err(name));
+    assert!(asked.is_empty(), "{name} closers asked a request");
+    assert!(tallied_unsupported(&Board::take_reports(handle)), "{name}");
+}
+
+// ------------------------------------------- the closers twin's states
+// The twin answers the closers of every state; the ask's state word
+// says which the board keeps, and the rows are composed in the twin's
+// own shape, as no recording holds a filtered ask.
+
+/// The one twin question the read asked: `name`, with these words.
+fn twin_question(asked: &[Outbound], name: &str, pairs: &[(&str, &str)]) {
+    assert_eq!(question_of(&asked[0]), (name.to_string(), words(pairs)));
+}
+
+/// The closed list's twin asks the twin at the component's own stamp.
+const CLOSED_STAMP: [(&str, &str); 1] = [("since", "2026-12-01T00:00:00Z")];
+
+/// A list ask of the cut of no note keeping `n` closers of the changes
+/// that closed each ticket, the window whole or last as `whole` says.
+fn closers_board_ask(states: world::ChangeStates, whole: bool, n: u32) -> wit_site::BoardAsk {
+    let window = if whole {
+        wit_site::Window::Whole(n)
+    } else {
+        wit_site::Window::Last(n)
+    };
+    wit_site::BoardAsk {
+        changes: Some((states, window)),
+        ..board_ask(any_filter())
+    }
+}
+
+/// One closer node of the twin documents, on this project's board,
+/// ended at `at` when the state names an end, none for the read's time.
+fn twin_closer(number: u64, state: &str, at: Option<&str>) -> serde_json::Value {
+    let mut node = closer(number, state, 12);
+    node["baseRepository"] = node["repository"].clone();
+    if state == "MERGED" {
+        node["mergedAt"] = serde_json::json!(at.unwrap_or("2026-11-20T10:30:00Z"));
+    }
+    if state == "CLOSED" {
+        node["closedAt"] = serde_json::json!(at.unwrap_or("2026-11-20T10:00:00Z"));
+    }
+    node
+}
+
+/// One row of the twin documents: a ticket in the site's state word,
+/// closed at a time the closed list keeps, with closers
+/// `(number, site word, end time or none)`.
+fn twin_row(number: u64, state: &str, closers: &[(u64, &str, Option<&str>)]) -> serde_json::Value {
+    let mut row = queue_node(number, no_labels(), no_events(), no_closers(), None, None);
+    row["state"] = serde_json::json!(state);
+    if state != "OPEN" {
+        row["stateReason"] = serde_json::json!("COMPLETED");
+        row["closedAt"] = serde_json::json!("2026-12-02T00:00:00Z");
+    }
+    let nodes: Vec<_> = closers
+        .iter()
+        .map(|(no, word, at)| twin_closer(*no, word, *at))
+        .collect();
+    row["closers"] = serde_json::json!({"totalCount": nodes.len(), "nodes": nodes});
+    row
+}
+
+/// The numbers of an item's closers, in the answer's order.
+fn closer_no(work: &wit_site::WorkItem) -> Vec<&str> {
+    work.changes.items.iter().map(|c| c.no.as_str()).collect()
+}
+
+/// The achievements read's own ask of the closed list: the cut of no
+/// note, keeping the last two merged changes of each ticket. More merged
+/// closers than the window takes is no fault: the two NEWEST by their
+/// merge times answer, `more` told for the one that fell out, and here
+/// the numbers stand the other way round than their times, so the newest
+/// are not the last the site gave; of one second, the higher number
+/// stands first. A page past its ten cuts its ticket alone.
+#[test]
+fn the_closed_list_answers_the_newest_merged_closers_and_cuts_only_the_page_past_its_ten() {
+    let four: Vec<_> = (30..34)
+        .zip(["MERGED", "MERGED", "OPEN", "CLOSED"])
+        .map(|(no, w)| (no, w, None))
+        .collect();
+    let kept = twin_row(11, "CLOSED", &four);
+    let three = [
+        (40, "MERGED", Some("2026-11-20T12:00:00Z")),
+        (41, "MERGED", Some("2026-11-20T11:00:00Z")),
+        (42, "MERGED", Some("2026-11-20T10:00:00Z")),
+    ];
+    let past = twin_row(12, "CLOSED", &three);
+    let many: Vec<_> = (50..60).map(|no| (no, "OPEN", None)).collect();
+    let mut cut = twin_row(13, "CLOSED", &many);
+    cut["closers"]["totalCount"] = serde_json::json!(11);
+    let ask = closers_board_ask(world::ChangeStates::Merged, false, 2);
+    let (got, asked) = through(
+        vec![reply(queue_body(&[kept, past, cut], 3, false))],
+        || Board::default().closed_work(ask, 1_796_083_200, 5),
+    );
+    assert_eq!(asked.len(), 1, "the twin, once");
+    twin_question(&asked, "BoardClosedClosers", &CLOSED_STAMP);
+    let got = got.expect("the page answers around its words");
+    assert_eq!(keys_of(&got), ["11", "12", "13"]);
+    let work = got[0].1.as_ref().expect("the ticket within its window");
+    assert_eq!(closer_no(work), ["31", "30"], "higher first");
+    assert!(!work.changes.more, "the dropped states tell nothing");
+    let one = match &work.changes.items[0].state {
+        world::ChangeState::Merged(one) => Some(one),
+        _ => None,
+    }
+    .expect("the kept closer is a merged one");
+    assert_eq!(one.at, 1_795_170_600, "the merge time, read");
+    let work = got[1].1.as_ref().expect("more merged than the window");
+    assert_eq!(closer_no(work), ["40", "41"], "the two newest");
+    assert!(work.changes.more, "the ended one that fell out is told");
+    let cut = outcome_word(Outcome::Unread(Unread::Cut));
+    assert_eq!(word(got[2].1.as_ref().expect_err("page past ten")), cut);
+}
+
+/// The members read's own ask of the target list: the cut of no note,
+/// keeping the last five open changes of each ticket, the milestone the
+/// host fills. The read keeps the open closer alone, on the one request
+/// that names no word but the operation.
+#[test]
+fn the_target_list_answers_the_open_closers_of_a_members_ask() {
+    let kinds: Vec<_> = (20..23)
+        .zip(["CLOSED", "OPEN", "MERGED"])
+        .map(|(no, w)| (no, w, None))
+        .collect();
+    let row = twin_row(3, "OPEN", &kinds);
+    let ask = closers_board_ask(world::ChangeStates::Open, false, 5);
+    let (got, asked) = through(vec![reply(queue_body(&[row], 1, false))], || {
+        Board::default().target_work(ask, "3".to_string(), 5)
+    });
+    assert_eq!(asked.len(), 1, "the twin, once");
+    twin_question(&asked, "BoardTargetClosers", &[]);
+    let got = got.expect("the open closers of the twin");
+    let work = got[0].1.as_ref().expect("the item whole");
+    assert_eq!(closer_no(work), ["21"], "the open closer alone");
+    assert!(!work.changes.more);
+}
+
+/// More open closers of a ticket than the last window takes is that
+/// ticket's own `Unread(Cut)`, alone: the open ones are never dropped
+/// from the window's front, so six open closers under a window of five
+/// fail that ticket, its neighbour answering whole.
+#[test]
+fn six_open_closers_cut_their_own_ticket_alone_while_the_neighbour_answers() {
+    let over: Vec<_> = (50..56).map(|no| (no, "OPEN", None)).collect();
+    let many = twin_row(3, "OPEN", &over);
+    let few = twin_row(4, "OPEN", &[(60, "OPEN", None), (61, "OPEN", None)]);
+    let ask = closers_board_ask(world::ChangeStates::Open, false, 5);
+    let (got, asked) = through(vec![reply(queue_body(&[many, few], 2, false))], || {
+        Board::default().target_work(ask, "3".to_string(), 5)
+    });
+    assert_eq!(asked.len(), 1, "the twin, once");
+    twin_question(&asked, "BoardTargetClosers", &[]);
+    let got = got.expect("the page answers around its cut ticket");
+    assert_eq!(keys_of(&got), ["3", "4"]);
+    let cut = outcome_word(Outcome::Unread(Unread::Cut));
+    let over = got[0].1.as_ref().expect_err("six open over five");
+    assert_eq!(word(over), cut);
+    let work = got[1].1.as_ref().expect("the neighbour answers");
+    assert_eq!(closer_no(work), ["60", "61"], "the site's order");
+    assert!(!work.changes.more, "the window held all the page told");
+}
+
+/// The whole ask answers its closers in the ports' order too: the open
+/// ones first, in the order the read gave them, then the ended ones
+/// newest first by the time each ended and, of one second, the higher
+/// number. A kept list past the bound is that ticket's Cut, alone.
+#[test]
+fn the_whole_ask_orders_the_closers_open_first_and_the_ended_newest() {
+    let ordered_items = [
+        (30, "OPEN", None),
+        (31, "OPEN", None),
+        (99, "MERGED", Some("2026-11-20T12:00:00Z")),
+        (100, "MERGED", Some("2026-11-20T12:00:00Z")),
+        (23, "CLOSED", Some("2026-11-20T10:00:00Z")),
+    ];
+    let ordered = twin_row(12, "CLOSED", &ordered_items);
+    let ask = closers_board_ask(world::ChangeStates::All, true, 5);
+    let (got, asked) = through(vec![reply(queue_body(&[ordered], 1, false))], || {
+        Board::default().closed_work(ask, 1_796_083_200, 5)
+    });
+    assert_eq!(asked.len(), 1, "the twin, once");
+    let got = got.expect("the whole ask answers its closers in order");
+    let work = got[0].1.as_ref().expect("the item whole");
+    assert_eq!(closer_no(work), ["30", "31", "100", "99", "23"]);
+    assert!(!work.changes.more, "the twin vouched its page whole");
+    let within = twin_row(11, "CLOSED", &[(50, "OPEN", None)]);
+    let over: Vec<_> = (40..44).map(|no| (no, "OPEN", None)).collect();
+    let past = twin_row(13, "CLOSED", &over);
+    let ask = closers_board_ask(world::ChangeStates::All, true, 3);
+    let (got, _) = through(vec![reply(queue_body(&[within, past], 2, false))], || {
+        Board::default().closed_work(ask, 1_796_083_200, 5)
+    });
+    let got = got.expect("the list answers around its cut ticket");
+    let work = got[0].1.as_ref().expect("the ticket within its bound");
+    assert_eq!(closer_no(work), ["50"], "the open closer answers");
+    let cut = outcome_word(Outcome::Unread(Unread::Cut));
+    assert_eq!(word(got[1].1.as_ref().expect_err("past the bound")), cut);
+}
+
+/// The unfiltered road stands unchanged: the whole window reads the
+/// twin as today's laws hold it, every closer of every state kept by
+/// number, whole, on the one request the filtered asks speak.
+#[test]
+fn the_whole_window_still_reads_every_state_of_the_twin() {
+    let three: Vec<_> = (21..24)
+        .zip(["OPEN", "MERGED", "CLOSED"])
+        .map(|(no, w)| (no, w, None))
+        .collect();
+    let row = twin_row(12, "CLOSED", &three);
+    let ask = closers_board_ask(world::ChangeStates::All, true, 10);
+    let (got, asked) = through(vec![reply(queue_body(&[row], 1, false))], || {
+        Board::default().closed_work(ask, 1_796_083_200, 5)
+    });
+    assert_eq!(asked.len(), 1, "the twin, once");
+    twin_question(&asked, "BoardClosedClosers", &CLOSED_STAMP);
+    let got = got.expect("every state of the twin");
+    let work = got[0].1.as_ref().expect("the item whole");
+    assert_eq!(closer_no(work), ["21", "22", "23"], "all, whole");
+    assert!(!work.changes.more);
+}
+
+/// The window rule of the one ticket's closers, on the digest values the
+/// twin reader gives: an old open change and three ended ones answer the
+/// FIRST two of the closers' order, the open one at the front the site
+/// gave it and the newest ended one beside it, `more` told for the two
+/// that fell out; the positional drop answered the last two as the list
+/// stood, dropping the open closer from the front.
+#[test]
+fn the_closers_window_keeps_the_open_front_and_the_newest_ended() {
+    let digest = |no: u64, state: &str, at: Option<&str>| {
+        crate::reads_graphql::pull_of(&twin_closer(no, state, at), Some(7001))
+            .expect("the composed closer parses")
+            .expect("the composed closer reads whole")
+    };
+    let took = world::TookChangeDigest {
+        items: vec![
+            digest(40, "MERGED", Some("2026-11-20T12:00:00Z")),
+            digest(20, "OPEN", None),
+            digest(42, "CLOSED", Some("2026-11-20T10:00:00Z")),
+            digest(41, "MERGED", Some("2026-11-20T11:00:00Z")),
+        ],
+        more: false,
+    };
+    let got = super::super::board::take_closers(&took, &wit_site::Window::Last(2))
+        .expect("the open one and the newest ended fit a window of two");
+    assert_eq!(
+        numbers_of(&got.items),
+        ["20", "40"],
+        "the open front the site gave, then the newest ended"
+    );
+    assert!(got.more, "the two ended ones that fell out are told");
 }
 
 #[test]
@@ -1407,7 +2467,9 @@ fn repo_seen() -> Vec<u8> {
 /// The operation a composed question names and the words of its body:
 /// the bytes the adapter hands the `http` import, exactly
 /// `{"operation": <name>, "variables": {<words>}}`.
-fn question_of(request: &Outbound) -> (String, serde_json::Map<String, serde_json::Value>) {
+pub(crate) fn question_of(
+    request: &Outbound,
+) -> (String, serde_json::Map<String, serde_json::Value>) {
     assert_eq!(
         request.path, "/graphql",
         "a board question is a graphql post"
@@ -2340,4 +3402,1175 @@ fn the_five_caller_asks_of_the_open_changes_read_stand_and_price_their_requests(
     let items = got.expect("the named change of any state");
     assert_eq!(items.len(), 1);
     assert_eq!(asked.len(), 2, "the change and its files, no list walked");
+}
+
+/// A label taken off on the older page and put on on the newer one in
+/// one second does not vouch: of two events of one second the removal
+/// is the newer, whatever the pages hold them on (the order of the
+/// closing contract, held by the factory's own law of its reader). The
+/// ticket is `Unread(Inconsistent)` alone and its page-mate answers.
+#[test]
+fn a_mark_taken_off_and_put_on_in_one_second_across_the_page_edge_never_vouches() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying(label, 7, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(&[busy, mate], 2, false)),
+            reply(events_last(
+                7,
+                vec![marked(label, "L1", "2026-01-02T00:00:00Z", false)],
+                true,
+                Some("c_back"),
+            )),
+            reply(events_last(
+                7,
+                vec![marked(label, "L1", "2026-01-02T00:00:00Z", true)],
+                false,
+                None,
+            )),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let got = got.expect("the one second settles by its kinds, not its pages");
+    let busy = got.items[0]
+        .1
+        .as_ref()
+        .expect_err("the removal of the one second is the newer, never a vouch");
+    assert!(unread_as(busy, Unread::Inconsistent), "{busy:?}");
+    assert!(got.items[1].1.is_ok(), "the page-mate always answers");
+    assert_eq!(asked.len(), 3, "the walk read to the document's end");
+}
+
+/// On a ticket that vouches, a removal and an addition of one second
+/// lying on two pages, the removal on the older one: the history
+/// leaves as the addition first and the removal after, as the
+/// contract hands them out, not as the pages gathered them.
+#[test]
+fn the_one_second_across_the_page_edge_leaves_addition_before_removal() {
+    use crate::bindings::tehas::adapter::outcome::{Happened, State};
+    let epic = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let running = crate::table::label(&wit_site::Mark::State(State::Running))
+        .expect("the running state has a label");
+    let busy = carrying(epic, 7, vec![at(epic, "2026-01-02T00:00:00Z", true)]);
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(&[busy, mate], 2, false)),
+            reply(events_last(
+                7,
+                vec![marked(epic, "L1", "2026-01-02T00:00:00Z", false)],
+                true,
+                Some("c_back"),
+            )),
+            reply(events_last(
+                7,
+                vec![marked(running, "L2", "2026-01-02T00:00:00Z", true)],
+                false,
+                None,
+            )),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let got = got.expect("the carried mark stands added in the one second");
+    let work = got.items[0]
+        .1
+        .as_ref()
+        .expect("the vouched ticket reads whole, both events of the second");
+    assert_eq!(
+        work.ticket.history.items.len(),
+        2,
+        "both events of the one second"
+    );
+    assert!(
+        !work.ticket.history.more,
+        "the walk reached the history's end"
+    );
+    assert!(
+        matches!(&work.ticket.history.items[0].what, Happened::Marked(mark)
+            if crate::table::label(mark) == Some(epic)),
+        "the addition stands first, though the older page holds the removal"
+    );
+    assert!(
+        matches!(&work.ticket.history.items[1].what, Happened::Unmarked(mark)
+            if crate::table::label(mark) == Some(running)),
+        "the removal of the one second leaves after the addition"
+    );
+    assert!(got.items[1].1.is_ok(), "the page-mate always answers");
+    assert_eq!(asked.len(), 3, "the page and the document over two pages");
+}
+
+/// Two events of one kind in one second lying on two pages keep the
+/// site's order: the walk gathers the older page before the newer, so
+/// the pair leaves as the document wrote it, the page edge turning
+/// nothing. Only the gathering oldest first holds this; the kinds are
+/// alike and say nothing.
+#[test]
+fn two_events_of_one_kind_in_one_second_across_the_page_edge_keep_the_sites_order() {
+    use crate::bindings::tehas::adapter::outcome::{Happened, State};
+    let epic = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let running = crate::table::label(&wit_site::Mark::State(State::Running))
+        .expect("the running state has a label");
+    let busy = queue_node(
+        7,
+        labels_of(&[(epic, "L1"), (running, "L2")]),
+        events_of(vec![at(running, "2026-01-02T00:00:00Z", true)]),
+        no_closers(),
+        None,
+        None,
+    );
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(
+        vec![
+            reply(queue_body(&[busy, mate], 2, false)),
+            reply(events_last(
+                7,
+                vec![marked(running, "L2", "2026-01-02T00:00:00Z", false)],
+                true,
+                Some("c_back"),
+            )),
+            reply(events_last(
+                7,
+                vec![marked(epic, "L1", "2026-01-02T00:00:00Z", false)],
+                false,
+                None,
+            )),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let got = got.expect("both carried marks stand added in the one second");
+    let work = got.items[0]
+        .1
+        .as_ref()
+        .expect("the vouched ticket reads whole, both additions of the second");
+    assert_eq!(
+        work.ticket.history.items.len(),
+        2,
+        "both events of the one second"
+    );
+    assert!(
+        !work.ticket.history.more,
+        "the walk reached the history's end"
+    );
+    assert!(
+        matches!(&work.ticket.history.items[0].what, Happened::Marked(mark)
+            if crate::table::label(mark) == Some(epic)),
+        "the older page's event stands first, as the document wrote it"
+    );
+    assert!(
+        matches!(&work.ticket.history.items[1].what, Happened::Marked(mark)
+            if crate::table::label(mark) == Some(running)),
+        "the newer page's event follows"
+    );
+    assert!(got.items[1].1.is_ok(), "the page-mate always answers");
+    assert_eq!(asked.len(), 3, "the page and the document over two pages");
+}
+
+// The laws of the notes family (tehas-app/tehas-plugin-github#300):
+// the page twins that carry the newest bodies beside the page, the
+// halving of a page too large for its own size, and the one-ticket
+// twin the whole depth walks back under the marks it answers.
+
+/// One note of a comments window, as the twin's document selects it.
+fn a_note(id: u64, body: &str) -> serde_json::Value {
+    serde_json::json!({
+        "__typename": "IssueComment",
+        "databaseId": id,
+        "body": body,
+        "author": null,
+        "createdAt": "2026-01-02T00:00:00Z",
+        "lastEditedAt": null,
+        "editor": null,
+    })
+}
+
+/// The comments window of a node: the newest held, the word for an
+/// older side and the mark to read back under it.
+fn notes_conn(
+    nodes: Vec<serde_json::Value>,
+    total: u64,
+    earlier: bool,
+    start: Option<&str>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "totalCount": total,
+        "pageInfo": {"hasPreviousPage": earlier, "startCursor": start},
+        "nodes": nodes,
+    })
+}
+
+/// The same queue node with its comments window: what a twin's answer
+/// holds where the standing document held only the count.
+fn noted(node: serde_json::Value, window: serde_json::Value) -> serde_json::Value {
+    let mut node = node;
+    node["comments"] = window;
+    node
+}
+
+/// The one-ticket twin's answer of the ticket: its notes window whole.
+fn twin_answer(number: u64, window: serde_json::Value) -> Vec<u8> {
+    serde_json::json!({"data": {"repository": {"databaseId": 7001, "issue": {
+        "number": number,
+        "comments": window,
+    }}}})
+    .to_string()
+    .into_bytes()
+}
+
+/// The plain queue nodes of a twin page, each with an empty window:
+/// the twin's document asks every ticket's notes, so even a quiet
+/// ticket answers with its window.
+pub(crate) fn quiet_pages(from: u64, count: u64) -> Vec<serde_json::Value> {
+    (from..from + count)
+        .map(|no| {
+            noted(
+                queue_node(no, no_labels(), no_events(), no_closers(), None, None),
+                notes_conn(Vec::new(), 0, false, None),
+            )
+        })
+        .collect()
+}
+
+/// The notes the page twin holds: the page asks `first: 25` beside
+/// `notes: 100` and every ticket's newest window rides the one answer,
+/// the older side told by `more` alone.
+#[test]
+fn the_notes_page_of_the_busy_queue_reads_the_newest_hundred_bodies_in_one_request_beside_the_page()
+{
+    let ask = || wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 100 }),
+        ..board_ask(any_filter())
+    };
+    let loud = noted(
+        queue_node(7, no_labels(), no_events(), no_closers(), None, None),
+        notes_conn(
+            vec![a_note(9, "first word"), a_note(10, "second word")],
+            350,
+            true,
+            Some("n9"),
+        ),
+    );
+    let quiet = noted(
+        queue_node(8, no_labels(), no_events(), no_closers(), None, None),
+        notes_conn(Vec::new(), 0, false, None),
+    );
+    let (got, asked) = through(vec![reply(queue_body(&[loud, quiet], 2, false))], || {
+        Board::default().open_work(ask(), 50)
+    });
+    let got = got.expect("the twin page answers the queue with its notes");
+    assert_eq!(
+        asked.len(),
+        1,
+        "the page and every newest window ride one request"
+    );
+    assert_eq!(operation_of(&asked[0]), "OpenWorkNotes");
+    let (_, words) = question_of(&asked[0]);
+    assert_eq!(words["first"], "25", "the page size the component speaks");
+    assert_eq!(words["notes"], "100", "the newest hundred of every ticket");
+    assert!(
+        words.get("cursor").is_none(),
+        "the first page asks by no mark of its own"
+    );
+    let work = got.items[0].1.as_ref().expect("the loud ticket");
+    assert_eq!(
+        work.notes
+            .items
+            .iter()
+            .map(|n| n.body.as_str())
+            .collect::<Vec<_>>(),
+        ["first word", "second word"],
+        "the newest bodies answer beside the page"
+    );
+    assert!(
+        work.notes.more,
+        "the older side of the window is told, never cut"
+    );
+    let mate = got.items[1].1.as_ref().expect("the quiet page-mate");
+    assert!(
+        mate.notes.items.is_empty() && !mate.notes.more,
+        "no notes, no word"
+    );
+}
+
+/// No page is asked twice at the same size: the page the port answers
+/// too large is re-asked from the same cursor at 12, then 6, then the
+/// floor 5, and the mark hands on whole. Refused at the floor too, the
+/// standing page answers for the rest and every ticket's notes go
+/// apart to the one-ticket twin: the ticket the answer is still too
+/// large for is `Unread(Cut)` alone while the page stands.
+#[test]
+fn no_page_is_asked_twice_at_the_same_size_and_a_smaller_page_is_re_asked_from_the_same_cursor() {
+    let ask = || wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 100 }),
+        ..board_ask(any_filter())
+    };
+    let too_large = || Err(Error::TooLarge);
+    let page1 = reply(queue_marked(&quiet_pages(1, 5), 10, true, Some("c1")));
+    let page2 = reply(queue_marked(&quiet_pages(6, 5), 10, false, None));
+    let (got, asked) = through(
+        vec![page1, too_large(), too_large(), too_large(), page2],
+        || Board::default().open_work(ask(), 50),
+    );
+    let got = got.expect("the halving reaches an answer on both turns");
+    assert_eq!(asked.len(), 5, "one answer, then a halving to the floor");
+    let sizes: Vec<String> = asked
+        .iter()
+        .map(|r| {
+            question_of(r).1["first"]
+                .as_str()
+                .expect("a size")
+                .to_string()
+        })
+        .collect();
+    assert_eq!(
+        sizes,
+        ["25", "25", "12", "6", "5"].map(String::from),
+        "the held size opens the next turn, and no size stands twice on one turn"
+    );
+    let cursors: Vec<Option<String>> = asked
+        .iter()
+        .map(|r| {
+            question_of(r)
+                .1
+                .get("cursor")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .collect();
+    assert_eq!(
+        cursors,
+        [
+            None,
+            Some("c1".to_string()),
+            Some("c1".to_string()),
+            Some("c1".to_string()),
+            Some("c1".to_string()),
+        ],
+        "the smaller page is re-asked from the same cursor"
+    );
+    assert!(
+        asked.iter().all(|r| question_of(r).1["notes"] == "100"),
+        "the window stands at the hundred through the whole halving"
+    );
+    assert_eq!(
+        keys_of(&got.items),
+        (1..=10u64).map(|n| n.to_string()).collect::<Vec<_>>(),
+        "the walk answers the queue"
+    );
+    // Refused at the floor: the standing page answers for the rest,
+    // every ticket's notes go apart, and the ticket too large even
+    // alone is Cut alone while its page-mates answer.
+    let five = quiet_pages(1, 5);
+    let mut twins: Vec<Result<Answer, Error>> = (1..=5u64)
+        .map(|no| {
+            reply(twin_answer(
+                no,
+                notes_conn(
+                    vec![a_note(100 + no, &format!("note {no}"))],
+                    1,
+                    false,
+                    None,
+                ),
+            ))
+        })
+        .collect();
+    twins[2] = Err(Error::TooLarge);
+    let mut replies = vec![
+        too_large(),
+        too_large(),
+        too_large(),
+        too_large(),
+        reply(queue_body(&five, 5, false)),
+    ];
+    replies.extend(twins);
+    let (got, asked) = through(replies, || Board::default().open_work(ask(), 50));
+    let got = got.expect("the page stands for the rest");
+    assert_eq!(
+        keys_of(&got.items),
+        ["1", "2", "3", "4", "5"],
+        "the page stands"
+    );
+    let fat = got.items[2]
+        .1
+        .as_ref()
+        .expect_err("the ticket too large even alone is Cut, alone");
+    assert!(unread_as(fat, Unread::Cut), "{fat:?}");
+    for no in [0usize, 1, 3, 4] {
+        let mate = got.items[no]
+            .1
+            .as_ref()
+            .expect("the page-mates answer with their notes");
+        assert_eq!(mate.notes.items.len(), 1, "its newest window came apart");
+        assert_eq!(mate.notes.items[0].body, format!("note {}", no + 1));
+    }
+    let ops: Vec<String> = asked.iter().map(operation_of).collect();
+    assert_eq!(
+        ops,
+        vec![
+            "OpenWorkNotes",
+            "OpenWorkNotes",
+            "OpenWorkNotes",
+            "OpenWorkNotes",
+            "OpenWork",
+            "OneTicketNotes",
+            "OneTicketNotes",
+            "OneTicketNotes",
+            "OneTicketNotes",
+            "OneTicketNotes",
+        ],
+        "the four sizes, the standing page, the notes apart"
+    );
+    assert_eq!(
+        question_of(&asked[5]).1,
+        words(&[("number", "1"), ("notes", "100")]),
+        "the apart twin asks by the number and the window alone"
+    );
+}
+
+/// The staged measure of a busy project: a page of 25 with notes 100
+/// came to 635,455 bytes, the fattest ticket alone at 167 KB. The
+/// halving from the 25 and the floor 5 keep the answer under the
+/// host's bounds: the first turn pays 25, is refused for size, goes
+/// to 12, then 6, and answers at the floor 5, and the walk keeps that
+/// size: every later turn of the same walk asks the kept 5 directly,
+/// with no refusals, and the whole queue answers, the fat note handed
+/// whole.
+#[test]
+fn the_staged_busy_page_halves_from_the_twenty_fifth_and_stands_at_the_floor_five() {
+    let ask = || wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 100 }),
+        ..board_ask(any_filter())
+    };
+    let fat_body = "f".repeat(167_000);
+    let thick = "x".repeat(19_000);
+    let nodes: Vec<serde_json::Value> = (1..=25u64)
+        .map(|no| {
+            let text = if no == 7 { &fat_body } else { &thick };
+            noted(
+                queue_node(no, no_labels(), no_events(), no_closers(), None, None),
+                notes_conn(vec![a_note(1_000 + no, text)], 1, false, None),
+            )
+        })
+        .collect();
+    let staged = queue_marked(&nodes, 25, true, Some("c1"));
+    assert!(
+        staged.len() >= 600_000,
+        "the staged busy page measured 635,455 bytes with the fattest ticket at 167 KB"
+    );
+    let too_large = || Err(Error::TooLarge);
+    let mut replies: Vec<Result<Answer, Error>> = vec![too_large(), too_large(), too_large()];
+    for page in 0..5u64 {
+        let last = page == 4;
+        let mark = if last {
+            None
+        } else {
+            Some(format!("c{}", page + 1))
+        };
+        replies.push(reply(queue_marked(
+            &nodes[(page * 5) as usize..((page + 1) * 5) as usize],
+            25,
+            !last,
+            mark.as_deref(),
+        )));
+    }
+    let (got, asked) = through(replies, || Board::default().open_work(ask(), 3_000));
+    let got = got.expect("the kept floor answers every turn of the busy queue");
+    assert_eq!(got.items.len(), 25, "the whole queue stands");
+    let sizes: Vec<String> = asked
+        .iter()
+        .map(|r| {
+            question_of(r).1["first"]
+                .as_str()
+                .expect("a size")
+                .to_string()
+        })
+        .collect();
+    assert_eq!(
+        sizes,
+        ["25", "12", "6", "5", "5", "5", "5", "5"].map(String::from),
+        "the first turn halves from the 25 and stands at the floor 5, every later turn asks the kept 5 directly"
+    );
+    let fat = got.items[6]
+        .1
+        .as_ref()
+        .expect("the fattest ticket answers whole at the floor");
+    assert_eq!(
+        fat.notes.items[0].body.chars().count(),
+        167_000,
+        "the 167 KB note is handed whole, not cut"
+    );
+    assert_eq!(
+        asked.len(),
+        8,
+        "the refusals of the first turn, then one ask per turn"
+    );
+}
+
+/// What the walk holds: a page that answered at some size is followed
+/// by the next page asked at that size, the refusal free shape of a
+/// busy walk. The first page of a walk still starts at the 25 and
+/// halves to its answer, and the page after it is asked at that size
+/// at once, no refusal spent.
+#[test]
+fn the_next_page_is_asked_at_the_size_that_answered_the_last() {
+    let ask = || wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 100 }),
+        ..board_ask(any_filter())
+    };
+    let too_large = || Err(Error::TooLarge);
+    let (got, asked) = through(
+        vec![
+            too_large(),
+            too_large(),
+            reply(queue_marked(&quiet_pages(1, 5), 10, true, Some("c1"))),
+            reply(queue_marked(&quiet_pages(6, 5), 10, false, None)),
+        ],
+        || Board::default().open_work(ask(), 50),
+    );
+    let got = got.expect("the walk carries its size to the next page");
+    let sizes: Vec<String> = asked
+        .iter()
+        .map(|r| {
+            question_of(r).1["first"]
+                .as_str()
+                .expect("a size")
+                .to_string()
+        })
+        .collect();
+    assert_eq!(
+        sizes,
+        ["25", "12", "6", "6"].map(String::from),
+        "the first page halves to the 6, the next is asked at the 6"
+    );
+    assert_eq!(asked.len(), 4, "the later page stands refusal free");
+    assert_eq!(
+        keys_of(&got.items),
+        (1..=10u64).map(|n| n.to_string()).collect::<Vec<_>>(),
+        "the walk answers the queue"
+    );
+}
+
+/// The newest window tells more, it never cuts: the ticket of 350
+/// notes asked its newest hundred answers in one request, `more`
+/// naming the older side, no Cut word for the number of notes.
+#[test]
+fn the_newest_window_tells_more_and_is_never_cut_for_the_number_of_notes() {
+    let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+    let ask = wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 100 }),
+        ..board_ask(any_filter())
+    };
+    let newest = (251..=350u64)
+        .map(|i| a_note(900 + i, &format!("c{i}")))
+        .collect();
+    let (got, asked) = through(
+        vec![
+            reply(issue),
+            reply(beside_of(7)),
+            reply(twin_answer(7, notes_conn(newest, 350, true, Some("n251")))),
+        ],
+        || Board::default().work_item(wit_site::TicketKey::Number("7".to_string()), ask),
+    );
+    let got = got.expect("three hundred notes are no reason for a cut");
+    let twins: Vec<_> = asked
+        .iter()
+        .filter(|r| r.path == "/graphql" && operation_of(r) == "OneTicketNotes")
+        .collect();
+    assert_eq!(
+        twins.len(),
+        1,
+        "the newest window of three hundred notes is one request"
+    );
+    assert_eq!(
+        question_of(twins[0]).1,
+        words(&[("number", "7"), ("notes", "100")]),
+        "the twin asks by the number it holds and the window the read takes"
+    );
+    assert_eq!(got.notes.items.len(), 100, "the ask's window, kept");
+    assert!(
+        got.notes.more,
+        "the older side stands outside the window and is told"
+    );
+}
+
+/// The whole depth walks every note apart under the marks the twin
+/// answers: three hundred and fifty notes in four requests, each older
+/// page under the start mark the window before gave, oldest first. Cut
+/// stands only at the bound of the call: the window whose own count of
+/// pages no longer fits cuts the ticket, its own word, asking no page
+/// without room.
+#[test]
+fn every_note_walked_back_under_the_marks_is_cut_only_at_the_bound_of_the_call() {
+    let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+    let ask = || wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..board_ask(any_filter())
+    };
+    let window = |from: u64, to: u64, earlier: bool, start: Option<&str>| {
+        reply(twin_answer(
+            7,
+            notes_conn(
+                (from..=to)
+                    .map(|i| a_note(900 + i, &format!("c{i}")))
+                    .collect(),
+                350,
+                earlier,
+                start,
+            ),
+        ))
+    };
+    let (got, asked) = through(
+        vec![
+            reply(issue.clone()),
+            reply(beside_of(7)),
+            window(251, 350, true, Some("n251")),
+            window(151, 250, true, Some("n151")),
+            window(51, 150, true, Some("n51")),
+            window(1, 50, false, None),
+        ],
+        || Board::default().work_item(wit_site::TicketKey::Number("7".to_string()), ask()),
+    );
+    let got = got.expect("every note of the ticket answers");
+    let twins: Vec<_> = asked
+        .iter()
+        .filter(|r| r.path == "/graphql" && operation_of(r) == "OneTicketNotes")
+        .collect();
+    assert_eq!(
+        twins.len(),
+        4,
+        "the whole of three hundred notes, a hundred to a page"
+    );
+    assert_eq!(
+        question_of(twins[0]).1.get("before"),
+        None,
+        "the first window asks by no mark"
+    );
+    assert_eq!(
+        question_of(twins[1]).1["before"],
+        "n251",
+        "each older page rides under the mark the window answered"
+    );
+    assert_eq!(question_of(twins[2]).1["before"], "n151");
+    assert_eq!(question_of(twins[3]).1["before"], "n51");
+    assert_eq!(got.notes.items.len(), 350, "all of them");
+    assert!(!got.notes.more, "the walk reached the notes' end");
+    assert_eq!(
+        got.notes.items[0].body, "c1",
+        "oldest first, the contract's order"
+    );
+    // Cut only at the bound of the call: the window counting a walk
+    // the call cannot hold any more cuts the ticket, its own word,
+    // asking no further page.
+    let handle = Board::default();
+    let (got, asked) = through(
+        vec![
+            reply(issue),
+            reply(beside_of(7)),
+            reply(twin_answer(
+                7,
+                notes_conn(
+                    (251..=350u64).map(|i| a_note(900 + i, "c")).collect(),
+                    9_900,
+                    true,
+                    Some("n251"),
+                ),
+            )),
+        ],
+        || handle.work_item(wit_site::TicketKey::Number("7".to_string()), ask()),
+    );
+    let got = got.expect_err("no room left for the walk the window counts");
+    assert!(unread_as(&got, Unread::Cut), "{got:?}");
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|r| r.path == "/graphql" && operation_of(r) == "OneTicketNotes")
+            .count(),
+        1,
+        "the walk stops where no room stands, asking no page"
+    );
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// The one-ticket twin answers every note as the notes read answers
+/// it: the author and the last editor by the ids the site makes them
+/// by, the times, the marker reading of the text, the link opening the
+/// ticket at the note. An edited note the answer leaves without an
+/// editor of an id is refused as a marker: its markers stand empty
+/// while the text stands whole.
+#[test]
+fn the_one_ticket_twin_answers_the_editor_of_every_note_as_the_notes_read_does() {
+    let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+    let ask = wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 2 }),
+        ..board_ask(any_filter())
+    };
+    let text = "Plan <!-- tehas:millwright asked=no-park --> inside";
+    let (wanted_body, wanted_markers) = crate::reads_rest::read_markers(text);
+    let vouched = serde_json::json!({
+        "__typename": "IssueComment",
+        "databaseId": 11,
+        "body": text,
+        "author": {"__typename": "User", "login": "dave", "databaseId": 104},
+        "createdAt": "2026-01-02T00:00:00Z",
+        "lastEditedAt": "2026-01-03T00:00:00Z",
+        "editor": {"__typename": "Bot", "login": "octo-dev", "databaseId": 7},
+    });
+    let unvouched = serde_json::json!({
+        "__typename": "IssueComment",
+        "databaseId": 12,
+        "body": text,
+        "author": {"__typename": "User", "login": "dave", "databaseId": 104},
+        "createdAt": "2026-01-02T00:00:00Z",
+        "lastEditedAt": "2026-01-04T00:00:00Z",
+        "editor": null,
+    });
+    let (got, asked) = through(
+        vec![
+            reply(issue),
+            reply(beside_of(7)),
+            reply(twin_answer(
+                7,
+                notes_conn(vec![vouched, unvouched], 2, false, None),
+            )),
+        ],
+        || Board::default().work_item(wit_site::TicketKey::Number("7".to_string()), ask),
+    );
+    let got = got.expect("the window answers with its editors");
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|r| r.path == "/graphql" && operation_of(r) == "OneTicketNotes")
+            .count(),
+        1,
+        "the window is one request beside the ticket read"
+    );
+    assert_eq!(got.notes.items.len(), 2);
+    let a = &got.notes.items[0];
+    let author = a.author.as_ref().expect("the author answers");
+    assert_eq!(author.login, "dave");
+    assert_eq!(
+        author.id.as_deref(),
+        Some("104"),
+        "the account by the id the site makes it by"
+    );
+    assert!(matches!(
+        author.kind,
+        crate::bindings::tehas::adapter::outcome::AccountKind::Person
+    ));
+    let editor = a
+        .editor
+        .as_ref()
+        .expect("the last editor answers as the notes read answers it");
+    assert_eq!(editor.login, "octo-dev");
+    assert_eq!(editor.id.as_deref(), Some("7"));
+    assert!(matches!(
+        editor.kind,
+        crate::bindings::tehas::adapter::outcome::AccountKind::Bot
+    ));
+    assert_eq!(
+        a.revision, "2026-01-03T00:00:00Z",
+        "the edit stamps the revision"
+    );
+    assert_eq!(
+        a.link, "https://github.com/acme/widget/issues/7#issuecomment-11",
+        "the link opens the ticket at the note"
+    );
+    assert!(
+        !wanted_markers.is_empty(),
+        "the text carries a marker of ours"
+    );
+    assert_eq!(
+        a.markers.len(),
+        wanted_markers.len(),
+        "the marker reading of the text, as the notes read reads it"
+    );
+    assert_eq!(a.body, wanted_body);
+    assert_eq!(a.raw.as_deref(), Some(text), "the text stands whole beside");
+    let b = &got.notes.items[1];
+    assert!(b.edited.is_some(), "the note was edited");
+    assert!(b.editor.is_none(), "and the answer names no editor");
+    assert!(
+        b.markers.is_empty(),
+        "the edit no editor of an id vouches is refused as a marker"
+    );
+    assert_eq!(
+        b.body, wanted_body,
+        "the text stands while the markers stand refused"
+    );
+}
+
+/// The plain reads stand as they stood: the cut of no note and the
+/// last window of none ask the four standing documents and their
+/// readers, once per page, byte for byte as before. No twin of the
+/// notes family enters those reads, and the notes stand empty beside
+/// the items.
+#[test]
+fn the_plain_open_work_reads_answer_by_the_standing_documents_alone() {
+    let ask = || board_ask(any_filter());
+    let plain = queue_node(7, no_labels(), no_events(), no_closers(), None, None);
+    let events = vec![retitled("a", "b", "2026-01-04T00:00:00Z")];
+    let history = queue_node(
+        7,
+        no_labels(),
+        events_of(events.clone()),
+        no_closers(),
+        None,
+        None,
+    );
+    let closers = queue_node(
+        7,
+        no_labels(),
+        no_events(),
+        closers_of(vec![closer(21, "OPEN", 7)]),
+        None,
+        None,
+    );
+    let both = queue_node(
+        7,
+        no_labels(),
+        events_of(events),
+        closers_of(vec![closer(21, "OPEN", 7)]),
+        None,
+        None,
+    );
+    let shapes: Vec<(&str, wit_site::BoardAsk, Vec<serde_json::Value>)> = vec![
+        ("OpenWork", ask(), vec![plain.clone()]),
+        (
+            "OpenWorkEvents",
+            wit_site::BoardAsk {
+                history: Some(wit_site::Window::Whole(3)),
+                ..ask()
+            },
+            vec![history],
+        ),
+        (
+            "OpenWorkChanges",
+            wit_site::BoardAsk {
+                changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
+                ..ask()
+            },
+            vec![closers],
+        ),
+        (
+            "OpenWorkEventsChanges",
+            wit_site::BoardAsk {
+                history: Some(wit_site::Window::Whole(3)),
+                changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
+                ..ask()
+            },
+            vec![both],
+        ),
+    ];
+    for (name, asked_by, nodes) in shapes {
+        let (got, asked) = through(vec![reply(queue_body(&nodes, 1, false))], || {
+            Board::default().open_work(asked_by, 50)
+        });
+        let got = got.expect("the standing document answers its own shape");
+        assert_eq!(asked.len(), 1, "{name}: one request, as ever");
+        assert_eq!(
+            operation_of(&asked[0]),
+            name,
+            "{name}: the standing document, no twin"
+        );
+        for request in &asked {
+            assert!(
+                !operation_of(request).ends_with("Notes"),
+                "no twin of the notes family enters the plain reads"
+            );
+        }
+        let work = got.items[0].1.as_ref().expect("the item answers");
+        assert!(
+            work.notes.items.is_empty() && work.notes.more,
+            "{name}: the standing word for notes the read did not read"
+        );
+    }
+    // The last window of no notes is no window at all: the standing
+    // document answers it too, with the notes empty beside the items.
+    let (got, asked) = through(vec![reply(queue_body(&[plain], 1, false))], || {
+        Board::default().open_work(
+            wit_site::BoardAsk {
+                depth: world::Depth::Last(world::DepthLast { notes: 0 }),
+                ..ask()
+            },
+            50,
+        )
+    });
+    let got = got.expect("the last window of none is the plain read");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(operation_of(&asked[0]), "OpenWork");
+    let work = got.items[0].1.as_ref().expect("the item answers");
+    assert!(
+        work.notes.items.is_empty() && work.notes.more,
+        "the notes stand where they stood: empty, more, unread"
+    );
+}
+
+// The words the notes walks hold: the unread word of one ticket's
+// notes held by that ticket alone, and the window the page refuses
+// while the one-ticket twin walks it back under its marks.
+
+/// The twin's answer of a ticket of one note of its own.
+fn twin_of(no: u64) -> Result<Answer, Error> {
+    reply(twin_answer(
+        no,
+        notes_conn(
+            vec![a_note(100 + no, &format!("note {no}"))],
+            1,
+            false,
+            None,
+        ),
+    ))
+}
+
+/// The queue ask that takes the newest window of `keep` notes.
+fn last_notes(keep: u32) -> wit_site::BoardAsk {
+    wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: keep }),
+        ..board_ask(any_filter())
+    }
+}
+
+/// The page of three quiet tickets whose twin was refused at the four
+/// sizes, the twins themselves answered as the law gives them.
+fn refused_page_with_twins(twins: Vec<Result<Answer, Error>>) -> Vec<Result<Answer, Error>> {
+    let mut replies = vec![Err(Error::TooLarge); 4];
+    replies.push(reply(queue_body(&quiet_pages(1, 3), 3, false)));
+    replies.extend(twins);
+    replies
+}
+
+/// The twin asks among the requests a law watched.
+fn twin_count(asked: &[Outbound]) -> usize {
+    asked
+        .iter()
+        .filter(|r| r.path == "/graphql" && operation_of(r) == "OneTicketNotes")
+        .count()
+}
+
+/// The page refused at the floor asks every ticket's notes apart. The
+/// malformed word of one ticket's notes is that ticket's own word: it
+/// marks that ticket unread alone, its apart plan gone with it, and
+/// the other two tickets answer whole beside it.
+#[test]
+fn the_malformed_word_of_one_tickets_notes_marks_that_ticket_alone() {
+    let (got, asked) = through(
+        refused_page_with_twins(vec![
+            twin_of(1),
+            answered(200, &[], b"the site says something that does not read"),
+            twin_of(3),
+        ]),
+        || Board::default().open_work(last_notes(100), 50),
+    );
+    let got = got.expect("the queue answers beside the unread note");
+    assert_eq!(keys_of(&got.items), ["1", "2", "3"]);
+    let middle = got.items[1]
+        .1
+        .as_ref()
+        .expect_err("malformed notes mark that ticket alone");
+    assert!(unread_as(middle, Unread::Malformed), "{middle:?}");
+    let first = got.items[0]
+        .1
+        .as_ref()
+        .expect("the first page-mate answers whole");
+    assert_eq!(
+        first.notes.items[0].body, "note 1",
+        "its notes answer beside it"
+    );
+    let last = got.items[2]
+        .1
+        .as_ref()
+        .expect("the last page-mate answers whole");
+    assert_eq!(
+        last.notes.items[0].body, "note 3",
+        "and so the walk goes on"
+    );
+    assert_eq!(
+        twin_count(&asked),
+        3,
+        "the walk asks each ticket apart, once"
+    );
+}
+
+/// The whole depth reads the notes of each ticket apart: the twin the
+/// room of the call cannot hold any more answers its cut word, and
+/// that word is the ticket's own, alone: the queue stands and every
+/// other ticket answers beside it.
+#[test]
+fn the_notes_walk_that_runs_out_of_room_cuts_its_ticket_alone() {
+    let ask = wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..board_ask(any_filter())
+    };
+    let (got, _) = through(
+        vec![
+            reply(queue_body(&quiet_pages(1, 2), 2, false)),
+            twin_of(1),
+            Err(Error::Cut),
+        ],
+        || Board::default().open_work(ask, 50),
+    );
+    let got = got.expect("the queue stands beside the cut ticket");
+    assert_eq!(keys_of(&got.items), ["1", "2"]);
+    let cut = got.items[1]
+        .1
+        .as_ref()
+        .expect_err("no room cuts that ticket alone");
+    assert!(unread_as(cut, Unread::Cut), "{cut:?}");
+    let mate = got.items[0]
+        .1
+        .as_ref()
+        .expect("the page-mate answers with its notes");
+    assert_eq!(mate.notes.items[0].body, "note 1");
+}
+
+/// Signed out is the actor's word, no word of one ticket's notes: the
+/// apart twin answered so ends the whole read, no item answers, the
+/// failure recorded once.
+#[test]
+fn the_signed_out_word_of_a_twin_ask_still_ends_the_whole_read() {
+    let handle = Board::default();
+    let (got, asked) = through(
+        refused_page_with_twins(vec![twin_of(1), answered(401, &[], b"{}"), twin_of(3)]),
+        || handle.open_work(last_notes(100), 50),
+    );
+    let got = got.expect_err("the actor's word ends the read, not the ticket");
+    assert_eq!(word(&got), outcome_word(Outcome::SignedOut), "{got:?}");
+    assert_eq!(
+        twin_count(&asked),
+        2,
+        "no ticket is asked past the actor's word"
+    );
+    assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// A queue page whose note window is a Last past the hundred the
+/// component asks by is the ports' `Refused(Unsupported)` before any
+/// request: the page asks nobody this. The one caller of a window
+/// past the hundred is the ticket timeline read of the workshop
+/// report page, with its window of a thousand: it asks a single
+/// ticket, never a page, and the twin road walks such a window back.
+#[test]
+fn the_page_refuses_a_last_note_window_past_the_hundred_before_any_request() {
+    let handle = Board::default();
+    let (got, asked) = through(vec![], || handle.open_work(last_notes(101), 50));
+    let got = got.expect_err("a page window past the hundred the twin asks by");
+    refused(&got);
+    assert!(asked.is_empty(), "nothing goes to the host at all");
+    assert_eq!(
+        Board::take_reports(&handle).len(),
+        1,
+        "the refusal is recorded"
+    );
+}
+
+/// The one-ticket twin asked a window past the hundred it asks by
+/// goes page by page under the before mark the window before answered,
+/// a hundred notes each page, until the asked number stands gathered
+/// or the ticket has nothing older. Three hundred and fifty notes
+/// asked their newest two hundred and fifty turn three pages and hand
+/// two hundred and fifty with `more` true; asked four hundred they
+/// hand all three hundred and fifty with `more` false.
+#[test]
+fn the_one_ticket_twin_walks_back_to_fill_a_window_past_the_hundred() {
+    let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+    let window = |from: u64, to: u64, earlier: bool, start: Option<&str>| {
+        reply(twin_answer(
+            7,
+            notes_conn(
+                (from..=to)
+                    .map(|i| a_note(900 + i, &format!("c{i}")))
+                    .collect(),
+                350,
+                earlier,
+                start,
+            ),
+        ))
+    };
+    let pages = vec![
+        reply(issue.clone()),
+        reply(beside_of(7)),
+        window(251, 350, true, Some("n251")),
+        window(151, 250, true, Some("n151")),
+        window(51, 150, true, Some("n51")),
+    ];
+    let (got, asked) = through(pages.clone(), || {
+        Board::default().work_item(
+            wit_site::TicketKey::Number("7".to_string()),
+            last_notes(250),
+        )
+    });
+    let got = got.expect("two hundred fifty of three hundred and fifty notes");
+    assert_eq!(
+        twin_count(&asked),
+        3,
+        "a hundred notes to a page, three pages"
+    );
+    let twins: Vec<_> = asked
+        .iter()
+        .filter(|r| r.path == "/graphql" && operation_of(r) == "OneTicketNotes")
+        .collect();
+    assert_eq!(
+        question_of(twins[0]).1,
+        words(&[("number", "7"), ("notes", "100")]),
+        "the twin asks the standing page size beside its number"
+    );
+    assert_eq!(
+        question_of(twins[1]).1["before"],
+        "n251",
+        "the older page rides under the mark"
+    );
+    assert_eq!(question_of(twins[2]).1["before"], "n151");
+    assert_eq!(got.notes.items.len(), 250, "the asked number, gathered");
+    assert_eq!(
+        got.notes.items[0].body, "c101",
+        "the newest two hundred fifty, oldest first"
+    );
+    assert!(got.notes.more, "the older side stands outside the window");
+    let mut whole = pages;
+    whole.push(window(1, 50, false, None));
+    let (got, asked) = through(whole, || {
+        Board::default().work_item(
+            wit_site::TicketKey::Number("7".to_string()),
+            last_notes(400),
+        )
+    });
+    let got = got.expect("four hundred asked of three hundred and fifty held");
+    assert_eq!(
+        twin_count(&asked),
+        4,
+        "the walk turns every page the ticket holds"
+    );
+    assert_eq!(
+        got.notes.items.len(),
+        350,
+        "all of them, short of the window"
+    );
+    assert!(!got.notes.more, "the ticket has nothing older");
+}
+
+/// The apart twin that the room of the call cannot fill any more
+/// answers its cut word, that ticket's own alone: the ticket goes
+/// unread and the queue answers the rest beside it.
+#[test]
+fn the_apart_twin_without_room_in_the_call_cuts_its_ticket_alone() {
+    let (got, _) = through(
+        refused_page_with_twins(vec![twin_of(1), Err(Error::Cut), twin_of(3)]),
+        || Board::default().open_work(last_notes(100), 50),
+    );
+    let got = got.expect("the queue stands beside the twin with no room");
+    assert_eq!(
+        keys_of(&got.items),
+        ["1", "2", "3"],
+        "the queue answers the rest"
+    );
+    let cut = got.items[1]
+        .1
+        .as_ref()
+        .expect_err("no room in the call cuts that ticket alone");
+    assert!(unread_as(cut, Unread::Cut), "{cut:?}");
+    let mate = got.items[2]
+        .1
+        .as_ref()
+        .expect("the later ticket answers whole");
+    assert_eq!(mate.notes.items[0].body, "note 3");
 }

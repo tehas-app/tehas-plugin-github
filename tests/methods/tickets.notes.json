@@ -4,6 +4,9 @@
     "issues.get",
     "tickets.notes"
   ],
+  "followed": [
+    "IssueCommentEdits"
+  ],
   "entry_rows": [
     "tickets.notes",
     "tickets.notes-last"

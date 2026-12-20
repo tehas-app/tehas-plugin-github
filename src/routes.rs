@@ -302,9 +302,10 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
         "label" => {
             if value.is_empty()
                 || value.len() > 50
-                || !value
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'-' | b'_'))
+                || !value.bytes().all(|b| {
+                    b.is_ascii_alphanumeric()
+                        || matches!(b, b':' | b'-' | b'_' | b'.' | b'/' | b' ')
+                })
             {
                 return bad("a label is fifty bytes of the table's characters");
             }
@@ -864,7 +865,7 @@ pub fn writes_over(is_write: impl Fn(&str) -> bool, most: u32, writes: &[Write])
 /// proof code alone, and no build of the component sees it or the code
 /// that reads it.
 #[cfg(any(test, kani))]
-const WRITE_SET: [(&str, bool); 25] = [
+const WRITE_SET: [(&str, bool); 26] = [
     ("labels.create", false),
     ("labels.update", true),
     ("issues.create", false),
@@ -887,6 +888,7 @@ const WRITE_SET: [(&str, bool); 25] = [
     ("git.tree", false),
     ("git.commit", false),
     ("git.ref", false),
+    ("git.ref.update", false),
     ("credentials.token", false),
     ("credentials.exchange", false),
     ("credentials.manifest", false),
@@ -1423,7 +1425,7 @@ mod tests {
     /// least the number named in the refusal.
     #[test]
     fn the_write_bound_covers_the_write_list() {
-        const PROOF_BOUND: usize = 26;
+        const PROOF_BOUND: usize = 27;
         let longest = WRITE_SET
             .iter()
             .map(|(name, _)| name.len())
@@ -1840,7 +1842,13 @@ mod tests {
         // (the ruling of 2026-12-19 on tehas-app/tehas-factory#5243);
         // a row whose path no entry names keeps the table's route of
         // that path, the credential rows pairing in
-        // `tests/app_setup_laws.rs`.
+        // `tests/app_setup_laws.rs`. The route of the pair must carry
+        // the row's own credential: the ports' side-by-side law lets two
+        // rows stand on one origin, method and path under different
+        // credentials (the two rows of `/user` of
+        // tehas-app/tehas-plugin-github#296), and a fallback that
+        // crossed credentials would pair a row with the other credential's
+        // route on the word of its path alone.
         let entries: Vec<(String, Vec<String>)> =
             serde_json::from_str::<serde_json::Value>(include_str!("routes.json"))
                 .expect("the table reads")["methods"]
@@ -1867,10 +1875,15 @@ mod tests {
             })
         };
         for row in &r.exact {
+            let credential = serde_json::to_string(&row.credential)
+                .expect("a credential words")
+                .trim_matches('"')
+                .to_string();
             let fits = |x: &Route| {
                 x.origin == row.origin
                     && x.method.as_deref() == Some(row.method.as_str())
                     && x.path.as_deref() == Some(row.path.as_str())
+                    && x.credential == credential
             };
             let route = m
                 .routes
@@ -1879,7 +1892,7 @@ mod tests {
                 .or_else(|| m.routes.iter().find(|x| fits(x)));
             assert!(
                 route.is_some(),
-                "{} {} names no route of the table",
+                "{} {} of credential {credential} names no route of the table",
                 row.method,
                 row.path
             );
@@ -1909,14 +1922,10 @@ mod tests {
                 .map(|(k, t)| (k.as_str(), t.as_str()))
                 .collect();
             assert_eq!(keys, want, "{}", row.path);
-            assert_eq!(
-                route.credential,
-                serde_json::to_string(&row.credential)
-                    .expect("a credential words")
-                    .trim_matches('"'),
-                "{}",
-                row.path
-            );
+            // The credential equality is held where the route is chosen:
+            // `fits` above names the row's credential word, so no
+            // fallback can pair a row with the route of a side-by-side
+            // row of another credential.
         }
     }
 
@@ -2732,7 +2741,7 @@ mod proofs {
     }
 
     fn label_byte(b: u8) -> bool {
-        b.is_ascii_alphanumeric() || matches!(b, b':' | b'-' | b'_')
+        b.is_ascii_alphanumeric() || matches!(b, b':' | b'-' | b'_' | b'.' | b'/' | b' ')
     }
 
     /// A label is the table's characters, and nothing else: every ASCII
@@ -2786,7 +2795,7 @@ mod proofs {
     #[kani::proof]
     #[kani::stub(std::fmt::format, no_message)]
     #[kani::stub(core::slice::memchr::memchr, first_byte)]
-    #[kani::unwind(26)]
+    #[kani::unwind(27)]
     fn the_write_cap_admits_the_listed_and_refuses_the_unlisted() {
         const UNLISTED: &str = "labels.delete";
         let at: usize = kani::any_where(|i| *i <= WRITE_SET.len());

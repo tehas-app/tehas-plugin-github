@@ -114,8 +114,13 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 // documents, and the seven words the open changes walk
                 // speaks itself: the cursor of the two queue pages, the
                 // number and the files mark of the later files pages,
-                // and the number of the one-change and the two events
-                // questions (tehas-app/tehas-plugin-github#145).
+                // the number of the one-change and the two events
+                // questions (tehas-app/tehas-plugin-github#145), and
+                // the number of the ticket the board's apart history
+                // reads ask by, which no open-work port call names, the
+                // page mark the walked parts of a ticket carry, and the page
+                // mark the tags walk carries on the tags document and its
+                // time-ordered twin.
                 assert!(
                     matches!(
                         (
@@ -126,6 +131,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                         ("BodyEdit", "number", "number")
                             | ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
+                            | ("IssueEventsLast", "number", "number")
                             | ("IssueEventsLast", "cursor", "cursor")
                             | ("PullEventsLast", "cursor", "cursor")
                             | ("BoardClosed", "after", "cursor")
@@ -137,14 +143,25 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("BoardTargetClosers", "after", "cursor")
                             | ("BoardTargetClosers", "since", "datetime")
                             | ("IssueList", "cursor", "cursor")
+                            | ("IssueParts", "cursor", "cursor")
+                            | ("IssueListMarked", "cursor", "cursor")
+                            | ("IssueListMarked", "label", "label")
                             | ("SearchIssuesPage", "cursor", "cursor")
+                            | ("SearchIssues", "q", "text(255)")
                             | ("SearchIssuesPage", "q", "text(255)")
                             | ("SearchCount", "q", "text(255)")
                             | ("ClosedSince", "cursor", "cursor")
                             | ("ClosedSince", "since", "datetime")
+                            | ("ClosedSinceMarked", "cursor", "cursor")
+                            | ("ClosedSinceMarked", "label", "label")
+                            | ("ClosedSinceMarked", "since", "datetime")
                             | ("DeltaIssues", "cursor", "cursor")
                             | ("DeltaIssues", "since", "datetime")
                             | ("DeltaPullsOldest", "cursor", "cursor")
+                            // the page mark the marks walk carries on
+                            // both labels documents.
+                            | ("LabelsHeld", "cursor", "cursor")
+                            | ("LabelsWithIds", "cursor", "cursor")
                             | ("PullsList", "after", "cursor")
                             | ("PullsListBodies", "after", "cursor")
                             | ("PullsListViewer", "after", "cursor")
@@ -153,9 +170,35 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("BoardPullsFiles", "cursor", "cursor")
                             | ("BoardMoreFiles", "number", "number")
                             | ("BoardMoreFiles", "files", "cursor")
+                            | ("OpenWork", "cursor", "cursor")
+                            | ("OpenWorkEvents", "cursor", "cursor")
+                            | ("OpenWorkChanges", "cursor", "cursor")
+                            | ("OpenWorkEventsChanges", "cursor", "cursor")
+                            // The notes twins: the page size and the
+                            // note window the walk halves and names
+                            // itself, beside the page mark, and the
+                            // window and back mark of the one-ticket
+                            // twin (tehas-app/tehas-plugin-github#300).
+                            | ("OpenWorkNotes", "cursor", "cursor")
+                            | ("OpenWorkNotes", "first", "number")
+                            | ("OpenWorkNotes", "notes", "number")
+                            | ("OpenWorkChangesNotes", "cursor", "cursor")
+                            | ("OpenWorkChangesNotes", "first", "number")
+                            | ("OpenWorkChangesNotes", "notes", "number")
+                            | ("OpenWorkEventsNotes", "cursor", "cursor")
+                            | ("OpenWorkEventsNotes", "first", "number")
+                            | ("OpenWorkEventsNotes", "notes", "number")
+                            | ("OpenWorkEventsChangesNotes", "cursor", "cursor")
+                            | ("OpenWorkEventsChangesNotes", "first", "number")
+                            | ("OpenWorkEventsChangesNotes", "notes", "number")
+                            | ("OneTicketNotes", "number", "number")
+                            | ("OneTicketNotes", "notes", "number")
+                            | ("OneTicketNotes", "before", "cursor")
                             | ("BoardOnePull", "number", "number")
                             | ("PullEvents", "number", "number")
                             | ("PullEventsLast", "number", "number")
+                            | ("Tags", "after", "cursor")
+                            | ("TagsByTime", "after", "cursor")
                     ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
@@ -173,26 +216,50 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 {
                     "adapter"
                 }
-                // The walks of the filtered tickets reads: the page
-                // mark the walked pages carry, the stamp of the closed
-                // walk, and the search string of the walked search and
-                // of the count, all words the component names itself.
+                // The walks of the filtered tickets reads: the page mark
+                // the walked pages carry, the stamp of the closed walk,
+                // and the search string of the walked search and of the
+                // count, all words the component names itself; each
+                // marked twin rides its plain twin's words.
                 "cursor"
                     if matches!(
                         route.operation.as_str(),
                         "IssueList"
+                            | "IssueListMarked"
                             | "SearchIssuesPage"
                             | "ClosedSince"
+                            | "ClosedSinceMarked"
                             | "DeltaIssues"
                             | "DeltaPullsOldest"
+                            | "LabelsHeld"
+                            | "LabelsWithIds"
                     ) =>
                 {
                     "adapter"
                 }
-                "since" if matches!(route.operation.as_str(), "ClosedSince" | "DeltaIssues") => {
+                "since"
+                    if matches!(
+                        route.operation.as_str(),
+                        "ClosedSince" | "ClosedSinceMarked" | "DeltaIssues"
+                    ) =>
+                {
                     "adapter"
                 }
-                "q" if matches!(route.operation.as_str(), "SearchIssuesPage" | "SearchCount") => {
+                // The one label the marked walks ask, named by the mark
+                // table for the single mark the read walks under.
+                "label"
+                    if matches!(
+                        route.operation.as_str(),
+                        "IssueListMarked" | "ClosedSinceMarked"
+                    ) =>
+                {
+                    "adapter"
+                }
+                "q" if matches!(
+                    route.operation.as_str(),
+                    "SearchIssues" | "SearchIssuesPage" | "SearchCount"
+                ) =>
+                {
                     "adapter"
                 }
                 _ => "argument",
@@ -377,13 +444,16 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
 /// word `cursor`, the page mark's own shape, the word the by-number
 /// comment edits walk carries between pages, and the walks of the last
 /// window carry on the two last-page documents.
-const MARK_EXCEPTIONS: [(&str, &str); 6] = [
+const MARK_EXCEPTIONS: [(&str, &str); 9] = [
     ("IssueCommentEdits", "cursor"),
     ("IssueEventsLast", "cursor"),
     ("PullEventsLast", "cursor"),
     ("IssueList", "cursor"),
+    ("IssueListMarked", "cursor"),
+    ("IssueParts", "cursor"),
     ("SearchIssuesPage", "cursor"),
     ("ClosedSince", "cursor"),
+    ("ClosedSinceMarked", "cursor"),
 ];
 
 /// The ruled deviations of the board's closed and target reads, beside
@@ -400,8 +470,14 @@ const MARK_EXCEPTIONS: [(&str, &str); 6] = [
 /// paging cursor of the four pulls-list documents, the word the changes
 /// walk carries page to page, and the two queue-page cursors and the
 /// files mark of the open changes walk, the marks it carries under the
-/// pages it turns (tehas-app/tehas-plugin-github#145).
-const CURSOR_EXCEPTIONS: [(&str, &str); 13] = [
+/// pages it turns (tehas-app/tehas-plugin-github#145), the page marks
+/// of the four notes twins beside their standing documents and the
+/// back mark of the one-ticket twin, the marks the notes walk carries
+/// under the pages it turns back (tehas-app/tehas-plugin-github#300),
+/// and the page mark the tags walk carries on the tags document and
+/// its time-ordered twin, and the one the labels walk carries on its
+/// two documents.
+const CURSOR_EXCEPTIONS: [(&str, &str); 26] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
@@ -415,6 +491,19 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 13] = [
     ("BoardPulls", "cursor"),
     ("BoardPullsFiles", "cursor"),
     ("BoardMoreFiles", "files"),
+    ("OpenWork", "cursor"),
+    ("OpenWorkEvents", "cursor"),
+    ("OpenWorkChanges", "cursor"),
+    ("OpenWorkEventsChanges", "cursor"),
+    ("OpenWorkNotes", "cursor"),
+    ("OpenWorkChangesNotes", "cursor"),
+    ("OpenWorkEventsNotes", "cursor"),
+    ("OpenWorkEventsChangesNotes", "cursor"),
+    ("OneTicketNotes", "before"),
+    ("Tags", "after"),
+    ("TagsByTime", "after"),
+    ("LabelsHeld", "cursor"),
+    ("LabelsWithIds", "cursor"),
 ];
 
 /// The ruled deviation of the deltas' issues document: the stamp of the
@@ -632,15 +721,76 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
     );
 }
 
-/// The six history reads, each of which names the site's item types
-/// for what happened on a work item by its `types` variable.
-const HISTORY_READS: [&str; 6] = [
+/// The plain kinds the host's gate fills for an `adapter` word of a
+/// persisted route: the shapes it reads on its own, the law of
+/// [`routes::check_value`] over each.
+const ADAPTER_KINDS: [&str; 6] = ["number", "bigid", "bool", "datetime", "label", "cursor"];
+
+/// The new law of the host's side, a standing rule for every head that
+/// moves the table: over the generated `src/routes.json`, no variable of
+/// source `adapter` is a list, on any route, the host's gate refusing
+/// one; and on a persisted route every such variable carries a ty that
+/// is one of [`ADAPTER_KINDS`], or the text of the search word `q`. Each
+/// breach names its route and its variable (the ruler's reading of the
+/// gate, tehas-app/tehas-plugin-github#305).
+#[test]
+fn an_adapter_word_of_a_persisted_route_is_a_plain_value_alone() {
+    let m = committed();
+    let mut lists: Vec<String> = Vec::new();
+    let mut others: Vec<String> = Vec::new();
+    for route in &m.routes {
+        for var in &route.variables {
+            if var.source != "adapter" {
+                continue;
+            }
+            if var.ty.starts_with("list(") {
+                lists.push(format!("{}\t{}\t{}", route.operation, var.name, var.ty));
+            } else if route.kind == Kind::Graphql
+                && !ADAPTER_KINDS.contains(&var.ty.as_str())
+                && !(var.name == "q" && text_word(&var.ty))
+            {
+                others.push(format!("{}\t{}\t{}", route.operation, var.name, var.ty));
+            }
+        }
+    }
+    lists.sort();
+    others.sort();
+    assert!(
+        lists.is_empty(),
+        "{} adapter variables of the table are lists, which the host's gate refuses:\n{}",
+        lists.len(),
+        lists.join("\n")
+    );
+    assert!(
+        others.is_empty(),
+        "{} adapter words of the persisted routes carry no plain kind of the gate:\n{}",
+        others.len(),
+        others.join("\n")
+    );
+    // The law speaks of the table that stands, not of an empty one.
+    let marked = m
+        .routes
+        .iter()
+        .filter(|r| r.kind == Kind::Graphql)
+        .flat_map(|r| &r.variables)
+        .filter(|v| v.source == "adapter" && v.ty == "label")
+        .count();
+    assert_eq!(marked, 2, "the two marked roads carry the label word");
+}
+
+/// The eight history reads, each of which names the site's item types
+/// for what happened on a work item by its `types` variable: the six
+/// standing reads and the two events twins of the notes family, whose
+/// events arms their documents carry unchanged.
+const HISTORY_READS: [&str; 8] = [
     "IssueEvents",
     "IssueEventsLast",
     "IssueFirstLast",
     "IssueFirstWhole",
     "OpenWorkEvents",
     "OpenWorkEventsChanges",
+    "OpenWorkEventsNotes",
+    "OpenWorkEventsChangesNotes",
 ];
 
 /// The fourteen kinds of the history with the site's word for each, in
@@ -663,7 +813,7 @@ const HISTORY_ROWS: [(&str, &str); 14] = [
     ("blocker-removed", "BLOCKED_BY_REMOVED_EVENT"),
 ];
 
-/// The law of the history's item type rows: each of the six history
+/// The law of the history's item type rows: each of the eight history
 /// reads carries the fourteen kinds as `words` rows of its `types`
 /// variable, the same rows in the same order, and no other variable of
 /// the table carries rows. The host turns the caller's words by them
@@ -705,7 +855,7 @@ fn the_history_reads_carry_the_fourteen_rows() {
         .count();
     assert_eq!(
         holding, carried,
-        "a variable beside the six history reads carries rows"
+        "a variable beside the eight history reads carries rows"
     );
 }
 

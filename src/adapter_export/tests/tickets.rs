@@ -135,11 +135,12 @@ fn a_closed_since_walk_refuses_a_broad_ask_and_keeps_only_the_tickets_its_words_
 }
 
 /// The tickets list asks one operation and keeps its narrowing: the
-/// request the adapter hands the gate names the list operation, and
-/// the operation the release ships fills the labels and the milestone
-/// beside every digest, so the marks and the target a kept ticket
-/// stands by were read, never invented. A filter naming the epic and
-/// the milestone number keeps only the ticket standing by both.
+/// request the adapter hands the gate names the list operation its
+/// marks call for, the marked twin under the one label the epic mark is
+/// named by, and the operation the release ships fills the labels and
+/// the milestone beside every digest, so the marks and the target a
+/// kept ticket stands by were read, never invented. A filter naming the
+/// epic and the milestone number keeps only the ticket standing by both.
 #[test]
 fn the_tickets_list_asks_the_filling_operation_and_keeps_only_the_tickets_its_words_name() {
     let body = format!(
@@ -152,10 +153,10 @@ fn the_tickets_list_asks_the_filling_operation_and_keeps_only_the_tickets_its_wo
         Tickets::default().list(epic_and_milestone(), 5)
     });
     assert_eq!(asked.len(), 1);
+    let asked_operation = operation_of(&asked[0]);
     assert_eq!(
-        operation_of(&asked[0]),
-        "IssueList",
-        "the list asks its one operation"
+        asked_operation, "IssueListMarked",
+        "the list of one mark asks its marked twin"
     );
     let got = got.expect("the epic tickets of the milestone");
     let numbers: Vec<String> = got.iter().map(|t| format!("{:?}", t.key)).collect();
@@ -173,9 +174,9 @@ fn the_tickets_list_asks_the_filling_operation_and_keeps_only_the_tickets_its_wo
         .as_array()
         .expect("the operations list")
         .iter()
-        .find(|o| o["name"] == "IssueList")
+        .find(|o| o["name"] == asked_operation)
         .and_then(|o| o["text"].as_str())
-        .expect("the list operation stands in the shipped corpus");
+        .expect("the asked list operation stands in the shipped corpus");
     assert!(
         text.contains("labels(first: 100)"),
         "the list document fills the labels"

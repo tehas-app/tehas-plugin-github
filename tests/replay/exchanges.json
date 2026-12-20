@@ -438,11 +438,10 @@
           "name": "widget",
           "cursor": null,
           "states": null,
-          "labels": null,
           "milestone": null
         }
       },
-      "query_sha256": "1433eb6050497298a54b0efbdc374d5ed621f7f34159b2c7be56a60bd4da2560",
+      "query_sha256": "31f57bd85aedf2e0c3b9a58b831d9c8ddaf1de0b30f1ef9e4f720bf5bc1228c8",
       "outbound": {
         "origin": "api",
         "method": "POST",

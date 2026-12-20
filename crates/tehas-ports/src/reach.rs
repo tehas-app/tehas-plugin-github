@@ -1972,12 +1972,15 @@ pub fn tag_ok(v: &str) -> bool {
     git_ref_ok(v) && !v.contains('/')
 }
 
-/// At most 50 bytes of letters, digits, `:`, `-` and `_`.
+/// At most 50 bytes of letters, digits, `:`, `-`, `_`, and the dot, the
+/// space and the slash a project's own mark may carry. Into a path the
+/// edge encoder takes it as one segment, the slash and the space in
+/// their percent forms ([`edge`]'s `encode_path_value`).
 pub fn label_ok(value: &str) -> bool {
     (1..=50).contains(&value.len())
         && value
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b":-_".contains(&b))
+            .all(|b| b.is_ascii_alphanumeric() || b":-_./ ".contains(&b))
 }
 
 /// A supplier account name: 1 to 39 letters, digits or single inner

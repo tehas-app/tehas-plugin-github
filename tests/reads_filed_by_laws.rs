@@ -12,6 +12,8 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+mod real_table;
+
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::reads_filed_by::{self, FILED_BY};
 use github_adapter::reads_identity::ACCOUNT_BY_ID;
@@ -475,4 +477,32 @@ fn an_account_answer_that_does_not_read_is_malformed_with_no_list_asked() {
             "login {login:?}, type {kind:?}: the list was asked"
         );
     }
+}
+
+/// The real-table law of the filed read: both its sends stand under
+/// the entry that serves them, judged against the generated table.
+/// The account goes by its id, the list under the login that answer
+/// gave: every query pair stands in the route's own key rows, of the
+/// kind the table names, and no word of the instance leaves with
+/// them, the host filling those alone.
+#[test]
+fn the_filed_by_send_stands_under_the_table() {
+    let items = vec![listed(12, SINCE + 30, ID, false)];
+    let mut host = asked_host(page(&items));
+    read(&mut host, 30).expect("the account's issues");
+    let table = real_table::table();
+    for (operation, arguments, query) in &host.asked {
+        let send = real_table::Send {
+            arguments,
+            query,
+            variables: &[],
+        };
+        real_table::judge(&table, "tickets.filed_by", operation, &send)
+            .unwrap_or_else(|why| panic!("the filed read falls the table law: {why}"));
+    }
+    assert_eq!(
+        host.last_query()[0],
+        ("creator".to_string(), LOGIN.to_string()),
+        "the list went under the login, the key row the table names"
+    );
 }

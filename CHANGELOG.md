@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## v2.0.0-alpha.16 (2026-12-20)
+
+The sixteenth and last alpha of the plugin line for the 2.2 cores. A project of any size is read to its end, a pull request can be opened with its files, and the marks that an industry leaves in issues are read and written. The first beta is made on these interfaces. For test hosts only.
+
+### Changes
+
+- Long lists are read to their end: releases, tags, labels, milestones, the notes and the parts of an issue, and the open issues of a large project. Before, a list over a hundred was cut or refused, and a project with more than 25 open issues was not read at all (tehas-app/tehas-plugin-github#300, tehas-app/tehas-plugin-github#301)
+- An issue with a long history is read whole. A part of it that fails is told at the issue it belongs to, and the others are still read (tehas-app/tehas-plugin-github#300)
+- The board tells which pull requests close an issue or have closed it, the merged ones too. It answered for the open ones alone before and refused every other question (tehas-app/tehas-plugin-github#300)
+- An answer that is too large is refused by its size, with a line that says so, before the plugin opens it (tehas-app/tehas-plugin-github#300)
+- A pull request can be opened with its files. The adapter host refused that before (tehas-app/tehas-plugin-github#304)
+- The marks of an industry in the text of an issue are read and written again, as the factory counts them. A queue behind an industry, and a hold set in the workshop, need them (tehas-app/tehas-plugin-github#299)
+- A mark quoted between backticks stays a quotation, also when a paragraph holds two of them (tehas-app/tehas-plugin-github#299)
+- A person can be asked whose token they brought, with that token alone (tehas-app/tehas-plugin-github#296)
+- Some reads sent a word that the list of allowed calls did not name, and the adapter host refused them. The plugin now finds such a word in its own checks (tehas-app/tehas-plugin-github#305)
+
+### Known issues
+
+- This release needs tehas v2.2.0-beta.1. An older factory refuses it.
+- The list of releases was read from GitHub itself. The other long lists were run against recorded answers alone.
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- A project whose name begins with a dot, as `.github`, gets no token.
+
 ## v2.0.0-alpha.15 (2026-12-20)
 
 The fifteenth alpha of the plugin line for the 2.2 cores. What a person may do on a project is now read by the factory itself, and an attached file is fetched by its real name. For test hosts only: interfaces may still change between alphas.

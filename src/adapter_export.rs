@@ -84,6 +84,8 @@ mod code_host_tests;
 #[cfg(test)]
 mod code_host_writes_tests;
 #[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
 mod identity_tests;
 #[cfg(test)]
 mod ticket_writes_tests;
@@ -103,6 +105,10 @@ pub struct Site;
 #[derive(Default)]
 pub struct Identity {
     reports: RefCell<Reports>,
+    /// The actor the handle was opened as: `me` reads the stored query
+    /// under every actor but a person's, whose own account it reads by
+    /// the rest row of class person (tehas-app/tehas-plugin-github#296).
+    by: Option<wit_site::Actor>,
     /// The caller name the handle was opened by: the name its
     /// calls are metered under.
     caller: Option<wit_site::Caller>,
@@ -247,16 +253,106 @@ impl Transport for Shell {
         // The unit laws drive the handles themselves: there the shell
         // answers from the fake host the law sets for its thread, and
         // never reaches the world's import, which a native build lacks.
-        #[cfg(test)]
-        {
-            let _ = self.ask;
-            tests::faked(request)
+        let answer = {
+            #[cfg(test)]
+            {
+                let _ = self.ask;
+                tests::faked(request)
+            }
+            #[cfg(not(test))]
+            {
+                (self.ask)(&mut Gate, request)
+            }
+        };
+        // The one measure of the component stands here, behind the
+        // host's answer and before any reader opens it: what the table
+        // says is read as JSON and estimates past the line is refused
+        // as the host itself refuses it, and never reaches a parser.
+        if let Ok(answer) = &answer {
+            if reads_as_json(request) {
+                if let Some((bytes, estimate)) = too_large(&answer.body) {
+                    // The refusal says its record once: the bytes, the
+                    // estimate, and nothing of the body.
+                    crate::wit_shell::tell(&format!(
+                        "answer refused before the parse: {bytes} bytes, estimate {estimate} past {LINE}"
+                    ));
+                    return Err(transport::Error::TooLarge);
+                }
+            }
         }
-        #[cfg(not(test))]
+        answer
+    }
+}
+
+/// The guard's line: an answer whose estimate passes it is not opened
+/// into JSON by the component. The host's own cap stands above it (an
+/// answer past 16 MiB never comes in at all); this line is the
+/// component's, drawn under the host's so a refused answer costs the
+/// parse nothing and tells its size instead.
+pub(crate) const LINE: u64 = 33_554_432;
+
+/// Whether the answer of `request` is read as JSON by this component,
+/// by the route row the mapping holds for it: a rest or graphql row
+/// goes to a reader that parses it, so the measure guards it; a sink
+/// row fetches raw bytes (an asset, an archive, an image) that no
+/// reader opens as a tree, and a text of theirs full of braces stands
+/// unrefused as itself. A request whose rows the table names not is
+/// refused by the host before any answer and guards as no JSON all the
+/// same: the table, never an answer header, decides what opens.
+fn reads_as_json(request: &Outbound) -> bool {
+    let Some(mapping) = mapping() else {
+        return false;
+    };
+    let mut json = false;
+    for route in &mapping.routes {
+        if route.origin == request.origin
+            && route.method.as_deref() == Some(request.method.as_str())
+            && route.path.as_deref() == Some(request.path.as_str())
         {
-            (self.ask)(&mut Gate, request)
+            if route.kind == routes::Kind::Sink {
+                return false;
+            }
+            json = true;
         }
     }
+    json
+}
+
+/// The one measure of an answer's body: one pass over the bytes that
+/// knows strings and their escapes counts, outside them, the opening
+/// braces apart from the brackets and the commas; the estimate is
+/// 3.3 times the bytes, plus 480 times the braces, plus 100 times the
+/// rest, held in tenths so nothing rounds under a shape's measured
+/// peak. The fit of the three numbers is the measured road of the
+/// shapes: never under any shape's peak, at most about half over it.
+/// Some gives the bytes and the estimate of an answer whose estimate
+/// passes the line; None stands under it and goes to the parser whole.
+fn too_large(body: &[u8]) -> Option<(u64, u64)> {
+    let mut braces = 0u64;
+    let mut rest = 0u64;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &byte in body {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_string = true,
+            b'{' => braces += 1,
+            b'[' | b',' => rest += 1,
+            _ => {}
+        }
+    }
+    let bytes = body.len() as u64;
+    let tenths = 33 * bytes + 4_800 * braces + 1_000 * rest;
+    (tenths > 10 * LINE).then(|| (bytes, tenths.div_ceil(10)))
 }
 
 /// The shell's answerer, registered once by [`Site::realms`]. The
@@ -352,6 +448,15 @@ const SERVED_READS: &[ServedRead] = &[
         port: "identity",
         method: "me",
         operation: "Viewer",
+    },
+    // The person's own read (tehas-app/tehas-plugin-github#296): the handle
+    // opened as a person asks the account of its own token by the rest row
+    // of class person, never the stored query; the host sends it under the
+    // person's credential alone.
+    ServedRead {
+        port: "identity",
+        method: "me-person",
+        operation: "identity.me",
     },
     ServedRead {
         port: "identity",
@@ -457,6 +562,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "closed-since",
         operation: "ClosedSince",
     },
+    // The marked twin of the closed walk: the same page asked
+    // under the one label the read's marks name.
+    ServedRead {
+        port: "tickets",
+        method: "closed-since-marked",
+        operation: "ClosedSinceMarked",
+    },
     ServedRead {
         port: "tickets",
         method: "kinds",
@@ -471,6 +583,13 @@ const SERVED_READS: &[ServedRead] = &[
         port: "tickets",
         method: "list",
         operation: "IssueList",
+    },
+    // The marked twin of the walked list: the same page asked
+    // under the one label the read's marks name.
+    ServedRead {
+        port: "tickets",
+        method: "list-marked",
+        operation: "IssueListMarked",
     },
     ServedRead {
         port: "tickets",
@@ -1038,7 +1157,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "work-item-events",
-        operation: "OpenWorkEvents",
+        operation: "IssueEventsLast",
     },
     ServedRead {
         port: "tickets",
@@ -1047,18 +1166,13 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "board",
-        method: "work-item-changes",
-        operation: "OpenWorkChanges",
+        method: "work-item-closers",
+        operation: "IssuesWithClosers",
     },
     ServedRead {
         port: "tickets",
         method: "find-marked",
         operation: "tickets.find_marked",
-    },
-    ServedRead {
-        port: "board",
-        method: "work-item-events-changes",
-        operation: "OpenWorkEventsChanges",
     },
     ServedRead {
         port: "tickets",
@@ -1189,14 +1303,15 @@ fn one_number(no: &str) -> Call {
     }
 }
 
-/// The caller's words of the notes read: the number of the ticket, the
-/// one template variable the route asks of the caller, and the page
-/// size of the window and the first page, under the route's listed
-/// keys. A ticket named by a key and not a number, or by a number that
-/// does not keep the mapping's `number` rule, gives no word for
-/// `number`: the request cannot be built, the funnel answers the ports'
-/// `Refused(Invalid)` and the host is never asked, fail closed (10.2).
-fn notes_words(key: &wit_site::TicketKey, window: &wit_site::Window) -> Call {
+/// The caller's words of one page of the notes walk: the number of the
+/// ticket, the one template variable the route asks of the caller, and
+/// the page number under the route's listed keys, beside the page size
+/// that is the route's own fixed word of a hundred. A ticket named by a
+/// key and not a number, or by a number that does not keep the
+/// mapping's `number` rule, gives no word for `number`: the request
+/// cannot be built, the funnel answers the ports' `Refused(Invalid)`
+/// and the host is never asked, fail closed (10.2).
+fn notes_page_words(key: &wit_site::TicketKey, page: usize) -> Call {
     let arguments = match key {
         wit_site::TicketKey::Number(number) if routes::check_value("number", number).is_ok() => {
             vec![("number".to_string(), number.clone())]
@@ -1205,36 +1320,27 @@ fn notes_words(key: &wit_site::TicketKey, window: &wit_site::Window) -> Call {
     };
     Call {
         arguments,
-        query: first_page(window_page_size(window)),
+        query: vec![
+            ("per_page".to_string(), PAGE_SIZE_MAX.to_string()),
+            ("page".to_string(), page.to_string()),
+        ],
         variables: Vec::new(),
         body: None,
         trigger: None,
     }
 }
 
-/// The caller's words of the releases read: the size of the list and
-/// the first page, under the route's listed keys; the route holds no
-/// template variable of the caller's.
-fn releases_words(bound: wit_site::Bound) -> Call {
+/// The caller's words of one page of the releases read: the size of
+/// the page and its number, under the route's listed keys; the route
+/// holds no template variable of the caller's. The size arrives clamped
+/// by the walk, never zero, never past the hundred GitHub answers.
+fn releases_words(size: u32, page: usize) -> Call {
     Call {
         arguments: Vec::new(),
-        query: first_page(bound),
-        variables: Vec::new(),
-        body: None,
-        trigger: None,
-    }
-}
-
-/// The caller's words of the targets read: the size of the list and the
-/// first page under the route's listed keys, beside the state word that
-/// takes open and closed milestones alike; the route holds no template
-/// variable of the caller's.
-fn targets_words(bound: wit_site::Bound) -> Call {
-    let mut query = first_page(bound);
-    query.push(("state".to_string(), "all".to_string()));
-    Call {
-        arguments: Vec::new(),
-        query,
+        query: vec![
+            ("per_page".to_string(), size.to_string()),
+            ("page".to_string(), page.to_string()),
+        ],
         variables: Vec::new(),
         body: None,
         trigger: None,
@@ -1294,16 +1400,6 @@ fn full_object_id(at: &str) -> Result<(), Refusal> {
         Ok(())
     } else {
         Err(Refusal::Invalid)
-    }
-}
-
-/// The page size the window asks for: the newest `last`, or the whole
-/// list up to its bound, each read in pages of no more than the size
-/// GitHub answers.
-fn window_page_size(window: &wit_site::Window) -> u32 {
-    match window {
-        wit_site::Window::Whole(bound) => *bound,
-        wit_site::Window::Last(first) => *first,
     }
 }
 
@@ -1537,11 +1633,6 @@ fn read_one_tag(
     crate::reads_graphql::one_tag_named(body)
 }
 
-/// The reader of the tags read: the project's tags, whole.
-fn read_tags(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeTag> {
-    crate::reads_graphql::tags(body)
-}
-
 /// The reader of the branch checks read: the branch's head beside its
 /// checks and the name of the branch answered, or the honest answer
 /// that the site holds no such branch.
@@ -1581,12 +1672,6 @@ fn read_blockers(
     crate::reads_graphql::blockers_numbered(body)
 }
 
-/// The reader of the parts read: the ticket's parts, whole, beside the
-/// number of the issue answered.
-fn read_parts(_headers: &[(String, String)], body: &[u8]) -> Got<(u64, Got<wit_site::WholePart>)> {
-    crate::reads_graphql::parts_numbered(body)
-}
-
 /// The reader of the recent read and the ticket search read: the first
 /// digests of the search and the word on whether the site holds more.
 fn read_recent(
@@ -1607,11 +1692,6 @@ fn read_blueprint_hits(
 /// The reader of the kinds read: the types of ticket the site holds.
 fn read_kinds(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeKind> {
     crate::reads_graphql::kinds(body)
-}
-
-/// The reader of the marks read: the marks the site holds, with ids.
-fn read_marks_held(_headers: &[(String, String)], body: &[u8]) -> Got<wit_site::WholeMarkHeld> {
-    crate::reads_graphql::marks_held(body)
 }
 
 /// The reader of the several-with-closers read: each alias's slot, a
@@ -1656,43 +1736,6 @@ fn read_changed_files(
     body: &[u8],
 ) -> Got<wit_site::WholeChangedFile> {
     crate::reads_graphql::changed_files(body)
-}
-
-/// The reader of the open work read: the open issues of the one page,
-/// each with its own answer.
-fn read_open_work(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    crate::reads_graphql::open_work(body)
-}
-
-/// The reader of the open work page with each item's newest hundred
-/// events beside it: the same items, the history vouched whole by the
-/// queue reader's own rules.
-fn read_open_work_events(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    crate::reads_open_work::open_work_events(body)
-}
-
-/// The reader of the open work page with each item's open closing
-/// changes beside it: the same items, the closers vouched whole by the
-/// queue reader's own rules.
-fn read_open_work_changes(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    crate::reads_open_work::open_work_changes(body)
-}
-
-/// The reader of the open work page carrying both at once.
-fn read_open_work_events_changes(
-    _headers: &[(String, String)],
-    body: &[u8],
-) -> Got<Vec<(String, Got<wit_site::WorkItem>)>> {
-    crate::reads_open_work::open_work_events_changes(body)
 }
 
 /// The reader of the as-blockers read: each number the site names, with
@@ -1937,6 +1980,41 @@ trait Handle {
     /// [`Handle::recorded`] alone; a value records no row.
     fn read_words<V>(&self, port: &str, method: &str, call: Call, read: Reader<V>) -> Answer<V> {
         self.read_asked(port, method, call, None, read)
+    }
+
+    /// The caller's words of the site's search read: the search string
+    /// the component composes itself ([`crate::reads_lists::compose_search`])
+    /// from the caller's `words`, the place of `within` and the state
+    /// of `open`, the repository qualifier of the named instance first
+    /// and whole, given under the document's one adapter word `q`; the
+    /// host fills the `first` from the call in flight and holds the
+    /// answer to it, and no `first` of the component's is ever sent.
+    /// While the host names no instance no repository stands in the
+    /// string: the ports' `Refused(Unsupported)` before any ask,
+    /// recorded; no word of the caller, and a string past the rule for
+    /// the word, are the caller's own bad input, `Refused(Invalid)`,
+    /// recorded, nothing asked.
+    fn search_call(
+        &self,
+        port: &str,
+        words: &str,
+        within: wit_site::Within,
+        open: Option<bool>,
+    ) -> Result<Call, wit_site::Outcome> {
+        let refused = |refusal| Err(self.recorded(port, Outcome::Refused(refusal)));
+        let Some(project) = tickets::project_word() else {
+            return refused(Refusal::Unsupported);
+        };
+        let Some(q) = crate::reads_lists::compose_search(&project, words, within, open) else {
+            return refused(Refusal::Invalid);
+        };
+        Ok(Call {
+            arguments: Vec::new(),
+            query: Vec::new(),
+            variables: vec![("q".to_string(), q)],
+            body: None,
+            trigger: None,
+        })
     }
 
     /// A single keyed read through the gates, as [`Handle::read_words`],
@@ -2483,9 +2561,17 @@ impl wit_site::Guest for Site {
 
     /// The words the component writes for `marker`, the one render's
     /// bytes ([`MARKER_RENDER`]); `""` for a marker the table cannot
-    /// write, a project's own among them, which is never asked.
+    /// write, and `""` for a project's own, of the three 1.0 forms or
+    /// not: the frozen port rule (tehas-factory console/ports/src/
+    /// marker.rs at writable, console/ports/src/site.rs at marker_text)
+    /// keeps a project's served text the consumer's, its words riding
+    /// the comment's raw body. The write road ([`marked_with`],
+    /// `markers_edit::render`) is what writes their bytes.
     fn marker_text(marker: wit_site::Marker) -> String {
-        MARKER_RENDER(&marker).unwrap_or_default()
+        match marker {
+            wit_site::Marker::Project(_) => String::new(),
+            _ => MARKER_RENDER(&marker).unwrap_or_default(),
+        }
     }
 
     /// The items `text` names, in the order they stand: whole pages on

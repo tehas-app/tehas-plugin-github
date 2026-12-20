@@ -5,9 +5,9 @@
     "IssueFirst",
     "BodyEdit",
     "repos.get",
-    "OpenWorkEvents",
-    "OpenWorkChanges",
-    "OpenWorkEventsChanges"
+    "IssueEventsLast",
+    "IssuesWithClosers",
+    "OneTicketNotes"
   ],
   "entry_rows": [
     "board.work-item",
@@ -15,7 +15,14 @@
     "board.work-item-edit",
     "board.work-item-seen",
     "board.work-item-events",
-    "board.work-item-changes",
-    "board.work-item-events-changes"
+    "board.work-item-closers"
+  ],
+  "row_reads": [
+    "issues.get",
+    "IssueFirst",
+    "BodyEdit",
+    "repos.get",
+    "IssueEventsLast",
+    "IssuesWithClosers"
   ]
 }
