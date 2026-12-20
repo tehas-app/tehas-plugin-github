@@ -332,13 +332,17 @@ pub fn search_words(
 /// caller's `words`, the place of `within` and the state of `open`:
 /// the repository qualifier first and whole, the item kind word beside
 /// it, the place and state words where named, and each word of the
-/// caller after, one word apiece. A word the site could read as
-/// syntax — a qualifier, an exclusion, an operator, a group — stands
-/// quoted, so it never widens the repository qualifier nor stands in
-/// its place; the caller's own quotes are dropped. `None` when no word
+/// caller after, one word apiece. Every word but one of plain ASCII
+/// letters and digits stands quoted: the site cannot read it as syntax,
+/// so it never widens the repository qualifier nor stands in its place,
+/// and the host's gate, which takes neither an accented letter nor an
+/// apostrophe outside quotes, lets it through. The caller's own quotes
+/// are dropped, and so is a word no quotes can carry ([`sendable`]). The
+/// string is cut at whole words to the mapping's rule for the search
+/// word. Each word left out only widens the search, so a caller that
+/// looks for one title compares the hits with it. `None` when no word
 /// of the caller stands: nothing is asked of a search that names
-/// nothing to look for, nor one whose whole string breaks the mapping's
-/// rule for the search word. The body of the factory's compose search,
+/// nothing to look for. The body of the factory's compose search,
 /// kept here as one plain function so the factory side ports it by name.
 pub fn compose_search(
     project: &str,
@@ -357,36 +361,55 @@ pub fn compose_search(
         None => {}
     }
     let mut any = false;
-    for word in words.split_whitespace() {
+    for word in words.split(|c: char| c.is_whitespace() || parts_words(c)) {
         let word = word.replace('"', "");
-        if word.is_empty() {
+        if !word.contains(char::is_alphanumeric) || !word.chars().all(sendable) {
             continue;
         }
-        any = true;
-        q.push(' ');
-        if site_syntax(&word) {
-            q.push('"');
-            q.push_str(&word);
-            q.push('"');
+        let longer = if plain_word(&word) {
+            format!("{q} {word}")
         } else {
-            q.push_str(&word);
+            format!("{q} \"{word}\"")
+        };
+        if routes::check_value("text(255)", &longer).is_ok() {
+            q = longer;
+            any = true;
+        } else if any {
+            break;
         }
     }
-    if !any || routes::check_value("text(255)", &q).is_err() {
-        return None;
-    }
-    Some(q)
+    any.then_some(q)
 }
 
-/// Whether the site could read `word` as more than a word: a qualifier,
-/// an exclusion, an operator or a group. Such a word of the caller
-/// stands quoted, never widening the repository qualifier.
-fn site_syntax(word: &str) -> bool {
-    word.contains([':', '(', ')', '\\'])
-        || word.starts_with(['-', '+', '@', '#', '>', '<'])
-        || ["AND", "OR", "NOT"]
+/// Whether a word may stand unquoted: plain ASCII letters and digits, and
+/// none of the site's three operators.
+fn plain_word(word: &str) -> bool {
+    word.bytes().all(|b| b.is_ascii_alphanumeric())
+        && !["AND", "OR", "NOT"]
             .iter()
             .any(|op| word.eq_ignore_ascii_case(op))
+}
+
+/// Whether `c` ends a word though it is no space: the backslash, the
+/// dashes, the ellipsis and the double quotation marks. The gate takes
+/// none of them, and what stands on either side is a word of its own.
+fn parts_words(c: char) -> bool {
+    matches!(
+        c,
+        '\\' | '\u{2010}'..='\u{2015}' | '\u{2026}' | '\u{201c}'..='\u{201f}' | '\u{ab}' | '\u{bb}'
+    )
+}
+
+/// Whether the gate takes `c` between quotes: printable ASCII, and any
+/// other letter or digit but the few that show as nothing.
+fn sendable(c: char) -> bool {
+    matches!(c, ' '..='~')
+        || (!c.is_ascii()
+            && c.is_alphanumeric()
+            && !matches!(
+                c,
+                '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{3164}' | '\u{ffa0}'
+            ))
 }
 
 /// The words of one call of the component alone: the arguments, query

@@ -1209,6 +1209,54 @@ fn the_composed_search_string_carries_the_repository_qualifier_first_and_whole()
     );
 }
 
+/// Every word of other than plain letters and digits goes out quoted, so
+/// that the host's gate takes a title as a person writes it: with an
+/// accented letter, an apostrophe or a bracket. A dash, an ellipsis or a
+/// backslash ends a word, and a word no quotes can carry is left out.
+#[test]
+fn a_title_of_any_letters_is_searched_for() {
+    let title = |words: &str| {
+        reads_lists::compose_search(PROJECT, words, wit::Within::Titles, None).map(|q| {
+            q.strip_prefix(&format!("repo:{PROJECT} is:issue in:title "))
+                .expect("the component's own words first")
+                .to_string()
+        })
+    };
+    for (words, want) in [
+        ("Café menu isn't shown", "\"Café\" menu \"isn't\" shown"),
+        ("Näyttö ei päivity", "\"Näyttö\" ei \"päivity\""),
+        (
+            "read [draft] 100% of a+b",
+            "read \"[draft]\" \"100%\" of \"a+b\"",
+        ),
+        ("Login — broken…again", "Login broken again"),
+        ("keep C:\\temp open", "keep \"C:\" temp open"),
+        ("ship \u{1f680} a - b now", "ship a b now"),
+        ("it\u{2019}s late", "late"),
+    ] {
+        assert_eq!(title(words).as_deref(), Some(want), "{words}");
+    }
+    assert_eq!(title("\u{1f680} -"), None, "no word to look for");
+}
+
+/// A long title is cut at a whole word to what one search string holds,
+/// counted in bytes, and a word too long for it alone is passed by.
+#[test]
+fn a_long_title_is_searched_for_by_its_first_words() {
+    let whole = format!("{}end", "käyttäjä ".repeat(40));
+    let search =
+        |words: &str| reads_lists::compose_search(PROJECT, words, wit::Within::Titles, None);
+    let q = search(&whole).expect("the words that fit");
+    assert!(q.len() <= 255, "{}", q.len());
+    assert!(
+        q.len() + " \"käyttäjä\"".len() > 255,
+        "no room is left over"
+    );
+    assert!(q.ends_with(" \"käyttäjä\""), "{q}");
+    let q = search(&format!("{} short", "x".repeat(300))).expect("the word that fits");
+    assert!(q.ends_with(" in:title short"), "{q}");
+}
+
 /// The recent search walk's first ask carries the composed string as
 /// its one given word and no `first` of the component's: the host fills
 /// the `first` from the call in flight and holds the answer to it, so
