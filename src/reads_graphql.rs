@@ -2783,21 +2783,17 @@ fn kinds_answer(body: &[u8]) -> Read<wit_site::WholeKind> {
 /// holds none of ours where its name no mark can have, the held mark
 /// where the node stands whole, and the word for why it is no value:
 /// the id it keeps through a rename, the name as the site spells it,
-/// and a held mark whose coming time the site gives must give it in
-/// the site's own shape (the document selects it; the world's held
-/// mark carries no word for it, so it is read for its shape alone).
+/// and the time it was made where the site gives one, in the site's own
+/// shape (both documents of the marks select it).
 fn mark_held_of(node: &Value) -> Read<Option<wit_site::MarkHeld>> {
     let id = text(node, "id").filter(|s| !s.is_empty())?;
     let Some(mark) = mark_of(text(node, "name")?) else {
         return Some(Ok(None));
     };
-    may_read_time(node, "createdAt")?;
     Some(Ok(Some(wit_site::MarkHeld {
         mark,
         id: id.to_string(),
-        // The making time is the site's to keep; the read may see
-        // the word and holds none.
-        created: None,
+        created: may_read_time(node, "createdAt")?,
     })))
 }
 

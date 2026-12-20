@@ -3259,10 +3259,10 @@ fn a_part_has_its_title_and_a_held_mark_its_time() {
         page.nodes.into_iter().flatten().collect();
     assert_eq!(marks.len(), 1, "the mark stands");
     assert_eq!(marks[0].id, "LA_1", "the id the answer gave");
-    assert!(
-        marks[0].created.is_none(),
-        "a mark-held answers empty where the site says a time: {:?}",
-        marks[0].created
+    assert_eq!(
+        marks[0].created,
+        Some(1_770_022_800),
+        "2026-02-02T09:00:00Z, when the label was made"
     );
 }
 

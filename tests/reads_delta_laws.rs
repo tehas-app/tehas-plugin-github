@@ -932,6 +932,62 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
     assert_eq!(second.next, format!("v1 changes i={T2}:9 c={T3}:502 p=-"));
 }
 
+/// A delta that says more holds something: where a standing comment left
+/// a pass nothing to give, the list is read again at once, and gives the
+/// change with its comment. Where the list does not give the change then
+/// either, no more is said to wait, and the cursor still stands before
+/// the comment.
+#[test]
+fn a_delta_that_says_more_is_never_empty() {
+    let place = format!("v1 changes i={T1}:8 c=- p=-");
+    let read = |second: Vec<Value>| {
+        let page = |nodes| Ok(answered(Vec::new(), body(&changes_page(nodes, None))));
+        let comment = json!([comment_row(502, 9, "on the new shape", S3)]);
+        let mut host = Fake::default()
+            .answer("deltas.changes", page(vec![pr_node(8, S1)]))
+            .answer("deltas.changes", page(second))
+            .with("deltas.comments", body(&comment))
+            .with("pulls.get", body(&json!({"number": 9, "updated_at": S2})));
+        let delta = reads_delta::changes(&mut host, &instance(), Some(&place), 5).expect("a delta");
+        (delta, host.count("deltas.changes"))
+    };
+    let (delta, reads) = read(vec![pr_node(8, S1), pr_node(9, S2)]);
+    assert_eq!((delta.changes.len(), delta.comments.len()), (1, 1));
+    assert!(!delta.more);
+    assert_eq!(reads, 2);
+
+    let (delta, reads) = read(vec![pr_node(8, S1)]);
+    assert!(delta.changes.is_empty() && delta.comments.is_empty());
+    assert!(!delta.more, "an empty delta says nothing waits");
+    assert_eq!(delta.next, place);
+    assert_eq!(reads, 2, "read once more and not again");
+}
+
+/// The same for the blueprints.
+#[test]
+fn a_blueprint_delta_that_says_more_is_never_empty() {
+    let place = format!("v1 blueprints i={T1}:7 c=- p=-");
+    let page = |nodes| Ok(answered(Vec::new(), body(&issues_page(nodes, None))));
+    let mut host = Fake::default()
+        .answer("deltas.issues", page(vec![issue_node(7, S1, "a", None)]))
+        .answer(
+            "deltas.issues",
+            page(vec![
+                issue_node(7, S1, "a", None),
+                issue_node(9, S2, "b", None),
+            ]),
+        )
+        .with(
+            "deltas.comments",
+            body(&json!([comment_row(502, 9, "a word", S3)])),
+        )
+        .with("issues.get", body(&json!({"number": 9, "updated_at": S2})));
+    let delta =
+        reads_delta::blueprints(&mut host, &instance(), Some(&place), 5).expect("the delta");
+    assert_eq!((delta.blueprints.len(), delta.comments.len()), (1, 1));
+    assert!(!delta.more);
+}
+
 // Fault three of tehas-factory#5006: a read with no cursor applies the
 // page cap before it reads every page, and answers what it has, with
 // more: a follower gets its first cursor.
