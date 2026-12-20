@@ -2,10 +2,12 @@
   "name": "tickets.recent",
   "reads": [
     "SearchIssues",
-    "SearchIssuesPage"
+    "SearchIssuesPage",
+    "tickets.targets"
   ],
   "entry_rows": [
     "tickets.recent",
-    "tickets.recent-pages"
+    "tickets.recent-pages",
+    "tickets.targets"
   ]
 }

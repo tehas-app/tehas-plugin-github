@@ -6,7 +6,8 @@
     "writes": 0,
     "operations": [
       "SearchIssues",
-      "SearchIssuesPage"
+      "SearchIssuesPage",
+      "tickets.targets"
     ]
   },
   "served": [
