@@ -733,6 +733,7 @@ for pick in "-f operationName=A" "-F operationName=B" "-foperationName=A" "-F=op
   done
   refused api graphql "$pick -f 'query=mutation B{y}'"
   refused api graphql "-f 'query=mutation B{y}' $pick"
+  refused api graphql "$pick -f 'query=mutation B{y} query A{x}'"
   for call in "api graphql $pick -f 'query=query A{x} query C{z}'" "api graphql -f 'query=query A{x} query C{z}' $pick"; do
     stub_reset
     answer 1 "the answer" "" 0
