@@ -724,6 +724,46 @@ for call in "api graphql -X POST -f 'query=query{mutationType}'" "api graphql -X
   "api graphql -X POST --input q.json" "api graphql -X POSTS -f 'query=query{x}'" "api graphql -X GET -f 'query=query{x}mutation{y}'" \
   "api graphql -X POST -X GET -f 'query=query{x}'" "api graphql -f 'query=mutation{x}' -f 'query=query{x}'"; do unread "$call"; done
 
+t_case "read-only: beside operationName a document is a known write only when it begins with the mutation"
+two='query A{x} mutation B{y}'
+for pick in "-f operationName=A" "-F operationName=B" "-foperationName=A" "-F=operationName=B" "--raw-field operationName=A" "--field=operationName=B"; do
+  for call in "api graphql $pick -f 'query=$two'" "api graphql -f 'query=$two' $pick" "api graphql -X POST -F 'query=$two' $pick"; do
+    unread "$call"
+    t_contains "$(cat "$T/shim.err")" "and operationName picks the operation: "
+  done
+  refused api graphql "$pick -f 'query=mutation B{y}'"
+  refused api graphql "-f 'query=mutation B{y}' $pick"
+  refused api graphql "$pick -f 'query=mutation B{y} query A{x}'"
+  for call in "api graphql $pick -f 'query=query A{x} query C{z}'" "api graphql -f 'query=query A{x} query C{z}' $pick"; do
+    stub_reset
+    answer 1 "the answer" "" 0
+    ro_shim "$call"
+    t_eq "$t_rc" 0
+    t_eq "$(cat "$T/shim.out")" "the answer"
+  done
+done
+refused api graphql "-f 'query=$two'"
+
+t_case "read-only: a document over 16 KB with the word is held unread, one of 16 KB is read"
+pad=$(printf '%16371s' '') less=$(printf '%16364s' '')
+refused api graphql "-f 'query=mutation B{y}$pad'"
+refused api graphql "-f 'query=query{x} mutation{y}$less'"
+for call in "api graphql -f 'query=mutation B{y}$pad '" "api graphql -f 'query=query{x} mutation{y}$less '"; do
+  unread "$call"
+  t_contains "$(cat "$T/shim.err")" "over 16 KB"
+done
+stub_reset
+answer 1 "the answer" "" 0
+ro_shim "api graphql -f 'query=query A{x}$pad$pad'"
+t_eq "$t_rc" 0
+t_eq "$(cat "$T/shim.out")" "the answer"
+
+t_case "read-only: the guard is the one of the factory's two gh shims, word for word"
+# From the marker the guard asks to the line that answers a write. The factory's
+# test/shim_read_only_test.sh names this sum for its own two: the three change
+# together.
+t_eq "$(sed -n '/^if .*TEHAS_READ_ONLY:-0/,/^  if .*write" \]; then$/p' "$shim" | sha256sum)" "7888eb47f3e3b1671dc2d84fac34d93bb4a8c6d2dc0eadf22c69e379a78f343e  -"
+
 t_case "without read-only a write goes to gh as before"
 stub_reset
 answer 1 "done" "" 0
