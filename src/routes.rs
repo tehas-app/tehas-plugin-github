@@ -2066,7 +2066,7 @@ mod tests {
                 {{"name":"no","ty":"bigid","source":"adapter"}}]}}]}}"#
             )
         };
-        for op in ["blueprints.repo_asset", "blueprints.repo_file", "code_host.commit_archive"] {
+        for op in PROJECT_FOLDER_ROUTES {
             assert!(
                 load(&text(op)).is_ok(),
                 "{op}: the folder word is the instance's own on its route"

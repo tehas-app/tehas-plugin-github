@@ -851,11 +851,11 @@ fn the_all_of_dots_part_refuses_the_image_name_alone() {
 #[test]
 fn the_upload_figure_passes_twenty_digits_and_refuses_twenty_one() {
     let twenty = "1".repeat(20);
-    let got = plan(&format!("https://github.com/user-attachments/files/{twenty}/a.png"))
-        .expect("twenty digits is the figure's own");
+    let base = "https://github.com/user-attachments/files";
+    let got = plan(&format!("{base}/{twenty}/a.png")).expect("the figure's own twenty digits");
     assert_eq!(got.method, "fetch-files");
     assert!(
-        plan(&format!("https://github.com/user-attachments/files/{twenty}1/a.png")).is_none(),
+        plan(&format!("{base}/{twenty}1/a.png")).is_none(),
         "the twenty first digit was let into the figure"
     );
 }
