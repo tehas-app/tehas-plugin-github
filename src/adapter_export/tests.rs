@@ -289,6 +289,9 @@ const COMPOSING_LAWS: &[&str] = &[
     // number: composed answers of the number word, no recording gives
     // a whole forward page or the disagreeing number.
     "changed_files_asks_the_number_it_was_given_and_no_other_word",
+    "changed_files_walks_every_page_under_the_mark_of_the_page_before",
+    "changed_files_past_a_bound_are_cut_and_no_page_follows",
+    "changed_files_that_fail_or_disagree_in_the_middle_are_not_answered",
     "the_activity_requests_carry_the_number_and_hold_the_answer_to_it",
     // The person's own read beside the stored query (tehas-
     // app/tehas-plugin-github#296): the factory arm of `me` answers the

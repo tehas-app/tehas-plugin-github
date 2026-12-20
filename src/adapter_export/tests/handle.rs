@@ -2812,15 +2812,17 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
                 "tehas-app/tehas-plugin-github#57",
             ),
             // a_change_whose_edited_comment_the_walk_holds_not_is_refused
-            // and a_change_with_files_running_to_a_second_page_is_cut
-            // (tests/reads_issue_laws.rs)
+            // and a_change_of_as_many_files_as_the_site_lists_is_cut
+            // (tests/reads_issue_laws.rs), and
+            // changed_files_past_a_bound_are_cut_and_no_page_follows
+            // (src/adapter_export/tests/code_host.rs)
             (
                 "code_host.change with a conversation comment the edits walk holds not, or one whose newest version is deleted or names no text",
                 "tehas-app/tehas-plugin-github#57",
             ),
             (
-                "code_host.change with files that run to a second page",
-                "tehas-app/tehas-plugin-github#57",
+                "code_host.change and code_host.changed-files of a change of 3000 files or more",
+                "tehas-app/tehas-plugin-github#316",
             ),
         ];
     let rows = super::recorded_transport::refused_ask_rows();

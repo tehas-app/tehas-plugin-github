@@ -52,7 +52,8 @@ struct Fake {
     /// which carries the number and its page mark
     /// (tehas-app/tehas-plugin-github#133), and the board's files
     /// question of the change read, which carries the change's own
-    /// number (tehas-app/tehas-plugin-github#305).
+    /// number (tehas-app/tehas-plugin-github#305) and its page mark
+    /// (tehas-app/tehas-plugin-github#316).
     vars: Vec<(String, Vec<(String, String)>)>,
 }
 
@@ -117,7 +118,9 @@ impl Ask for Fake {
         // the cursor the last page gave
         // (tehas-app/tehas-plugin-github#133), and the board's files
         // question of the change read, which carries the change's own
-        // number (tehas-app/tehas-plugin-github#305).
+        // number (tehas-app/tehas-plugin-github#305) and, past the first
+        // page, the mark the last page gave
+        // (tehas-app/tehas-plugin-github#316).
         if operation == "BodyEdit" {
             assert_eq!(
                 call.variables.len(),
@@ -129,14 +132,12 @@ impl Ask for Fake {
                 "the carried word is the number"
             );
         } else if operation == "BoardMoreFiles" {
-            assert_eq!(
-                call.variables.len(),
-                1,
-                "the board files question carries its number alone"
-            );
-            assert_eq!(
-                call.variables[0].0, "number",
-                "the carried word is the number"
+            assert!(
+                (1..=2).contains(&call.variables.len())
+                    && call.variables[0].0 == "number"
+                    && call.variables.get(1).is_none_or(|(k, _)| k == "files"),
+                "the files question carries the number and, past the first page, the mark: {:?}",
+                call.variables
             );
         } else if operation == "IssueCommentEdits" {
             assert!(
@@ -1963,8 +1964,9 @@ fn a_change_past_the_bound_or_the_sites_files_bound_is_cut_alone() {
     assert_eq!(host.operations(), ["pulls.get"]);
 }
 
-/// The files run to a second page the host cannot ask: the read is the
-/// cut, and it does not answer half the files as the whole.
+/// The files run to a second page and the first names no mark to ask it
+/// by: the read is the cut, and it does not answer half the files as the
+/// whole.
 #[test]
 fn a_change_with_files_running_to_a_second_page_is_cut() {
     let mut host = Fake::default();
@@ -1985,6 +1987,107 @@ fn a_change_with_files_running_to_a_second_page_is_cut() {
         host.operations(),
         ["pulls.get", "tickets.notes", "BoardMoreFiles"],
         "the read stops at the files it cannot complete"
+    );
+}
+
+/// The files pages of a change of `total` files, a hundred a page, each
+/// but the last naming the mark of the next.
+fn files_pages(total: usize) -> Vec<Vec<u8>> {
+    let last = total.div_ceil(100);
+    (1..=last)
+        .map(|page| {
+            let nodes: Vec<Value> = ((page - 1) * 100..total.min(page * 100))
+                .map(|n| serde_json::json!({ "path": format!("src/f{n}.rs"), "additions": 1, "deletions": 0 }))
+                .collect();
+            serde_json::to_vec(&serde_json::json!({
+                "data": { "repository": { "pullRequest": { "files": {
+                    "totalCount": total,
+                    "pageInfo": { "hasNextPage": page < last, "endCursor": format!("F{page}") },
+                    "nodes": nodes,
+                }}}}
+            }))
+            .expect("JSON")
+        })
+        .collect()
+}
+
+/// The fake of a change of `total` files, its files on their pages and
+/// the rest of it whole.
+fn change_of_files(total: usize) -> Fake {
+    let pull = pull_body(&[("changed_files", serde_json::json!(total))]);
+    let mut host = Fake::default()
+        .with("pulls.get", pull)
+        .with("tickets.notes", notes_body(2, 901))
+        .with("pulls.reviews", reviews_body())
+        .with("pulls.review_comments", review_notes_body())
+        .with("ChangeEdits", edits_body(HEAD, "2026-11-03T11:00:00Z"));
+    for page in files_pages(total) {
+        host = host.with("BoardMoreFiles", page);
+    }
+    host
+}
+
+/// The files of a change are read to their last page, each page after
+/// the first by the mark the page before gave, and over more than one
+/// page the pull request is read again
+/// (tehas-app/tehas-plugin-github#316): a hundred files are one page, a
+/// hundred and one are two, and the most the read takes are thirty.
+#[test]
+fn a_change_is_read_with_every_page_of_its_files() {
+    for (total, pages, pulls) in [(100, 1, 1), (101, 2, 2), (2999, 30, 2)] {
+        let mut host = change_of_files(total);
+        let change = reads_issue::change(&mut host, "7", 5000)
+            .unwrap_or_else(|why| panic!("{total} files: {why:?}"));
+        let paths: Vec<String> = change.files.into_iter().map(|f| f.path).collect();
+        let want: Vec<String> = (0..total).map(|n| format!("src/f{n}.rs")).collect();
+        assert!(paths == want, "{total} files, in the site's order");
+        let asked = |name: &str| host.operations().iter().filter(|op| **op == name).count();
+        assert_eq!(asked("BoardMoreFiles"), pages, "{total} files");
+        assert_eq!(asked("pulls.get"), pulls, "{total} files");
+        let marks: Vec<Option<String>> = host
+            .vars
+            .iter()
+            .filter(|(op, _)| op == "BoardMoreFiles")
+            .map(|(_, words)| words.get(1).map(|(_, mark)| mark.clone()))
+            .collect();
+        let want: Vec<Option<String>> = (0..pages)
+            .map(|page| (page > 0).then(|| format!("F{page}")))
+            .collect();
+        assert_eq!(marks, want, "{total} files");
+    }
+}
+
+/// GitHub lists at most 3000 files, so a change that has as many may
+/// have more: it is the cut, with no page asked.
+#[test]
+fn a_change_of_as_many_files_as_the_site_lists_is_cut() {
+    let mut host = change_of_files(3000);
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 5000).err(),
+        Some(Outcome::Unread(Unread::Cut))
+    );
+    assert_eq!(host.operations(), ["pulls.get"]);
+}
+
+/// A page of the files that fails in the middle fails the change with
+/// its own word, and no page is asked after it.
+#[test]
+fn a_change_whose_files_fail_in_the_middle_is_not_answered() {
+    let mut host = change_of_files(250);
+    let queue = host.answers.get_mut("BoardMoreFiles").expect("the pages");
+    queue[1] = Err(Outcome::Forbidden);
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 5000).err(),
+        Some(Outcome::Forbidden)
+    );
+    assert_eq!(
+        host.operations(),
+        [
+            "pulls.get",
+            "tickets.notes",
+            "BoardMoreFiles",
+            "BoardMoreFiles"
+        ]
     );
 }
 

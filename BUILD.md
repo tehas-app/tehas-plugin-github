@@ -221,10 +221,15 @@ recorded; the notes answer a ticket named by its key text
 `Refused(Invalid)`, recorded. An answer of an issue or a pull request of
 another number than the one asked is `Unread(Inconsistent)`, recorded.
 The changed files read checks its key alone: its document selects no
-number of its change. The reads keyed by a ref's name (the tag resolve,
-the branch and the branch checks) check the name before any request, by
-the mapping's rule for the document's `ref` argument, which the host
-fills with the name under `refs/tags/` or `refs/heads/`: a name whose
+number of its change. It reads every page of 100 files, and so does the
+read of a change whole, up to a bound: GitHub lists at most 3000 files of
+a pull request, so a list that is that long may hide the rest of it, and
+a change of 3000 files or more is `Unread(Cut)`, as one of more files
+than the caller's own bound is, never a part of the list. The reads
+keyed by a ref's name (the tag resolve, the branch and the branch
+checks) check the name before any request, by the mapping's rule for the
+document's `ref` argument, which the host fills with the name under
+`refs/tags/` or `refs/heads/`: a name whose
 ref breaks it is `Refused(Invalid)`, recorded; and an answer of a ref of
 another name than the one asked, even one that differs in case alone, is
 `Unread(Inconsistent)`, recorded. The hold comes first: no word that

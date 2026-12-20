@@ -17,6 +17,8 @@
 //! `last_comments`, `whole_comments`, `comments_from`) and `ticket.rs`
 //! (`GitHub::ticket`), each cited where its rule is kept.
 
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 use tehas_ports::{Outcome, Refusal, Unread};
 
@@ -113,17 +115,20 @@ fn question() -> Call {
 }
 
 /// The words of a persisted question that names its change: the number
-/// stands as the component's own word, the one word the board
-/// document's route lets the component give (the files read of the code
-/// host carries the same one number with its request,
-/// `adapter_export::code_host`'s `changed_files`); the host fills the
+/// stands as the component's own word, and past the first page the mark
+/// the page before gave stands beside it, the two words the board
+/// document's route lets the component give; the host fills the
 /// repository's words from the instance alone, and the first page names
-/// no cursor.
-fn question_numbered(number: u64) -> Call {
+/// no mark.
+fn files_question(number: u64, mark: Option<&str>) -> Call {
+    let mut variables = vec![("number".to_string(), number.to_string())];
+    if let Some(mark) = mark {
+        variables.push(("files".to_string(), mark.to_string()));
+    }
     Call {
         arguments: Vec::new(),
         query: Vec::new(),
-        variables: vec![("number".to_string(), number.to_string())],
+        variables,
         body: None,
         trigger: None,
     }
@@ -1335,10 +1340,11 @@ pub const PULL_REVIEWS: &str = "pulls.reviews";
 /// A page of the pull request's review comments.
 pub const PULL_NOTES: &str = "pulls.review_comments";
 
-/// A change's files, one page of the board document, asked with the
+/// A change's files, a page of the board document, asked with the
 /// change's own number: the route's `number` is a word of this
 /// component, of the kind the table names number and not optional, and
-/// the first page of the walk names no cursor.
+/// its `files` is the mark of the page before, which the first page of
+/// the walk does not name.
 pub const BOARD_FILES: &str = "BoardMoreFiles";
 
 /// What the pull request's rest read does not give, one persisted
@@ -1368,10 +1374,19 @@ const LIST_PAGES_MAX: usize = 10;
 /// bound (`port/code_host/change.rs`, `NOTE_PAGES_MAX`).
 const NOTE_PAGES_MAX: usize = 30;
 
-/// The most files the site's files answer ever holds in reach of one
-/// read; past it the change is the cut (`port/code_host/change.rs`,
-/// `FILES_MAX`).
+/// The most files GitHub lists of a pull request: its REST description
+/// says a list of files holds at most 3000. A list that is that long may
+/// hide the rest of it, so it is the cut, never the whole
+/// (`port/code_host/change.rs`, `FILES_MAX`).
 const FILES_MAX: usize = 3000;
+
+/// The most pages of files one walk turns: as many as hold the most
+/// files the site lists.
+const FILE_PAGES_MAX: usize = FILES_MAX.div_ceil(PER_PAGE);
+
+/// Where the files document asks its one change.
+const ASKED_PULL: reads_graphql::Asked =
+    reads_graphql::Asked::Vouched(&["repository", "pullRequest"]);
 
 /// The words of a call that asks one page of a numbered list: the page
 /// size and the page, both under the routes' `number` rule.
@@ -1410,7 +1425,7 @@ fn change_once<A: Ask>(
     if stamp.comments > bound || stamp.files > bound {
         return Err(unread(Unread::Cut));
     }
-    if stamp.files > FILES_MAX {
+    if stamp.files >= FILES_MAX {
         return Err(unread(Unread::Cut));
     }
     let mut spread = false;
@@ -1427,15 +1442,10 @@ fn change_once<A: Ask>(
     answer_touched(host, number, &mut comments, &owed, |host| {
         change_conversation(host, number, &stamp)
     })?;
-    // The files: one page of the board document, which must hold the
-    // count. The ask carries the change's own number, the word the
-    // route demands of this component (tehas-app/tehas-plugin-github#305),
-    // the files read of the code host carries the same, and the
-    // first page names no cursor; the page that says more follows is
-    // the cut, for its next page asks its cursor, which is no word the
-    // host fills.
-    let answer = host.ask(BOARD_FILES, question_numbered(number))?;
-    let files = reads_graphql::changed_files(&answer.body).map_err(unread)?;
+    // The files: the pages of the board document to the last one, which
+    // together must hold the count.
+    spread |= stamp.files > PER_PAGE;
+    let files = files_whole(host, number, bound)?;
     if files.len() != stamp.files {
         return Err(unread(Unread::Inconsistent));
     }
@@ -1572,6 +1582,77 @@ fn change_once<A: Ask>(
         reviews: reviews.into_iter().map(|(_, review)| review).collect(),
         comments,
     })
+}
+
+/// The files pull request `no` changes, whole up to `bound`
+/// ([`files_whole`]); the number is checked before any request.
+pub fn changed_files<A: Ask>(
+    host: &mut A,
+    no: &str,
+    bound: u32,
+) -> Result<wit_site::WholeChangedFile, Outcome> {
+    files_whole(host, asked_number(no)?, bound as usize)
+}
+
+/// The files of a change, every page of the board document, each after
+/// the first asked by the mark the page before gave
+/// (tehas-app/tehas-plugin-github#316). The first page says the count:
+/// more files than `bound`, or as many as the site lists at most
+/// ([`FILES_MAX`]), is `Unread(Cut)` with no page after it, and so is a
+/// page that says more and names no mark. Every page must say the same
+/// count, every path and every mark stands once, and the pages together
+/// hold the count, or the read is `Unread(Inconsistent)`; a change that
+/// went between two pages is the same word. A mark that breaks the
+/// mapping's rule is `Refused(Invalid)` before the ask that would carry
+/// it. A page that fails fails the read: no part of the list is ever
+/// handed over. The document's answer names no number of its change, so
+/// the number each ask carries is the hold there is.
+fn files_whole<A: Ask>(
+    host: &mut A,
+    number: u64,
+    bound: usize,
+) -> Result<wit_site::WholeChangedFile, Outcome> {
+    let mut files: wit_site::WholeChangedFile = Vec::new();
+    let mut paths: BTreeSet<String> = BTreeSet::new();
+    let mut marks: BTreeSet<String> = BTreeSet::new();
+    let mut total: Option<u64> = None;
+    let mut mark: Option<String> = None;
+    for _ in 1..=FILE_PAGES_MAX {
+        let answer = host.ask(BOARD_FILES, files_question(number, mark.as_deref()))?;
+        if mark.is_none() && reads_graphql::holds_none(&answer.body, ASKED_PULL) {
+            return Err(Outcome::NotFound);
+        }
+        let page = match reads_graphql::board_more_files(&answer.body).map_err(unread)? {
+            Some(page) => page,
+            None if mark.is_none() => return Err(unread(Unread::Malformed)),
+            None => return Err(unread(Unread::Inconsistent)),
+        };
+        if *total.get_or_insert(page.total) != page.total {
+            return Err(unread(Unread::Inconsistent));
+        }
+        if page.total > bound as u64 || page.total >= FILES_MAX as u64 {
+            return Err(unread(Unread::Cut));
+        }
+        for file in page.files {
+            if !paths.insert(file.path.clone()) {
+                return Err(unread(Unread::Inconsistent));
+            }
+            files.push(file);
+        }
+        if !page.more {
+            if files.len() as u64 != page.total {
+                return Err(unread(Unread::Inconsistent));
+            }
+            return Ok(files);
+        }
+        let next = page.cursor.ok_or(unread(Unread::Cut))?;
+        routes::check_value("cursor", &next).map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+        if !marks.insert(next.clone()) {
+            return Err(unread(Unread::Inconsistent));
+        }
+        mark = Some(next);
+    }
+    Err(unread(Unread::Cut))
 }
 
 /// The review bodies of pull request `no`, as the factory reads them
