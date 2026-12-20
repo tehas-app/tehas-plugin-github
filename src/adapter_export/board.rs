@@ -337,16 +337,18 @@ fn open_work_carried(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
             return Err(Refusal::Unsupported);
         }
     }
-    board_arms(ask)
+    board_arms(ask, false)
 }
 
 /// The guard of the work item: the ticket read answers the queue page's
 /// shape under its filter alone (the queue page carries no mark, kind
 /// or target, so [`filter_carried`] keeps them off the ticket read), and
-/// the ask's arms as the page holds them ([`board_arms`]).
+/// the ask's arms as the page holds them ([`board_arms`]), and beside
+/// the open closing changes those of every state, which the ticket's own
+/// document answers.
 fn work_item_carried(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
     filter_carried(&ask.filter, Carries::OpenWork)?;
-    board_arms(ask)
+    board_arms(ask, true)
 }
 
 /// Whether two kinds of happening are the one kind: the binding's own
@@ -379,12 +381,13 @@ fn carries_mark(marks: &[world::Mark], asked: &world::Mark) -> bool {
 /// The guard of the ask's arms, shared by the queue page and the work
 /// item, decided before any request: no control ticket (the factory
 /// reads it whole and no reader here vouches its history yet), a history
-/// of the kinds an item type gives, and the closing changes open alone.
+/// of the kinds an item type gives, and the closing changes open alone,
+/// or of every state where `every` says the read's document lists them.
 /// The notes a depth asks are answered by the twins: a window of the
 /// newest, or the whole walked back under the twin's marks. Each
 /// refusal below is the ports' `Refused(Unsupported)`, not an answer of
 /// empty lists the ask never meant.
-fn board_arms(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
+fn board_arms(ask: &wit_site::BoardAsk, every: bool) -> Result<(), Refusal> {
     if ask.control.is_some() {
         return Err(Refusal::Unsupported);
     }
@@ -393,14 +396,11 @@ fn board_arms(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
     }) {
         return Err(Refusal::Unsupported);
     }
-    if ask
-        .changes
-        .as_ref()
-        .is_some_and(|(states, _)| !matches!(states, world::ChangeStates::Open))
-    {
-        return Err(Refusal::Unsupported);
+    match ask.changes {
+        None | Some((world::ChangeStates::Open, _)) => Ok(()),
+        Some((world::ChangeStates::All, _)) if every => Ok(()),
+        Some(_) => Err(Refusal::Unsupported),
     }
-    Ok(())
 }
 
 /// Whether the ask reads the history: a window of it, or a window kept
@@ -1103,9 +1103,9 @@ fn ended(change: &wit_site::ChangeDigest) -> Option<wit_site::At> {
 /// when ended ones fell out of it, more changes than the window being no
 /// fault, while more open ones than the window takes is that ticket's
 /// own `Unread(Cut)`, alone, never a short list handed over as the whole.
-/// `more` stands beside what the page already told. The twin roads read
-/// their closers open alone, so this carries the whole order to the
-/// lists' closers too ([`held_to_window`]).
+/// `more` stands beside what the page already told. The queue page reads
+/// its closers open alone; a ticket's own read of every state and the
+/// lists' closers ([`held_to_window`]) need the whole order.
 pub(super) fn take_closers(
     took: &world::TookChangeDigest,
     window: &wit_site::Window,
@@ -1332,15 +1332,27 @@ impl Board {
     }
 
     /// The ticket's own closers document, asked once: the slot of the
-    /// ticket's number answers, kept to the ask's window.
+    /// ticket's number answers, the open changes or those of every state
+    /// as the ask names them, kept to its window. The two are two
+    /// documents: one that lists the changes closed without a merge counts
+    /// them too, and enough of those would hide an open one from a read
+    /// that never asked for them.
     fn apart_closers(
         &self,
         host: &mut WorkHost,
         number: &str,
+        states: world::ChangeStates,
         window: &wit_site::Window,
     ) -> Result<world::TookChangeDigest, Outcome> {
-        let answer = host.ask("IssuesWithClosers", no_words())?;
-        let took = crate::reads_open_work::apart_closers(&answer.body, number)
+        let every = matches!(states, world::ChangeStates::All);
+        let answer = if every {
+            crate::routes::check_value("number", number)
+                .map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+            host.ask("OneTicketClosers", changes_call(&[("number", number)]))?
+        } else {
+            host.ask("IssuesWithClosers", no_words())?
+        };
+        let took = crate::reads_open_work::apart_closers(&answer.body, number, every)
             .map_err(Outcome::Unread)?
             .map_err(Outcome::Unread)?;
         take_closers(&took, window).map_err(Outcome::Unread)
@@ -1541,9 +1553,9 @@ impl wit_site::GuestBoard for Board {
                 .apart_history(&mut host, &ask, &number, &work.ticket.digest.labels)
                 .map_err(|outcome| self.recorded("board", outcome))?;
         }
-        if let Some((_, window)) = &ask.changes {
+        if let Some((states, window)) = &ask.changes {
             work.changes = self
-                .apart_closers(&mut host, &number, window)
+                .apart_closers(&mut host, &number, *states, window)
                 .map_err(|outcome| self.recorded("board", outcome))?;
         }
         // The notes the ask takes, from the one-ticket twin: the newest

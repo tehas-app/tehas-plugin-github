@@ -1360,3 +1360,91 @@ fn the_changes_filter_words_are_refused_unasked_or_taken_by_value() {
         assert!(asked.is_empty(), "{what} asked the site");
     }
 }
+
+/// The notes reviewers left on a pull request's files are asked where
+/// GitHub keeps them, under the pull request's `comments`: GitHub has no
+/// `review-comments` path and answers 404 there. The list and the change
+/// read ask the one route, so both are held to it here.
+#[test]
+fn the_notes_on_the_files_are_asked_where_github_keeps_them() {
+    const NOTES: &str = "/repos/{owner}/{repo}/pulls/{number}/comments";
+    let page = serde_json::json!([{
+        "url": "https://api.github.com/repos/acme/widget/pulls/comments/5001",
+        "pull_request_review_id": 3002,
+        "id": 5001,
+        "path": "a.rs",
+        "line": 12,
+        "original_line": 12,
+        "body": "Rename this.",
+        "created_at": "2026-11-20T10:00:00Z",
+        "updated_at": "2026-11-20T10:00:00Z",
+        "pull_request_url": "https://api.github.com/repos/acme/widget/pulls/7",
+        "html_url": "https://github.com/acme/widget/pull/7#discussion_r5001",
+        "user": {"login": "lee", "id": 9, "type": "User"},
+    }])
+    .to_string()
+    .into_bytes();
+    let (got, asked) = through(vec![ok(&page)], || {
+        CodeHost::default().review_comments("7".to_string(), 100)
+    });
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].path, NOTES);
+    assert_eq!(asked[0].query, page_one());
+    let notes = got.expect("the notes read whole");
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].body, "Rename this.");
+    for row in SERVED_READS {
+        if ["change-notes", "review-comments"].contains(&row.method) {
+            let table = mapping().expect("the committed table reads");
+            let route = table.routes.iter().find(|r| r.operation == row.operation);
+            assert_eq!(
+                route.and_then(|r| r.path.as_deref()),
+                Some(NOTES),
+                "{}",
+                row.method
+            );
+        }
+    }
+}
+
+/// A tag that names no commit is left out of the walked list, and the
+/// count the site gives still holds the walk whole: the pages are
+/// counted by the tags the site listed, not by the ones kept.
+#[test]
+fn the_tags_walk_leaves_out_a_tag_of_no_commit_and_stays_whole() {
+    let page = |more: bool, cursor: Option<&str>, nodes: serde_json::Value| {
+        serde_json::json!({"data": {"repository": {"refs": {
+            "totalCount": 3,
+            "pageInfo": {"hasNextPage": more, "endCursor": cursor},
+            "nodes": nodes,
+        }}}})
+        .to_string()
+        .into_bytes()
+    };
+    let first = page(
+        true,
+        Some("c1"),
+        serde_json::json!([
+            {"name": "v1", "target": {"__typename": "Commit", "oid": AT}},
+            {"name": "data", "target": {"__typename": "Blob", "oid": AT}},
+        ]),
+    );
+    let second = page(
+        false,
+        None,
+        serde_json::json!([{"name": "v2", "target": {
+            "__typename": "Tag",
+            "oid": AT,
+            "tagger": {"date": "2026-11-17T17:08:32+02:00"},
+            "target": {"__typename": "Commit", "oid": AT},
+        }}]),
+    );
+    let (got, asked) = through(vec![ok(&first), ok(&second)], || {
+        CodeHost::default().tags(100)
+    });
+    assert_eq!(asked.len(), 2, "two pages, and no second walk");
+    let tags = got.expect("the list reads whole");
+    let names: Vec<&str> = tags.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["v1", "v2"]);
+    assert_eq!(tags[1].at, Some(1_794_928_112), "15:08:32 in UTC");
+}

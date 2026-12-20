@@ -74,6 +74,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "work-item-seen", "repos.get"),
         ("board", "work-item-events", "IssueEventsLast"),
         ("board", "work-item-closers", "IssuesWithClosers"),
+        ("board", "work-item-every-closer", "OneTicketClosers"),
     ];
     let got = served_of("board");
     assert_eq!(got, want);

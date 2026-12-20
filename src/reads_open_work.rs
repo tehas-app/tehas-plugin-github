@@ -519,13 +519,14 @@ fn actor(v: Option<&Value>) -> Option<Option<wit_site::Account>> {
     }
 }
 
-/// The open closing changes a ticket's own closers document holds: the
-/// aliased batch document answers in the slot of the number asked, a
+/// The closing changes a ticket's own closers document holds: the open
+/// ones of `IssuesWithClosers`, or with `every` those of every state of
+/// `OneTicketClosers`. Either answers in the slot of the number asked, a
 /// slot it holds not for it being `Inconsistent`, as is a count its
 /// nodes do not reach; more open changes than the ten is `Cut`.
-pub fn apart_closers(body: &[u8], number: &str) -> Got<Got<wit::TookChangeDigest>> {
+pub fn apart_closers(body: &[u8], number: &str, every: bool) -> Got<Got<wit::TookChangeDigest>> {
     let slots = reads_graphql::closers_slots(body, |node, here| {
-        closing(node, here, CLOSERS_PAGE, "baseRepository")
+        closing(node, here, CLOSERS_PAGE, "baseRepository", every)
     })
     .map_err(|_| Unread::Malformed)?;
     Ok(
@@ -627,7 +628,7 @@ fn item_of(
         }
     }
     if changes {
-        work.changes = take!(closing(node, here, CLOSING_MAX, "repository"));
+        work.changes = take!(closing(node, here, CLOSING_MAX, "repository", false));
     }
     Some(Ok(match busy {
         None => ItemAnswered::Whole(work),
@@ -783,12 +784,12 @@ pub(crate) fn vouches(events: &[Value], carried: &[String]) -> bool {
     })
 }
 
-/// The open changes of this project that the site links as closing the
-/// issue, whole, as the factory's `closing` reads them
+/// The changes of this project that the site links as closing the issue,
+/// whole, as the factory's `closing` reads them
 /// (`port/board/work.rs`): the count its nodes, each change of another
-/// project and every change not open left out, each that stands here
-/// read whole as `open_changes` reads it, in number order and never the
-/// same number twice. A connection the one answer cannot vouch whole is
+/// project left out, and every change not open unless `every` asks for
+/// those too, each that stands here read whole as `open_changes` reads
+/// it, in number order and never the same number twice. A connection the one answer cannot vouch whole is
 /// no answer: more changes than the page asked for are `Cut`, a count
 /// the nodes do not reach is `Inconsistent`, and a change that does not
 /// read whole is the item's own word.
@@ -797,6 +798,7 @@ fn closing(
     here: Option<u64>,
     page: usize,
     base_key: &str,
+    every: bool,
 ) -> Read<wit::TookChangeDigest> {
     let references = node
         .get("closedByPullRequestsReferences")
@@ -809,7 +811,8 @@ fn closing(
     if let Err(word) = reads_graphql::counted(total, nodes.len(), Some(page)) {
         return Some(Err(word));
     }
-    let mut open = Vec::new();
+    let mut kept = Vec::new();
+    let mut open = 0usize;
     for pull in nodes {
         if pull.is_null() {
             // A link the page counts and answers with nothing has no
@@ -831,21 +834,23 @@ fn closing(
         if Some(id) != here {
             continue;
         }
-        if pull.get("state").and_then(Value::as_str)? != "OPEN" {
-            continue;
+        match pull.get("state").and_then(Value::as_str)? {
+            "OPEN" => open += 1,
+            _ if every => {}
+            _ => continue,
         }
-        open.push(take!(reads_graphql::pull_of(pull, here)));
+        kept.push(take!(reads_graphql::pull_of(pull, here)));
     }
     // `number_of` vouched each number a decimal, so each parses.
-    open.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
-    if open.windows(2).any(|w| w[0].no == w[1].no) {
+    kept.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
+    if kept.windows(2).any(|w| w[0].no == w[1].no) {
         return Some(Err(Unread::Inconsistent));
     }
-    if open.len() > CLOSING_MAX {
+    if open > CLOSING_MAX {
         return Some(Err(Unread::Cut));
     }
     Some(Ok(wit::TookChangeDigest {
-        items: open,
+        items: kept,
         more: false,
     }))
 }

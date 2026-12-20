@@ -100,6 +100,10 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_number_named_twice_in_the_walk_is_inconsistent",
     "a_mark_named_twice_in_the_walk_is_inconsistent",
     "the_walk_stops_cut_at_the_eightieth_page",
+    // The price of the open work for each caller by the number of its
+    // open issues, and of thirty numbers asked in parts of ten.
+    "the_open_work_of_every_caller_costs_one_request_for_25_open_issues",
+    "thirty_numbers_asked_in_parts_of_ten_cost_three_requests",
     // The errors of the walked page by their paths and the busy
     // ticket's apart walkback under the marks its document gives.
     "an_error_under_one_issue_of_the_page_fails_that_item_alone_and_the_poll_lives",
@@ -200,6 +204,13 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_recent_tags_page_saying_more_with_nothing_to_say_so_is_the_reads_word",
     // A refused page fails the call, never a short list.
     "a_failing_recent_tags_read_fails_the_call",
+    // The ask of the workshop's ticket page: no recording holds one
+    // ticket with closing changes of every state.
+    "the_ticket_pages_ask_answers_the_closing_changes_of_every_state",
+    // Links past the page, most of them closed without a merge: no
+    // recording holds so many.
+    "closed_links_past_the_page_hide_no_open_change_of_a_ticket",
+    "closed_links_past_the_page_hide_no_merged_change_of_a_batch",
     // The tags read walks its pages under the one walker's rules: the
     // second page asks under the cursor the page before gave; no
     // recording of a two-page answer of Tags stands here yet.
@@ -208,6 +219,8 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_tags_walk_refuses_a_repeat_a_drift_and_cuts_at_the_bound_and_cap",
     // The twice way: a count moving twice leaves the second word.
     "a_tags_count_moving_twice_leaves_the_second_inconsistent_standing",
+    // A tag of no commit, left out of the walk: no recording holds one.
+    "the_tags_walk_leaves_out_a_tag_of_no_commit_and_stays_whole",
     // The windows last walk the walked documents page by page under the
     // component's own cursor: no recording of a two-page answer of
     // IssueEventsLast or PullEventsLast stands here yet, and the marks

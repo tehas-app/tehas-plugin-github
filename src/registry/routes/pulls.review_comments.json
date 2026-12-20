@@ -2,7 +2,7 @@
   "operation": "pulls.review_comments",
   "kind": "rest",
   "method": "GET",
-  "path": "/repos/{owner}/{repo}/pulls/{number}/review-comments",
+  "path": "/repos/{owner}/{repo}/pulls/{number}/comments",
   "origin": "api",
   "keys": [
     [

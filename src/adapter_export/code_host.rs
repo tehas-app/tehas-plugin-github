@@ -204,6 +204,7 @@ impl CodeHost {
         let mut seen: BTreeSet<String> = BTreeSet::new();
         let mut cursors: BTreeSet<String> = BTreeSet::new();
         let mut total: Option<u64> = None;
+        let mut listed = 0usize;
         let mut pages = 0usize;
         let mut cursor: Option<String> = None;
         loop {
@@ -222,6 +223,7 @@ impl CodeHost {
                 Some(pin) if pin != page.total => return Err(Stopped::Drift),
                 Some(_) => {}
             }
+            listed += page.listed;
             for tag in page.tags {
                 if !seen.insert(tag.name.clone()) {
                     return Err(Stopped::Rule(Outcome::Unread(Unread::Inconsistent)));
@@ -247,7 +249,8 @@ impl CodeHost {
             }
             cursor = Some(next);
         }
-        if taken.len() as u64 != total.unwrap_or_default() {
+        // A tag of no commit is listed by the site and left out here.
+        if listed as u64 != total.unwrap_or_default() {
             return Err(Stopped::Drift);
         }
         Ok(taken)

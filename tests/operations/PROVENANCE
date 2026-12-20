@@ -17,4 +17,4 @@
 # of where the texts came from.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = 79e6554f460a30c63ca7e8129265ac6ed3ba171a4aa837075a1d5d4fc74f9372
+operations.sha256 = 24196484ded890625ce7344ff8f1de225e3ab86b2d91a81af5e4a980021143b6

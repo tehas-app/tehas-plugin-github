@@ -7,6 +7,7 @@
     "repos.get",
     "IssueEventsLast",
     "IssuesWithClosers",
+    "OneTicketClosers",
     "OneTicketNotes"
   ],
   "entry_rows": [
@@ -15,7 +16,8 @@
     "board.work-item-edit",
     "board.work-item-seen",
     "board.work-item-events",
-    "board.work-item-closers"
+    "board.work-item-closers",
+    "board.work-item-every-closer"
   ],
   "row_reads": [
     "issues.get",
@@ -23,6 +25,7 @@
     "BodyEdit",
     "repos.get",
     "IssueEventsLast",
-    "IssuesWithClosers"
+    "IssuesWithClosers",
+    "OneTicketClosers"
   ]
 }

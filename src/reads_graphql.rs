@@ -334,6 +334,35 @@ pub(crate) fn from_iso(s: &str) -> Option<i64> {
     Some(days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss)
 }
 
+/// Unix seconds of a `GitTimestamp`, the date git keeps in a tag: the
+/// form of [`from_iso`], whose final `Z` may be the offset of the clock
+/// the tag was made by, as in 2026-11-17T17:08:32+02:00. GitHub converts
+/// every other time to UTC, and never this one. None for any other form.
+fn from_git_iso(s: &str) -> Option<i64> {
+    let (clock, offset) = match s.len() {
+        25 => s.split_at_checked(19)?,
+        _ => return from_iso(s),
+    };
+    let local = from_iso(&format!("{clock}Z"))?;
+    let &[sign, h1, h2, b':', m1, m2] = offset.as_bytes() else {
+        return None;
+    };
+    let two = |a: u8, b: u8| {
+        (a.is_ascii_digit() && b.is_ascii_digit())
+            .then(|| i64::from(a - b'0') * 10 + i64::from(b - b'0'))
+    };
+    let (hours, minutes) = (two(h1, h2)?, two(m1, m2)?);
+    if hours > 23 || minutes > 59 {
+        return None;
+    }
+    let ahead = hours * 3600 + minutes * 60;
+    match sign {
+        b'+' => Some(local - ahead),
+        b'-' => Some(local + ahead),
+        _ => None,
+    }
+}
+
 /// Year, month, day, hour, minute and second of the 20-byte form, the
 /// factory's own reading; ranges are the caller's.
 fn iso_fields(s: &str) -> Option<[i64; 6]> {
@@ -417,12 +446,31 @@ fn peel(target: &Value, depth: usize) -> Option<wit_site::CommitId> {
     }
 }
 
+/// Whether a ref's target names no commit: it is a tree or a blob, or
+/// tags that lead to one, or more than `PEEL_MAX` tags deep, where the
+/// document asks no further.
+fn no_commit(target: &Value, depth: usize) -> bool {
+    match text(target, "__typename") {
+        Some("Tree" | "Blob") => true,
+        Some("Tag") if depth < PEEL_MAX => target
+            .get("target")
+            .is_some_and(|inner| no_commit(inner, depth + 1)),
+        Some("Tag") => true,
+        _ => false,
+    }
+}
+
 /// One tag of a refs answer: its name, its peeled commit, the tag's own
 /// date when it is an annotated tag and the site gives one (never its
-/// commit's), and whether it is annotated.
-fn tag_of(node: &Value) -> Option<wit_site::Tag> {
+/// commit's), and whether it is annotated. `Some(None)` is a tag that
+/// names no commit: the ports' tag is of a commit, so the list leaves it
+/// out. None does not read.
+fn tag_of(node: &Value) -> Option<Option<wit_site::Tag>> {
     let name = text(node, "name").filter(|n| !n.is_empty())?;
     let target = node.get("target").filter(|t| !t.is_null())?;
+    if no_commit(target, 0) {
+        return Some(None);
+    }
     let commit = peel(target, 0)?;
     let annotated = text(target, "__typename")? == "Tag";
     let at = match (
@@ -432,15 +480,23 @@ fn tag_of(node: &Value) -> Option<wit_site::Tag> {
             .and_then(|t| t.get("date"))
             .filter(|d| !d.is_null()),
     ) {
-        (true, Some(date)) => Some(from_iso(date.as_str()?)?),
+        (true, Some(date)) => Some(from_git_iso(date.as_str()?)?),
         _ => None,
     };
-    Some(wit_site::Tag {
+    Some(Some(wit_site::Tag {
         name: name.to_string(),
         commit,
         at,
         annotated,
-    })
+    }))
+}
+
+/// The tags of a page's nodes, in the list's order, the ones that name no
+/// commit left out ([`tag_of`]); None where a node does not read.
+fn tags_in(nodes: &[&Value]) -> Option<wit_site::WholeTag> {
+    let read: Vec<Option<wit_site::Tag>> =
+        nodes.iter().copied().map(tag_of).collect::<Option<_>>()?;
+    Some(read.into_iter().flatten().collect())
 }
 
 /// The refs connection of a Tags answer: the count the site says it
@@ -829,7 +885,7 @@ pub fn tags(body: &[u8]) -> Got<wit_site::WholeTag> {
 fn tags_of(body: &[u8]) -> Read<wit_site::WholeTag> {
     let answer = data(body)?;
     let (total, has_next, _end, nodes) = refs_of(&answer)?;
-    let tags = nodes.iter().copied().map(tag_of).collect::<Option<_>>()?;
+    let tags = tags_in(&nodes)?;
     if has_next {
         return Some(Err(Unread::Cut));
     }
@@ -851,11 +907,7 @@ pub fn recent_tags(body: &[u8]) -> Got<wit_site::TookTag> {
 fn recent_tags_of(body: &[u8]) -> Read<wit_site::TookTag> {
     let answer = data(body)?;
     let (total, has_next, end, nodes) = refs_of(&answer)?;
-    let items = nodes
-        .iter()
-        .copied()
-        .map(tag_of)
-        .collect::<Option<Vec<_>>>()?;
+    let items = tags_in(&nodes)?;
     if has_next {
         end?;
     } else if total != nodes.len() as u64 {
@@ -869,13 +921,15 @@ fn recent_tags_of(body: &[u8]) -> Read<wit_site::TookTag> {
 
 /// One page of the tags walk: the count the site says the list holds,
 /// whether the page info says more follows and with what cursor to read
-/// on from, and the page's tags, in the list's own order. The walk owns
+/// on from, how many tags the page listed, and the ones of a commit, in
+/// the list's own order. The walk owns
 /// the rules between the pages; a page of its own that says more with
 /// no cursor to read on from is no page, `Unread(Malformed)`.
 pub struct TagsPage {
     pub total: u64,
     pub more: bool,
     pub cursor: Option<String>,
+    pub listed: usize,
     pub tags: wit_site::WholeTag,
 }
 
@@ -889,11 +943,7 @@ pub fn tags_page(body: &[u8]) -> Got<TagsPage> {
 fn tags_page_of(body: &[u8]) -> Read<TagsPage> {
     let answer = data(body)?;
     let (total, has_next, end, nodes) = refs_of(&answer)?;
-    let tags = nodes
-        .iter()
-        .copied()
-        .map(tag_of)
-        .collect::<Option<Vec<_>>>()?;
+    let tags = tags_in(&nodes)?;
     if has_next {
         end?;
     }
@@ -901,6 +951,7 @@ fn tags_page_of(body: &[u8]) -> Read<TagsPage> {
         total,
         more: has_next,
         cursor: end.map(str::to_string),
+        listed: nodes.len(),
         tags,
     }))
 }
@@ -2965,7 +3016,12 @@ pub fn search_page(body: &[u8]) -> Got<SearchPage> {
 fn search_page_answer(body: &[u8]) -> Read<SearchPage> {
     let answer = data(body)?;
     let search = answer.get("search").filter(|s| !s.is_null())?;
-    let page = page_words(search)?;
+    // A search counts its hits by its own word, never `totalCount`, and
+    // the document asks it: an answer without it is no answer.
+    let page = PageWord {
+        total: Some(search.get("issueCount").and_then(Value::as_u64)?),
+        ..page_words(search)?
+    };
     let nodes = search.get("nodes").and_then(Value::as_array)?;
     if nodes.len() > ONE_PAGE || nodes.iter().any(|n| !n.is_object() && !n.is_null()) {
         return None;
@@ -3535,15 +3591,22 @@ fn open_work_answer(body: &[u8]) -> Read<Vec<(String, Got<wit_site::WorkItem>)>>
 /// item is no item of this read: a type the ports carry not, and a state
 /// the kind does not give, each fails its entry alone.
 fn blocker_of(node: &Value, number: &str) -> Option<wit_site::Blocker> {
-    let (on, change) = match text(node, "__typename")? {
+    // The states of the two kinds are two types, which one answer may not
+    // hold under one name: the document gives the change's its own.
+    let (on, change, said) = match text(node, "__typename")? {
         "Issue" => (
             wit_site::Item::Ticket(wit_site::TicketKey::Number(number.to_string())),
             false,
+            "state",
         ),
-        "PullRequest" => (wit_site::Item::Change(number.to_string()), true),
+        "PullRequest" => (
+            wit_site::Item::Change(number.to_string()),
+            true,
+            "pullState",
+        ),
         _ => return None,
     };
-    let state = match text(node, "state")? {
+    let state = match text(node, said)? {
         "OPEN" => wit::BlockerState::Open,
         "CLOSED" => wit::BlockerState::Closed,
         "MERGED" if change => wit::BlockerState::Merged,
@@ -3970,9 +4033,9 @@ fn board_one_pull_answer(body: &[u8]) -> Read<Option<wit_site::ChangeDigest>> {
 /// `Some(None)` when the ports leave it out themselves: a label no mark
 /// can have, dropped with the factory's own hand, and a review the site
 /// holds not yet submitted, which is not listed. A node the read cannot
-/// time is None, fail closed: the ports leave no kind out (Decided 124),
-/// so an event the document cannot time is no answer at all, never a
-/// silent skip.
+/// time is None, fail closed: the document asks the timeline for the
+/// kinds it selects the time of and for no other, so a node without its
+/// time is no answer of the question, never a silent skip.
 fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
     let kind = text(node, "__typename")?;
     let by = match node.get("actor").or_else(|| node.get("author")) {

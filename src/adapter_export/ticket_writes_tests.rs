@@ -312,7 +312,7 @@ fn the_add_part_reads_the_parent_and_the_child_and_posts_once() {
     let posted = Ok(Answer {
         status: 201,
         headers: Vec::new(),
-        body: br#"[{"id":3001230012,"number":12,"state":"open"}]"#.to_vec(),
+        body: br#"{"id":3001230007,"number":7,"title":"Plan","state":"open"}"#.to_vec(),
     });
     let (got, asked) = through(vec![no_parent, child, posted], || {
         tickets.add_part(key(), wit_site::TicketKey::Number("12".to_string()))
@@ -435,7 +435,7 @@ fn the_wait_on_reads_both_issues_and_posts_the_figure_it_answered() {
     let posted = Ok(Answer {
         status: 201,
         headers: Vec::new(),
-        body: br#"{"issue":{"number":7},"blocking_issue":{"number":8}}"#.to_vec(),
+        body: br#"{"id":3001230007,"number":7,"title":"Plan","state":"open"}"#.to_vec(),
     });
     let (got, asked) = through(
         vec![
@@ -556,11 +556,11 @@ fn a_ticket_asked_to_wait_on_itself_or_a_change_is_refused_unasked() {
     assert_eq!(tickets.take_reports().len(), 1);
 }
 
-/// The answer of the post that names another issue than the one asked
+/// The answer of the post that is not one issue
 /// is refused as unread, once, on the handle's tally: the write does
 /// not rest on its status alone.
 #[test]
-fn a_wait_whose_answer_names_another_issue_is_refused() {
+fn a_wait_whose_answer_is_no_issue_is_refused() {
     let tickets = TicketWrites {
         reports: RefCell::default(),
         by: by(),
@@ -569,7 +569,7 @@ fn a_wait_whose_answer_names_another_issue_is_refused() {
     let posted = Ok(Answer {
         status: 201,
         headers: Vec::new(),
-        body: br#"{"issue":{"number":7},"blocking_issue":{"number":9}}"#.to_vec(),
+        body: br#"{"issue":{"number":7},"blocking_issue":{"number":8}}"#.to_vec(),
     });
     let (got, asked) = through(
         vec![
@@ -589,7 +589,7 @@ fn a_wait_whose_answer_names_another_issue_is_refused() {
     assert!(
         matches!(
             got,
-            Err(wit_site::Outcome::Unread(world::Unread::Inconsistent))
+            Err(wit_site::Outcome::Unread(world::Unread::Malformed))
         ),
         "{got:?}"
     );
@@ -611,7 +611,7 @@ fn the_stop_waiting_reads_both_and_removes_the_figure_it_answered() {
     let removed = Ok(Answer {
         status: 200,
         headers: Vec::new(),
-        body: br#"{"issue":{"number":7},"blocking_issue":{"number":8}}"#.to_vec(),
+        body: br#"{"id":3001230007,"number":7,"title":"Plan","state":"open"}"#.to_vec(),
     });
     let (got, asked) = through(
         vec![
@@ -708,11 +708,11 @@ fn a_ticket_asked_to_stop_waiting_on_itself_or_a_change_is_refused_unasked() {
     assert_eq!(tickets.take_reports().len(), 1);
 }
 
-/// The answer of the remove that names another issue than the one
-/// asked is refused as unread, once, on the handle's tally: the write
+/// The answer of the remove that is not one issue
+/// is refused as unread, once, on the handle's tally: the write
 /// does not rest on its status alone.
 #[test]
-fn a_take_off_whose_answer_names_another_issue_is_refused() {
+fn a_take_off_whose_answer_is_no_issue_is_refused() {
     let tickets = TicketWrites {
         reports: RefCell::default(),
         by: by(),
@@ -721,7 +721,7 @@ fn a_take_off_whose_answer_names_another_issue_is_refused() {
     let removed = Ok(Answer {
         status: 200,
         headers: Vec::new(),
-        body: br#"{"issue":{"number":7},"blocking_issue":{"number":9}}"#.to_vec(),
+        body: br#"{"issue":{"number":7},"blocking_issue":{"number":8}}"#.to_vec(),
     });
     let (got, asked) = through(
         vec![
@@ -741,7 +741,7 @@ fn a_take_off_whose_answer_names_another_issue_is_refused() {
     assert!(
         matches!(
             got,
-            Err(wit_site::Outcome::Unread(world::Unread::Inconsistent))
+            Err(wit_site::Outcome::Unread(world::Unread::Malformed))
         ),
         "{got:?}"
     );
