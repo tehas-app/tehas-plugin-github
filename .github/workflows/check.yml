@@ -8,7 +8,7 @@
 #                 kit's gh (kit/gh_test.sh), the API conformance check
 #                 (tools/api_check.py: every route against GitHub's
 #                 published REST description, every document against
-#                 GitHub's public GraphQL schema, each pinned by sum),
+#                 GitHub's public GraphQL schema, each pinned by commit and sum),
 #                 and clippy in its two
 #                 forms with -D warnings, with the pinned toolchain,
 #                 offline after the locked fetch (R12);
@@ -100,10 +100,11 @@ jobs:
         run: sh kit/gh_test.sh
       - name: the routes and documents against what GitHub publishes
         # tools/api_check.py fetches the two descriptions it pins (the
-        # REST description of github/rest-api-description at a fixed
-        # commit, GitHub's public GraphQL schema) into the run's cache
-        # over https only, each held to its pinned sum, and holds every
-        # rest route and every document against them.
+        # REST description of github/rest-api-description and GitHub's
+        # public GraphQL schema of github/docs, each at a fixed commit)
+        # into ~/.cache on the runner over https only, each held to its
+        # pinned sum, and holds every rest route and every document
+        # against them.
         run: '"$RUNNER_TEMP/venv/bin/python" -I tools/api_check.py'
       - name: the pinned toolchain
         run: rustup toolchain install
