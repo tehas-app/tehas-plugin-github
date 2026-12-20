@@ -19,7 +19,9 @@ use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as world;
 use github_adapter::reads_graphql::Asked as Vouched;
 use github_adapter::reads_rest::issue::{Answered, Ask};
-use github_adapter::reads_windows::{self, ISSUE_EVENTS_LAST, PULL_EVENTS_LAST};
+use github_adapter::reads_windows::{
+    self, ISSUE_EVENTS, ISSUE_EVENTS_LAST, PULL_EVENTS, PULL_EVENTS_LAST,
+};
 use github_adapter::routes::Call;
 use serde_json::{json, Value};
 use tehas_ports::{Outcome, Refusal, Unread};
@@ -912,4 +914,99 @@ fn a_walked_history_page_that_names_no_project_is_no_answer() {
         Some(Unread::Malformed),
         "a walked page of no project"
     );
+}
+
+/// The whole window reads the recorded histories and the recorded
+/// activity to their last page, each further page asked under the cursor
+/// the page before gave, and answers every event of both pages in order.
+/// The number of an issue stays the host's word on every page; the
+/// number of a change is the component's.
+#[test]
+fn the_whole_window_reads_the_recorded_pages_to_the_end() {
+    let page = |name: &str| recorded(&format!("../{name}"));
+    let word = |name: &str, value: &str| (name.to_string(), value.to_string());
+    for (number, mark) in [
+        (25, "Y3Vyc29yOnYyOjEwMA"),
+        (30, "Y3Vyc29yOnYyOpPPAAABohwywRABqzM3NDUxMzc4Nzc4"),
+    ] {
+        let pages = vec![
+            page(&format!("issue-{number}/history.json")),
+            page(&format!("issue-{number}/history-{mark}.json")),
+        ];
+        let alone: usize = pages
+            .iter()
+            .map(|body| {
+                github_adapter::reads_graphql::history(body)
+                    .expect("a recorded page")
+                    .items
+                    .len()
+            })
+            .sum();
+        assert!(alone > 100, "{number}: {alone}");
+        let mut fake = Fake::default().with(ISSUE_EVENTS, pages);
+        let got = reads_windows::events_whole(
+            &mut fake,
+            ISSUE_EVENTS,
+            number,
+            1000,
+            None,
+            Vouched::Vouched(&["repository", "issue"]),
+            &mut |_| true,
+        )
+        .expect("the whole history");
+        assert_eq!(got.len(), alone, "{number}");
+        assert!(got.windows(2).all(|two| two[0].at <= two[1].at));
+        assert_eq!(fake.saw.len(), 2);
+        assert!(fake.variables(0).is_empty());
+        assert_eq!(fake.variables(1), [word("cursor", mark)]);
+        fake.persisted_asks_are_words_of_their_own();
+    }
+
+    let mut fake = Fake::default().with(
+        PULL_EVENTS,
+        vec![
+            page("activity/two-pages/events-whole-first.json"),
+            page("activity/two-pages/events-whole-Mg.json"),
+        ],
+    );
+    let vouch = Vouched::Vouched(&["repository", "pullRequest"]);
+    let got = reads_windows::pull_events_whole(&mut fake, PULL_EVENTS, 20, 1000, 10, vouch)
+        .expect("the whole activity");
+    assert_eq!(
+        got.len(),
+        5,
+        "six nodes stand on the two pages, one of them a label the port \
+         can hold no mark of: it is no event and is dropped"
+    );
+    assert_eq!(
+        fake.variables(1),
+        [word("number", "20"), word("cursor", "Mg")]
+    );
+}
+
+/// A whole window that meets a page of another number, a cursor given
+/// twice, or no such item in the middle of its walk hands over nothing.
+#[test]
+fn a_whole_window_broken_on_its_second_page_answers_no_part() {
+    let first = || recorded("../issue-25/history.json");
+    let other = || recorded("../issue-30/history.json");
+    for (second, want) in [
+        (first(), Outcome::Unread(Unread::Inconsistent)),
+        (other(), Outcome::Unread(Unread::Inconsistent)),
+        (b"no json".to_vec(), Outcome::Unread(Unread::Malformed)),
+        (no_such_issue(), Outcome::NotFound),
+    ] {
+        let mut fake = Fake::default().with(ISSUE_EVENTS, vec![first(), second]);
+        let got = reads_windows::events_whole(
+            &mut fake,
+            ISSUE_EVENTS,
+            25,
+            1000,
+            None,
+            Vouched::Vouched(&["repository", "issue"]),
+            &mut |_| true,
+        );
+        assert_eq!(got.err(), Some(want));
+        assert_eq!(fake.saw.len(), 2);
+    }
 }

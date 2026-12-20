@@ -39,6 +39,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         no: wit_site::BlueprintNo,
         depth: wit_site::Depth,
     ) -> Answer<wit_site::Blueprint> {
+        let _call = in_call("blueprints.blueprint");
         let mut host = IssueAsk {
             port: "blueprints",
             caller: self.caller.clone(),
@@ -59,6 +60,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         nos: Vec<wit_site::BlueprintNo>,
         depth: wit_site::Depth,
     ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::Blueprint>)> {
+        let _call = in_call("blueprints.several");
         let mut host = IssueAsk {
             port: "blueprints",
             caller: self.caller.clone(),
@@ -79,6 +81,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         no: wit_site::BlueprintNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeComment> {
+        let _call = in_call("blueprints.comments");
         let mut host = IssueAsk {
             port: "blueprints",
             caller: self.caller.clone(),
@@ -95,6 +98,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         &self,
         ids: Vec<wit_site::CommentId>,
     ) -> Vec<(wit_site::CommentId, Answer<wit_site::Comment>)> {
+        let _call = in_call("blueprints.comments_by_id");
         let mut host = IssueAsk {
             port: "blueprints",
             caller: self.caller.clone(),
@@ -113,6 +117,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         no: wit_site::BlueprintNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeEdit> {
+        let _call = in_call("blueprints.body_edits");
         let number = self.asked_number("blueprints", Some(&no))?;
         let edits = self.read_numbered(
             "blueprints",
@@ -133,6 +138,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         nos: Vec<wit_site::BlueprintNo>,
         bound: wit_site::Bound,
     ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)> {
+        let _call = in_call("blueprints.body_edits_of");
         let answers = self.batch(
             "blueprints",
             "body-edits-of",
@@ -156,6 +162,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         nos: Vec<wit_site::BlueprintNo>,
         bound: wit_site::Bound,
     ) -> Answer<Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>> {
+        let _call = in_call("blueprints.body_edits_together");
         let answers = self.batch(
             "blueprints",
             "body-edits-together",
@@ -179,6 +186,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         open: Option<bool>,
         first: u32,
     ) -> Answer<wit_site::TookBlueprintHit> {
+        let _call = in_call("blueprints.search");
         let call = self.search_call("blueprints", &words, within, open)?;
         let (took, given) = self.read_words("blueprints", "search", call, read_blueprint_hits)?;
         self.at_most("blueprints", given, first)?;
@@ -194,6 +202,7 @@ impl wit_site::GuestBlueprints for Blueprints {
     /// number is checked by the read before any request. A blueprint
     /// that fails is the whole answer's outcome, recorded.
     fn attachments(&self, no: wit_site::BlueprintNo) -> Answer<wit_site::WholeAttachment> {
+        let _call = in_call("blueprints.attachments");
         let mut host = IssueAsk {
             port: "blueprints",
             caller: self.caller.clone(),
@@ -229,6 +238,7 @@ impl wit_site::GuestBlueprints for Blueprints {
     /// and no hop followed by the component, the gate holding the
     /// redirect to the storage origins the manifest names.
     fn fetch(&self, a: wit_site::AttachmentId, limit: String) -> Answer<wit_site::Outbound> {
+        let _call = in_call("blueprints.fetch");
         let Some(words) = instance() else {
             return Err(self.recorded("blueprints", Outcome::Refused(Refusal::Unsupported)));
         };
@@ -270,6 +280,7 @@ impl wit_site::GuestBlueprints for Blueprints {
         from: Option<wit_site::Cursor>,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::BlueprintDelta> {
+        let _call = in_call("blueprints.delta");
         let Some(words) = instance() else {
             return Err(self.recorded("blueprints", Outcome::Refused(Refusal::Unsupported)));
         };

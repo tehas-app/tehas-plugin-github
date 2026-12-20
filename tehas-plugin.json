@@ -668,7 +668,7 @@
         "cut": "closedByPullRequestsReferences"
       },
       "headers": {
-        "read": ["x-ratelimit-remaining", "x-ratelimit-reset"],
+        "read": ["x-ratelimit-remaining", "x-ratelimit-reset", "date"],
         "request_id": "x-github-request-id"
       }
     },

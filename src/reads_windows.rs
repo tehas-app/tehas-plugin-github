@@ -1,7 +1,8 @@
-//! The reads of a window of the last items: the newest events of a
-//! ticket's history and of a change's activity, and the newest notes of
-//! a ticket, each walked back from the newest to the oldest until the
-//! window is full, and no further than the window asks.
+//! The reads of a window of the last items, and of the whole: the newest
+//! events of a ticket's history and of a change's activity, and the
+//! newest notes of a ticket, each walked back from the newest to the
+//! oldest until the window is full, and no further than the window asks;
+//! and the events from the oldest to the newest, page after page.
 //!
 //! The parity reference is the factory's GitHub port, its
 //! `ports/tickets.rs` (`history_of` at the back) and its built-in
@@ -33,6 +34,8 @@
 //! nothing here is made up, and no clock, network, file, environment or
 //! process is read.
 
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 use tehas_ports::{Outcome, Refusal, Unread};
 
@@ -52,8 +55,16 @@ pub const ISSUE_EVENTS_LAST: &str = "IssueEventsLast";
 /// The walked page of a change's activity, same shape.
 pub const PULL_EVENTS_LAST: &str = "PullEventsLast";
 
+/// The walked page of a ticket's history, oldest first under its
+/// `first: 100, after: $cursor`, the component giving the mark.
+pub const ISSUE_EVENTS: &str = "IssueEvents";
+
+/// The walked page of a change's activity, same shape.
+pub const PULL_EVENTS: &str = "PullEvents";
+
 /// The whole window's first page, asked beside the ticket digest: the
-/// forward document, its history page riding the host's null cursor.
+/// forward document, its history page riding the host's null cursor, the
+/// walk carrying the mark from there.
 pub const ISSUE_FIRST_WHOLE: &str = "IssueFirstWhole";
 
 /// The last window's first page, asked beside the ticket digest: the
@@ -122,29 +133,13 @@ pub fn events_page(body: &[u8]) -> Got<EventsPage> {
     let (issue, here) = issue_of(&answer)?;
     let number = issue_number(issue)?;
     let milestone = milestone_of(issue);
-    let (events, more, cursor) = events_of(issue, milestone, here, Direction::Back)?;
+    let (events, more, cursor) = events_of(issue, milestone, here)?;
     Ok(EventsPage {
         number,
         events,
         more,
         cursor,
     })
-}
-
-/// The one page of the pages document read forward: the events of the
-/// whole window's first page, with the site's word on whether more
-/// follows after it. A page that says more and names no mark to read on
-/// from is no answer its document gives.
-pub fn whole_page(body: &[u8]) -> Got<(u64, Vec<Walked>, bool)> {
-    let answer = data(body)?;
-    let (issue, here) = issue_of(&answer)?;
-    let number = issue_number(issue)?;
-    let milestone = milestone_of(issue);
-    let (events, more, cursor) = events_of(issue, milestone, here, Direction::Forward)?;
-    if more && cursor.is_none() {
-        return Err(Unread::Malformed);
-    }
-    Ok((number, events, more))
 }
 
 /// One page of the change activity document read back from the newest,
@@ -163,7 +158,7 @@ pub fn pull_page(body: &[u8]) -> Got<PullPage> {
         .get("events")
         .filter(|e| !e.is_null())
         .ok_or(Unread::Malformed)?;
-    let (more, cursor) = page_of(events, Direction::Back)?;
+    let (more, cursor) = page_of(events)?;
     let nodes = events
         .get("nodes")
         .and_then(Value::as_array)
@@ -228,29 +223,19 @@ fn milestone_of(issue: &Value) -> Option<(u64, &str)> {
     }
 }
 
-/// Which end of a connection a page was read from.
-enum Direction {
-    Back,
-    Forward,
-}
-
-/// The page info of a connection: its word on whether more stands
-/// beyond the read end, and the mark to continue under.
-fn page_of(events: &Value, direction: Direction) -> Got<(bool, Option<String>)> {
+/// The page info of a connection read back from the newest: its word on
+/// whether earlier items stand, and the mark to continue under.
+fn page_of(events: &Value) -> Got<(bool, Option<String>)> {
     let page = events
         .get("pageInfo")
         .filter(|p| !p.is_null())
         .ok_or(Unread::Malformed)?;
-    let (more_word, cursor_word) = match direction {
-        Direction::Back => ("hasPreviousPage", "startCursor"),
-        Direction::Forward => ("hasNextPage", "endCursor"),
-    };
     let more = page
-        .get(more_word)
+        .get("hasPreviousPage")
         .and_then(Value::as_bool)
         .ok_or(Unread::Malformed)?;
     let cursor = page
-        .get(cursor_word)
+        .get("startCursor")
         .and_then(Value::as_str)
         .map(str::to_string);
     Ok((more, cursor))
@@ -264,13 +249,12 @@ fn events_of(
     issue: &Value,
     milestone: Option<(u64, &str)>,
     here: Option<u64>,
-    direction: Direction,
 ) -> Got<(Vec<Walked>, bool, Option<String>)> {
     let events = issue
         .get("events")
         .filter(|e| !e.is_null())
         .ok_or(Unread::Malformed)?;
-    let (more, cursor) = page_of(events, direction)?;
+    let (more, cursor) = page_of(events)?;
     let nodes = events
         .get("nodes")
         .and_then(Value::as_array)
@@ -438,11 +422,7 @@ pub fn events_back<A: Ask>(
     for page in pages.into_iter().rev() {
         kept.extend(page);
     }
-    kept.sort_by(|(_, a), (_, b)| {
-        a.at.cmp(&b.at).then_with(|| {
-            reads_graphql::is_removal(&a.what).cmp(&reads_graphql::is_removal(&b.what))
-        })
-    });
+    kept.sort_by(|(_, a), (_, b)| by_time(a, b));
     if kept.len() > wanted {
         kept.drain(..kept.len() - wanted);
     }
@@ -487,6 +467,137 @@ pub fn pull_events_back<A: Ask>(
         kept.drain(..kept.len() - wanted);
     }
     Ok((kept, overshot))
+}
+
+/// The pages a whole window turns at most: the hundred requests one port
+/// call may make, less the one the host cuts and the two a ticket's own
+/// read asks before its history.
+pub const WHOLE_PAGES: usize = 97;
+
+/// One page of a list read forward: the number of the issue or change
+/// the answer is of, held to the one asked before the page's own word,
+/// and its items beside the cursor to read on from, where more follows.
+type Onward<E> = (u64, Got<(Vec<E>, Option<String>)>);
+
+/// One page of a ticket's history read forward (`IssueEvents`, and the
+/// first page beside the ticket's digest, `IssueFirstWhole`).
+fn history_on(body: &[u8]) -> Got<Onward<Walked>> {
+    let (number, page) = reads_graphql::history_numbered(body)?;
+    Ok((number, page.map(|page| (page.events, page.next))))
+}
+
+/// The whole of a ticket's history, oldest first, of the events `keep`
+/// asks: the forward document read page after page under the cursor the
+/// page before gave. `first` is the answer of a page already read beside
+/// the digest; where none stands, the walk asks the document itself. The
+/// host fills the number from the call in flight, and every page's answer
+/// is held to it. More events than `bound`, and a list still running
+/// after [`WHOLE_PAGES`], are `Unread(Cut)`, never a part as the whole.
+pub fn events_whole<A: Ask>(
+    host: &mut A,
+    operation: &str,
+    number: u64,
+    bound: usize,
+    first: Option<&[u8]>,
+    vouch: Asked,
+    keep: &mut dyn FnMut(&Walked) -> bool,
+) -> Result<Vec<wit_site::TicketEvent>, Outcome> {
+    let asked = Question {
+        operation,
+        number,
+        words: &[],
+    };
+    let mut kept = walk_on(
+        host,
+        &asked,
+        (bound, WHOLE_PAGES),
+        first,
+        vouch,
+        history_on,
+        keep,
+    )?;
+    kept.sort_by(|(_, a), (_, b)| by_time(a, b));
+    Ok(kept.into_iter().map(|(_, event)| event).collect())
+}
+
+/// The whole of a change's activity, in the site's order: the same walk,
+/// its number the component's own word on every page, as
+/// [`pull_events_back`] gives it. `most` is the pages it may turn.
+pub fn pull_events_whole<A: Ask>(
+    host: &mut A,
+    operation: &str,
+    number: u64,
+    bound: usize,
+    most: usize,
+    vouch: Asked,
+) -> Result<Vec<wit_site::ChangeEvent>, Outcome> {
+    let words = vec![("number".to_string(), number.to_string())];
+    let asked = Question {
+        operation,
+        number,
+        words: &words,
+    };
+    walk_on(
+        host,
+        &asked,
+        (bound, most),
+        None,
+        vouch,
+        reads_graphql::activity_numbered,
+        &mut |_| true,
+    )
+}
+
+/// The walk of a list read forward, to its end: the items `keep` asks,
+/// in the order the pages give them, held to the bound and the pages of
+/// `limits`. A page of another item, and a cursor given twice, are
+/// `Unread(Inconsistent)`.
+fn walk_on<A: Ask, E>(
+    host: &mut A,
+    asked: &Question<'_>,
+    limits: (usize, usize),
+    first: Option<&[u8]>,
+    vouch: Asked,
+    read: fn(&[u8]) -> Got<Onward<E>>,
+    keep: &mut dyn FnMut(&E) -> bool,
+) -> Result<Vec<E>, Outcome> {
+    let (bound, most) = limits;
+    let mut kept: Vec<E> = Vec::new();
+    let mut cursors: BTreeSet<String> = BTreeSet::new();
+    let mut page = match first {
+        Some(body) => read(body),
+        None => read(&ask_body(host, asked, None, vouch)?),
+    };
+    loop {
+        let (number, items) = page.map_err(Outcome::Unread)?;
+        if number != asked.number {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        let (items, next) = items.map_err(Outcome::Unread)?;
+        kept.extend(items.into_iter().filter(|item| keep(item)));
+        if kept.len() > bound {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        let Some(next) = next else {
+            return Ok(kept);
+        };
+        routes::check_value("cursor", &next).map_err(|_| Outcome::Refused(Refusal::Invalid))?;
+        if !cursors.insert(next.clone()) {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+        if cursors.len() >= most {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        page = read(&ask_body(host, asked, Some(&next), vouch)?);
+    }
+}
+
+/// The order of two events of a ticket: by their time, and of one second
+/// an unmarking, an unassignment and a blocker removed after the events
+/// that did the same thing.
+fn by_time(a: &wit_site::TicketEvent, b: &wit_site::TicketEvent) -> std::cmp::Ordering {
+    a.at.cmp(&b.at)
+        .then_with(|| reads_graphql::is_removal(&a.what).cmp(&reads_graphql::is_removal(&b.what)))
 }
 
 /// What one page of the walk's document gives: the number the answer
@@ -561,16 +672,32 @@ where
     Ok((overshot, pages))
 }
 
-/// One page of the walk's document, asked under `cursor` where one was
-/// named and under the component's own words of the question beside it:
-/// the site's word that it holds no issue or change of the number asked
-/// is `NotFound`, and a page of another item is `Unread(Inconsistent)`.
+/// One page of the walk's document: a page of another item is
+/// `Unread(Inconsistent)`.
 fn ask_page<A: Ask, E>(
     host: &mut A,
     asked: &Question<'_>,
     cursor: Option<&str>,
     reader: &Reader<'_, E>,
 ) -> Result<PageOf<E>, Outcome> {
+    let body = ask_body(host, asked, cursor, reader.vouch)?;
+    let page = (reader.map)(&body).map_err(Outcome::Unread)?;
+    if page.0 != asked.number {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
+    Ok(page)
+}
+
+/// The answer to one page of a walk, asked under `cursor` where one was
+/// named and under the component's own words of the question beside it:
+/// the site's word that it holds no issue or change of the number asked
+/// is `NotFound`.
+fn ask_body<A: Ask>(
+    host: &mut A,
+    asked: &Question<'_>,
+    cursor: Option<&str>,
+    vouch: Asked,
+) -> Result<Vec<u8>, Outcome> {
     let mut variables: Vec<(String, String)> = asked.words.to_vec();
     if let Some(mark) = cursor {
         variables.push((CURSOR.to_string(), mark.to_string()));
@@ -583,14 +710,10 @@ fn ask_page<A: Ask, E>(
         trigger: None,
     };
     let answer = host.ask(asked.operation, call)?;
-    if reads_graphql::holds_none(&answer.body, reader.vouch) {
+    if reads_graphql::holds_none(&answer.body, vouch) {
         return Err(Outcome::NotFound);
     }
-    let page = (reader.map)(&answer.body).map_err(Outcome::Unread)?;
-    if page.0 != asked.number {
-        return Err(Outcome::Unread(Unread::Inconsistent));
-    }
-    Ok(page)
+    Ok(answer.body)
 }
 
 /// The newest `wanted` notes of the issue whose rest read counted

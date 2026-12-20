@@ -51,6 +51,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     }
 
     fn open_change(&self, new: wit_site::NewChange) -> Answer<wit_site::PostedChangeNo> {
+        let _call = in_call("code-host-writes.open_change");
         let mut given = body_words(&new.body);
         given.extend([new.head.clone(), new.base.clone(), new.title.clone()]);
         given.extend(new.closes.iter().cloned());
@@ -66,6 +67,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         body: Option<String>,
         markers: wit_site::MarkerEdit,
     ) -> Answer<wit_site::WebLink> {
+        let _call = in_call("code-host-writes.edit_change");
         let mut given = some_words([title.as_ref(), body.as_ref()]);
         given.push(no.clone());
         let given = marked(given, &markers.set);
@@ -75,6 +77,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     }
 
     fn mark_change(&self, no: wit_site::ChangeNo, mark: wit_site::Mark) -> Answer<()> {
+        let _call = in_call("code-host-writes.mark_change");
         let mut given = mark_words(&mark);
         given.push(no.clone());
         self.wrote(routes::write_methods::CODE_HOST_MARK_CHANGE, given, |w| {
@@ -83,6 +86,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     }
 
     fn unmark_change(&self, no: wit_site::ChangeNo, mark: wit_site::Mark) -> Answer<()> {
+        let _call = in_call("code-host-writes.unmark_change");
         let mut given = mark_words(&mark);
         given.push(no.clone());
         self.wrote(routes::write_methods::CODE_HOST_UNMARK_CHANGE, given, |w| {
@@ -96,6 +100,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         body: String,
         markers: Vec<wit_site::Marker>,
     ) -> Answer<wit_site::PostedCommentId> {
+        let _call = in_call("code-host-writes.comment_change");
         let given = marked(vec![no.clone(), body.clone()], &markers);
         self.wrote(
             routes::write_methods::CODE_HOST_COMMENT_CHANGE,
@@ -105,6 +110,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     }
 
     fn close_change(&self, no: wit_site::ChangeNo) -> Answer<()> {
+        let _call = in_call("code-host-writes.close_change");
         self.wrote(
             routes::write_methods::CODE_HOST_CLOSE_CHANGE,
             vec![no.clone()],
@@ -118,6 +124,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         head: wit_site::CommitId,
         how: wit_site::MergeHow,
     ) -> Answer<()> {
+        let _call = in_call("code-host-writes.merge");
         self.wrote(
             routes::write_methods::CODE_HOST_MERGE,
             vec![no.clone(), head.clone()],
@@ -140,6 +147,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         &self,
         p: wit_site::Proposal,
     ) -> Result<wit_site::Proposed, wit_site::AppliedProposalPart> {
+        let _call = in_call("code-host-writes.propose");
         let mut given = body_words(&p.change.body);
         given.extend([
             p.change.head.clone(),
@@ -192,6 +200,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     }
 
     fn tag(&self, name: wit_site::TagName, at: wit_site::CommitId) -> Answer<()> {
+        let _call = in_call("code-host-writes.tag");
         self.wrote(
             routes::write_methods::CODE_HOST_TAG,
             vec![name.clone(), at.clone()],

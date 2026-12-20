@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "SearchCount"
+      "SearchCount",
+      "tickets.targets"
     ]
   },
   "served": [

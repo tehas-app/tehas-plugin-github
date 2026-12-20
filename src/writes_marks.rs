@@ -355,6 +355,11 @@ impl Make<'_> {
         }
         body.extend(self.colour.map(|c| ("color", c.field())));
         body.extend(self.about.map(|a| ("description", a.field())));
+        // The put back makes the label ready as well as right: an
+        // archived label the site still holds comes back with it, by
+        // the `archived` flag GitHub's published description names for
+        // the label's update.
+        body.push(("archived", Field::Flag(false)));
         body
     }
 }
@@ -364,14 +369,19 @@ struct Held {
     name: String,
     color: String,
     description: Option<String>,
+    /// Whether the site holds the label archived: an archived label
+    /// stands, but counts for nothing until it is brought back.
+    archived: bool,
 }
 
 impl Held {
     /// Whether the label is what `make` makes: its name exactly, and the
     /// colour and the text it gives, a colour in any case (the factory's
-    /// vocabulary.rs:59 to 69).
+    /// vocabulary.rs:59 to 69), and not archived — an archived label is
+    /// not ready, whatever it is named by.
     fn is(&self, make: &Make<'_>, colour: Option<&str>, about: Option<&str>) -> bool {
-        self.name == make.name_text
+        !self.archived
+            && self.name == make.name_text
             && colour.is_none_or(|c| c.eq_ignore_ascii_case(&self.color))
             && about.is_none_or(|a| self.description.as_deref().unwrap_or_default() == a)
     }
@@ -383,10 +393,17 @@ fn read_label(body: &[u8]) -> Did<Held> {
     let malformed = Outcome::Unread(Unread::Malformed);
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+    // GitHub's label carries `archived_at`, the time it was archived,
+    // or null where it stands unarchived (its published description).
+    let archived = match v.get("archived_at") {
+        None | Some(Value::Null) => false,
+        Some(at) => at.as_str().map(|_| true).ok_or(malformed.clone())?,
+    };
     Ok(Held {
         name: text("name").ok_or(malformed.clone())?,
         color: text("color").ok_or(malformed)?,
         description: text("description"),
+        archived,
     })
 }
 

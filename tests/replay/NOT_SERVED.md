@@ -150,8 +150,8 @@ them.
 | code-host/looping/changes-OPEN-after=Y3Vyc29yOnYyOpHOAAAAAQ==.json (`PullsList`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
 | code-host/twice/changes-OPEN-after=Y3Vyc29yOnYyOpHOAAAAAg==.json (`PullsList`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
 | code-host/many/changes-OPEN_CLOSED_MERGED-me-after=Y3Vyc29yOnYyOpHOAAAAZA==.json (`PullsListViewer`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
-| issue-25/history-Y3Vyc29yOnYyOjEwMA.json (`IssueEvents`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
-| issue-30/history-Y3Vyc29yOnYyOpPPAAABohwywRABqzM3NDUxMzc4Nzc4.json (`IssueEvents`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |
+| issue-25/history-Y3Vyc29yOnYyOjEwMA.json (`IssueEvents`) | a second page, the component's own mark: the window's laws read it, no exchange row of the page stands | tehas-app/tehas-factory#4607 |
+| issue-30/history-Y3Vyc29yOnYyOpPPAAABohwywRABqzM3NDUxMzc4Nzc4.json (`IssueEvents`) | a second page, the component's own mark: the window's laws read it, no exchange row of the page stands | tehas-app/tehas-factory#4607 |
 | issue-25/history-back-Y3Vyc29yOnYyOjQ.json (`IssueEventsLast`) | a second page: the host fills no cursor, and the last document is unregistered (tehas-app/tehas-factory#4540) | tehas-app/tehas-factory#4607 |
 | issue-30/history-back-Y3Vyc29yOnYyOpPPAAABohwyayABqzM3NDUxMzQ5OTI0.json (`IssueEventsLast`) | a second page: the host fills no cursor, and the last document is unregistered (tehas-app/tehas-factory#4540) | tehas-app/tehas-factory#4607 |
 | releases/many/tags-after-MTAw.json (`Tags`) | a second page: the host fills no cursor | tehas-app/tehas-factory#4607 |

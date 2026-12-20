@@ -130,6 +130,12 @@ const LIST_PAGES: usize = 50;
 /// still says more after that is cut, never read on.
 const PAGES_MAX: u32 = 10;
 
+/// The most pages the walk of the narrowed list turns. The site narrows
+/// that list by one mark at most, so a filter of any of several marks
+/// reads every ticket of its state to keep a few: five thousand of them,
+/// in half of the requests one call may make.
+const NARROWED_PAGES: usize = 50;
+
 /// The word each walked document takes the component's page cursor
 /// under.
 const CURSOR: &str = "cursor";
@@ -269,7 +275,10 @@ fn label_word(name: &str) -> Option<String> {
 /// marks of `carrying_any` joined with commas inside one qualifier word
 /// (any of several asked), the kind word where the filter names a kind,
 /// the target word where it names one, and the update sort where
-/// `sorted` asks the newest updated first. A mark name holding a colon
+/// `sorted` asks the newest updated first. The target word asks the
+/// milestone by its title, the site's own word for it (`target_title`
+/// resolves the filter's number); `None` when the filter names a
+/// target and no title stands beside it. A mark name holding a colon
 /// stands quoted (see [`label_word`]); a name holding a double quote is
 /// no string at all. `None` when the instance
 /// names no repository, a mark is of no word, of more than one word or
@@ -286,6 +295,7 @@ pub fn search_words(
     project: Option<&str>,
     filter: &wit_site::Filter,
     sorted: bool,
+    target_title: Option<&str>,
 ) -> Option<String> {
     let mut words: Vec<String> = Vec::new();
     if let Some(project) = project {
@@ -317,7 +327,14 @@ pub fn search_words(
     }
     if let Some(target) = &filter.target {
         routes::check_value("number", target).ok()?;
-        words.push(format!("milestone:{target}"));
+        // The site's search takes a milestone by its title, never by
+        // its number: the caller has resolved the filter's number
+        // against the site's own targets walk ([`target_title`]), and
+        // a target no walk has answered spells no string. The title
+        // goes out as a label word goes out: plain when its characters
+        // all stand plain, quoted when it holds another's.
+        let title = target_title?;
+        words.push(format!("milestone:{}", label_word(title)?));
     }
     if sorted {
         words.push("sort:updated".to_string());
@@ -332,13 +349,17 @@ pub fn search_words(
 /// caller's `words`, the place of `within` and the state of `open`:
 /// the repository qualifier first and whole, the item kind word beside
 /// it, the place and state words where named, and each word of the
-/// caller after, one word apiece. A word the site could read as
-/// syntax — a qualifier, an exclusion, an operator, a group — stands
-/// quoted, so it never widens the repository qualifier nor stands in
-/// its place; the caller's own quotes are dropped. `None` when no word
+/// caller after, one word apiece. Every word but one of plain ASCII
+/// letters and digits stands quoted: the site cannot read it as syntax,
+/// so it never widens the repository qualifier nor stands in its place,
+/// and the host's gate, which takes neither an accented letter nor an
+/// apostrophe outside quotes, lets it through. The caller's own quotes
+/// are dropped, and so is a word no quotes can carry ([`sendable`]). The
+/// string is cut at whole words to the mapping's rule for the search
+/// word. Each word left out only widens the search, so a caller that
+/// looks for one title compares the hits with it. `None` when no word
 /// of the caller stands: nothing is asked of a search that names
-/// nothing to look for, nor one whose whole string breaks the mapping's
-/// rule for the search word. The body of the factory's compose search,
+/// nothing to look for. The body of the factory's compose search,
 /// kept here as one plain function so the factory side ports it by name.
 pub fn compose_search(
     project: &str,
@@ -357,36 +378,55 @@ pub fn compose_search(
         None => {}
     }
     let mut any = false;
-    for word in words.split_whitespace() {
+    for word in words.split(|c: char| c.is_whitespace() || parts_words(c)) {
         let word = word.replace('"', "");
-        if word.is_empty() {
+        if !word.contains(char::is_alphanumeric) || !word.chars().all(sendable) {
             continue;
         }
-        any = true;
-        q.push(' ');
-        if site_syntax(&word) {
-            q.push('"');
-            q.push_str(&word);
-            q.push('"');
+        let longer = if plain_word(&word) {
+            format!("{q} {word}")
         } else {
-            q.push_str(&word);
+            format!("{q} \"{word}\"")
+        };
+        if routes::check_value("text(255)", &longer).is_ok() {
+            q = longer;
+            any = true;
+        } else if any {
+            break;
         }
     }
-    if !any || routes::check_value("text(255)", &q).is_err() {
-        return None;
-    }
-    Some(q)
+    any.then_some(q)
 }
 
-/// Whether the site could read `word` as more than a word: a qualifier,
-/// an exclusion, an operator or a group. Such a word of the caller
-/// stands quoted, never widening the repository qualifier.
-fn site_syntax(word: &str) -> bool {
-    word.contains([':', '(', ')', '\\'])
-        || word.starts_with(['-', '+', '@', '#', '>', '<'])
-        || ["AND", "OR", "NOT"]
+/// Whether a word may stand unquoted: plain ASCII letters and digits, and
+/// none of the site's three operators.
+fn plain_word(word: &str) -> bool {
+    word.bytes().all(|b| b.is_ascii_alphanumeric())
+        && !["AND", "OR", "NOT"]
             .iter()
             .any(|op| word.eq_ignore_ascii_case(op))
+}
+
+/// Whether `c` ends a word though it is no space: the backslash, the
+/// dashes, the ellipsis and the double quotation marks. The gate takes
+/// none of them, and what stands on either side is a word of its own.
+fn parts_words(c: char) -> bool {
+    matches!(
+        c,
+        '\\' | '\u{2010}'..='\u{2015}' | '\u{2026}' | '\u{201c}'..='\u{201f}' | '\u{ab}' | '\u{bb}'
+    )
+}
+
+/// Whether the gate takes `c` between quotes: printable ASCII, and any
+/// other letter or digit but the few that show as nothing.
+fn sendable(c: char) -> bool {
+    matches!(c, ' '..='~')
+        || (!c.is_ascii()
+            && c.is_alphanumeric()
+            && !matches!(
+                c,
+                '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{3164}' | '\u{ffa0}'
+            ))
 }
 
 /// The words of one call of the component alone: the arguments, query
@@ -441,7 +481,7 @@ fn number_of(digest: &wit_site::TicketDigest) -> Option<u64> {
 /// component keeps what the filter takes: a kind or a second mark the
 /// connection cannot narrow is kept here, never asked away. Past
 /// `bound` kept tickets it is the cut word with no page more asked,
-/// as past the ten-page cap; a list that ends short of its own count,
+/// as past [`NARROWED_PAGES`]; a list that ends short of its own count,
 /// and a number answered twice, are the inconsistent word; the whole
 /// answers ordered created, then number.
 pub fn narrowed_list<A: Ask>(
@@ -458,7 +498,7 @@ pub fn narrowed_list<A: Ask>(
         Some(name) => (ISSUE_LIST_MARKED, Some(name)),
         None => (ISSUE_LIST, None),
     };
-    for _ in 1..=PAGES_MAX {
+    for _ in 1..=NARROWED_PAGES {
         let mut variables = Vec::new();
         if let Some(word) = &name {
             variables.push((LABEL.to_string(), word.clone()));
@@ -518,14 +558,88 @@ pub fn narrowed_list<A: Ask>(
 /// parent is answered held to the hit's own repository. Past the
 /// ten-page cap without one more kept than the wanted the walk cannot
 /// tell whether more stands, and reads the inconsistent word.
+///
+/// A filter of any of many marks whose string is too long for the site is
+/// asked in several searches ([`recent_searches`]). The newest of all its
+/// tickets are among the newest of each search, so the answers joined,
+/// each ticket once and the newest updated first, are the answer of the
+/// one string.
 pub fn recent_took<A: Ask>(
     host: &mut A,
     project: Option<&str>,
     filter: &wit_site::Filter,
     first: u32,
 ) -> Result<wit_site::TookTicketDigest, Outcome> {
+    // The search asks a milestone by its title: the number the filter
+    // names is resolved against the site's own targets walk first, once
+    // for every search the filter is asked in, and a target the site
+    // does not hold is the port's word for absence, never a quiet empty
+    // list.
+    let title = match &filter.target {
+        Some(number) => Some(target_title(host, number)?.ok_or(Outcome::NotFound)?),
+        None => None,
+    };
+    let title = title.as_deref();
+    if let Some(q) = search_words(project, filter, true, title) {
+        return recent_of(host, project, filter, first, q);
+    }
+    let searches =
+        recent_searches(project, filter, title).ok_or(Outcome::Refused(Refusal::Unsupported))?;
     let wanted = usize::try_from(first).unwrap_or(usize::MAX);
-    let q = search_words(project, filter, true).ok_or(Outcome::Refused(Refusal::Unsupported))?;
+    let mut seen: BTreeSet<Option<u64>> = BTreeSet::new();
+    let mut items: Vec<wit_site::TicketDigest> = Vec::new();
+    let mut more = false;
+    for (filter, q) in searches {
+        let took = recent_of(host, project, &filter, first, q)?;
+        more |= took.more;
+        for digest in took.items {
+            if seen.insert(number_of(&digest)) {
+                items.push(digest);
+            }
+        }
+    }
+    items.sort_by_key(|digest| std::cmp::Reverse(digest.updated));
+    more |= items.len() > wanted;
+    items.truncate(wanted);
+    Ok(wit_site::TookTicketDigest { items, more })
+}
+
+/// The searches that find what the filter takes, each with the filter it
+/// answers: one where its string fits, else the marks of `carrying_any`
+/// halved until each half's string does. None where a filter of one mark
+/// has no string. `title` is the target's title, as `search_words` takes it.
+fn recent_searches(
+    project: Option<&str>,
+    filter: &wit_site::Filter,
+    title: Option<&str>,
+) -> Option<Vec<(wit_site::Filter, String)>> {
+    if let Some(q) = search_words(project, filter, true, title) {
+        return Some(vec![(filter.clone(), q)]);
+    }
+    let marks = &filter.carrying_any;
+    if marks.len() < 2 {
+        return None;
+    }
+    let mut searches = Vec::new();
+    for half in marks.chunks(marks.len().div_ceil(2)) {
+        let half = wit_site::Filter {
+            carrying_any: half.to_vec(),
+            ..filter.clone()
+        };
+        searches.extend(recent_searches(project, &half, title)?);
+    }
+    Some(searches)
+}
+
+/// The recent read of one search string `q`, the one of `filter`.
+fn recent_of<A: Ask>(
+    host: &mut A,
+    project: Option<&str>,
+    filter: &wit_site::Filter,
+    first: u32,
+    q: String,
+) -> Result<wit_site::TookTicketDigest, Outcome> {
+    let wanted = usize::try_from(first).unwrap_or(usize::MAX);
     // The one-page document takes the search string as the component's
     // own word too: the read composes it once and carries it on the
     // first page, the walked pages and the re-read alike, never a
@@ -678,10 +792,16 @@ pub fn site_count<A: Ask>(
 ) -> Result<String, Outcome> {
     // The count asks with the component's own string alone, so the
     // repository qualifier must stand in it: a read of no named
-    // instance is refused before this ask, never asked site-wide.
+    // instance is refused before this ask, never asked site-wide. A
+    // target is resolved to its title by the targets walk, and one the
+    // site holds not is absence, never a quiet zero.
     let project = project.ok_or(Outcome::Refused(Refusal::Unsupported))?;
-    let q =
-        search_words(Some(project), filter, false).ok_or(Outcome::Refused(Refusal::Unsupported))?;
+    let title = match &filter.target {
+        Some(number) => Some(target_title(host, number)?.ok_or(Outcome::NotFound)?),
+        None => None,
+    };
+    let q = search_words(Some(project), filter, false, title.as_deref())
+        .ok_or(Outcome::Refused(Refusal::Unsupported))?;
     let answer = host.ask(SEARCH_COUNT, call(vec![(Q.to_string(), q)]))?;
     reads_graphql::count(&answer.body).map_err(bad)
 }
@@ -803,6 +923,19 @@ pub fn targets<A: Ask>(host: &mut A, bound: usize) -> Result<wit_site::WholeTarg
         }
     }
     Err(Outcome::Unread(Unread::Cut))
+}
+
+/// The title the site answers for the milestone the filter names by
+/// its `number`: the targets walk asked whole (to its own cap, never
+/// cut short before it) and the milestone of that number sought in it.
+/// None where the walk has answered and holds no such milestone; the
+/// walk's own outcome, `Cut` among them, where the walk cannot answer.
+pub fn target_title<A: Ask>(host: &mut A, number: &str) -> Result<Option<String>, Outcome> {
+    let held = targets(host, (REST_PAGE as usize) * (TARGETS_PAGES as usize) + 1)?;
+    Ok(held
+        .into_iter()
+        .find(|item| item.id == number)
+        .map(|item| item.title))
 }
 
 /// One pass of a ticket's walked connection, the parts today, and the

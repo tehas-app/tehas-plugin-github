@@ -77,7 +77,10 @@ The departures this repository takes (their reasons are in
   request and on a push the `package` job also hands the package it
   built, with its sum, to the run's artifact service, where it is kept
   seven days under a name that says it is no release; the release's own
-  call uploads nothing. Nothing else reaches the network.
+  call uploads nothing. The types job and bin/verify also fetch, over https only and each held to
+  its pinned sha256 by tools/api_check.py, GitHub's REST description
+  (github/rest-api-description at a pinned commit) and GraphQL schema
+  (github/docs at a pinned commit). Nothing else reaches the network.
 
 The architecture test reads `.tehas/architecture.toml`; each count is a
 ratchet.

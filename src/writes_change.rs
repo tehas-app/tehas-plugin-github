@@ -758,8 +758,10 @@ fn repository<T: Transport>(w: &mut Writer<'_, T>) -> Did<Here> {
 
 /// The repository of GitHub's answer `body`: a field it always has that
 /// does not read is `Unread(Malformed)`; a name that is not its owner's
-/// and its name, an owner that is no login, or a page that is not that
-/// name's, is `Unread(Inconsistent)`.
+/// and its name, an owner that is no login — the table's one login rule,
+/// the site's published shape of an account name, held at
+/// [`routes::check_value`] beside the other callers of a login — or a
+/// page that is not that name's, is `Unread(Inconsistent)`.
 pub(crate) fn here_of(body: &[u8]) -> Did<Here> {
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(malformed);

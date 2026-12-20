@@ -900,11 +900,11 @@ fn activity_answer(n: usize, more: bool) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The window whole answers the one page whole, within its bound: the
-/// history and the activity read the forward document's one page, and
-/// a page that says more follows, or more events than the bound, is
-/// `Unread(Cut)`; a page within the bound answers with no word of
-/// more.
+/// The window whole answers every page, within its bound: the history
+/// and the activity read the forward document on under the cursor the
+/// page before gave, to the page that says nothing follows. More events
+/// than the bound are `Unread(Cut)`, and no page is asked past them; a
+/// cursor given twice is `Unread(Inconsistent)`.
 #[test]
 fn a_window_whole_answers_within_its_bound_or_is_cut() {
     let key = || wit_site::TicketKey::Number("7".to_string());
@@ -916,11 +916,38 @@ fn a_window_whole_answers_within_its_bound_or_is_cut() {
     let took = got.expect("the whole history");
     assert_eq!(took.items.len(), 2);
     assert!(!took.more);
-    for (body, bound) in [(history_answer(2, true), 10), (history_answer(2, false), 1)] {
-        let (got, _) = through(reply(body), || {
+    let two = |read: fn(usize, bool) -> Vec<u8>| {
+        vec![
+            answered(200, &[], &read(100, true)),
+            answered(200, &[], &read(2, false)),
+        ]
+    };
+    let (got, asked) = through(two(history_answer), || {
+        Tickets::default().history(key(), whole(102), None)
+    });
+    let took = got.expect("both pages of the history");
+    assert_eq!((took.items.len(), took.more), (102, false));
+    let on: Vec<serde_json::Value> = asked
+        .iter()
+        .map(|ask| serde_json::from_slice(ask.body.as_deref().expect("a body")).expect("json"))
+        .collect();
+    assert_eq!(
+        on,
+        [
+            serde_json::json!({"operation": "IssueEvents", "variables": {}}),
+            serde_json::json!({"operation": "IssueEvents", "variables": {"cursor": "c"}}),
+        ]
+    );
+    for (replies, bound, asks, want) in [
+        (two(history_answer), 101, 2, Unread::Cut),
+        (two(history_answer), 99, 1, Unread::Cut),
+        (reply(history_answer(2, true)), 10, 2, Unread::Inconsistent),
+    ] {
+        let (got, asked) = through(replies, || {
             Tickets::default().history(key(), whole(bound), None)
         });
-        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        assert!(unread_as(&got.expect_err("no whole history"), want));
+        assert_eq!(asked.len(), asks);
     }
     let (got, _) = through(reply(activity_answer(2, false)), || {
         CodeHost::default().activity("5".to_string(), whole(10))
@@ -928,14 +955,28 @@ fn a_window_whole_answers_within_its_bound_or_is_cut() {
     let took = got.expect("the whole activity");
     assert_eq!(took.items.len(), 2);
     assert!(!took.more);
-    for (body, bound) in [
-        (activity_answer(2, true), 10),
-        (activity_answer(2, false), 1),
+    let (got, asked) = through(two(activity_answer), || {
+        CodeHost::default().activity("5".to_string(), whole(102))
+    });
+    let took = got.expect("both pages of the activity");
+    assert_eq!((took.items.len(), took.more), (102, false));
+    let on: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_deref().expect("a body")).expect("json");
+    assert_eq!(
+        on,
+        serde_json::json!({"operation": "PullEvents",
+            "variables": {"number": "5", "cursor": "c"}})
+    );
+    for (replies, bound, asks, want) in [
+        (two(activity_answer), 101, 2, Unread::Cut),
+        (two(activity_answer), 99, 1, Unread::Cut),
+        (reply(activity_answer(2, true)), 10, 2, Unread::Inconsistent),
     ] {
-        let (got, _) = through(reply(body), || {
+        let (got, asked) = through(replies, || {
             CodeHost::default().activity("5".to_string(), whole(bound))
         });
-        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        assert!(unread_as(&got.expect_err("no whole activity"), want));
+        assert_eq!(asked.len(), asks);
     }
 }
 
@@ -1707,7 +1748,8 @@ fn the_mapping_s_request_reaches_the_host_unchanged() {
 
 /// Every status reads through the one table into the ports' named
 /// outcome: the signed-out credential, the denial, the missing item,
-/// the server's own failure, and every other non-2xx failing closed
+/// the moved item, the server's own failure, the site's refusal of
+/// the content it was sent, and every other non-2xx failing closed
 /// as an unread answer. A 2xx passes to the body arm, which reads as
 /// bytes the component cannot read until a reader is served
 /// (tehas-factory#3325); a failure status is never that arm.
@@ -1728,8 +1770,15 @@ fn a_status_answer_decodes_to_its_named_outcome() {
         (410, want(tehas_ports::Outcome::NotFound)),
         (500, server()),
         (503, server()),
+        (
+            301,
+            want(tehas_ports::Outcome::Conflict(tehas_ports::Lost::Elsewhere)),
+        ),
         (304, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
-        (422, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
+        (
+            422,
+            want(tehas_ports::Outcome::Refused(tehas_ports::Refusal::Invalid)),
+        ),
         (200, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
     ];
     for (code, want) in cases {
@@ -2940,4 +2989,35 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
         .filter(|(s, _)| !subjects.iter().any(|(subject, _)| subject == s))
         .collect();
     assert!(unheld.is_empty(), "rows no refusal holds: {unheld:?}");
+}
+
+/// A recent list or a count narrowed to a milestone walks the site's
+/// milestones first, to ask the search by the title, and the walk is a
+/// route of each read's own entry: the host lets a call send only the
+/// routes its entry lists. A milestone the site holds not is the ports'
+/// `NotFound`, told after the walk alone, the search never asked.
+#[test]
+fn a_target_filter_walks_the_milestones_under_its_own_entry() {
+    name_the_instance();
+    let filter = || {
+        let mut filter = any_filter();
+        filter.target = Some("3".to_string());
+        filter
+    };
+    let none = || vec![answered(200, &[], b"[]")];
+    let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
+    let (got, asked) = through(none(), || Tickets::default().recent(filter(), 5));
+    assert_eq!(word(&got.expect_err("recent")), not_found);
+    assert_eq!(
+        asked.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+        ["/repos/{owner}/{repo}/milestones"],
+        "the recent list walks the milestones alone"
+    );
+    let (got, asked) = through(none(), || Tickets::default().count(filter()));
+    assert_eq!(word(&got.expect_err("count")), not_found);
+    assert_eq!(
+        asked.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+        ["/repos/{owner}/{repo}/milestones"],
+        "the count walks the milestones alone"
+    );
 }
