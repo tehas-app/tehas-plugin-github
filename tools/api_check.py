@@ -4,8 +4,10 @@
 
     python3 -I tools/api_check.py [--cache-dir DIR] [--offline]
 
-Every rest route of src/routes.json on the api origin, its method and
-its path, must stand in GitHub's published REST description
+Every rest route of src/routes.json on the api origin, and every sink
+route there (a download the api serves: a release's file, the archive
+of a commit), its method and its path, must stand in GitHub's published
+REST description
 (github/rest-api-description, descriptions/api.github.com/api.github.com.json),
 and every document of src/operations.json must parse and validate
 against GitHub's public GraphQL schema
@@ -66,6 +68,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -147,7 +150,8 @@ KNOWN: Final[tuple[Known, ...]] = (
         "/repos/{owner}/{repo}/git/ref/tags/{name}",
         "/repos/{owner}/{repo}/git/ref/{ref}",
         "GitHub answers /git/ref/tags/<name>, where its {ref} parameter holds the slash; "
-        "the published description gives {ref} a single segment",
+        "the published description marks {ref} x-multi-segment, which this check does not "
+        "read yet, so the path is held to /git/ref/{ref} by name",
     ),
 )
 
@@ -216,7 +220,7 @@ def download(url: str, dest: Path) -> None:
     if not url.startswith("https://"):
         raise CheckError(f"refusing to fetch {url} over anything but https")
     request = urllib.request.Request(url, headers={"User-Agent": "tehas-plugin-github-api-check"})
-    with urllib.request.urlopen(request) as answer, dest.open("wb") as handle:
+    with urllib.request.urlopen(request, timeout=120) as answer, dest.open("wb") as handle:
         handle.write(answer.read())
 
 
@@ -239,7 +243,10 @@ def pinned_file(
     os.close(fd)
     temp = Path(temp_name)
     try:
-        download(url, temp)
+        try:
+            download(url, temp)
+        except (subprocess.CalledProcessError, OSError, urllib.error.URLError) as error:
+            raise CheckError(f"{url} could not be fetched: {error}") from error
         if digest(temp) != sha256:
             raise CheckError(f"{url} did not come with its pinned sum")
         os.replace(temp, dest)
@@ -301,12 +308,14 @@ def check_rest(
     findings: list[Finding] = []
     for route in routes:
         kind = route.get("kind")
-        if kind != "rest":
+        origin = str(route.get("origin", ""))
+        # A sink is a download; on the api origin it is one the
+        # description names too, and is held to it like a rest route.
+        if kind not in ("rest", "sink") or (kind == "sink" and origin != "api"):
             continue
         name = str(route.get("operation", "?"))
         method = str(route.get("method", ""))
         path = str(route.get("path", ""))
-        origin = str(route.get("origin", ""))
         if origin in UNCHECKED_ORIGINS:
             continue
         if origin != "api":
@@ -383,6 +392,19 @@ def check_graphql_routes(
         if name not in documents:
             findings.append(Finding("route", name, "names no document of the corpus"))
     return findings
+
+
+KINDS: Final = ("rest", "graphql", "sink")
+
+
+def check_kinds(routes: Sequence[Mapping[str, object]]) -> list[Finding]:
+    """Every route is of a kind this check reads: one of another kind
+    would pass every rule unread."""
+    return [
+        Finding("route", str(route.get("operation", "?")), f"kind {route.get('kind')!r} is none the check reads")
+        for route in routes
+        if route.get("kind") not in KINDS
+    ]
 
 
 def check_sinks(
@@ -479,7 +501,8 @@ def main(argv: list[str]) -> int:
         except graphql.GraphQLError as error:
             raise CheckError(f"the pinned schema does not build: {error.message}") from error
 
-        findings = check_rest(routes, rest_raw)
+        findings = check_kinds(routes)
+        findings += check_rest(routes, rest_raw)
         findings += check_graphql_routes(routes, documents)
         findings += check_sinks(routes, origins)
         findings += check_documents(schema, documents)

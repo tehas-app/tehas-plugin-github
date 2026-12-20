@@ -263,6 +263,32 @@ class GraphqlRoutes(unittest.TestCase):
 
 
 class Sinks(unittest.TestCase):
+    def test_a_sink_on_the_api_origin_is_held_to_the_description(self) -> None:
+        description: dict[str, object] = {
+            "paths": {
+                "/repos/{owner}/{repo}/releases/assets/{asset_id}": {"get": {}},
+                "/repos/{owner}/{repo}/tarball/{ref}": {"get": {}},
+            }
+        }
+        holds = [
+            route("code_host.release_file", "sink", "GET", "/repos/{owner}/{repo}/releases/assets/{asset}"),
+            route("code_host.source_archive", "sink", "GET", "/repos/{owner}/{repo}/tarball/{ref}"),
+        ]
+        self.assertEqual(api_check.check_rest(holds, description), [])
+        for misspelt in ("/repos/{owner}/{repo}/relases/assets/{asset}", "/repos/{owner}/{repo}/tarbal/{ref}"):
+            with self.subTest(path=misspelt):
+                routes = [route("code_host.release_file", "sink", "GET", misspelt)]
+                self.assertEqual(len(api_check.check_rest(routes, description)), 1)
+
+    def test_a_sink_on_another_origin_is_a_download_no_description_names(self) -> None:
+        routes = [route("blueprints.image", "sink", "GET", "/{uid}/{file}", origin="images")]
+        self.assertEqual(api_check.check_rest(routes, DESCRIPTION), [])
+
+    def test_a_route_of_a_kind_the_check_does_not_read_is_found(self) -> None:
+        routes = [route("x.y", "Rest", "GET", "/repos/{owner}/{repo}")]
+        self.assertEqual(len(api_check.check_kinds(routes)), 1)
+        self.assertEqual(api_check.check_kinds([route("x.y", "rest", "GET", "/r")]), [])
+
     def test_a_sink_on_a_listed_origin_holds(self) -> None:
         origins = [{"id": "objects"}]
         routes = [route("asset.download", "sink", "GET", "/a/b", origin="objects")]
@@ -396,6 +422,17 @@ class PinnedSums(unittest.TestCase):
         with mock.patch.object(api_check, "download", bring_pinned_bytes):
             found = self.pinned("schema.graphql", sha)
         self.assertEqual(found.read_bytes(), body)
+
+
+class FailedFetch(unittest.TestCase):
+    def test_a_fetch_that_fails_is_nothing_to_check_against(self) -> None:
+        with tempfile.TemporaryDirectory() as cache:
+            def fails(url: str, dest: Path) -> None:
+                raise OSError("the network is down")
+
+            with mock.patch.object(api_check, "download", fails):
+                with self.assertRaises(api_check.CheckError):
+                    api_check.pinned_file("x.json", "https://example.org/x", "0" * 64, Path(cache), False)
 
 
 class KnownExceptions(unittest.TestCase):
