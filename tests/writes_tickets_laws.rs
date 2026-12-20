@@ -3379,6 +3379,58 @@ fn a_waiting_member_is_held_to_the_repository_its_url_names_and_an_odd_one_alone
     }
 }
 
+/// An issue's recording named in the repository `repo`, `owner/name`:
+/// every link of the recording that names `acme/widget` names `repo`.
+/// With `by_link`, the `repository_url` is taken out and the issue's
+/// own link alone names its home.
+fn issue_named_in(name: &str, repo: &str, by_link: bool) -> Result<Answer, Error> {
+    let text = String::from_utf8(recorded(name))
+        .expect("utf-8")
+        .replace("/acme/widget", &format!("/{repo}"));
+    let mut v: Value = serde_json::from_str(&text).expect("json");
+    if by_link {
+        v.as_object_mut().expect("object").remove("repository_url");
+    }
+    raw(200, &v.to_string())
+}
+
+/// A repository is read from its url by the url's fixed shape, from
+/// its end: a repository named `issues`, whose link holds `/issues/`
+/// twice, and one owned by the login `repos`, whose `repository_url`
+/// holds `/repos/` twice, each keep their own waits. A member of the
+/// same repository, named by its `repository` object or by its
+/// `repository_url`, is the wait already there and nothing is posted,
+/// whether the waiting issue names its home by its `repository_url` or
+/// by its own link alone.
+#[test]
+fn a_repository_named_issues_or_owned_by_repos_keeps_its_own_waits() {
+    let m = mapping();
+    let list = |members: Vec<Value>| raw(200, &Value::Array(members).to_string());
+    for repo in ["acme/issues", "repos/widget", "repos/issues"] {
+        for by_link in [false, true] {
+            for member in [issue_in(12, repo), issue_by_url(12, repo)] {
+                let mut fake = Fake::new(&m)
+                    .under(&[GET, BLOCKED_BY, WAIT])
+                    .on(GET, issue_named_in("issue-7.json", repo, by_link))
+                    .on(GET, issue_named_in("issue-12.json", repo, by_link))
+                    .on(BLOCKED_BY, list(vec![member.clone()]))
+                    .on(BLOCKED_BY, waiting(&[]));
+                let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+                assert_eq!(
+                    writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+                    Ok(()),
+                    "{repo}, by link {by_link}: {member}"
+                );
+                assert_eq!(
+                    fake.operations(),
+                    [GET, GET, BLOCKED_BY, BLOCKED_BY],
+                    "{repo}, by link {by_link}: the wait already there was lost: {member}"
+                );
+            }
+        }
+    }
+}
+
 /// The refusals of the wait begun, all of them before any request: a
 /// change, which GitHub lets no issue wait on, is `Refused(Unsupported)`;
 /// a ticket waiting on itself is `Refused(Cycle)`; a key that is no

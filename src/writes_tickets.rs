@@ -900,14 +900,7 @@ fn named_home(v: &Value) -> Did<Option<String>> {
             None | Some(Value::Null) => Ok(None),
             Some(url) => {
                 let url = url.as_str().ok_or_else(malformed)?;
-                let (_, path) = url.rsplit_once("/repos/").ok_or_else(malformed)?;
-                let mut parts = path.split('/');
-                match (parts.next(), parts.next(), parts.next()) {
-                    (Some(owner), Some(name), None) if !owner.is_empty() && !name.is_empty() => {
-                        Ok(Some(format!("{owner}/{name}")))
-                    }
-                    _ => Err(malformed()),
-                }
+                home_of_repository_url(url).map(Some)
             }
         },
         Some(_) => Err(malformed()),
@@ -930,7 +923,9 @@ fn item_id_of(body: &[u8], number: &str) -> Did<u64> {
 
 /// The figure beside the repository the issue's own read names it in:
 /// the figure of a wait begun, and the home every waiting list and
-/// every parent is compared by.
+/// every parent is compared by: the repository the answer names
+/// ([`named_home`], its `repository` object or its `repository_url`),
+/// and only where it names neither, the issue's own link.
 fn item_id_and_home_of(body: &[u8], number: &str) -> Did<(u64, String)> {
     issue_of(body, number)?;
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
@@ -939,6 +934,9 @@ fn item_id_and_home_of(body: &[u8], number: &str) -> Did<(u64, String)> {
         .and_then(Value::as_u64)
         .filter(|i| *i > 0)
         .ok_or_else(malformed)?;
+    if let Some(home) = named_home(&v)? {
+        return Ok((figure, home));
+    }
     let link = v
         .get("html_url")
         .and_then(Value::as_str)
@@ -1201,21 +1199,45 @@ fn promises_more(headers: &[(String, String)]) -> bool {
     })
 }
 
-/// The repository the issue's own link names, `owner/name`: the home
-/// every wait and part is compared by, GitHub's words for the
-/// instance's repository as the site itself answers them.
+/// The repository a `repository_url` names, `owner/name`, cut by the
+/// url's fixed shape from its end, `.../repos/{owner}/{name}`: the last
+/// two segments are the name and the owner, and the one before them is
+/// `repos`. Never cut at the first `/repos/`: an owner whose login is
+/// `repos`, or a repository of that name, is a repository like any.
+fn home_of_repository_url(url: &str) -> Did<String> {
+    let mut parts = url.rsplitn(4, '/');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(name), Some(owner), Some("repos"), Some(_))
+            if !owner.is_empty() && !name.is_empty() =>
+        {
+            Ok(format!("{owner}/{name}"))
+        }
+        _ => Err(malformed()),
+    }
+}
+
+/// The repository the issue's own link names, `owner/name`, cut by the
+/// link's fixed shape from its end, `.../{owner}/{name}/issues/{number}`:
+/// the home every wait and part is compared by, GitHub's words for the
+/// instance's repository as the site itself answers them. Never cut at
+/// the first `/issues/`: a repository named `issues` is a repository
+/// like any, and its own waits are its own.
 fn home_of_link(link: &str) -> Did<String> {
-    let before = link.split("/issues/").next().ok_or_else(malformed)?;
-    let mut parts = before.rsplit('/').take(2);
-    let name = parts
-        .next()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(malformed)?;
-    let owner = parts
-        .next()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(malformed)?;
-    Ok(format!("{owner}/{name}"))
+    let mut parts = link.rsplitn(5, '/');
+    match (
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+        parts.next(),
+    ) {
+        (Some(number), Some("issues"), Some(name), Some(owner), Some(_))
+            if !number.is_empty() && !name.is_empty() && !owner.is_empty() =>
+        {
+            Ok(format!("{owner}/{name}"))
+        }
+        _ => Err(malformed()),
+    }
 }
 
 /// The answer of a write to the issue `number`: a number that does not
