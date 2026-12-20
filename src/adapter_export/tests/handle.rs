@@ -2854,3 +2854,34 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
         .collect();
     assert!(unheld.is_empty(), "rows no refusal holds: {unheld:?}");
 }
+
+/// A recent list or a count narrowed to a milestone walks the site's
+/// milestones first, to ask the search by the title, and the walk is a
+/// route of each read's own entry: the host lets a call send only the
+/// routes its entry lists. A milestone the site holds not is the ports'
+/// `NotFound`, told after the walk alone, the search never asked.
+#[test]
+fn a_target_filter_walks_the_milestones_under_its_own_entry() {
+    name_the_instance();
+    let filter = || {
+        let mut filter = any_filter();
+        filter.target = Some("3".to_string());
+        filter
+    };
+    let none = || vec![answered(200, &[], b"[]")];
+    let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
+    let (got, asked) = through(none(), || Tickets::default().recent(filter(), 5));
+    assert_eq!(word(&got.expect_err("recent")), not_found);
+    assert_eq!(
+        asked.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+        ["/repos/{owner}/{repo}/milestones"],
+        "the recent list walks the milestones alone"
+    );
+    let (got, asked) = through(none(), || Tickets::default().count(filter()));
+    assert_eq!(word(&got.expect_err("count")), not_found);
+    assert_eq!(
+        asked.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+        ["/repos/{owner}/{repo}/milestones"],
+        "the count walks the milestones alone"
+    );
+}

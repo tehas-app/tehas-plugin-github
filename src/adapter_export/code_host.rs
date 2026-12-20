@@ -291,6 +291,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// (`reads_rest::issue::facts`): the id the pin of a write handle
     /// holds is the repository's own number.
     fn facts(&self) -> Answer<wit_site::Facts> {
+        let _call = in_call("code-host.facts");
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
@@ -306,6 +307,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// request and the branch answered held to it ([`Handle::asked_ref`],
     /// [`Handle::held_to`]).
     fn branch(&self, name: wit_site::Branch) -> Answer<Option<wit_site::CommitId>> {
+        let _call = in_call("code-host.branch");
         let prefix = crate::reads_graphql::HEADS;
         self.asked_ref("code_host", "branch", prefix, &name)?;
         let Some((answered, commit)) =
@@ -335,6 +337,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// failure of the read is recorded as the port records them,
     /// through the same asker the other rest readers ride.
     fn file(&self, path: wit_site::RepoPath, at: wit_site::Rev, limit: String) -> Answer<Vec<u8>> {
+        let _call = in_call("code-host.file");
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
@@ -377,6 +380,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         filter: wit_site::ChangeFilter,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeDigest> {
+        let _call = in_call("code-host.changes");
         checked_on(self, "code_host", change_filter_carried(&filter))?;
         if !filter.numbers.is_empty() {
             return self.changes_by_number(&filter, bound);
@@ -425,6 +429,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// once more, and a conversation comment edited since it was
     /// written is refused as the blueprints' comments are.
     fn change(&self, no: wit_site::ChangeNo, bound: wit_site::Bound) -> Answer<wit_site::Change> {
+        let _call = in_call("code-host.change");
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
@@ -446,6 +451,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangedFile> {
+        let _call = in_call("code-host.changed_files");
         self.asked_number("code_host", Some(&no))?;
         let files = self.read_asked(
             "code_host",
@@ -476,6 +482,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         no: wit_site::ChangeNo,
         window: wit_site::Window,
     ) -> Answer<wit_site::TookChangeEvent> {
+        let _call = in_call("code-host.activity");
         let number = self.asked_number("code_host", Some(&no))?;
         if let wit_site::Window::Last(wanted) = window {
             let mut host = IssueAsk {
@@ -517,6 +524,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeReview> {
+        let _call = in_call("code-host.reviews");
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
@@ -532,6 +540,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeReviewComment> {
+        let _call = in_call("code-host.review_comments");
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
@@ -548,6 +557,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         no: wit_site::ChangeNo,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeComment> {
+        let _call = in_call("code-host.conversation");
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
@@ -569,6 +579,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// word only where it is absent, and every other arm reads by the
     /// two tables.
     fn may_write(&self, who: wit_site::Login) -> Answer<bool> {
+        let _call = in_call("code-host.may_write");
         let check = routes::check_value("login", who.as_str()).map_err(|_| Refusal::Invalid);
         checked_on(self, "code_host", check)?;
         let call = Call {
@@ -596,6 +607,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// recorded as the port records them, through the same asker the
     /// other rest readers ride.
     fn checks(&self, at: wit_site::CommitId, name: Option<String>) -> Answer<wit_site::Checks> {
+        let _call = in_call("code-host.checks");
         let check = routes::check_value("sha", at.as_str())
             .map_err(|_| Refusal::Invalid)
             .and_then(|()| match name.as_deref() {
@@ -625,6 +637,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         branch: wit_site::Branch,
         name: Option<String>,
     ) -> Answer<Option<(wit_site::CommitId, wit_site::Checks)>> {
+        let _call = in_call("code-host.branch_checks");
         let named = if name.is_some() {
             Ok(())
         } else {
@@ -650,6 +663,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// count: the second word then stands, whole or
     /// `Unread(Inconsistent)`; every other stop stands as told.
     fn tags(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeTag> {
+        let _call = in_call("code-host.tags");
         let walked = match self.tags_walked(bound) {
             Err(Stopped::Drift) => self.tags_walked(bound),
             other => other,
@@ -681,6 +695,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// of 0 asks none, which is no ask the port has, the ports'
     /// `Refused(Invalid)`, recorded, with nothing asked.
     fn recent_tags(&self, first: u32) -> Answer<wit_site::TookTag> {
+        let _call = in_call("code-host.recent_tags");
         let check = if first == 0 {
             Err(Refusal::Invalid)
         } else {
@@ -704,6 +719,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// The name is checked before any request and the ref answered held
     /// to it ([`Handle::asked_ref`], [`Handle::held_to`]).
     fn resolve_tag(&self, name: wit_site::TagName) -> Answer<wit_site::CommitId> {
+        let _call = in_call("code-host.resolve_tag");
         let prefix = crate::reads_graphql::TAGS;
         self.asked_ref("code_host", "resolve-tag", prefix, &name)?;
         let (answered, commit) =
@@ -720,6 +736,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// page onto the next, and the second word of the walk then stands,
     /// whole or `Unread(Inconsistent)`; every other stop stands as told.
     fn releases(&self, bound: wit_site::Bound) -> Answer<wit_site::WholeRelease> {
+        let _call = in_call("code-host.releases");
         let walked = match self.releases_walked(bound) {
             Err(Stopped::Rule(Outcome::Unread(Unread::Inconsistent))) => {
                 self.releases_walked(bound)
@@ -745,6 +762,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// the answer holds none and says the site holds more where the
     /// page it read held an item or a next page said so.
     fn recent_releases(&self, first: u32) -> Answer<wit_site::TookRelease> {
+        let _call = in_call("code-host.recent_releases");
         let size = first.clamp(1, PAGE_SIZE_MAX);
         let call = Call {
             arguments: Vec::new(),
@@ -774,6 +792,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// the latest read tells its two meanings apart by the one read of
     /// the repository, as the ticket's 404 does.
     fn latest_release(&self) -> Answer<Option<wit_site::Release>> {
+        let _call = in_call("code-host.latest_release");
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
@@ -788,6 +807,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// release of another tag disagrees with the asking,
     /// `Unread(Inconsistent)`, as a keyed read holds its item.
     fn release(&self, tag: wit_site::TagName) -> Answer<wit_site::Release> {
+        let _call = in_call("code-host.release");
         let got = self.read_words(
             "code_host",
             "release",
@@ -818,6 +838,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         from: Option<wit_site::Cursor>,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::ChangeDelta> {
+        let _call = in_call("code-host.delta");
         let Some(words) = instance() else {
             return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
         };
@@ -855,6 +876,7 @@ impl wit_site::GuestCodeHost for CodeHost {
         file: wit_site::FileName,
         limit: String,
     ) -> Answer<wit_site::Outbound> {
+        let _call = in_call("code-host.download");
         let Serving::Ask { mapping, operation } = serving("code_host", "download-file") else {
             return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
         };
@@ -895,6 +917,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// gate, follows the site's redirect to the source host only where
     /// its grant holds that host and streams the answer.
     fn archive(&self, at: wit_site::CommitId, limit: String) -> Answer<wit_site::Outbound> {
+        let _call = in_call("code-host.archive");
         let Serving::Ask { mapping, operation } = serving("code_host", "archive") else {
             return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
         };
@@ -916,6 +939,7 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// (`reads_rest::issue::remote`), with no credential in it or beside
     /// it.
     fn remote(&self, access: wit_site::Access) -> Answer<wit_site::GitRemote> {
+        let _call = in_call("code-host.remote");
         let mut host = IssueAsk {
             port: "code_host",
             caller: self.caller.clone(),
