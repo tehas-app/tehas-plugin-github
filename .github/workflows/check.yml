@@ -5,7 +5,11 @@
 #                 --base on a pull request and on a push;
 #   types         mypy --strict on the repository's own Python (tests/
 #                 and tools/), shellcheck on bin/, the laws of the
-#                 kit's gh (kit/gh_test.sh), and clippy in its two
+#                 kit's gh (kit/gh_test.sh), the API conformance check
+#                 (tools/api_check.py: every route against GitHub's
+#                 published REST description, every document against
+#                 GitHub's public GraphQL schema, each pinned by commit and sum),
+#                 and clippy in its two
 #                 forms with -D warnings, with the pinned toolchain,
 #                 offline after the locked fetch (R12);
 #   plugin        the manifest against the host's schema (R14), and the
@@ -26,7 +30,9 @@
 #                 section 7: pull requests do not run the proofs).
 # bin/verify runs the architecture, types and plugin steps on a
 # workstation. No step reaches the network except to install the pinned
-# tools of tests/requirements.txt, and, in the types and package jobs, the
+# tools of tests/requirements.txt, the two descriptions the conformance
+# check fetches into its cache, each held to its pinned sum and fetched
+# over https only (--proto '=https' --tlsv1.2), and, in the types and package jobs, the
 # pinned toolchain and the locked crates before the offline clippy and
 # build, in the package job the pinned wasm-tools, its release archive
 # checked against its sum before the offline build, and in the proofs job the
@@ -92,6 +98,14 @@ jobs:
         run: shellcheck -x bin/*
       - name: the laws of the kit's gh
         run: sh kit/gh_test.sh
+      - name: the routes and documents against what GitHub publishes
+        # tools/api_check.py fetches the two descriptions it pins (the
+        # REST description of github/rest-api-description and GitHub's
+        # public GraphQL schema of github/docs, each at a fixed commit)
+        # into ~/.cache on the runner over https only, each held to its
+        # pinned sum, and holds every rest route and every document
+        # against them.
+        run: '"$RUNNER_TEMP/venv/bin/python" -I tools/api_check.py'
       - name: the pinned toolchain
         run: rustup toolchain install
       - name: the locked crates, fetched before the offline clippy
