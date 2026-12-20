@@ -1,4 +1,4 @@
-use super::tests::{answered, refused, served_of, through};
+use super::tests::{answered, behind, refused, served_of, through};
 use super::*;
 use crate::transport::{Answer, Error};
 use serde_json::json;
@@ -2393,15 +2393,15 @@ fn walked_page(
     .into_bytes()
 }
 
-/// The body the walk sends: the document by name, and the mark of the
-/// page it rides, none on the first.
+/// The body the walk sends: the document by name, the issue's number, and
+/// the mark of the page it rides, none on the first.
 fn walked_wanted(variables: serde_json::Value) -> serde_json::Value {
     json!({"operation": "IssueEventsLast", "variables": variables})
 }
 
 /// The window last of the history walks the last document back from
-/// the newest: the first page asks with no word of its own, the second
-/// carries the mark the first answered, the pages join oldest first,
+/// the newest: the first page asks with the issue's number, the second
+/// carries the mark the first answered beside it, the pages join oldest first,
 /// and the walk that met the history's beginning says no more.
 #[test]
 fn the_history_last_window_walks_the_last_document_under_the_pages_marks() {
@@ -2445,16 +2445,16 @@ fn the_history_last_window_walks_the_last_document_under_the_pages_marks() {
             .expect("the body reads");
     assert_eq!(
         first,
-        walked_wanted(json!({})),
-        "the first page asks the walked document with no word of its own"
+        walked_wanted(json!({"number": "7"})),
+        "the first page asks the walked document with the number alone"
     );
     let second: serde_json::Value =
         serde_json::from_slice(asked[1].body.as_ref().expect("a persisted body"))
             .expect("the body reads");
     assert_eq!(
         second,
-        walked_wanted(json!({"cursor": "Y3Vyc29yLXAx"})),
-        "the continued page names the mark alone"
+        walked_wanted(json!({"number": "7", "cursor": "Y3Vyc29yLXAx"})),
+        "the continued page names the mark beside the number"
     );
     let took = got.expect("the history whole");
     assert!(!took.more, "the walk met the history's beginning");
@@ -2465,6 +2465,88 @@ fn the_history_last_window_walks_the_last_document_under_the_pages_marks() {
             .collect::<Vec<_>>(),
         vec![Some("TE_0"), Some("TE_A"), Some("TE_B")],
         "the pages join oldest first"
+    );
+}
+
+/// The window last stands behind the gate of its own method: the entry
+/// takes both pages of the walk, the number given on each of them, and
+/// the read answers the history they hold.
+#[test]
+fn the_history_last_window_stands_behind_its_own_gate() {
+    let page = |mark: Option<&str>, id: &str, at: &str| {
+        let node = walked_node("ReopenedEvent", id, at, json!({}));
+        answered(
+            200,
+            &[],
+            &walked_page(NOTE_ISSUE, mark.is_some(), mark, vec![node]),
+        )
+    };
+    let (got, asked) = behind(
+        "tickets.history",
+        vec![
+            page(Some("Y3Vyc29yLXAx"), "TE_B", "2026-11-20T11:00:00Z"),
+            page(None, "TE_A", "2026-11-20T10:00:00Z"),
+        ],
+        || {
+            Tickets::default().history(
+                wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+                wit_site::Window::Last(5),
+                None,
+            )
+        },
+    );
+    let took = got.expect("the gate takes every page of the walk");
+    assert_eq!(took.items.len(), 2, "both pages are read");
+    assert!(!took.more, "the walk met the history's beginning");
+    for request in &asked {
+        let body: serde_json::Value =
+            serde_json::from_slice(request.body.as_ref().expect("a persisted body"))
+                .expect("the body reads");
+        assert_eq!(
+            body["variables"]["number"],
+            NOTE_ISSUE.to_string(),
+            "every page gives the issue's number"
+        );
+    }
+    assert_eq!(asked.len(), 2, "one ask a page");
+}
+
+/// The ticket read with a window of history walks on from its first page
+/// by the same document, so it stands behind the gate of its own method
+/// too.
+#[test]
+fn the_ticket_with_a_window_of_history_stands_behind_its_own_gate() {
+    let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../tests/recorded/reads_issue/issue-first-20.json"
+    ))
+    .expect("the recording reads");
+    let node = |id: &str, at: &str| walked_node("ReopenedEvent", id, at, json!({}));
+    first["data"]["repository"]["issue"]["events"] = json!({
+        "pageInfo": {"hasPreviousPage": true, "startCursor": "Y3Vyc29yLWYx"},
+        "nodes": [node("TE_1", "2026-11-20T11:00:00Z")],
+    });
+    let older = walked_page(20, false, None, vec![node("TE_0", "2026-11-20T09:00:00Z")]);
+    let (got, asked) = behind(
+        "tickets.ticket",
+        vec![
+            answered(200, &[], &marked_issue(20, "Text of 20", 3, false, false)),
+            answered(200, &[], first.to_string().as_bytes()),
+            answered(200, &[], &older),
+        ],
+        || {
+            Tickets::default().ticket(
+                wit_site::TicketKey::Number("20".to_string()),
+                wit_site::Depth::Cut(world::DepthCut { notes: 0 }),
+                Some(wit_site::Window::Last(3)),
+            )
+        },
+    );
+    let ticket = got.expect("the gate takes the walk on from the first page");
+    assert_eq!(ticket.history.items.len(), 2, "both pages are read");
+    assert_eq!(
+        asked.len(),
+        3,
+        "the issue, its first page and the older one"
     );
 }
 
@@ -2717,8 +2799,9 @@ fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
             .expect("the body reads");
     assert_eq!(
         on,
-        json!({"operation": "IssueEventsLast", "variables": {"cursor": "Y3Vyc29yLWYx"}}),
-        "the walk carries the first page's mark alone"
+        json!({"operation": "IssueEventsLast",
+            "variables": {"number": "20", "cursor": "Y3Vyc29yLWYx"}}),
+        "the walk carries the first page's mark beside the number"
     );
     let ticket = got.expect("the ticket with its window");
     assert!(!ticket.history.more, "the walk met the history's beginning");

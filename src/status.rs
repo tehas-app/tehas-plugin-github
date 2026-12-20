@@ -30,8 +30,8 @@ pub fn pool(first: Option<&str>) -> Pool {
 }
 
 /// What the answer's headers say to the table, read once by
-/// [`read_headers`]: the reset the answer gave, and whether its
-/// remaining count says the budget is spent. The reader is split from
+/// [`read_headers`]: the reset the answer gave, whether its remaining
+/// count says the budget is spent, and whether it names a wait. The reader is split from
 /// the table so each is proven alone: the reader over the headers,
 /// the table over every reading the reader can give.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +42,11 @@ pub struct Headers {
     pub reset: Option<i64>,
     /// Whether `x-ratelimit-remaining` says no budget is left.
     pub no_budget: bool,
+    /// Whether the answer carries a `retry-after`, whatever it holds: the
+    /// site says it only to a caller it asks to wait. Its value is a
+    /// count from a now the component does not know, so no time is read
+    /// from it.
+    pub retry_after: bool,
 }
 
 /// The answer's headers, read by their first header of each name,
@@ -51,6 +56,7 @@ pub fn read_headers(headers: &[(String, String)]) -> Headers {
     Headers {
         reset: read_reset(headers),
         no_budget: no_budget_left(headers),
+        retry_after: header(headers, b"retry-after").is_some(),
     }
 }
 
@@ -86,7 +92,7 @@ fn decode_read(status: u16, read: &Headers, body: &[u8], pool: Pool) -> Option<O
         405 if pool == Pool::Writes => None,
         401 => Some(Outcome::SignedOut),
         403 => {
-            if read.no_budget || says_limit(body) {
+            if read.no_budget || read.retry_after || says_limit(body) {
                 Some(spent_or_passing(read, pool))
             } else {
                 Some(Outcome::Forbidden)
@@ -125,19 +131,24 @@ fn server_maybe() -> Outcome {
 }
 
 /// Whether the body carries GitHub's words of a limit, plain or
-/// secondary, in any case. The other half of the 403 decision: the
-/// headers' half is the reader's word, `no_budget`.
+/// secondary, in any case, the earlier words of a secondary one among
+/// them. The other half of the 403 decision: the headers' half is the
+/// reader's word, `no_budget`.
 fn says_limit(body: &[u8]) -> bool {
-    const WORDS: &[u8] = b"rate limit";
-    if body.len() < WORDS.len() {
+    says(body, b"rate limit") || says(body, b"abuse detection")
+}
+
+/// Whether the body holds `words`, given in lower case, in any case.
+fn says(body: &[u8], words: &[u8]) -> bool {
+    if body.len() < words.len() {
         return false;
     }
     let mut at = 0;
-    while at + WORDS.len() <= body.len() {
+    while at + words.len() <= body.len() {
         let mut same = true;
         let mut i = 0;
-        while i < WORDS.len() {
-            if body[at + i].to_ascii_lowercase() != WORDS[i] {
+        while i < words.len() {
+            if body[at + i].to_ascii_lowercase() != words[i] {
                 same = false;
                 break;
             }
@@ -353,6 +364,7 @@ mod tests {
             &b"API Rate Limit exceeded"[..],
             &b"a secondary RATE LIMIT"[..],
             &b"HTTP 403\nSecondary rate limit"[..],
+            &b"You have triggered an Abuse Detection mechanism."[..],
         ] {
             assert_eq!(
                 decode(403, &reset, body, Pool::Calls),
@@ -363,11 +375,52 @@ mod tests {
                 "{body:?}"
             );
         }
-        for body in [&b"{}"[..], &b"limit"[..], &b"rate"[..], &b"ratelimit"[..]] {
+        for body in [
+            &b"{}"[..],
+            &b"limit"[..],
+            &b"rate"[..],
+            &b"ratelimit"[..],
+            &b"abuse"[..],
+        ] {
             assert_eq!(
                 decode(403, &[], body, Pool::Calls),
                 Some(Outcome::Forbidden),
                 "{body:?}"
+            );
+        }
+    }
+
+    /// A 403 that carries a `retry-after` is a limit and no denial,
+    /// whatever the header holds and whatever case its name has: spent
+    /// until the reset the answer gave, and the passing failure where it
+    /// gave none, no time being read from the wait itself. Every
+    /// other status reads as it did.
+    #[test]
+    fn a_403_that_names_a_wait_is_a_limit() {
+        for (name, value) in [
+            ("retry-after", "30"),
+            ("Retry-After", ""),
+            ("RETRY-AFTER", "soon"),
+        ] {
+            let wait = headers(&[("x-ratelimit-remaining", "5"), (name, value)]);
+            assert_eq!(
+                decode(403, &wait, b"{}", Pool::Calls),
+                Some(server_maybe()),
+                "{name}"
+            );
+            let reset = headers(&[(name, value), ("x-ratelimit-reset", "12345")]);
+            let spent = Outcome::Spent {
+                pool: Pool::Priced,
+                until: At::new(12345),
+            };
+            assert_eq!(
+                decode(403, &reset, b"{}", Pool::Priced),
+                Some(spent),
+                "{name}"
+            );
+            assert_eq!(
+                decode(404, &wait, b"{}", Pool::Calls),
+                Some(Outcome::NotFound)
             );
         }
     }
@@ -480,10 +533,11 @@ mod tests {
 /// header reader's proof. Together they hold the table total, refusing
 /// nothing raw, holding each of its rows, and guessing no time: a
 /// `Spent` carries only a reset the answer gave. The body is one of
-/// four fixed bodies, chosen freely: an empty one, `{}`, and the plain
-/// and the secondary words of a limit in mixed case. The body's half of
-/// the 403 is proven over those four, not over every body; unit tests
-/// hold a few more bodies by example, which is not a proof.
+/// five fixed bodies, chosen freely: an empty one, `{}`, and the plain,
+/// the secondary and the earlier secondary words of a limit in mixed
+/// case. The body's half of the 403 is proven over those five, not over
+/// every body; unit tests hold a few more bodies by example, which is
+/// not a proof.
 #[cfg(kani)]
 mod proofs {
     use super::*;
@@ -519,19 +573,20 @@ mod proofs {
 
     /// A body of the words the table reads, chosen freely.
     fn any_body() -> &'static [u8] {
-        let at: usize = kani::any_where(|i| *i < 4);
+        let at: usize = kani::any_where(|i| *i < 5);
         [
             &b"{}"[..],
             &b""[..],
             &b"API Rate Limit exceeded"[..],
             &b"a secondary RATE LIMIT"[..],
+            &b"an ABUSE Detection"[..],
         ][at]
     }
 
     /// The table proofs' stand-in for the header reader: any reading
     /// the reader can give, and every such reading, chosen freely: the
     /// reset none or the seconds of any non-negative count, the budget
-    /// flag either way. It over-approximates on purpose: the reader's
+    /// flag and the wait flag either way. It over-approximates on purpose: the reader's
     /// exhaustive test holds that every reading the real reader gives
     /// is one this can give, so a claim of the table proven over every
     /// reading this chooses holds for every header list of the bounds.
@@ -543,6 +598,7 @@ mod proofs {
                 None
             },
             no_budget: kani::any(),
+            retry_after: kani::any(),
         }
     }
 
@@ -633,19 +689,22 @@ mod proofs {
     /// The table's rule for the 403, written beside it for the proof
     /// to ask.
     fn body_says_limit(body: &[u8]) -> bool {
+        body_holds(body, b"rate limit") || body_holds(body, b"abuse detection")
+    }
+
+    fn body_holds<const N: usize>(body: &[u8], words: &[u8; N]) -> bool {
         // Written apart from the table's own search: it walks the start
         // positions from the end and takes each letter in either case,
         // with plain loops and no copy, so the solver unrolls it whole.
-        const WORDS: &[u8; 10] = b"rate limit";
         let mut start = body.len();
-        while start >= WORDS.len() {
+        while start >= N {
             start -= 1;
-            let from = start + 1 - WORDS.len();
+            let from = start + 1 - N;
             let mut k = 0;
             let mut all = true;
-            while k < WORDS.len() {
+            while k < N {
                 let b = body[from + k];
-                let w = WORDS[k];
+                let w = words[k];
                 if !(b == w || b == w.to_ascii_uppercase()) {
                     all = false;
                     break;
@@ -727,7 +786,7 @@ mod proofs {
         } else if status == 401 {
             assert!(got == Some(Outcome::SignedOut));
         } else if status == 403 {
-            if read.no_budget || body_says_limit(&body) {
+            if read.no_budget || read.retry_after || body_says_limit(&body) {
                 assert!(got == spent_row(read.reset));
             } else {
                 assert!(got == Some(Outcome::Forbidden));

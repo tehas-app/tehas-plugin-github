@@ -1490,6 +1490,104 @@ fn changed_files_asks_the_number_it_was_given_and_no_other_word() {
     assert_eq!(given, words(&[("number", "40")]));
 }
 
+/// A page of the files document: the count, the mark of the next page
+/// where one follows, and the files of these numbers.
+fn files_page(total: usize, next: Option<&str>, files: std::ops::Range<usize>) -> Vec<u8> {
+    let nodes: Vec<serde_json::Value> = files
+        .map(
+            |n| serde_json::json!({"path": format!("src/f{n}.rs"), "additions": 1, "deletions": 0}),
+        )
+        .collect();
+    serde_json::json!({
+        "data": {"repository": {"pullRequest": {"files": {
+            "totalCount": total,
+            "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
+            "nodes": nodes
+        }}}}
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// The changed files read of change 40 under `bound`, answered by these
+/// pages, beside the words of each question it asked.
+fn changed_files_of(
+    pages: Vec<Result<Answer, Error>>,
+    bound: u32,
+) -> (
+    Result<wit_site::WholeChangedFile, wit_site::Outcome>,
+    Vec<serde_json::Map<String, serde_json::Value>>,
+) {
+    let (got, asked) = through(pages, || {
+        CodeHost::default().changed_files("40".to_string(), bound)
+    });
+    (got, asked.iter().map(|q| question_of(q).1).collect())
+}
+
+/// The files of a change are read to their last page
+/// (tehas-app/tehas-plugin-github#316): a hundred files are one
+/// question, a hundred and one are two, the second carrying the mark the
+/// first page gave beside the number.
+#[test]
+fn changed_files_walks_every_page_under_the_mark_of_the_page_before() {
+    let first = words(&[("number", "40")]);
+    let (got, asked) = changed_files_of(
+        vec![answered(200, &[], &files_page(100, None, 0..100))],
+        1000,
+    );
+    assert_eq!(got.expect("a hundred files").len(), 100);
+    assert_eq!(asked, std::slice::from_ref(&first));
+    let (got, asked) = changed_files_of(
+        vec![
+            answered(200, &[], &files_page(101, Some("F1"), 0..100)),
+            answered(200, &[], &files_page(101, None, 100..101)),
+        ],
+        1000,
+    );
+    let files = got.expect("a hundred and one files");
+    assert_eq!(files.len(), 101);
+    assert_eq!(files[100].path, "src/f100.rs");
+    assert_eq!(asked, [first, words(&[("number", "40"), ("files", "F1")])]);
+}
+
+/// More files than the caller's bound, or as many as GitHub lists at
+/// most, are the cut on the page that says the count: no page follows.
+#[test]
+fn changed_files_past_a_bound_are_cut_and_no_page_follows() {
+    for (total, bound) in [(101, 100), (3000, 5000), (3001, 5000)] {
+        let (got, asked) = changed_files_of(
+            vec![answered(200, &[], &files_page(total, Some("F1"), 0..100))],
+            bound,
+        );
+        assert!(unread_of(&got, Unread::Cut), "{total} of {bound}: {got:?}");
+        assert_eq!(asked.len(), 1, "{total} of {bound}");
+    }
+}
+
+/// A page that fails in the middle fails the read with its own word, and
+/// pages that disagree are no list: another count, a file or a mark
+/// given twice, or fewer files than the count. No part is handed over.
+#[test]
+fn changed_files_that_fail_or_disagree_in_the_middle_are_not_answered() {
+    let first = || answered(200, &[], &files_page(250, Some("F1"), 0..100));
+    let (got, asked) = changed_files_of(vec![first(), answered(502, &[], b"")], 1000);
+    assert!(
+        matches!(got, Err(wit_site::Outcome::Unavailable(_))),
+        "{got:?}"
+    );
+    assert_eq!(asked.len(), 2, "no page after the one that failed");
+    for (what, second) in [
+        ("another count", files_page(251, Some("F2"), 100..200)),
+        ("a file twice", files_page(250, Some("F2"), 99..199)),
+        ("a mark twice", files_page(250, Some("F1"), 100..200)),
+        ("too few files", files_page(250, None, 100..200)),
+    ] {
+        let (got, asked) = changed_files_of(vec![first(), answered(200, &[], &second)], 1000);
+        assert!(unread_of(&got, Unread::Inconsistent), "{what}: {got:?}");
+        assert_eq!(asked.len(), 2, "{what}");
+    }
+}
+
 /// The activity of a change, both windows: the request of either
 /// document carries exactly the number of the change and nothing else,
 /// and the forward answer — which names its change — is held to that

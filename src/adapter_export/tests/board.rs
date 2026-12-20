@@ -1743,7 +1743,8 @@ fn a_busy_ticket_whose_apart_walkback_vouches_the_marks_reads_whole() {
 /// No room left for the walk answers the busy ticket `Unread(Cut)`
 /// alone: its walk starts only where all its pages, by the page's own
 /// count of the events, fit what the call has left, and no ask of the
-/// ticket's document goes out. Its page-mates answer.
+/// ticket's document goes out. Its page-mates answer, and so does the
+/// queue's next page.
 #[test]
 fn a_busy_ticket_with_no_room_left_for_its_walkback_is_cut_alone_while_its_page_mates_answer() {
     let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
@@ -1758,16 +1759,22 @@ fn a_busy_ticket_with_no_room_left_for_its_walkback_is_cut_alone_while_its_page_
         ),
     );
     let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
-    let (got, asked) = through(vec![reply(queue_body(&[busy, mate], 2, false))], || {
-        Board::default().open_work(history_ask(), 50)
-    });
+    let next = queue_node(9, no_labels(), no_events(), no_closers(), None, None);
+    let (got, asked) = through(
+        vec![
+            reply(queue_marked(&[busy, mate], 3, true, Some("c1"))),
+            reply(queue_marked(&[next], 3, false, None)),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
     let got = got.expect("the unplanned walk cuts the busy ticket alone");
     let busy = got.items[0].1.as_ref().expect_err("no room for the walk");
     assert!(unread_as(busy, Unread::Cut), "{busy:?}");
     assert!(got.items[1].1.is_ok(), "the page-mate answers");
+    assert!(got.items[2].1.is_ok(), "the next page answers");
     assert_eq!(
         asked.len(),
-        1,
+        2,
         "no page of the document is asked without room"
     );
 }
@@ -4891,4 +4898,852 @@ fn the_open_work_of_every_caller_costs_one_request_for_25_open_issues() {
             }
         }
     }
+}
+
+// ---------------------------------- one ticket's apart read refused, and
+// the walks of one ticket behind the gate of the open work's own entry.
+
+/// The keys of the items that answer whole, and of those unread as cut.
+fn whole_and_cut(got: &wit_site::OpenWork) -> (Vec<&str>, Vec<&str>) {
+    let kept = |cut: bool| {
+        got.items
+            .iter()
+            .filter(|(_, item)| match item {
+                Ok(_) => !cut,
+                Err(outcome) => cut && unread_as(outcome, Unread::Cut),
+            })
+            .map(|(key, _)| match key {
+                wit_site::TicketKey::Number(word) | wit_site::TicketKey::Key(word) => word.as_str(),
+            })
+            .collect()
+    };
+    (kept(false), kept(true))
+}
+
+/// The host's refusal of a request, before it is sent.
+fn refusal() -> Result<Answer, Error> {
+    Err(Error::Refused(Rule::Body))
+}
+
+/// The one report of a read whose apart reads were refused.
+fn refused_once(handle: &Board) {
+    let rows = Board::take_reports(handle);
+    assert_eq!(rows.len(), 1, "the refusal is reported");
+    assert_eq!(rows[0].calls, 1, "once for the read");
+    assert_eq!(
+        word(&rows[0].outcome),
+        outcome_word(Outcome::Refused(Refusal::Invalid))
+    );
+}
+
+/// A refused apart read is the word of the one ticket it was asked for:
+/// that ticket is unread, on the first page of its walk and on a later
+/// one, never read as whole with a part of its history, and the tickets
+/// before and after it answer, another busy one among them.
+#[test]
+fn a_refused_apart_read_leaves_its_ticket_unread_and_the_queue_answers() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = |no: u64| carrying(label, no, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let plain = |no: u64| queue_node(no, no_labels(), no_events(), no_closers(), None, None);
+    let events = |no: u64, earlier: bool| {
+        reply(events_last(
+            no,
+            vec![marked(label, "L1", "2026-01-03T00:00:00Z", false)],
+            earlier,
+            earlier.then_some("c_back"),
+        ))
+    };
+    for refused_walk in [vec![refusal()], vec![events(7, true), refusal()]] {
+        let mut replies = vec![reply(queue_body(
+            &[plain(6), busy(7), busy(8), plain(9)],
+            4,
+            false,
+        ))];
+        replies.extend(refused_walk);
+        replies.push(events(8, false));
+        let handle = Board::default();
+        let (got, _) = through(replies, || handle.open_work(history_ask(), 50));
+        let got = got.expect("the queue answers beside the refused ticket");
+        assert_eq!(
+            keys_of(&got.items),
+            ["6", "7", "8", "9"],
+            "none is left out"
+        );
+        assert_eq!(
+            whole_and_cut(&got),
+            (vec!["6", "8", "9"], vec!["7"]),
+            "the refused ticket alone is unread"
+        );
+        refused_once(&handle);
+    }
+}
+
+/// Refused notes of one ticket are its own word too, on both roads that
+/// ask them apart: the whole depth, and the page refused for its size at
+/// the floor.
+#[test]
+fn refused_notes_of_one_ticket_leave_it_unread_and_the_queue_answers() {
+    let all = wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..board_ask(any_filter())
+    };
+    let whole = vec![
+        reply(queue_body(&quiet_pages(1, 3), 3, false)),
+        twin_of(1),
+        refusal(),
+        twin_of(3),
+    ];
+    let floor = refused_page_with_twins(vec![twin_of(1), refusal(), twin_of(3)]);
+    for (ask, replies) in [(all, whole), (last_notes(100), floor)] {
+        let handle = Board::default();
+        let (got, _) = through(replies, || handle.open_work(ask, 50));
+        let got = got.expect("the queue answers beside the refused notes");
+        refused_once(&handle);
+        assert_eq!(
+            whole_and_cut(&got),
+            (vec!["1", "3"], vec!["2"]),
+            "the ticket whose notes were refused alone is unread"
+        );
+    }
+}
+
+/// Two issues refused in one read, in their events or in their notes, are
+/// each unread, and the read reports the refusal once. The issue between
+/// them is still asked and answers.
+#[test]
+fn two_refused_issues_of_one_read_are_reported_once() {
+    let histories = (Project::of(4, [(1, 2), (2, 2), (3, 2)]), poll_ask());
+    let notes = (Project::of(4, []), every_note());
+    for (project, ask) in [histories, notes] {
+        let handle = Board::default();
+        let (got, asked) = answering(
+            "board.open_work",
+            move |request| {
+                let (_, words) = question_of(request);
+                let no = words.get("number").and_then(|no| no.as_str());
+                if apart_ask(request) && ["1", "3"].map(Some).contains(&no) {
+                    return refusal();
+                }
+                project.answer(request)
+            },
+            || handle.open_work(ask, 50),
+        );
+        let got = got.expect("the queue answers beside the refused issues");
+        assert_eq!(whole_and_cut(&got), (vec!["2", "4"], vec!["1", "3"]));
+        let refused = |no: &str| {
+            let of = |r: &&Outbound| question_of(r).1.get("number").is_some_and(|n| n == no);
+            asked.iter().filter(of).count()
+        };
+        assert_eq!((refused("1"), refused("3")), (1, 1), "both were asked");
+        refused_once(&handle);
+    }
+}
+
+/// A refusal of the queue's own document ends the read, on the first
+/// page and on a later one: no list of a part stands for the queue. It
+/// is recorded once.
+#[test]
+fn a_refusal_of_the_queues_own_document_ends_the_read() {
+    let first = reply(queue_body(&queue_nodes(1, 25), 30, true));
+    for replies in [vec![refusal()], vec![first, refusal()]] {
+        let handle = Board::default();
+        let (got, _) = through(replies, || handle.open_work(history_ask(), 50));
+        let got = got.expect_err("the queue itself was refused");
+        assert_eq!(
+            word(&got),
+            outcome_word(Outcome::Refused(Refusal::Invalid)),
+            "{got:?}"
+        );
+        assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+    }
+}
+
+/// The open work's own entry takes the walk of a busy ticket's events:
+/// behind its gate the ticket reads whole over both pages, and every
+/// page of the walk gives the number.
+#[test]
+fn the_open_work_reads_a_busy_ticket_behind_its_own_gate() {
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = carrying(label, 7, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let mate = queue_node(8, no_labels(), no_events(), no_closers(), None, None);
+    let page = |at: &str, removal: bool, mark: Option<&str>| {
+        reply(events_last(
+            7,
+            vec![marked(label, "L1", at, removal)],
+            mark.is_some(),
+            mark,
+        ))
+    };
+    let (got, asked) = behind(
+        "board.open_work",
+        vec![
+            reply(queue_body(&[busy, mate], 2, false)),
+            page("2026-01-02T00:00:00Z", true, Some("c_back")),
+            page("2026-01-03T00:00:00Z", false, None),
+        ],
+        || Board::default().open_work(history_ask(), 50),
+    );
+    let got = got.expect("the gate takes every document of the walk");
+    let work = got.items[0].1.as_ref().expect("the busy ticket is whole");
+    assert_eq!(work.ticket.history.items.len(), 2, "both pages are read");
+    assert!(got.items[1].1.is_ok(), "its page-mate answers");
+    assert_eq!(
+        question_of(&asked[1]),
+        ("IssueEventsLast".to_string(), words(&[("number", "7")]))
+    );
+    assert_eq!(
+        question_of(&asked[2]),
+        (
+            "IssueEventsLast".to_string(),
+            words(&[("number", "7"), ("cursor", "c_back")])
+        )
+    );
+}
+
+/// The open work's own entry takes the one-ticket notes document, which
+/// the whole depth asks for every ticket of the page.
+#[test]
+fn the_open_work_reads_every_note_behind_its_own_gate() {
+    let ask = wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..board_ask(any_filter())
+    };
+    let (got, asked) = behind(
+        "board.open_work",
+        vec![
+            reply(queue_body(&quiet_pages(1, 2), 2, false)),
+            twin_of(1),
+            twin_of(2),
+        ],
+        || Board::default().open_work(ask, 50),
+    );
+    let got = got.expect("the gate takes the notes document");
+    assert_eq!(whole_and_cut(&got), (vec!["1", "2"], vec![]));
+    assert_eq!(twin_count(&asked), 2, "one ask a ticket");
+}
+
+// ---------------------------------- the room of the queue's own pages
+// beside the issues read apart.
+
+/// A project of open issues, numbered from 1 and read 25 to a page, of
+/// which some hold more pages of events or of notes than a queue page.
+#[derive(Clone, Default)]
+struct Project {
+    open: u64,
+    /// The pages of events of the busy issues.
+    events: std::collections::BTreeMap<u64, u64>,
+    /// The pages of notes of the issues that have more than one.
+    notes: std::collections::BTreeMap<u64, u64>,
+    /// The pages of events the queue page counts, where it is not what
+    /// the issue's own document holds.
+    counted: std::collections::BTreeMap<u64, u64>,
+    /// The labels of the busy issues that carry another than the epic's.
+    labels: std::collections::BTreeMap<u64, &'static str>,
+    /// Whether the twins that carry the notes are always too large.
+    heavy: bool,
+    /// The apart ask, counted from 1, from which on the site gives out,
+    /// and how.
+    gives_out: Option<(usize, Result<Answer, Error>)>,
+}
+
+impl Project {
+    /// The project of so many open issues, each of `busy` with its pages
+    /// of events.
+    fn of(open: u64, busy: impl IntoIterator<Item = (u64, u64)>) -> Project {
+        Project {
+            open,
+            events: busy.into_iter().collect(),
+            ..Project::default()
+        }
+    }
+
+    fn label() -> &'static str {
+        crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label")
+    }
+
+    /// The label a busy issue carries.
+    fn label_of(&self, no: u64) -> &'static str {
+        self.labels.get(&no).copied().unwrap_or_else(Self::label)
+    }
+
+    /// The issue as the queue page gives it, its notes' newest window
+    /// beside it.
+    fn node(&self, no: u64) -> serde_json::Value {
+        let mark = self.label_of(no);
+        let node = match self.counted.get(&no).or_else(|| self.events.get(&no)) {
+            None => queue_node(no, no_labels(), no_events(), no_closers(), None, None),
+            Some(pages) => carrying_window(
+                mark,
+                no,
+                events_counted(
+                    vec![at(mark, "2026-01-04T00:00:00Z", false)],
+                    pages * 100,
+                    true,
+                    Some("e1"),
+                ),
+            ),
+        };
+        noted(node, notes_conn(Vec::new(), 0, false, None))
+    }
+
+    /// The answer to one request, by what it asks.
+    fn answer(&self, request: &Outbound) -> Result<Answer, Error> {
+        let (operation, words) = question_of(request);
+        let named = |word: &str| words.get(word).and_then(|value| value.as_str());
+        // A mark of this site is a letter and the page it ends.
+        let page = ["cursor", "before"]
+            .into_iter()
+            .find_map(named)
+            .map_or(0, |mark| mark[1..].parse::<u64>().expect("a mark it gave"));
+        let no = || named("number").expect("a number").parse().expect("digits");
+        match operation.as_str() {
+            "IssueEventsLast" => {
+                let no: u64 = no();
+                let more = page + 1 < self.events[&no];
+                let mark = format!("e{}", page + 1);
+                let event = at(self.label_of(no), "2026-01-03T00:00:00Z", false);
+                reply(events_last(no, vec![event], more, more.then_some(&mark)))
+            }
+            "OneTicketNotes" => {
+                let no: u64 = no();
+                let pages = self.notes.get(&no).copied().unwrap_or(1);
+                let more = page + 1 < pages;
+                let mark = format!("n{}", page + 1);
+                let note = a_note(no * 1_000 + page, "a note");
+                let window = notes_conn(vec![note], pages * 100, more, more.then_some(&mark));
+                reply(twin_answer(no, window))
+            }
+            queue if self.heavy && queue.ends_with("Notes") => Err(Error::TooLarge),
+            _ => {
+                let from = page * 25 + 1;
+                let to = self.open.min(from + 24);
+                let nodes: Vec<_> = (from..=to).map(|no| self.node(no)).collect();
+                let mark = format!("c{}", page + 1);
+                reply(queue_marked(&nodes, self.open, to < self.open, Some(&mark)))
+            }
+        }
+    }
+
+    /// The open work of the project read by `handle` behind its own gate.
+    fn read(
+        self,
+        handle: &Board,
+        ask: wit_site::BoardAsk,
+    ) -> (Answered<wit_site::OpenWork>, Vec<Outbound>) {
+        let mut apart = 0usize;
+        answering(
+            "board.open_work",
+            move |request| {
+                if apart_ask(request) {
+                    apart += 1;
+                    if let Some((_, word)) = self.gives_out.as_ref().filter(|(at, _)| apart >= *at)
+                    {
+                        return word.clone();
+                    }
+                }
+                self.answer(request)
+            },
+            || handle.open_work(ask, u32::MAX),
+        )
+    }
+}
+
+type Answered<T> = Result<T, wit_site::Outcome>;
+
+/// Whether a request asks one issue's own document.
+fn apart_ask(request: &Outbound) -> bool {
+    ["IssueEventsLast", "OneTicketNotes"].contains(&operation_of(request).as_str())
+}
+
+/// The apart asks among the requests.
+fn aparts(asked: &[Outbound]) -> usize {
+    asked.iter().filter(|request| apart_ask(request)).count()
+}
+
+/// The dispatcher's ask of the history: every mark whole beside the
+/// newest title.
+fn poll_ask() -> wit_site::BoardAsk {
+    use wit_site::{HappenedKind as K, Window};
+    wit_site::BoardAsk {
+        history_by_kind: vec![
+            (K::Marked, Window::Whole(1000)),
+            (K::Unmarked, Window::Whole(1000)),
+            (K::Retitled, Window::Last(1)),
+        ],
+        ..board_ask(any_filter())
+    }
+}
+
+/// The ask of every note.
+fn every_note() -> wit_site::BoardAsk {
+    wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..board_ask(any_filter())
+    }
+}
+
+/// The numbers as the answer gives them.
+fn numbers(of: impl IntoIterator<Item = u64>) -> Vec<String> {
+    of.into_iter().map(|no| no.to_string()).collect()
+}
+
+/// Fifty busy issues on the first two pages and quiet ones on the third:
+/// the third page is read and every quiet issue answers. The busy ones
+/// the room holds are whole, the rest cut, none left out.
+#[test]
+fn fifty_busy_issues_leave_the_queues_next_page_its_room() {
+    let project = Project::of(75, (1..=50).map(|no| (no, 2)));
+    let (got, asked) = project.read(&Board::default(), poll_ask());
+    let got = got.expect("the queue is read to its last page");
+    assert_eq!(keys_of(&got.items), numbers(1..=75), "in the list's order");
+    let (whole, cut) = whole_and_cut(&got);
+    assert_eq!(whole, numbers((1..=15).chain(51..=75)));
+    assert_eq!(cut, numbers(16..=50));
+    assert_eq!(aparts(&asked), 30, "the room of all apart reads");
+    assert!(!asked[..3].iter().any(apart_ask), "the queue is read first");
+}
+
+/// One issue of ninety eight pages of events on the first of two queue
+/// pages is cut alone: every neighbour answers on both pages, another
+/// busy one among them, and the long one is asked nothing.
+#[test]
+fn one_issue_of_many_pages_is_cut_alone_and_its_neighbours_answer() {
+    let project = Project::of(50, [(3, 98), (4, 2)]);
+    let (got, asked) = project.read(&Board::default(), poll_ask());
+    let got = got.expect("the queue is read to its last page");
+    let (whole, cut) = whole_and_cut(&got);
+    assert_eq!(whole, numbers((1..=50).filter(|no| *no != 3)));
+    assert_eq!(cut, ["3"]);
+    assert_eq!(aparts(&asked), 2, "the neighbour's own two pages");
+}
+
+/// The notes read apart leave the queue its room too, at the whole depth
+/// and where the page that carries them is too large: each of four queue
+/// pages is read, the issues the room holds answer with their notes and
+/// the rest are cut.
+#[test]
+fn the_notes_read_apart_leave_the_queues_next_page_its_room() {
+    for (ask, heavy) in [(every_note(), false), (last_notes(100), true)] {
+        let project = Project {
+            heavy,
+            ..Project::of(100, [])
+        };
+        let (got, asked) = project.read(&Board::default(), ask);
+        let got = got.expect("the queue is read to its last page");
+        assert_eq!(keys_of(&got.items), numbers(1..=100));
+        let (whole, cut) = whole_and_cut(&got);
+        assert_eq!(whole, numbers(1..=30));
+        assert_eq!(cut, numbers(31..=100));
+        assert_eq!(aparts(&asked), 30, "the room of all apart reads");
+    }
+}
+
+/// One issue of ninety six pages of notes, the most the call itself could
+/// hold at the front of the list, on the first of two queue pages is cut
+/// alone, by its first page's own count.
+#[test]
+fn one_issue_of_many_pages_of_notes_is_cut_alone() {
+    let project = Project {
+        notes: [(1, 96)].into(),
+        ..Project::of(28, [])
+    };
+    let (got, asked) = project.read(&Board::default(), every_note());
+    let got = got.expect("the queue is read to its last page");
+    let (whole, cut) = whole_and_cut(&got);
+    assert_eq!(whole, numbers(2..=28));
+    assert_eq!(cut, ["1"]);
+    assert_eq!(aparts(&asked), 28, "one ask an issue");
+}
+
+/// An issue of exactly ten pages is read whole, of events and of notes
+/// alike, and one of eleven is cut, never given as whole: also where the
+/// queue page counted fewer than the issue's own document holds.
+#[test]
+fn an_issue_of_the_bound_is_whole_and_one_past_it_is_cut() {
+    let read = |project: Project, ask: wit_site::BoardAsk| {
+        let (got, asked) = project.read(&Board::default(), ask);
+        (got.expect("the queue answers"), aparts(&asked))
+    };
+    let (got, asked) = read(Project::of(2, [(1, 10)]), poll_ask());
+    let work = got.items[0].1.as_ref().expect("ten pages are whole");
+    assert_eq!(work.ticket.history.items.len(), 10, "an event of each page");
+    assert!(!work.ticket.history.more, "to the history's end");
+    assert_eq!(asked, 10);
+    let (got, asked) = read(Project::of(2, [(1, 11)]), poll_ask());
+    assert_eq!(whole_and_cut(&got), (vec!["2"], vec!["1"]));
+    assert_eq!(asked, 0, "by the queue page's count");
+    let miscounted = Project {
+        counted: [(1, 2)].into(),
+        ..Project::of(2, [(1, 11)])
+    };
+    let (got, asked) = read(miscounted, poll_ask());
+    assert_eq!(whole_and_cut(&got), (vec!["2"], vec!["1"]));
+    assert_eq!(asked, 10, "the walk itself stops at the bound");
+    let noted = |pages| Project {
+        notes: [(1, pages)].into(),
+        ..Project::of(2, [])
+    };
+    let (got, _) = read(noted(10), every_note());
+    let work = got.items[0].1.as_ref().expect("ten pages are whole");
+    assert_eq!(work.notes.items.len(), 10, "a note of each page");
+    assert!(!work.notes.more, "to the first note");
+    let (got, _) = read(noted(11), every_note());
+    assert_eq!(whole_and_cut(&got), (vec!["2"], vec!["1"]));
+}
+
+/// The longest queue the walk turns, eighty pages, reads to its end
+/// beside busy issues on its first page: they take what the call has
+/// left and no more.
+#[test]
+fn the_longest_queue_reads_to_its_end_beside_busy_issues() {
+    let project = Project::of(2_000, (1..=12).map(|no| (no, 2)));
+    let (got, asked) = project.read(&Board::default(), poll_ask());
+    let got = got.expect("the queue is read to its last page");
+    let (whole, cut) = whole_and_cut(&got);
+    assert_eq!(whole, numbers((1..=9).chain(13..=2_000)));
+    assert_eq!(cut, ["10", "11", "12"]);
+    assert_eq!(asked.len(), 98, "eighty pages and nine walks of two");
+}
+
+/// A site that gives out in an apart read, by a timeout, a failure of its
+/// own or a spent limit, finds the queue read: every quiet issue answers,
+/// and the ones read before it. The issue it met and the ones after it
+/// are cut, no further request goes out, and the report names what
+/// happened.
+#[test]
+fn a_site_that_gives_out_after_the_queue_leaves_the_neighbours_answers() {
+    use tehas_ports::{At, Passing, Pool, Sent};
+    let late = Err(Error::Timeout(
+        crate::bindings::tehas::adapter::outcome::Sent::Maybe,
+    ));
+    let limit = [
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset", "12345"),
+    ];
+    let unavailable = |why| Outcome::Unavailable {
+        why,
+        sent: Sent::Maybe,
+    };
+    let spent = Outcome::Spent {
+        pool: Pool::Calls,
+        until: At::new(12345),
+    };
+    for (word_of_site, want) in [
+        (late, unavailable(Passing::Timeout)),
+        (answered(502, &[], b"{}"), unavailable(Passing::Server)),
+        (answered(403, &limit, b"{}"), spent),
+    ] {
+        let project = Project {
+            gives_out: Some((4, word_of_site)),
+            ..Project::of(30, [(1, 2), (2, 2), (3, 2)])
+        };
+        let handle = Board::default();
+        let (got, asked) = project.read(&handle, poll_ask());
+        let got = got.expect("the queue was read before it");
+        let (whole, cut) = whole_and_cut(&got);
+        assert_eq!(whole, numbers([1].into_iter().chain(4..=30)), "{want:?}");
+        assert_eq!(cut, ["2", "3"], "{want:?}");
+        assert_eq!(aparts(&asked), 4, "nothing is asked after it");
+        let rows = Board::take_reports(&handle);
+        assert_eq!(rows.len(), 1, "reported once");
+        assert_eq!(word(&rows[0].outcome), outcome_word(want));
+    }
+}
+
+/// An actor signed out or denied in an apart read is no issue's word: it
+/// ends the read.
+#[test]
+fn a_lost_actor_in_an_apart_read_still_ends_the_read() {
+    for (status, want) in [(401, Outcome::SignedOut), (403, Outcome::Forbidden)] {
+        let project = Project {
+            gives_out: Some((1, answered(status, &[], b"{}"))),
+            ..Project::of(30, [(1, 2)])
+        };
+        let (got, _) = project.read(&Board::default(), poll_ask());
+        let got = got.expect_err("the actor's word ends the read");
+        assert_eq!(word(&got), outcome_word(want));
+    }
+}
+
+/// The denial of one issue's apart read is told in one line that names
+/// the issue, for its events and for its notes, and reported once.
+#[test]
+fn a_denied_apart_read_names_its_issue() {
+    // The answer of tests/recorded/rate/rest/forbidden-403.answer.
+    let denial = answered(
+        403,
+        &[
+            ("x-ratelimit-remaining", "4999"),
+            ("x-ratelimit-reset", "1797500000"),
+        ],
+        br#"{"message":"Resource not accessible by integration"}"#,
+    );
+    let events = Project::of(30, [(7, 2)]);
+    let notes = Project::of(30, []);
+    for (project, ask, at, issue) in [(events, poll_ask(), 1, "7"), (notes, every_note(), 4, "4")] {
+        let project = Project {
+            gives_out: Some((at, denial.clone())),
+            ..project
+        };
+        let _ = crate::wit_shell::told_lines();
+        let handle = Board::default();
+        let (got, _) = project.read(&handle, ask);
+        let got = got.expect_err("the denial ends the read");
+        assert_eq!(word(&got), outcome_word(Outcome::Forbidden));
+        assert_eq!(
+            crate::wit_shell::told_lines(),
+            [format!(
+                "open work not read: GitHub denied the read of issue {issue}"
+            )]
+        );
+        let rows = Board::take_reports(&handle);
+        assert_eq!(rows.len(), 1, "reported once");
+        assert_eq!(word(&rows[0].outcome), outcome_word(Outcome::Forbidden));
+    }
+}
+
+/// The open work of three issues whose second is answered `answer` in its
+/// apart read, and the word that issue gets: none where it is whole. The
+/// read never ends, its neighbours answer, and no line tells a denial.
+fn second_issue_met(
+    (project, ask): (Project, wit_site::BoardAsk),
+    answer: Result<Answer, Error>,
+) -> Option<String> {
+    let _ = crate::wit_shell::told_lines();
+    let (got, _) = answering(
+        "board.open_work",
+        move |request| {
+            let (_, words) = question_of(request);
+            if apart_ask(request) && words.get("number").is_some_and(|no| no == "2") {
+                return answer.clone();
+            }
+            project.answer(request)
+        },
+        || Board::default().open_work(ask, 50),
+    );
+    let got = got.expect("no answer about one issue ends the read");
+    assert_eq!(keys_of(&got.items), numbers(1..=3));
+    assert!(got.items[0].1.is_ok(), "the issue before it answers");
+    assert!(crate::wit_shell::told_lines().is_empty(), "no denial");
+    got.items[1].1.as_ref().err().map(word)
+}
+
+/// The two roads on which an issue is read apart: its events, and its
+/// notes.
+fn apart_roads() -> [(Project, wit_site::BoardAsk); 2] {
+    [
+        (Project::of(3, [(2, 2)]), poll_ask()),
+        (Project::of(3, []), every_note()),
+    ]
+}
+
+/// Nothing a person does to an issue between the queue's page and its
+/// apart read comes back as a denial: an issue moved, deleted or turned
+/// into a discussion is answered as no issue, with an error or without
+/// one, as another number or as a 404 or 410; even an error that says
+/// FORBIDDEN in an answer of 200 stays with its issue. Each is that
+/// issue's own unread word. The answers are written by hand, in the shape
+/// the site documents.
+#[test]
+fn what_happens_to_one_issue_is_never_a_denial_of_the_read() {
+    let gone = |kind: &str| {
+        let path = serde_json::json!(["repository", "issue"]);
+        serde_json::json!({
+            "data": {"repository": {"databaseId": 7001, "issue": null}},
+            "errors": [site_error(path, kind)],
+        })
+    };
+    let silent = serde_json::json!({
+        "data": {"repository": {"databaseId": 7001, "issue": null}},
+    });
+    for road in apart_roads() {
+        let elsewhere = match road.1.depth {
+            world::Depth::All => twin_answer(900, notes_conn(Vec::new(), 0, false, None)),
+            _ => events_last(900, Vec::new(), false, None),
+        };
+        let own = [Unread::Malformed, Unread::Inconsistent]
+            .map(|unread| Some(outcome_word(Outcome::Unread(unread))));
+        for answer in [
+            reply(gone("NOT_FOUND").to_string().into_bytes()),
+            reply(gone("FORBIDDEN").to_string().into_bytes()),
+            reply(silent.to_string().into_bytes()),
+            reply(elsewhere),
+            answered(404, &[], b"{}"),
+            answered(410, &[], b"{}"),
+            answered(451, &[], b"{}"),
+        ] {
+            let met = second_issue_met(road.clone(), answer.clone());
+            assert!(own.contains(&met), "{answer:?}: {met:?}");
+        }
+    }
+}
+
+/// A lock and a block leave the issue readable: the documents select
+/// neither, and an author or an actor the site no longer names is null.
+/// Such an issue is whole.
+#[test]
+fn an_issue_whose_people_are_not_named_is_still_whole() {
+    let mut note = a_note(2_000, "a note");
+    note["author"] = serde_json::Value::Null;
+    let mut event = at(Project::label(), "2026-01-03T00:00:00Z", false);
+    event["actor"] = serde_json::Value::Null;
+    let [events, notes] = apart_roads();
+    let window = notes_conn(vec![note], 1, false, None);
+    assert_eq!(second_issue_met(notes, reply(twin_answer(2, window))), None);
+    let page = events_last(2, vec![event], false, None);
+    assert_eq!(second_issue_met(events, reply(page)), None);
+}
+
+/// No limit of the site is a denial of the read either, the first one or
+/// a secondary one, as a 403, a 429 or an error in an answer of 200, with
+/// a reset, a wait or the words alone: the issue it met is unread and the
+/// read stands.
+#[test]
+fn no_limit_in_an_apart_read_is_a_denial_of_the_read() {
+    let spent = [
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset", "12345"),
+    ];
+    let left = [
+        ("x-ratelimit-remaining", "50"),
+        ("x-ratelimit-reset", "12345"),
+    ];
+    let wait = [("x-ratelimit-remaining", "50"), ("retry-after", "60")];
+    let secondary = br#"{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}"#;
+    let earlier = br#"{"message":"You have triggered an abuse detection mechanism. Please wait a few minutes before you try again."}"#;
+    let typed = br#"{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#;
+    let cut = Some(outcome_word(Outcome::Unread(Unread::Cut)));
+    for road in apart_roads() {
+        for answer in [
+            answered(403, &spent, b"{}"),
+            answered(403, &spent[..1], b"{}"),
+            answered(403, &wait, b"{}"),
+            answered(403, &left, secondary),
+            answered(403, &[], secondary),
+            answered(403, &left, earlier),
+            answered(403, &[], earlier),
+            answered(429, &left, b"{}"),
+            answered(429, &[], b"{}"),
+            answered(200, &left, typed),
+        ] {
+            let met = second_issue_met(road.clone(), answer.clone());
+            assert_eq!(met, cut, "{answer:?}");
+        }
+        let met = second_issue_met(road, answered(200, &left, secondary));
+        let malformed = outcome_word(Outcome::Unread(Unread::Malformed));
+        assert_eq!(met, Some(malformed), "words with no data and no type");
+    }
+}
+
+/// The shortest histories are read first: three long ones before a short
+/// one in the list leave it its room.
+#[test]
+fn the_shortest_histories_are_read_first() {
+    let project = Project::of(5, [(1, 10), (2, 10), (3, 10), (4, 2)]);
+    let (got, _) = project.read(&Board::default(), poll_ask());
+    let got = got.expect("the queue answers");
+    assert_eq!(whole_and_cut(&got), (vec!["1", "2", "4", "5"], vec!["3"]));
+}
+
+/// The issues that carry a mark of the factory's own are read before any
+/// other: fifteen issues of two pages each under a label of the project
+/// would fill the room, and one of three pages after them in the list is
+/// whole under an act, a state, a choice or the epic. Under the project's
+/// own label it waits for the shorter ones and is cut.
+#[test]
+fn the_issues_with_a_mark_of_the_factory_are_read_first() {
+    use wit_site::Mark;
+    use world::{Act, Choice, State};
+    let read = |label: &'static str| {
+        let project = Project {
+            labels: (1..=15)
+                .map(|no| (no, "bug"))
+                .chain([(16, label)])
+                .collect(),
+            ..Project::of(17, (1..=15).map(|no| (no, 2)).chain([(16, 3)]))
+        };
+        let (got, asked) = project.read(&Board::default(), poll_ask());
+        assert!(aparts(&asked) <= 30, "the room is what it was");
+        got.expect("the queue answers")
+    };
+    for mark in [
+        Mark::Act(Act::Approve),
+        Mark::State(State::Running),
+        Mark::Choice(Choice::Lean),
+        Mark::Epic,
+    ] {
+        let got = read(crate::table::label(&mark).expect("a mark of the factory"));
+        assert_eq!(keys_of(&got.items), numbers(1..=17), "in the list's order");
+        let (whole, cut) = whole_and_cut(&got);
+        assert_eq!(whole, numbers((1..=13).chain([16, 17])), "{mark:?}");
+        assert_eq!(cut, ["14", "15"], "{mark:?}");
+    }
+    let got = read("help wanted");
+    let (whole, cut) = whole_and_cut(&got);
+    assert_eq!(whole, numbers((1..=15).chain([17])));
+    assert_eq!(cut, ["16"], "a label of the project gives no turn");
+}
+
+/// The same turn for the notes read apart: past the room of thirty, the
+/// last issue of the list is read where it carries the factory's mark.
+#[test]
+fn the_notes_of_an_issue_with_a_mark_of_the_factory_are_read_first() {
+    let site = Project::of(40, []);
+    let (got, asked) = answering(
+        "board.open_work",
+        move |request| {
+            let answer = site.answer(request)?;
+            if apart_ask(request) {
+                return Ok(answer);
+            }
+            let mut page: serde_json::Value =
+                serde_json::from_slice(&answer.body).expect("a queue page");
+            let nodes = page["data"]["repository"]["issues"]["nodes"].as_array_mut();
+            for node in nodes.expect("the page's issues") {
+                if node["number"] == 40 {
+                    node["labels"] = labels_of(&[(Project::label(), "L1")]);
+                }
+            }
+            reply(page.to_string().into_bytes())
+        },
+        || Board::default().open_work(every_note(), u32::MAX),
+    );
+    let got = got.expect("the queue answers");
+    let (whole, _) = whole_and_cut(&got);
+    assert_eq!(whole, numbers((1..=29).chain([40])));
+    assert_eq!(aparts(&asked), 30, "the room of all apart reads");
+}
+
+/// An issue the ask's filter leaves out takes no room: it is asked
+/// nothing apart and answers no item.
+#[test]
+fn an_issue_the_filter_leaves_out_is_asked_nothing_apart() {
+    let ask = wit_site::BoardAsk {
+        filter: filter_of(
+            None,
+            vec![wit_site::Mark::Project("bug".to_string())],
+            Vec::new(),
+            None,
+            None,
+        ),
+        ..poll_ask()
+    };
+    let (got, asked) = Project::of(30, [(1, 2), (2, 11)]).read(&Board::default(), ask);
+    let got = got.expect("the queue answers");
+    assert!(got.items.is_empty(), "no issue carries the mark asked");
+    assert_eq!(asked.len(), 2, "the queue's own pages alone");
+}
+
+/// An ask of last windows alone reads an issue of any length whole where
+/// its newest page fills them: the bound is of the pages turned.
+#[test]
+fn a_window_the_newest_page_fills_reads_a_long_history_whole() {
+    let ask = wit_site::BoardAsk {
+        history: Some(wit_site::Window::Last(1)),
+        ..board_ask(any_filter())
+    };
+    let (got, asked) = Project::of(2, [(1, 98)]).read(&Board::default(), ask);
+    let got = got.expect("the queue answers");
+    assert_eq!(whole_and_cut(&got), (vec!["1", "2"], vec![]));
+    assert_eq!(aparts(&asked), 1);
 }

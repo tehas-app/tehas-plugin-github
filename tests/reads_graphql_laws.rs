@@ -1537,13 +1537,16 @@ fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
     );
 }
 
-/// The changed-files read of a whole page: the files the change carries,
-/// with their counts (composed from the BoardMoreFiles document's
-/// selection shape, for which no whole recording stands).
+/// The files page of a whole list: the files the change carries, with
+/// their counts (composed from the BoardMoreFiles document's selection
+/// shape, for which no whole recording stands).
 #[test]
-fn reads_graphql_the_changed_files_read_holds_the_files() {
+fn reads_graphql_the_files_page_holds_the_files() {
     let body = r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"path":"src/a.rs","additions":3,"deletions":1},{"path":"docs/b.md","additions":0,"deletions":7}]}}}}}"#;
-    let files = reads_graphql::changed_files(body.as_bytes()).expect("the files");
+    let files = reads_graphql::board_more_files(body.as_bytes())
+        .expect("the page reads")
+        .expect("the change stands")
+        .files;
     assert_eq!(files.len(), 2);
     assert_eq!(files[0].path, "src/a.rs");
     assert_eq!(files[0].added, 3);
@@ -1551,16 +1554,17 @@ fn reads_graphql_the_changed_files_read_holds_the_files() {
     assert_eq!(files[1].path, "docs/b.md");
 }
 
-/// The changed-files refusal: the live page where the count is a hundred
-/// and one and the node one, and a page info saying more follows.
+/// The recorded last page of a change of a hundred and one files: its
+/// one file beside the count of them all, and no page after it. The walk
+/// holds the count against the pages (`reads_issue`).
 #[test]
-fn reads_graphql_changed_files_of_a_page_that_may_be_cut_answers_none() {
-    assert!(reads_graphql::changed_files(&recorded(
-        "board/files-paged/files-40-Y3Vyc29yOnYyOpHOAAAAZA==.json"
+fn reads_graphql_a_last_files_page_says_the_count_of_them_all() {
+    let last = reads_graphql::board_more_files(&recorded(
+        "board/files-paged/files-40-Y3Vyc29yOnYyOpHOAAAAZA==.json",
     ))
-    .is_err());
-    let more = r#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":1,"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[{"path":"a","additions":1,"deletions":0}]}}}}}"#;
-    assert!(reads_graphql::changed_files(more.as_bytes()).is_err());
+    .expect("the page reads")
+    .expect("the change stands");
+    assert_eq!((last.total, last.more, last.files.len()), (101, false, 1));
 }
 
 // The board's reads: the queue page, the aliased blockers and the open
@@ -2040,7 +2044,6 @@ fn reads_graphql_every_ticket_reader_refuses_an_answer_that_is_no_answer() {
         assert!(reads_graphql::several(body).is_err(), "several");
         assert!(reads_graphql::body_edits(body).is_err(), "body_edits");
         assert!(reads_graphql::body_edits_of(body).is_err(), "body_edits_of");
-        assert!(reads_graphql::changed_files(body).is_err(), "changed_files");
         assert!(reads_graphql::open_work(body).is_err(), "open_work");
         assert!(reads_graphql::as_blockers(body).is_err(), "as_blockers");
         assert!(reads_graphql::board_page(body).is_err(), "board_page");
@@ -2503,7 +2506,8 @@ fn reads_graphql_more_nodes_than_the_documents_first_is_malformed() {
         files.join(",")
     );
     malformed(
-        reads_graphql::changed_files(changed.as_bytes()).map(|v| v.len()),
+        reads_graphql::board_more_files(changed.as_bytes())
+            .map(|page| page.map_or(0, |page| page.files.len())),
         "files of 101",
     );
     let subs: Vec<String> = (1..=101)

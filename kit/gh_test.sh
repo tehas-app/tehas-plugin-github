@@ -641,6 +641,129 @@ for call in "api graphql -f query=query { viewer { login } }" \
   t_eq "$(calls)" 1
 done
 
+t_case "read-only: a project, a branch, a check or a search is read whatever its name"
+for call in "api graphql -F owner=acme -F name=mutation-lab -F number=7 -f 'query=query{x}'" \
+  "api graphql --raw-field=name=Mutation --field head=fix-mutation -f 'query=query{x}'" \
+  "api graphql -iiFname=mutation-lab -f=head=mutation=x -f 'query=query{x}'" \
+  "api graphql -F name=@mutation.txt -F 'head={branch}-mutation' -f 'query=query{x}'" \
+  "api graphql -f operationName=mutationTypes -f 'query=query{x}'" \
+  "api -X GET repos/acme/widget/pulls -f head=acme:fix-mutation" \
+  "api -X GET search/issues -f q=mutation" \
+  "api -X GET repos/acme/widget/commits/x/check-runs -f check_name=mutation-tests"; do
+  stub_reset
+  answer 1 "the answer" "" 0
+  ro_shim "$call"
+  t_eq "$t_rc" 0
+  t_eq "$(cat "$T/shim.out")" "the answer"
+  t_eq "$(calls)" 1
+done
+refused api graphql "-F name=mutation-lab -f 'query=mutation{x}'"
+refused api graphql "-F name=mutation-lab -F 'query=mutation{x}'"
+refused api repos/acme/widget/issues "-f title=mutation-lab"
+
+t_case "read-only: a field or a file the guard cannot account for is held back and says so, whatever its name"
+for call in "api graphql -f 'names[]=mutation-lab' -f 'query=query{x}'" \
+  "api graphql -f 'a[query]=mutation-lab' -f 'query=query{x}'" \
+  "api graphql -f =name=mutation-lab -f 'query=query{x}'" \
+  "api graphql -f mutation-lab -f 'query=query{x}'" \
+  "api graphql -f mutation-lab=x -f 'query=query{x}'" \
+  "api graphql -f query=@mutation.graphql" \
+  "api graphql --input mutation.json" \
+  "api graphql -F name=mutation-lab -f query=@q.graphql" \
+  "api graphql -F name=mutation-lab -f 'query=query{x}' --verbose" \
+  "api -X GET repos/acme/widget/pulls -f 'heads[]=mutation-lab'" \
+  "api -X GET repos/acme/widget/pulls -f query=mutation-lab"; do
+  unread "$call"
+done
+
+t_case "read-only: a path is read with a GET whatever its name, and the word graphql keeps its meaning"
+for call in "api -X GET repos/acme/mutation-lab/pulls" "api repos/acme/widget/branches/fix-mutation -iXGET" \
+  "api --method=GET 'search/issues?q=mutation'" "api -X POST -X GET repos/acme/graphql-mutation-lab"; do
+  stub_reset
+  answer 1 "the answer" "" 0
+  ro_shim "$call"
+  t_eq "$t_rc" 0
+  t_eq "$(cat "$T/shim.out")" "the answer"
+done
+for call in "api -X GET -X POST repos/acme/mutation-lab/pulls" "api repos/acme/mutation-lab/issues -f title=x" \
+  "api -fX=GET repos/acme/mutation-lab/issues"; do
+  words=${call#* }
+  refused api "${words%% *}" "${words#* }"
+done
+for call in "api -X GET mutation" "api -X GET '/graphql?query=mutation{x}'" \
+  "api -X GET 'https://api.github.com/graphql?query=mutation{x}'" "api -X GET graphql repos/acme/mutation-lab" \
+  "api graphql repos/acme/mutation-lab -f 'query=query{x}'" \
+  "api -X GET repos/acme/mutation-lab -f 'query=mutation{x}'" "api -X GET repos/acme/mutation-lab --verbose" \
+  "api -X GET repos/acme/widget --input mutation/x.json"; do unread "$call"; done
+
+t_case "read-only: a graphql query with the word in its text is held and says what to do, a mutation is refused"
+for query in '{repository(name:"mutation-lab",owner:"acme"){id}}' '{__schema{mutationType{name}}}' \
+  'query{a(b:"} mutation {"){id}} query B{x}' 'query{x} # mutation{x}' 'query{a(b:"\""){id}} mutation{x}'; do
+  unread "api graphql -f 'query=$query'"
+  t_contains "$(cat "$T/shim.err")" "holds the word mutation: give such a name as a field, -F name=..."
+done
+for query in 'query A{x} mutation B{y}' 'fragment F on T{a{b}} ,mutation{y}' '# a note
+ mutation{x}' \
+  '{a(b:"""{ " {"""){id}} mutation{y}'; do refused api graphql "-f 'query=$query'"; done
+
+t_case "read-only: a POST beside graphql says what no method says"
+for call in "api graphql -X POST -f 'query=query{x}'" "api graphql -f 'query=query{x}' --method POST" \
+  "api -XPOST graphql -f 'query=query{x}'" "api graphql -X PUT -iX=post -f 'query=query{x}'"; do
+  stub_reset
+  answer 1 "the answer" "" 0
+  ro_shim "$call"
+  t_eq "$t_rc" 0
+  t_eq "$(cat "$T/shim.out")" "the answer"
+done
+for call in "api graphql -X POST -f 'query=mutation{x}'" "api graphql -X POST -X PUT -f 'query=query{x}'" \
+  "api graphql -X DELETE -f 'query=query{x}'" "api -X POST /graphql -f 'query=query{x}'"; do
+  words=${call#* }
+  refused api "${words%% *}" "${words#* }"
+done
+for call in "api graphql -X POST -f 'query=query{mutationType}'" "api graphql -X POST -f query=@q.graphql" \
+  "api graphql -X POST --input q.json" "api graphql -X POSTS -f 'query=query{x}'" "api graphql -X GET -f 'query=query{x}mutation{y}'" \
+  "api graphql -X POST -X GET -f 'query=query{x}'" "api graphql -f 'query=mutation{x}' -f 'query=query{x}'"; do unread "$call"; done
+
+t_case "read-only: beside operationName a document is a known write only when it begins with the mutation"
+two='query A{x} mutation B{y}'
+for pick in "-f operationName=A" "-F operationName=B" "-foperationName=A" "-F=operationName=B" "--raw-field operationName=A" "--field=operationName=B"; do
+  for call in "api graphql $pick -f 'query=$two'" "api graphql -f 'query=$two' $pick" "api graphql -X POST -F 'query=$two' $pick"; do
+    unread "$call"
+    t_contains "$(cat "$T/shim.err")" "and operationName picks the operation: "
+  done
+  refused api graphql "$pick -f 'query=mutation B{y}'"
+  refused api graphql "-f 'query=mutation B{y}' $pick"
+  refused api graphql "$pick -f 'query=mutation B{y} query A{x}'"
+  for call in "api graphql $pick -f 'query=query A{x} query C{z}'" "api graphql -f 'query=query A{x} query C{z}' $pick"; do
+    stub_reset
+    answer 1 "the answer" "" 0
+    ro_shim "$call"
+    t_eq "$t_rc" 0
+    t_eq "$(cat "$T/shim.out")" "the answer"
+  done
+done
+refused api graphql "-f 'query=$two'"
+
+t_case "read-only: a document over 16 KB with the word is held unread, one of 16 KB is read"
+pad=$(printf '%16371s' '') less=$(printf '%16364s' '')
+refused api graphql "-f 'query=mutation B{y}$pad'"
+refused api graphql "-f 'query=query{x} mutation{y}$less'"
+for call in "api graphql -f 'query=mutation B{y}$pad '" "api graphql -f 'query=query{x} mutation{y}$less '"; do
+  unread "$call"
+  t_contains "$(cat "$T/shim.err")" "over 16 KB"
+done
+stub_reset
+answer 1 "the answer" "" 0
+ro_shim "api graphql -f 'query=query A{x}$pad$pad'"
+t_eq "$t_rc" 0
+t_eq "$(cat "$T/shim.out")" "the answer"
+
+t_case "read-only: the guard is the one of the factory's two gh shims, word for word"
+# From the marker the guard asks to the line that answers a write. The factory's
+# test/shim_read_only_test.sh names this sum for its own two: the three change
+# together.
+t_eq "$(sed -n '/^if .*TEHAS_READ_ONLY:-0/,/^  if .*write" \]; then$/p' "$shim" | sha256sum)" "7888eb47f3e3b1671dc2d84fac34d93bb4a8c6d2dc0eadf22c69e379a78f343e  -"
+
 t_case "without read-only a write goes to gh as before"
 stub_reset
 answer 1 "done" "" 0

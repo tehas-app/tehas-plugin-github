@@ -3,9 +3,9 @@
 The component builds here, reproducibly, and nowhere else (plugin
 specification 10.10). `wit/` holds the `tehas:adapter@3.0.0` world as
 the factory's adapter world freeze (tehas-factory#4527, on its `main`)
-has it: four byte copies of the factory's `api/adapter/`,
-`adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`. The factory's
-`shapes-3.0.0.txt` beside them is its own
+has it: five byte copies of the factory's `api/adapter/`,
+`adapter.wit`, `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`.
+The factory's `shapes-3.0.0.txt` beside them is its own
 drift list and is not copied. The world imports `outcome`, `http`, `log`
 and `blobs`, and its `http` is the request of tehas-factory#4335: the
 adapter names an origin id, a method, a route's path template with its
@@ -221,10 +221,15 @@ recorded; the notes answer a ticket named by its key text
 `Refused(Invalid)`, recorded. An answer of an issue or a pull request of
 another number than the one asked is `Unread(Inconsistent)`, recorded.
 The changed files read checks its key alone: its document selects no
-number of its change. The reads keyed by a ref's name (the tag resolve,
-the branch and the branch checks) check the name before any request, by
-the mapping's rule for the document's `ref` argument, which the host
-fills with the name under `refs/tags/` or `refs/heads/`: a name whose
+number of its change. It reads every page of 100 files, and so does the
+read of a change whole, up to a bound: GitHub lists at most 3000 files of
+a pull request, so a list that is that long may hide the rest of it, and
+a change of 3000 files or more is `Unread(Cut)`, as one of more files
+than the caller's own bound is, never a part of the list. The reads
+keyed by a ref's name (the tag resolve, the branch and the branch
+checks) check the name before any request, by the mapping's rule for the
+document's `ref` argument, which the host fills with the name under
+`refs/tags/` or `refs/heads/`: a name whose
 ref breaks it is `Refused(Invalid)`, recorded; and an answer of a ref of
 another name than the one asked, even one that differs in case alone, is
 `Unread(Inconsistent)`, recorded. The hold comes first: no word that

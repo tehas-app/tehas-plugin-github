@@ -8,10 +8,10 @@ adapter plugin (`kind: "adapter"`, plugin standard std4 section 2a): the one
 implementation of the GitHub port, called by the core on its own path,
 one WebAssembly component that implements the `tehas:adapter` world. The
 adapter's source moved here in one step (tehas-factory#3326); this
-repository owns the component, its build and its docs, and the factory's
-`console/github` copy is marked frozen until tehas-factory#3327 deletes
-it. `wit/` carries the world as byte copies of the factory's
-`adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
+repository owns the component, its build and its docs, and the factory
+holds no copy of the code any more (tehas-factory#3327). `wit/` carries
+the world as byte copies of the factory's `adapter.wit`,
+`credential.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
 `http` import of tehas-factory#4335; the operations the world added
 since answer `Refused(Unsupported)` until tehas-factory#3325. The
 component is built here from `src/` by the one build command,

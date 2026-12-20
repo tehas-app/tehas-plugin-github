@@ -186,9 +186,9 @@ pub struct Apart {
     /// is vouched, and no answer goes out with it.
     pub work: wit_site::WorkItem,
     /// The pages the ticket's own document would turn for its events,
-    /// by the page's own count: the caller starts a walk only where
-    /// all of them fit what its call has left.
-    pub pages: u64,
+    /// by the page's own count: the caller starts a whole walk only
+    /// where all of them fit the room it gives one ticket.
+    pub pages: usize,
     /// The carried marks the apart pages must see vouched.
     pub carried: Vec<String>,
 }
@@ -312,7 +312,7 @@ enum ItemAnswered {
     /// history's plan, and the page's own word for the ticket.
     Busy {
         work: wit_site::WorkItem,
-        pages: u64,
+        pages: usize,
         carried: Vec<String>,
         word: Unread,
     },
@@ -608,7 +608,7 @@ fn item_of(
             more: window.more,
         };
     }
-    let mut busy: Option<(u64, Vec<String>, Unread)> = None;
+    let mut busy: Option<(usize, Vec<String>, Unread)> = None;
     if events {
         // The marks the ask reads no events of stand aside.
         let carried = kept(not_read, &work.ticket.digest.labels);
@@ -650,17 +650,17 @@ enum History {
     /// The page cannot vouch the history: `word` is the page's own
     /// word for the ticket, `pages` what a walk of the ticket's own
     /// document would turn by the page's own count of the events.
-    Apart { word: Unread, pages: u64 },
+    Apart { word: Unread, pages: usize },
     /// A word no second question mends: a count the nodes do not
     /// reach, a node the page counts and answers with nothing.
     Word(Unread),
 }
 
 /// The pages a walk of the ticket's own document turns for `total`
-/// events, by the hundred the document asks; no count to plan against
-/// still asks the one page that says where the history ends.
-fn history_pages(total: Option<u64>) -> u64 {
-    total.map_or(1, |total| total.div_ceil(EVENTS_PAGE as u64).max(1))
+/// events or notes, by the hundred either document asks; a count of none
+/// still asks the one page that says where the list ends.
+pub(crate) fn history_pages(total: u64) -> usize {
+    usize::try_from(total.div_ceil(EVENTS_PAGE as u64).max(1)).unwrap_or(usize::MAX)
 }
 
 /// The history the page holds for one issue: the newest hundred events
@@ -692,7 +692,7 @@ fn page_history(node: &Value, here: Option<u64>, carried: &[String]) -> Option<H
             .filter(|c| !c.is_empty())?;
         return Some(History::Apart {
             word: Unread::Cut,
-            pages: history_pages(total),
+            pages: total.map_or(1, history_pages),
         });
     }
     let total = total?;
@@ -734,7 +734,7 @@ fn page_history(node: &Value, here: Option<u64>, carried: &[String]) -> Option<H
     if !vouches(nodes, carried) {
         return Some(History::Apart {
             word: Unread::Inconsistent,
-            pages: history_pages(Some(total)),
+            pages: history_pages(total),
         });
     }
     Some(History::Whole(wit_site::TookTicketEvent {

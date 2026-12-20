@@ -94,7 +94,7 @@ impl Fake {
         for saw in &self.saw {
             assert!(
                 saw.arguments.is_empty() && saw.query.is_empty(),
-                "{}: a persisted walk gives only its mark",
+                "{}: a persisted walk gives its number and its mark",
                 saw.operation
             );
         }
@@ -289,14 +289,16 @@ fn the_walk_carries_only_the_mark_the_last_page_answered() {
         fake.operations(),
         vec![ISSUE_EVENTS_LAST, ISSUE_EVENTS_LAST]
     );
-    assert!(
-        fake.variables(0).is_empty(),
-        "the first page asks with no word"
+    let number = || ("number".to_string(), NUMBER.to_string());
+    assert_eq!(
+        fake.variables(0),
+        vec![number()],
+        "the first page asks with the number alone"
     );
     assert_eq!(
         fake.variables(1),
-        vec![("cursor".to_string(), "Y3Vyc29yLXAx".to_string())],
-        "the second page carries the mark the first answered"
+        vec![number(), ("cursor".to_string(), "Y3Vyc29yLXAx".to_string())],
+        "the second page carries the mark the first answered beside it"
     );
     fake.persisted_asks_are_words_of_their_own();
 }

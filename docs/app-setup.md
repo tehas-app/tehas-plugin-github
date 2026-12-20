@@ -24,9 +24,15 @@ An App is not a user. Its installation tokens last one hour, reach only
 the repositories it is installed on, and its writes show as
 `<slug>[bot]`. The host makes and renews the tokens itself and holds
 the credential: no long-lived GitHub token ever enters the plugin. The
-factory is named by one setting, `TEHAS_GITHUB_APP_ID`. The installation
+factory is named by one setting, `TEHAS_ADAPTER_APP_ID`. The installation
 and the bot's login are looked up at GitHub and kept in
 `~/tehas/state/github`; they are not settings.
+
+The names on this page are those of tehas 2.2. A host of 2.1 may still
+have the older ones: the setting `TEHAS_GITHUB_APP_ID`, the files
+`github-app.pem`, `github-app.client-id` and `github-app.client-secret`
+in `~/.config/tehas`, and the command `tehas github check`. 2.2 reads
+each with a notice that gives the new name, and 2.3 no longer does.
 
 ### Make the App with setup
 
@@ -44,8 +50,8 @@ version of the plugin, so the page a person reads fits the plugin the
 host runs. Press **Create GitHub App**. GitHub then opens a page whose
 address ends in `?code=...&state=...`. Paste that address, or the code
 alone, at setup's prompt. Setup turns the code into the App, writes the
-key to `~/.config/tehas/github-app.pem` (mode 600) and the App's ID to
-`instance.env` as `TEHAS_GITHUB_APP_ID`, keeps the App's client id and
+key to `~/.config/tehas/adapter-app.pem` (mode 600) and the App's ID to
+`instance.env` as `TEHAS_ADAPTER_APP_ID`, keeps the App's client id and
 client secret beside the key for the plugins' sign-in, and prints the
 install link. Install the App on the product repository. Setup waits up
 to 10 minutes for that, then goes on.
@@ -63,7 +69,7 @@ tehas setup --app-id <App ID> --app-key-file <downloaded>.private-key.pem
 ```
 
 The factory's setup page lists every step. Setup ends with
-`tehas github check`.
+`tehas adapter check`.
 
 ### The client, for the plugins' sign-in
 
@@ -73,7 +79,7 @@ the views, on the factory's control page). That needs two things of
 the App: a callback URL and a client secret. `tehas setup --new-app`
 sets the callback in the manifest when `instance.env` has
 `TEHAS_DOMAIN`, and keeps the client id and secret GitHub returns in
-`~/.config/tehas/github-app.client-id` and `github-app.client-secret`,
+`~/.config/tehas/adapter-app.client-id` and `adapter-app.client-secret`,
 mode 600. With `TEHAS_EDGE_ONE_LEVEL=on` the name is
 `plugins-<sub>.<domain>`.
 
@@ -138,13 +144,13 @@ Then give the App to the host with `tehas setup --app-id <App ID>
 --app-key-file <key>`, or by hand as the tehas user:
 
 ```bash
-install -m 600 <downloaded>.private-key.pem ~/.config/tehas/github-app.pem
+install -m 600 <downloaded>.private-key.pem ~/.config/tehas/adapter-app.pem
 ```
 
 and one line in the instance's `instance.env`:
 
 ```bash
-TEHAS_GITHUB_APP_ID=<App ID>
+TEHAS_ADAPTER_APP_ID=<App ID>
 ```
 
 The key stays in `~/.config/tehas`, outside the instance directory, and
@@ -168,7 +174,7 @@ Then check it:
 
 ```bash
 . ~/tehas/env.sh
-tehas github check
+tehas adapter check
 ```
 
 It prints the App, the installation, the bot's login, when the token
@@ -192,10 +198,11 @@ for it:
 When GitHub refuses the read, the poll says so once each poll:
 
 ```text
-WARN: the code host refused to say the checks of main; the factory's account may lack a permission (see the App setup page, at the entry's docs address)
+WARN: the code host refused to say the checks of main; the factory's account may lack a permission (host/docs/adapter-app.md#the-permission-to-read-the-checks)
 ```
 
-The check is then unreadable, never passed: the poll also says
+The address in the line is the factory's own page, which says the same as
+this section. The check is then unreadable, never passed: the poll also says
 `the check <name> on main could not be read: cycles start`.
 
 To add the permission to an App made before:
@@ -216,7 +223,7 @@ made with `tehas setup --new-app` asks for all three.
 
 ## Where the key goes
 
-The App's private key is one file, `~/.config/tehas/github-app.pem`,
+The App's private key is one file, `~/.config/tehas/adapter-app.pem`,
 mode 600, outside the instance directory. The host holds it and makes
 every token with it: the credential never enters the engine, and the
 plugin only ever sends requests whose credential the host fills in. The
