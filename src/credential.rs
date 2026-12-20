@@ -102,6 +102,10 @@ const CODE_REFUSED: &str = "bad_verification_code";
 /// The word the account's type holds for an organisation, the kind
 /// that is a group and not a person.
 const ORGANISATION: &str = "Organization";
+/// The type word of an installation's account when the installation
+/// belongs to an enterprise: the account is then the enterprise, named
+/// by its slug.
+const ENTERPRISE: &str = "Enterprise";
 
 /// The asker of one row: the export names the operation and gives no
 /// words of its own, and the host fills the row, sends it, and hands
@@ -240,10 +244,28 @@ pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
     let list = read(&row.body)?;
     let mut on = Vec::new();
     for held in list.as_array().ok_or(Outcome::Unread(Unread::Malformed))? {
+        // One installation account never holds the list: its name is
+        // its login, and an installation that belongs to an
+        // enterprise answers by the enterprise's own word, its slug,
+        // with no login beside it. An account object of another
+        // shape, naming no loggable name, is no installation the
+        // site describes, and the list is then no installation list:
+        // `Malformed`, the ports' word for it.
         let account = held
             .get("account")
+            .filter(|a| a.is_object())
             .ok_or(Outcome::Unread(Unread::Malformed))?;
-        on.push(word(account, "login")?);
+        let name = match account.get("login").and_then(Value::as_str) {
+            Some(login) if !login.is_empty() => Some(login),
+            _ => match account.get("type").and_then(Value::as_str) {
+                Some(ENTERPRISE) => account.get("slug").and_then(Value::as_str),
+                _ => None,
+            },
+        }
+        .filter(|s| !s.is_empty())
+        .ok_or(Outcome::Unread(Unread::Malformed))?
+        .to_string();
+        on.push(name);
     }
     let row = asked(host, INSTALLATION)?;
     let here = match row.status {

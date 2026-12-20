@@ -240,6 +240,45 @@ fn the_facts_ask_their_four_rows_in_order() {
     );
 }
 
+/// An installation that belongs to an enterprise answers the account
+/// by the enterprise's own word, its slug, with no login beside it:
+/// the entry reads by its slug and the list beside it stands. An
+/// account of another shape, naming no loggable name, is no
+/// installation the site describes, and the list is then no
+/// installation list, `Malformed`.
+#[test]
+fn an_enterprise_installation_is_read_by_its_slug_and_the_list_stands() {
+    let mut host = host_of_the_facts().only(
+        credential::INSTALLATIONS,
+        answer(
+            200,
+            r#"[{"account":{"login":"acme"}},{"account":{"slug":"acme-corp","type":"Enterprise"}},{"account":{"login":"widgets"}}]"#,
+        ),
+    );
+    let facts = credential::app(&mut host).expect("one enterprise among the installations reads");
+    assert_eq!(
+        facts.on,
+        vec![
+            "acme".to_string(),
+            "acme-corp".to_string(),
+            "widgets".to_string()
+        ],
+        "the enterprise named by its slug, the list whole"
+    );
+    let mut host = host_of_the_facts().only(
+        credential::INSTALLATIONS,
+        answer(
+            200,
+            r#"[{"account":{"login":"acme"}},{"account":{"type":"Team","name":"gone"}}]"#,
+        ),
+    );
+    assert_eq!(
+        credential::app(&mut host).err(),
+        Some(Outcome::Unread(Unread::Malformed)),
+        "an account naming nothing loggable is no installation"
+    );
+}
+
 /// A 404 of the last row answers the facts without this project: the
 /// other three rows still answered whole, and the facts keep them.
 #[test]
