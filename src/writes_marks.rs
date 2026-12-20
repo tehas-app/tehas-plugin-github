@@ -356,8 +356,10 @@ impl Make<'_> {
         body.extend(self.colour.map(|c| ("color", c.field())));
         body.extend(self.about.map(|a| ("description", a.field())));
         // The put back makes the label ready as well as right: an
-        // archived label the site still holds comes back with it.
-        body.push(("is_archived", Field::Flag(false)));
+        // archived label the site still holds comes back with it, by
+        // the `archived` flag GitHub's published description names for
+        // the label's update.
+        body.push(("archived", Field::Flag(false)));
         body
     }
 }
@@ -391,9 +393,11 @@ fn read_label(body: &[u8]) -> Did<Held> {
     let malformed = Outcome::Unread(Unread::Malformed);
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
     let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
-    let archived = match v.get("is_archived") {
+    // GitHub's label carries `archived_at`, the time it was archived,
+    // or null where it stands unarchived (its published description).
+    let archived = match v.get("archived_at") {
         None | Some(Value::Null) => false,
-        Some(flag) => flag.as_bool().ok_or(malformed.clone())?,
+        Some(at) => at.as_str().map(|_| true).ok_or(malformed.clone())?,
     };
     Ok(Held {
         name: text("name").ok_or(malformed.clone())?,

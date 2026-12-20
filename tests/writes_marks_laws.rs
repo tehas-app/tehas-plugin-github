@@ -626,7 +626,7 @@ fn ensure_mark_makes_the_label_or_puts_it_back_with_one_patch() {
     assert_eq!(arg(patch, "name"), Some("area-ui"));
     assert_eq!(
         body(patch),
-        serde_json::json!({ "color": "ff0000", "description": "The user interface", "is_archived": false })
+        serde_json::json!({ "color": "ff0000", "description": "The user interface", "archived": false })
     );
 
     // The follow refused too: its answer, and no third request.
@@ -814,7 +814,7 @@ fn prepare_one_makes_the_mark_held() {
     let (name, colour, about) = ESCALATED;
     let made = serde_json::json!({ "name": name, "color": colour, "description": about });
     let back = serde_json::json!({
-        "new_name": name, "color": colour, "description": about, "is_archived": false,
+        "new_name": name, "color": colour, "description": about, "archived": false,
     });
 
     // Right: read, and nothing written.
@@ -884,7 +884,9 @@ fn prepare_one_makes_the_mark_held() {
 
 /// An archived label is not held ready, whatever it is named by: the
 /// bring asks it as it asks a wrong one — one create and, on its 422,
-/// one `PATCH` that un-archives it, `is_archived` to false.
+/// one `PATCH` that un-archives it, `archived` to false. GitHub's label
+/// says it is archived by `archived_at`, a time (null where it is not),
+/// and `archived_by` beside it; the update's field is `archived`.
 #[test]
 fn prepare_one_brings_an_archived_label_back() {
     let m = mapping();
@@ -892,7 +894,10 @@ fn prepare_one_brings_an_archived_label_back() {
     let (name, colour, about) = ESCALATED;
     let mut archived: Value =
         serde_json::from_slice(&recorded("labels-get-escalated.json")).expect("json");
-    archived["is_archived"] = serde_json::json!(true);
+    archived["archived_at"] = serde_json::json!("2026-12-01T09:30:00Z");
+    archived["archived_by"] = serde_json::json!({
+        "login": "octocat", "id": 1, "node_id": "MDQ6VXNlcjE=", "type": "User",
+    });
     let fake = Fake::new(&m)
         .on("labels.get", raw(200, &archived.to_string()))
         .on("labels.create", answer(422, "labels-create-exists.json"))
@@ -909,7 +914,7 @@ fn prepare_one_brings_an_archived_label_back() {
     assert_eq!(
         body(fake.of("labels.update")[0]),
         serde_json::json!({
-            "new_name": name, "color": colour, "description": about, "is_archived": false,
+            "new_name": name, "color": colour, "description": about, "archived": false,
         }),
         "the put back un-archives what it makes ready"
     );
@@ -1123,7 +1128,17 @@ fn values(r: &Outbound) -> Vec<String> {
     }
     let mut out: Vec<String> = r.args.iter().map(|(_, v)| v.clone()).collect();
     if let Some(bytes) = &r.body {
-        let v: Value = serde_json::from_slice(bytes).expect("a JSON body");
+        let mut v: Value = serde_json::from_slice(bytes).expect("a JSON body");
+        // The one flag of the code's own a body may carry: `archived`
+        // false, the field GitHub's published description names for the
+        // label's update to take it out of the archive
+        // (tehas-app/tehas-plugin-github#314). Any other flag, or this
+        // one under another name, stays a value the law holds.
+        if let Some(fields) = v.as_object_mut() {
+            if fields.get("archived") == Some(&Value::Bool(false)) {
+                fields.remove("archived");
+            }
+        }
         leaves(&v, &mut out);
     }
     out
@@ -1137,10 +1152,6 @@ fn allowed(given: &[String]) -> BTreeSet<String> {
     for (n, c, a) in SPECS {
         words.extend([n.to_string(), c.to_string(), a.to_string()]);
     }
-    // The un-archive word `put_back` writes of its own when it brings
-    // an archived label back (tehas-app/tehas-plugin-github#314): the code's
-    // word, never a string the site answered.
-    words.insert("false".to_string());
     words
 }
 
