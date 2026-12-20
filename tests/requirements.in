@@ -5,3 +5,4 @@
 jsonschema==4.26.0
 mypy==2.4.1
 types-jsonschema==4.26.0.20261006
+graphql-core==3.3.2
