@@ -868,7 +868,8 @@ fn link_next(part: &str) -> Option<String> {
 // more: never the cut outcome.
 
 /// The tickets since a cursor: the issues the site lists, oldest first
-/// up to the bound, each whole but for its notes and history. The notes
+/// up to the bound, each with its parts and whole but for its notes and
+/// history. The notes
 /// of the world's record are the conversation read's alone; this delta
 /// gives none, as the industry's holds it.
 pub fn tickets<A: Ask>(
@@ -881,21 +882,24 @@ pub fn tickets<A: Ask>(
     let no_comments: Vec<Entry<(u64, wit_site::Comment)>> = Vec::new();
     let took = take(&mut place, items.entries, no_comments, bound as usize);
     let gave = !took.items.is_empty();
-    let tickets = took
-        .items
-        .into_iter()
-        .map(|(_, issue)| {
-            let (text, _markers) = read_markers_of(&issue.body, Some(issue.number));
-            wit_out::TicketChange {
-                digest: issue.digest,
-                text,
-                closed: issue.closed,
-                // The parts are read whole only where the parts read
-                // answers them; this read asks none and holds none.
-                parts: Vec::new(),
-            }
-        })
-        .collect();
+    let mut tickets = Vec::with_capacity(took.items.len());
+    for (_, issue) in took.items {
+        let (text, _markers) = read_markers_of(&issue.body, Some(issue.number));
+        // More parts than the document's one page holds are too many for
+        // this read, and are never told as fewer.
+        let parts = issue.parts.map_err(|word| {
+            Outcome::Unread(match word {
+                Unread::Cut => Unread::TooLarge,
+                other => other,
+            })
+        })?;
+        tickets.push(wit_out::TicketChange {
+            digest: issue.digest,
+            text,
+            closed: issue.closed,
+            parts,
+        });
+    }
     Ok(wit_site::TicketDelta {
         tickets,
         notes: Vec::new(),

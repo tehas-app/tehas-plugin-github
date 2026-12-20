@@ -954,8 +954,7 @@ fn reads_graphql_a_parts_page_that_may_hold_more_answers_none() {
 }
 
 /// The parts read of a site that gives the title and the link beside the
-/// name: the parts still read whole, those two words held for their shape
-/// alone, the world's part carrying no word for them. The refusals: a
+/// name: the parts still read whole, with those two words. The refusals: a
 /// title the site spells empty, and a link that is no web link (composed
 /// from the IssueParts document's shape, where the two words now stand).
 #[test]
@@ -1017,6 +1016,36 @@ fn reads_graphql_the_search_read_gives_the_digests_and_the_word_for_more() {
     assert_eq!(parent.project, "octo/tools");
     assert_eq!(parent.item, "20");
     assert!(took.items[1].author.is_none());
+}
+
+/// A parent in the hit's own repository is named here, and one of
+/// another repository where it is: the search names no one project, so
+/// each hit's own says which.
+#[test]
+fn reads_graphql_a_search_hit_names_a_parent_of_its_own_project_here() {
+    let hit = |parent: u64, name: &str| {
+        let body = serde_json::json!({"data": {"search": {
+            "pageInfo": {"hasNextPage": false},
+            "nodes": [{"number": 21, "title": "Part", "body": "", "state": "OPEN",
+                "stateReason": null, "url": "https://github.com/acme/widget/issues/21",
+                "createdAt": "2026-02-02T09:00:00Z", "updatedAt": "2026-02-03T09:00:00Z",
+                "author": null, "issueType": null, "milestone": null,
+                "labels": {"totalCount": 0, "nodes": []},
+                "parent": {"number": 20,
+                    "repository": {"databaseId": parent, "nameWithOwner": name}},
+                "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}}]
+        }}});
+        let took = reads_graphql::recent(body.to_string().as_bytes()).expect("the hit");
+        took.items[0].parent.clone().expect("the parent")
+    };
+    assert!(matches!(
+        hit(7001, "acme/widget"),
+        outcome::RefTicketKey::Here(site::TicketKey::Number(number)) if number == "20"
+    ));
+    assert!(matches!(
+        hit(7101, "octo/tools"),
+        outcome::RefTicketKey::Elsewhere(at) if at.project == "octo/tools" && at.item == "20"
+    ));
 }
 
 /// The search refusals: a digest that cannot be read whole and a label

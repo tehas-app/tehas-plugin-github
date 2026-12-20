@@ -188,8 +188,9 @@ fn name_the_project() {
 }
 
 /// One page of the deltas' issues question, its next cursor beside it.
+/// The document selects the project's id, so the page carries it.
 fn delta_issues_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
-    serde_json::json!({"data": {"repository": {"issues": {
+    serde_json::json!({"data": {"repository": {"databaseId": 7001, "issues": {
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -210,7 +211,9 @@ fn delta_issue_node(
         "createdAt": DELTA_S0, "updatedAt": updated,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null,
-        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed})
+        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
+        "subIssues": {"totalCount": 0, "nodes": [],
+            "pageInfo": {"hasNextPage": false, "endCursor": null}}})
 }
 
 /// One comment row of the repository's comments list, in the site's

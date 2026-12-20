@@ -261,30 +261,30 @@ fn link_of<'a>(node: &'a Value, key: &str) -> Option<&'a str> {
 /// A time a node may carry: the site's silence where the field is absent
 /// or null, and GitHub's strict shape where it stands. A time that is
 /// neither is no answer.
-fn may_read_time(node: &Value, key: &str) -> Option<()> {
+fn may_read_time(node: &Value, key: &str) -> Option<Option<i64>> {
     match node.get(key) {
-        None | Some(Value::Null) => Some(()),
-        Some(value) => value.as_str().and_then(from_iso).map(|_| ()),
+        None | Some(Value::Null) => Some(None),
+        Some(value) => value.as_str().and_then(from_iso).map(Some),
     }
 }
 
 /// A text a node may carry: the site's silence where the field is absent
 /// or null, and a word the site can spell where it stands. A text that
 /// is neither, the empty one among them, is no answer.
-fn may_read_text(node: &Value, key: &str) -> Option<()> {
+fn may_read_text<'a>(node: &'a Value, key: &str) -> Option<Option<&'a str>> {
     match node.get(key) {
-        None | Some(Value::Null) => Some(()),
-        Some(value) => value.as_str().filter(|s| !s.is_empty()).map(|_| ()),
+        None | Some(Value::Null) => Some(None),
+        Some(value) => value.as_str().filter(|s| !s.is_empty()).map(Some),
     }
 }
 
 /// A link a node may carry: the site's silence where the field is absent
 /// or null, and the world's web link where it stands, the same rule
 /// `link_of` holds a link it reads. A link that is neither is no answer.
-fn may_read_link(node: &Value, key: &str) -> Option<()> {
+fn may_read_link<'a>(node: &'a Value, key: &str) -> Option<Option<&'a str>> {
     match node.get(key) {
-        None | Some(Value::Null) => Some(()),
-        Some(_) => link_of(node, key).map(|_| ()),
+        None | Some(Value::Null) => Some(None),
+        Some(_) => link_of(node, key).map(Some),
     }
 }
 
@@ -1198,9 +1198,10 @@ pub(crate) fn revision_of(title: &str, body: &str) -> String {
 /// The ticket a node is, read whole: the number, the title and the body,
 /// the state, the link, the two times, the author, the type, the
 /// milestone, the labels beside the marks they spell, and the parent.
-/// `here` is the answered project's id: the parent of that id is named
-/// here, any other as the site names it there; None is an answer of no
-/// one project (a search), where every parent is named where it is. The
+/// `here` is the id of the project the ticket is of: the parent of that
+/// id is named here, any other as the site names it there; None is an
+/// answer that names no project, where every parent is named where it
+/// is. The
 /// parent key must be given: its absence is no answer. The marks held
 /// carry the ids the document selects; a label given without an id keeps
 /// the mark in the list of marks and holds none, the board's own second
@@ -2682,7 +2683,10 @@ fn recent_answer(body: &[u8]) -> Read<(wit_site::TookTicketDigest, usize)> {
     let (nodes, more, given) = search_nodes(&answer)?;
     let mut items = Vec::with_capacity(nodes.len());
     for node in nodes {
-        items.push(take!(digest_of(node, None)));
+        // A search names no one project of its own: each hit names the one
+        // it is of, and a parent in that one is no other project's.
+        let here = repo_of(node).and_then(|(id, _)| id);
+        items.push(take!(digest_of(node, here)));
     }
     Some(Ok((wit_site::TookTicketDigest { items, more }, given)))
 }
@@ -3299,19 +3303,15 @@ fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> 
     Some(counted(total, parts.len(), Some(ONE_PAGE)).map(|()| parts))
 }
 
-/// One part node: named here or there with its open word, its title
-/// and its link read for their shape where the site gives them (the
-/// document selects them; the world's part carries no word for them).
+/// One part node: named here or there with its open word, and its title
+/// and its link where the answer gives them. A part the reader may not
+/// see, as one of another project, has neither.
 fn part_node(node: &Value, here: Option<u64>) -> Read<wit_site::Part> {
-    may_read_text(node, "title")?;
-    may_read_link(node, "url")?;
     Some(Ok(wit_site::Part {
         key: ref_ticket_of(node, here)?,
         open: open_of(text(node, "state")?)?,
-        // The title and the link are the site's to keep; the read may
-        // see the words and holds none.
-        title: None,
-        link: None,
+        title: may_read_text(node, "title")?.map(str::to_string),
+        link: may_read_link(node, "url")?.map(str::to_string),
     }))
 }
 
@@ -4403,6 +4403,8 @@ pub struct DeltaIssue {
     pub closed: Option<i64>,
     /// When the site last saw it change.
     pub updated: i64,
+    /// Its parts, whole, or the word for why they cannot be read.
+    pub parts: Got<wit_site::WholePart>,
 }
 
 /// One page of the deltas' issues question: the issues it gives and the
@@ -4415,11 +4417,17 @@ pub fn delta_issues(body: &[u8]) -> Got<(Vec<DeltaIssue>, Option<String>)> {
 fn delta_issues_read(body: &[u8]) -> Read<(Vec<DeltaIssue>, Option<String>)> {
     let data = data(body)?;
     let repository = data.get("repository").filter(|r| !r.is_null())?;
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issues = repository.get("issues").filter(|i| i.is_object())?;
     let (nodes, next) = take!(delta_page(issues));
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
-        let digest = take!(digest_of(node, None));
+        let digest = take!(digest_of(node, here));
+        let parts = worded(parts_of(
+            node.get("subIssues").filter(|s| !s.is_null())?,
+            here,
+        ));
         let number = positive_number(node)?;
         let body = text(node, "body")?.to_string();
         let closed = match node.get("closedAt") {
@@ -4433,6 +4441,7 @@ fn delta_issues_read(body: &[u8]) -> Read<(Vec<DeltaIssue>, Option<String>)> {
             body,
             closed,
             updated,
+            parts,
         });
     }
     Some(Ok((out, next)))

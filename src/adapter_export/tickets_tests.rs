@@ -3144,22 +3144,20 @@ fn page_refuses_a_filter_its_page_cannot_say() {
     }
 }
 
-/// The fields answer empty where the site gives their words: a part
-/// keeps its key and open word and holds neither title nor link though
-/// the node carries both, and a mark-held keeps its mark and id and
-/// holds no making time though the node says one. The readers ask no
-/// one: no request leaves while these read.
+/// A part has its title and its link where the node carries them, and
+/// neither where it carries none, as for a part the reader may not see;
+/// a mark the project holds has the time it was made. The readers ask
+/// no one: no request leaves while these read.
 #[test]
-fn the_copied_fields_answer_empty() {
+fn a_part_has_its_title_and_a_held_mark_its_time() {
     let parts_body = json!({
         "data": {"repository": {"databaseId": 7001, "issue": {"number": 20, "subIssues": {
             "totalCount": 2, "pageInfo": {"hasNextPage": false}, "nodes": [
                 {"number": 21, "state": "OPEN", "title": "a part",
                  "url": "https://github.com/acme/widget/issues/21",
                  "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
-                {"number": 22, "state": "CLOSED", "title": "another part",
-                 "url": "https://github.com/acme/widget/issues/22",
-                 "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+                {"number": 22, "state": "CLOSED",
+                 "repository": {"databaseId": 7101, "nameWithOwner": "octo/tools"}},
             ],
         }}}}
     })
@@ -3170,11 +3168,19 @@ fn the_copied_fields_answer_empty() {
     assert_eq!(number, 20, "the number the answer gave");
     let parts = parts.expect("the parts read whole");
     assert_eq!(parts.len(), 2, "both parts stand");
-    assert!(
-        parts
-            .iter()
-            .all(|part| part.title.is_none() && part.link.is_none()),
-        "a part answers empty where the site gives its words: {parts:?}"
+    let words: Vec<(Option<&str>, Option<&str>)> = parts
+        .iter()
+        .map(|part| (part.title.as_deref(), part.link.as_deref()))
+        .collect();
+    assert_eq!(
+        words,
+        [
+            (
+                Some("a part"),
+                Some("https://github.com/acme/widget/issues/21")
+            ),
+            (None, None),
+        ]
     );
     let marks_body = json!({
         "data": {"repository": {"labels": {
@@ -3232,8 +3238,9 @@ fn name_the_project() {
 }
 
 /// One page of the deltas' issues question, its next cursor beside it.
+/// The document selects the project's id, so the page carries it.
 fn delta_issues_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
-    json!({"data": {"repository": {"issues": {
+    json!({"data": {"repository": {"databaseId": 7001, "issues": {
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -3254,7 +3261,9 @@ fn delta_issue_node(
         "createdAt": DELTA_S0, "updatedAt": updated,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null,
-        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed})
+        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
+        "subIssues": {"totalCount": 0, "nodes": [],
+            "pageInfo": {"hasNextPage": false, "endCursor": null}}})
 }
 
 /// The seconds the cursor marks `at` by, as the site writes it.
@@ -3264,8 +3273,8 @@ fn delta_epoch(at: &str) -> i64 {
 
 /// The tickets delta reads its issues oldest first, carries the cursor
 /// of the place it reached, gives the text apart from its markers and
-/// the parts the read asked none of as empty; and a cursor it did not
-/// write is refused before any ask.
+/// the parts of each issue, none of which these nodes carry; and a
+/// cursor it did not write is refused before any ask.
 #[test]
 fn the_ticket_delta_reads_its_issues_and_carries_the_cursor() {
     name_the_project();
@@ -3297,7 +3306,7 @@ fn the_ticket_delta_reads_its_issues_and_carries_the_cursor() {
     );
     assert!(
         delta.tickets.iter().all(|t| t.parts.is_empty()),
-        "the parts are the parts read's alone: this read asks none"
+        "these issues carry no part: {delta:?}"
     );
     assert!(
         delta.notes.is_empty(),
