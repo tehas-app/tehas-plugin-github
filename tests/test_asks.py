@@ -11,8 +11,13 @@ names, through the modules of `src/`, and gathers every operation the
 functions on the way name:
 
 - a text that is a route's operation, in place or through a constant;
-- a text that is the method word of a served read of the method's own
-  port (`SERVED_READS`), which the gates turn into that row's operation.
+- a text that is the method word of a served read (`SERVED_READS`),
+  which the gates turn into that row's operation. The row is the one of
+  the port named at the ask itself, whichever port the method is of.
+
+A port or a method word that cannot be read at the ask falls the law: it
+is never passed over. So does a gate handed on by name, and a table of
+the served rows named outside the functions that look a name up in it.
 
 An operation is asked by its whole name (a law below holds the source to
 it), so an arm that asks one more names one more, here, in some function
@@ -23,6 +28,14 @@ is more than the method asks, `NOT_ASKED` says so and why, for that one
 function alone: the same name in any other function falls the law. The
 law holds the other way too: an operation the list holds and no arm
 names falls it, so a reading that went blind falls as well.
+
+Its limits: a name put together at run time is seen only where a piece
+of it stands in a `format!` or a `concat!`, not where every piece is a
+value or is pushed or joined to another; a method word held as a value
+is taken for every word of that port the function and the ones it calls
+name, so one more from elsewhere beside them is not seen; and a function
+taken in under another name (`use ... as ...`), or called by a macro of
+the source's own, is not followed.
 
 Standard library only, like the architecture script. Run from the
 repository root:
@@ -66,6 +79,15 @@ HOLDERS = ("routes.rs", "corpus.rs")
 # The tables that say which rows stand or which bytes a write keeps. An
 # asker looks a name up in them; none of them is asked.
 TABLES = ("SERVED_READS", "NOTES_DOCUMENTS", "CHANGES_SERVED", "KEPT")
+
+# The functions that look a name up in a table: the only ones that may
+# name one, so that no name is taken out of a table and asked unseen.
+LOOKUPS = {
+    "SERVED_READS": {"adapter_export.rs:readable", "adapter_export.rs:serving", "adapter_export.rs:ask"},
+    "NOTES_DOCUMENTS": {"adapter_export/board.rs:ask"},
+    "CHANGES_SERVED": {"adapter_export/board.rs:ask"},
+    "KEPT": {"writes_rest.rs:same_item"},
+}
 
 # What an entry lists and no arm names: the store paths the host follows
 # on its own (`followed` of tests/methods/), and the standing read's
@@ -143,6 +165,18 @@ def closing(t: list[str], i: int) -> int:
     raise AssertionError("a bracket that nothing closes")
 
 
+def arguments(t: tuple[str, ...], i: int) -> list[tuple[int, int]]:
+    """Where each argument of the bracket at `i` begins and ends."""
+    end, found, j = closing(list(t), i), [], i + 1
+    start = j
+    while j < end:
+        if t[j] == ",":
+            found.append((start, j))
+            start = j + 1
+        j = closing(list(t), j) + 1 if t[j] in ("(", "[", "{") else j + 1
+    return [*found, (start, end)] if start < end else found
+
+
 @dataclass(frozen=True)
 class Function:
     """One function of the source: its file, the `impl` or `trait` it
@@ -190,7 +224,11 @@ class Function:
     def bound(self) -> set[str]:
         """The names the function binds for itself: such a name standing
         alone is a value, never the function of the same name."""
-        names = set(self.head)
+        return set(self.head) | self.rebound()
+
+    def rebound(self) -> set[str]:
+        """The names the function's body binds."""
+        names: set[str] = set()
         t, start = self.body, -1
         for i, x in enumerate(t):
             if x in ("let", "for"):
@@ -199,8 +237,10 @@ class Function:
                 names.update(t[start:i])
                 start = -1
             elif x == "=>":
-                j = i - 1
-                while j > 0 and t[j] not in (";", ",", "=>") and i - j < 40:
+                # The pattern of an arm, back to what stands before it.
+                depth, j = 0, i - 1
+                while j > 0 and (depth or t[j] not in (";", ",", "=>", "{", "(", "[")):
+                    depth += (t[j] in (")", "]", "}")) - (t[j] in ("(", "[", "{"))
                     j -= 1
                 names.update(t[j:i])
             elif x == "|":
@@ -235,6 +275,28 @@ class Source:
             for g in pool
             if any(g.head[i : i + 9] == port_and_method for i in range(len(g.head)))
         }
+        self.ports = {p for p, _ in self.rows}
+        every = {f for pool in self.functions.values() for f in pool}
+        # The askers: the types that ask a gate by a port of their own.
+        self.askers = {
+            f.type
+            for f in every
+            for i, x in enumerate(f.body)
+            if x in self.gates and f.body[i + 1 : i + 6] == ("(", "self", ".", "port", ",")
+        }
+        # What each function asks of the gates, and what of it cannot be
+        # read.
+        self.served: dict[Function, tuple[set[str], set[int]]] = {}
+        self.unread: list[str] = []
+        for f in sorted(every, key=lambda f: (f.place, f.owner)):
+            self.served[f] = self._served(f)
+            for x, places in LOOKUPS.items():
+                if x in f.body and f.place not in places:
+                    self.unread.append(f"{f.place}: names the table {x}")
+        for name, constants in sorted(self.constants.items()):
+            for file, body in constants:
+                for x in sorted(set(body[2:]) & set(TABLES)):
+                    self.unread.append(f"{file}:{name}: names the table {x}")
 
     def _scan(self, file: str, t: list[str], owner: str, i: int, end: int) -> None:
         """The items of `t` from `i` to `end`."""
@@ -290,10 +352,84 @@ class Source:
         taken = {f for f in pool if stems[f] in self.used[file] or Path(f).stem in self.used[file]}
         return taken or {f for f in pool if f == "adapter_export.rs"} or set(pool)
 
+    def _word(self, f: Function, said: tuple[str, ...]) -> str | None:
+        """The text an argument of `f` is, in place or by a constant, or
+        none where it is anything else."""
+        if len(said) == 1 and said[0].startswith('"'):
+            return said[0][1:-1]
+        if not said or said[-1] not in self.constants or set(said[1::2]) - {"::"}:
+            return None
+        pool = self.constants[said[-1]]
+        near = self._near(f.file, said[-3] if len(said) > 2 else "", [p for p, _ in pool])
+        texts = [[x for x in body if x.startswith('"')] for p, body in pool if p in near]
+        return texts[0][0][1:-1] if len(texts) == 1 and len(texts[0]) == 1 else None
+
+    def _served(self, f: Function) -> tuple[set[str], set[int]]:
+        """The operations `f` asks by a port and a method word, each the
+        row of the port named at that ask, and the places of the method
+        words read so. What cannot be read there goes to `unread`."""
+        found: set[str] = set()
+        spent: set[int] = set()
+        t = f.body
+        handed = f.rebound() if f.name in self.gates else {"port", "method"}
+        for i, x in enumerate(t[:-1]):
+            if x in self.askers and t[i + 1] == "{" and t[i - 1] not in ("impl", "for", "->"):
+                fields = [t[a:b] for a, b in arguments(t, i + 1)]
+                said = next((a[2:] for a in fields if a[:2] == ("port", ":")), ())
+                if self._word(f, said) not in self.ports:
+                    self.unread.append(f"{f.place}: the port of {x} cannot be read")
+            if x not in self.gates or t[i - 1] == "fn":
+                continue
+            at = i + 1
+            if t[at : at + 2] == ("::", "<"):
+                depth = 0
+                for at in range(i + 2, len(t)):
+                    depth += (t[at] == "<") - (t[at] == ">")
+                    if depth == 0:
+                        break
+                at += 1
+            if t[at] != "(":
+                if t[i - 1] == "::" or (t[i - 1] != "." and x not in f.bound()):
+                    self.unread.append(f"{f.place}: hands on {x} by name")
+                continue
+            places = arguments(t, at)
+            # A method called by its path takes its handle first.
+            if t[i - 1] != "." and any("self" in g.head for g in self.functions[x]):
+                places = places[1:]
+            if len(places) < 2:
+                self.unread.append(f"{f.place}: the port of {x} cannot be read")
+                continue
+            (a, b), (c, d) = places[:2]
+            passed = t[a:b] == ("port",) and "port" not in handed
+            if passed and t[c:d] == ("method",) and "method" not in handed:
+                continue
+            looks = any(y in LOOKUPS and f.place in LOOKUPS[y] for y in t)
+            word = self._word(f, t[c:d])
+            if t[a:b] == ("self", ".", "port") and looks and word is None:
+                continue
+            port = self._word(f, t[a:b])
+            if port is None or port not in self.ports:
+                self.unread.append(f"{f.place}: the port of {x} cannot be read")
+            elif word is not None:
+                spent.update(range(c, d))
+                found.update(o for row, o in self.rows.items() if row == (port, word))
+            elif not looks:
+                # The word is a value: it is one of those the function
+                # names, or one it calls for it.
+                near = {w[1:-1] for w in t if w.startswith('"')}
+                near |= {w[1:-1] for g in self.calls(f) for w in g.body if w.startswith('"') and "-" in w}
+                rows = {o for (p, m), o in self.rows.items() if p == port and m in near}
+                found |= rows
+                if not rows:
+                    self.unread.append(f"{f.place}: the method word of {x} cannot be read")
+        return found, spent
+
     def names(self, f: Function, port: str) -> set[str]:
         """The operations `f` names, in place or through a constant, for
-        a method of `port`."""
-        found: set[str] = set()
+        a method of `port`: a method word that stands at no ask counts
+        as a word of that port."""
+        served, spent = self.served[f]
+        found = set(served)
         seen: set[str] = set()
         # A method word of one plain word ("search") is a word of many
         # things: it is the gates' where the function goes through them.
@@ -302,6 +438,8 @@ class Source:
         while left:
             file, body = left.pop()
             for i, x in enumerate(body):
+                if body is f.body and i in spent:
+                    continue
                 if x.startswith('"'):
                     word = x[1:-1]
                     if word in self.operations:
@@ -408,8 +546,9 @@ def followed(method: str) -> set[str]:
 def gaps(source: Source, lists: dict[str, set[str]]) -> list[str]:
     """Each operation a method can ask and its list does not hold, with
     the functions that name it; a method of the export that asks and has
-    no entry is one gap for each it asks."""
-    found: list[str] = []
+    no entry is one gap for each it asks. What the source asks and the
+    reading cannot tell is a gap too."""
+    found = list(source.unread)
     for method, arm in sorted(source.methods().items()):
         swapped = SWAPPED.get(method, {})
         for operation, places in sorted(source.asked(method, arm).items()):
@@ -418,6 +557,13 @@ def gaps(source: Source, lists: dict[str, set[str]]) -> list[str]:
             left = sorted(p for p in places if (method, p, operation) not in NOT_ASKED)
             found.extend(f"{method}: {operation}, named in {p}" for p in left)
     return found
+
+
+def put_together(said: tuple[str, ...] | list[str], operations: set[str]) -> list[str]:
+    """The operations a piece of which stands in the texts of `said`,
+    the arguments of a `format!` or a `concat!`."""
+    pieces = {p for x in said if x.startswith('"') for p in re.split(r"\{[^}]*\}", x[1:-1]) if len(p) > 2}
+    return sorted(o for o in operations if any(p in o for p in pieces))
 
 
 class Asks(unittest.TestCase):
@@ -462,10 +608,9 @@ class Asks(unittest.TestCase):
         for name, text in files().items():
             t = tokens(text)
             for i, x in enumerate(t[:-3]):
-                if x in ("format", "concat") and t[i + 1] == "!" and t[i + 3].startswith('"'):
-                    start = t[i + 3][1:-1].split("{")[0]
-                    of = [o for o in self.source.operations if len(start) > 2 and o.startswith(start)]
-                    self.assertEqual(of, [], f"{name}: {t[i + 3]} begins the name of a document")
+                if x in ("format", "concat") and t[i + 1] == "!":
+                    of = put_together(t[i + 2 : closing(t, i + 2)], self.source.operations)
+                    self.assertEqual(of, [], f"{name}: a piece of the name of a document is put together")
 
 
 class Planted(unittest.TestCase):
@@ -473,16 +618,21 @@ class Planted(unittest.TestCase):
     and however it is named: each case here adds one to the source as it
     is and finds that one gap more, and no other."""
 
+    before: list[str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.before = gaps(Source(files(), table()), listed(table()))
+
     def found(self, file: str, signature: str, line: str) -> list[str]:
         """The gaps more with `line` put first in the body of the one
         function of `file` that `signature` begins."""
         every = files()
-        before = gaps(Source(every, table()), listed(table()))
         text = every[file]
         self.assertEqual(text.count(signature), 1, f"{file}: {signature} is not the one place")
         body = text.index("{\n", text.index(signature)) + 2
         every[file] = text[:body] + line + text[body:]
-        return [g for g in gaps(Source(every, table()), listed(table())) if g not in before]
+        return [g for g in gaps(Source(every, table()), listed(table())) if g not in self.before]
 
     def test_an_ask_in_the_arm_itself(self) -> None:
         line = 'let _ = host.ask("BoardOnePull", no_words());\n'
@@ -515,6 +665,76 @@ class Planted(unittest.TestCase):
             self.found("adapter_export/tickets.rs", "    fn kinds(", line),
             ["tickets.kinds: IssueBlockers, named in adapter_export/tickets.rs:kinds"],
         )
+
+    def test_an_ask_by_the_row_of_another_port(self) -> None:
+        line = 'let _ = self.read_words("tickets", "kinds", no_words(), read_kinds);\n'
+        self.assertEqual(
+            self.found("adapter_export/board.rs", "    fn closed_work(", line),
+            ["board.closed_work: IssueTypes, named in adapter_export/board.rs:closed_work"],
+        )
+
+    def test_an_ask_of_the_gates_for_another_port(self) -> None:
+        line = 'let _ = serving("code_host", "latest-release");\n'
+        self.assertEqual(
+            self.found("adapter_export/board.rs", "fn apart_walk(", line),
+            [
+                f"board.{name}: code_host.latest_release, named in adapter_export/board.rs:apart_walk"
+                for name in ("open_work", "work_item")
+            ],
+        )
+
+    def test_an_ask_of_another_port_by_the_path_of_the_gate(self) -> None:
+        line = 'let _ = Handle::read_words::<Vec<(u8, u8)>>(self, "tickets", "kinds", no_words(), read_kinds);\n'
+        self.assertEqual(
+            self.found("adapter_export/board.rs", "    fn closed_work(", line),
+            ["board.closed_work: IssueTypes, named in adapter_export/board.rs:closed_work"],
+        )
+
+    def test_an_ask_of_another_port_by_a_word_held_as_a_value(self) -> None:
+        line = 'let word = "kinds";\nlet _ = self.read_words("tickets", word, no_words(), read_kinds);\n'
+        self.assertEqual(
+            self.found("adapter_export/board.rs", "    fn closed_work(", line),
+            ["board.closed_work: IssueTypes, named in adapter_export/board.rs:closed_work"],
+        )
+
+    def test_a_word_that_cannot_be_read_at_the_ask(self) -> None:
+        place = "adapter_export/board.rs:closed_work"
+        for line, said in (
+            (
+                'let port = "tickets";\nlet _ = self.read_words(port, "kinds", no_words(), read_kinds);\n',
+                "the port of read_words cannot be read",
+            ),
+            ('let _ = serving("code_host", given.word);\n', "the method word of serving cannot be read"),
+            ('let gate = serving;\nlet _ = gate("code_host", "latest-release");\n', "hands on serving by name"),
+            ("let _ = IssueAsk { port: given.port, caller: None };\n", "the port of IssueAsk cannot be read"),
+            ("let _ = IssueAsk { port, caller: None };\n", "the port of IssueAsk cannot be read"),
+        ):
+            with self.subTest(line):
+                found = self.found("adapter_export/board.rs", "    fn closed_work(", line)
+                self.assertEqual(found, [f"{place}: {said}"])
+
+    def test_a_gate_that_asks_by_another_port_than_it_was_told(self) -> None:
+        self.assertEqual(
+            self.found("adapter_export.rs", "    fn answered_words(", 'let port = "tickets";\n'),
+            ["adapter_export.rs:answered_words: the port of serving cannot be read"],
+        )
+
+    def test_a_name_taken_out_of_a_table(self) -> None:
+        for line, name in (
+            ("let _ = host.ask(CHANGES_SERVED[0].0, no_words());\n", "CHANGES_SERVED"),
+            ("for (name, _) in NOTES_DOCUMENTS { let _ = host.ask(name, no_words()); }\n", "NOTES_DOCUMENTS"),
+        ):
+            with self.subTest(line):
+                self.assertEqual(
+                    self.found("adapter_export/board.rs", "    fn closed_work(", line),
+                    [f"adapter_export/board.rs:closed_work: names the table {name}"],
+                )
+
+    def test_a_name_put_together_from_its_end(self) -> None:
+        operations = Source(files(), table()).operations
+        for said in ('("{kind}EventsLast")', '("{}{}", "Issue", "Blockers")'):
+            self.assertNotEqual(put_together(tokens(said), operations), [], said)
+        self.assertEqual(put_together(tokens('("{owner}/{name}")'), operations), [])
 
     def test_a_document_no_list_holds_is_found_by_the_list(self) -> None:
         lists = listed(table())
