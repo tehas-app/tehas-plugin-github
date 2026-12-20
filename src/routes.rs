@@ -2050,8 +2050,8 @@ mod tests {
         );
     }
 
-    /// No adapter word of a persisted route stands under a locator's
-    /// name; the same table under a plain word loads (tehas-plugin-github#306).
+    /// No adapter word of a persisted route stands under a locator's name,
+    /// the same table under a plain word loads (tehas-app/tehas-plugin-github#307).
     #[test]
     fn an_adapter_word_of_a_persisted_route_of_a_locator_name_refuses_the_load() {
         let text = |name: &str| {
@@ -2067,7 +2067,7 @@ mod tests {
         for locator in ["repo", "org", "user", "account", "login"] {
             assert!(
                 load(&text(locator)).is_err(),
-                "{locator} is no locator word"
+                "{locator} is a locator word, the load let it in"
             );
         }
         assert!(load(&text("branch")).is_ok(), "the plain word table loads");
@@ -2077,7 +2077,7 @@ mod tests {
     /// and the plain word table loads. The carried figure of a write
     /// route takes its name from the one path word of the carrier
     /// table, `issue_id`, so there the locator's list is a second lock
-    /// behind the name equality, never its own refusal (tehas-plugin-github#306).
+    /// behind the name equality, never its own refusal (tehas-app/tehas-plugin-github#307).
     #[test]
     fn an_argument_word_of_a_read_route_of_a_locator_name_refuses_the_load() {
         let text = |name: &str| {
@@ -2092,7 +2092,7 @@ mod tests {
         for locator in ["repo", "org", "user", "account", "login"] {
             assert!(
                 load(&text(locator)).is_err(),
-                "{locator} is no locator word"
+                "{locator} is a locator word, the load let it in"
             );
         }
         assert!(load(&text("branch")).is_ok(), "the plain word table loads");
