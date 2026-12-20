@@ -1994,8 +1994,8 @@ pub struct TypedHistory {
     pub number: u64,
     /// Each event, with the item type's `__typename` it was read from.
     pub events: Vec<(String, wit_site::TicketEvent)>,
-    /// The page says more follows.
-    pub more: bool,
+    /// The cursor to read on from, where the page says more follows.
+    pub next: Option<String>,
 }
 
 /// The history read (`IssueEvents`) with each event's `__typename`, as
@@ -2021,7 +2021,7 @@ pub fn history(body: &[u8]) -> Got<wit_site::TookTicketEvent> {
     let typed = history_typed(body)?;
     Ok(wit_site::TookTicketEvent {
         items: typed.events.into_iter().map(|(_, event)| event).collect(),
-        more: typed.more,
+        more: typed.next.is_some(),
     })
 }
 
@@ -2038,6 +2038,16 @@ fn history_of(body: &[u8]) -> Option<(u64, Got<TypedHistory>)> {
     Some((number, page))
 }
 
+/// The cursor a page read forward names to read on from, None where it
+/// says nothing follows: a page that says more follows and names none is
+/// no answer.
+fn next_of(page: &Value) -> Option<Option<String>> {
+    if !page.get("hasNextPage").and_then(Value::as_bool)? {
+        return Some(None);
+    }
+    Some(Some(page.get("endCursor")?.as_str()?.to_string()))
+}
+
 /// The events of the one issue of a history answer, numbered `number`.
 fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHistory> {
     let milestone = match issue.get("milestone") {
@@ -2049,10 +2059,7 @@ fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHisto
     };
     let events = issue.get("events").filter(|e| !e.is_null())?;
     let page = events.get("pageInfo").filter(|p| !p.is_null())?;
-    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
-    if more {
-        page.get("endCursor").and_then(Value::as_str)?;
-    }
+    let next = next_of(page)?;
     let nodes = events.get("nodes").and_then(Value::as_array)?;
     if nodes.len() > ONE_PAGE {
         return None;
@@ -2078,7 +2085,7 @@ fn events_of(issue: &Value, number: u64, here: Option<u64>) -> Option<TypedHisto
     Some(TypedHistory {
         number,
         events: items,
-        more,
+        next,
     })
 }
 
@@ -4070,19 +4077,27 @@ fn change_event_of(node: &Value) -> Option<Option<wit_site::ChangeEvent>> {
 /// page that says more follows must give the cursor to read on from
 /// (the history's precedent); the times never reorder the list.
 pub fn activity(body: &[u8]) -> Got<wit_site::TookChangeEvent> {
-    activity_numbered(body)?.1
+    let (events, next) = activity_numbered(body)?.1?;
+    Ok(wit_site::TookChangeEvent {
+        items: events,
+        more: next.is_some(),
+    })
 }
+
+/// One page of a change's activity read forward: its events in the
+/// site's order, and the cursor to read on from where more follows.
+pub type ActivityPage = (Vec<wit_site::ChangeEvent>, Option<String>);
 
 /// The activity read (`PullEvents`) as [`activity`] reads it, the
 /// number of the pull request the site answered beside its page or its
 /// own word.
-pub fn activity_numbered(body: &[u8]) -> Held<u64, wit_site::TookChangeEvent> {
+pub fn activity_numbered(body: &[u8]) -> Held<u64, ActivityPage> {
     activity_of(body).ok_or(Unread::Malformed)
 }
 
 /// The activity answer read, the pull request's number first; None
 /// where no pull request's number reads.
-fn activity_of(body: &[u8]) -> Option<(u64, Got<wit_site::TookChangeEvent>)> {
+fn activity_of(body: &[u8]) -> Option<(u64, Got<ActivityPage>)> {
     let answer = data(body)?;
     let pull = answer
         .get("repository")
@@ -4093,13 +4108,10 @@ fn activity_of(body: &[u8]) -> Option<(u64, Got<wit_site::TookChangeEvent>)> {
 }
 
 /// The events of the one pull request of an activity answer.
-fn change_events_of(pull: &Value) -> Option<wit_site::TookChangeEvent> {
+fn change_events_of(pull: &Value) -> Option<ActivityPage> {
     let events = pull.get("events").filter(|e| !e.is_null())?;
     let page = events.get("pageInfo").filter(|p| !p.is_null())?;
-    let more = page.get("hasNextPage").and_then(Value::as_bool)?;
-    if more {
-        page.get("endCursor").and_then(Value::as_str)?;
-    }
+    let next = next_of(page)?;
     let mut items = Vec::new();
     for node in nodes_of(events, ONE_PAGE)? {
         match change_event_of(node) {
@@ -4108,7 +4120,7 @@ fn change_events_of(pull: &Value) -> Option<wit_site::TookChangeEvent> {
             None => return None,
         }
     }
-    Some(wit_site::TookChangeEvent { items, more })
+    Some((items, next))
 }
 
 // The ticket and blueprint reads over the issue's REST read: what stands

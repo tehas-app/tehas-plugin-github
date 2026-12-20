@@ -375,7 +375,7 @@ class Data(unittest.TestCase):
                     and name == "number"
                 ) or (
                     route.get("operation")
-                    in ("IssueEventsLast", "PullEventsLast")
+                    in ("IssueEvents", "IssueEventsLast", "PullEvents", "PullEventsLast")
                     and name == "cursor"
                 ) or (
                     # The apart history read of a busy queue ticket
@@ -508,6 +508,7 @@ class Data(unittest.TestCase):
                             ("IssueCommentEdits", "number", "number"),
                             ("IssueCommentEdits", "cursor", "cursor"),
                             ("BodyEdit", "number", "number"),
+                            ("IssueEvents", "cursor", "cursor"),
                             ("IssueEventsLast", "cursor", "cursor"),
                             # the apart history read of a busy queue
                             # ticket asks its own number, the word the
@@ -580,6 +581,7 @@ class Data(unittest.TestCase):
         ("BoardMoreFiles", "files", "cursor"),
         ("BoardOnePull", "number", "number"),
         ("PullEvents", "number", "number"),
+        ("PullEvents", "cursor", "cursor"),
         ("PullEventsLast", "number", "number"),
         ("Tags", "after", "cursor"),
         ("TagsByTime", "after", "cursor"),

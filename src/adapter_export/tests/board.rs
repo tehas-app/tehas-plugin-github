@@ -3105,27 +3105,88 @@ fn the_events_are_asked_of_the_kept_changes_alone_and_carry_their_number() {
     );
 }
 
-/// The whole window is one page: a page saying more follows is no
-/// window read whole, `Unread(Cut)`.
+/// The whole window is read page after page to the activity's end, each
+/// page asked by the change's number and the cursor of the one before.
+/// One long change may turn ten pages and no more: past them the read is
+/// `Unread(Cut)`, and the call's requests are not spent on it.
 #[test]
-fn the_whole_events_window_cuts_when_the_page_says_more() {
-    let (got, asked) = through(
-        vec![
-            answered(200, &[], &pulls_body(vec![node_of(7)], 1, false, None)),
-            answered(200, &[], &events_forward(7, 1, true, Some("E1"))),
-        ],
-        || {
+fn the_whole_events_window_reads_on_for_ten_pages_and_no_more() {
+    let read = |pages: usize| {
+        let mut replies = vec![answered(
+            200,
+            &[],
+            &pulls_body(vec![node_of(7)], 1, false, None),
+        )];
+        for page in 1..=pages {
+            let cursor = format!("E{page}");
+            let next = (page < pages).then_some(cursor.as_str());
+            replies.push(answered(
+                200,
+                &[],
+                &events_forward(7, 1, next.is_some(), next),
+            ));
+        }
+        through(replies, || {
             Board::default().open_changes(
                 wit_site::ChangeAsk {
-                    activity: Some(wit_site::Window::Whole(2)),
+                    activity: Some(wit_site::Window::Whole(1000)),
                     ..change_ask(change_filter(world::ChangeStates::Open))
                 },
                 50,
             )
-        },
+        })
+    };
+    let (got, asked) = read(10);
+    let items = got.expect("the change with its whole window");
+    let took = items[0].activity.as_ref().expect("its window");
+    assert_eq!((took.items.len(), took.more), (10, false));
+    assert_eq!(
+        question_of(&asked[2]),
+        (
+            "PullEvents".to_string(),
+            words(&[("number", "7"), ("cursor", "E1")])
+        )
     );
+    let (got, asked) = read(40);
     assert!(unread_of(&got, Unread::Cut), "{got:?}");
-    assert_eq!(asked.len(), 2, "the whole window asks its one page");
+    assert_eq!(asked.len(), 11, "the list, and ten pages of the one change");
+}
+
+/// The pages past the first of every change have one limit together, so
+/// many long changes cannot spend the call either.
+#[test]
+fn the_further_event_pages_of_all_changes_have_one_limit() {
+    let mut replies = vec![answered(
+        200,
+        &[],
+        &pulls_body((1..=5).map(node_of).collect(), 5, false, None),
+    )];
+    for number in 1..=5 {
+        for page in 1..=9 {
+            let cursor = format!("E{page}");
+            let next = (page < 9).then_some(cursor.as_str());
+            replies.push(answered(
+                200,
+                &[],
+                &events_forward(number, 1, next.is_some(), next),
+            ));
+        }
+    }
+    let (got, asked) = through(replies, || {
+        Board::default().open_changes(
+            wit_site::ChangeAsk {
+                activity: Some(wit_site::Window::Whole(1000)),
+                ..change_ask(change_filter(world::ChangeStates::Open))
+            },
+            50,
+        )
+    });
+    assert!(unread_of(&got, Unread::Cut), "{got:?}");
+    assert_eq!(
+        asked.len(),
+        1 + 3 * 9 + 1 + 6,
+        "the list, three changes whole, and the fourth to the limit of thirty"
+    );
 }
 
 /// The last window walks the back document from the newest: every page

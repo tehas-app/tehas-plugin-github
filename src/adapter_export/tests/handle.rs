@@ -900,11 +900,11 @@ fn activity_answer(n: usize, more: bool) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The window whole answers the one page whole, within its bound: the
-/// history and the activity read the forward document's one page, and
-/// a page that says more follows, or more events than the bound, is
-/// `Unread(Cut)`; a page within the bound answers with no word of
-/// more.
+/// The window whole answers every page, within its bound: the history
+/// and the activity read the forward document on under the cursor the
+/// page before gave, to the page that says nothing follows. More events
+/// than the bound are `Unread(Cut)`, and no page is asked past them; a
+/// cursor given twice is `Unread(Inconsistent)`.
 #[test]
 fn a_window_whole_answers_within_its_bound_or_is_cut() {
     let key = || wit_site::TicketKey::Number("7".to_string());
@@ -916,11 +916,38 @@ fn a_window_whole_answers_within_its_bound_or_is_cut() {
     let took = got.expect("the whole history");
     assert_eq!(took.items.len(), 2);
     assert!(!took.more);
-    for (body, bound) in [(history_answer(2, true), 10), (history_answer(2, false), 1)] {
-        let (got, _) = through(reply(body), || {
+    let two = |read: fn(usize, bool) -> Vec<u8>| {
+        vec![
+            answered(200, &[], &read(100, true)),
+            answered(200, &[], &read(2, false)),
+        ]
+    };
+    let (got, asked) = through(two(history_answer), || {
+        Tickets::default().history(key(), whole(102), None)
+    });
+    let took = got.expect("both pages of the history");
+    assert_eq!((took.items.len(), took.more), (102, false));
+    let on: Vec<serde_json::Value> = asked
+        .iter()
+        .map(|ask| serde_json::from_slice(ask.body.as_deref().expect("a body")).expect("json"))
+        .collect();
+    assert_eq!(
+        on,
+        [
+            serde_json::json!({"operation": "IssueEvents", "variables": {}}),
+            serde_json::json!({"operation": "IssueEvents", "variables": {"cursor": "c"}}),
+        ]
+    );
+    for (replies, bound, asks, want) in [
+        (two(history_answer), 101, 2, Unread::Cut),
+        (two(history_answer), 99, 1, Unread::Cut),
+        (reply(history_answer(2, true)), 10, 2, Unread::Inconsistent),
+    ] {
+        let (got, asked) = through(replies, || {
             Tickets::default().history(key(), whole(bound), None)
         });
-        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        assert!(unread_as(&got.expect_err("no whole history"), want));
+        assert_eq!(asked.len(), asks);
     }
     let (got, _) = through(reply(activity_answer(2, false)), || {
         CodeHost::default().activity("5".to_string(), whole(10))
@@ -928,14 +955,28 @@ fn a_window_whole_answers_within_its_bound_or_is_cut() {
     let took = got.expect("the whole activity");
     assert_eq!(took.items.len(), 2);
     assert!(!took.more);
-    for (body, bound) in [
-        (activity_answer(2, true), 10),
-        (activity_answer(2, false), 1),
+    let (got, asked) = through(two(activity_answer), || {
+        CodeHost::default().activity("5".to_string(), whole(102))
+    });
+    let took = got.expect("both pages of the activity");
+    assert_eq!((took.items.len(), took.more), (102, false));
+    let on: serde_json::Value =
+        serde_json::from_slice(asked[1].body.as_deref().expect("a body")).expect("json");
+    assert_eq!(
+        on,
+        serde_json::json!({"operation": "PullEvents",
+            "variables": {"number": "5", "cursor": "c"}})
+    );
+    for (replies, bound, asks, want) in [
+        (two(activity_answer), 101, 2, Unread::Cut),
+        (two(activity_answer), 99, 1, Unread::Cut),
+        (reply(activity_answer(2, true)), 10, 2, Unread::Inconsistent),
     ] {
-        let (got, _) = through(reply(body), || {
+        let (got, asked) = through(replies, || {
             CodeHost::default().activity("5".to_string(), whole(bound))
         });
-        assert!(unread_as(&got.expect_err("cut"), Unread::Cut));
+        assert!(unread_as(&got.expect_err("no whole activity"), want));
+        assert_eq!(asked.len(), asks);
     }
 }
 

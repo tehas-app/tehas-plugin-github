@@ -8,6 +8,7 @@
       "issues.get",
       "IssueFirst",
       "IssueFirstWhole",
+      "IssueEvents",
       "IssueFirstLast",
       "IssueEventsLast",
       "repos.get"
@@ -44,7 +45,8 @@
       "comment": [
         "The digest's beside with the whole window's one history",
         "page, one answer; the pages document's cursor stays the",
-        "host's null, as the ticket call carries none."
+        "host's null, as the ticket call carries none, and the walk",
+        "reads on from there on the history's own document."
       ]
     },
     {

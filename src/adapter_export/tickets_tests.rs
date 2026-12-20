@@ -2824,6 +2824,69 @@ fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
     assert_eq!(ticket.text, "Text of 20");
 }
 
+/// The ticket with the whole window reads the history on from the page
+/// beside its digest, on the history's own document, to its end; more
+/// events than the window holds are the cut.
+#[test]
+fn the_ticket_with_the_whole_window_reads_its_history_to_the_end() {
+    let event = |id: &str, at: &str| walked_node("ReopenedEvent", id, at, json!({}));
+    let page = |more: bool, nodes: Vec<serde_json::Value>| {
+        json!({
+            "pageInfo": {"hasNextPage": more, "endCursor": "Y3Vyc29yLWYx"},
+            "nodes": nodes,
+        })
+    };
+    let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../tests/recorded/reads_issue/issue-first-20.json"
+    ))
+    .expect("the recording reads");
+    first["data"]["repository"]["issue"]["events"] =
+        page(true, vec![event("TE_0", "2026-11-20T09:00:00Z")]);
+    let on = json!({"data": {"repository": {"databaseId": 7001, "issue": {
+        "number": 20, "milestone": null,
+        "events": page(false, vec![event("TE_1", "2026-11-20T10:00:00Z")]),
+    }}}});
+    let read = |bound: u32| {
+        through(
+            vec![
+                answered(200, &[], &marked_issue(20, "Text of 20", 3, false, false)),
+                answered(200, &[], first.to_string().as_bytes()),
+                answered(200, &[], on.to_string().as_bytes()),
+            ],
+            || {
+                Tickets::default().ticket(
+                    wit_site::TicketKey::Number("20".to_string()),
+                    wit_site::Depth::Cut(world::DepthCut { notes: 0 }),
+                    Some(wit_site::Window::Whole(bound)),
+                )
+            },
+        )
+    };
+    let (got, asked) = read(2);
+    let history = got.expect("the ticket with its whole history").history;
+    assert!(!history.more);
+    assert_eq!(
+        history
+            .items
+            .iter()
+            .map(|event| event.event_id.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("TE_0"), Some("TE_1")]
+    );
+    let question: serde_json::Value =
+        serde_json::from_slice(asked[2].body.as_ref().expect("a persisted body"))
+            .expect("the body reads");
+    assert_eq!(
+        question,
+        json!({"operation": "IssueEvents", "variables": {"cursor": "Y3Vyc29yLWYx"}})
+    );
+    let (got, _) = read(1);
+    assert!(matches!(
+        got.expect_err("two events past a window of one"),
+        wit_site::Outcome::Unread(world::Unread::Cut)
+    ));
+}
+
 // ---------------------------------------------- the site's own answers
 //
 // The five answers of the site answer from the text, the named

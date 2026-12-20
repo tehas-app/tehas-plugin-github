@@ -4,6 +4,7 @@
     "issues.get",
     "IssueFirst",
     "IssueFirstWhole",
+    "IssueEvents",
     "IssueFirstLast",
     "IssueEventsLast",
     "repos.get"
@@ -14,6 +15,7 @@
     "tickets.ticket-seen",
     "tickets.ticket-pages-whole",
     "tickets.ticket-pages-last",
+    "tickets.history",
     "tickets.history-last"
   ]
 }

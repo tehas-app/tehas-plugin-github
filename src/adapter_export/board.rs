@@ -644,7 +644,7 @@ fn whole_asked(ask: &wit_site::BoardAsk) -> bool {
 /// whole walk is asked and the answer counts the history, only where all
 /// its pages fit; no room is `Unread(Cut)`. Every ask names the document
 /// with the number the component holds, the shape of the change
-/// documents' questions ([`super::one_number`]), the cursor handed on
+/// documents' questions, the cursor handed on
 /// from page to page as the walked calls do; the queue page is no part
 /// of this read, asked again never. A page of another ticket is
 /// `Unread(Inconsistent)`; a mark breaking the mapping's rule for a
@@ -2129,10 +2129,14 @@ impl Board {
     }
 
     /// The activity of every kept change, in its window: a last window
-    /// walks the last document back from the newest ([`pull_events_back`]
-    /// `(crate::reads_windows::pull_events_back)`), a whole window reads
-    /// the forward document once — a page that says more follows, or
-    /// more events than the window, is `Unread(Cut)`. Both documents
+    /// walks the last document back from the newest
+    /// ([`pull_events_back`](crate::reads_windows::pull_events_back)), a
+    /// whole window reads the forward document to its end
+    /// ([`pull_events_whole`](crate::reads_windows::pull_events_whole)),
+    /// more events than the window being `Unread(Cut)`. The pages past
+    /// the first of a whole window have the limits of the queue's apart
+    /// reads, for one change and for all of them together, so that no
+    /// long change spends the call. Both documents
     /// ask their change by this component's word, the number of the
     /// call alone, and the pull request answered is held to it. A
     /// change gone between the list and this read is left out with its
@@ -2144,55 +2148,43 @@ impl Board {
         items: &mut [wit_site::ChangeItem],
         window: &wit_site::Window,
     ) -> Result<(), Outcome> {
+        let mut further = APART_PAGES_MAX;
         for item in items.iter_mut() {
-            let no = item.change.no.clone();
-            let number = asked_no(&no)?;
-            let took = match window {
-                wit_site::Window::Last(wanted) => {
-                    let walked = crate::reads_windows::pull_events_back(
-                        host,
-                        crate::reads_windows::PULL_EVENTS_LAST,
-                        number,
-                        *wanted as usize,
-                        ASKED_PULL,
-                    );
-                    let (items, more) = match walked {
-                        Ok(walked) => walked,
-                        // Gone between the list and this read: left
-                        // out while the project stands, the read
-                        // failed when the project is gone too.
-                        Err(Outcome::NotFound) => {
-                            if host.project_seen()? {
-                                continue;
-                            }
-                            return Err(Outcome::Forbidden);
-                        }
-                        Err(outcome) => return Err(outcome),
-                    };
-                    wit_site::TookChangeEvent { items, more }
-                }
-                wit_site::Window::Whole(bound) => {
-                    let answer = host.ask("PullEvents", changes_call(&[("number", &no)]))?;
-                    if crate::reads_graphql::holds_none(&answer.body, ASKED_PULL) {
-                        // The same hold as the numbered ask above.
-                        if host.project_seen()? {
-                            continue;
-                        }
-                        return Err(Outcome::Forbidden);
-                    }
-                    let (answered, events) = crate::reads_graphql::activity_numbered(&answer.body)
-                        .map_err(Outcome::Unread)?;
-                    if answered != number {
-                        return Err(Outcome::Unread(Unread::Inconsistent));
-                    }
-                    let took = events.map_err(Outcome::Unread)?;
-                    if took.more || took.items.len() > *bound as usize {
-                        return Err(Outcome::Unread(Unread::Cut));
-                    }
-                    took
-                }
+            let number = asked_no(&item.change.no)?;
+            let before = *host.spent;
+            let walked = match window {
+                wit_site::Window::Last(wanted) => crate::reads_windows::pull_events_back(
+                    host,
+                    crate::reads_windows::PULL_EVENTS_LAST,
+                    number,
+                    *wanted as usize,
+                    ASKED_PULL,
+                ),
+                wit_site::Window::Whole(bound) => crate::reads_windows::pull_events_whole(
+                    host,
+                    crate::reads_windows::PULL_EVENTS,
+                    number,
+                    *bound as usize,
+                    ISSUE_PAGES_MAX.min(further + 1),
+                    ASKED_PULL,
+                )
+                .map(|items| (items, false)),
             };
-            item.activity = Some(took);
+            let (items, more) = match walked {
+                Ok(walked) => walked,
+                // Gone between the list and this read: left out while
+                // the project stands, the read failed when the project
+                // is gone too.
+                Err(Outcome::NotFound) => {
+                    if host.project_seen()? {
+                        continue;
+                    }
+                    return Err(Outcome::Forbidden);
+                }
+                Err(outcome) => return Err(outcome),
+            };
+            further = further.saturating_sub((*host.spent - before).saturating_sub(1));
+            item.activity = Some(wit_site::TookChangeEvent { items, more });
         }
         Ok(())
     }

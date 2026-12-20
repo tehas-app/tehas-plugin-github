@@ -99,6 +99,9 @@ const COMPOSING_LAWS: &[&str] = &[
     // The filtered walks of `src/reads_lists.rs` answer with composed
     // pages: the kept filter, the page words and the search string.
     "the_filtered_walks_answer_what_the_documents_now_carry",
+    // The pages past the first of a whole window: no recording holds one.
+    "the_ticket_with_the_whole_window_reads_its_history_to_the_end",
+    "the_further_event_pages_of_all_changes_have_one_limit",
     // The walked parts: pages no recording holds, the moved count and
     // the mark that answers twice.
     "the_parts_walk_answers_a_world_beyond_one_page_whole",
@@ -292,7 +295,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_files_walk_falls_on_a_drifted_count_and_cuts_before_a_second_page",
     "the_closings_ask_each_blueprint_once_and_skip_one_that_is_not_there",
     "the_events_are_asked_of_the_kept_changes_alone_and_carry_their_number",
-    "the_whole_events_window_cuts_when_the_page_says_more",
+    "the_whole_events_window_reads_on_for_ten_pages_and_no_more",
     "the_last_events_window_walks_under_the_component_number",
     "the_numbered_ask_carries_exactly_the_number_of_the_call",
     "the_changes_filter_words_are_refused_unasked_or_taken_by_value",
