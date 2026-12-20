@@ -428,7 +428,7 @@ fn a_refused_422_takes_the_refusal_path_with_no_second_read() {
     );
     assert_eq!(
         word(&got.expect_err("the site's 422 is no body to read")),
-        as_unread(Unread::Malformed),
+        as_refused(Refusal::Invalid),
         "the status table's own outcome for the calls pool"
     );
     assert_eq!(

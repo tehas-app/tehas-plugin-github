@@ -1707,7 +1707,8 @@ fn the_mapping_s_request_reaches_the_host_unchanged() {
 
 /// Every status reads through the one table into the ports' named
 /// outcome: the signed-out credential, the denial, the missing item,
-/// the server's own failure, and every other non-2xx failing closed
+/// the moved item, the server's own failure, the site's refusal of
+/// the content it was sent, and every other non-2xx failing closed
 /// as an unread answer. A 2xx passes to the body arm, which reads as
 /// bytes the component cannot read until a reader is served
 /// (tehas-factory#3325); a failure status is never that arm.
@@ -1728,8 +1729,15 @@ fn a_status_answer_decodes_to_its_named_outcome() {
         (410, want(tehas_ports::Outcome::NotFound)),
         (500, server()),
         (503, server()),
+        (
+            301,
+            want(tehas_ports::Outcome::Conflict(tehas_ports::Lost::Elsewhere)),
+        ),
         (304, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
-        (422, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
+        (
+            422,
+            want(tehas_ports::Outcome::Refused(tehas_ports::Refusal::Invalid)),
+        ),
         (200, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
     ];
     for (code, want) in cases {
