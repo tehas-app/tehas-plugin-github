@@ -131,19 +131,24 @@ fn server_maybe() -> Outcome {
 }
 
 /// Whether the body carries GitHub's words of a limit, plain or
-/// secondary, in any case. The other half of the 403 decision: the
-/// headers' half is the reader's word, `no_budget`.
+/// secondary, in any case, the earlier words of a secondary one among
+/// them. The other half of the 403 decision: the headers' half is the
+/// reader's word, `no_budget`.
 fn says_limit(body: &[u8]) -> bool {
-    const WORDS: &[u8] = b"rate limit";
-    if body.len() < WORDS.len() {
+    says(body, b"rate limit") || says(body, b"abuse detection")
+}
+
+/// Whether the body holds `words`, given in lower case, in any case.
+fn says(body: &[u8], words: &[u8]) -> bool {
+    if body.len() < words.len() {
         return false;
     }
     let mut at = 0;
-    while at + WORDS.len() <= body.len() {
+    while at + words.len() <= body.len() {
         let mut same = true;
         let mut i = 0;
-        while i < WORDS.len() {
-            if body[at + i].to_ascii_lowercase() != WORDS[i] {
+        while i < words.len() {
+            if body[at + i].to_ascii_lowercase() != words[i] {
                 same = false;
                 break;
             }
@@ -359,6 +364,7 @@ mod tests {
             &b"API Rate Limit exceeded"[..],
             &b"a secondary RATE LIMIT"[..],
             &b"HTTP 403\nSecondary rate limit"[..],
+            &b"You have triggered an Abuse Detection mechanism."[..],
         ] {
             assert_eq!(
                 decode(403, &reset, body, Pool::Calls),
@@ -369,7 +375,13 @@ mod tests {
                 "{body:?}"
             );
         }
-        for body in [&b"{}"[..], &b"limit"[..], &b"rate"[..], &b"ratelimit"[..]] {
+        for body in [
+            &b"{}"[..],
+            &b"limit"[..],
+            &b"rate"[..],
+            &b"ratelimit"[..],
+            &b"abuse"[..],
+        ] {
             assert_eq!(
                 decode(403, &[], body, Pool::Calls),
                 Some(Outcome::Forbidden),
@@ -521,10 +533,11 @@ mod tests {
 /// header reader's proof. Together they hold the table total, refusing
 /// nothing raw, holding each of its rows, and guessing no time: a
 /// `Spent` carries only a reset the answer gave. The body is one of
-/// four fixed bodies, chosen freely: an empty one, `{}`, and the plain
-/// and the secondary words of a limit in mixed case. The body's half of
-/// the 403 is proven over those four, not over every body; unit tests
-/// hold a few more bodies by example, which is not a proof.
+/// five fixed bodies, chosen freely: an empty one, `{}`, and the plain,
+/// the secondary and the earlier secondary words of a limit in mixed
+/// case. The body's half of the 403 is proven over those five, not over
+/// every body; unit tests hold a few more bodies by example, which is
+/// not a proof.
 #[cfg(kani)]
 mod proofs {
     use super::*;
@@ -560,12 +573,13 @@ mod proofs {
 
     /// A body of the words the table reads, chosen freely.
     fn any_body() -> &'static [u8] {
-        let at: usize = kani::any_where(|i| *i < 4);
+        let at: usize = kani::any_where(|i| *i < 5);
         [
             &b"{}"[..],
             &b""[..],
             &b"API Rate Limit exceeded"[..],
             &b"a secondary RATE LIMIT"[..],
+            &b"an ABUSE Detection"[..],
         ][at]
     }
 
@@ -675,19 +689,22 @@ mod proofs {
     /// The table's rule for the 403, written beside it for the proof
     /// to ask.
     fn body_says_limit(body: &[u8]) -> bool {
+        body_holds(body, b"rate limit") || body_holds(body, b"abuse detection")
+    }
+
+    fn body_holds<const N: usize>(body: &[u8], words: &[u8; N]) -> bool {
         // Written apart from the table's own search: it walks the start
         // positions from the end and takes each letter in either case,
         // with plain loops and no copy, so the solver unrolls it whole.
-        const WORDS: &[u8; 10] = b"rate limit";
         let mut start = body.len();
-        while start >= WORDS.len() {
+        while start >= N {
             start -= 1;
-            let from = start + 1 - WORDS.len();
+            let from = start + 1 - N;
             let mut k = 0;
             let mut all = true;
-            while k < WORDS.len() {
+            while k < N {
                 let b = body[from + k];
-                let w = WORDS[k];
+                let w = words[k];
                 if !(b == w || b == w.to_ascii_uppercase()) {
                     all = false;
                     break;
