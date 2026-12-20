@@ -177,7 +177,7 @@ fn the_standing_entry_reads_the_factory_row_and_the_root() {
         .expect("the reach reads as the ports read it");
     reach.check().expect("the reach keeps the ports' laws");
     let account = reach
-        .template("api", "GET", "/user/{id}")
+        .template("api", "GET", "/user/{id}", tehas_ports::Class::Factory)
         .expect("the account read fits the reach");
     let tehas_ports::Fit::Exact(row) = account else {
         panic!("the account read is no exact row");

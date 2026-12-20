@@ -42,7 +42,7 @@ SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
 # of our own ahead of it, pinned by the digest of its bytes. To take a
 # newer copy: copy the host's file again, move this pin, and name the
 # issue that changed it (see tests/routes_schema/README.md).
-SCHEMA_SHA256 = "a11d79bae0a440346771c5eb32e42be5d67c52d71bbd6f99fd3d19e2bf8d3f0d"
+SCHEMA_SHA256 = "10768bf3d58895c0ccaec2c94df7fa5352681228b31ffd96a4d2a72e0f59d07f"
 MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and

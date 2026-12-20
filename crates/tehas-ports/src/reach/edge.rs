@@ -19,7 +19,7 @@
 //! the component it is `refused-after-send(secret)`. The mapping is the
 //! gate's, not this module's.
 
-use super::{is_client_value, is_code, is_link, level_rank, Exact, Member, Reach};
+use super::{is_client_value, level_rank, Exact, Member, Reach, StandingLevel};
 use crate::json::{self, Number, Word};
 use crate::{Scope, Secret};
 use std::collections::BTreeMap;
@@ -94,14 +94,37 @@ impl fmt::Debug for Val {
     }
 }
 
+/// What one row's proof gave, told apart from the faults: whether the
+/// row answered at all, and whether its equal held where the row held
+/// one. The end of a call asks these three answers of a row and no
+/// word of the answer itself: a name the row asked about is a group
+/// where its equal held, not a group where the equal refused, and not
+/// there at all where the row answered nothing (tehas-app/tehas-factory#5533).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowProof {
+    /// Whether the row answered: a 2xx came back.
+    pub answered: bool,
+    /// Whether every equal member held. None where the row holds no
+    /// equal at all, so a held equal is told from a row that never
+    /// asked one.
+    pub equal: Option<bool>,
+}
+
 /// What the call's answers gave so far, and which rows were sent. The
 /// component holds no `Taken` and can make no value: only [`Exact::take`]
-/// puts one here, from an answer the hop read itself. `Debug` prints
-/// names alone.
+/// puts one here, from an answer the hop read itself, and the opening
+/// of a credential call seeds the closed list of its own two words.
+/// `Debug` prints names alone.
 #[derive(Default)]
 pub struct Taken {
     vals: BTreeMap<String, Val>,
     rows: Vec<String>,
+    /// The rows whose request left the gate, by origin, method and
+    /// template path: the gate marks a row as its request goes out, and
+    /// refuses a second ask of it before a byte of the second leaves
+    /// (tehas-app/tehas-factory#5533).
+    lefts: Vec<String>,
+    proofs: BTreeMap<String, RowProof>,
 }
 
 impl Taken {
@@ -142,6 +165,22 @@ impl Taken {
         self.vals.contains_key(name)
     }
 
+    /// What the call's proof of the row `method` `path` gave: None
+    /// where the call never walked that row.
+    pub fn proof(&self, method: &str, path: &str) -> Option<RowProof> {
+        self.proofs.get(&format!("{method} {path}")).copied()
+    }
+
+    /// Seed one word of the call itself into the taken table, at the
+    /// opening of a credential call and nowhere else: the call's own
+    /// code and callback stand taken from the first row, so a row of
+    /// source taken fills from what the call brought (the opening seeds
+    /// a closed list of two words alone, and the component still makes
+    /// no value here — H18 and [`Exact::take`] keep that).
+    pub fn seed(&mut self, name: &str, text: &str) {
+        self.set(name, Val::Text(text.to_string()));
+    }
+
     /// Mark the row sent, answering whether it was sent before (H18).
     fn sent(&mut self, row: &Exact) -> bool {
         let key = format!("{} {}", row.method, row.path);
@@ -152,8 +191,73 @@ impl Taken {
         false
     }
 
+    /// The key a row leaves under: its place, its method and its
+    /// template path, so two rows of one place stand apart by the words
+    /// the reach laws let them differ in.
+    fn left_key(row: &Exact) -> String {
+        format!("{} {} {}", row.origin, row.method, row.path)
+    }
+
+    /// Whether a request of this row already left the gate: the gate
+    /// asks this before it sends, and refuses the second ask of a row of
+    /// the call, a read as well as a write, and a redirect onto it
+    /// (tehas-app/tehas-factory#5533).
+    pub fn row_left(&self, row: &Exact) -> bool {
+        let key = Self::left_key(row);
+        self.lefts.iter().any(|k| k == &key)
+    }
+
+    /// Mark the row gone out with its request. The mark stands with the
+    /// leaving, not with the reading of the answer; the gate takes it
+    /// back only where the wire says nothing left.
+    pub fn mark_left(&mut self, row: &Exact) {
+        let key = Self::left_key(row);
+        if !self.lefts.iter().any(|k| k == &key) {
+            self.lefts.push(key);
+        }
+    }
+
+    /// Take the mark of leaving back for a row the wire says never left.
+    pub fn unmark_left(&mut self, row: &Exact) {
+        let key = Self::left_key(row);
+        self.lefts.retain(|k| k != &key);
+    }
+
+    /// The bytes of every secret this call took: the words an answer
+    /// shown to the component is checked against, beside the assertion,
+    /// the client secret and the code of the call
+    /// (tehas-app/tehas-factory#5533).
+    pub fn secret_words(&self) -> Vec<Vec<u8>> {
+        self.vals
+            .values()
+            .filter_map(|v| match v {
+                Val::Secret(s) => Some(s.expose().as_bytes().to_vec()),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn set(&mut self, name: &str, val: Val) {
         self.vals.insert(name.to_string(), val);
+    }
+
+    /// Whether the call may take `name` with this value at all: the
+    /// word is free, or it already stands taken with exactly this
+    /// value. One word taken twice in one call may stand as the very
+    /// word it took, never as another one: the rows of a call agree or
+    /// the call is refused, for a write over a taken word lets the
+    /// later answer of a second row replace what the first proved
+    /// (tehas-app/tehas-factory#5533).
+    fn agrees(&self, name: &str, val: &Val) -> bool {
+        match self.vals.get(name) {
+            None => true,
+            Some(Val::Text(have)) => matches!(val, Val::Text(want) if have == want),
+            Some(Val::Number(have)) => matches!(val, Val::Number(want) if have == want),
+            Some(Val::Secret(have)) => {
+                matches!(val, Val::Secret(want) if have.expose() == want.expose())
+            }
+            Some(Val::Map(have)) => matches!(val, Val::Map(want) if have == want),
+        }
     }
 }
 
@@ -224,10 +328,16 @@ pub enum Unproved {
     Project,
     /// The answer is wider than the list that was sent.
     Wider,
-    /// The answer's end is past, or more than a day ahead.
+    /// The answer's end is past, or more than a day ahead, or its
+    /// count of seconds is zero or more than a day ahead.
     Expired,
     /// A secret of the answer is not a secret's shape.
     Secret,
+    /// The code host refused the call at its own edge: a 200 that
+    /// answers an `error` word where the row's token should stand is
+    /// the site saying no to the sign-in, not an answer the row cannot
+    /// read. The call ends as a refusal, never as an unread (tehas-app/tehas-factory#5533).
+    Refused,
 }
 
 /// The scope as the entry words it, or None for one this copy does not
@@ -333,6 +443,9 @@ fn days_from_civil(year: u32, month: u32, day: u32) -> i64 {
 /// Most names in a `granted`, and the longest shown scalar.
 const GRANTED_MAX: usize = 64;
 const SHOWN_MAX: usize = 200;
+/// A year of seconds: the farthest a row's count of seconds may carry
+/// a token's end from the hour it was taken.
+const DAY_SECONDS: u64 = 86_400;
 
 impl Exact {
     /// The row's name for the record: `METHOD path`, the template, never
@@ -347,6 +460,14 @@ impl Exact {
     /// the row's own class, and records by the template, for these.
     pub fn is_credential(&self) -> bool {
         super::is_credential_row(self)
+    }
+
+    /// Whether this is one of the rows of the standing read (DS7 3.4,
+    /// H15's one exception): the gate holds such a row by the row itself
+    /// at the entry opening, as it holds the credential rows, for the
+    /// host reads their answers by them alone.
+    pub fn is_standing(&self) -> bool {
+        super::is_standing_row(self)
     }
 
     /// Render the row for sending: fill the path's segments and the
@@ -418,32 +539,108 @@ impl Exact {
         if !no_name_twice(&answer) {
             return Err(Unproved::Shape);
         }
-        let entries = match &answer {
-            Word::Object(entries) => entries,
-            _ => return Err(Unproved::Shape),
-        };
         if t.sent(self) {
             return Err(Unproved::Shape);
         }
         let shown = |answer: &Word| self.shown(answer, proof.body);
+        // The row's proof is recorded whole for the call's reader: it
+        // tells an answer that came, one that did not, and an equal
+        // that held from the faults below, so the end of a call can
+        // ask whether the row's equal held and read false where it
+        // refused, not there where the row answered nothing, and
+        // unread for every other fault (tehas-app/tehas-factory#5533).
+        let record = |t: &mut Taken, answered: bool, equal: Option<bool>| {
+            t.proofs.insert(
+                format!("{} {}", self.method, self.path),
+                RowProof { answered, equal },
+            );
+        };
         if !(200..=299).contains(&proof.status) {
+            record(t, false, None);
             return Ok(shown(&answer));
         }
         let Some(answer_def) = &self.answer else {
-            // A row with nothing to take shows its answer whole.
+            // A row with nothing to take shows its answer whole, a
+            // list or an object alike: what the row reads of the
+            // answer is nothing, so no shape is asked of it. The
+            // shipped row of the installed list stands here, answered
+            // by a list as its code host answers it
+            // (tehas-app/tehas-factory#5533).
+            record(t, true, None);
             return Ok(shown(&answer));
         };
+        // Only a row that takes words asks its answer for an object:
+        // the walk of its words below reads members, and a list names
+        // none of them.
+        let entries = match &answer {
+            Word::Object(entries) => entries,
+            _ => return Err(Unproved::Shape),
+        };
+        let mut held = true;
         for (member, want) in &answer_def.equal {
             match entries.iter().find(|(k, _)| k == member) {
                 Some((_, Word::Text(have))) if have == want => {}
-                _ => return Err(Unproved::Shape),
+                _ => {
+                    held = false;
+                    break;
+                }
             }
         }
+        record(t, true, (!answer_def.equal.is_empty()).then_some(held));
+        if !held {
+            // An equal that refused takes the answer whole: the row
+            // answered, but not with the answer its row proves, so
+            // nothing is taken and the answer is refused as a fault of
+            // the proof, the way the fence of the minting row refuses
+            // a token that might ride every project. The proof stands
+            // recorded: the call's reader tells the equal that refused
+            // from the answers that never came and the faults that
+            // never recorded one (tehas-app/tehas-factory#5533).
+            return Err(Unproved::Shape);
+        }
+        // Whether the token the row takes is simply not in the answer:
+        // read of the row as a whole, before the walk of the several
+        // words runs, since the closed list of a row reaches its words
+        // in the order of its names and the token need not be the first
+        // that falls (tehas-app/tehas-factory#5533).
+        let no_token = answer_def
+            .take
+            .get("token")
+            .is_some_and(|path| walk(entries, path).is_err());
         let mut got: Vec<(String, Val)> = Vec::new();
         for (word, path) in &answer_def.take {
-            let value = walk(entries, path)?;
+            let value = match walk(entries, path) {
+                Ok(value) => value,
+                Err(why) => {
+                    // The code host's own refusal of a sign-in: a 200
+                    // of the exchange that answers an `error` word and
+                    // no token is the site saying no to the code, not
+                    // an answer the row cannot read. It ends the call
+                    // as a refusal, the way the design has a refused
+                    // code end (tehas-app/tehas-factory#5533).
+                    if no_token
+                        && entries
+                            .iter()
+                            .any(|(k, v)| k == "error" && matches!(v, Word::Text(_)))
+                    {
+                        return Err(Unproved::Refused);
+                    }
+                    return Err(why);
+                }
+            };
             let val = self.prove(word, value, v, proof.sent, now)?;
             got.push((word.clone(), val));
+        }
+        // The row takes nothing yet that the call has not agreed to:
+        // a word the call already took must stand taken with this very
+        // value, or the row contradicts the call and takes nothing at
+        // all. Nothing is written before the whole row is agreed, so a
+        // refusal leaves the table as the earlier rows proved it
+        // (tehas-app/tehas-factory#5533).
+        for (word, val) in &got {
+            if !t.agrees(word, val) {
+                return Err(Unproved::Shape);
+            }
         }
         for (word, val) in got {
             t.set(&word, val);
@@ -473,6 +670,42 @@ impl Exact {
         json::write(&Word::Object(members))
     }
 
+    /// The standing this row's answer gave: the word taken under
+    /// `level`, turned by this row's closed table alone (DS7 3.4). A
+    /// row that holds no table turns nothing; a call whose row answered
+    /// nothing, or held no level word, took nothing and reads none. The
+    /// word `none` is none, and a word the table does not name is a
+    /// role of the project's own: it reads at the most, never admin,
+    /// write, maintain or triage. The reading rides this call's own
+    /// taken values, so no level of a former call can stand where a
+    /// silence is, and no claim beside the level decides what an
+    /// account may do.
+    pub fn standing(&self, t: &Taken) -> StandingLevel {
+        let Some(answer) = self.answer.as_ref().filter(|a| !a.standings.is_empty()) else {
+            return StandingLevel::None;
+        };
+        match t.text("level") {
+            Some("none") => StandingLevel::None,
+            Some(word) => answer
+                .standings
+                .get(word)
+                .copied()
+                .unwrap_or(StandingLevel::Read),
+            None => StandingLevel::None,
+        }
+    }
+
+    /// Whether the account this row read is the one asked: the number
+    /// this row takes under `account-id` equals `asked`. A row that
+    /// takes no id answers for no account, and a call whose row did not
+    /// answer proved none, never the last known one.
+    pub fn account_is_the_asked(&self, t: &Taken, asked: u64) -> bool {
+        self.answer
+            .as_ref()
+            .filter(|a| a.take.contains_key("account-id"))
+            .is_some_and(|_| t.number("account-id") == Some(asked))
+    }
+
     /// Whether the row takes a token: the row that mints.
     fn takes_token(&self) -> bool {
         self.answer
@@ -491,9 +724,6 @@ impl Exact {
         in_path: bool,
     ) -> Result<String, &'static str> {
         let var = self.vars.get(name).ok_or("no variable names this part")?;
-        if in_path && var.ty.strip_suffix('?').unwrap_or(&var.ty) == "scope" {
-            return Err("a scope becomes the object of permissions, never a path part");
-        }
         let raw = match var.source {
             super::Source::Instance => match name {
                 "repo" => v.project.clone(),
@@ -518,7 +748,28 @@ impl Exact {
                     .map(|c| c.expose().to_string())
                     .ok_or("the call gave no code")?,
                 "back" => v.back.clone().ok_or("the call gave no callback")?,
-                "name" => v.name.clone().ok_or("the call gave no name")?,
+                // The account the call asks by: the standing read fills
+                // this part from the host's own word, never from a word
+                // of the component, and the figure is an account id
+                // alone (DS7 3.4). The id is canonical decimal: a padded
+                // one is refused here, before any request of the pair
+                // goes out (tehas-app/tehas-factory#5243).
+                "id" if var.ty == "bigid" => {
+                    let id = v.name.clone().ok_or("the call gave no name")?;
+                    if id.len() > 1 && id.starts_with('0') {
+                        return Err("an account id is canonical decimal, not a padded one");
+                    }
+                    // Twenty digits overflow the figure the host holds
+                    // and compares the answers by, and zero names no
+                    // account: the host holds the id to a positive
+                    // figure before the first request of the pair goes
+                    // out (tehas-app/tehas-factory#5243).
+                    if id.parse::<u64>().ok().is_none_or(|n| n == 0) {
+                        return Err("an account id overflows the host, or names no account");
+                    }
+                    id
+                }
+                "group" => v.name.clone().ok_or("the call gave no name")?,
                 _ => {
                     if var.ty == "scope" {
                         return Err("a scope becomes the object of permissions, never a string");
@@ -526,13 +777,20 @@ impl Exact {
                     return Err("the call gave no argument for this part");
                 }
             },
-            super::Source::Taken => match t.text(name) {
-                Some(x) => x.to_string(),
-                None => match t.number(name) {
-                    Some(n) => n.to_string(),
-                    None => return Err("the call has taken no value for this part"),
-                },
-            },
+            super::Source::Taken => {
+                // The bots variable reads the login the row before it
+                // took: the pair asks the site for the App account by
+                // its slug, and the same word under the bot literal
+                // names the bots user (tehas-app/tehas-factory#5533).
+                let word = if name == "bot" { "login" } else { name };
+                match t.text(word) {
+                    Some(x) => x.to_string(),
+                    None => match t.number(word) {
+                        Some(n) => n.to_string(),
+                        None => return Err("the call has taken no value for this part"),
+                    },
+                }
+            }
             super::Source::Holder => match v.client.as_ref() {
                 None => return Err("the holder gave no client, and the row is not sent"),
                 Some(c) if matches!(name, "client-id" | "client_id") => c.id.clone(),
@@ -545,36 +803,57 @@ impl Exact {
                 return Err("the host fills no intent and no adapter's word here");
             }
         };
-        let ty = var.ty.strip_suffix('?').unwrap_or(&var.ty);
-        let takes = match ty {
-            "code" => is_code(&raw),
-            "link" => is_link(&raw),
-            "client" => is_client_value(&raw),
-            "word" => super::is_word(&raw),
-            // Every other kind is the gate's: the same checks the route
-            // table answers with, called where they stand in the ports
-            // (tehas-app/tehas-factory#5533). A kind outside the closed
-            // list says false: what no check answers for is refused,
-            // never passed through.
-            kind => super::kind_ok(kind, &raw),
+        // One rule, the same one the gateway's hold calls beside the
+        // row: the nullable's mark off, the scope refused, the four
+        // credential words by their own checks, every other kind by the
+        // gate's list, which says false for a kind outside it
+        // (tehas-app/tehas-factory#5533 and #5570). The caller's own
+        // callback answers before that call: the one link on http (3.13).
+        let holds = if name == "back" && var.ty.strip_suffix('?').unwrap_or(&var.ty) == "link" {
+            super::pages::is_callback(&raw)
+        } else {
+            super::kind_holds_value(&var.ty, &raw)
         };
-        if !takes {
+        if !holds {
             return Err("a filled value is not of the kind its row declared");
         }
-        let mut part = match &var.after {
+        let part = match &var.after {
             Some(a) => format!("{raw}{a}"),
             None => raw,
         };
-        if in_path {
-            // The segment rule of the kind: a value of no `label` holds
-            // no slash to make a second part, no question mark or hash
-            // to end the path, no percent to speak an encoded byte and
-            // no control character, the literal behind it included: the
-            // route check sees the very bytes that are sent. A mark goes
-            // encoded inside one segment, its own bytes held to the
-            // `label` kind above.
-            part = encode_path_value(ty, &part)
-                .ok_or("a path part holds a separator, a percent or a control")?;
+        if in_path && var.ty.strip_suffix('?').unwrap_or(&var.ty) == "label" {
+            // The mark of a proposal goes encoded INSIDE ONE SEGMENT.
+            // The old refusals of a path part hold for the label too,
+            // the slash alone taken out, over the whole part: a value
+            // or a literal of the row behind it holding a question
+            // mark, a hash, a percent, a backslash, a dot folder or a
+            // control byte is refused before the encoder writes.
+            if part.contains(['?', '#', '%', '\\'])
+                || part.chars().any(char::is_control)
+                || part
+                    .split('/')
+                    .any(|p| p.is_empty() || p == "." || p == "..")
+            {
+                return Err("a label part holds a percent, a control or a dot folder");
+            }
+            return Ok(part.replace('/', "%2F").replace(' ', "%20"));
+        }
+        if in_path
+            && (part.contains(['/', '?', '#', '%', '\\'])
+                || matches!(part.as_str(), "." | "..")
+                || part.chars().any(char::is_control))
+        {
+            // A value that goes into a path holds no slash to make a
+            // second part, no question mark or hash to end the path, no
+            // percent to speak an encoded byte, no backslash to speak
+            // another house's separator and no control character, the
+            // literal behind it included; and the part is never exactly
+            // the folder itself or the one above it, whatever its kind —
+            // the widest kind takes the two dots as ordinary bytes, and
+            // no row of the house puts a dot folder into a path. The
+            // route check sees the very bytes that are sent, and nothing
+            // is encoded on the way.
+            return Err("a path part holds a separator, a percent, a dot folder or a control");
         }
         Ok(part)
     }
@@ -682,18 +961,24 @@ impl Exact {
         // A name of needs below its level: the token row is not sent.
         // The refusal names the write it misses: it is entry data,
         // never a secret, and a silent refusal leaves the reader of
-        // what it guards guessing (3.8).
-        if let Some(needs) = &self.needs {
-            for (name, level) in needs {
-                let want = match level_rank(&app.levels, level) {
-                    Some(r) => r,
-                    None => return Err("needs names no level of the app".to_string()),
-                };
-                let below = !sent.iter().any(|(n, l)| {
-                    n == name && level_rank(&app.levels, l).is_some_and(|r| r >= want)
-                });
-                if below {
-                    return Err(format!("a write that needs holds is not granted: {name}"));
+        // what it guards guessing (3.8). Needs is demanded of full
+        // alone: full is the scope that mixes the call's own granted
+        // list with the row's word, and every other scope stands held
+        // by its own row of the table alone, so a scope never asks
+        // more than its table holds (tehas-app/tehas-factory#5533).
+        if word == "full" {
+            if let Some(needs) = &self.needs {
+                for (name, level) in needs {
+                    let want = match level_rank(&app.levels, level) {
+                        Some(r) => r,
+                        None => return Err("needs names no level of the app".to_string()),
+                    };
+                    let below = !sent.iter().any(|(n, l)| {
+                        n == name && level_rank(&app.levels, l).is_some_and(|r| r >= want)
+                    });
+                    if below {
+                        return Err(format!("a write that needs holds is not granted: {name}"));
+                    }
                 }
             }
         }
@@ -745,9 +1030,16 @@ impl Exact {
                 },
                 _ => Err(Unproved::Shape),
             },
+            // A count of seconds the row keeps in place of a calendar
+            // end: refused at none, at zero, and past a day, so the
+            // token of the exchange never outlives the life the answer
+            // claimed. The code host gives the exchange token eight
+            // hours; the design holds a day as the longest life a row
+            // may take
+            // (tehas-app/tehas-factory#5533).
             "lasts" => match value {
-                Word::Number(Number::Pos(n)) if *n > 0 && *n <= 86_400 => Ok(Val::Number(*n)),
-                Word::Number(Number::Pos(n)) if *n > 86_400 => Err(Unproved::Expired),
+                Word::Number(Number::Pos(n)) if *n > 0 && *n <= DAY_SECONDS => Ok(Val::Number(*n)),
+                Word::Number(Number::Pos(n)) if *n > DAY_SECONDS => Err(Unproved::Expired),
                 _ => Err(Unproved::Shape),
             },
             "project" => match value {
@@ -808,6 +1100,16 @@ impl Exact {
                     .collect();
                 Ok(Val::Map(kept))
             }
+            "level" => match value {
+                // The site's own word for the level, kept as it wrote
+                // it: this row's closed table turns it alone, and a
+                // named word outside the table reads at the most. What
+                // is no text speaks no level, an empty word names none,
+                // and an answer that carries neither is refused whole
+                // rather than read as none (DS7 3.4).
+                Word::Text(text) if !text.is_empty() => Ok(Val::Text(text.clone())),
+                _ => Err(Unproved::Shape),
+            },
             _ => match value {
                 Word::Text(text) => Ok(Val::Text(text.clone())),
                 Word::Number(Number::Pos(n)) => Ok(Val::Number(*n)),
@@ -815,51 +1117,6 @@ impl Exact {
             },
         }
     }
-}
-
-/// The value of one path part as the edge sends it: the kind's own
-/// segment rule, the encoder of the words that leave. Every kind but the
-/// `label` keeps the separators to itself: no slash to make a second
-/// part, no question mark or hash to end the path, no percent to speak
-/// an encoded byte, no control character. A mark goes encoded INSIDE
-/// ONE SEGMENT: the slash rides its percent form, the space rides its
-/// percent form, the dot stands; a value that begins or ends with a
-/// slash, has an empty part, or has a part that is a dot or two dots,
-/// is no segment. None is the refusal, named by the rule, never by the
-/// value.
-pub fn encode_path_value(ty: &str, value: &str) -> Option<String> {
-    if ty == "label" {
-        return label_segment(value);
-    }
-    if value.contains(['/', '?', '#', '%']) || value.chars().any(char::is_control) {
-        return None;
-    }
-    Some(value.to_string())
-}
-
-/// The mark `value` as one encoded path segment, or None when it is no
-/// segment: the slash and the space in their percent forms, the dot
-/// left as it is, and no other byte of the `label` kind's alphabet.
-fn label_segment(value: &str) -> Option<String> {
-    if value.is_empty()
-        || value.starts_with('/')
-        || value.ends_with('/')
-        || value
-            .split('/')
-            .any(|p| p.is_empty() || p == "." || p == "..")
-    {
-        return None;
-    }
-    let mut out = String::with_capacity(value.len());
-    for b in value.bytes() {
-        match b {
-            b'/' => out.push_str("%2F"),
-            b' ' => out.push_str("%20"),
-            _ if b.is_ascii_alphanumeric() || b":-_.".contains(&b) => out.push(b as char),
-            _ => return None,
-        }
-    }
-    Some(out)
 }
 
 /// Walk a take path through an answer: a word into an object, `0` into
@@ -980,8 +1237,9 @@ mod tests {
     //! component says taken until the hop has read it.
 
     use super::super::laws::{
-        conversion_row, exchange_row, installation_row, mint_grants, person_row, reach, shape_map,
-        takes, text, token_row, var, word_member, words,
+        conversion_row, exchange_row, installation_row, listings_row, mint_grants, person_row,
+        reach, shape_map, standing_account_row, standing_permission_row, takes, text, token_row,
+        var, word_member, words,
     };
     use super::*;
 
@@ -1581,6 +1839,82 @@ mod tests {
     }
 
     #[test]
+    fn a_word_taken_twice_in_one_call_is_the_very_word_or_the_call_refuses() {
+        // Two rows of one call take the one word `token` out of their
+        // own answers. The same word may stand taken as the very word
+        // the call took; another value under it is refused whole, and
+        // the refusal writes nothing over what the earlier row proved
+        // (tehas-app/tehas-factory#5533).
+        let r = reach();
+        let v = values();
+        let row = |path: &str| {
+            let mut row = token_row();
+            row.path = path.to_string();
+            row.answer = Some(super::super::Answer {
+                take: takes(&[("token", &["token"])]),
+                equal: BTreeMap::new(),
+                standings: BTreeMap::new(),
+                show: None,
+            });
+            row
+        };
+        let body = |token: &str| json::write(&obj(vec![("token", Word::Text(token.to_string()))]));
+        // The same word, the very value: the call stands.
+        let mut t = Taken::default();
+        row("/app/installations/{grant}/first_tokens")
+            .take(
+                &r,
+                &v,
+                &mut t,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: &body("ghs_SAMEword1"),
+                    sent: &[],
+                },
+            )
+            .expect("the first row takes its word");
+        row("/app/installations/{grant}/second_tokens")
+            .take(
+                &r,
+                &v,
+                &mut t,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: &body("ghs_SAMEword1"),
+                    sent: &[],
+                },
+            )
+            .expect("the same word taken twice stands as the very word");
+        // Another value under the same word: refused, and the taken
+        // word of the first row stands whole.
+        let err = row("/app/installations/{grant}/third_tokens")
+            .take(
+                &r,
+                &v,
+                &mut t,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: &body("ghs_OTHERword"),
+                    sent: &[],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(
+            err,
+            Unproved::Shape,
+            "a word the call took is never written over by another value"
+        );
+        assert_eq!(
+            t.secret("token").map(|s| s.expose()),
+            Some("ghs_SAMEword1"),
+            "the refusal leaves the word the first row took standing whole"
+        );
+    }
+
+    #[test]
     fn a_key_twice_refuses_the_answer() {
         let r = reach();
         let v = values();
@@ -1932,7 +2266,7 @@ mod tests {
                 "account",
                 obj(vec![
                     ("id", Word::Number(Number::Pos(4))),
-                    ("login", Word::Text("janit".to_string())),
+                    ("login", Word::Text("acme-dev".to_string())),
                 ]),
             ),
         ]));
@@ -1949,7 +2283,7 @@ mod tests {
         )
         .expect("the person's token is taken");
         assert!(t.secret("token").is_some());
-        assert_eq!(t.text("account-login"), Some("janit"));
+        assert_eq!(t.text("account-login"), Some("acme-dev"));
     }
 
     #[test]
@@ -1957,7 +2291,7 @@ mod tests {
         let r = reach();
         let v = values();
         let mut t = Taken::default();
-        let body = b"{\"login\":\"janit\",\"id\":7,\"site_admin\":false}";
+        let body = b"{\"login\":\"acme-dev\",\"id\":7,\"site_admin\":false}";
         let shown = person_row()
             .take(
                 &r,
@@ -1971,11 +2305,392 @@ mod tests {
                 },
             )
             .expect("the account is read");
-        assert_eq!(t.text("login"), Some("janit"));
+        assert_eq!(t.text("login"), Some("acme-dev"));
         assert_eq!(t.number("account-id"), Some(7));
-        assert_eq!(t.text("account-login"), Some("janit"));
+        assert_eq!(t.text("account-login"), Some("acme-dev"));
         // No show named: the answer goes to the component whole.
         assert!(String::from_utf8_lossy(&shown).contains("site_admin"));
+    }
+
+    /// The sign-in's own account id, the one the host asks with (3.4).
+    const ASKED: &str = "7";
+
+    /// The account of the asked id, as the host's record of the sign-in
+    /// wears it: the login, its id, and the claims beside them that no
+    /// standing reads (F-STAND, DS7 3.4).
+    fn account_answer_of(login: &str, id: u64) -> Vec<u8> {
+        json::write(&obj(vec![
+            ("login", Word::Text(login.to_string())),
+            ("id", Word::Number(Number::Pos(id))),
+            ("site_admin", Word::Bool),
+        ]))
+    }
+
+    /// The permission of a login on the call's project: the site's word
+    /// for the level, if it answers one, and the account that login now
+    /// wears: its id and its login, which the account row read before.
+    fn permission_answer_of(role: Option<&str>, id: u64) -> Vec<u8> {
+        let mut members = vec![(
+            "user",
+            obj(vec![
+                ("login", Word::Text("acme-dev".to_string())),
+                ("id", Word::Number(Number::Pos(id))),
+            ]),
+        )];
+        if let Some(word) = role {
+            members.insert(0, ("role", Word::Text(word.to_string())));
+        }
+        json::write(&obj(members))
+    }
+
+    /// The standing pair read in one call, as the host reads it: the
+    /// account by the id the host asked, then the permission of the
+    /// login that reading gave. `ASKED` is the sign-in's own account.
+    fn standing_pair(role: Option<&str>, id: u64, status: u16) -> Result<Taken, Unproved> {
+        let r = reach();
+        let mut v = values();
+        v.name = Some(ASKED.to_string());
+        let mut t = Taken::default();
+        standing_account_row()
+            .take(
+                &r,
+                &v,
+                &mut t,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: &account_answer_of("acme-dev", id),
+                    sent: &[],
+                },
+            )
+            .expect("the account of the asked id is read");
+        standing_permission_row().take(
+            &r,
+            &v,
+            &mut t,
+            now(),
+            &Proof {
+                status,
+                body: &permission_answer_of(role, id),
+                sent: &[],
+            },
+        )?;
+        Ok(t)
+    }
+
+    /// The pair read in one call while the two answers may speak
+    /// different accounts: the account row wears `account_id`, the
+    /// permission row `permission_id`. A login renamed and taken between
+    /// the two readings shows here: where the ids are apart the rows
+    /// refuse the call whole, for the rows of one call agree or nothing
+    /// is taken.
+    fn standing_split(
+        account_id: u64,
+        role: Option<&str>,
+        permission_id: u64,
+    ) -> Result<Taken, Unproved> {
+        let r = reach();
+        let mut v = values();
+        v.name = Some(ASKED.to_string());
+        let mut t = Taken::default();
+        standing_account_row()
+            .take(
+                &r,
+                &v,
+                &mut t,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: &account_answer_of("acme-dev", account_id),
+                    sent: &[],
+                },
+            )
+            .expect("the account of the asked id is read");
+        standing_permission_row().take(
+            &r,
+            &v,
+            &mut t,
+            now(),
+            &Proof {
+                status: 200,
+                body: &permission_answer_of(role, permission_id),
+                sent: &[],
+            },
+        )?;
+        Ok(t)
+    }
+
+    #[test]
+    fn a_standing_is_the_hosts_reading() {
+        // Two rows of the entry, read by the host: the login the account
+        // row took fills the permission row whole, the table's word
+        // turns alone, and the claims beside the level decide nothing.
+        let r = reach();
+        let mut v = values();
+        v.name = Some(ASKED.to_string());
+        let row = standing_permission_row();
+        let mut t = Taken::default();
+        t.set("account-login", Val::Text("acme-dev".to_string()));
+        let rendered = row
+            .render(&r, &v, &t)
+            .expect("the login the host read fills its place");
+        assert_eq!(
+            rendered.path, "/v9/yards/acme/sheds/widgets/permissions/acme-dev",
+            "the path holds the login the host read, named by nothing else"
+        );
+        let t = standing_pair(Some("admin"), 7, 200).expect("the admin answer is read");
+        assert_eq!(
+            row.standing(&t),
+            StandingLevel::Admin,
+            "the table's word turns"
+        );
+        let t = standing_pair(Some("member"), 7, 200).expect("the member answer is read");
+        assert_eq!(
+            row.standing(&t),
+            StandingLevel::Read,
+            "the account's own claim beside the level is no level: the table alone turns"
+        );
+    }
+
+    #[test]
+    fn a_level_named_outside_the_rows_table_is_read_and_never_more() {
+        // The table is closed: a named word it does not hold is a role
+        // of the project's own, and it reads at the most, never the
+        // level its own shape might speak (F-STAND, DS7 3.4).
+        let row = standing_permission_row();
+        let t = standing_pair(Some("owner"), 7, 200).expect("a foreign word is read whole");
+        assert_eq!(
+            row.standing(&t),
+            StandingLevel::Read,
+            "a word outside the table reads, though it names a keeper of the house"
+        );
+        let t = standing_pair(Some("maintain"), 7, 200).expect("an unmapped word is read whole");
+        assert_eq!(
+            row.standing(&t),
+            StandingLevel::Read,
+            "a level of the port beside the table is no level of the row: it reads"
+        );
+    }
+
+    #[test]
+    fn no_word_outside_the_table_opens_the_admin_page() {
+        // Whatever a word is called, a named word the row's table does
+        // not hold reads at the most: none of the keepers' words opens
+        // the admin page, the write page or the triage page
+        // (F-STAND, DS7 3.4).
+        let row = standing_permission_row();
+        for word in [
+            "owner",
+            "write",
+            "maintain",
+            "triage",
+            "site-admin",
+            "repo-admin",
+            "administrator",
+        ] {
+            let t = standing_pair(Some(word), 7, 200).expect("a named word is read whole");
+            assert_eq!(
+                row.standing(&t),
+                StandingLevel::Read,
+                "the word {word} reads at the most: no level beside the table stands"
+            );
+        }
+    }
+
+    #[test]
+    fn the_word_none_is_none() {
+        // The site's own word for no standing turns to none, though the
+        // table names no such word (DS7 3.4).
+        let row = standing_permission_row();
+        let t = standing_pair(Some("none"), 7, 200).expect("the word none is read whole");
+        assert_eq!(row.standing(&t), StandingLevel::None, "none is none");
+    }
+
+    #[test]
+    fn an_empty_level_refuses() {
+        // A 200 answer whose level word is empty names no role: the
+        // whole read is refused, not read as none (DS7 3.4).
+        assert!(
+            standing_pair(Some(""), 7, 200).is_err(),
+            "an empty level is refused whole"
+        );
+    }
+
+    #[test]
+    fn an_ok_without_a_level_refuses() {
+        // A 200 answer that carries no level member is no answer: the
+        // whole read is refused, not read as none (DS7 3.4).
+        assert!(
+            standing_pair(None, 7, 200).is_err(),
+            "an answer of no level is refused whole"
+        );
+    }
+
+    #[test]
+    fn an_id_not_the_asked_one_refuses() {
+        let row = standing_permission_row();
+        let t = standing_pair(Some("member"), 7, 200).expect("the asked account is read");
+        assert!(
+            row.account_is_the_asked(&t, 7),
+            "the id the answer carries is the one asked"
+        );
+        let t = standing_pair(Some("member"), 8, 200).expect("a foreign account is read whole");
+        assert!(
+            !row.account_is_the_asked(&t, 7),
+            "the login now wears another account: the standing is refused"
+        );
+        let fresh = Taken::default();
+        assert!(
+            !row.account_is_the_asked(&fresh, 7),
+            "a call that read no id proved no account"
+        );
+    }
+
+    #[test]
+    fn both_answered_ids_are_the_callers_argument_or_nothing_stands() {
+        // An adapter that names another id than the caller's argument
+        // gets no row: the host compares the id the account row answered
+        // AND the id the permission row answered with the argument, both
+        // equal or nothing stands (F-STAND, DS7 3.4).
+        let account = standing_account_row();
+        let row = standing_permission_row();
+        let t = standing_pair(Some("admin"), 8, 200).expect("one account in both answers");
+        assert!(
+            !account.account_is_the_asked(&t, 7),
+            "the account row answered another account than the caller gave"
+        );
+        assert!(
+            !row.account_is_the_asked(&t, 7),
+            "the permission row answered the same stranger: the reading is refused"
+        );
+        assert_eq!(
+            row.standing(&t),
+            StandingLevel::Admin,
+            "the level itself reads of the table; it is the ids that refuse it"
+        );
+        let t = standing_pair(Some("member"), 7, 200).expect("the asked account in both answers");
+        assert!(
+            account.account_is_the_asked(&t, 7) && row.account_is_the_asked(&t, 7),
+            "both rows answered for the caller's own account"
+        );
+    }
+
+    #[test]
+    fn the_two_rows_answer_one_account_or_the_call_refuses() {
+        // A login may be renamed and taken by another between the two
+        // readings of one standing: the account row still wears the
+        // asked id, while the permission row answers for a different
+        // account. The rows of one call agree or the call is refused:
+        // the foreign answer takes nothing and stands for nothing
+        // (F-STAND, DS7 3.4).
+        assert!(
+            standing_split(7, Some("admin"), 8).is_err(),
+            "the rows answer apart on the account: the call takes nothing"
+        );
+        assert!(
+            standing_split(8, Some("member"), 8).is_ok(),
+            "one account in both answers reads whole, though it is not the asked one"
+        );
+    }
+
+    #[test]
+    fn the_asked_id_is_the_signins_alone() {
+        // The asked id enters the call by the host's own word, in the
+        // place the row named, never by any answer: the request went for
+        // the account of the record while the answer spoke another, and
+        // that foreign id is proved by the refusal that follows.
+        let r = reach();
+        let mut v = values();
+        v.name = Some(ASKED.to_string());
+        let rendered = standing_account_row()
+            .render(&r, &v, &Taken::default())
+            .expect("the asked id fills its place");
+        assert_eq!(
+            rendered.path, "/v9/users/7",
+            "the call went for the sign-in's own account"
+        );
+        let row = standing_permission_row();
+        let t = standing_pair(Some("admin"), 8, 200).expect("a foreign account is read whole");
+        assert!(
+            !row.account_is_the_asked(&t, 7),
+            "an admin of another account stands for nothing"
+        );
+    }
+
+    #[test]
+    fn the_standing_id_is_canonical_decimal_before_any_request() {
+        // The standing read asks by a figure the host holds: a padded
+        // one is the component playing at the caller's word, so the fill
+        // refuses it where no request of the pair has gone out yet.
+        let r = reach();
+        let mut v = values();
+        v.name = Some("007".to_string());
+        assert!(
+            standing_account_row()
+                .render(&r, &v, &Taken::default())
+                .is_err(),
+            "a padded id is refused at the fill, not answered around"
+        );
+        v.name = Some("7".to_string());
+        let rendered = standing_account_row()
+            .render(&r, &v, &Taken::default())
+            .expect("the canonical figure fills its place");
+        assert_eq!(rendered.path, "/v9/users/7", "the asked id goes whole");
+    }
+
+    #[test]
+    fn the_standing_id_is_a_positive_figure_the_host_can_hold() {
+        // Twenty digits are a decimal the host holds no figure for, and
+        // zero names no account: the fill refuses both where no request
+        // of the pair has gone out, and the greatest figure that stands
+        // fills its place whole.
+        let r = reach();
+        let mut v = values();
+        v.name = Some("99999999999999999999".to_string());
+        assert!(
+            standing_account_row()
+                .render(&r, &v, &Taken::default())
+                .is_err(),
+            "an id that overflows the host is refused at the fill"
+        );
+        v.name = Some("0".to_string());
+        assert!(
+            standing_account_row()
+                .render(&r, &v, &Taken::default())
+                .is_err(),
+            "an id naming no account is refused at the fill"
+        );
+        v.name = Some("18446744073709551615".to_string());
+        assert!(
+            standing_account_row()
+                .render(&r, &v, &Taken::default())
+                .is_ok(),
+            "the greatest figure the host holds fills its place"
+        );
+    }
+
+    #[test]
+    fn a_row_that_does_not_answer_is_none_and_never_the_last_level() {
+        // A 404 on the permission is no access and not a fault: the row
+        // answered nothing, its own silence is recorded, and no level of
+        // a former call stands where a silence is (F-STAND, DS7 3.4).
+        let row = standing_permission_row();
+        let before = standing_pair(Some("admin"), 7, 200).expect("an admin is read once");
+        assert_eq!(row.standing(&before), StandingLevel::Admin);
+        let after = standing_pair(None, 7, 404).expect("a silence is read, taking nothing");
+        assert_eq!(
+            row.standing(&after),
+            StandingLevel::None,
+            "the row that did not answer is none"
+        );
+        assert_eq!(after.text("level"), None, "the silence took no level");
+        let proof = after
+            .proof("GET", &row.path)
+            .expect("the permission row's proof stands recorded");
+        assert!(
+            !proof.answered,
+            "the silence stands recorded as no answer: no access, and not a fault"
+        );
     }
 
     #[test]
@@ -2012,6 +2727,77 @@ mod tests {
     }
 
     #[test]
+    fn the_exchange_takes_the_callers_own_callback_over_http() {
+        // The entry names the callback of kind `link` (tehas-app/
+        // tehas-factory#5583): it is the one link that stands on http,
+        // filled whole from the argument or from the opening's seed, and
+        // no address of host and scheme passes where a link never did.
+        let r = reach();
+        let row = exchange_row();
+        for back in [
+            "http://host.test/cb",
+            "http://127.0.0.1:34567/callback",
+            "https://host.test/cb",
+        ] {
+            let mut v = values();
+            v.back = Some(back.to_string());
+            let rendered = row
+                .render(&r, &v, &Taken::default())
+                .expect("the exchange renders");
+            let body = String::from_utf8(rendered.body.unwrap()).unwrap();
+            assert!(body.contains(back), "the callback crosses whole: {body}");
+        }
+        // The live row reads the callback taken from the opening: the
+        // same http standing holds when the row reads it taken.
+        let mut taken_row = exchange_row();
+        taken_row.vars.get_mut("back").unwrap().source = super::super::Source::Taken;
+        let mut t = Taken::default();
+        t.seed("back", "http://127.0.0.1:34567/cb");
+        let rendered = taken_row
+            .render(&r, &values(), &t)
+            .expect("the taken callback renders over http");
+        let body = String::from_utf8(rendered.body.unwrap()).unwrap();
+        assert!(
+            body.contains("http://127.0.0.1:34567/cb"),
+            "the taken callback crosses whole: {body}"
+        );
+        for back in [
+            "http://",
+            "http://user@host.test/cb",
+            "http://host.test?a=b/c",
+            "http://host.test#frag",
+            "ftp://host.test/cb",
+            "host.test/cb",
+            "http://host.test/c b",
+        ] {
+            let mut v = values();
+            v.back = Some(back.to_string());
+            assert!(
+                row.render(&r, &v, &Taken::default()).is_err(),
+                "{back:?} is no callback"
+            );
+        }
+        // Every other link stays https alone: a variable of kind
+        // `link` that is not the callback refuses http where the
+        // callback stands.
+        let mut other = exchange_row();
+        other.body = Some(shape_map(&[("url", "{url}")]));
+        other
+            .vars
+            .insert("url".to_string(), var("link", super::super::Source::Taken));
+        let mut t = Taken::default();
+        t.seed("url", "http://host.test/thing");
+        assert!(
+            other.render(&r, &values(), &t).is_err(),
+            "only the callback gained http: a plain link stays https"
+        );
+        t.seed("url", "https://host.test/thing");
+        other
+            .render(&r, &values(), &t)
+            .expect("https still fills a plain link");
+    }
+
+    #[test]
     fn no_debug_shows_a_secret() {
         let v = values();
         let said = format!("{v:?}");
@@ -2039,18 +2825,16 @@ mod tests {
         assert!(said.contains("token"), "the debug names what was taken");
     }
 
-    // The laws of the fill (the manager's refusal rule, msg 8529): a
-    // value the host puts into a row must pass the check of the kind
-    // the row declared, an unknown kind is refused, and a value that
-    // goes into a path holds no slash, no question mark, no hash sign,
-    // no percent sign and no control character, the literal behind it
-    // included. Nothing is encoded on the way: the route check sees the
-    // very bytes that are sent, the one exception being the `label`: a
-    // mark goes as one segment the edge itself encodes, the slash and
-    // the space in their percent forms and the dot left standing
-    // (tehas-app/tehas-plugin-github#304, read for the GET of an encoded
-    // slash). Each check is the gate's own, called
-    // where it stands in the ports (msg 8621); the law beside
+    // The laws of the fill: a value the host puts into a row must pass
+    // the check of the kind the row declared, an unknown kind is
+    // refused, and a value that goes into a path holds no slash, no
+    // question mark, no hash sign, no percent sign, no backslash and no
+    // control character, is never exactly the folder itself or the one
+    // above it, and carries the literal behind it included. The reason
+    // is the last trusted hop: nothing is encoded on the way, so the
+    // route check must see the very bytes that are sent, and what it
+    // held is what the provider is given. Each check is the gate's own,
+    // called where it stands in the ports; the law beside
     // `each_type_refuses_what_is_outside_it` in `adapter-api` pairs the
     // kind word with the gate's type and says both sides take the same
     // values.
@@ -2140,6 +2924,134 @@ mod tests {
         );
     }
 
+    // The bot row and its App row before it: the App row takes the
+    // login word alone, and the bot row asks the sites own user for
+    // that login under the bot literal the code host words the Apps
+    // bot by. The variable `bot` never fills from a word of its own
+    // name; the check of the reach admits it as the design words it
+    // and nowhere else, behind a row of the same method that took the
+    // login (tehas-app/tehas-factory#5533).
+
+    /// The App row of the pair: it reads the App and takes the login
+    /// its slug words.
+    fn pair_app_row() -> Exact {
+        Exact {
+            origin: "depot".to_string(),
+            method: "GET".to_string(),
+            path: "/v9/app".to_string(),
+            vars: BTreeMap::new(),
+            keys: text(&[]),
+            body: None,
+            credential: super::super::Class::App,
+            search: None,
+            methods: words(&["credentials.app"]),
+            at: None,
+            answer: Some(super::super::Answer {
+                take: takes(&[("login", &["slug"])]),
+                equal: text(&[]),
+                standings: BTreeMap::new(),
+                show: None,
+            }),
+            app: None,
+            grants: None,
+            needs: None,
+            pages: None,
+            form: None,
+        }
+    }
+
+    /// The bots row of the pair, as the design words it.
+    fn pair_bot_row() -> Exact {
+        let mut v = var("login", super::super::Source::Taken);
+        v.after = Some("[bot]".to_string());
+        let mut vars = BTreeMap::new();
+        vars.insert("bot".to_string(), v);
+        Exact {
+            origin: "depot".to_string(),
+            method: "GET".to_string(),
+            path: "/v9/users/{bot}".to_string(),
+            vars,
+            keys: text(&[]),
+            body: None,
+            credential: super::super::Class::None,
+            search: None,
+            methods: words(&["credentials.app"]),
+            at: None,
+            answer: Some(super::super::Answer {
+                take: takes(&[("account-id", &["id"]), ("account-login", &["login"])]),
+                equal: text(&[]),
+                standings: BTreeMap::new(),
+                show: None,
+            }),
+            app: None,
+            grants: None,
+            needs: None,
+            pages: None,
+            form: None,
+        }
+    }
+
+    #[test]
+    fn the_app_pair_fills_the_bots_place_under_the_literal() {
+        // The pair stands, and the bots place is the taken login with
+        // the literal behind it: the row fills from the word the App
+        // row took, never from a word named bot.
+        let mut r = reach();
+        r.exact.push(pair_app_row());
+        r.exact.push(pair_bot_row());
+        r.check().expect("the app pair stands");
+        let v = values();
+        let out = pair_bot_row()
+            .render(&r, &v, &taken("login", "tehas-factory"))
+            .expect("the bots place fills from the taken login");
+        assert_eq!(out.path, "/v9/users/tehas-factory[bot]");
+    }
+
+    #[test]
+    fn a_bot_without_the_literal_is_refused_at_load() {
+        let mut r = reach();
+        r.exact.push(pair_app_row());
+        let mut row = pair_bot_row();
+        row.vars.get_mut("bot").unwrap().after = None;
+        r.exact.push(row);
+        assert!(r.check().is_err(), "the bot asks without its literal");
+    }
+
+    #[test]
+    fn a_bot_from_another_source_is_refused_at_load() {
+        for source in [
+            super::super::Source::Instance,
+            super::super::Source::Argument,
+        ] {
+            let mut r = reach();
+            r.exact.push(pair_app_row());
+            let mut row = pair_bot_row();
+            row.vars.get_mut("bot").unwrap().source = source;
+            r.exact.push(row);
+            assert!(r.check().is_err(), "the bot fills from {source:?}");
+        }
+    }
+
+    #[test]
+    fn a_bot_with_no_login_taken_before_is_refused_at_load() {
+        // The App row alone does not make the pair: with no earlier
+        // row of the method taking login the bot reads a word none
+        // took, and a login taken under another method is not the pair
+        // either.
+        let mut r = reach();
+        r.exact.push(pair_bot_row());
+        assert!(r.check().is_err(), "the bot reads a login none took");
+        let mut r = reach();
+        let mut other = pair_app_row();
+        other.methods = words(&["credentials.whoami"]);
+        r.exact.push(other);
+        r.exact.push(pair_bot_row());
+        assert!(
+            r.check().is_err(),
+            "the login was taken under another method"
+        );
+    }
+
     #[test]
     fn a_number_is_ten_digits() {
         filled_ok("number", "42");
@@ -2188,61 +3100,131 @@ mod tests {
     }
 
     #[test]
-    fn a_label_is_fifty_word_characters() {
-        filled_ok("label", "kind:bug");
-        filled_ok("label", &"l".repeat(50));
-        // The mark's dot, space and slash stand: the edge takes them as
-        // one encoded segment below, where a spaced mark was refused.
-        filled_ok("label", "a b");
-        filled_ok("label", "area/ui.1");
-        filled_refused("label", "a\nb");
-        filled_refused("label", &"l".repeat(51));
-    }
-
-    /// The mark encoder, on the road a mark takes: the slash and the
-    /// space ride their percent forms inside the one segment, the dot
-    /// stands, and what no segment is is refused: a value that begins or
-    /// ends with a slash, has an empty part, or has a part that is a dot
-    /// or two dots. Every other kind keeps its refusal of the slash
-    /// whole, and the 51st byte is none of the `label` kind at all.
-    #[test]
-    fn a_mark_goes_encoded_into_one_segment_and_the_wild_names_are_none() {
-        assert_eq!(
-            encode_path_value("label", "area/ui 1.0"),
-            Some("area%2Fui%201.0".to_string()),
-            "the slash and the space are encoded, the dot stands"
-        );
-        for bad in ["/lead", "trail/", "a//b", "a/./b", "a/../b", ""] {
+    fn a_filename_is_a_name_of_visible_bytes() {
+        // The name of an attached file on its own terms (tehas-app/
+        // tehas-factory#5570): the fill of a row of the kind takes
+        // Cargo.lock, .env.example, report..txt and a leading dot to
+        // 255 bytes; the refusals fall at the body check alone, where
+        // only the kind check reaches, and never for a name the site
+        // itself writes percent encoded; kind_ok says exactly what
+        // filename_ok says, so fill and gate keep the one rule; and a
+        // word beside the closed list still says false.
+        filled_ok("filename", "Cargo.lock");
+        filled_ok("filename", ".env.example");
+        filled_ok("filename", "report..txt");
+        filled_ok("filename", &"a".repeat(255));
+        filled_in_body_refused("filename", ".");
+        filled_in_body_refused("filename", "..");
+        filled_in_body_refused("filename", "");
+        filled_in_body_refused("filename", "a b");
+        filled_in_body_refused("filename", "a\u{1}b");
+        filled_in_body_refused("filename", "a\u{7f}b");
+        filled_in_body_refused("filename", "a/b");
+        filled_in_body_refused("filename", "a?b");
+        filled_in_body_refused("filename", "a#b");
+        filled_in_body_refused("filename", "a\\b");
+        filled_in_body_refused("filename", "findc.pmdk.%2Bndctl.txt");
+        filled_in_body_refused("filename", &"a".repeat(256));
+        filled_in_body_refused("filename", "namé");
+        let longer = "y".repeat(256);
+        for v in [
+            ".",
+            "..",
+            "",
+            "a b",
+            "a\u{1}",
+            "a\u{7f}",
+            "a/b",
+            "a?b",
+            "a#b",
+            "a\\b",
+            "findc.pmdk.%2Bndctl.txt",
+            "namé",
+            longer.as_str(),
+        ] {
             assert_eq!(
-                encode_path_value("label", bad),
-                None,
-                "{bad:?} is no segment"
+                super::super::kind_ok("filename", v),
+                super::super::filename_ok(v),
+                "kind_ok and filename_ok say different words about {v:?}"
             );
         }
-        assert_eq!(
-            encode_path_value("label", &"l".repeat(51)),
-            None,
-            "51 bytes"
+        assert!(
+            !super::super::kind_ok("filenames", "Cargo.lock"),
+            "a word beside the closed list says false"
         );
-        // Every other kind refuses the slash whole, unencoded.
-        assert_eq!(encode_path_value("text(20)", "a/b"), None);
-        assert_eq!(
-            encode_path_value("text(20)", "a-b_x.1"),
-            Some("a-b_x.1".to_string())
-        );
-        // The filled path carries the encoded segment whole.
+        filled_refused("filenames", "Cargo.lock");
+    }
+
+    #[test]
+    fn a_label_is_fifty_bytes_and_its_mark_goes_encoded() {
+        filled_ok("label", "kind:bug");
+        filled_ok("label", &"l".repeat(50));
+        filled_ok("label", "a b");
+        filled_ok("label", "kind/bug");
+        filled_ok("label", "my mark");
+        filled_ok("label", "a.b");
+        filled_refused("label", "a\nb");
+        filled_refused("label", &"l".repeat(51));
+        for bad in ["/a", "a/", "a//b", "a/./b", "a/../b"] {
+            filled_refused("label", bad);
+        }
+        // The mark of a proposal: the slash and the space speak their
+        // percent forms inside the one part, the dot stands.
         let r = reach();
         let v = values();
-        let rendered = typed_row("x", "label")
-            .render(&r, &v, &taken("x", "area/ui 1.0"))
-            .expect("a mark fills its part");
-        assert_eq!(rendered.path, "/v9/things/area%2Fui%201.0");
+        assert_eq!(
+            typed_row("x", "label")
+                .render(&r, &v, &taken("x", "kind/bug"))
+                .expect("a mark of a proposal fills its part")
+                .path,
+            "/v9/things/kind%2Fbug"
+        );
+        assert_eq!(
+            typed_row("x", "label")
+                .render(&r, &v, &taken("x", "my mark"))
+                .expect("a spaced mark fills its part")
+                .path,
+            "/v9/things/my%20mark"
+        );
+        // The literal of the row behind the value is held too, the old
+        // refusals whole but the slash: a question mark, a hash, a
+        // percent or a backslash in it, or in the value, never enters
+        // the path; a plain literal of the row stands.
+        for bad in ["?to=1", "#frag", "%41", "\\room"] {
+            let r = reach();
+            let v = values();
+            assert!(
+                typed_row_with("x", "label", Some(bad))
+                    .render(&r, &v, &taken("x", "kind:bug"))
+                    .is_err(),
+                "a label row with the literal {bad:?} behind the value is refused, not sent"
+            );
+        }
+        filled_refused("label", "a%41b");
+        filled_refused("label", "a\\b");
+        let r = reach();
+        let v = values();
+        assert_eq!(
+            typed_row_with("x", "label", Some("-x"))
+                .render(&r, &v, &taken("x", "my mark"))
+                .expect("a plain literal behind the value stands")
+                .path,
+            "/v9/things/my%20mark-x"
+        );
     }
 
     #[test]
     fn a_login_is_an_account_word() {
         filled_ok("login", "octo-cat");
         filled_ok("login", "app[bot]");
+        // The account of a managed user is written name_company: one
+        // underscore stands inside, and no more than one (tehas-app/
+        // tehas-factory#5533).
+        filled_ok("login", "name_company");
+        filled_ok("login", "name_company[bot]");
+        filled_refused("login", "_lead");
+        filled_refused("login", "tail_");
+        filled_refused("login", "a__b");
         filled_refused("login", "-lead");
         filled_refused("login", "a--b");
         filled_refused("login", "");
@@ -2294,16 +3276,452 @@ mod tests {
 
     #[test]
     fn a_path_value_holds_no_separator_and_no_percent() {
-        // The five refusals the manager named, on the widest kind: the
-        // slash that would make a second part, the question mark and
-        // the hash that would end the path, the percent that would
-        // speak an encoded byte, and the control character.
+        // The five refusals of the path rule, read on the text kind,
+        // the widest of the typed values: the slash that would make a
+        // second part, the question mark and the hash that would end
+        // the path, and the percent that would speak an encoded byte
+        // stand free of the text's own check, and the control character
+        // it refuses too, so the path rule must hold all five itself.
         filled_refused("text(20)", "a/b");
         filled_refused("text(20)", "a?b");
         filled_refused("text(20)", "a#b");
         filled_refused("text(20)", "a%2Fb");
         filled_refused("text(20)", "a\u{0}b");
         filled_ok("text(20)", "a-b_x.1");
+    }
+
+    #[test]
+    fn a_path_part_never_names_a_folder_of_its_own() {
+        // No row of the house puts the folder itself or the one above it
+        // into a path, whatever the kind of the value: the widest kind of
+        // all takes the two dots and the backslash as ordinary bytes, so
+        // the path rule refuses a part that is exactly "." or ".." and
+        // one that holds a backslash (tehas-app/tehas-factory#5533).
+        filled_refused("client", ".");
+        filled_refused("client", "..");
+        filled_refused("client", "a\\b");
+        filled_refused("text(20)", "..");
+        filled_ok("client", "a.b");
+    }
+
+    const INSTALLATION: &str = "/v9/yards/{owner}/sheds/{name}/installation";
+    const LISTINGS: &str = "/v9/installations";
+
+    #[test]
+    fn the_row_that_takes_nothing_shows_a_list_answer_whole() {
+        // The App's installed list of the shipped entry carries no
+        // answer part, and the code host answers it with a list, not
+        // an object. What the row reads of the answer is nothing, so
+        // a list is no fault of its shape: the row records itself
+        // answered and the answer rides to the component whole,
+        // empty or of its items (tehas-app/tehas-factory#5533).
+        let r = reach();
+        let v = values();
+        for body in ["[]", r#"[{"id":12345,"account":{"id":7,"login":"acme"}}]"#] {
+            let mut t = Taken::default();
+            let shown = listings_row()
+                .take(
+                    &r,
+                    &v,
+                    &mut t,
+                    now(),
+                    &Proof {
+                        status: 200,
+                        body: body.as_bytes(),
+                        sent: &[],
+                    },
+                )
+                .expect("a list answer of a row with nothing to take is an answer");
+            assert_eq!(
+                shown,
+                body.as_bytes(),
+                "the answer rides to the component whole"
+            );
+            assert_eq!(
+                t.proof("GET", LISTINGS),
+                Some(RowProof {
+                    answered: true,
+                    equal: None
+                }),
+                "the row records itself answered"
+            );
+        }
+    }
+
+    #[test]
+    fn a_row_that_takes_words_refuses_a_list_answer() {
+        // The object ask stands where the row reads members: the
+        // installation row takes words out of the answer, so a list
+        // proves nothing of them and faults whole, the proof left
+        // unrecorded the way a body of no object leaves it
+        // (tehas-app/tehas-factory#5533).
+        let r = reach();
+        let v = values();
+        let mut t = Taken::default();
+        assert_eq!(
+            installation_row()
+                .take(
+                    &r,
+                    &v,
+                    &mut t,
+                    now(),
+                    &Proof {
+                        status: 200,
+                        body: br#"[{"id":12345}]"#,
+                        sent: &[],
+                    },
+                )
+                .unwrap_err(),
+            Unproved::Shape,
+            "a row that takes words asks an object, and a list is none"
+        );
+        assert_eq!(
+            t.proof("GET", INSTALLATION),
+            None,
+            "the fault of the shape is not an answer told"
+        );
+    }
+
+    #[test]
+    fn the_row_proof_tells_an_equal_that_refused_from_the_other_faults() {
+        // The end of a call asks its row three things: did it answer,
+        // did its equal hold, and only else does it read unread. Today
+        // an equal that refused was Shape, the same as a body of no
+        // object: this law holds the three apart (tehas-app/tehas-factory#5533).
+        let r = reach();
+        let v = values();
+        // The equal of the minted read is recorded held on the row that
+        // carries one: the grant's own row names no equal at all, so its
+        // record says none, and the equal is proved at the mint.
+        let mut held = Taken::default();
+        read_grant(&v, &mut held);
+        assert_eq!(
+            held.proof("GET", INSTALLATION),
+            Some(RowProof {
+                answered: true,
+                equal: None
+            }),
+            "the row that names no equal records none"
+        );
+        assert_eq!(held.number("grant"), Some(12345));
+        let rendered = token_row().render(&r, &v, &held).expect("the mint renders");
+        token_row()
+            .take(
+                &r,
+                &v,
+                &mut held,
+                now(),
+                &Proof::of(&rendered, 200, &token_body(&full_grant())),
+            )
+            .expect("the mint of the selected token is proved");
+        assert_eq!(
+            held.proof("POST", &token_row().path),
+            Some(RowProof {
+                answered: true,
+                equal: Some(true)
+            }),
+            "the equal of the mint is recorded held"
+        );
+        // Refused: the row answers, the equal does not hold, nothing is
+        // taken, and the call reads the proof instead of an unread.
+        let mut refused = Taken::default();
+        read_grant(&v, &mut refused);
+        let rendered = token_row()
+            .render(&r, &v, &refused)
+            .expect("the mint renders");
+        token_row()
+            .take(
+                &r,
+                &v,
+                &mut refused,
+                now(),
+                &Proof::of(
+                    &rendered,
+                    200,
+                    &token_body_of(&full_grant(), Some("all"), 1),
+                ),
+            )
+            .map(|_| ())
+            .expect_err("an equal that refused takes the answer whole");
+        assert_eq!(
+            refused.proof("POST", &token_row().path),
+            Some(RowProof {
+                answered: true,
+                equal: Some(false)
+            }),
+            "the refusal of the equal is told whole"
+        );
+        assert!(
+            refused.secret("token").is_none(),
+            "an answer whose equal refused takes nothing"
+        );
+        // Not there: no 2xx, so the row answered nothing; the equal is
+        // never asked of an answer that did not come.
+        let mut absent = Taken::default();
+        token_row()
+            .take(
+                &r,
+                &v,
+                &mut absent,
+                now(),
+                &Proof {
+                    status: 404,
+                    body: &token_body(&full_grant()),
+                    sent: &[],
+                },
+            )
+            .expect("a 404 is an answer of nothing, shown and taken none");
+        assert_eq!(
+            absent.proof("POST", &token_row().path),
+            Some(RowProof {
+                answered: false,
+                equal: None
+            }),
+            "a row that answered nothing is told from one whose equal refused"
+        );
+        // A fault of another kind leaves the proof unrecorded: the
+        // reader tells it from both above by the absence, and reads
+        // unread.
+        let mut faulty = Taken::default();
+        assert_eq!(
+            installation_row()
+                .take(
+                    &r,
+                    &v,
+                    &mut faulty,
+                    now(),
+                    &Proof {
+                        status: 200,
+                        body: b"no object here",
+                        sent: &[],
+                    },
+                )
+                .unwrap_err(),
+            Unproved::Shape,
+            "a body of no object stays a fault of the proof"
+        );
+        assert_eq!(
+            faulty.proof("GET", INSTALLATION),
+            None,
+            "a fault is not an answer that refused its equal"
+        );
+        // A row that holds no equal records none: held is no answer of
+        // a row that never asked one.
+        let mut noequal = Taken::default();
+        person_row()
+            .take(
+                &r,
+                &v,
+                &mut noequal,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: br#"{"login":"acme-dev","id":7}"#,
+                    sent: &[],
+                },
+            )
+            .expect("the person row answers");
+        assert_eq!(
+            noequal.proof("GET", "/v9/user"),
+            Some(RowProof {
+                answered: true,
+                equal: None
+            }),
+            "a row of no equal records no equal"
+        );
+    }
+
+    #[test]
+    fn needs_is_demanded_of_full_alone() {
+        // The read scope's row holds reads and needs holds writes: the
+        // read mint is sent, because needs is the demand of full and
+        // every other scope is held by its own table alone
+        // (tehas-app/tehas-factory#5533).
+        let r = reach();
+        let mut v = values();
+        v.scope = Some(Scope::Read);
+        let mut t = Taken::default();
+        read_grant(&v, &mut t);
+        let rendered = token_row()
+            .render(&r, &v, &t)
+            .expect("the read scope mints on its own table alone");
+        let body = String::from_utf8(rendered.body.clone().unwrap()).unwrap();
+        assert!(
+            body.contains("\"contents\":\"read\""),
+            "the read scope goes at its row's own word: {body}"
+        );
+        assert!(
+            !body.contains("\"contents\":\"write\""),
+            "the needs of full asks nothing of the read scope: {body}"
+        );
+    }
+
+    #[test]
+    fn a_scope_never_asks_more_than_its_table() {
+        // The permissions the render sends are the words of the
+        // scope's own row, each at its row's level or lower: the full
+        // arm cuts to the granted list, and a scope outside full sends
+        // its row and nothing beside it (tehas-app/tehas-factory#5533).
+        let r = reach();
+        for (scope, want) in [
+            (Scope::Read, vec!["contents"]),
+            (Scope::Files, vec!["contents", "metadata"]),
+            (
+                Scope::Session,
+                vec!["contents", "issues", "pull_requests", "metadata"],
+            ),
+        ] {
+            let mut v = values();
+            v.scope = Some(scope);
+            let mut t = Taken::default();
+            read_grant(&v, &mut t);
+            let rendered = token_row()
+                .render(&r, &v, &t)
+                .unwrap_or_else(|why| panic!("{scope:?} mints on its own table: {why}"));
+            // The order of the sent list is no promise: the words and
+            // their levels are what the row's table binds.
+            let sent: std::collections::BTreeSet<String> =
+                rendered.perms.iter().map(|(n, _)| n.clone()).collect();
+            let want_set: std::collections::BTreeSet<String> =
+                want.iter().map(|w| w.to_string()).collect();
+            assert_eq!(
+                sent, want_set,
+                "the {scope:?} scope sent other words than its table holds: {sent:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_last_of_a_day_stands_and_the_over_a_day_is_refused() {
+        // A row that keeps a count of seconds in place of a calendar
+        // end: none, zero, and more than a day are refused, a day and
+        // less is taken (tehas-app/tehas-factory#5533).
+        let r = reach();
+        let v = values();
+        let mut tok = token_row();
+        if let Some(answer) = tok.answer.as_mut() {
+            answer.take.remove("until");
+            answer.take.insert(
+                "lasts".to_string(),
+                vec![Member::Word("expires_in".to_string())],
+            );
+        }
+        let body = |secs: u64| {
+            json::write(&obj(vec![
+                ("token", Word::Text("ghs_ABCdef123".to_string())),
+                ("expires_in", Word::Number(Number::Pos(secs))),
+                ("repository_selection", Word::Text("selected".to_string())),
+                (
+                    "permissions",
+                    obj(vec![("metadata", Word::Text("read".to_string()))]),
+                ),
+                (
+                    "repositories",
+                    Word::Array(vec![obj(vec![
+                        ("full_name", Word::Text("acme/widgets".to_string())),
+                        ("id", Word::Number(Number::Pos(9))),
+                    ])]),
+                ),
+            ]))
+        };
+        for secs in [1_u64, 3600, 86_400] {
+            let mut t = Taken::default();
+            let b = body(secs);
+            tok.take(
+                &r,
+                &v,
+                &mut t,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: &b,
+                    sent: &[],
+                },
+            )
+            .unwrap_or_else(|why| panic!("a lasts of {secs} is within its day: {why:?}"));
+            assert_eq!(t.number("lasts"), Some(secs), "the count stands as taken");
+        }
+        for (secs, why) in [
+            (0_u64, "zero is no life"),
+            (86_400 + 1, "past a day is no life either"),
+        ] {
+            let mut t = Taken::default();
+            let b = body(secs);
+            let got = tok.take(
+                &r,
+                &v,
+                &mut t,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: &b,
+                    sent: &[],
+                },
+            );
+            assert!(got.is_err(), "a lasts of {secs} is refused: {why}");
+            assert!(
+                !t.has("lasts"),
+                "the refused count stands in no taken table"
+            );
+        }
+        // None: a row that keeps a count reads it or the answer is no
+        // answer: every other word of the row stands proved, only the
+        // count is missing.
+        let mut t = Taken::default();
+        let b = json::write(&obj(vec![
+            ("token", Word::Text("ghs_ABCdef123".to_string())),
+            ("repository_selection", Word::Text("selected".to_string())),
+            (
+                "permissions",
+                obj(vec![("metadata", Word::Text("read".to_string()))]),
+            ),
+            (
+                "repositories",
+                Word::Array(vec![obj(vec![
+                    ("full_name", Word::Text("acme/widgets".to_string())),
+                    ("id", Word::Number(Number::Pos(9))),
+                ])]),
+            ),
+        ]));
+        assert_eq!(
+            tok.take(
+                &r,
+                &v,
+                &mut t,
+                now(),
+                &Proof {
+                    status: 200,
+                    body: &b,
+                    sent: &[],
+                },
+            )
+            .unwrap_err(),
+            Unproved::Shape,
+            "a row that takes lasts reads it or the answer is no answer"
+        );
+    }
+
+    #[test]
+    fn the_opening_seeds_the_two_words_of_the_call() {
+        // The call's own code and callback stand taken from the first
+        // row: the opening seeds a closed list of the two words, and a
+        // row of source taken fills from them (tehas-app/tehas-factory#5533).
+        let mut t = Taken::default();
+        t.seed("code", "CODE-9_x");
+        t.seed("back", "https://host.test/cb");
+        assert_eq!(t.text("code"), Some("CODE-9_x"));
+        assert_eq!(t.text("back"), Some("https://host.test/cb"));
+        // The fill of a taken-source variable reads the seeded word.
+        let r = reach();
+        let v = values();
+        let rendered = typed_row_with("code", "code", None)
+            .render(&r, &v, &t)
+            .expect("the path part fills from the seeded code");
+        assert!(
+            rendered.path.contains("CODE-9_x"),
+            "the taken source reads the opening's seed: {}",
+            rendered.path
+        );
     }
 
     #[test]
