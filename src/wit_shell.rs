@@ -28,9 +28,10 @@ use crate::writes_rest::Did;
 /// the one call of the world's log import, kept here beside the other
 /// world calls. The shell tells one line when it refuses an answer
 /// before the parse, and the line names the bytes and the estimate and
-/// nothing of the body. On a native test build the import is absent,
-/// as the http import is: there the line stands in the thread's record
-/// the laws read instead.
+/// nothing of the body; the open work tells one when the read of a single
+/// issue is denied, and the line names the issue. On a native test build
+/// the import is absent, as the http import is: there the line stands in
+/// the thread's record the laws read instead.
 pub(crate) fn tell(line: &str) {
     #[cfg(not(test))]
     crate::bindings::tehas::adapter::log::log(line);

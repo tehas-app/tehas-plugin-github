@@ -356,14 +356,18 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_longest_queue_reads_to_its_end_beside_busy_issues",
     "a_site_that_gives_out_after_the_queue_leaves_the_neighbours_answers",
     "a_lost_actor_in_an_apart_read_still_ends_the_read",
+    "a_denied_apart_read_names_its_issue",
+    "what_happens_to_one_issue_is_never_a_denial_of_the_read",
+    "an_issue_whose_people_are_not_named_is_still_whole",
+    "no_limit_in_an_apart_read_is_a_denial_of_the_read",
     "the_shortest_histories_are_read_first",
+    "the_issues_with_a_mark_of_the_factory_are_read_first",
+    "the_notes_of_an_issue_with_a_mark_of_the_factory_are_read_first",
     "an_issue_the_filter_leaves_out_is_asked_nothing_apart",
     "a_window_the_newest_page_fills_reads_a_long_history_whole",
     "the_history_last_window_stands_behind_its_own_gate",
     "the_ticket_with_a_window_of_history_stands_behind_its_own_gate",
 ];
-    "the_issues_with_a_mark_of_the_factory_are_read_first",
-    "the_notes_of_an_issue_with_a_mark_of_the_factory_are_read_first",
 
 /// A graphql request answered by the thread's fake host fails the law
 /// unless the law is one of [`COMPOSING_LAWS`]: no other law answers a
