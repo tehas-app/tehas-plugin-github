@@ -5652,7 +5652,8 @@ fn the_shortest_histories_are_read_first() {
 /// own label it waits for the shorter ones and is cut.
 #[test]
 fn the_issues_with_a_mark_of_the_factory_are_read_first() {
-    use wit_site::{Act, Choice, Mark, State};
+    use wit_site::Mark;
+    use world::{Act, Choice, State};
     let read = |label: &'static str| {
         let project = Project {
             labels: (1..=15)
