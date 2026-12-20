@@ -2884,6 +2884,9 @@ fn holds_marker_tells_the_industry_openers_as_ours() {
         "a line <!-- tehas-om fingerprint=0123456789abcdef -->",
         "a line <!--   TEHAS-OM fingerprint=0123456789abcdef -->",
         "a line <!--\t/tehas-om fingerprint=0123456789abcdef -->",
+        "<!-- tehas:millwright asked=no-park -->",
+        "a line <!-- tehas:millwright asked=no-park -->",
+        "a line <!--  /TEHAS:Millwright asked=no-park -->",
     ];
     let ((), asked) = through(Vec::new(), || {
         for text in ours {

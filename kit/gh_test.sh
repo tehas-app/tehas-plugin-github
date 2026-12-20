@@ -304,6 +304,19 @@ refused() { # <words...>
   t_eq "$(cat "$T/shim.err")" "read-only: would gh $1 $2"
 }
 
+# The hold of an api call the guard cannot account for: no call reaches gh, and
+# the status is no success, with a line that says why, so that empty output is
+# never taken for an answer.
+unread() { # <words...>
+  stub_reset
+  ro_shim "$@"
+  t_eq "$t_rc" 64
+  t_eq "$(seen)" ""
+  t_eq "$(cat "$T/shim.out")" ""
+  t_contains "$(cat "$T/shim.err")" "read-only: would gh api "
+  t_contains "$(cat "$T/shim.err")" "not run, "
+}
+
 t_case "read-only: the reads a cycle makes still reach gh"
 for call in "issue view 7 --json body" "pr list --head feature/issue-7" "pr view 12" "api repos/acme/widget/issues/7/comments" \
   "api -X GET repos/acme/widget/pulls -f state=open" "api graphql -f query='query { viewer { login } }'" "auth git-credential" \
@@ -414,18 +427,17 @@ t_case "read-only: a graphql ask carries a mutation beside a joined GET"
 refused api graphql -XGET -f 'query=mutation{x}'
 
 # A long flag the rule cannot read is invisible to it: a call that carries one
-# decides as if the flag were absent and is answered. It must be held back as a
-# write. The read safe list of long words a read may carry is the host rule's
+# decides as if the flag were absent and is answered. It must be held back, and
+# told apart from a call known to write. The read safe list of long words a read may carry is the host rule's
 # list: six words, three of them taking any attached value and three taking a
-# boolean. A header word reaches no call site of the api command, so it stays
-# unknown, so a write.
+# boolean. The header flag is read apart, by the header it carries.
 
-t_case "read-only: a long flag the rule cannot read is held back as a write"
-refused api --frobnicate=x repos/acme/widget/issues
-refused api --frobnicate repos/acme/widget/issues
-refused api --meth=POST repos/acme/widget/issues
-refused api --inp=file repos/acme/widget/issues
-refused api --raw-fi=field=a repos/acme/widget/issues
+t_case "read-only: a long flag the rule cannot read is held back and says so"
+unread api --frobnicate=x repos/acme/widget/issues
+unread api --frobnicate repos/acme/widget/issues
+unread api --meth=POST repos/acme/widget/issues
+unread api --inp=file repos/acme/widget/issues
+unread api --raw-fi=field=a repos/acme/widget/issues
 
 t_case "read-only: the long flags a read may carry keep answering"
 for call in "api --jq repos/acme/widget/issues" "api --template repos/acme/widget/issues" \
@@ -453,10 +465,10 @@ for flag in --paginate --include --silent; do
   done
 done
 
-t_case "read-only: a boolean flag with a word no boolean parser takes is held back as a write"
-refused api --paginate=@- repos/acme/widget/issues
-refused api --include=x repos/acme/widget/issues
-refused api --silent=yes repos/acme/widget/issues
+t_case "read-only: a boolean flag with a word no boolean parser takes is held back and says so"
+unread api --paginate=@- repos/acme/widget/issues
+unread api --include=x repos/acme/widget/issues
+unread api --silent=yes repos/acme/widget/issues
 
 t_case "read-only: a value flag with any value attached still reads"
 for call in "api --jq=@-.id repos/acme/widget/issues" "api --cache=@30 repos/acme/widget/issues"; do
@@ -468,9 +480,89 @@ for call in "api --jq=@-.id repos/acme/widget/issues" "api --cache=@30 repos/acm
   t_eq "$(calls)" 1
 done
 
-t_case "read-only: a header word beside a plain endpoint read is held back as a write"
-refused api -H Accept:x repos/acme/widget/issues
-refused api --header=Accept:x repos/acme/widget/issues
+t_case "read-only: a header beside a plain endpoint read is a read"
+for call in "api -H Accept:x repos/acme/widget/issues" "api --header=Accept:x repos/acme/widget/issues" \
+  "api --header Accept:x repos/acme/widget/issues" "api -HAccept:x repos/acme/widget/issues" \
+  "api -H=Accept:x repos/acme/widget/issues" "api -iH Accept:x repos/acme/widget/issues" \
+  "api repos/acme/widget/pulls/7 -H Accept:application/vnd.github.diff" \
+  "api repos/acme/widget/pulls/7 -HAccept:application/vnd.github.diff" \
+  "api -H Accept:x -H X-GitHub-Api-Version:2022-11-28 repos/acme/widget/issues" \
+  "api -X GET -H Accept:mutation/x -f state=open repos/acme/widget/issues" \
+  "api graphql --header GraphQL-Features:sub_issues -f query=query { viewer { login } }"; do
+  stub_reset
+  answer 1 "the answer" "" 0
+  ro_shim "$call"
+  t_eq "$t_rc" 0
+  t_eq "$(cat "$T/shim.out")" "the answer"
+  t_eq "$(calls)" 1
+done
+
+t_case "read-only: a header speaks for no field and no method beside it"
+refused api -H Accept:x -f body=hi repos/acme/widget/issues
+refused api --header Accept:x -X POST repos/acme/widget/issues
+refused api --header=Accept:x --method=DELETE repos/acme/widget/issues/7
+refused api -HAccept:x -XPATCH repos/acme/widget/issues/7
+refused api graphql -H Accept:x -f 'query=mutation{x}'
+unread api -X GET graphql -H Accept:x -f 'query=query{x}'
+
+t_case "read-only: a flag that is not on the read list is held back and says so"
+unread api repos/acme/widget/issues --verbose
+unread api repos/acme/widget/issues --slurp
+unread api repos/acme/widget/issues -X GET -h
+unread api repos/acme/widget/issues -i=x
+unread api repos/acme/widget/issues --
+unread api repos/acme/widget/issues --method
+unread api repos/acme/widget/issues --jq
+unread api -X HEAD repos/acme/widget/issues
+
+t_case "read-only: a call known to write is told as before, whatever else it carries"
+refused api repos/acme/widget/issues -f body=hi --verbose
+refused api -X POST repos/acme/widget/issues --slurp
+refused api --hostname ghe.example.com repos/acme/widget/issues -f body=hi
+refused api --hostname=ghe.example.com --method=DELETE repos/acme/widget
+refused api graphql --hostname ghe.example.com -f 'query=mutation{x}'
+refused api graphql --jq .mutation -f 'query=mutation{x}'
+
+t_case "read-only: a read that names its host, its preview or its headers is a read"
+for call in "api --hostname ghe.example.com repos/acme/widget/issues" "api --hostname=ghe.example.com repos/acme/widget/issues" \
+  "api --hostname ghe.example.com -X GET repos/acme/widget/issues" "api -X GET repos/acme/widget/issues -p corsair" \
+  "api -X GET repos/acme/widget/issues -pcorsair" "api repos/acme/widget/issues --preview corsair,nebula" \
+  "api repos/acme/widget/issues --preview=corsair" "api -X GET repos/acme/widget/issues -i=true" \
+  "api repos/acme/widget/issues -i=0"; do
+  stub_reset
+  answer 1 "the answer" "" 0
+  ro_shim "$call"
+  t_eq "$t_rc" 0
+  t_eq "$(cat "$T/shim.out")" "the answer"
+  t_eq "$(calls)" 1
+done
+
+t_case "read-only: a filter in every spelling, whatever letters it holds, leaves a read a read"
+for call in "api repos/acme/widget/issues -q.files" "api repos/acme/widget/issues -q=.full_name" \
+  "api repos/acme/widget/issues -iq .X" "api repos/acme/widget/issues -tXf" \
+  "api repos/acme/widget/issues --jq= -X GET" "api repos/acme/widget/issues -iiX GET -f state=open" \
+  "api repos/acme/widget/issues -X=GET -f state=open" \
+  "api -X GET search/code -f q=x --jq .mutation" "api repos/acme/widget/issues -X GET -q.mutation" \
+  "api repos/acme/widget/issues -X GET --template=mutation" "api repos/acme/widget/issues -X GET --cache mutation" \
+  "api graphql -f query=query{x} -q .data.__schema.mutationType" "api graphql --field 'query=query{a:repository(x:1){id}}'"; do
+  stub_reset
+  answer 1 "the answer" "" 0
+  ro_shim "$call"
+  t_eq "$t_rc" 0
+  t_eq "$(cat "$T/shim.out")" "the answer"
+  t_eq "$(calls)" 1
+done
+
+t_case "read-only: a header that carries a login, or that cannot be read, is held back and says so"
+for call in "-H graphql" "-H Accept" "-H= " "--header=" "-H :x" "-H @headers.txt" "-H" "--header" \
+  "-H Authorization:x" "-Hauthorization:x" "--header=AUTHORIZATION:x" "-X GET --header Cookie:a=b" \
+  "-H=cookie:a=b" "-H Proxy-Authorization:x" "-X POST -H Authorization:x"; do
+  unread "api repos/acme/widget/issues $call"
+done
+t_contains "$(cat "$T/shim.err")" "login"
+# The line never prints what a header carries.
+unread "api -HAuthorization:not-a-secret repos/acme/widget"
+t_lacks "$(cat "$T/shim.err")" "not-a-secret"
 
 t_case "read-only: a field cluster beside a new read flag is still a write"
 refused api --paginate -f body=hi repos/acme/widget/issues
@@ -500,40 +592,40 @@ for call in "api --jq graphql repos/acme/widget/issues" "api --template graphql 
   t_eq "$(calls)" 1
 done
 
-t_case "read-only: a graphql query from a file or standard input is a write"
+t_case "read-only: a graphql query from a file or standard input is held back and says so"
 # The query text decides a graphql ask only where the check can read it. An
 # input flag, or a field carrying the at-file form or a bare dash, carries
 # the query where the check cannot see it, so such an ask is held back as
 # the write it may be; a GET does not speak for a query the check cannot
 # read, and a plain query beside an input flag does not make the file speak.
-refused api graphql --input q.json
-refused api graphql --input=q.json
-refused api graphql --input -
-refused api graphql -f query=@evil.graphql
-refused api graphql -F query=@evil.graphql
-refused api graphql --field query=@evil.graphql
-refused api graphql --field=query=@evil.graphql
-refused api graphql --raw-field query=@-
-refused api graphql -f query=-
-refused api graphql -if query=@evil.graphql
-refused api graphql --input q.json -f 'query=query { viewer { login } }'
-refused api graphql -f query=@evil.graphql -X GET repos/acme/widget
+unread api graphql --input q.json
+unread api graphql --input=q.json
+unread api graphql --input -
+unread api graphql -f query=@evil.graphql
+unread api graphql -F query=@evil.graphql
+unread api graphql --field query=@evil.graphql
+unread api graphql --field=query=@evil.graphql
+unread api graphql --raw-field query=@-
+unread api graphql -f query=-
+unread api graphql -if query=@evil.graphql
+unread api graphql --input q.json -f 'query=query { viewer { login } }'
+unread api graphql -f query=@evil.graphql -X GET repos/acme/widget
 # The variable flag carries no query: what stands after it names a variable,
 # so the ask holds no document the check can read and stays a write.
-refused api graphql -F 'query=query { viewer { login } }'
-refused api graphql -Fquery='query=query { viewer { login } }'
+unread api graphql -F 'query=query { viewer { login } }'
+unread api graphql -Fquery='query=query { viewer { login } }'
 # The last assignment is what gh sends: a query the check can read that a
 # later assignment takes the at sign or the bare dash in is a write, in
 # every form a field arrives, the variable flag included.
-refused api graphql -f 'query=query { viewer { login } }' -f query=@evil.graphql
-refused api graphql -f 'query=query { viewer { login } }' -f query=-
-refused api graphql -f 'query=query { viewer { login } }' --field=query=@evil.graphql
-refused api graphql -f 'query=query { viewer { login } }' -F query=@evil.graphql
-refused api graphql -f 'query=query { viewer { login } }' -Fquery=@evil.graphql
+unread api graphql -f 'query=query { viewer { login } }' -f query=@evil.graphql
+unread api graphql -f 'query=query { viewer { login } }' -f query=-
+unread api graphql -f 'query=query { viewer { login } }' --field=query=@evil.graphql
+unread api graphql -f 'query=query { viewer { login } }' -F query=@evil.graphql
+unread api graphql -f 'query=query { viewer { login } }' -Fquery=@evil.graphql
 # A long word the check cannot read blocks the read grant as well: no call
 # carries a word the check cannot account for, GET or graphql.
-refused api -X GET repos/acme/widget --hostname=evil.example
-refused api graphql -f 'query=query { viewer { login } }' --fi=query=@evil.graphql
+unread api -X GET repos/acme/widget --hostnam=ghe.example.com
+unread api graphql -f 'query=query { viewer { login } }' --fi=query=@evil.graphql
 
 t_case "read-only: a graphql query given plain still answers as a read"
 for call in "api graphql -f query=query { viewer { login } }" \

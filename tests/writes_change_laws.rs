@@ -1758,63 +1758,24 @@ fn what_a_merge_refuses_before_asking_is_refused_by_the_read_or_the_words() {
     }
 }
 
-/// The site's default way is taken from the change itself: the word
-/// GitHub names beside the pull request as the way it merges it by
-/// (the built-in adapter's `viewerDefaultMergeMethod`), the three
-/// words GitHub merges by giving that way in the `PUT`. A read that
-/// holds no default, and one of a word none of the three is, are
-/// `Unread(Malformed)`, the read alone and nothing sent; no way is
-/// guessed (merge_of:769-776, the site's arm).
+/// The project's own default way is `Refused(Unsupported)` before any
+/// request: GitHub's REST answer of a pull request names no such way, it
+/// stands in GraphQL alone, where no document of the plugin asks it. The
+/// same change merges by a way the call names, so no way is guessed.
 #[test]
-fn a_site_merge_takes_the_default_the_read_names() {
+fn a_merge_by_the_sites_default_way_is_refused_unasked() {
     let m = mapping();
-    for (word, way) in [
-        ("SQUASH", "squash"),
-        ("MERGE", "merge"),
-        ("REBASE", "rebase"),
-    ] {
-        let read = edited(
-            "pull-8-open.json",
-            &[(
-                "\"mergeable\":true",
-                &format!("\"viewer_default_merge_method\":\"{word}\",\"mergeable\":true"),
-            )],
-        );
+    for pull in ["pull-8-open.json", "pull-8-merged.json"] {
         let mut fake = Fake::new(&m)
-            .on("pulls.get", bytes(200, read))
-            .on("pulls.merge", answer(200, "merge-8-done.json"));
-        merge(&m, &mut fake, "8", AT, wit::MergeHow::Site).expect("merged the site's way");
-        assert_eq!(fake.operations(), ["pulls.get", "pulls.merge"]);
-        assert_eq!(
-            json(fake.of("pulls.merge")[0]),
-            serde_json::json!({ "sha": AT, "merge_method": way })
-        );
-        only_the_instances_routes(&m, &fake);
-    }
-    for (name, read) in [
-        ("no default", recorded("pull-8-open.json")),
-        (
-            "a word none of the three",
-            edited(
-                "pull-8-open.json",
-                &[(
-                    "\"mergeable\":true",
-                    "\"viewer_default_merge_method\":\"FAST_FORWARD\",\"mergeable\":true",
-                )],
-            ),
-        ),
-    ] {
-        let mut fake = Fake::new(&m)
-            .on("pulls.get", bytes(200, read))
+            .on("pulls.get", answer(200, pull))
             .on("pulls.merge", answer(200, "merge-8-done.json"));
         assert_eq!(
             merge(&m, &mut fake, "8", AT, wit::MergeHow::Site),
-            Err(MALFORMED),
-            "{name}"
+            Err(Outcome::Refused(Refusal::Unsupported)),
+            "{pull}"
         );
-        assert_eq!(fake.operations(), ["pulls.get"], "{name}: the read alone");
-        assert_eq!(fake.writes(), 0, "{name}: nothing sent, no guess");
-        only_the_instances_routes(&m, &fake);
+        assert!(fake.asked.is_empty(), "{pull}: a request went out");
+        assert_eq!(merge(&m, &mut fake, "8", AT, wit::MergeHow::Squash), Ok(()));
     }
 }
 

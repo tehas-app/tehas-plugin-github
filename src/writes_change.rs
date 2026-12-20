@@ -69,11 +69,9 @@
 //!   landed, `MergeHow::Unknown` is `Refused(Invalid)` before any
 //!   request, any other merged or a closed one `Refused(NotMergeable)`,
 //!   a moved head `Conflict(HeadMoved)`, a draft `Refused(NotMergeable)`;
-//!   `MergeHow::Site` takes the way from the default the read names
-//!   beside the change (GitHub names it on the pull, the built-in
-//!   adapter's `viewerDefaultMergeMethod`): its words `MERGE`, `SQUASH`
-//!   and `REBASE` give that way, and a default the read holds not, or
-//!   of another word, is `Unread(Malformed)`, a guess none. Else one
+//!   `MergeHow::Site` is `Refused(Unsupported)` before any request:
+//!   GitHub names the default way in GraphQL alone, and no document of
+//!   the plugin asks it. Else one
 //!   `PUT` of `pulls.merge` gives the head and the way, its 409 the
 //!   same race the read before held, and its 405 the site's own
 //!   `Refused(NotMergeable)`, what it says it will not merge.
@@ -331,8 +329,8 @@ pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo
 /// landed, any other merged or a closed one is `Refused(NotMergeable)`,
 /// a head moved since is `Conflict(HeadMoved)`, a draft
 /// `Refused(NotMergeable)`, and an unknown way is `Refused(Invalid)`
-/// before any request; the site's default way is taken from the
-/// default the read names beside the change. Else one `PUT` of
+/// before any request, as the site's default way is
+/// `Refused(Unsupported)`: no REST answer names it. Else one `PUT` of
 /// `pulls.merge` gives the head and the way; its 409 is the race
 /// GitHub answers the same way the read did; its 405 is the site's own
 /// refusal to merge the change, `Refused(NotMergeable)`, the answer it
@@ -345,14 +343,16 @@ pub fn merge<T: Transport>(
     head: &wit_site::CommitId,
     how: wit_site::MergeHow,
 ) -> Did<()> {
-    // The way named by the call. The site's default is no word of any
-    // call: it is read off the change, below. A way this copy does not
-    // know is refused before any request.
-    let called = match how {
-        wit_site::MergeHow::Merge => Some("merge"),
-        wit_site::MergeHow::Squash => Some("squash"),
-        wit_site::MergeHow::Rebase => Some("rebase"),
-        wit_site::MergeHow::Site => None,
+    // The way named by the call. The site's default is refused: GitHub
+    // names it in GraphQL alone (`viewerDefaultMergeMethod`), its REST
+    // answer of a pull request holds no such field, and a way guessed
+    // could merge against the project's rule. A way this copy does not
+    // know is refused too, both before any request.
+    let method = match how {
+        wit_site::MergeHow::Merge => "merge",
+        wit_site::MergeHow::Squash => "squash",
+        wit_site::MergeHow::Rebase => "rebase",
+        wit_site::MergeHow::Site => return writes_rest::unsupported(),
         _ => return Err(invalid()),
     };
     let number = number_of(no)?;
@@ -380,20 +380,6 @@ pub fn merge<T: Transport>(
     if now.mergeable == Some(false) {
         return Err(Outcome::Refused(Refusal::NotMergeable));
     }
-    // The site's way of the three GitHub merges by. The word is the
-    // one the same read holds beside the change, the default GitHub
-    // names on the pull (the built-in adapter's
-    // `viewerDefaultMergeMethod`); a default the read holds not, or of
-    // a word none of the three is, is answered as it is read, no guess.
-    let method = match called {
-        Some(m) => m,
-        None => match now.default.as_deref() {
-            Some("MERGE") => "merge",
-            Some("SQUASH") => "squash",
-            Some("REBASE") => "rebase",
-            _ => return Err(malformed()),
-        },
-    };
     let write = Write {
         operation: MERGE,
         arguments: bound(&number),
@@ -514,9 +500,8 @@ enum State {
 
 /// A pull request as the read before a write gives it (the built-in
 /// adapter's `PullHeld`): its state, its title and body, its link,
-/// whether it is a draft, the commit its head names, whether the site
-/// says it can merge, where it says, and the way the site merges it by
-/// default, where it names one (GitHub's `viewerDefaultMergeMethod`).
+/// whether it is a draft, the commit its head names, and whether the
+/// site says it can merge, where it says.
 struct Held {
     state: State,
     title: String,
@@ -525,7 +510,6 @@ struct Held {
     draft: bool,
     head: String,
     mergeable: Option<bool>,
-    default: Option<String>,
 }
 
 /// The pull request `number` read before a write on it; a failure of
@@ -599,14 +583,6 @@ fn pull_held_of(bytes: &[u8], number: &str) -> Did<Held> {
         Some(Value::Bool(b)) => Some(*b),
         Some(_) => return Err(malformed()),
     };
-    // The way the site merges the pull request by, the word GitHub
-    // names beside it; where it names none, none is held, and a merge
-    // by the site's default reads it as the read gives it.
-    let default = match v.get("viewer_default_merge_method") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) => Some(s.to_string()),
-        Some(_) => return Err(malformed()),
-    };
     let repo = v
         .get("base")
         .and_then(|b| b.get("repo"))
@@ -630,7 +606,6 @@ fn pull_held_of(bytes: &[u8], number: &str) -> Did<Held> {
         draft,
         head: head.to_string(),
         mergeable,
-        default,
     })
 }
 

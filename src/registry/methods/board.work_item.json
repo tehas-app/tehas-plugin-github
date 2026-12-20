@@ -11,6 +11,7 @@
       "repos.get",
       "IssueEventsLast",
       "IssuesWithClosers",
+      "OneTicketClosers",
       "OneTicketNotes"
     ]
   },
@@ -54,6 +55,12 @@
       "method": "work-item-closers",
       "operation": "IssuesWithClosers",
       "order": 720
+    },
+    {
+      "port": "board",
+      "method": "work-item-every-closer",
+      "operation": "OneTicketClosers",
+      "order": 721
     }
   ]
 }

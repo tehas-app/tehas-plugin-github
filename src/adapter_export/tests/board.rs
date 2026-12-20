@@ -708,7 +708,7 @@ fn a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it() {
             ..board_ask(any_filter())
         },
         wit_site::BoardAsk {
-            changes: Some((world::ChangeStates::All, wit_site::Window::Whole(10))),
+            changes: Some((world::ChangeStates::Closed, wit_site::Window::Whole(10))),
             ..board_ask(any_filter())
         },
         wit_site::BoardAsk {
@@ -1007,6 +1007,222 @@ fn an_open_work_filter_the_page_narrows_is_answered_from_the_page() {
     });
     let got = got.expect("no ticket of the asked kind");
     assert!(got.items.is_empty(), "every item stands out of the narrow");
+}
+
+/// The workshop's ticket page asks one ticket with its newest hundred
+/// notes, its approvals and closes each in a window of their own, and the
+/// newest five changes that close it, in any state: the very ask of its
+/// `page_ask`. It answers whole: the open changes first, then the ended
+/// ones newest first, each with its true state, and `more` where an ended
+/// one fell out of the window. An ask of the open ones alone keeps them
+/// alone, and one of the merged or the closed alone is refused unasked.
+#[test]
+fn the_ticket_pages_ask_answers_the_closing_changes_of_every_state() {
+    let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+    let key = || wit_site::TicketKey::Number("7".to_string());
+    let page_ask = |states: world::ChangeStates| wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 100 }),
+        history_by_kind: vec![
+            (wit_site::HappenedKind::Marked, wit_site::Window::Last(100)),
+            (wit_site::HappenedKind::Closed, wit_site::Window::Last(100)),
+        ],
+        changes: Some((states, wit_site::Window::Last(5))),
+        ..board_ask(any_filter())
+    };
+    let change = |number: u64, state: &str, project: u64| {
+        let mut node = closer(number, state, 7);
+        node["baseRepository"] =
+            serde_json::json!({"databaseId": project, "nameWithOwner": "acme/widget"});
+        let at = serde_json::json!(format!("2026-01-{number}T00:00:00Z"));
+        if state != "OPEN" {
+            node["closedAt"] = at.clone();
+        }
+        if state == "MERGED" {
+            node["mergedAt"] = at;
+            node["mergeCommit"] =
+                serde_json::json!({"oid": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"});
+        }
+        node
+    };
+    let replies = |closes: Vec<serde_json::Value>| {
+        vec![
+            reply(issue.clone()),
+            reply(beside_of(7)),
+            reply(events_last(
+                7,
+                vec![marked("tehas:ready", "LA_7", "2026-01-03T00:00:00Z", false)],
+                false,
+                None,
+            )),
+            reply(closers_doc(7, closes)),
+            twin_of(7),
+        ]
+    };
+    let word = |state: &world::ChangeState| match state {
+        world::ChangeState::Open => "open",
+        world::ChangeState::Merged(_) => "merged",
+        world::ChangeState::Closed(_) => "closed",
+    };
+    let mixed = || {
+        vec![
+            change(22, "MERGED", 7001),
+            change(23, "CLOSED", 7001),
+            change(24, "MERGED", 8002),
+            change(25, "OPEN", 7001),
+        ]
+    };
+    let handle = Board::default();
+    let (got, asked) = through(replies(mixed()), || {
+        handle.work_item(key(), page_ask(world::ChangeStates::All))
+    });
+    let work = got.expect("the ticket page opens");
+    assert_eq!(asked.len(), 5, "the ticket and its own documents");
+    assert_eq!(operation_of(&asked[3]), "OneTicketClosers");
+    assert_eq!(
+        question_of(&asked[3]).1,
+        words(&[("number", "7")]),
+        "asked by the ticket's number alone"
+    );
+    assert_eq!(
+        work.changes
+            .items
+            .iter()
+            .map(|c| (c.no.as_str(), word(&c.state)))
+            .collect::<Vec<_>>(),
+        [("25", "open"), ("23", "closed"), ("22", "merged")]
+    );
+    assert!(!work.changes.more, "the window held them all");
+    assert_eq!(work.ticket.history.items.len(), 1);
+    assert_eq!(work.notes.items.len(), 1);
+    assert!(Board::take_reports(&handle).is_empty());
+    let mut many: Vec<_> = (11..=16).map(|n| change(n, "MERGED", 7001)).collect();
+    many.push(change(10, "OPEN", 7001));
+    let (got, _) = through(replies(many), || {
+        Board::default().work_item(key(), page_ask(world::ChangeStates::All))
+    });
+    let work = got.expect("more ended changes than the window are no fault");
+    assert_eq!(
+        numbers_of(&work.changes.items),
+        ["10", "16", "15", "14", "13"]
+    );
+    assert!(work.changes.more, "two ended ones fell out");
+    let (got, asked) = through(replies(mixed()), || {
+        Board::default().work_item(key(), page_ask(world::ChangeStates::Open))
+    });
+    let work = got.expect("the open ones alone");
+    assert_eq!(operation_of(&asked[3]), "IssuesWithClosers");
+    assert_eq!(numbers_of(&work.changes.items), ["25"]);
+    for states in [world::ChangeStates::Merged, world::ChangeStates::Closed] {
+        assert!(refused_unasked(
+            || Board::default().work_item(key(), page_ask(states))
+        ));
+    }
+}
+
+/// GitHub's answer to the closers a document asks of one ticket: a change
+/// closed without a merge is listed and counted only where the document
+/// asks for those too, and the page holds twenty.
+fn links_as_asked(operation: &str, links: &[serde_json::Value]) -> serde_json::Value {
+    let list = crate::corpus::persisted().expect("the persisted list validates");
+    let text = &list
+        .iter()
+        .find(|o| o.name == operation)
+        .expect("the document")
+        .text;
+    assert!(text.contains("closedByPullRequestsReferences(first: 20"));
+    let every = text.contains("includeClosedPrs: true");
+    let listed: Vec<_> = links
+        .iter()
+        .filter(|link| every || link["state"] != "CLOSED")
+        .collect();
+    serde_json::json!({
+        "totalCount": listed.len(),
+        "nodes": listed.into_iter().take(20).collect::<Vec<_>>(),
+    })
+}
+
+/// One link of ticket 7, of this project and in the state named.
+fn closing_link(number: u64, state: &str) -> serde_json::Value {
+    let mut node = closer(number, state, 7);
+    node["baseRepository"] =
+        serde_json::json!({"databaseId": 7001, "nameWithOwner": "acme/widget"});
+    if state != "OPEN" {
+        node["closedAt"] = serde_json::json!("2026-01-05T00:00:00Z");
+    }
+    if state == "MERGED" {
+        node["mergedAt"] = serde_json::json!("2026-01-05T00:00:00Z");
+        node["mergeCommit"] =
+            serde_json::json!({"oid": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"});
+    }
+    node
+}
+
+/// Twenty one links of ticket 7: twenty closed without a merge, and the
+/// last, number 121, in the state named.
+fn twenty_closed_and(last: &str) -> Vec<serde_json::Value> {
+    (101..=120)
+        .map(|n| closing_link(n, "CLOSED"))
+        .chain([closing_link(121, last)])
+        .collect()
+}
+
+/// Pull requests closed without a merge cost a read of the open ones
+/// nothing: a ticket with twenty of them and one open change answers the
+/// open one. Only the read of every state counts them all, and says so
+/// with the ticket's own `Unread(Cut)` past the page.
+#[test]
+fn closed_links_past_the_page_hide_no_open_change_of_a_ticket() {
+    let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+    let read = |operation: &str, states: world::ChangeStates| {
+        let closers = serde_json::json!({"data": {"repository": {"databaseId": 7001, "s0": {
+            "number": 7,
+            "closedByPullRequestsReferences":
+                links_as_asked(operation, &twenty_closed_and("OPEN")),
+        }}}});
+        let ask = wit_site::BoardAsk {
+            changes: Some((states, wit_site::Window::Last(5))),
+            ..board_ask(any_filter())
+        };
+        let (got, asked) = through(
+            vec![
+                reply(issue.clone()),
+                reply(beside_of(7)),
+                reply(closers.to_string().into_bytes()),
+            ],
+            || Board::default().work_item(wit_site::TicketKey::Number("7".to_string()), ask),
+        );
+        assert_eq!(operation_of(&asked[2]), operation);
+        got
+    };
+    let work = read("IssuesWithClosers", world::ChangeStates::Open)
+        .expect("the open change stands among the closed ones");
+    assert_eq!(numbers_of(&work.changes.items), ["121"]);
+    let every = read("OneTicketClosers", world::ChangeStates::All)
+        .expect_err("twenty one changes of every state are past the page");
+    assert!(unread_as(&every, Unread::Cut), "{every:?}");
+}
+
+/// Nor do they cost the batch that names the merged changes anything: a
+/// ticket with twenty closed links and one merged change answers the
+/// merged one.
+#[test]
+fn closed_links_past_the_page_hide_no_merged_change_of_a_batch() {
+    let ticket = serde_json::json!({
+        "number": 7, "title": "Plan", "body": "", "state": "OPEN", "stateReason": null,
+        "url": "https://github.com/acme/widget/issues/7",
+        "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-06T00:00:00Z",
+        "author": null, "issueType": null, "milestone": null,
+        "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closes": {"nodes": []},
+        "closedByPullRequestsReferences":
+            links_as_asked("IssuesWithClosers", &twenty_closed_and("MERGED")),
+    });
+    let batch = serde_json::json!({"data": {"repository": {"databaseId": 7001, "s0": ticket}}});
+    let (got, asked) = through(vec![reply(batch.to_string().into_bytes())], || {
+        Tickets::default().several_with_closers(vec![wit_site::TicketKey::Number("7".to_string())])
+    });
+    assert_eq!(operation_of(&asked[0]), "IssuesWithClosers");
+    let with = got[0].1.as_ref().expect("the ticket reads whole");
+    assert_eq!(numbers_of(&with.merged), ["121"]);
 }
 
 /// `board.work_item` answers the ticket from its own documents: the
@@ -4573,4 +4789,106 @@ fn the_apart_twin_without_room_in_the_call_cuts_its_ticket_alone() {
         .as_ref()
         .expect("the later ticket answers whole");
     assert_eq!(mate.notes.items[0].body, "note 3");
+}
+
+/// One ask of the open work as a program makes it: its caller, the
+/// document that answers it, the ask and the caller's bound.
+type CallerAsk = (&'static str, &'static str, wit_site::BoardAsk, u32);
+
+/// The open work asks of the factory and of the industry, taken from
+/// their code and named by caller.
+fn open_work_asks() -> Vec<CallerAsk> {
+    use crate::bindings::tehas::adapter::outcome::{Act, State};
+    use wit_site::{HappenedKind as K, Mark, Window};
+    let of = |carrying, any| board_ask(filter_of(None, carrying, any, None, None));
+    let all = || of(Vec::new(), Vec::new());
+    let last = |notes| world::Depth::Last(world::DepthLast { notes });
+    let open = |window| Some((world::ChangeStates::Open, window));
+    let mut poll = all();
+    poll.history_by_kind = vec![
+        (K::Marked, Window::Whole(1000)),
+        (K::Unmarked, Window::Whole(1000)),
+        (K::Retitled, Window::Last(1)),
+    ];
+    poll.changes = open(Window::Last(20));
+    poll.marks_not_read = vec![Mark::State(State::Running)];
+    let mut queue = all();
+    queue.depth = last(100);
+    queue.history_by_kind = vec![
+        (K::Marked, Window::Last(100)),
+        (K::Unmarked, Window::Last(100)),
+        (K::Kind, Window::Last(20)),
+        (K::BlockerAdded, Window::Last(25)),
+    ];
+    queue.changes = open(Window::Last(5));
+    let stopped = Mark::State(State::NeedsPerson);
+    let mut stops = of(vec![stopped.clone()], Vec::new());
+    stops.history_by_kind = vec![(K::Marked, Window::Last(20))];
+    stops.changes = open(Window::Whole(20));
+    let question = Mark::State(State::Question);
+    let mut stale = of(Vec::new(), vec![stopped, question]);
+    stale.depth = last(50);
+    stale.history = Some(Window::Last(50));
+    stale.changes = open(Window::Last(10));
+    let running = Mark::State(State::Running);
+    let overlap = of(Vec::new(), vec![running, Mark::Act(Act::Approve)]);
+    let both = "OpenWorkEventsChanges";
+    let noted = "OpenWorkEventsChangesNotes";
+    vec![
+        ("the factory's poll", both, poll, u32::MAX),
+        ("tehas epics", "OpenWork", all(), 1000),
+        ("the industry's queue", noted, queue, 2000),
+        ("the millwright's stops", both, stops, 200),
+        ("the millwright's stale sweep", noted, stale, 100),
+        ("the millwright's overlap", "OpenWork", overlap, 200),
+    ]
+}
+
+/// What the open work costs each caller: one request for every 25 open
+/// issues, so 1 at 25, 3 at 60, 4 at 100 and 20 at 500, each page asked
+/// once under the mark of the page before it. None of the asks is
+/// refused, and each answers to the last issue of the last page, which
+/// alone carries the mark a narrowing ask takes. These issues are quiet:
+/// one with more history than its page holds costs its own reads more.
+#[test]
+fn the_open_work_of_every_caller_costs_one_request_for_25_open_issues() {
+    for (open, requests) in [(25u64, 1u64), (60, 3), (100, 4), (500, 20)] {
+        for (caller, document, ask, bound) in open_work_asks() {
+            let marks = [&ask.filter.carrying[..], &ask.filter.carrying_any[..]].concat();
+            let label = marks.first().and_then(crate::table::label).unwrap_or("bug");
+            let answers = (0..requests)
+                .map(|page| {
+                    let (from, to) = (page * 25 + 1, open.min((page + 1) * 25));
+                    let mut nodes = quiet_pages(from, to + 1 - from);
+                    if to == open {
+                        let node = nodes.last_mut().expect("a page has a node");
+                        node["labels"] = labels_of(&[(label, "L1")]);
+                        node["events"] = events_of(vec![at(label, "2026-01-04T00:00:00Z", false)]);
+                    }
+                    let mark = format!("c{}", page + 1);
+                    reply(queue_marked(&nodes, open, to < open, Some(&mark)))
+                })
+                .collect();
+            let (got, asked) = through(answers, || Board::default().open_work(ask, bound));
+            let got = got.map_err(|why| format!("{caller}, {open} open: {}", word(&why)));
+            let got = got.expect("no ask of a caller is refused");
+            let first = if marks.is_empty() { 1 } else { open };
+            let want: Vec<String> = (first..=open).map(|no| no.to_string()).collect();
+            assert_eq!(keys_of(&got.items), want, "{caller}, {open} open");
+            assert!(got.items.iter().all(|(_, item)| item.is_ok()), "{caller}");
+            assert_eq!(asked.len() as u64, requests, "{caller}, {open} open");
+            for (page, request) in asked.iter().enumerate() {
+                let (name, words) = question_of(request);
+                assert_eq!(name, document, "{caller}");
+                let text = &crate::corpus::document(&name).expect("a document").text;
+                let of_25 = match words.get("first") {
+                    Some(size) => size == "25" && text.contains("first: $first"),
+                    None => text.contains("issues(states: [OPEN], first: 25,"),
+                };
+                assert!(of_25, "{caller}: a page holds 25");
+                let mark = (page > 0).then(|| serde_json::json!(format!("c{page}")));
+                assert_eq!(words.get("cursor"), mark.as_ref(), "{caller}, page {page}");
+            }
+        }
+    }
 }

@@ -144,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "923cdbe00be651a2fa8944e87d6b733cf4aae3422d898c4379ead665a08c69cc"
+ROUTES_SHA256 = "c513551a63b763cac6bb4f2a0f63ad0e9844a2a406110b135bbbb4a3a649c65c"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -450,6 +450,11 @@ class Data(unittest.TestCase):
                     route.get("operation") == "OneTicketNotes"
                     and name in ("number", "notes", "before")
                 ) or (
+                    # The closing changes of every state of one ticket,
+                    # asked by the number the read holds.
+                    route.get("operation") == "OneTicketClosers"
+                    and name == "number"
+                ) or (
                     # The walks of the filtered tickets reads: the page
                     # mark the walked pages carry, the stamp of the
                     # closed walk, and the search string of the walked
@@ -567,6 +572,7 @@ class Data(unittest.TestCase):
         ("OpenWorkEventsChangesNotes", "notes", "number"),
         # The one-ticket twin of the notes family: the number the read
         # holds, its window, and the mark to walk back under.
+        ("OneTicketClosers", "number", "number"),
         ("OneTicketNotes", "number", "number"),
         ("OneTicketNotes", "notes", "number"),
         ("OneTicketNotes", "before", "cursor"),
@@ -861,7 +867,7 @@ class Reach(unittest.TestCase):
                 route = routes.get(str(operation))
                 self.assertIsNotNone(route, f"{name}: {operation} is no route of the table")
                 assert route is not None
-                if route.get("kind") != "rest":
+                if route.get("kind") == "graphql":
                     continue
                 for row in rows:
                     if all(route.get(word) == row.get(word) for word in ("origin", "method", "path")):
@@ -872,23 +878,13 @@ class Reach(unittest.TestCase):
                 if isinstance(names, list) and name in names:
                     listed.add(paths(row))
             checked += 1 if sent or listed else 0
-            if name == "blueprints.fetch":
-                # The fetch entry answers sinks: the five routes it may
-                # send and the rows of the stores a redirect goes on to
-                # are sinks, not rest reads, and this pair is a pair of
-                # rest reads. The five routes and their rows are held
-                # equal by the exact row law, and every sink is held to
-                # its row or its credential-free origin by the sink law
-                # of tests/test_methods.py; the fetch's own laws name
-                # the stores the one hop may reach
-                # (tehas-app/tehas-plugin-github#144).
-                continue
-            else:
-                self.assertEqual(
-                    sorted(sent),
-                    sorted(listed),
-                    f"{name}: the routes it sends beside the roots and the rows that list it are not one set",
-                )
+            # A sink is sent as a rest read is: the stores a download goes on
+            # to are rows of their own, and each is listed by its method.
+            self.assertEqual(
+                sorted(sent),
+                sorted(listed),
+                f"{name}: the routes it sends beside the roots and the rows that list it are not one set",
+            )
         self.assertGreater(checked, 0, "no method entry meets a row of the reach")
 
 

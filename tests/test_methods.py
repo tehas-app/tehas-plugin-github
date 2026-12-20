@@ -47,7 +47,7 @@ MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
 # every write goes over REST.
-OPERATIONS_SHA256 = "79e6554f460a30c63ca7e8129265ac6ed3ba171a4aa837075a1d5d4fc74f9372"
+OPERATIONS_SHA256 = "24196484ded890625ce7344ff8f1de225e3ab86b2d91a81af5e4a980021143b6"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names
@@ -579,6 +579,11 @@ class NoMutation(unittest.TestCase):
         self.assertEqual(hashlib.sha256(OPERATIONS.read_bytes()).hexdigest(), OPERATIONS_SHA256)
 
 
+# The planned routes that stand under no root and have no row of the reach,
+# each with its reason: behind a gateway they are refused.
+NO_ROW: dict[str, str] = {}
+
+
 class OnTheReach(unittest.TestCase):
     """(e) Every route fits inside the reach the manifest declares: a
     rest route stands under one root, naming the instance's repository,
@@ -653,6 +658,48 @@ class OnTheReach(unittest.TestCase):
                     False,
                     f"{op}: stands under no root, names no row and rides no credential-free origin",
                 )
+
+    def test_every_planned_route_has_its_row_in_the_reach(self) -> None:
+        # A gateway lets through what the reach names and nothing else: an
+        # origin that keeps the credential out opens no path by itself. So
+        # each rest and sink route stands under a root, or a row equals it
+        # whole, its variables and its query keys with it, and the rows of
+        # its place name every method that plans it. What has no row yet
+        # stands in NO_ROW with the reason, and leaves it with its row.
+        r = reach()
+        roots, rows = reach_list(r, "roots"), reach_list(r, "exact")
+        methods = table().get("methods")
+        assert isinstance(methods, dict)
+
+        def words(of: object) -> dict[str, tuple[object, object]]:
+            assert isinstance(of, dict)
+            return {str(k): (v.get("ty"), v.get("source")) for k, v in of.items()}
+
+        without: list[str] = []
+        for route in routes_of(table()):
+            op, path = text(route.get("operation")), text(route.get("path"))
+            if route.get("kind") == "graphql" or any(
+                x.get("origin") == route.get("origin") and under_root(path, x) for x in roots
+            ):
+                continue
+            place = [x for x in rows if fits_exact_row(route, [x]) is not None]
+            if not place:
+                without.append(op)
+                continue
+            own = words({v.get("name"): v for v in variables_of(route)})
+            self.assertIn(own, [words(x.get("vars")) for x in place], f"{op}: no row types its words as it does")
+            keys = route.get("keys", [])
+            assert isinstance(keys, list)
+            for x in place:
+                self.assertEqual(x.get("keys"), {k: ty for k, ty in keys}, f"{op}: other query keys than its row's")
+            named: set[object] = set()
+            for x in place:
+                listed = x.get("methods")
+                assert isinstance(listed, list)
+                named.update(listed)
+            planning = {m for m, entry in methods.items() if op in entry.get("operations", [])}
+            self.assertLessEqual(planning, named, f"{op}: a method that plans it is on no row")
+        self.assertEqual(without, sorted(NO_ROW), "the routes of no row are not the ones NO_ROW gives a reason for")
 
     def test_a_rest_read_holds_a_callers_word_never_a_write(self) -> None:
         # One word, one meaning: `instance` and `intent` the host fills,

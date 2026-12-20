@@ -2767,16 +2767,6 @@ fn assignees_of(list: Value) -> Result<Answer, Error> {
 
 /// The parent answer of an issue number, and the one of a pull request
 /// standing as a parent.
-/// The answer of the post that adds a part: GitHub's list of the
-/// parent's sub-issues, carrying the child by the figure that went in
-/// the body, so the post need never rest on its status alone.
-fn sub_issues_posted(figure: u64, number: u64) -> Result<Answer, Error> {
-    raw(
-        201,
-        &Value::Array(vec![serde_json::json!({ "id": figure, "number": number })]).to_string(),
-    )
-}
-
 fn parent_of_no(number: u64) -> Result<Answer, Error> {
     raw(200, &serde_json::json!({ "number": number }).to_string())
 }
@@ -2896,7 +2886,7 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
     // No parent: the child read, then the post of its figure.
     let mut fake = no_parent()
         .on(GET, answer(200, "issue-12.json"))
-        .on(SUB_ISSUES, sub_issues_posted(3_001_230_012, 12));
+        .on(SUB_ISSUES, answer(201, "issue-7.json"));
     let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
     assert_eq!(
         writes_tickets::add_part(&mut w, &key("7"), &key("12")),
@@ -2980,40 +2970,45 @@ fn a_part_added_reads_the_parent_and_the_child_before_its_post() {
     }
 }
 
-/// The post of a part never rests on its status: a list that leaves the
-/// asked child out is `Unread(Inconsistent)` with the post asked once,
-/// and an answer that is no list is `Unread(Malformed)`; refused
-/// answers carry no content.
+/// GitHub's published description of the post that adds a part answers
+/// 201 with one issue and does not say which, the parent or the part:
+/// either is the write done. A list, the shape of the read beside it, and
+/// an issue without its figure or its number are no such answer,
+/// `Unread(Malformed)` with the post asked once.
 #[test]
-fn a_part_answer_without_the_child_is_held() {
+fn a_part_added_is_answered_by_one_issue() {
     let m = mapping();
-    // The post answers with a list of other children: the asked child
-    // never landed among them.
-    let mut fake = Fake::new(&m)
-        .under(&[PARENT, GET, SUB_ISSUES])
-        .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
-        .on(GET, answer(200, "issue-12.json"))
-        .on(SUB_ISSUES, raw(201, r#"[{"id":3001230009,"number":9}]"#));
-    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
-    assert_eq!(
-        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
-        Err(Outcome::Unread(Unread::Inconsistent)),
-        "the post settled on a list without the child"
-    );
-    assert_eq!(fake.operations(), [PARENT, GET, SUB_ISSUES]);
-    // An answer that is no list at all: it does not read.
-    let mut fake = Fake::new(&m)
-        .under(&[PARENT, GET, SUB_ISSUES])
-        .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
-        .on(GET, answer(200, "issue-12.json"))
-        .on(SUB_ISSUES, raw(201, r#"{"id":3001230012,"number":12}"#));
-    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
-    assert_eq!(
-        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
-        Err(Outcome::Unread(Unread::Malformed)),
-        "a whole issue answered where a list was asked"
-    );
-    assert_eq!(fake.operations(), [PARENT, GET, SUB_ISSUES]);
+    for (answered, want) in [
+        (answer(201, "issue-7.json"), Ok(())),
+        (answer(201, "issue-12.json"), Ok(())),
+        (
+            raw(201, r#"{"id":3001230009,"number":9}"#),
+            Err(Outcome::Unread(Unread::Inconsistent)),
+        ),
+        (
+            raw(201, r#"[{"id":3001230012,"number":12}]"#),
+            Err(malformed()),
+        ),
+        (raw(201, r#"{"number":12}"#), Err(malformed())),
+        (
+            raw(201, r#"{"id":3001230012,"number":0}"#),
+            Err(malformed()),
+        ),
+        (raw(201, ""), Err(malformed())),
+    ] {
+        let mut fake = Fake::new(&m)
+            .under(&[PARENT, GET, SUB_ISSUES])
+            .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
+            .on(GET, answer(200, "issue-12.json"))
+            .on(SUB_ISSUES, answered.clone());
+        let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+        assert_eq!(
+            writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+            want,
+            "{answered:?}"
+        );
+        assert_eq!(fake.operations(), [PARENT, GET, SUB_ISSUES]);
+    }
 }
 
 /// The cap of the part added: the entry names one write; the second
@@ -3026,7 +3021,7 @@ fn a_part_added_holds_to_the_one_write_its_entry_names() {
         .under(&[PARENT, GET, SUB_ISSUES])
         .on(PARENT, raw(404, r#"{"message":"Not Found"}"#))
         .on(GET, answer(200, "issue-12.json"))
-        .on(SUB_ISSUES, sub_issues_posted(3_001_230_012, 12));
+        .on(SUB_ISSUES, answer(201, "issue-7.json"));
     let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12")).capped(1);
     assert_eq!(
         writes_tickets::add_part(&mut w, &key("7"), &key("12")),
@@ -3061,19 +3056,6 @@ fn waiting(numbers: &[u64]) -> Result<Answer, Error> {
     raw(200, &Value::Array(list).to_string())
 }
 
-/// The answer of the post that begins a wait: GitHub names both issues,
-/// the one that waits and the one it now waits on.
-fn wait_posted(no: u64, on: u64) -> Result<Answer, Error> {
-    raw(
-        201,
-        &serde_json::json!({
-            "issue": { "number": no },
-            "blocking_issue": { "number": on },
-        })
-        .to_string(),
-    )
-}
-
 /// The item the laws ask: a ticket by its number.
 fn ticket_on(n: &str) -> wit::Item {
     wit::Item::Ticket(key(n))
@@ -3082,9 +3064,8 @@ fn ticket_on(n: &str) -> wit::Item {
 /// The wait begun reads both issues and both waiting lists before any
 /// send, and posts once to the issue's blocked-by list, carrying the
 /// figure the other issue's read answered its `id` by: a wait already
-/// there is done with the reads alone, and the post's answer must name
-/// both numbers — another number is `Unread(Inconsistent)`, an answer
-/// that holds neither figure `Unread(Malformed)`, both past the send.
+/// there is done with the reads alone, and the post's answer must be one
+/// issue, anything else `Unread(Malformed)` past the send.
 #[test]
 fn a_wait_begun_reads_both_issues_and_posts_the_figure_the_other_answered() {
     let m = mapping();
@@ -3098,7 +3079,7 @@ fn a_wait_begun_reads_both_issues_and_posts_the_figure_the_other_answered() {
     // each one's list; the post carries the figure of the blocking one.
     let mut fake = no_waits()
         .on(GET, answer(200, "issue-12.json"))
-        .on(WAIT, wait_posted(7, 12));
+        .on(WAIT, answer(201, "issue-7.json"));
     let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
     assert_eq!(
         writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
@@ -3126,22 +3107,38 @@ fn a_wait_begun_reads_both_issues_and_posts_the_figure_the_other_answered() {
         [GET, GET, BLOCKED_BY, BLOCKED_BY],
         "a post went for a wait already there"
     );
-    // The answer that names another issue than the one asked, and the
-    // answer that names no issue at all: refused past the send, the
-    // write never resting on its status alone.
+    // GitHub answers one issue and its description does not say which of
+    // the two: either is done. The pair of issues its GraphQL payload
+    // names, a list and an empty object are no such answer, refused past
+    // the send, the write never resting on its status alone.
     for (answer_, want) in [
-        (wait_posted(7, 9), Outcome::Unread(Unread::Inconsistent)),
-        (wait_posted(12, 12), Outcome::Unread(Unread::Inconsistent)),
-        (raw(201, "{}"), Outcome::Unread(Unread::Malformed)),
+        (answer(201, "issue-7.json"), Ok(())),
+        (answer(201, "issue-12.json"), Ok(())),
+        (
+            raw(201, r#"{"id":3001230009,"number":9}"#),
+            Err(Outcome::Unread(Unread::Inconsistent)),
+        ),
+        (
+            raw(
+                201,
+                r#"{"issue":{"number":7},"blocking_issue":{"number":12}}"#,
+            ),
+            Err(malformed()),
+        ),
+        (
+            raw(201, r#"[{"id":3001230012,"number":12}]"#),
+            Err(malformed()),
+        ),
+        (raw(201, "{}"), Err(malformed())),
     ] {
         let mut fake = no_waits()
             .on(GET, answer(200, "issue-12.json"))
-            .on(WAIT, answer_);
+            .on(WAIT, answer_.clone());
         let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
         assert_eq!(
             writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
-            Err(want.clone()),
-            "{want:?}"
+            want,
+            "{answer_:?}"
         );
         assert_eq!(fake.operations(), [GET, GET, BLOCKED_BY, BLOCKED_BY, WAIT]);
     }
@@ -3319,7 +3316,7 @@ fn a_read_of_the_wait_begun_fails_closed_with_nothing_sent() {
         .on(BLOCKED_BY, waiting(&[]))
         .on(BLOCKED_BY, waiting(&[9]))
         .on(BLOCKED_BY, raw(404, r#"{"message":"Not Found"}"#))
-        .on(WAIT, wait_posted(7, 12));
+        .on(WAIT, answer(201, "issue-7.json"));
     let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
     assert_eq!(
         writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
@@ -3344,7 +3341,7 @@ fn a_wait_begun_holds_to_the_one_write_its_entry_names() {
         .on(GET, answer(200, "issue-7.json"))
         .on(GET, answer(200, "issue-12.json"))
         .on(BLOCKED_BY, waiting(&[]))
-        .on(WAIT, wait_posted(7, 12));
+        .on(WAIT, answer(201, "issue-7.json"));
     let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12")).capped(1);
     assert_eq!(
         writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
@@ -3362,19 +3359,6 @@ fn a_wait_begun_holds_to_the_one_write_its_entry_names() {
 }
 
 // ============================================ taking a wait off
-
-/// The answer of the remove that takes a wait off: GitHub names both
-/// issues, the one that waited and the one it waited on.
-fn wait_removed(no: u64, on: u64) -> Result<Answer, Error> {
-    raw(
-        200,
-        &serde_json::json!({
-            "issue": { "number": no },
-            "blocking_issue": { "number": on },
-        })
-        .to_string(),
-    )
-}
 
 /// The read of the issue `n` the fold laws ask by hand.
 fn issue_read(n: &str) -> Call {
@@ -3427,9 +3411,8 @@ fn remove_write(
 /// before any send, and sends once to the waiting list, its path
 /// carrying the figure the other issue's read answered its `id` by: a
 /// wait that is not there is done with the reads alone, and the
-/// remove's answer must name both numbers — another number is
-/// `Unread(Inconsistent)`, an answer that holds neither figure
-/// `Unread(Malformed)`, both past the send.
+/// remove's answer must be one issue, anything else `Unread(Malformed)`
+/// past the send.
 #[test]
 fn the_take_off_reads_both_issues_and_removes_the_figure_the_other_answered() {
     let m = mapping();
@@ -3444,7 +3427,7 @@ fn the_take_off_reads_both_issues_and_removes_the_figure_the_other_answered() {
     // The reads go in order: the waiting issue, the blocking issue, and
     // each one's list; the remove carries the figure of the blocking
     // one on its path, whole, with no body.
-    let mut fake = remove_ready().on(UNWAIT, wait_removed(7, 12));
+    let mut fake = remove_ready().on(UNWAIT, answer(200, "issue-7.json"));
     let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
     assert_eq!(
         writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
@@ -3480,20 +3463,36 @@ fn the_take_off_reads_both_issues_and_removes_the_figure_the_other_answered() {
         [GET, GET, BLOCKED_BY, BLOCKED_BY],
         "a remove went for a wait that is not there"
     );
-    // The answer that names another issue than the one asked, and the
-    // answer that names no issue at all: refused past the send, the
-    // write never resting on its status alone.
+    // GitHub answers one issue and its description does not say which of
+    // the two: either is done. The pair of issues its GraphQL payload
+    // names, a list and an empty object are no such answer, refused past
+    // the send, the write never resting on its status alone.
     for (answer_, want) in [
-        (wait_removed(7, 9), Outcome::Unread(Unread::Inconsistent)),
-        (wait_removed(12, 12), Outcome::Unread(Unread::Inconsistent)),
-        (raw(200, "{}"), Outcome::Unread(Unread::Malformed)),
+        (answer(200, "issue-7.json"), Ok(())),
+        (answer(200, "issue-12.json"), Ok(())),
+        (
+            raw(200, r#"{"id":3001230009,"number":9}"#),
+            Err(Outcome::Unread(Unread::Inconsistent)),
+        ),
+        (
+            raw(
+                200,
+                r#"{"issue":{"number":7},"blocking_issue":{"number":12}}"#,
+            ),
+            Err(malformed()),
+        ),
+        (
+            raw(200, r#"[{"id":3001230012,"number":12}]"#),
+            Err(malformed()),
+        ),
+        (raw(200, "{}"), Err(malformed())),
     ] {
-        let mut fake = remove_ready().on(UNWAIT, answer_);
+        let mut fake = remove_ready().on(UNWAIT, answer_.clone());
         let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
         assert_eq!(
             writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
-            Err(want.clone()),
-            "{want:?}"
+            want,
+            "{answer_:?}"
         );
         assert_eq!(
             fake.operations(),
@@ -3548,7 +3547,7 @@ fn a_take_off_holds_to_the_one_write_its_entry_names() {
         .on(GET, answer(200, "issue-7.json"))
         .on(GET, answer(200, "issue-12.json"))
         .on(BLOCKED_BY, waiting(&[12]))
-        .on(UNWAIT, wait_removed(7, 12));
+        .on(UNWAIT, answer(200, "issue-7.json"));
     let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12")).capped(1);
     assert_eq!(
         writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),

@@ -4,7 +4,8 @@
 #   architecture  the canonical script's own tests, then the script, with
 #                 --base on a pull request and on a push;
 #   types         mypy --strict on the repository's own Python (tests/
-#                 and tools/), shellcheck on bin/, and clippy in its two
+#                 and tools/), shellcheck on bin/, the laws of the
+#                 kit's gh (kit/gh_test.sh), and clippy in its two
 #                 forms with -D warnings, with the pinned toolchain,
 #                 offline after the locked fetch (R12);
 #   plugin        the manifest against the host's schema (R14), and the
@@ -89,6 +90,8 @@ jobs:
         run: '"$RUNNER_TEMP/venv/bin/mypy" --strict --explicit-package-bases tests/ tools/'
       - name: shellcheck
         run: shellcheck -x bin/*
+      - name: the laws of the kit's gh
+        run: sh kit/gh_test.sh
       - name: the pinned toolchain
         run: rustup toolchain install
       - name: the locked crates, fetched before the offline clippy

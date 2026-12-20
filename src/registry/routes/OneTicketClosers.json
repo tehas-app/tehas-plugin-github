@@ -1,0 +1,29 @@
+{
+  "operation": "OneTicketClosers",
+  "kind": "graphql",
+  "method": "POST",
+  "path": "/graphql",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "number",
+      "ty": "number",
+      "source": "adapter"
+    }
+  ],
+  "order": 616
+}

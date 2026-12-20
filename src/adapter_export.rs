@@ -1175,6 +1175,11 @@ const SERVED_READS: &[ServedRead] = &[
         operation: "tickets.find_marked",
     },
     ServedRead {
+        port: "board",
+        method: "work-item-every-closer",
+        operation: "OneTicketClosers",
+    },
+    ServedRead {
         port: "tickets",
         method: "find-marked-issue",
         operation: "tickets.find_marked_issue",

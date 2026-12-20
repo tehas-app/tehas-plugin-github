@@ -133,7 +133,7 @@ fn every_store_route_is_listed_by_a_call_and_holds_no_signed_key() {
             named.sort();
             named
         },
-        vec!["images", "objects", "user-asset"],
+        vec!["assets", "codeload", "images", "objects", "user-asset"],
         "the rows of the manifest name exactly the stores whose paths the calls follow"
     );
 }

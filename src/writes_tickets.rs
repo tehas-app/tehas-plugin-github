@@ -64,7 +64,7 @@
 //!   is done with nothing sent and a wait that would close a loop at
 //!   any remove is `Refused(Cycle)`; one `POST` of the issue's
 //!   blocked-by list then carries the figure the other issue's read
-//!   answered its `id` by, and its answer must name both numbers
+//!   answered its `id` by, and its answer must be one of the two
 //!   ([`wait_on`]).
 //! - A part added to a ticket reads the child's parent first: a ticket
 //!   that is the parent asked is done with nothing sent, and any other
@@ -783,11 +783,8 @@ pub fn assign<T: Transport>(
 /// other failure of that read is its outcome, nothing sent. Then the
 /// child's own issue is read, held whole ([`issue_of`]), and one `POST`
 /// of the parent's sub-issues carries the figure that read answered its
-/// `id` by, as the seam's [`Field::Figure`]. The answer must be a list
-/// carrying that figure, the way the assignees answer carries the login
-/// it sent: a list that leaves the child out is `Unread(Inconsistent)`
-/// and an answer that is no list `Unread(Malformed)`, never a write
-/// resting on its status alone.
+/// `id` by, as the seam's [`Field::Figure`]. The answer must be one of the
+/// two issues ([`one_issue`]), never a write resting on its status alone.
 pub fn add_part<T: Transport>(
     w: &mut Writer<'_, T>,
     parent: &wit_site::TicketKey,
@@ -814,19 +811,22 @@ pub fn add_part<T: Transport>(
         trigger: None,
         taken: None,
     };
-    let read = |_: u16, _: &[(String, String)], b: &[u8]| {
-        let v: Value = serde_json::from_slice(b).map_err(|_| malformed())?;
-        let list = v.as_array().ok_or_else(malformed)?;
-        let listed = list
-            .iter()
-            .any(|i| i.get("id").and_then(Value::as_u64).filter(|n| *n > 0) == Some(figure));
-        if listed {
-            Ok(())
-        } else {
-            Err(Outcome::Unread(Unread::Inconsistent))
-        }
-    };
-    w.send(&write, read)
+    w.send(&write, |_, _, b| one_issue(b, [&up, &down]))
+}
+
+/// The answer of a write on how two issues stand to each other: one
+/// issue, its `id` and its `number` each a figure above 0, else
+/// `Unread(Malformed)`. GitHub's published description does not say which
+/// of the two issues it is, the one on the path or the one in the body, so
+/// either is right; a third is neither and is `Unread(Inconsistent)`.
+fn one_issue(body: &[u8], asked: [&str; 2]) -> Did<()> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    let figure = |k: &str| v.get(k).and_then(Value::as_u64).filter(|n| *n > 0);
+    match (figure("id"), figure("number")) {
+        (Some(_), Some(number)) if asked.contains(&number.to_string().as_str()) => Ok(()),
+        (Some(_), Some(_)) => Err(Outcome::Unread(Unread::Inconsistent)),
+        _ => Err(malformed()),
+    }
 }
 
 /// The number of the parent an answer names, held to be an issue: an
@@ -871,9 +871,8 @@ fn item_id_of(body: &[u8], number: &str) -> Did<u64> {
 /// `Unread(Cut)`), and every other failure of those reads is its
 /// outcome, nothing sent. Then exactly one `POST` of the issue's
 /// blocked-by list carries the figure the other issue's read answered
-/// its `id` by, as the seam's [`Field::Figure`], whose answer must name
-/// both numbers ([`wait_answered`]) or the write is
-/// `Unread(Inconsistent)`. A post GitHub will not make, answered 422,
+/// its `id` by, as the seam's [`Field::Figure`], whose answer must be one
+/// of the two issues ([`one_issue`]). A post GitHub will not make, answered 422,
 /// is the ports' `Refused(Invalid)` (tehas-plugin-github#290), taken
 /// by the write itself.
 pub fn wait_on<T: Transport>(
@@ -931,7 +930,7 @@ pub fn wait_on<T: Transport>(
         if status == 422 {
             return Err(invalid());
         }
-        wait_answered(b, &no, &on_no)
+        one_issue(b, [&no, &on_no])
     })
 }
 
@@ -946,8 +945,8 @@ pub fn wait_on<T: Transport>(
 /// alone and nothing sent. Then exactly one `DELETE` of the waiting
 /// list carries the figure the other issue's read answered its `id`
 /// by, on the path the seam's carried word holds to that very reading
-/// ([`crate::routes::CARRIED`]); its answer must name both numbers
-/// ([`wait_answered`]) or the write is `Unread(Inconsistent)`. A
+/// ([`crate::routes::CARRIED`]); its answer must be one of the
+/// two issues ([`one_issue`]). A
 /// remove GitHub will not make, answered 400, is the ports'
 /// `Refused(Invalid)` (tehas-plugin-github#290), taken by the write
 /// itself.
@@ -1003,7 +1002,7 @@ pub fn stop_waiting<T: Transport>(
         if status == 400 {
             return Err(invalid());
         }
-        wait_answered(b, &no, &on_no)
+        one_issue(b, [&no, &on_no])
     })
 }
 
@@ -1062,30 +1061,6 @@ fn blocked_by_of(body: &[u8]) -> Did<Vec<u64>> {
                 .ok_or_else(malformed)
         })
         .collect()
-}
-
-/// The answer of the write that begins a wait, held to name both
-/// numbers as the industry's payload names its two issues
-/// (`WaitDone`, crates/github-client/src/ports/link_writes.rs:66): the
-/// issue that waits and the issue it now waits on. A figure that does
-/// not read is `Unread(Malformed)`, a number that is not the one asked
-/// `Unread(Inconsistent)`.
-fn wait_answered(body: &[u8], no: &str, on: &str) -> Did<()> {
-    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
-    let named = |holder: &str, asked: &str| -> Did<bool> {
-        let got = v
-            .get(holder)
-            .and_then(|i| i.get("number"))
-            .and_then(Value::as_u64)
-            .filter(|n| *n > 0)
-            .ok_or_else(malformed)?;
-        Ok(got.to_string() == asked)
-    };
-    if named("issue", no)? && named("blocking_issue", on)? {
-        Ok(())
-    } else {
-        Err(Outcome::Unread(Unread::Inconsistent))
-    }
 }
 
 /// The answer of a write to the issue `number`: a number that does not

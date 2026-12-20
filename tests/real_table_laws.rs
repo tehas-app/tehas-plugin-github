@@ -467,6 +467,14 @@ fn every_notes_send_stands_in_the_table_under_the_entry_that_asks_it() {
         operations.contains("OneTicketNotes"),
         "the ticket entry carries the one-ticket twin: {operations:?}"
     );
+    let number = send_with(&[("number", "7")]);
+    let number = Send {
+        arguments: &[],
+        query: &[],
+        variables: &number,
+    };
+    judge(&table, "board.work_item", "OneTicketClosers", &number)
+        .expect("the closers of every state are asked by the number");
     let given = send_with(&[("number", "7"), ("notes", "100")]);
     let send = Send {
         arguments: &[],

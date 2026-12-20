@@ -247,7 +247,7 @@ fn closed_page(total: Option<u64>, more: bool, cursor: Option<&str>, nodes: Vec<
 /// hits, each held to the project named.
 fn search_page(total: Option<u64>, more: bool, cursor: Option<&str>, hits: Vec<Value>) -> Value {
     let search = json!({
-        "totalCount": total,
+        "issueCount": total,
         "pageInfo": { "hasNextPage": more, "endCursor": cursor },
         "nodes": hits,
     });
@@ -848,6 +848,30 @@ fn a_walked_search_front_that_moved_is_inconsistent() {
         3,
         "the moved front asks no further page"
     );
+}
+
+/// The pages of one walked search stand by one count: a page that counts
+/// otherwise than the page before is no page of the same list.
+#[test]
+fn a_walked_search_whose_count_moved_between_its_pages_is_inconsistent() {
+    let mut host = Fake::default()
+        .with(SEARCH_ISSUES, first_page(true, vec![hit(21, &at(5), &[])]))
+        .with(
+            SEARCH_ISSUES_PAGE,
+            search_page(Some(2), true, Some(MARK), vec![hit(21, &at(5), &[])]),
+        )
+        .with(
+            SEARCH_ISSUES_PAGE,
+            search_page(Some(3), false, None, vec![hit(22, &at(4), &[])]),
+        );
+    let outcome = reads_lists::recent_took(
+        &mut host,
+        Some(PROJECT),
+        &filter(None, Vec::new(), Vec::new(), None, None),
+        5,
+    );
+    assert_eq!(outcome.err(), Some(Outcome::Unread(Unread::Inconsistent)));
+    assert_eq!(host.asked_count(), 3, "the walk ends at the moved count");
 }
 
 /// `more` is told from kept past the wanted, never from a page word

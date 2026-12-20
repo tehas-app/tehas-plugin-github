@@ -1303,6 +1303,65 @@ fn a_batch_answers_each_asked_key_once_in_the_order_asked() {
     assert!(got.is_empty());
 }
 
+/// Thirty numbers are more than the ten a document holds. Asked in one
+/// call they are refused and nothing is sent. Asked in parts of ten, as
+/// the factory's host asks them, each part is one request, so three in
+/// all, and the parts joined answer every number once in the order
+/// asked. The host fills in the numbers of a part from its call, so the
+/// request names none of them.
+#[test]
+fn thirty_numbers_asked_in_parts_of_ten_cost_three_requests() {
+    type Read<'a> = &'a dyn Fn(Vec<String>) -> Vec<String>;
+    let keys = |nos: Vec<String>| nos.into_iter().map(wit_site::TicketKey::Number).collect();
+    let reads: [(&str, Read); 6] = [
+        ("what they are", &|nos| {
+            batch_words(&Tickets::default().what_are(nos))
+        }),
+        ("several", &|nos| {
+            batch_words(&Tickets::default().several(keys(nos)))
+        }),
+        ("several with closers", &|nos| {
+            batch_words(&Tickets::default().several_with_closers(keys(nos)))
+        }),
+        ("as blockers", &|nos| {
+            batch_words(&Board::default().as_blockers(nos))
+        }),
+        ("body edits of", &|nos| {
+            batch_words(&Blueprints::default().body_edits_of(nos, 10))
+        }),
+        ("body edits together", &|nos| {
+            let got = Blueprints::default().body_edits_together(nos, 10);
+            batch_words(&got.unwrap_or_default())
+        }),
+    ];
+    let thirty: Vec<String> = (1..=30).map(|no| no.to_string()).collect();
+    let places = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"];
+    for (name, read) in reads {
+        let answers: Vec<_> = [0u64, 10, 20]
+            .map(|past| {
+                let nodes: Vec<_> = places
+                    .into_iter()
+                    .zip((past + 1..).map(ticket_node))
+                    .collect();
+                answered(200, &[], &aliased_answer(&nodes, "null"))
+            })
+            .to_vec();
+        let (got, asked) = through(answers.clone(), || read(thirty.clone()));
+        assert!(asked.is_empty(), "{name}: thirty in one call send nothing");
+        assert!(!got.iter().any(|said| said.ends_with(" ok")), "{name}");
+        let (got, asked) = through(answers, || {
+            let parts = thirty.chunks(10).map(|part| read(part.to_vec()));
+            parts.flatten().collect::<Vec<String>>()
+        });
+        assert_eq!(asked.len(), 3, "{name}: one request for each part of ten");
+        assert_eq!(got.len(), 30, "{name}: each number has its one answer");
+        for (no, said) in thirty.iter().zip(&got) {
+            let whole = said.contains(&format!("\"{no}\"")) && said.ends_with(" ok");
+            assert!(whole, "{name}: {no} in the order asked: {said}");
+        }
+    }
+}
+
 /// The read of a note's history asks the site by the comment's
 /// global id, which names no repository: the answer could be a
 /// comment of any repository the credential reads. Until the

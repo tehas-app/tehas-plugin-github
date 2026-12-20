@@ -272,6 +272,94 @@ fn reads_graphql_the_tags_read_holds_the_whole_window() {
     );
 }
 
+/// A tag keeps the clock of the one who made it: GitHub's `GitTimestamp`
+/// is not converted to UTC, so the offset is read and the instant is the
+/// right one. A date of another form still fails the read.
+#[test]
+fn reads_graphql_a_tag_made_outside_utc_is_read_at_its_instant() {
+    let page = |date: &str| {
+        format!(
+            r#"{{"data":{{"repository":{{"refs":{{"totalCount":2,"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{{"name":"a","target":{{"__typename":"Commit","oid":"aaaaaaa"}}}},{{"name":"b","target":{{"__typename":"Tag","oid":"bbbbbbb","tagger":{{"date":"{date}"}},"target":{{"__typename":"Commit","oid":"ccccccc"}}}}}}]}}}}}}}}"#
+        )
+    };
+    for date in [
+        "2026-11-26T14:09:43Z",
+        "2026-11-26T14:09:43+00:00",
+        "2026-11-26T16:09:43+02:00",
+        "2026-11-27T01:09:43+11:00",
+        "2026-11-26T08:39:43-05:30",
+    ] {
+        let body = page(date);
+        let tags = reads_graphql::tags(body.as_bytes()).expect(date);
+        assert_tag(&tags[1], "b", "ccccccc", Some(1_795_702_183), true);
+        let took = reads_graphql::recent_tags(body.as_bytes()).expect(date);
+        assert_eq!(took.items[1].at, Some(1_795_702_183), "{date}");
+        let walked = reads_graphql::tags_page(body.as_bytes()).expect(date);
+        assert_eq!(walked.tags[1].at, Some(1_795_702_183), "{date}");
+    }
+    for date in [
+        "",
+        "yesterday",
+        "2026-11-26T14:09:43",
+        "2026-11-26T14:09:43+2:00",
+        "2026-11-26T14:09:43+0200",
+        "2026-11-26T14:09:43+24:00",
+        "2026-11-26T14:09:43+02:60",
+        "2026-11-26T14:09:43 02:00",
+        "2026-11-26T14:09:43Z+02:00",
+        "2026-13-26T14:09:43+02:00",
+        "2026-11-26T14:09:43+0é:0",
+    ] {
+        let body = page(date);
+        assert!(reads_graphql::tags(body.as_bytes()).is_err(), "{date:?}");
+        assert!(
+            reads_graphql::recent_tags(body.as_bytes()).is_err(),
+            "{date:?}"
+        );
+    }
+}
+
+/// A tag may name a tree or a blob, and then names no commit: it is left
+/// out of the list, the others stand, and the count still holds the list
+/// whole. A target that does not read fails the list as before.
+#[test]
+fn reads_graphql_a_tag_of_no_commit_is_left_out_of_the_list() {
+    let page = |total: u64, odd: &str| {
+        format!(
+            r#"{{"data":{{"repository":{{"refs":{{"totalCount":{total},"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[{{"name":"a","target":{{"__typename":"Commit","oid":"aaaaaaa"}}}},{{"name":"odd","target":{odd}}}]}}}}}}}}"#
+        )
+    };
+    for odd in [
+        r#"{"__typename":"Tree","oid":"bbbbbbb"}"#,
+        r#"{"__typename":"Blob","oid":"bbbbbbb"}"#,
+        r#"{"__typename":"Tag","oid":"bbbbbbb","tagger":null,"target":{"__typename":"Blob","oid":"ccccccc"}}"#,
+    ] {
+        let body = page(2, odd);
+        let tags = reads_graphql::tags(body.as_bytes()).expect(odd);
+        assert_eq!(tags.len(), 1, "{odd}");
+        assert_tag(&tags[0], "a", "aaaaaaa", None, false);
+        let took = reads_graphql::recent_tags(body.as_bytes()).expect(odd);
+        assert_eq!(took.items.len(), 1, "{odd}");
+        assert!(
+            reads_graphql::tags(page(3, odd).as_bytes()).is_err(),
+            "{odd}"
+        );
+    }
+    for odd in [
+        "null",
+        r#"{"oid":"bbbbbbb"}"#,
+        r#"{"__typename":"Commit","oid":"b"}"#,
+        r#"{"__typename":"Tag","oid":"bbbbbbb","tagger":null,"target":null}"#,
+    ] {
+        let body = page(2, odd);
+        assert!(reads_graphql::tags(body.as_bytes()).is_err(), "{odd}");
+        assert!(
+            reads_graphql::recent_tags(body.as_bytes()).is_err(),
+            "{odd}"
+        );
+    }
+}
+
 /// A tags window the one answer cannot vouch whole is no answer: the
 /// page info saying more follows, and a count not its nodes (composed
 /// from the Tags document's selection shape).
@@ -1639,7 +1727,7 @@ fn reads_graphql_an_open_work_answer_that_is_no_page_answers_none() {
 /// recording stands).
 #[test]
 fn reads_graphql_the_as_blockers_read_names_each_number_it_owns() {
-    let body = r#"{"data":{"repository":{"s0":{"__typename":"Issue","number":3,"state":"OPEN"},"s3":{"__typename":"PullRequest","number":7,"state":"MERGED"},"s5":{"__typename":"Discussion","number":8,"state":"OPEN"},"s7":{"__typename":"Issue","number":9,"state":"WEIRD"}}}}"#;
+    let body = r#"{"data":{"repository":{"s0":{"__typename":"Issue","number":3,"state":"OPEN"},"s3":{"__typename":"PullRequest","number":7,"pullState":"MERGED"},"s5":{"__typename":"Discussion","number":8,"state":"OPEN"},"s7":{"__typename":"Issue","number":9,"state":"WEIRD"}}}}"#;
     let got = present(reads_graphql::as_blockers(body.as_bytes()).expect("the batch"));
     assert_eq!(got.len(), 4);
     assert_eq!(got[0].0, "3");
@@ -1699,6 +1787,38 @@ fn reads_graphql_the_as_blockers_read_fails_closed_on_a_node_it_cannot_name() {
         .expect("the one asked"),
     );
     assert!(got[0].1.is_err(), "an issue is never merged");
+    // Each kind answers its state under its own word: a change's state
+    // under the ticket's, and a ticket's under the change's, is no answer
+    // of the document.
+    for node in [
+        r#"{"__typename":"PullRequest","number":5,"state":"OPEN"}"#,
+        r#"{"__typename":"Issue","number":5,"pullState":"OPEN"}"#,
+    ] {
+        let body = format!(r#"{{"data":{{"repository":{{"s0":{node}}}}}}}"#);
+        let got = present(reads_graphql::as_blockers(body.as_bytes()).expect("the one asked"));
+        assert!(got[0].1.is_err(), "{node}");
+    }
+}
+
+/// The walked search page counts its hits by the search connection's own
+/// word, `issueCount`: the document asks it, so an answer without it, or
+/// with the `totalCount` of the other connections in its place, is no
+/// answer of this document.
+#[test]
+fn reads_graphql_the_walked_search_page_counts_by_the_issue_count() {
+    let page = |count: &str| {
+        format!(
+            r#"{{"data":{{"search":{{{count}"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[]}}}}}}"#
+        )
+    };
+    let read = reads_graphql::search_page(page(r#""issueCount":42,"#).as_bytes()).expect("a page");
+    assert_eq!(read.page.total, Some(42));
+    for other in ["", r#""totalCount":42,"#, r#""issueCount":null,"#] {
+        assert!(
+            reads_graphql::search_page(page(other).as_bytes()).is_err(),
+            "{other:?} is no count of a search"
+        );
+    }
 }
 
 /// One pull request node of the BoardPulls shape for a composed answer.
@@ -2200,6 +2320,70 @@ fn reads_graphql_the_activity_read_keeps_the_site_order_and_fails_closed() {
         reads_graphql::activity(br#"{"data":{"repository":null}}"#).is_err(),
         "no pull request answers nothing"
     );
+}
+
+/// The live timeline of one merged pull request, recorded with every kind
+/// it holds: what GitHub sends for the kinds the documents ask for reads
+/// whole, in its order, on both pages. The requested reviews, the deleted
+/// branch and the cross reference come back bare when nobody names their
+/// kind: the documents leave them out of the question, and a page that
+/// holds one all the same is no answer of the question, refused.
+#[test]
+fn reads_graphql_the_live_activity_reads_in_the_kinds_the_documents_ask() {
+    let list = github_adapter::corpus::persisted().expect("the persisted list validates");
+    for (file, name) in [
+        ("activity/live/events-whole-first.json", "PullEvents"),
+        ("activity/live/events-last-first.json", "PullEventsLast"),
+    ] {
+        let read = |body: &[u8]| match name {
+            "PullEvents" => reads_graphql::activity(body).map(|took| took.items),
+            _ => github_adapter::reads_windows::pull_page(body).map(|page| page.events),
+        };
+        let text = &list
+            .iter()
+            .find(|o| o.name == name)
+            .expect("the document")
+            .text;
+        let kinds = text
+            .split_once("itemTypes: [")
+            .and_then(|(_, rest)| rest.split_once(']'))
+            .map_or("", |(kinds, _)| kinds);
+        let asked = |node: &serde_json::Value| {
+            let kind = node["__typename"].as_str().expect("a kind");
+            kinds.is_empty()
+                || kinds
+                    .split(", ")
+                    .any(|k| k.replace('_', "").eq_ignore_ascii_case(kind))
+        };
+        let mut body: serde_json::Value = serde_json::from_slice(&recorded(file)).expect("json");
+        assert!(
+            read(body.to_string().as_bytes()).is_err(),
+            "{file}: a kind nobody asked for"
+        );
+        body["data"]["repository"]["pullRequest"]["events"]["nodes"]
+            .as_array_mut()
+            .expect("the nodes")
+            .retain(asked);
+        let events =
+            read(body.to_string().as_bytes()).unwrap_or_else(|why| panic!("{file}: {why:?}"));
+        assert_eq!(
+            events
+                .iter()
+                .map(|e| happened_word(&e.what))
+                .collect::<Vec<_>>(),
+            [
+                "pushed",
+                "marked:project:dependencies",
+                "marked:project:go",
+                "reviewed",
+                "commented",
+                "reviewed",
+                "merged",
+                "closed",
+            ],
+            "{file}"
+        );
+    }
 }
 
 /// The new code host readers refuse every answer that is no answer at all.

@@ -518,6 +518,31 @@
           "keys": {},
           "credential": "none",
           "methods": ["blueprints.fetch"]
+        },
+        {
+          "origin": "assets",
+          "method": "GET",
+          "path": "/github-production-release-asset/{no}/{id}",
+          "vars": {
+            "no": { "ty": "bigid", "source": "adapter" },
+            "id": { "ty": "tag", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["code-host.download"]
+        },
+        {
+          "origin": "codeload",
+          "method": "GET",
+          "path": "/{owner}/{name}/legacy.tar.gz/{sha}",
+          "vars": {
+            "owner": { "ty": "login", "source": "instance" },
+            "name": { "ty": "tag", "source": "instance" },
+            "sha": { "ty": "sha", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["code-host.archive"]
         }
       ],
       "chosen": [
@@ -656,7 +681,7 @@
       "objects.githubusercontent.com"
     ],
     "kit_names": ["gh", "gh-cli"],
-    "kit_sha256": "b036449f6decc9a56b2db5b6a17168b78d1d8be97aa1ade5f5cdc5959cc0c720",
+    "kit_sha256": "fe27938bd09243f5a4de33979bfcb5767879c7ed027134937f0af078adca6d06",
     "token_shapes": [
       { "prefix": "ghp_", "rest": "alnum", "least": 16 },
       { "prefix": "gho_", "rest": "alnum", "least": 16 },

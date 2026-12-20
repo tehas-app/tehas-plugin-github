@@ -191,6 +191,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("OpenWorkEventsChangesNotes", "cursor", "cursor")
                             | ("OpenWorkEventsChangesNotes", "first", "number")
                             | ("OpenWorkEventsChangesNotes", "notes", "number")
+                            | ("OneTicketClosers", "number", "number")
                             | ("OneTicketNotes", "number", "number")
                             | ("OneTicketNotes", "notes", "number")
                             | ("OneTicketNotes", "before", "cursor")
@@ -1706,5 +1707,103 @@ fn every_reference_selects_its_identity() {
     let a = answers();
     for p in &corpus() {
         identity_law(&p.roots, true, "", &a).unwrap_or_else(|why| panic!("{why}"));
+    }
+}
+
+/// The search law, over every document: a search connection of GitHub's
+/// counts its hits under `issueCount` and has no `totalCount`, unlike
+/// the other connections, and GitHub refuses a document whole that names
+/// a field the type has not. The words below are the ones of GitHub's
+/// `SearchResultItemConnection` these documents use.
+#[test]
+fn a_search_asks_only_fields_the_search_connection_has() {
+    const HAS: [&str; 3] = ["issueCount", "nodes", "pageInfo"];
+    let a = answers();
+    let mut seen = 0;
+    for p in &corpus() {
+        for f in roots_of(p, &a, "found") {
+            let sel = f.sel.as_ref().expect("a search selects");
+            for (_, inner) in fields(sel) {
+                assert!(
+                    HAS.contains(&inner.name.as_str()),
+                    "{}: a search has no {}",
+                    p.name,
+                    inner.name
+                );
+            }
+            seen += 1;
+        }
+    }
+    assert!(seen > 2, "only {seen} documents search");
+}
+
+/// The merge law, over every document: the `state` of an issue and the
+/// `state` of a pull request are two types, and GraphQL refuses a
+/// document that gives both one name in the answer. Where one selection
+/// spreads over several kinds, one kind at most answers under `state`;
+/// another takes a name of its own.
+#[test]
+fn no_selection_answers_the_state_of_two_kinds_under_one_name() {
+    fn held(sel: &Selection, path: &str) {
+        let mut kinds: Vec<&str> = Vec::new();
+        for item in sel {
+            match item {
+                Item::Fragment(fr) => {
+                    let states = fields(&fr.sel)
+                        .iter()
+                        .any(|(key, f)| *key == "state" && f.name == "state");
+                    if states && !kinds.contains(&fr.ty.as_str()) {
+                        kinds.push(&fr.ty);
+                    }
+                    held(&fr.sel, &format!("{path}/{}", fr.ty));
+                }
+                Item::Field(f) => {
+                    if let Some(inner) = &f.sel {
+                        held(inner, &format!("{path}/{}", key_of(f)));
+                    }
+                }
+            }
+        }
+        assert!(
+            kinds.len() < 2,
+            "{path}: `state` of {kinds:?} in one answer"
+        );
+    }
+    for p in &corpus() {
+        held(&p.roots, &p.name);
+    }
+}
+
+/// The activity law, over both documents of a change's activity: each
+/// asks the timeline for exactly the kinds it selects the words of. A
+/// kind it does not ask for comes back as a bare node with no time, and
+/// the reader refuses the page that holds one.
+#[test]
+fn the_activity_documents_ask_for_exactly_the_kinds_they_read() {
+    let list = corpus::persisted().expect("the persisted list validates");
+    for name in ["PullEvents", "PullEventsLast"] {
+        let text = &list
+            .iter()
+            .find(|o| o.name == name)
+            .unwrap_or_else(|| panic!("{name}: no document"))
+            .text;
+        let (_, rest) = text
+            .split_once("timelineItems(itemTypes: [")
+            .unwrap_or_else(|| panic!("{name}: the timeline is asked for every kind"));
+        let (kinds, rest) = rest.split_once(']').expect("the list ends");
+        let mut asked: Vec<String> = kinds
+            .split(", ")
+            .map(|kind| kind.replace('_', "").to_ascii_lowercase())
+            .collect();
+        let mut read: Vec<String> = rest
+            .split("... on ")
+            .skip(1)
+            .filter_map(|part| part.split(' ').next())
+            .map(str::to_ascii_lowercase)
+            .collect();
+        asked.sort();
+        read.sort();
+        assert_eq!(asked, read, "{name}: the kinds asked and the kinds read");
+        assert_eq!(asked.len(), 9, "{name}: {asked:?}");
     }
 }

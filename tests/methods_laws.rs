@@ -314,10 +314,7 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
                 )
                 .on(
                     "issues.sub_issues",
-                    ok(
-                        201,
-                        br#"[{"id":3001230012,"number":12,"state":"open"}]"#.to_vec(),
-                    ),
+                    ok(201, recorded("writes_tickets", "issue-7.json")),
                 ),
             None,
             strings(&["7", "12"]),
@@ -347,10 +344,7 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
                 .on("issues.blocked_by", ok(200, b"[]".to_vec()))
                 .on(
                     "issues.wait",
-                    ok(
-                        201,
-                        br#"{"issue":{"number":7},"blocking_issue":{"number":12}}"#.to_vec(),
-                    ),
+                    ok(201, recorded("writes_tickets", "issue-7.json")),
                 ),
             None,
             strings(&["7", "12"]),
@@ -383,10 +377,7 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
                 )
                 .on(
                     "issues.unwait",
-                    ok(
-                        200,
-                        br#"{"issue":{"number":7},"blocking_issue":{"number":12}}"#.to_vec(),
-                    ),
+                    ok(200, recorded("writes_tickets", "issue-7.json")),
                 ),
             None,
             strings(&["7", "12"]),

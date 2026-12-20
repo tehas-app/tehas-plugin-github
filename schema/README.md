@@ -5,8 +5,10 @@ from tehas-factory, as it landed with its pull request
 tehas-app/tehas-factory#5419 and refreshed for this plugin's issue
 tehas-app/tehas-plugin-github#131, and again for
 tehas-app/tehas-plugin-github#295 when the contract's list of variable
-kinds gained the file name, and for tehas-app/tehas-factory#5239 when a
-token's shape gained the mark of a person. The manifest test (`tests/test_manifest.py`) reads the manifest against it,
+kinds gained the file name, for tehas-app/tehas-factory#5239 when a
+token's shape gained the mark of a person, and for
+tehas-app/tehas-plugin-github#312 when the kinds of a row gained the
+commit. The manifest test (`tests/test_manifest.py`) reads the manifest against it,
 as coding standard std4 R14 asks of a plugin's own tests.
 
 `factory.sha256` records the file's sha256, and the test checks it. Do
