@@ -820,7 +820,7 @@ pub fn add_part<T: Transport>(
             // The site puts the parent of this repository: no word of
             // another, and the number already stands.
             None => return Ok(()),
-            Some(repo) if repo == &home => return Ok(()),
+            Some(repo) if same_home(repo, &home) => return Ok(()),
             // A parent of another repository is another parent, its
             // number shared or not: numbers only say within one
             // repository.
@@ -853,8 +853,8 @@ fn one_issue(body: &[u8], asked: [&str; 2]) -> Did<()> {
 }
 
 /// The number of the parent an answer names, held to be an issue, and
-/// the repository the site names for it (None where the answer puts it
-/// in this one): an answer that does not read is `Unread(Malformed)`,
+/// the repository the site names for it ([`named_home`], None where the
+/// answer names none): an answer that does not read is `Unread(Malformed)`,
 /// and a pull request standing as a parent is another parent,
 /// `Refused(Invalid)` with nothing sent.
 fn parent_of(body: &[u8]) -> Did<(String, Option<String>)> {
@@ -868,11 +868,56 @@ fn parent_of(body: &[u8]) -> Did<(String, Option<String>)> {
         .filter(|n| *n > 0)
         .map(|n| n.to_string())
         .ok_or_else(malformed)?;
-    let repo = match v.get("repository") {
-        None | Some(Value::Null) => None,
-        Some(repo) => Some(repo.as_str().ok_or_else(malformed)?.to_string()),
+    Ok((number, named_home(&v)?))
+}
+
+/// The repository an issue of GitHub's answer is named in, `owner/name`,
+/// read from what the answer holds (GitHub's issue schema in its
+/// published REST description): the `repository` object, by its owner's
+/// `login` and its `name`, else its `full_name`; where no object stands,
+/// the `repository_url` beside it, `.../repos/{owner}/{name}`. None where
+/// the answer names neither, so nothing holds it apart from the home;
+/// `Unread(Malformed)` where what stands is of no shape GitHub gives.
+fn named_home(v: &Value) -> Did<Option<String>> {
+    let text = |v: &Value, k: &str| {
+        v.get(k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
     };
-    Ok((number, repo))
+    match v.get("repository") {
+        Some(repo @ Value::Object(_)) => {
+            let owner = repo.get("owner").and_then(|o| text(o, "login"));
+            match (owner, text(repo, "name")) {
+                (Some(owner), Some(name)) => Ok(Some(format!("{owner}/{name}"))),
+                _ => text(repo, "full_name")
+                    .filter(|f| f.split('/').count() == 2 && !f.split('/').any(str::is_empty))
+                    .map(Some)
+                    .ok_or_else(malformed),
+            }
+        }
+        None | Some(Value::Null) => match v.get("repository_url") {
+            None | Some(Value::Null) => Ok(None),
+            Some(url) => {
+                let url = url.as_str().ok_or_else(malformed)?;
+                let (_, path) = url.rsplit_once("/repos/").ok_or_else(malformed)?;
+                let mut parts = path.split('/');
+                match (parts.next(), parts.next(), parts.next()) {
+                    (Some(owner), Some(name), None) if !owner.is_empty() && !name.is_empty() => {
+                        Ok(Some(format!("{owner}/{name}")))
+                    }
+                    _ => Err(malformed()),
+                }
+            }
+        },
+        Some(_) => Err(malformed()),
+    }
+}
+
+/// Whether two repositories, `owner/name` each, are one: GitHub holds
+/// owners and names without regard to case.
+fn same_home(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
 }
 
 /// The figure of an issue its own issue read answers: the read is held
@@ -1105,15 +1150,17 @@ fn no_loop_of_waits<T: Transport>(
 }
 
 /// The issues an answer lists as what an issue waits on, by their
-/// numbers: a member of another repository (its `repository` says so,
-/// `owner/name`) is no wait of this project's ticket and is left out —
-/// numbers are only unique within one repository, and a wait is held
-/// by owner, name and number together. The route answers the first
+/// numbers: a member of another repository (its `repository` object or
+/// its `repository_url` says so, [`named_home`]) is no wait of this
+/// project's ticket and is left out — numbers are only unique within
+/// one repository, and a wait is held by owner, name and number
+/// together; a member whose repository is of no shape GitHub gives is
+/// left out alone, never the list. The route answers the first
 /// thirty by default: a Link that promises a next page says the site
 /// holds more waits than this answer gives, which the port tells as
 /// `Unread(Cut)`, past the cap, never as a wait gone. An answer that
-/// is no list, or holds a member whose number does not read, or
-/// names its repository as no word, is `Unread(Malformed)`.
+/// is no list, or holds a member whose number does not read, is
+/// `Unread(Malformed)`.
 fn blocked_by_of(headers: &[(String, String)], body: &[u8], home: &str) -> Did<Vec<u64>> {
     if promises_more(headers) {
         return Err(Outcome::Unread(Unread::Cut));
@@ -1127,14 +1174,13 @@ fn blocked_by_of(headers: &[(String, String)], body: &[u8], home: &str) -> Did<V
             .and_then(Value::as_u64)
             .filter(|n| *n > 0)
             .ok_or_else(malformed)?;
-        match member.get("repository") {
-            None | Some(Value::Null) => numbers.push(number),
-            Some(repo) => {
-                let repo = repo.as_str().ok_or_else(malformed)?;
-                if repo == home {
-                    numbers.push(number);
-                }
-            }
+        // A member whose repository is of no shape GitHub gives is that
+        // member's `Unread(Malformed)` alone: it is left out, as no wait
+        // known of this repository, and the list beside it stands.
+        match named_home(member) {
+            Ok(None) => numbers.push(number),
+            Ok(Some(repo)) if same_home(&repo, home) => numbers.push(number),
+            Ok(Some(_)) | Err(_) => {}
         }
     }
     Ok(numbers)

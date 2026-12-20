@@ -2983,39 +2983,45 @@ fn a_parent_of_another_repository_is_another_parent() {
     let m = mapping();
     // The asked number in another repository: another parent, refused
     // after the child read has named the home, and the child never moves.
-    let mut fake = Fake::new(&m)
-        .under(&[PARENT, GET, SUB_ISSUES])
-        .on(
-            PARENT,
-            raw(200, r#"{"number":7,"repository":"other/thing"}"#),
-        )
-        .on(GET, answer(200, "issue-12.json"));
-    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
-    assert_eq!(
-        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
-        invalid(),
-        "the foreign seven was no parent of acme/widget"
-    );
-    assert_eq!(fake.operations(), [PARENT, GET], "no post went");
-    // The asked number named in this repository: the parent already
-    // held, done with the reads.
-    let mut fake = Fake::new(&m)
-        .under(&[PARENT, GET, SUB_ISSUES])
-        .on(
-            PARENT,
-            raw(200, r#"{"number":7,"repository":"acme/widget"}"#),
-        )
-        .on(GET, answer(200, "issue-12.json"));
-    let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
-    assert_eq!(
-        writes_tickets::add_part(&mut w, &key("7"), &key("12")),
-        Ok(())
-    );
-    assert_eq!(
-        fake.operations(),
-        [PARENT, GET],
-        "a post went for a parent already held here"
-    );
+    // GitHub names the parent's repository by its `repository` object
+    // and the `repository_url` beside it, or by the url alone.
+    for foreign in [issue_in(7, "other/thing"), issue_by_url(7, "other/thing")] {
+        let mut fake = Fake::new(&m)
+            .under(&[PARENT, GET, SUB_ISSUES])
+            .on(PARENT, raw(200, &foreign.to_string()))
+            .on(GET, answer(200, "issue-12.json"));
+        let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+        assert_eq!(
+            writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+            invalid(),
+            "the foreign seven was no parent of acme/widget: {foreign}"
+        );
+        assert_eq!(fake.operations(), [PARENT, GET], "no post went: {foreign}");
+    }
+    // The asked number named in this repository, as GitHub names it, in
+    // any case of its letters: the parent already held, done with the
+    // reads.
+    for here in [
+        issue_in(7, "acme/widget"),
+        issue_by_url(7, "acme/widget"),
+        issue_in(7, "Acme/Widget"),
+    ] {
+        let mut fake = Fake::new(&m)
+            .under(&[PARENT, GET, SUB_ISSUES])
+            .on(PARENT, raw(200, &here.to_string()))
+            .on(GET, answer(200, "issue-12.json"));
+        let mut w = Writer::new(&mut fake, Some(&m), None, add_part_words("7", "12"));
+        assert_eq!(
+            writes_tickets::add_part(&mut w, &key("7"), &key("12")),
+            Ok(()),
+            "{here}"
+        );
+        assert_eq!(
+            fake.operations(),
+            [PARENT, GET],
+            "a post went for a parent already held here: {here}"
+        );
+    }
 }
 
 /// GitHub's published description of the post that adds a part answers
@@ -3104,15 +3110,38 @@ fn waiting(numbers: &[u64]) -> Result<Answer, Error> {
     raw(200, &Value::Array(list).to_string())
 }
 
-/// The same list with each member named in one repository, `owner/name`:
-/// the shape GitHub gives a member of another one.
+/// An issue as GitHub's published REST description gives it, named in
+/// its repository `owner/name`: the `repository_url` the issue schema
+/// requires, and beside it the `repository` object (its `name`,
+/// `full_name` and `owner.login`) the description names.
+fn issue_in(number: u64, repo: &str) -> Value {
+    let (owner, name) = repo.split_once('/').expect("owner/name");
+    serde_json::json!({
+        "id": 3_001_230_000u64 + number,
+        "number": number,
+        "html_url": format!("https://github.com/{repo}/issues/{number}"),
+        "repository_url": format!("https://api.github.com/repos/{repo}"),
+        "repository": {
+            "id": 1_296_269,
+            "name": name,
+            "full_name": repo,
+            "owner": { "login": owner, "id": 1, "type": "Organization" },
+        },
+    })
+}
+
+/// The same issue with no `repository` object: GitHub's issue schema
+/// requires only the `repository_url` beside it.
+fn issue_by_url(number: u64, repo: &str) -> Value {
+    let mut v = issue_in(number, repo);
+    v.as_object_mut().expect("object").remove("repository");
+    v
+}
+
+/// The same list with each member named in one repository as GitHub
+/// names it ([`issue_in`]).
 fn waiting_in(numbers: &[(u64, &str)]) -> Result<Answer, Error> {
-    let list: Vec<Value> = numbers
-        .iter()
-        .map(|(n, repo)| {
-            serde_json::json!({ "id": 3_001_230_000u64 + n, "number": n, "repository": repo })
-        })
-        .collect();
+    let list: Vec<Value> = numbers.iter().map(|(n, repo)| issue_in(*n, repo)).collect();
     raw(200, &Value::Array(list).to_string())
 }
 
@@ -3292,6 +3321,62 @@ fn a_waiting_member_of_another_repository_is_no_wait_already_there() {
         [GET, GET, BLOCKED_BY, BLOCKED_BY],
         "a post went for a wait already there in its own repository"
     );
+}
+
+/// A waiting member GitHub names by its `repository_url` alone is held
+/// to that repository: of another one, it is no wait already there and
+/// the post goes; of this one, it is. A member whose repository is of
+/// no shape GitHub gives is that member's `Unread(Malformed)` alone,
+/// left out, and the list beside it stands.
+#[test]
+fn a_waiting_member_is_held_to_the_repository_its_url_names_and_an_odd_one_alone_is_left_out() {
+    let m = mapping();
+    let list = |members: Vec<Value>| raw(200, &Value::Array(members).to_string());
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, list(vec![issue_by_url(12, "other/thing")]))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(WAIT, answer(201, "issue-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, WAIT],
+        "the foreign twelve its url names was taken as the wait already there"
+    );
+
+    let mut odd = issue_in(5, "acme/widget");
+    odd["repository"] = serde_json::json!({ "id": 1_296_269 });
+    odd.as_object_mut()
+        .expect("object")
+        .remove("repository_url");
+    for members in [
+        vec![issue_by_url(12, "acme/widget")],
+        vec![odd.clone(), issue_in(12, "acme/widget")],
+    ] {
+        let mut fake = Fake::new(&m)
+            .under(&[GET, BLOCKED_BY, WAIT])
+            .on(GET, answer(200, "issue-7.json"))
+            .on(GET, answer(200, "issue-12.json"))
+            .on(BLOCKED_BY, list(members.clone()))
+            .on(BLOCKED_BY, waiting(&[]));
+        let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+        assert_eq!(
+            writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+            Ok(()),
+            "{members:?}"
+        );
+        assert_eq!(
+            fake.operations(),
+            [GET, GET, BLOCKED_BY, BLOCKED_BY],
+            "the wait already there was not read: {members:?}"
+        );
+    }
 }
 
 /// The refusals of the wait begun, all of them before any request: a
