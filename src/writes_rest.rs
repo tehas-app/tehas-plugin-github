@@ -1241,7 +1241,8 @@ mod tests {
         let mut w = Writer::new(&mut fake, Some(&m), None, given());
         assert_eq!(
             w.send(&create("needs-work"), landed),
-            Err(Outcome::Unread(tehas_ports::Unread::Malformed))
+            Err(Outcome::Refused(tehas_ports::Refusal::Invalid)),
+            "a 422 no write takes is read by the table, which names it the refusal for content"
         );
     }
 

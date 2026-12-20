@@ -428,7 +428,7 @@ fn a_refused_422_takes_the_refusal_path_with_no_second_read() {
     );
     assert_eq!(
         word(&got.expect_err("the site's 422 is no body to read")),
-        as_unread(Unread::Malformed),
+        as_refused(Refusal::Invalid),
         "the status table's own outcome for the calls pool"
     );
     assert_eq!(
@@ -517,10 +517,23 @@ fn the_role_names_the_answer_and_the_legacy_word_follows_its_absence() {
 
 /// A name of no login shape is the ports' `Refused(Invalid)`, recorded,
 /// before any request: the name would stand in the path, so no such
-/// name is ever asked of the site.
+/// name is ever asked of the site. The shapes refused are the ones the
+/// site's published rule for an account name refuses: an underscore
+/// outside a managed user's `<handle>_<shortcode>`, a hyphen at either
+/// end or twice together, a space, a slash, a name past thirty-nine.
 #[test]
 fn a_name_of_no_login_shape_is_refused_before_any_request() {
-    for login in ["", "-", "a--b", "a b", "a/b", &"a".repeat(40)] {
+    for login in [
+        "",
+        "-",
+        "a_b",
+        "-a",
+        "a-",
+        "a--b",
+        "a b",
+        "a/b",
+        &"a".repeat(40),
+    ] {
         let (got, asked) = through(vec![recording("identity/permission-alice.json")], || {
             CodeHost::default().may_write(login.to_string())
         });
@@ -530,6 +543,29 @@ fn a_name_of_no_login_shape_is_refused_before_any_request() {
             "{login:?}"
         );
         assert!(asked.is_empty(), "{login:?}: a request was made");
+    }
+}
+
+/// The shapes the site's published rule for an account name allows
+/// stand as names of the read too: a hyphen between letters, the
+/// `[bot]` suffix a GitHub App carries — thirty-nine of the name held
+/// with the suffix and without it alike — and the `<handle>_<shortcode>`
+/// github.com names a managed user of an enterprise by, each asked of
+/// the site on its one permission read.
+#[test]
+fn a_hyphen_between_and_the_bot_suffix_are_names_asked() {
+    for login in [
+        "a-bot",
+        "octocat[bot]",
+        "mona-cat_octo",
+        &"a".repeat(39),
+        &("a".repeat(39) + "[bot]"),
+    ] {
+        let (got, asked) = through(vec![recording("identity/permission-alice.json")], || {
+            CodeHost::default().may_write(login.to_string())
+        });
+        assert!(got.expect("the name stands"), "{login:?}");
+        asked_permission(&asked, login);
     }
 }
 

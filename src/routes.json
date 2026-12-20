@@ -5976,7 +5976,8 @@
       "writes": 0,
       "operations": [
         "SearchIssues",
-        "SearchIssuesPage"
+        "SearchIssuesPage",
+        "tickets.targets"
       ]
     },
     "tickets.search": {
@@ -6020,7 +6021,8 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "SearchCount"
+        "SearchCount",
+        "tickets.targets"
       ]
     },
     "tickets.several_with_closers": {

@@ -312,14 +312,35 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
             Ok(())
         }
         "login" => {
-            let base = value.strip_suffix("[bot]").unwrap_or(value);
-            if base.is_empty()
-                || base.len() > 39
-                || base.starts_with('-')
-                || base.ends_with('-')
-                || base.contains("--")
-                || !base.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            {
+            // An account name of the site: letters and digits with single
+            // hyphens between. A GitHub App's bot carries `[bot]` outside
+            // the count. A managed user of an enterprise with Enterprise
+            // Managed Users is named `<handle>_<shortcode>` on github.com,
+            // the shortcode three to eight letters and digits, thirty-nine
+            // with the underscore and shortcode (GitHub's docs, "Username
+            // considerations for external authentication").
+            let handle = |h: &str| {
+                !h.is_empty()
+                    && !h.starts_with('-')
+                    && !h.ends_with('-')
+                    && !h.contains("--")
+                    && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            };
+            let shaped = match value.strip_suffix("[bot]") {
+                Some(bot) => bot.len() <= 39 && handle(bot),
+                None => {
+                    value.len() <= 39
+                        && match value.split_once('_') {
+                            None => handle(value),
+                            Some((name, code)) => {
+                                handle(name)
+                                    && (3..=8).contains(&code.len())
+                                    && code.bytes().all(|b| b.is_ascii_alphanumeric())
+                            }
+                        }
+                }
+            };
+            if !shaped {
                 return bad("a login is a supplier account name of at most thirty-nine");
             }
             Ok(())
@@ -1647,6 +1668,86 @@ mod tests {
             err.contains("bigid"),
             "{err} does not name the declared type"
         );
+    }
+
+    /// The login rule is the site's published shape of an account name,
+    /// held at the one check every caller of a login reads through
+    /// (`may-write` before its permission read, the repository read of
+    /// `here_of`, the filed-by filter, the identity pages, the credential
+    /// bot and the account read): letters and digits with single hyphens
+    /// between, at most thirty-nine, the `[bot]` suffix of a GitHub App
+    /// standing outside the count. An underscore stands in one shape
+    /// alone: github.com names each managed user of an enterprise with
+    /// Enterprise Managed Users `<handle>_<shortcode>`, the shortcode three
+    /// to eight letters and digits, thirty-nine in all (GitHub's docs,
+    /// "Username considerations for external authentication"; the setup
+    /// user is `<shortcode>_admin`). This law once refused every
+    /// underscore and called that the site's whole rule; the API answers
+    /// those managed logins, and refusing them refused every member of
+    /// such an enterprise before any request, so they stand here.
+    #[test]
+    fn a_login_holds_the_sites_published_shape() {
+        for good in [
+            "a",
+            "Octocat",
+            "octocat42",
+            "a-bot",
+            "a-b-c",
+            "a1-2b",
+            "octocat[bot]",
+            "octo-bot[bot]",
+            "renovate[bot]",
+            // The managed users of an enterprise, and its setup user.
+            "mona-cat_octo",
+            "The-Octocat_acme1234",
+            "octo_admin",
+            "a_b1c",
+            // The suffix stands outside the count: thirty-nine of the
+            // name with it, and thirty-nine without it alike.
+            "a".repeat(39).as_str(),
+            ("a".repeat(39) + "[bot]").as_str(),
+            // Thirty-nine with the underscore and the shortcode.
+            ("a".repeat(34) + "_octo").as_str(),
+        ] {
+            assert_eq!(check_value("login", good), Ok(()), "{good:?} is a login");
+        }
+        for bad_word in [
+            "",
+            "-a",
+            "a-",
+            "a--b",
+            "a b",
+            "a.b",
+            "a+b",
+            "a/b",
+            "a@b",
+            "[bot]",
+            &"a".repeat(40),
+            &("a".repeat(40) + "[bot]"),
+            // No managed user's shape: no handle or no shortcode, a
+            // shortcode short of three or past eight, or of other
+            // characters, two underscores, an edge hyphen on the handle,
+            // past thirty-nine with the shortcode, or a bot's suffix.
+            "_",
+            "_octo",
+            "octo_",
+            "a_b",
+            "snake_case_x",
+            "a_bc",
+            "a_abcdefghi",
+            "a_oc-to",
+            "a__octo",
+            "mona_cat_octo",
+            "-mona_octo",
+            "mona-_octo",
+            &("a".repeat(35) + "_octo"),
+            "mona_octo[bot]",
+        ] {
+            assert!(
+                check_value("login", bad_word).is_err(),
+                "{bad_word:?} is no login of the site's published shape"
+            );
+        }
     }
 
     // ------------------------------------------- the reach of the manifest

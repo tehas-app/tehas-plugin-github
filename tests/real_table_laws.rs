@@ -51,6 +51,7 @@ fn composed_label(name: &str) -> Option<String> {
             mention: None,
         },
         false,
+        None,
     )
 }
 
@@ -228,8 +229,11 @@ fn the_two_reach_words_stand_in_the_manifest_and_pass_the_ports_reader() {
     let reach: tehas_ports::Reach =
         serde_json::from_value(book["adapter"]["reach"].clone()).expect("the reach reads");
     let search = reach.search.expect("the reach names its search");
-    let whole =
-        format!("repo:{PROJECT} is:issue type:Bug milestone:3 label:\"acme:triage\" sort:updated");
+    // The search takes a milestone by its title, never by its number, so
+    // the word the reads send is the title quoted (tehas-app/tehas-plugin-github#314).
+    let whole = format!(
+        "repo:{PROJECT} is:issue type:Bug milestone:\"Release 1.0\" label:\"acme:triage\" sort:updated"
+    );
     assert!(
         search.one_repository(&whole, PROJECT),
         "the ports' reader takes the words the manifest names"

@@ -61,6 +61,7 @@ use serde_json::Value;
 use tehas_ports::{Outcome, Passing, Refusal, Sent, Unread};
 
 use crate::bindings::exports::tehas::adapter::credential as wit_credential;
+use crate::reads_rest;
 use crate::routes::Call;
 use crate::transport::{self, Answer, Error};
 
@@ -102,6 +103,10 @@ const CODE_REFUSED: &str = "bad_verification_code";
 /// The word the account's type holds for an organisation, the kind
 /// that is a group and not a person.
 const ORGANISATION: &str = "Organization";
+/// The `target_type` word of an installation that belongs to an
+/// enterprise: its account is then GitHub's enterprise object, named by
+/// a slug and no login, and no account the list of logins holds.
+const ENTERPRISE: &str = "Enterprise";
 
 /// The asker of one row: the export names the operation and gives no
 /// words of its own, and the host fills the row, sends it, and hands
@@ -207,6 +212,8 @@ pub fn mint<A: Ask>(host: &mut A) -> Result<(), Outcome> {
 /// without this project, with nothing kept of it. A bot account whose
 /// login is the App's own login again is no account of its kind, and
 /// the whole facts are then what the site does not know: `NotFound`.
+/// An installations list GitHub promises a next page of is
+/// `Unread(Cut)`, never the first thirty told as all of them.
 pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
     let row = asked(host, APP)?;
     if let Some(outcome) = failed(row.status, true, Sent::No) {
@@ -237,13 +244,44 @@ pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
     if let Some(outcome) = failed(row.status, false, Sent::No) {
         return Err(outcome);
     }
+    // GitHub answers the App's installations thirty to a page: a Link
+    // that promises a next page says the list is cut, which the ports
+    // tell as `Unread(Cut)`. Its rows take no query key of their own,
+    // so the next page is never asked here.
+    if reads_rest::has_next(&row.headers) {
+        return Err(Outcome::Unread(Unread::Cut));
+    }
     let list = read(&row.body)?;
     let mut on = Vec::new();
     for held in list.as_array().ok_or(Outcome::Unread(Unread::Malformed))? {
-        let account = held
-            .get("account")
+        // One installation never holds the list. GitHub's description
+        // gives its account as a user or organisation, named by its
+        // login; as an enterprise, named by a slug and no login; or
+        // null. An enterprise is no login and a null account names no
+        // one: that entry alone is left out, and the list beside it
+        // stands. An account object of another shape, naming nothing,
+        // is no installation the site describes, and the list is then
+        // no installation list: `Malformed`, the ports' word for it.
+        let account = match held.get("account") {
+            Some(Value::Null) => continue,
+            Some(account @ Value::Object(_)) => account,
+            _ => return Err(Outcome::Unread(Unread::Malformed)),
+        };
+        let enterprise = held.get("target_type").and_then(Value::as_str) == Some(ENTERPRISE)
+            || (account.get("login").is_none()
+                && account
+                    .get("slug")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty()));
+        if enterprise {
+            continue;
+        }
+        let name = account
+            .get("login")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
             .ok_or(Outcome::Unread(Unread::Malformed))?;
-        on.push(word(account, "login")?);
+        on.push(name.to_string());
     }
     let row = asked(host, INSTALLATION)?;
     let here = match row.status {

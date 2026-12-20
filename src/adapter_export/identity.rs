@@ -27,6 +27,7 @@ impl wit_site::GuestIdentity for Identity {
     /// the rest row of class person (`reads_identity::me`), and the
     /// factory's handle changes not at all.
     fn me(&self) -> Answer<wit_site::Account> {
+        let _call = in_call("identity.me");
         if matches!(self.by, Some(wit_site::Actor::Person(_))) {
             let mut host = IssueAsk {
                 port: "identity",
@@ -44,6 +45,7 @@ impl wit_site::GuestIdentity for Identity {
     /// host's own word, its grant word read through the cap; the whole
     /// number rule of the id holds before any request.
     fn standing(&self, who: wit_site::AccountId) -> Answer<wit_site::Standing> {
+        let _call = in_call("identity.standing");
         let mut host = IssueAsk {
             port: "identity",
             caller: self.caller.clone(),
@@ -57,6 +59,7 @@ impl wit_site::GuestIdentity for Identity {
     /// a login GitHub never gives is `Refused(Invalid)` before any
     /// request.
     fn account_by_login(&self, login: wit_site::Login) -> Answer<wit_site::Account> {
+        let _call = in_call("identity.account_by_login");
         let mut host = IssueAsk {
             port: "identity",
             caller: self.caller.clone(),
@@ -69,6 +72,7 @@ impl wit_site::GuestIdentity for Identity {
     /// of the id, then GitHub's assignee check of the login it has now;
     /// the whole number rule of the id holds before any request.
     fn assignable(&self, who: wit_site::AccountId) -> Answer<bool> {
+        let _call = in_call("identity.assignable");
         let mut host = IssueAsk {
             port: "identity",
             caller: self.caller.clone(),

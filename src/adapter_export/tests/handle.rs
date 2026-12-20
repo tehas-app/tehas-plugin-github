@@ -1748,7 +1748,8 @@ fn the_mapping_s_request_reaches_the_host_unchanged() {
 
 /// Every status reads through the one table into the ports' named
 /// outcome: the signed-out credential, the denial, the missing item,
-/// the server's own failure, and every other non-2xx failing closed
+/// the moved item, the server's own failure, the site's refusal of
+/// the content it was sent, and every other non-2xx failing closed
 /// as an unread answer. A 2xx passes to the body arm, which reads as
 /// bytes the component cannot read until a reader is served
 /// (tehas-factory#3325); a failure status is never that arm.
@@ -1769,8 +1770,15 @@ fn a_status_answer_decodes_to_its_named_outcome() {
         (410, want(tehas_ports::Outcome::NotFound)),
         (500, server()),
         (503, server()),
+        (
+            301,
+            want(tehas_ports::Outcome::Conflict(tehas_ports::Lost::Elsewhere)),
+        ),
         (304, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
-        (422, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
+        (
+            422,
+            want(tehas_ports::Outcome::Refused(tehas_ports::Refusal::Invalid)),
+        ),
         (200, want(tehas_ports::Outcome::Unread(Unread::Malformed))),
     ];
     for (code, want) in cases {
@@ -2981,4 +2989,35 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
         .filter(|(s, _)| !subjects.iter().any(|(subject, _)| subject == s))
         .collect();
     assert!(unheld.is_empty(), "rows no refusal holds: {unheld:?}");
+}
+
+/// A recent list or a count narrowed to a milestone walks the site's
+/// milestones first, to ask the search by the title, and the walk is a
+/// route of each read's own entry: the host lets a call send only the
+/// routes its entry lists. A milestone the site holds not is the ports'
+/// `NotFound`, told after the walk alone, the search never asked.
+#[test]
+fn a_target_filter_walks_the_milestones_under_its_own_entry() {
+    name_the_instance();
+    let filter = || {
+        let mut filter = any_filter();
+        filter.target = Some("3".to_string());
+        filter
+    };
+    let none = || vec![answered(200, &[], b"[]")];
+    let not_found = word(&crate::bindings::outcome_to_world(Outcome::NotFound));
+    let (got, asked) = through(none(), || Tickets::default().recent(filter(), 5));
+    assert_eq!(word(&got.expect_err("recent")), not_found);
+    assert_eq!(
+        asked.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+        ["/repos/{owner}/{repo}/milestones"],
+        "the recent list walks the milestones alone"
+    );
+    let (got, asked) = through(none(), || Tickets::default().count(filter()));
+    assert_eq!(word(&got.expect_err("count")), not_found);
+    assert_eq!(
+        asked.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(),
+        ["/repos/{owner}/{repo}/milestones"],
+        "the count walks the milestones alone"
+    );
 }

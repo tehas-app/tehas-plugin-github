@@ -224,6 +224,65 @@ struct Meter {
     pool: Pool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The method entry of the port call in flight on this thread, as
+    /// the port method opened it ([`in_call`]); None outside a call.
+    static IN_CALL: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// One port call in flight, opened by its entry of the `methods` map in
+/// `src/routes.json`. The host holds every request of a port call to
+/// the routes that call's entry lists, and refuses any other before it
+/// is sent (`Refused(Invalid)` in the ports' words): a method that asks
+/// a route its entry does not list works over a fake that answers
+/// anything and fails on the host. Every port method that has an entry
+/// opens its call first, and the unit laws' host holds each request to
+/// the entry in flight as the host does (`tests::faked`). A call
+/// opened inside another keeps the outer one, the call the host sees.
+/// The component itself holds no copy of the entries: the host reads
+/// them from the table.
+#[must_use]
+struct InCall {
+    #[cfg(test)]
+    opened: bool,
+}
+
+/// Opens the port call of method entry `entry` ([`InCall`]).
+fn in_call(entry: &'static str) -> InCall {
+    #[cfg(test)]
+    {
+        let opened = IN_CALL.with(|call| {
+            let open = call.get().is_none();
+            if open {
+                call.set(Some(entry));
+            }
+            open
+        });
+        InCall { opened }
+    }
+    #[cfg(not(test))]
+    {
+        let _ = entry;
+        InCall {}
+    }
+}
+
+#[cfg(test)]
+impl Drop for InCall {
+    fn drop(&mut self) {
+        if self.opened {
+            IN_CALL.with(|call| call.set(None));
+        }
+    }
+}
+
+/// The method entry of the port call in flight on this thread.
+#[cfg(test)]
+fn call_in_flight() -> Option<&'static str> {
+    IN_CALL.with(std::cell::Cell::get)
+}
+
 /// The shell over the registered answerer, metering its requests under
 /// `meter`.
 fn shell(meter: Option<Meter>) -> Shell {
@@ -2602,10 +2661,17 @@ impl wit_site::Guest for Site {
                 crate::site_words::page_link(&project, &crate::site_words::Page::Project)
             }
             wit_site::SitePage::Tickets(filter) => {
-                if filter.blocker.is_some() || filter.part.is_some() || filter.mention.is_some() {
+                // A target names no page word either: the page spells
+                // a milestone by title alone, and this copy holds no
+                // host to ask the site for the title.
+                if filter.blocker.is_some()
+                    || filter.part.is_some()
+                    || filter.mention.is_some()
+                    || filter.target.is_some()
+                {
                     return None;
                 }
-                let query = crate::reads_lists::search_words(Some(&project), &filter, false)?;
+                let query = crate::reads_lists::search_words(Some(&project), &filter, false, None)?;
                 crate::site_words::page_link(&project, &crate::site_words::Page::Tickets(query))
             }
             wit_site::SitePage::Unknown => None,

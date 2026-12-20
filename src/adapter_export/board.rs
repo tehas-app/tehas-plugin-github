@@ -1617,6 +1617,7 @@ impl wit_site::GuestBoard for Board {
         ask: wit_site::BoardAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::OpenWork> {
+        let _call = in_call("board.open_work");
         checked_on(self, "board", open_work_carried(&ask))?;
         let items = self
             .open_work_walked(&ask, bound)
@@ -1657,6 +1658,7 @@ impl wit_site::GuestBoard for Board {
         key: wit_site::TicketKey,
         ask: wit_site::BoardAsk,
     ) -> Answer<wit_site::WorkItem> {
+        let _call = in_call("board.work_item");
         checked_on(self, "board", work_item_carried(&ask))?;
         // The number the apart documents are keyed by: a key that is no
         // number is the ports' `Refused(Unsupported)`, recorded, before
@@ -1728,6 +1730,7 @@ impl wit_site::GuestBoard for Board {
         since: wit_site::At,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTupleTicketKeyResultWorkItemOutcome> {
+        let _call = in_call("board.closed_work");
         checked_on(self, "board", closed_list_carried(&ask))?;
         let closers = self.closers_asked(&ask)?;
         let mut host = IssueAsk {
@@ -1753,6 +1756,7 @@ impl wit_site::GuestBoard for Board {
         _target: wit_site::TargetId,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeTupleTicketKeyResultWorkItemOutcome> {
+        let _call = in_call("board.target_work");
         checked_on(self, "board", target_list_carried(&ask))?;
         let closers = self.closers_asked(&ask)?;
         let mut host = IssueAsk {
@@ -1825,6 +1829,7 @@ impl wit_site::GuestBoard for Board {
         ask: wit_site::ChangeAsk,
         bound: wit_site::Bound,
     ) -> Answer<wit_site::WholeChangeItem> {
+        let _call = in_call("board.open_changes");
         checked_on(self, "board", changes_carried(&ask))?;
         let failed = |outcome| self.recorded("board", outcome);
         let mut spent = 0usize;
@@ -1860,6 +1865,7 @@ impl wit_site::GuestBoard for Board {
     /// ticket nor a change is `NotFound` alone, and a node of another type
     /// or state is unread alone ([`Handle::batch`]).
     fn as_blockers(&self, numbers: Vec<String>) -> Vec<(String, Answer<wit_site::Blocker>)> {
+        let _call = in_call("board.as_blockers");
         let answers = self.batch(
             "board",
             "as-blockers",

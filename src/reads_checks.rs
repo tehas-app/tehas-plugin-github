@@ -438,7 +438,20 @@ pub fn read_runs(body: &[u8]) -> Option<Counted<Run>> {
         };
         let run = Run {
             id: r.get("id")?.as_u64()?,
-            app: r.pointer("/app/id")?.as_u64()?,
+            // A run whose App no longer exists answers `"app": null`:
+            // the shape GitHub gives for a run of a deleted App. It is
+            // no run of GitHub Actions (it names no slug), and its fold
+            // stands by suite: zero is no App id GitHub gives (ids
+            // stand above zero), so nameless runs fold among
+            // themselves, apart from every App that stands. The key
+            // whole being absent is another matter: an answer without
+            // it is no check-run list, and the None fails it Malformed,
+            // as ever.
+            app: match r.get("app") {
+                Some(Value::Null) => 0,
+                Some(_) => r.pointer("/app/id")?.as_u64()?,
+                None => return None,
+            },
             actions: r.pointer("/app/slug").and_then(Value::as_str) == Some(ACTIONS),
             suite: r.pointer("/check_suite/id")?.as_u64()?,
             started,

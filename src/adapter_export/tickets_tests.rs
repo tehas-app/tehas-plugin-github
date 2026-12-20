@@ -3187,17 +3187,19 @@ fn page_answers_the_project_page_and_a_list_the_filter_can_say() {
 }
 
 /// A filter no page can say answers none: the tickets waiting on one
-/// named ticket, the parts of one, the mentions of one, and a mark of
-/// no word the table cannot spell.
+/// named ticket, the parts of one, the mentions of one, the tickets of
+/// one milestone (whose page word is a title this copy holds no host to
+/// look up), and a mark of no word the table cannot spell.
 #[test]
 fn page_refuses_a_filter_its_page_cannot_say() {
     name_the_instance("acme", "widget");
-    for widen in ["blocker", "part", "mention", "mark of no word"] {
+    for widen in ["blocker", "part", "mention", "target", "mark of no word"] {
         let mut filter = super::tests::any_filter();
         match widen {
             "blocker" => filter.blocker = Some(wit_site::TicketKey::Number("7".to_string())),
             "part" => filter.part = Some(wit_site::TicketKey::Number("7".to_string())),
             "mention" => filter.mention = Some(wit_site::TicketKey::Number("7".to_string())),
+            "target" => filter.target = Some("3".to_string()),
             _ => filter.carrying = vec![wit_site::Mark::Unknown],
         }
         assert!(
