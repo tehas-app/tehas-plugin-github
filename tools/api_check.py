@@ -9,7 +9,7 @@ its path, must stand in GitHub's published REST description
 (github/rest-api-description, descriptions/api.github.com/api.github.com.json),
 and every document of src/operations.json must parse and validate
 against GitHub's public GraphQL schema
-(https://docs.github.com/public/fpt/schema.docs.graphql). The tests
+(github/docs, src/graphql/data/fpt/schema.docs.graphql). The tests
 replay recorded answers and never meet the real site, so a route that
 answers 404 and a document that GraphQL's rule of fields that merge
 refuses pass them: this check reads the descriptions GitHub publishes,
@@ -17,13 +17,21 @@ before the factory's daily tidy meets them.
 
 Only api.github.com has a REST description, so rest routes on another
 origin (the OAuth token exchange on github.com) cannot be held to it:
-the check names them as unchecked and passes them. A named finding on
-the known-exception list below is printed as known and does not fail
-the run; each entry carries the ticket that owns it.
+the check names each of them by name as unchecked and passes them.
 
-The two descriptions are pinned: the REST one by the commit of
-github/rest-api-description it was read from and its sha256, the schema
-by its sha256. The tool keeps them under $XDG_CACHE_HOME (default
+Route matching is tight. A route's path and a description path have
+the same number of segments; a description {parameter} stands only
+for a route {parameter} segment, and a literal word only for the same
+word. A route's method is upper case and is compared as given: the
+route holds when any matching description path answers it. A route
+on the known list below, held by its exact name, method and path, is
+checked against the description path the entry names instead, with
+its method; each entry carries the ticket that owns it.
+
+The two descriptions are pinned by commit and sum: the REST one by the
+commit of github/rest-api-description it was read from, the schema by
+the commit of github/docs it was read from, each with its sha256. The
+tool keeps them under $XDG_CACHE_HOME (default
 ~/.cache) in tehas-plugin-github/api-check/, fetches a missing one over
 https only, with curl --proto '=https' --tlsv1.2 where curl stands and
 the standard library's reader elsewhere, and refuses on a sum that does
@@ -82,39 +90,62 @@ ROOT: Final = Path(__file__).resolve().parent.parent
 ROUTES: Final = ROOT / "src" / "routes.json"
 OPERATIONS: Final = ROOT / "src" / "operations.json"
 
-# The two descriptions, each pinned by bytes. Change only together with
-# a run of this tool over the new file, and say the new commit or date
-# in the pull request; the pinned sum is the whole point.
+# The two descriptions, each pinned by the commit it is read at and by
+# its bytes. Change only together with a run of this tool over the new
+# file, and say the new commit in the pull request; the pinned sum is
+# the whole point.
 REST_URL: Final = (
     "https://raw.githubusercontent.com/github/rest-api-description/"
     "d8b85842374ccd9fcb57bcaddae461ed98274794/"
     "descriptions/api.github.com/api.github.com.json"
 )
 REST_SHA256: Final = "fa4e89b4a2a9f465c143fbd1f364c117748f6cd75931dfbbd33207383d4c9f9b"
-SCHEMA_URL: Final = "https://docs.github.com/public/fpt/schema.docs.graphql"
+SCHEMA_URL: Final = (
+    "https://raw.githubusercontent.com/github/docs/"
+    "ccfc6c70f93de0ad357f5471c2198a1edbf70005/"
+    "src/graphql/data/fpt/schema.docs.graphql"
+)
 SCHEMA_SHA256: Final = "eaa0503910c1b5f7e03eae4cd0835d5e3c11fb7b27feebd04285ec365e634992"
 
+# The names the two are cached under, each carrying its sum, so a copy
+# of an older pin never stands for the current one.
+REST_NAME: Final = f"rest-api-description-{REST_SHA256[:12]}.json"
+SCHEMA_NAME: Final = f"schema.docs.graphql-{SCHEMA_SHA256[:12]}.graphql"
+
 # The origins the REST description cannot speak for: rest routes there
-# are named as unchecked and pass. The OAuth token exchange lives on
+# are named one by one as unchecked and pass. The OAuth token exchange lives on
 # github.com, outside the api.github.com description entirely.
 UNCHECKED_ORIGINS: Final = {"web"}
 
-# Findings the repository leaves open on purpose, each with the ticket
-# that owns it: (kind, name, holds-in-the-message, why). A listed
-# finding is printed as known and does not fail the run; the message
-# word keeps an exception to the one finding it was opened for, so a
-# wrong method on the same route still fails. Keep the list short and
-# every entry named.
+# Routes the published description cannot name as they stand, each
+# with the ticket that owns it. An entry holds one route by its exact
+# operation, method and path, and names the description path it is
+# checked against instead, with the same method: a route of that name
+# with another method or another path is checked as any other and
+# fails. Keep the list short and every entry named.
 # The one entry is no fault of the route: GitHub's ref endpoint keeps
 # the ref in one path parameter that may hold a slash, so a request for
 # refs under tags/ reads /git/ref/tags/v1, bytes the published
-# description cannot name (it gives {ref} a single segment). Every
-# other rest route holds tight.
-KNOWN: Final[tuple[tuple[str, str, str, str], ...]] = (
-    (
-        "rest",
+# description cannot name (it gives {ref} a single segment).
+
+
+@dataclass(frozen=True)
+class Known:
+    """One route checked against another description path, and why."""
+
+    name: str
+    method: str
+    path: str
+    stands_for: str
+    why: str
+
+
+KNOWN: Final[tuple[Known, ...]] = (
+    Known(
         "git.get_ref",
-        "is no path of the description",
+        "GET",
+        "/repos/{owner}/{repo}/git/ref/tags/{name}",
+        "/repos/{owner}/{repo}/git/ref/{ref}",
         "GitHub answers /git/ref/tags/<name>, where its {ref} parameter holds the slash; "
         "the published description gives {ref} a single segment",
     ),
@@ -225,21 +256,36 @@ def read_json(path: Path, what: str) -> object:
         refuse(f"the {what} does not read: {path}: {error}")
 
 
-def template(pattern: str) -> str:
-    """A description path as a regular expression: every word its own,
-    every {parameter} exactly one path segment. No parameter swallows
-    a slash: a route invented one where GitHub has no path (a
-    review-comments under pulls, say) is found, not matched away by a
-    greedier template. The one route whose parameter does hold a slash
-    on the real site sits on the known list above."""
-    segments = pattern.split("/")[1:]
-    out: list[str] = []
-    for segment in segments:
-        if segment.startswith("{"):
-            out.append("[^/]+")
-        else:
-            out.append(re.escape(segment))
-    return "^/" + "/".join(out) + "$"
+PARAMETER: Final = re.compile(r"^\{[^{}/]+\}$")
+
+
+def path_matches(described: str, path: str) -> bool:
+    """Whether a route path stands at one description path: the same
+    number of segments, a description {parameter} only against a route
+    {parameter} segment, a literal word only against the same word. No
+    parameter swallows a slash or a word: a route that invents a word
+    where GitHub has none (a review-comments under pulls, a comment
+    under issues, a newest under releases) is found, not matched away;
+    nor does anything else ride in a segment (a ?query, say)."""
+    want = described.split("/")
+    have = path.split("/")
+    if len(want) != len(have) or want[0] != "" or have[0] != "":
+        return False
+    for expected, given in zip(want[1:], have[1:]):
+        if PARAMETER.match(expected):
+            if not PARAMETER.match(given):
+                return False
+        elif expected != given:
+            return False
+    return True
+
+
+def known_entry(name: str, method: str, path: str) -> Known | None:
+    """The known-list entry for exactly this route, if there is one."""
+    return next(
+        (k for k in KNOWN if (k.name, k.method, k.path) == (name, method, path)),
+        None,
+    )
 
 
 def check_rest(
@@ -252,7 +298,6 @@ def check_rest(
     if not isinstance(paths_raw, dict):
         raise CheckError("the REST description holds no paths object")
     paths: dict[str, object] = paths_raw
-    patterns = [(path, re.compile(template(path))) for path in paths]
     findings: list[Finding] = []
     for route in routes:
         kind = route.get("kind")
@@ -267,19 +312,56 @@ def check_rest(
         if origin != "api":
             findings.append(Finding("rest", name, f"origin {origin} has no published REST description"))
             continue
-        matched = next((p for p, pattern in patterns if pattern.match(path)), None)
-        if matched is None:
+        if not method or method != method.upper():
+            findings.append(Finding("rest", name, f"method {method!r} is not upper case"))
+            continue
+        entry = known_entry(name, method, path)
+        if entry is not None:
+            matched = [entry.stands_for] if entry.stands_for in paths else []
+        else:
+            matched = [p for p in paths if path_matches(p, path)]
+        if not matched:
             findings.append(Finding("rest", name, f"{path} is no path of the description"))
             continue
-        operations_raw = paths.get(matched)
-        if not isinstance(operations_raw, dict):
-            findings.append(Finding("rest", name, f"{matched} holds no operations"))
-            continue
-        if method.lower() not in operations_raw:
+        answers = False
+        for described in matched:
+            operations_raw = paths.get(described)
+            if isinstance(operations_raw, dict) and method.lower() in operations_raw:
+                answers = True
+        if not answers:
             findings.append(
                 Finding("rest", name, f"{method} {path} is no {method} of the description")
             )
     return findings
+
+
+def unchecked_routes(routes: Sequence[Mapping[str, object]]) -> list[str]:
+    """The names of the rest routes on an origin no description speaks for."""
+    return [
+        str(route.get("operation", "?"))
+        for route in routes
+        if route.get("kind") == "rest" and str(route.get("origin", "")) in UNCHECKED_ORIGINS
+    ]
+
+
+def known_routes(routes: Sequence[Mapping[str, object]]) -> list[Finding]:
+    """The routes the known list holds, each as a line naming its ticket."""
+    lines: list[Finding] = []
+    for route in routes:
+        if route.get("kind") != "rest":
+            continue
+        name = str(route.get("operation", "?"))
+        entry = known_entry(name, str(route.get("method", "")), str(route.get("path", "")))
+        if entry is not None:
+            lines.append(
+                Finding(
+                    "rest",
+                    name,
+                    f"known: {entry.method} {entry.path} checked as {entry.method} "
+                    f"{entry.stands_for}: {entry.why} ({KNOWN_ISSUE})",
+                )
+            )
+    return lines
 
 
 def check_graphql_routes(
@@ -357,31 +439,6 @@ def check_documents(
     return findings
 
 
-def drop_known(findings: list[Finding]) -> tuple[list[Finding], list[Finding]]:
-    """Split the findings into the failures and the known ones the list
-    above names; each known finding is reported with its ticket."""
-    failed: list[Finding] = []
-    passed: list[Finding] = []
-    for finding in findings:
-        reason = next(
-            (
-                why
-                for kind, name, word, why in KNOWN
-                if kind == finding.kind
-                and name == finding.name
-                and word in finding.message
-            ),
-            None,
-        )
-        if reason is None:
-            failed.append(finding)
-        else:
-            passed.append(
-                Finding(finding.kind, finding.name, f"known: {reason} ({KNOWN_ISSUE})")
-            )
-    return failed, passed
-
-
 def main(argv: list[str]) -> int:
     """Run the whole check; print every finding; exit by the rule above."""
     parser = argparse.ArgumentParser(
@@ -412,12 +469,8 @@ def main(argv: list[str]) -> int:
             else:
                 raise CheckError("every operation of the corpus names itself and holds its text")
 
-        rest_path = pinned_file(
-            f"rest-api-description-{REST_SHA256[:12]}.json", REST_URL, REST_SHA256, args.cache_dir, args.offline
-        )
-        schema_path = pinned_file(
-            f"schema.docs.graphql-{SCHEMA_SHA256[:12]}.graphql", SCHEMA_URL, SCHEMA_SHA256, args.cache_dir, args.offline
-        )
+        rest_path = pinned_file(REST_NAME, REST_URL, REST_SHA256, args.cache_dir, args.offline)
+        schema_path = pinned_file(SCHEMA_NAME, SCHEMA_URL, SCHEMA_SHA256, args.cache_dir, args.offline)
         rest_raw = read_json(rest_path, "pinned REST description")
         if not isinstance(rest_raw, dict):
             raise CheckError("the pinned REST description is a JSON object")
@@ -433,22 +486,19 @@ def main(argv: list[str]) -> int:
     except CheckError as error:
         refuse(str(error))
 
-    failed, known = drop_known(findings)
-    for finding in known:
+    for finding in known_routes(routes):
         print(finding.line())
-    for finding in failed:
+    unchecked = unchecked_routes(routes)
+    for name in unchecked:
+        print(f"rest: {name}: unchecked: its origin has no published REST description")
+    for finding in findings:
         print(finding.line())
-    unchecked = sum(
-        1
-        for route in routes
-        if route.get("kind") == "rest" and str(route.get("origin", "")) in UNCHECKED_ORIGINS
-    )
-    if failed:
-        print(f"api_check: {len(failed)} finding(s)", file=sys.stderr)
+    if findings:
+        print(f"api_check: {len(findings)} finding(s)", file=sys.stderr)
         return 1
     print(
         f"api_check: ok ({len(routes)} routes, {len(documents)} documents, "
-        f"{unchecked} origin(s) outside the REST description)"
+        f"{len(unchecked)} route(s) unchecked: {', '.join(unchecked) or 'none'})"
     )
     return 0
 

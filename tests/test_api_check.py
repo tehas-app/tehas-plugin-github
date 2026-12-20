@@ -14,8 +14,9 @@ silence, and a fetch that brings other bytes than the pinned ones fails
 the same way.
 
 The real descriptions are large and fetched on demand by the tool, not
-by these tests: the last test runs the whole tool over the cache, when
-a previous run filled one, and skips otherwise.
+by these tests: the last two classes read the cache under the current
+pinned names, when a previous run filled it, and skip otherwise; a copy
+under an older pin's name never stands for the current one.
 
 Run from the repository root, with the pinned tools of
 tests/requirements.txt installed:
@@ -24,6 +25,7 @@ tests/requirements.txt installed:
 """
 
 import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -47,8 +49,26 @@ DESCRIPTION: dict[str, object] = {
         "/repos/{owner}/{repo}/issues": {"post": {}},
         "/repos/{owner}/{repo}": {"get": {}, "patch": {}},
         "/app/installations/{installation_id}/access_tokens": {"post": {}},
+        "/repos/{owner}/{repo}/git/ref/{ref}": {"get": {}},
+        "/repos/{owner}/{repo}/git/refs/{ref}": {"delete": {}, "patch": {}},
+        "/repos/{owner}/{repo}/issues/{issue_number}": {"get": {}, "patch": {}},
+        "/repos/{owner}/{repo}/issues/comments": {"get": {}},
+        "/repos/{owner}/{repo}/releases/{release_id}": {"get": {}},
+        "/repos/{owner}/{repo}/releases/latest": {"get": {}},
     }
 }
+
+# The real routes the attacker of the first head moved, each to a path
+# the loose matcher let through: (operation, method, the false path).
+FALSE_PASSES: list[tuple[str, str, str]] = [
+    ("deltas.comments", "GET", "/repos/{owner}/{repo}/issues/comment"),
+    ("pulls.reviews", "GET", "/repos/{owner}/{repo}/pulls/review-comments"),
+    ("code_host.latest_release", "GET", "/repos/{owner}/{repo}/releases/newest"),
+    ("pulls.get", "GET", "/repos/{owner}/{repo}/pulls/{number}?x=1"),
+]
+
+# The ref route as the plugin carries it, and two ways of getting it wrong.
+GET_REF: tuple[str, str, str, str] = ("git.get_ref", "rest", "GET", "/repos/{owner}/{repo}/git/ref/tags/{name}")
 
 # The published schema's shape that matters, in miniature: the search
 # connection without totalCount, and Issue and PullRequest whose state
@@ -164,6 +184,55 @@ class RestRoutes(unittest.TestCase):
             )
         ]
         self.assertEqual(api_check.check_rest(routes, DESCRIPTION), [])
+
+    def test_each_false_pass_of_the_loose_matcher_is_found(self) -> None:
+        # A description {parameter} stands only for a route {parameter}:
+        # issues/comment is not issues/{issue_number}, pulls/review-comments
+        # not pulls/{pull_number}, releases/newest not releases/{release_id},
+        # and a {number}?x=1 is no parameter segment at all.
+        for name, method, path in FALSE_PASSES:
+            with self.subTest(name=name, path=path):
+                findings = api_check.check_rest([route(name, "rest", method, path)], DESCRIPTION)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("is no path of the description", findings[0].message)
+
+    def test_a_route_parameter_does_not_stand_for_a_description_word(self) -> None:
+        # Literals only against literals, the other way round too.
+        routes = [route("odd.one", "rest", "GET", "/repos/{owner}/{repo}/issues/{comments}")]
+        description: dict[str, object] = {
+            "paths": {"/repos/{owner}/{repo}/issues/comments": {"get": {}}}
+        }
+        self.assertEqual(len(api_check.check_rest(routes, description)), 1)
+
+    def test_every_matching_path_is_looked_at_before_the_method(self) -> None:
+        # Two description paths stand for the route; only the second
+        # answers PATCH. The route holds.
+        description: dict[str, object] = {
+            "paths": {
+                "/repos/{owner}/{repo}/things/{a}": {"get": {}},
+                "/repos/{owner}/{repo}/things/{b}": {"patch": {}},
+            }
+        }
+        routes = [route("things.edit", "rest", "PATCH", "/repos/{owner}/{repo}/things/{id}")]
+        self.assertEqual(api_check.check_rest(routes, description), [])
+        routes = [route("things.drop", "rest", "DELETE", "/repos/{owner}/{repo}/things/{id}")]
+        self.assertEqual(len(api_check.check_rest(routes, description)), 1)
+
+    def test_a_method_in_lower_case_is_found(self) -> None:
+        routes = [route("pulls.get", "rest", "get", "/repos/{owner}/{repo}/pulls/{number}")]
+        findings = api_check.check_rest(routes, DESCRIPTION)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("not upper case", findings[0].message)
+
+    def test_the_unchecked_routes_are_named(self) -> None:
+        routes = [
+            route("credentials.exchange", "rest", "POST", "/login/oauth/access_token", origin="web"),
+            route("pulls.get", "rest", "GET", "/repos/{owner}/{repo}/pulls/{number}", origin="web"),
+            route("issues.create", "rest", "POST", "/repos/{owner}/{repo}/issues"),
+        ]
+        self.assertEqual(
+            api_check.unchecked_routes(routes), ["credentials.exchange", "pulls.get"]
+        )
 
     def test_a_rest_route_on_an_origin_no_description_speaks_for_is_found(self) -> None:
         routes = [route("odd.one", "rest", "GET", "/whatever", origin="objects")]
@@ -330,50 +399,108 @@ class PinnedSums(unittest.TestCase):
 
 
 class KnownExceptions(unittest.TestCase):
-    """The named list: a listed finding is known, the rest still fail."""
+    """The named list: a listed route, by its exact name, method and
+    path, is checked against the description path the entry names; any
+    other route of that name is checked as every route and fails."""
 
     def test_the_route_at_the_ref_path_is_known_and_the_run_holds(self) -> None:
-        findings = [
-            api_check.Finding(
-                "rest",
-                "git.get_ref",
-                "/repos/{owner}/{repo}/git/ref/tags/{name} is no path of the description",
-            )
-        ]
-        failed, known = api_check.drop_known(findings)
-        self.assertEqual(failed, [])
+        routes = [route(*GET_REF)]
+        self.assertEqual(api_check.check_rest(routes, DESCRIPTION), [])
+        known = api_check.known_routes(routes)
         self.assertEqual(len(known), 1)
         self.assertIn(api_check.KNOWN_ISSUE, known[0].message)
+        self.assertIn("/repos/{owner}/{repo}/git/ref/{ref}", known[0].message)
 
     def test_another_finding_of_a_known_name_still_fails(self) -> None:
-        # The list opens one finding, not the whole name: a wrong
-        # method on the same route is no known thing.
-        findings = [
-            api_check.Finding("rest", "git.get_ref", "PATCH /x is no PATCH of the description")
-        ]
-        failed, known = api_check.drop_known(findings)
-        self.assertEqual(len(failed), 1)
-        self.assertEqual(known, [])
+        # The list opens one route, not the whole name: a wrong method
+        # on the same path is no known thing. DELETE is answered at
+        # /git/refs/{ref}, never at /git/ref/{ref}.
+        for method in ("DELETE", "PATCH", "POST"):
+            with self.subTest(method=method):
+                routes = [route("git.get_ref", "rest", method, GET_REF[3])]
+                self.assertEqual(len(api_check.check_rest(routes, DESCRIPTION)), 1)
+                self.assertEqual(api_check.known_routes(routes), [])
 
-    def test_an_unlisted_finding_fails(self) -> None:
-        findings = [api_check.Finding("graphql", "Anything", "no such field")]
-        failed, known = api_check.drop_known(findings)
-        self.assertEqual(len(failed), 1)
-        self.assertEqual(known, [])
+    def test_a_misspelt_path_of_a_known_name_fails(self) -> None:
+        for path in (
+            "/repos/{owner}/{repo}/git/reff/tags/{name}",
+            "/repos/{owner}/{repo}/git/ref/tag/{name}",
+            "/repos/{owner}/{repo}/git/ref/tags/{name}/x",
+        ):
+            with self.subTest(path=path):
+                routes = [route("git.get_ref", "rest", "GET", path)]
+                findings = api_check.check_rest(routes, DESCRIPTION)
+                self.assertEqual(len(findings), 1)
+                self.assertIn("is no path of the description", findings[0].message)
+
+    def test_the_known_route_fails_when_its_stand_in_is_gone(self) -> None:
+        # The entry is checked, not waved through: with no /git/ref/{ref}
+        # in the description, the route fails.
+        description: dict[str, object] = {"paths": {"/repos/{owner}/{repo}/git/refs/{ref}": {"get": {}}}}
+        self.assertEqual(len(api_check.check_rest([route(*GET_REF)], description)), 1)
+
+    def test_an_unlisted_route_fails(self) -> None:
+        routes = [route("anything", "rest", "GET", "/no/such/{place}")]
+        self.assertEqual(len(api_check.check_rest(routes, DESCRIPTION)), 1)
+        self.assertEqual(api_check.known_routes(routes), [])
+
+
+def cached(name: str) -> Path | None:
+    """The cached copy of one description under its current pinned name."""
+    path = api_check.cache_dir(None) / name
+    return path if path.is_file() else None
+
+
+class TheRealDescription(unittest.TestCase):
+    """The committed routes and the false passes against the real pinned
+    REST description, when a previous run cached it."""
+
+    description: dict[str, object]
+    routes: list[dict[str, object]]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        path = cached(api_check.REST_NAME)
+        if path is None:
+            raise unittest.SkipTest("the pinned REST description is not cached; the gate step fetches it")
+        if api_check.digest(path) != api_check.REST_SHA256:
+            raise AssertionError(f"{path} does not match its pinned sum")
+        cls.description = json.loads(path.read_text(encoding="utf-8"))
+        table = json.loads(api_check.ROUTES.read_text(encoding="utf-8"))
+        cls.routes = table["routes"]
+
+    def test_the_committed_routes_hold(self) -> None:
+        self.assertEqual(api_check.check_rest(self.routes, self.description), [])
+
+    def test_each_false_pass_fails_on_the_real_description(self) -> None:
+        by_name = {str(r["operation"]): r for r in self.routes}
+        for name, method, path in FALSE_PASSES:
+            with self.subTest(name=name, path=path):
+                self.assertIn(name, by_name)
+                moved = dict(by_name[name], method=method, path=path)
+                findings = api_check.check_rest([moved], self.description)
+                self.assertEqual(len(findings), 1)
+
+    def test_the_ref_route_wrong_fails_on_the_real_description(self) -> None:
+        for method, path in (
+            ("DELETE", GET_REF[3]),
+            ("GET", "/repos/{owner}/{repo}/git/reff/tags/{name}"),
+        ):
+            with self.subTest(method=method, path=path):
+                routes = [route("git.get_ref", "rest", method, path)]
+                self.assertEqual(len(api_check.check_rest(routes, self.description)), 1)
 
 
 class TheWholeTool(unittest.TestCase):
     """The tool over the real table and corpus and the cache they are
-    held against: run when a previous run filled the cache, skipped
-    otherwise (these tests fetch nothing)."""
+    held against: run when a previous run filled the cache under the
+    current pinned names, skipped otherwise (these tests fetch nothing)."""
 
     def test_the_committed_table_and_corpus_hold(self) -> None:
-        folder = api_check.cache_dir(None)
-        cached = list(folder.glob("rest-api-description-*.json")) + list(
-            folder.glob("schema.docs.graphql-*.graphql")
-        )
-        if len(cached) != 2:
+        names = (api_check.REST_NAME, api_check.SCHEMA_NAME)
+        if any(cached(name) is None for name in names):
             self.skipTest("the pinned descriptions are not cached; the gate step fetches them")
+        folder = api_check.cache_dir(None)
         self.assertEqual(api_check.main(["--offline", "--cache-dir", str(folder)]), 0)
 
 
