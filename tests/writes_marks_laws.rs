@@ -1137,6 +1137,10 @@ fn allowed(given: &[String]) -> BTreeSet<String> {
     for (n, c, a) in SPECS {
         words.extend([n.to_string(), c.to_string(), a.to_string()]);
     }
+    // The un-archive word `put_back` writes of its own when it brings
+    // an archived label back (tehas-app/tehas-plugin-github#314): the code's
+    // word, never a string the site answered.
+    words.insert("false".to_string());
     words
 }
 
