@@ -1649,6 +1649,57 @@ mod tests {
         );
     }
 
+    /// The login rule is the site's published shape of an account name,
+    /// held at the one check every caller of a login reads through
+    /// (`may-write` before its permission read, the repository read of
+    /// `here_of`, the filed-by filter, the identity pages, the credential
+    /// bot and the account read): letters and digits with single hyphens
+    /// between, at most thirty-nine, the `[bot]` suffix of a GitHub App
+    /// standing outside the count. An underscore is no account name of
+    /// the site, and this check says so: the shape that stands is the
+    /// shape the site publishes, no wider and no narrower.
+    #[test]
+    fn a_login_holds_the_sites_published_shape() {
+        for good in [
+            "a",
+            "Octocat",
+            "octocat42",
+            "a-bot",
+            "a-b-c",
+            "a1-2b",
+            "octocat[bot]",
+            "octo-bot[bot]",
+            "renovate[bot]",
+            // The suffix stands outside the count: thirty-nine of the
+            // name with it, and thirty-nine without it alike.
+            "a".repeat(39).as_str(),
+            ("a".repeat(39) + "[bot]").as_str(),
+        ] {
+            assert_eq!(check_value("login", good), Ok(()), "{good:?} is a login");
+        }
+        for bad_word in [
+            "",
+            "a_b",
+            "snake_case",
+            "-a",
+            "a-",
+            "a--b",
+            "a b",
+            "a.b",
+            "a+b",
+            "a/b",
+            "a@b",
+            "[bot]",
+            &"a".repeat(40),
+            &("a".repeat(40) + "[bot]"),
+        ] {
+            assert!(
+                check_value("login", bad_word).is_err(),
+                "{bad_word:?} is no login of the site's published shape"
+            );
+        }
+    }
+
     // ------------------------------------------- the reach of the manifest
     //
     // The manifest declares the reach: the roots the adapter opens, the
