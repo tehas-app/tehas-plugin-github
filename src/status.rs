@@ -102,6 +102,14 @@ fn decode_read(status: u16, read: &Headers, body: &[u8], pool: Pool) -> Option<O
         // answer that reads and says no, never an answer that does not
         // read.
         400 | 422 => Some(Outcome::Refused(Refusal::Invalid)),
+        // A thing that moved: GitHub answers 301 for an issue or a
+        // repository transferred to another owner, its `location`
+        // naming where the thing stands now. The ports' one named word
+        // for moved is `Conflict(Lost::Elsewhere)`, "moved to another
+        // project": the thing is no longer where it was, which is what
+        // the answer says. Never `Unread(Malformed)`: the answer reads
+        // whole, and it says moved.
+        301 => Some(Outcome::Conflict(Lost::Elsewhere)),
         429 => Some(spent_or_passing(read, pool)),
         500..=599 => Some(server_maybe()),
         _ => Some(Outcome::Unread(Unread::Malformed)),
@@ -231,11 +239,28 @@ mod tests {
             (410, Outcome::NotFound),
             (500, server_maybe()),
             (599, server_maybe()),
-            (301, Outcome::Unread(Unread::Malformed)),
+            (301, Outcome::Conflict(Lost::Elsewhere)),
             (418, Outcome::Unread(Unread::Malformed)),
         ];
         for (code, want) in cases {
             assert_eq!(decode(code, &[], b"{}", Pool::Calls), Some(want), "{code}");
+        }
+    }
+
+    /// A thing that moved is told as moved: GitHub answers 301 for an
+    /// issue or a repository transferred to another owner, its
+    /// `location` naming where the thing stands now. That is the ports'
+    /// `Conflict(Lost::Elsewhere)`, the one named word for moved — not
+    /// the unreadable word, and not the absence either.
+    #[test]
+    fn a_moved_thing_is_told_as_moved() {
+        let body = br#"{"message":"Moved Permanently","url":"https://api.github.com/repositories/9876543/issues/7","documentation_url":"https://docs.github.com/rest"}"#;
+        for pool in [Pool::Calls, Pool::Priced, Pool::Search] {
+            assert_eq!(
+                decode(301, &[], body, pool),
+                Some(Outcome::Conflict(Lost::Elsewhere)),
+                "{pool:?}"
+            );
         }
     }
 
@@ -768,6 +793,8 @@ mod proofs {
             assert!(got == Some(Outcome::NotFound));
         } else if status == 400 || status == 422 {
             assert!(got == Some(Outcome::Refused(Refusal::Invalid)));
+        } else if status == 301 {
+            assert!(got == Some(Outcome::Conflict(Lost::Elsewhere)));
         } else if status == 429 {
             assert!(got == spent_row(read.reset));
         } else if (500..=599).contains(&status) {
@@ -802,6 +829,7 @@ mod proofs {
                     Outcome::SignedOut
                         | Outcome::Forbidden
                         | Outcome::NotFound
+                        | Outcome::Conflict(Lost::Elsewhere)
                         | Outcome::Refused(Refusal::Invalid)
                         | Outcome::Spent { .. }
                         | Outcome::Unavailable { .. }
