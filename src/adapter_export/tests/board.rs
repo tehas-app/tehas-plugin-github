@@ -5007,6 +5007,38 @@ fn refused_notes_of_one_ticket_leave_it_unread_and_the_queue_answers() {
     }
 }
 
+/// Two issues refused in one read, in their events or in their notes, are
+/// each unread, and the read reports the refusal once. The issue between
+/// them is still asked and answers.
+#[test]
+fn two_refused_issues_of_one_read_are_reported_once() {
+    let histories = (Project::of(4, [(1, 2), (2, 2), (3, 2)]), poll_ask());
+    let notes = (Project::of(4, []), every_note());
+    for (project, ask) in [histories, notes] {
+        let handle = Board::default();
+        let (got, asked) = answering(
+            "board.open_work",
+            move |request| {
+                let (_, words) = question_of(request);
+                let no = words.get("number").and_then(|no| no.as_str());
+                if apart_ask(request) && ["1", "3"].map(Some).contains(&no) {
+                    return refusal();
+                }
+                project.answer(request)
+            },
+            || handle.open_work(ask, 50),
+        );
+        let got = got.expect("the queue answers beside the refused issues");
+        assert_eq!(whole_and_cut(&got), (vec!["2", "4"], vec!["1", "3"]));
+        let refused = |no: &str| {
+            let of = |r: &&Outbound| question_of(r).1.get("number").is_some_and(|n| n == no);
+            asked.iter().filter(of).count()
+        };
+        assert_eq!((refused("1"), refused("3")), (1, 1), "both were asked");
+        refused_once(&handle);
+    }
+}
+
 /// A refusal of the queue's own document ends the read, on the first
 /// page and on a later one: no list of a part stands for the queue. It
 /// is recorded once.

@@ -341,6 +341,7 @@ const COMPOSING_LAWS: &[&str] = &[
     // recording gives a queue page beside the pages of one ticket.
     "a_refused_apart_read_leaves_its_ticket_unread_and_the_queue_answers",
     "refused_notes_of_one_ticket_leave_it_unread_and_the_queue_answers",
+    "two_refused_issues_of_one_read_are_reported_once",
     "a_refusal_of_the_queues_own_document_ends_the_read",
     "the_open_work_reads_a_busy_ticket_behind_its_own_gate",
     "the_open_work_reads_every_note_behind_its_own_gate",
