@@ -606,8 +606,9 @@ fn the_change_delta_takes_pull_request_comments_matched_by_the_issue_link() {
 fn the_change_delta_reads_the_body_and_closes_of_this_project() {
     let mut node = pr_node(9, S2);
     node["body"] = json!("The work.\n\nCloses #7\n\n<!-- tehas:finish issue=9 result=opened -->");
-    node["closingIssuesReferences"] = json!({"totalCount": 1, "nodes": [
+    node["closingIssuesReferences"] = json!({"totalCount": 2, "nodes": [
         {"number": 7, "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+        {"number": 7, "repository": {"databaseId": 8002, "nameWithOwner": "octo/tools"}},
     ]});
     let mut host = Fake::default()
         .with("deltas.changes", body(&changes_page(vec![node], None)))
@@ -628,8 +629,10 @@ fn the_change_delta_reads_the_body_and_closes_of_this_project() {
         change.says_closes
     );
     assert!(
-        matches!(change.closes.as_slice(), [RefBlueprintNo::Here(no)] if no == "7"),
-        "the reference to 7 of the answered project is named here: {:?}",
+        matches!(change.closes.as_slice(), [RefBlueprintNo::Here(no), RefBlueprintNo::Elsewhere(at)]
+            if no == "7" && at.project == "octo/tools" && at.item == "7"),
+        "the reference to 7 of the answered project is named here, \
+         and 7 of another project stays elsewhere: {:?}",
         change.closes
     );
 }
