@@ -470,6 +470,10 @@ pub fn guard_text_of(text: &str, item: u64) -> Did<()> {
 /// the item the stored `body` holds kept where it stood, as the site
 /// holds it. None when the body would not change.
 ///
+/// - A stored body whose read text holds marker syntax
+///   [`guard_text_of`] would not take back given again, one in a quote
+///   or code, another item's wrapper left open, is
+///   `Refused(Unsupported)`: the edit could not keep it.
 /// - A body with no marker of the item is `text` itself, as given.
 /// - A body and a text with no other item's marker go by [`edit_body`],
 ///   the one edit of a marked body, byte equal to the factory's
@@ -478,10 +482,19 @@ pub fn guard_text_of(text: &str, item: u64) -> Did<()> {
 ///   stored body holds, as often, or the text forges it:
 ///   `Refused(Invalid)`. The text the read gave is replaced where it
 ///   stands once in the body, the rest kept as the site's bytes; the
-///   whole must read back as `text` and the same markers, or it is
-///   `Refused(Unsupported)`.
+///   whole must read back as `text`, trimmed as the read trims it, and
+///   the same markers, or it is `Refused(Unsupported)`.
 pub fn edit_text(body: &str, text: &str, item: u64) -> Did<Option<(String, Field)>> {
     guard_text_of(text, item)?;
+    let unsupported = || Outcome::Refused(Refusal::Unsupported);
+    let (stored, own) = crate::reads_rest::read_markers_of(body, Some(item));
+    // The stored body's marker syntax the read leaves in the text and
+    // the guard would not take back (one in a quote or code, another
+    // item's wrapper left open, one the reader does not count): the
+    // edit could not give it back, and would take it out.
+    if guard_text_of(&stored, item).is_err() {
+        return Err(unsupported());
+    }
     let (held, _) = others_split(body, item);
     let (given, _) = others_split(text, item);
     let forged = given.iter().any(|w| {
@@ -490,7 +503,6 @@ pub fn edit_text(body: &str, text: &str, item: u64) -> Did<Option<(String, Field
     if forged {
         return Err(invalid());
     }
-    let (stored, own) = crate::reads_rest::read_markers_of(body, Some(item));
     if own.is_empty() {
         return Ok(Some((text.to_string(), Field::Given(text.to_string()))));
     }
@@ -501,9 +513,12 @@ pub fn edit_text(body: &str, text: &str, item: u64) -> Did<Option<(String, Field
         };
         return edit_body(body, Some(text), &none, item);
     }
-    let unsupported = || Outcome::Refused(Refusal::Unsupported);
-    if kept(text) != text {
-        return Err(invalid());
+    // The text as the read trims it: a text the same as the read gave
+    // but for white space at its end or blank lines at its start is no
+    // change. The text itself goes as the call gave it, and the read
+    // back below holds it to read as `kept(text)`.
+    if kept(text) == stored {
+        return Ok(None);
     }
     let s = once(body, &stored).ok_or_else(unsupported)?;
     let e = s + stored.len();

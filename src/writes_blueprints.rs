@@ -393,7 +393,9 @@ pub fn comment<T: Transport>(
 /// stored body holds where they stood, as the port says ("Markers not
 /// named in `markers` are kept"): the body `markers_edit::edit_text`
 /// makes, which refuses another item's marker the stored body does not
-/// hold as `Refused(Invalid)`, after the read and with no PATCH; nothing
+/// hold as `Refused(Invalid)`, and a stored body with marker syntax the
+/// edit could not give back as `Refused(Unsupported)`, each after the
+/// read and with no PATCH; nothing
 /// given, or what leaves the revision as it is (a body that differs only
 /// by its carriage returns), sends nothing. One PATCH of what is given;
 /// one that may have landed is settled by one read: at the revision
