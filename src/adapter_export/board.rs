@@ -1056,7 +1056,7 @@ impl Aparts<'_> {
     /// it, as inconsistent; a refused request, by the host or by the
     /// site, as the ticket's refusal of that kind and never its cut, the
     /// refusal recorded once for the read. A timeout, a site that does
-    /// not answer and a spent limit are the ticket's cut too, recorded,
+    /// not answer and a spent limit are the ticket's cut, recorded,
     /// and no further apart read is asked: the queue was read whole
     /// before them, so its other issues stand. The actor signed out or
     /// forbidden is no ticket's word and ends the read: an issue moved or
