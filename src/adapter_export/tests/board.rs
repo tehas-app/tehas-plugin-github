@@ -4031,6 +4031,78 @@ fn the_notes_page_of_the_busy_queue_reads_the_newest_hundred_bodies_in_one_reque
     );
 }
 
+/// The comments a ticket marker is read from, as the ports' contract
+/// reads them (`WorkItem::ticket_comments`): where the ticket and its
+/// blueprint are one item, that blueprint's comments; else the notes.
+fn ticket_comments(work: &wit_site::WorkItem) -> &wit_site::TookComment {
+    let wit_site::TicketKey::Number(no) = &work.ticket.digest.key else {
+        return &work.notes;
+    };
+    work.blueprints
+        .iter()
+        .find(|b| &b.no == no)
+        .map_or(&work.notes, |b| &b.comments)
+}
+
+/// An issue is one item with its blueprint, so its notes window is that
+/// blueprint's comments and the item's notes stand empty, as the ports
+/// contract says. A person's blocked marker on the issue reads where
+/// every reader of the ticket's comments looks for it, with its author.
+#[test]
+fn an_open_issues_notes_are_its_blueprints_comments_and_carry_a_persons_blocked_marker() {
+    let ask = || wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 100 }),
+        ..board_ask(any_filter())
+    };
+    let text = "Waits on the other one. <!-- tehas:blocked by=12 -->";
+    let (wanted_body, wanted_markers) = crate::reads_rest::read_markers(text);
+    let blocked = serde_json::json!({
+        "__typename": "IssueComment",
+        "databaseId": 31,
+        "body": text,
+        "author": {"__typename": "User", "login": "dave", "databaseId": 104},
+        "createdAt": "2026-01-02T00:00:00Z",
+        "lastEditedAt": null,
+        "editor": null,
+    });
+    let node = noted(
+        queue_node(7, no_labels(), no_events(), no_closers(), None, None),
+        notes_conn(vec![blocked], 1, false, None),
+    );
+    let (got, _) = through(vec![reply(queue_body(&[node], 1, false))], || {
+        Board::default().open_work(ask(), 50)
+    });
+    let got = got.expect("the page answers the issue with its notes");
+    let work = got.items[0].1.as_ref().expect("the issue");
+    assert!(
+        work.notes.items.is_empty() && !work.notes.more,
+        "the ticket and its blueprint are one: the notes stand empty"
+    );
+    let comments = ticket_comments(work);
+    assert!(
+        !std::ptr::eq(comments, &work.notes),
+        "the issue's own blueprint answers its comments"
+    );
+    assert_eq!(comments.items.len(), 1, "the person's comment");
+    assert!(!comments.more, "the window holds every comment");
+    let note = &comments.items[0];
+    assert_eq!(note.id, "31");
+    let author = note.author.as_ref().expect("the author answers");
+    assert_eq!(author.login, "dave");
+    assert_eq!(author.id.as_deref(), Some("104"));
+    assert!(matches!(
+        author.kind,
+        crate::bindings::tehas::adapter::outcome::AccountKind::Person
+    ));
+    assert_eq!(note.body, wanted_body);
+    assert_eq!(note.markers.len(), wanted_markers.len());
+    assert!(
+        matches!(note.markers.as_slice(), [wit_site::Marker::Blocked(b)] if b.by.len() == 1),
+        "the blocked marker names its blocker: {:?}",
+        note.markers
+    );
+}
+
 /// No page is asked twice at the same size: the page the port answers
 /// too large is re-asked from the same cursor at 12, then 6, then the
 /// floor 5, and the mark hands on whole. Refused at the floor too, the
