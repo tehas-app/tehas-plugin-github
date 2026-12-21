@@ -996,6 +996,22 @@ pub fn read_markers_of(body: &str, item: Option<u64>) -> (String, Vec<wit_site::
     (without(body, &lines, &spans), markers)
 }
 
+/// Where each other item's marker stands in `body` read as a text of
+/// the item `item`: the wrappers [`read_markers_of`] keeps in the text
+/// because their blueprint field names a blueprint other than `item`,
+/// each from its `<!--` to the end of the words it keeps, outside a
+/// quote and code. The edit of a blueprint's body reads them with this
+/// one rule, so it takes back the text the read gave.
+pub fn others_of(body: &str, item: u64) -> Vec<(usize, usize)> {
+    let lines = lines(body);
+    let dead = dead(body, &lines);
+    wrapped(body, &lines, &dead, Some(item))
+        .into_iter()
+        .filter(|f| f.marker.is_none() && f.span.is_none())
+        .map(|f| f.shadow)
+        .collect()
+}
+
 /// `body` with every character GitHub may not read as said blanked to a
 /// space, line ends kept: the one `live_text` of the crate (the factory's
 /// `markers::live_text`, console/github/src/markers.rs:533-569), which a

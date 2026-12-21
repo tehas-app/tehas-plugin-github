@@ -11,8 +11,10 @@
 //! cases are its fixtures, inputs and expected bytes
 //! (`tests/recorded/writes_blueprints/PROVENANCE`).
 
+use github_adapter::bindings::exports::tehas::adapter::site as wit_site;
 use github_adapter::bindings::tehas::adapter::outcome as wo;
 use github_adapter::markers_edit;
+use github_adapter::reads_rest::issue as reads_issue;
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Transport};
 use github_adapter::writes_blueprints::{self as wb};
@@ -578,10 +580,15 @@ fn an_edit_at_a_stale_revision_is_a_conflict_with_no_patch() {
 
 /// in-tree :60-64, :72-77, :548, :558 and :587: a marker edit is
 /// `Unsupported` and a marked text `Invalid`, with nothing sent; a new
-/// body over a site body that holds a marker is `Unsupported` after the
-/// read alone, and a title alone is made; a pull request is `NotFound`.
+/// body over a site body that holds a marker keeps it where it stood, in
+/// one PATCH (the port: "Markers not named in `markers` are kept";
+/// tehas-app/tehas-plugin-github#325), and a title alone is made; a pull
+/// request is `NotFound`. The law was named
+/// `an_edit_with_markers_or_over_a_marked_body_sends_no_patch` while a
+/// new body over a marked body was refused; that name is gone with
+/// that rule.
 #[test]
-fn an_edit_with_markers_or_over_a_marked_body_sends_no_patch() {
+fn an_edit_with_markers_is_refused_and_a_new_body_keeps_a_stored_marker() {
     let m = mapping();
     let set = wo::MarkerEdit {
         set: vec![wo::Marker::HoldCleared],
@@ -631,16 +638,21 @@ fn an_edit_with_markers_or_over_a_marked_body_sends_no_patch() {
     let marked_body = "One page.\n\n<!-- tehas:blocked by=3 -->";
     let read = with("issue-7.json", &[("body", marked_body.into())]);
     let at = revision_of("Plan: the widget's settings page", marked_body);
-    let mut fake = host(vec![ok(200, &read), ok(200, &read)]);
+    let mut fake = host(vec![ok(200, &read), ok(200, &read), ok(200, &read)]);
     let mut w = edit_writer(&mut fake, &m, &["b"]);
     let got = wb::edit(&mut w, &"7".to_string(), None, Some("b"), &none(), &at);
-    assert_eq!(got, unsupported());
-    assert_eq!(methods(&fake), ["GET"]);
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({"body": "b\n\n<!-- tehas:blocked by=3 -->"}),
+        "the new body keeps the stored body's marker where it stood"
+    );
     let mut w = edit_writer(&mut fake, &m, &["t"]);
     let got = wb::edit(&mut w, &"7".to_string(), Some("t"), None, &none(), &at);
     assert!(got.is_ok(), "{got:?}");
-    assert_eq!(methods(&fake), ["GET", "GET", "PATCH"]);
-    assert_eq!(sent(&fake, 2), serde_json::json!({"title": "t"}));
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET", "PATCH"]);
+    assert_eq!(sent(&fake, 3), serde_json::json!({"title": "t"}));
 
     let mut fake = host(vec![ok(200, &sample("pull-8.json"))]);
     let mut w = Writer::new(&mut fake, Some(&m), None, vec!["b".into(), "8".into()]);
@@ -654,6 +666,310 @@ fn an_edit_with_markers_or_over_a_marked_body_sends_no_patch() {
     );
     assert_eq!(got, Err(Outcome::NotFound));
     assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// The factory's law blueprints::an_edit_moves_the_revision on the
+/// recorded issue 7: the blueprint read through the plugin's own read,
+/// its `body` (the port: "without our markers") with a line added, and
+/// edited with that body at the read's revision. The port keeps the
+/// markers not named, so the round trip is not refused: the issue is
+/// read once more and one PATCH goes.
+#[test]
+fn a_blueprint_read_back_and_edited_is_not_refused() {
+    let (text, before) = read_back_7();
+    let body = format!("{}\n\nEdited.", before.body);
+
+    let m = mapping();
+    let mut fake = host(vec![ok(200, &text), ok(200, &text), ok(200, &text)]);
+    let mut w = edit_writer(&mut fake, &m, &[&body]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&body),
+        &none(),
+        &before.revision,
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "the body read back, edited at the read's revision; asked {:?}",
+        methods(&fake)
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({
+            "body": "<!-- tehas:link blueprint=7 -->\r\nDo it.\r\n\r\n\
+                     <!-- tehas:finish issue=8 result=opened -->\n\nEdited."
+        }),
+        "the link marker and issue 8's finish kept where they stood"
+    );
+}
+
+/// Blueprint 7 of the recording tests/recorded/reads_issue/issues-get-7.json
+/// read through the plugin's own read: the site's answer to the edit's
+/// read of it, and the blueprint, whose `body` keeps issue 8's `finish`
+/// marker as text.
+fn read_back_7() -> (String, wit_site::Blueprint) {
+    let recording = {
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/recorded/reads_issue/issues-get-7.json");
+        std::fs::read(at).expect("the recording")
+    };
+    let mut asked = Vec::new();
+    let mut read_host = |op: &str, _: routes::Call| -> Result<reads_issue::Answered, Outcome> {
+        asked.push(op.to_string());
+        Ok(reads_issue::Answered {
+            headers: Vec::new(),
+            body: recording.clone(),
+        })
+    };
+    let depth = wit_site::Depth::Cut(wo::DepthCut { notes: 0 });
+    let before = reads_issue::blueprint(&mut read_host, "7", &depth).expect("the blueprint");
+    assert_eq!(asked, ["issues.get"]);
+    assert_eq!(
+        before.body,
+        "Do it.\r\n\r\n<!-- tehas:finish issue=8 result=opened -->"
+    );
+    // The site's answer to the edit's own read: the same issue with the
+    // `repository_url` every GitHub issue answer carries and the
+    // recording of the read leaves out, which the write holds its link
+    // to.
+    let mut site: Value = serde_json::from_slice(&recording).expect("json");
+    site["repository_url"] = "https://api.github.com/repos/acme/widget".into();
+    (site.to_string(), before)
+}
+
+/// tehas-app/tehas-plugin-github#325: the read-back body takes back
+/// only the other items' markers the stored body holds. A marker of
+/// ours the read did not give is forged and `Invalid`, with no PATCH:
+/// one of this blueprint, bare or wrapped, or one in code, with no
+/// request at all; another item's marker the stored body does not hold,
+/// or holds fewer times, after the read alone.
+#[test]
+fn a_read_back_body_that_forges_a_marker_is_refused_invalid() {
+    let (text, before) = read_back_7();
+    let m = mapping();
+    let before_read = [
+        "<!-- tehas:link blueprint=7 -->",
+        "<!-- tehas:finish issue=7 result=opened -->",
+        "tehas:finish issue=7 result=opened",
+        "`<!-- tehas:finish issue=8 result=opened -->`",
+        "<!-- tehas:finish issue=9 result=opened",
+        "<!-- tehas:blocked by=3 -->",
+        // A link's field names no blueprint of the reader's table, so
+        // the reader of 7 reads it as 7's own.
+        "<!-- tehas:link blueprint=8 -->",
+    ];
+    for forged in before_read {
+        let body = format!("{}\n\n{forged}", before.body);
+        let mut fake = host(vec![ok(200, &text), ok(200, &text)]);
+        let mut w = edit_writer(&mut fake, &m, &[&body]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some(&body),
+            &none(),
+            &before.revision,
+        );
+        assert_eq!(got, invalid(), "{forged}");
+        assert!(fake.asked.is_empty(), "{forged}");
+    }
+    let after_read = [
+        "<!-- tehas:finish issue=9 result=opened -->",
+        "<!-- tehas:finish issue=8 result=opened -->",
+        "<!-- tehas:park issue=8 -->",
+    ];
+    for forged in after_read {
+        let body = format!("{}\n\n{forged}", before.body);
+        let mut fake = host(vec![ok(200, &text), ok(200, &text)]);
+        let mut w = edit_writer(&mut fake, &m, &[&body]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some(&body),
+            &none(),
+            &before.revision,
+        );
+        assert_eq!(got, invalid(), "{forged}");
+        assert_eq!(methods(&fake), ["GET"], "{forged}");
+    }
+}
+
+/// tehas-app/tehas-plugin-github#325: markers named in `markers` with
+/// the read-back body are `Unsupported`, with nothing sent, as before.
+#[test]
+fn a_read_back_body_with_markers_named_is_unsupported() {
+    let (text, before) = read_back_7();
+    let m = mapping();
+    let body = format!("{}\n\nEdited.", before.body);
+    let set = wo::MarkerEdit {
+        set: vec![wo::Marker::HoldCleared],
+        drop: Vec::new(),
+    };
+    let drop = wo::MarkerEdit {
+        set: Vec::new(),
+        drop: vec![(wo::MarkerKind::Link, None)],
+    };
+    for edit in [set, drop] {
+        let mut fake = host(vec![ok(200, &text), ok(200, &text)]);
+        let mut w = edit_writer(&mut fake, &m, &[&body]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some(&body),
+            &edit,
+            &before.revision,
+        );
+        assert_eq!(got, unsupported());
+        assert!(fake.asked.is_empty());
+    }
+}
+
+/// The title of the sample issue 7, for the revision of a body put in
+/// its place.
+const TITLE_7: &str = "Plan: the widget's settings page";
+
+/// Blueprint 7 edited to `body` over a stored body `stored`, at the
+/// stored body's revision: the outcome and the site's fake.
+fn edit_over(stored: &str, body: &str) -> (Result<String, Outcome>, Counting) {
+    let m = mapping();
+    let read = with("issue-7.json", &[("body", stored.into())]);
+    let at = revision_of(TITLE_7, stored);
+    let mut fake = host(vec![ok(200, &read), ok(200, &read), ok(200, &read)]);
+    let mut w = edit_writer(&mut fake, &m, &[body]);
+    let got = wb::edit(&mut w, &"7".to_string(), None, Some(body), &none(), &at);
+    (got, fake)
+}
+
+/// tehas-app/tehas-plugin-github#325: a stored body that holds marker
+/// syntax the read leaves in its text and the edit could not give back
+/// (a wrapper in a code span or a quote, another item's wrapper left
+/// open, an industry wrapper on a later line) is `Unsupported` after the read, with no PATCH, as before the
+/// read-back edit: the PATCH would take those bytes out. Every case is
+/// tried before the law fails, so a failure names each one.
+#[test]
+fn a_stored_body_with_marker_syntax_the_edit_cannot_give_back_is_unsupported() {
+    let mut wrong = Vec::new();
+    for stored in [
+        "Do it.\n\n`<!-- tehas:link blueprint=7 -->`",
+        "Do it.\n\n<!-- tehas:finish issue=8 result=opened",
+        "Do it.\n\n> <!-- tehas:finish issue=8 result=opened -->",
+        "<!-- tehas:link blueprint=7 -->\nDo it.\n\n`<!-- tehas:finish issue=8 result=opened -->`",
+        "<!-- tehas:link blueprint=7 -->\nDo it.\n\n<!-- tehas:finish issue=8 result=opened",
+        "Do it.\n\n<!-- industry:hold -->",
+        "<!-- tehas:link blueprint=7 -->\nDo it.\n\n<!-- industry:hold -->",
+    ] {
+        let (got, fake) = edit_over(stored, "New");
+        if got != unsupported() || methods(&fake) != ["GET"] {
+            wrong.push((stored, got, methods(&fake)));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// tehas-app/tehas-plugin-github#325: the read-back body with a line
+/// added that ends in a line end, or with a blank line ahead of it, is
+/// the text the read trims it to: it goes in one PATCH, the markers
+/// kept where they stood, the text as the call gave it.
+#[test]
+fn a_read_back_body_with_a_line_end_or_a_blank_line_around_it_goes() {
+    let (text, before) = read_back_7();
+    let m = mapping();
+    for (body, want) in [
+        (
+            format!("{}\n\nEdited.\n", before.body),
+            "<!-- tehas:link blueprint=7 -->\r\nDo it.\r\n\r\n\
+             <!-- tehas:finish issue=8 result=opened -->\n\nEdited.\n",
+        ),
+        (
+            format!("\n{}\n\nEdited.", before.body),
+            "<!-- tehas:link blueprint=7 -->\r\n\nDo it.\r\n\r\n\
+             <!-- tehas:finish issue=8 result=opened -->\n\nEdited.",
+        ),
+    ] {
+        let mut fake = host(vec![ok(200, &text), ok(200, &text), ok(200, &text)]);
+        let mut w = edit_writer(&mut fake, &m, &[&body]);
+        let got = wb::edit(
+            &mut w,
+            &"7".to_string(),
+            None,
+            Some(&body),
+            &none(),
+            &before.revision,
+        );
+        assert_eq!(
+            got.as_deref(),
+            Ok("https://github.com/acme/widget/issues/7"),
+            "{body:?}"
+        );
+        assert_eq!(methods(&fake), ["GET", "PATCH"], "{body:?}");
+        assert_eq!(
+            sent(&fake, 1),
+            serde_json::json!({ "body": want }),
+            "{body:?}"
+        );
+    }
+    // The read-back body with only a line end added is no change.
+    let body = format!("{}\n", before.body);
+    let mut fake = host(vec![ok(200, &text), ok(200, &text)]);
+    let mut w = edit_writer(&mut fake, &m, &[&body]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&body),
+        &none(),
+        &before.revision,
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7")
+    );
+    assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// tehas-app/tehas-plugin-github#325: where another item's marker
+/// stands, the text the read gave must stand once, whole, in the stored
+/// body; a stored body with a marker of the item amid its text is
+/// `Unsupported` after the read, with no PATCH.
+#[test]
+fn a_read_text_that_does_not_stand_whole_in_the_body_is_unsupported() {
+    let stored = "<!-- tehas:finish issue=8 result=opened -->\n\n\
+                  <!-- tehas:blocked by=3 -->\n\nDo it.";
+    let (got, fake) = edit_over(
+        stored,
+        "<!-- tehas:finish issue=8 result=opened -->\n\nNew.",
+    );
+    assert_eq!(got, unsupported());
+    assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// tehas-app/tehas-plugin-github#325: a new text that changes how the
+/// kept site bytes read, here one that ends in an open code fence ahead
+/// of the item's own marker, which would then stand in code, is
+/// `Unsupported` after the read, with no PATCH.
+#[test]
+fn a_new_text_that_reshapes_the_kept_markers_is_unsupported() {
+    let stored = "Do it.\n\n<!-- tehas:finish issue=8 result=opened -->\n\n\
+                  <!-- tehas:blocked by=3 -->";
+    let body = "Do it.\n\n<!-- tehas:finish issue=8 result=opened -->\n\n```";
+    let (got, fake) = edit_over(stored, body);
+    assert_eq!(got, unsupported());
+    assert_eq!(methods(&fake), ["GET"]);
+    // The same stored body with an ordinary text goes, the marker kept.
+    let body = "Do it.\n\n<!-- tehas:finish issue=8 result=opened -->\n\nNew.";
+    let (got, fake) = edit_over(stored, body);
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({"body": format!("{body}\n\n<!-- tehas:blocked by=3 -->")})
+    );
 }
 
 /// in-tree :98-113 and :973: an edit that may have landed is settled by

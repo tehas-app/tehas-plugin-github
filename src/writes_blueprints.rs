@@ -11,7 +11,13 @@
 //! - `open`, `edit` and `comment` carry no marker. Markers given are
 //!   `Refused(Unsupported)`, a text that holds our marker syntax is
 //!   `Refused(Invalid)`, and `edit` refuses every marker edit; each with
-//!   nothing sent (bw.rs:30-36, 60-64, 126-129).
+//!   nothing sent (bw.rs:30-36, 60-64, 126-129). The one exception is
+//!   `edit`'s text: it may give back, whole, a marker of another item
+//!   that the stored body holds, as the read gave it in the body's text
+//!   (tehas-app/tehas-plugin-github#325). Since the read gives that
+//!   marker as text, the edit may also leave it out: with no marker of
+//!   the blueprint's own in the stored body, an edit can drop another
+//!   item's marker that the stored body holds.
 //! - `edit` and `comment` read the issue first, `edit_comment` the
 //!   comment. A read that fails is its outcome with nothing sent; a pull
 //!   request is `NotFound`; an answer of another issue, comment or
@@ -385,10 +391,17 @@ pub fn comment<T: Transport>(
 
 /// `blueprint_writes.edit`: the blueprint `no`'s title and body edited
 /// where it still stands at `since` (bw.rs:52-114). Every marker edit is
-/// `Refused(Unsupported)` and a marked text `Refused(Invalid)`, with
-/// nothing sent. The issue is read; at another revision it is
-/// `Conflict(Changed)` with no PATCH; a new body over a body that holds
-/// a marker is `Refused(Unsupported)`, since it would drop it; nothing
+/// `Refused(Unsupported)`, and a marked title, or a body that holds
+/// marker syntax but other items' markers whole
+/// (`markers_edit::guard_text_of`), `Refused(Invalid)`, with nothing
+/// sent. The issue is read; at another revision it is
+/// `Conflict(Changed)` with no PATCH. A new body keeps the markers the
+/// stored body holds where they stood, as the port says ("Markers not
+/// named in `markers` are kept"): the body `markers_edit::edit_text`
+/// makes, which refuses another item's marker the stored body does not
+/// hold as `Refused(Invalid)`, and a stored body with marker syntax the
+/// edit could not give back as `Refused(Unsupported)`, each after the
+/// read and with no PATCH; nothing
 /// given, or what leaves the revision as it is (a body that differs only
 /// by its carriage returns), sends nothing. One PATCH of what is given;
 /// one that may have landed is settled by one read: at the revision
@@ -409,22 +422,35 @@ pub fn edit<T: Transport>(
     if !markers.set.is_empty() || !markers.drop.is_empty() {
         return writes_rest::unsupported();
     }
-    let given: Vec<&str> = title.into_iter().chain(body).collect();
+    let given: Vec<&str> = title.into_iter().collect();
     unmarked(&given)?;
     let n = number_of(no)?;
+    // The body the read gives keeps another item's marker as text, and
+    // the edit takes it back: the port's `Blueprint.body` is "without
+    // our markers: they are in `markers`", and another item's marker is
+    // no marker of this blueprint, so it is not in `markers` and stays
+    // the blueprint's text (`reads_rest::read_markers_of`, the factory's
+    // `markers::read(body, Some(item))`). Every other marker syntax in
+    // the new body is refused here, before the read.
+    if let Some(b) = body {
+        markers_edit::guard_text_of(b, n)?;
+    }
     let (now, at) = read_before(w, n)?;
     if at != *since {
         return Err(Outcome::Conflict(Lost::Changed));
     }
-    if body.is_some() && foreign_text(&now.body) {
-        return writes_rest::unsupported();
-    }
+    // The stored body's markers kept where they stood, and each other
+    // item's marker the new body holds one the stored body holds.
+    let edited = match body {
+        Some(b) => markers_edit::edit_text(&now.body, b, n)?,
+        None => None,
+    };
     let mut fields = Vec::new();
     if let Some(t) = title {
         fields.push(("title", Field::Given(t.to_string())));
     }
-    if let Some(b) = body {
-        fields.push(("body", Field::Given(b.to_string())));
+    if let Some((_, field)) = &edited {
+        fields.push(("body", field.clone()));
     }
     if fields.is_empty() {
         return Ok(now.link);
@@ -437,7 +463,9 @@ pub fn edit<T: Transport>(
         taken: None,
     };
     let final_title = title.unwrap_or(now.title.as_deref().unwrap_or_default());
-    let final_body = body.unwrap_or(&now.body);
+    let final_body = edited
+        .as_ref()
+        .map_or(now.body.as_str(), |(b, _)| b.as_str());
     let sent = revision_of(final_title, final_body);
     // What the bytes say is the change: a title and a body that equal
     // the blueprint's once every CRLF is made an LF are no change,
