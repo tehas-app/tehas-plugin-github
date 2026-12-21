@@ -590,6 +590,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "an_excessive_pagination_queue_page_is_refused_invalid",
     "an_unknown_type_on_the_queue_page_is_an_unknown_refusal",
     "a_type_that_is_no_plain_word_on_the_queue_page_is_unnamed",
+    "an_apart_read_the_site_refuses_is_that_tickets_refusal_never_its_cut",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

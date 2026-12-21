@@ -5053,9 +5053,10 @@ fn refused_once(handle: &Board) {
 }
 
 /// A refused apart read is the word of the one ticket it was asked for:
-/// that ticket is unread, on the first page of its walk and on a later
-/// one, never read as whole with a part of its history, and the tickets
-/// before and after it answer, another busy one among them.
+/// that ticket answers the refusal, never a cut, on the first page of
+/// its walk and on a later one, never read as whole with a part of its
+/// history, and the tickets before and after it answer, another busy one
+/// among them.
 #[test]
 fn a_refused_apart_read_leaves_its_ticket_unread_and_the_queue_answers() {
     let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
@@ -5087,16 +5088,17 @@ fn a_refused_apart_read_leaves_its_ticket_unread_and_the_queue_answers() {
         );
         assert_eq!(
             whole_and_cut(&got),
-            (vec!["6", "8", "9"], vec!["7"]),
-            "the refused ticket alone is unread"
+            (vec!["6", "8", "9"], vec![]),
+            "the refused ticket alone is not whole, and none is cut"
         );
+        assert_eq!(not_whole(&got), [refused_word("7")]);
         refused_once(&handle);
     }
 }
 
-/// Refused notes of one ticket are its own word too, on both roads that
-/// ask them apart: the whole depth, and the page refused for its size at
-/// the floor.
+/// Refused notes of one ticket are its own word too, its refusal and
+/// never a cut, on both roads that ask them apart: the whole depth, and
+/// the page refused for its size at the floor.
 #[test]
 fn refused_notes_of_one_ticket_leave_it_unread_and_the_queue_answers() {
     let all = wit_site::BoardAsk {
@@ -5117,15 +5119,103 @@ fn refused_notes_of_one_ticket_leave_it_unread_and_the_queue_answers() {
         refused_once(&handle);
         assert_eq!(
             whole_and_cut(&got),
-            (vec!["1", "3"], vec!["2"]),
-            "the ticket whose notes were refused alone is unread"
+            (vec!["1", "3"], vec![]),
+            "the ticket whose notes were refused alone is not whole, and none is cut"
         );
+        assert_eq!(not_whole(&got), [refused_word("2")]);
     }
 }
 
-/// Two issues refused in one read, in their events or in their notes, are
-/// each unread, and the read reports the refusal once. The issue between
-/// them is still asked and answers.
+/// The key and the world's word of each item that does not answer whole.
+fn not_whole(got: &wit_site::OpenWork) -> Vec<(String, String)> {
+    got.items
+        .iter()
+        .filter_map(|(key, item)| {
+            let key = match key {
+                wit_site::TicketKey::Number(word) | wit_site::TicketKey::Key(word) => word.clone(),
+            };
+            item.as_ref().err().map(|outcome| (key, word(outcome)))
+        })
+        .collect()
+}
+
+/// An apart read GitHub answers with errors at the top level and no
+/// data is the site's refusal of that one ticket's read: the ticket
+/// answers the refusal it got, never `Unread(Cut)`, which says its
+/// answer is longer than its bound. Its neighbours answer whole, and
+/// the refusal is recorded once for the read. So on the history's
+/// first page, on a later one, and on the notes read apart.
+#[test]
+fn an_apart_read_the_site_refuses_is_that_tickets_refusal_never_its_cut() {
+    use super::handle::refused_answers::{EXCESSIVE_PAGINATION, UNKNOWN_KIND};
+    let label = crate::table::label(&wit_site::Mark::Epic).expect("the epic has a label");
+    let busy = |no: u64| carrying(label, no, vec![at(label, "2026-01-02T00:00:00Z", true)]);
+    let plain = |no: u64| queue_node(no, no_labels(), no_events(), no_closers(), None, None);
+    let events = |no: u64, earlier: bool| {
+        reply(events_last(
+            no,
+            vec![marked(label, "L1", "2026-01-03T00:00:00Z", false)],
+            earlier,
+            earlier.then_some("c_back"),
+        ))
+    };
+    for (body, refusal) in [
+        (EXCESSIVE_PAGINATION, Refusal::Invalid),
+        (UNKNOWN_KIND, Refusal::Unknown),
+    ] {
+        let refused = || reply(body.to_vec());
+        let mut roads = Vec::new();
+        for walk in [vec![refused()], vec![events(7, true), refused()]] {
+            let mut replies = vec![reply(queue_body(
+                &[plain(6), busy(7), busy(8), plain(9)],
+                4,
+                false,
+            ))];
+            replies.extend(walk);
+            replies.push(events(8, false));
+            roads.push((history_ask(), replies, "7", vec!["6", "8", "9"]));
+        }
+        let all = wit_site::BoardAsk {
+            depth: world::Depth::All,
+            ..board_ask(any_filter())
+        };
+        let notes = vec![
+            reply(queue_body(&quiet_pages(1, 3), 3, false)),
+            twin_of(1),
+            refused(),
+            twin_of(3),
+        ];
+        roads.push((all, notes, "2", vec!["1", "3"]));
+        let want = outcome_word(Outcome::Refused(refusal));
+        for (ask, replies, no, whole) in roads {
+            let handle = Board::default();
+            let (got, _) = through(replies, || handle.open_work(ask, 50));
+            let got = got.expect("the queue answers beside the refused ticket");
+            assert_eq!(
+                not_whole(&got),
+                [(no.to_string(), want.clone())],
+                "the refused ticket alone answers, with the refusal it got"
+            );
+            assert_eq!(whole_and_cut(&got), (whole, vec![]), "none is cut");
+            let rows = Board::take_reports(&handle);
+            assert_eq!(rows.len(), 1, "the refusal is reported");
+            assert_eq!(rows[0].calls, 1, "once for the read");
+            assert_eq!(word(&rows[0].outcome), want);
+        }
+    }
+}
+
+/// The item of the key, answering the host's refusal of its request.
+fn refused_word(no: &str) -> (String, String) {
+    (
+        no.to_string(),
+        outcome_word(Outcome::Refused(Refusal::Invalid)),
+    )
+}
+
+/// Two issues refused in one read, in their events or in their notes,
+/// each answer the refusal, and the read reports the refusal once. The
+/// issue between them is still asked and answers.
 #[test]
 fn two_refused_issues_of_one_read_are_reported_once() {
     let histories = (Project::of(4, [(1, 2), (2, 2), (3, 2)]), poll_ask());
@@ -5145,7 +5235,8 @@ fn two_refused_issues_of_one_read_are_reported_once() {
             || handle.open_work(ask, 50),
         );
         let got = got.expect("the queue answers beside the refused issues");
-        assert_eq!(whole_and_cut(&got), (vec!["2", "4"], vec!["1", "3"]));
+        assert_eq!(whole_and_cut(&got), (vec!["2", "4"], vec![]));
+        assert_eq!(not_whole(&got), [refused_word("1"), refused_word("3")]);
         let refused = |no: &str| {
             let of = |r: &&Outbound| question_of(r).1.get("number").is_some_and(|n| n == no);
             asked.iter().filter(of).count()
