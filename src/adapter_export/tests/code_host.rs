@@ -738,6 +738,35 @@ fn the_archive_follows_the_recorded_redirect_to_the_store() {
     );
 }
 
+/// The archive's request leaves with the media type GitHub's REST
+/// reference gives the tarball endpoint, `application/vnd.github+json`:
+/// the endpoint answers it with the redirect to the code store, and
+/// answers `application/octet-stream` with a 415, so no archive is
+/// read (tehas-app/tehas-plugin-github#336). The component builds the
+/// request with no header; the host sends it with its sink row's own
+/// accept and keeps it on the hop to the store.
+#[test]
+fn the_archive_asks_with_the_media_type_github_gives_the_tarball() {
+    use super::recorded_transport::{mapping, sink_headers};
+    let (got, asked) = through(Vec::new(), || {
+        CodeHost::default().archive(
+            "0123456789abcdef0123456789abcdef01234567".to_string(),
+            "1048576".to_string(),
+        )
+    });
+    let got = got.expect("the tarball request");
+    assert!(asked.is_empty(), "the component asks nothing for the sink");
+    let headers = sink_headers(&mapping(), &got).expect("a sink row names the tarball request");
+    assert_eq!(
+        headers,
+        vec![(
+            "accept".to_string(),
+            "application/vnd.github+json".to_string()
+        )],
+        "the tarball request leaves with GitHub's own media type, not the one it answers with 415"
+    );
+}
+
 // The recent tags over the time-ordered document, five laws over
 // recorded answers: the timed tags in the document's order, the
 // untimed after them, the cut to the first asked with `more` the page

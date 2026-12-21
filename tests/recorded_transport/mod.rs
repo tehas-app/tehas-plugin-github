@@ -1115,6 +1115,34 @@ pub fn follow(
     })
 }
 
+/// The headers the host sends a download with, `request` being the
+/// request the component built for a sink: the mirror of the host's
+/// `request_sink` at tehas-app/tehas-factory#5557
+/// (console/adapter/src/host.rs). The host finds the sink row of the
+/// table that names the request's origin, method and template, drops
+/// any `accept` the request wore and sends the row's own `accept`; the
+/// gate keeps those headers on every redirect hop of the download
+/// (console/adapter-api/src/http.rs), so the store hop leaves with the
+/// same `accept`. None where no sink row names the request: the host
+/// refuses it before its first byte.
+pub fn sink_headers(m: &routes::Mapping, request: &Outbound) -> Option<Vec<(String, String)>> {
+    let row = m.routes.iter().find(|r| {
+        r.kind == routes::Kind::Sink
+            && r.origin == request.origin
+            && r.method.as_deref() == Some(request.method.as_str())
+            && r.path.as_deref() == Some(request.path.as_str())
+    })?;
+    let accept = row.accept.clone().filter(|a| !a.is_empty())?;
+    let mut headers: Vec<(String, String)> = request
+        .headers
+        .iter()
+        .filter(|(k, _)| !k.eq_ignore_ascii_case("accept"))
+        .cloned()
+        .collect();
+    headers.push(("accept".to_string(), accept));
+    Some(headers)
+}
+
 /// Whether the filled `path` is one the route could fill: as many
 /// segments, each literal one equal in any case, each variable's
 /// segment the host's word where the host fills it and of its type
