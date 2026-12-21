@@ -166,9 +166,13 @@ fn instance() -> Instance {
 
 // The answer shapes, in the site's own words.
 
-/// One page of the issues connection of the deltas' question.
+/// One page of the issues connection of the deltas' question, with
+/// the count the question selects: these nodes, and one more where a
+/// next page follows (the delta reads no count).
 fn issues_page(nodes: Vec<Value>, next: Option<&str>) -> Value {
+    let total = nodes.len() + usize::from(next.is_some());
     json!({"data": {"repository": {"databaseId": 7001, "issues": {
+        "totalCount": total,
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -194,16 +198,20 @@ fn issue_node(number: u64, updated: &str, text: &str, closed: Option<&str>) -> V
         "subIssues": parts(vec![], 0)})
 }
 
-/// One page of the pull requests connection of the changes delta.
+/// One page of the pull requests connection of the changes delta, with
+/// the count the question selects: these nodes, and one more where a
+/// next page follows (the delta reads no count).
 fn changes_page(nodes: Vec<Value>, next: Option<&str>) -> Value {
+    let total = nodes.len() + usize::from(next.is_some());
     json!({"data": {"repository": {"databaseId": 7001, "pullRequests": {
+        "totalCount": total,
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
 }
 
-/// One pull request node of it, in the whole shape the document
-/// selects, open on a clean merge.
+/// One pull request node of it, with every field the document selects,
+/// open on a clean merge from a branch of this repository by a member.
 fn pr_node(number: u64, updated: &str) -> Value {
     json!({"number": number, "title": format!("Change {number}"),
         "url": format!("https://github.com/acme/widget/pull/{number}"),
@@ -217,7 +225,9 @@ fn pr_node(number: u64, updated: &str) -> Value {
         "mergedAt": null, "closedAt": null,
         "additions": 3, "deletions": 1, "changedFiles": 1,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
-        "editor": null, "mergedBy": null, "mergeCommit": null, "renames": {"nodes": []},
+        "authorAssociation": "MEMBER",
+        "editor": null, "mergedBy": null, "mergeCommit": null,
+        "headRepository": {"databaseId": 7001}, "renames": {"nodes": []},
         "body": format!("The work of change {number}."),
         "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": 0, "nodes": []}})

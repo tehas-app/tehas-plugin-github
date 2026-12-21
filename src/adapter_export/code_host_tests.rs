@@ -867,9 +867,12 @@ fn name_the_project() {
 }
 
 /// One page of the deltas' pull requests question, its next cursor
-/// beside it.
+/// beside it, with the count the question selects: these nodes, and one
+/// more where a next page follows (the delta reads no count).
 fn delta_changes_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
+    let total = nodes.len() + usize::from(next.is_some());
     serde_json::json!({"data": {"repository": {"databaseId": 7001, "pullRequests": {
+        "totalCount": total,
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -877,7 +880,8 @@ fn delta_changes_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<
     .into_bytes()
 }
 
-/// One pull request node of it, open on a clean merge.
+/// One pull request node of it, with every field the question selects,
+/// open on a clean merge from a branch of this repository by a member.
 fn delta_pr_node(number: u64, updated: &str) -> serde_json::Value {
     serde_json::json!({"number": number, "title": format!("Change {number}"),
         "url": format!("https://github.com/acme/widget/pull/{number}"),
@@ -891,7 +895,9 @@ fn delta_pr_node(number: u64, updated: &str) -> serde_json::Value {
         "mergedAt": null, "closedAt": null,
         "additions": 3, "deletions": 1, "changedFiles": 1,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
-        "editor": null, "mergedBy": null, "mergeCommit": null, "renames": {"nodes": []},
+        "authorAssociation": "MEMBER",
+        "editor": null, "mergedBy": null, "mergeCommit": null,
+        "headRepository": {"databaseId": 7001}, "renames": {"nodes": []},
         "body": format!("The work of change {number}."),
         "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": 0, "nodes": []}})
