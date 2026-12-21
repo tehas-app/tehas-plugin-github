@@ -1,0 +1,12 @@
+{
+  "operation": "Viewer",
+  "kind": "graphql",
+  "method": "POST",
+  "path": "/graphql",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "order": 770
+}

@@ -111,14 +111,20 @@ pub fn word(label: &str) -> Option<Mark> {
 
 /// Whether `name` is a mark name a project may give its own mark: ASCII
 /// letters, digits, `-`, `_`, `:`, `.`, `/` and spaces, one to fifty of
-/// them. A name outside the rule names nothing: it is no word of the
-/// site, and a read of it is no label.
+/// them, and every part between two slashes stands whole: none empty,
+/// none the lone dot nor its double, the rule of one path segment of
+/// the host (#305). A name outside the rule names nothing: it is no
+/// word of the site, and a read of it is no label; the road that takes
+/// a label off refuses the very same broken names.
 pub fn is_mark_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 50
         && name.bytes().all(|b| {
             b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':' | b'.' | b'/' | b' ')
         })
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 /// One label the factory makes of a mark: the mark, keyed, and the

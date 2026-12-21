@@ -21,12 +21,28 @@
 //!   [`Field::Given`], [`Field::Givens`] and [`Piece::Given`] is one of
 //!   those words, whole and byte for byte; the rest are the code's own
 //!   words ([`Field::Word`], [`Field::Words`], [`Piece::Word`],
-//!   [`Field::Flag`]). A value that is no word of the call, or a key
+//!   [`Field::Flag`], [`Field::Null`]). A value that is no word of the call, or a key
 //!   named twice, is `Refused(Invalid)` before the send: no byte read
 //!   from the site, or made up, reaches a body.
 //! - A path value ([`Write::arguments`]) is held the same way: each is
 //!   one of the call's words, whole, or the write is `Refused(Invalid)`
-//!   before the send.
+//!   before the send. The one admitted exception is the figure of the
+//!   single path row of the carrier table: that one variable of that
+//!   one route takes the decimal word of a whole number above zero that
+//!   the row-named reading answered on this call, and nothing else
+//!   ever travels a path on the strength of a read word.
+//! - Two kinds carry the word one of this call's reads answered, each
+//!   bound to that read the way [`Piece::Kept`] binds to its read
+//!   ([`crate::routes::CARRIED`]): [`Field::Login`] the login an
+//!   account read answered, as the one item of an assignees list, and
+//!   [`Field::Figure`] a figure an issue read answered its `id` by, a
+//!   JSON number of the code's own. Each passes only into the write its
+//!   row pairs with its read, and only where the fold holds the word to
+//!   the reading its row names: the row's read, asked by its own
+//!   argument and not by the item the write itself binds, its answer
+//!   this very word, and no reading of those arguments answering
+//!   another. A carrier whose read answered no word, or whose reading
+//!   the row does not name, is `Refused(Invalid)` before the send.
 //! - A call's typed markers give words through a pure [`Render`] the
 //!   export applies ([`marker_words`]): the marker bytes a note or a
 //!   comment carries count as the call's because they are a function of
@@ -47,7 +63,7 @@
 //! drive it over the shell in the component and over a counting fake in
 //! their laws.
 
-use tehas_ports::{Outcome, Pool, Refusal, Sent};
+use tehas_ports::{Outcome, Passing, Pool, Refusal, Sent};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::routes::{self, Call, Kind, Mapping};
@@ -102,6 +118,113 @@ fn same_item(read: &str, read_args: &[(String, String)], write: &Write) -> bool 
 /// arguments, and its answer's `body`.
 type Stored = (String, Vec<(String, String)>, String);
 
+/// One word this call's read answered for a carrier: the read's
+/// operation, the arguments the read was asked by, the word (a text
+/// whole or a figure's decimal word), and whether the answer held it as
+/// a JSON number. The arguments ride with the word so the fold can bind
+/// a send to the reading its row names, the way [`Stored`] keeps them
+/// for [`Piece::Kept`]. A path figure is only ever the decimal word of
+/// a JSON number, so the fold reads this flag on the one path row.
+struct Carried {
+    operation: String,
+    arguments: Vec<(String, String)>,
+    word: String,
+    number: bool,
+}
+
+/// The word the answer `v` carries for the read `operation`, by the
+/// [`crate::routes::CARRIED`] table: the row's field of the answer,
+/// held whole as text or as the decimal word of a whole number, and
+/// whether the answer held it as a JSON number. None where the read
+/// names no row or the answer holds no word there.
+fn carried_word(operation: &str, v: &serde_json::Value) -> Option<(String, bool)> {
+    let field = routes::read_field(operation)?;
+    match v.get(field)? {
+        serde_json::Value::String(word) if !word.is_empty() => Some((word.clone(), false)),
+        serde_json::Value::Number(n) if n.is_u64() => Some((n.to_string(), true)),
+        _ => None,
+    }
+}
+
+/// Whether `word` may travel the write `write` by the carrier `row`:
+/// the write's argument set is the row's whole on both sides (the body
+/// rows' write binds its item by the row's own argument, alone, and
+/// the path row's write carries exactly that argument and the position
+/// variable holding this word), one of this call's readings the row
+/// names, asked by the row's own argument, answered this very word, a
+/// path figure only ever the decimal word of a whole number above zero
+/// that an answer held as a JSON number; that reading is not of the
+/// item the write binds (its argument value is no equal of the bound
+/// one, so the word of one item never travels the other's send); and no
+/// reading the row names, asked by the same arguments as a reading that
+/// gave the word, answered another. This is the fold of tehas-app/
+/// tehas-plugin-github#198 item 3: the row names the reading, not just
+/// the reader.
+fn carried_holds(carried: &[Carried], row: &routes::Carrier, write: &Write, word: &str) -> bool {
+    let on_path = matches!(row.position, routes::Position::Path(_));
+    // The write's own side of the pair, whole.
+    let bound = match row.position {
+        routes::Position::Body(_) => {
+            let [(name, bound)] = write.arguments.as_slice() else {
+                return false;
+            };
+            if *name != row.write_arg {
+                return false;
+            }
+            bound
+        }
+        routes::Position::Path(var) => {
+            // One figure, one position, one send: the figure's write
+            // names nothing but its bound item and the figure itself.
+            if write.arguments.len() != 2 || !decimal_figure(word) {
+                return false;
+            }
+            match (
+                write.arguments.iter().find(|(n, _)| n == row.write_arg),
+                write.arguments.iter().find(|(n, v)| n == var && v == word),
+            ) {
+                (Some((_, bound)), Some(_)) => bound,
+                _ => return false,
+            }
+        }
+    };
+    // The readings the row names: the row's read, asked by its one
+    // argument.
+    let named: Vec<&Carried> = carried
+        .iter()
+        .filter(|c| {
+            c.operation == row.read && c.arguments.len() == 1 && c.arguments[0].0 == row.read_arg
+        })
+        .collect();
+    // The readings that gave the word, none of them of the bound item,
+    // a path figure answered as a JSON number alone.
+    let gave: Vec<&Carried> = named
+        .iter()
+        .filter(|c| c.word == word && (!on_path || c.number) && c.arguments[0].1 != *bound)
+        .copied()
+        .collect();
+    if gave.is_empty() {
+        return false;
+    }
+    // Two readings the row names, asked by identical arguments,
+    // answering different words: refused.
+    gave.iter().all(|c| {
+        named
+            .iter()
+            .all(|n| n.arguments != c.arguments || n.word == word)
+    })
+}
+
+/// Whether `word` is the decimal word of a whole number above zero as
+/// [`crate::writes_tickets::item_id_of`] reads one: digits alone, no
+/// leading zero, no sign, and the word of the number itself. A string
+/// of digits is not such a word on its own, the answer having to hold
+/// the figure as a JSON number besides (the fold's reading side).
+fn decimal_figure(word: &str) -> bool {
+    word.parse::<u64>()
+        .is_ok_and(|n| n > 0 && n.to_string() == word)
+}
+
 /// One value of a write's body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -119,6 +242,23 @@ pub enum Field {
     Words(Vec<&'static str>),
     /// A flag of the code's own: a JSON boolean.
     Flag(bool),
+    /// A null of the code's own: a JSON null. GitHub takes a thing off
+    /// by null alone, so this is the one way a write names a field it
+    /// clears: a ticket's target taken off and its type taken off.
+    Null,
+    /// The login an account read answered on this call, whole, as the
+    /// one item of the assignees list of the write
+    /// [`crate::routes::CARRIED`] pairs with that read: a JSON array of
+    /// the one string. Refused before the send when the read answered
+    /// no login, or another one, or when the fold does not bind it to
+    /// the reading its row names.
+    Login(String),
+    /// A figure an issue read answered its `id` by, of the code's own:
+    /// a JSON number, into the write [`crate::routes::CARRIED`] pairs
+    /// with that read. Refused before the send when the read answered
+    /// no figure, or another one, or when the fold does not bind it to
+    /// the reading its row names.
+    Figure(u64),
 }
 
 /// A pure render of one typed marker to the bytes a body carries, or
@@ -218,6 +358,10 @@ pub struct Writer<'a, T: Transport> {
     /// The stored body of each item this call read before a write: the
     /// read's operation, its arguments, and its answer's `body`.
     read: Vec<Stored>,
+    /// The word each of this call's reads answered for a carrier, by
+    /// the [`crate::routes::CARRIED`] table: the read's operation, the
+    /// arguments it was asked by, and its answer's word.
+    carried: Vec<Carried>,
 }
 
 impl<'a, T: Transport> Writer<'a, T> {
@@ -242,6 +386,7 @@ impl<'a, T: Transport> Writer<'a, T> {
             asked: 0,
             unsettled: None,
             read: Vec::new(),
+            carried: Vec::new(),
         }
     }
 
@@ -274,21 +419,34 @@ impl<'a, T: Transport> Writer<'a, T> {
             return Err(Outcome::Refused(Refusal::Unsupported));
         };
         let mut stored = None;
+        let mut carried = None;
         let got = read_once(
             self.host,
             mapping,
             operation,
             call,
             |status, headers, body| {
-                stored = serde_json::from_slice::<serde_json::Value>(body)
-                    .ok()
+                let v = serde_json::from_slice::<serde_json::Value>(body).ok();
+                stored = v
+                    .as_ref()
                     .and_then(|v| v.get("body").and_then(|b| b.as_str()).map(str::to_string));
+                carried = v.as_ref().and_then(|v| carried_word(operation, v));
                 read(status, headers, body)
             },
         );
-        if let (Ok(_), Some(stored)) = (&got, stored) {
-            self.read
-                .push((operation.to_string(), call.arguments.clone(), stored));
+        if got.is_ok() {
+            if let Some(stored) = stored {
+                self.read
+                    .push((operation.to_string(), call.arguments.clone(), stored));
+            }
+            if let Some((word, number)) = carried {
+                self.carried.push(Carried {
+                    operation: operation.to_string(),
+                    arguments: call.arguments.clone(),
+                    word,
+                    number,
+                });
+            }
         }
         got
     }
@@ -306,8 +464,11 @@ impl<'a, T: Transport> Writer<'a, T> {
     /// read. Done is the value; not sent is `Unavailable { sent: No }`
     /// with the passing failure the write met; anything else stays
     /// `sent: Maybe`. Every other failure is the write's answer as it is.
-    /// A write past the writer's cap is `Refused(Unsupported)` before the
-    /// send, by the one rule of the cap, `routes::writes_over`.
+    /// A write past the writer's cap reaches no sender, by the one rule
+    /// of the cap, `routes::writes_over`: `Refused(Unsupported)` where
+    /// this call has sent no write yet, and a write that may have landed
+    /// where one has gone already, the call holding a write the site
+    /// has.
     pub fn send_settled<V>(
         &mut self,
         write: &Write,
@@ -327,10 +488,24 @@ impl<'a, T: Transport> Writer<'a, T> {
         let mut planned = self.made.clone();
         planned.push(would.clone());
         if routes::writes_over(|op| mapping.is_write(op), self.most, &planned).is_some() {
-            return Err(Outcome::Refused(Refusal::Unsupported));
+            // The cap stops the write; what it says depends on whether
+            // this call has already sent one. With none gone, the call
+            // is refused outright. With a write already made, the call
+            // holds a write the site has: the answer is a write that may
+            // have landed, never the refusal of a write that sent
+            // nothing, so the caller goes back and reads instead of
+            // taking the call for nothing done.
+            return Err(if self.made.is_empty() {
+                Outcome::Refused(Refusal::Unsupported)
+            } else {
+                Outcome::Unavailable {
+                    why: Passing::Unreachable,
+                    sent: Sent::Maybe,
+                }
+            });
         }
-        let request =
-            outbound(mapping, write, &self.given, &self.read).map_err(Outcome::Refused)?;
+        let request = outbound(mapping, write, &self.given, &self.read, &self.carried)
+            .map_err(Outcome::Refused)?;
         self.made.push(would);
         self.asked = self.asked.saturating_add(1);
         let met = match self.host.request(&request) {
@@ -380,6 +555,7 @@ fn outbound(
     write: &Write,
     given: &[String],
     read: &[Stored],
+    carried: &[Carried],
 ) -> Result<transport::Outbound, Refusal> {
     let is_rest_write = mapping.route(write.operation).is_some_and(|route| {
         route.kind == Kind::Rest && route.method.as_deref().is_some_and(|m| m != "GET")
@@ -389,12 +565,33 @@ fn outbound(
     }
     // A path value is one of the call's words, whole, as a body's is: no
     // byte read from the site, or made up, picks what a write reaches.
-    if write
-        .arguments
-        .iter()
-        .any(|(_, value)| !given.iter().any(|g| g == value))
-    {
+    // The one exception is the figure of the single path row the carrier
+    // table names for this write, if it has one: that argument is exempt
+    // from the call's words alone, and the fold below holds it to its
+    // row-named reading, refusing the send before any byte goes out.
+    let path = routes::path_row(write.operation);
+    let carried_var = path.map(|row| match row.position {
+        routes::Position::Path(var) => var,
+        routes::Position::Body(_) => "",
+    });
+    if write.arguments.iter().any(|(name, value)| {
+        Some(name.as_str()) != carried_var && !given.iter().any(|g| g == value)
+    }) {
         return Err(Refusal::Invalid);
+    }
+    if let Some(row) = path {
+        // One figure, one position, one send: the remove route carries
+        // no body, and its figure is only the word its row-named
+        // reading answered.
+        let word = write
+            .arguments
+            .iter()
+            .find(|(name, _)| Some(name.as_str()) == carried_var)
+            .map(|(_, value)| value.as_str());
+        match (word, &write.body) {
+            (Some(word), None) if carried_holds(carried, row, write, word) => {}
+            _ => return Err(Refusal::Invalid),
+        }
     }
     let body = match &write.body {
         None => None,
@@ -404,7 +601,7 @@ fn outbound(
                 .filter(|(op, arguments, _)| same_item(op, arguments, write))
                 .map(|(_, _, body)| body.as_str())
                 .collect();
-            Some(body_of(fields, given, &stored).ok_or(Refusal::Invalid)?)
+            Some(body_of(fields, given, &stored, write, carried).ok_or(Refusal::Invalid)?)
         }
     };
     let call = Call {
@@ -418,9 +615,16 @@ fn outbound(
 }
 
 /// The body's bytes, a JSON object of `fields`, or None when a value is
-/// no word of `given`, a kept piece no body of `stored` holds, or a key
-/// is named twice.
-fn body_of(fields: &[(&'static str, Field)], given: &[String], stored: &[&str]) -> Option<Vec<u8>> {
+/// no word of `given`, a kept piece no body of `stored` holds, a carrier
+/// no reading the write's row names answered for this write, or a key is
+/// named twice.
+fn body_of(
+    fields: &[(&'static str, Field)],
+    given: &[String],
+    stored: &[&str],
+    write: &Write,
+    carried: &[Carried],
+) -> Option<Vec<u8>> {
     let of_the_call = |word: &String| given.iter().any(|g| g == word);
     let mut object = serde_json::Map::new();
     for (key, field) in fields {
@@ -446,7 +650,22 @@ fn body_of(fields: &[(&'static str, Field)], given: &[String], stored: &[&str]) 
             Field::Word(word) => serde_json::Value::from(*word),
             Field::Words(words) => serde_json::Value::from(words.clone()),
             Field::Flag(flag) => serde_json::Value::from(*flag),
-            Field::Given(_) | Field::Givens(_) => return None,
+            Field::Null => serde_json::Value::Null,
+            Field::Login(word)
+                if routes::body_row(write.operation, key).is_some_and(|row| {
+                    row.field == "login" && carried_holds(carried, row, write, word)
+                }) =>
+            {
+                serde_json::Value::from(vec![word.as_str()])
+            }
+            Field::Figure(figure)
+                if routes::body_row(write.operation, key).is_some_and(|row| {
+                    row.field == "id" && carried_holds(carried, row, write, &figure.to_string())
+                }) =>
+            {
+                serde_json::Value::from(*figure)
+            }
+            Field::Given(_) | Field::Givens(_) | Field::Login(_) | Field::Figure(_) => return None,
         };
         if object.insert((*key).to_string(), value).is_some() {
             return None;
@@ -704,19 +923,54 @@ mod tests {
         }
     }
 
-    /// A writer capped at one write refuses a second, `Refused(Unsupported)`
-    /// with nothing sent, through the cap the harness proves
-    /// (`routes::writes_over`); a conditional follow counts like any
-    /// write; capped at two, both leave.
+    /// A writer that has sent no write yet refuses its first write past
+    /// the cap, `Refused(Unsupported)` with nothing sent, through the cap
+    /// the harness proves (`routes::writes_over`); capped at two, a write
+    /// and a conditional follow both leave.
     #[test]
     fn a_write_past_the_cap_is_refused_before_the_send() {
+        let m = mapping();
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(0);
+        assert_eq!(
+            w.send(&create("needs-work"), landed),
+            Err(Outcome::Refused(Refusal::Unsupported))
+        );
+        assert_eq!(w.asked(), 0);
+        assert!(fake.asked.is_empty(), "a write past the cap was sent");
+
+        let mut fake = host(vec![status(422, "{}"), status(200, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(2);
+        let mut first = create("needs-work");
+        first.taken = Some(422);
+        assert!(w.send(&first, landed).is_ok());
+        let follow = Write {
+            operation: "labels.update",
+            arguments: vec![("name".to_string(), "needs-work".to_string())],
+            body: Some(vec![("color", Field::Given("ff0000".to_string()))]),
+            trigger: Some(("labels.create".to_string(), 422)),
+            taken: None,
+        };
+        assert!(w.send(&follow, landed).is_ok());
+        assert_eq!(fake.asked.len(), 2);
+    }
+
+    /// A cap that trips after a write has already gone on this call
+    /// answers a write that may have landed, never the refusal of a
+    /// write that sent nothing: the call holds a write the site has, and
+    /// a caller told that nothing happened would make it again. The
+    /// refused write asks nothing, plain and conditional alike, as the
+    /// step's `stop` in `writes_tickets` holds the same rule for a whole
+    /// step.
+    #[test]
+    fn a_cap_that_trips_after_a_write_answers_a_write_that_may_have_landed() {
         let m = mapping();
         let mut fake = host(vec![status(201, "{}")]);
         let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(1);
         assert!(w.send(&create("needs-work"), landed).is_ok());
         assert_eq!(
             w.send(&create("needs-work"), landed),
-            Err(Outcome::Refused(Refusal::Unsupported))
+            Err(maybe(Passing::Unreachable))
         );
         assert_eq!(w.asked(), 1);
         assert_eq!(fake.asked.len(), 1, "a write past the cap was sent");
@@ -733,21 +987,12 @@ mod tests {
             trigger: Some(("labels.create".to_string(), 422)),
             taken: None,
         };
-        assert_eq!(
-            w.send(&follow, landed),
-            Err(Outcome::Refused(Refusal::Unsupported))
-        );
+        assert_eq!(w.send(&follow, landed), Err(maybe(Passing::Unreachable)));
         assert_eq!(
             fake.asked.len(),
             1,
             "a conditional follow past the cap was sent"
         );
-
-        let mut fake = host(vec![status(422, "{}"), status(200, "{}")]);
-        let mut w = Writer::new(&mut fake, Some(&m), None, given()).capped(2);
-        assert!(w.send(&first, landed).is_ok());
-        assert!(w.send(&follow, landed).is_ok());
-        assert_eq!(fake.asked.len(), 2);
     }
 
     /// A settle reads once: a second read in the same settle asks no
@@ -996,7 +1241,8 @@ mod tests {
         let mut w = Writer::new(&mut fake, Some(&m), None, given());
         assert_eq!(
             w.send(&create("needs-work"), landed),
-            Err(Outcome::Unread(tehas_ports::Unread::Malformed))
+            Err(Outcome::Refused(tehas_ports::Refusal::Invalid)),
+            "a 422 no write takes is read by the table, which names it the refusal for content"
         );
     }
 
@@ -1095,6 +1341,472 @@ mod tests {
         assert_eq!(w.asked(), 0, "a read is no write");
         assert_eq!(fake.asked.len(), 1);
         assert_eq!(fake.asked[0].method, "GET");
+    }
+
+    // The carriers: two kinds carry the word one of this call's reads
+    // answered, each bound to the reading and to the write its row in
+    // the carrier table (src/routes.rs) names.
+
+    /// The account read and the assignees post, the issue read and the
+    /// sub-issues post and the blocked-by post, of the laws below.
+    fn account() -> Call {
+        Call {
+            arguments: vec![("id".to_string(), "102".to_string())],
+            ..notes()
+        }
+    }
+
+    /// The issue read of the laws below, asked by the number 12: the
+    /// other item, never the one its paired write binds. A reading of
+    /// the bound item answers no carrier word the fold admits.
+    fn issue() -> Call {
+        Call {
+            arguments: vec![("number".to_string(), "12".to_string())],
+            ..notes()
+        }
+    }
+
+    fn assignees(login: &str) -> Write {
+        Write {
+            operation: "issues.assignees",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![("assignees", Field::Login(login.to_string()))]),
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    fn sub_issues(figure: u64) -> Write {
+        Write {
+            operation: "issues.sub_issues",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![("sub_issue_id", Field::Figure(figure))]),
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// The blocked-by post of issue 7 carrying a figure: the write the
+    /// new carrier row pairs with the issue read.
+    fn blocked_by(figure: u64) -> Write {
+        Write {
+            operation: "issues.wait",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![("issue_id", Field::Figure(figure))]),
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// The carrier sends the exact word its read answered, and nothing
+    /// else reaches it: another word, no read before it, and a read of
+    /// the other carrier's route are all refused before the send.
+    #[test]
+    fn a_carrier_sends_the_word_its_read_answered() {
+        let m = mapping();
+        let answer = r#"{"id": 102, "login": "Bob", "type": "User"}"#;
+        let mut fake = host(vec![status(200, answer), status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("identity.user_by_id", &account(), landed).is_ok());
+        assert_eq!(w.send(&assignees("Bob"), landed), Ok((201, b"{}".to_vec())));
+        assert_eq!(w.asked(), 1, "the read is no write");
+        assert_eq!(fake.asked.len(), 2);
+        let body: serde_json::Value =
+            serde_json::from_slice(fake.asked[1].body.as_deref().unwrap_or_default())
+                .expect("a JSON body");
+        assert_eq!(body, serde_json::json!({ "assignees": ["Bob"] }));
+        // A word the read did not answer: refused, nothing sent.
+        let mut fake = host(vec![status(200, answer), status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("identity.user_by_id", &account(), landed).is_ok());
+        assert_eq!(
+            w.send(&assignees("Alice"), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1);
+        // No read before it: refused, no request at all.
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert_eq!(
+            w.send(&assignees("Bob"), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert!(fake.asked.is_empty());
+        // The word of the other carrier's read: no pairing, refused.
+        let mut fake = host(vec![status(200, answer), status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&assignees("Bob"), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1);
+    }
+
+    /// A carrier whose read answered no word is refused before the
+    /// send: an account answer with no login and an issue answer with
+    /// no figure carry nothing, and the write never leaves.
+    #[test]
+    fn a_carrier_whose_read_answered_no_word_is_refused_before_the_send() {
+        let m = mapping();
+        let mut fake = host(vec![status(200, r#"{"id": 102, "type": "User"}"#)]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("identity.user_by_id", &account(), landed).is_ok());
+        assert_eq!(
+            w.send(&assignees("Bob"), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1, "the post was sent after all");
+        let mut fake = host(vec![status(200, r#"{"number": 7}"#)]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&sub_issues(3001230007), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1, "the post was sent after all");
+        let mut fake = host(vec![status(200, r#"{"number": 7}"#)]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&blocked_by(3001230007), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(
+            fake.asked.len(),
+            1,
+            "the blocked-by post was sent after all"
+        );
+    }
+
+    /// The figure arm sends a JSON number of the code's own: the body
+    /// holds the figure whole, not its decimal spelling in quotes.
+    #[test]
+    fn the_figure_arm_sends_a_json_number() {
+        let m = mapping();
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230007, "number": 7}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&sub_issues(3001230007), landed),
+            Ok((201, b"{}".to_vec()))
+        );
+        let sent = String::from_utf8(fake.asked[1].body.clone().unwrap()).expect("text");
+        assert_eq!(sent, r#"{"sub_issue_id":3001230007}"#);
+        // The figure the read did not answer is refused before the send.
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230007, "number": 7}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&sub_issues(1), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1);
+        // The blocked-by post is the read's other paired write: it sends
+        // the figure its read answered, as a JSON number of the code's
+        // own, and the figure it did not answer is refused before the
+        // send.
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230007, "number": 7}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&blocked_by(3001230007), landed),
+            Ok((201, b"{}".to_vec()))
+        );
+        let sent = String::from_utf8(fake.asked[1].body.clone().unwrap()).expect("text");
+        assert_eq!(sent, r#"{"issue_id":3001230007}"#);
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230007, "number": 7}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&blocked_by(1), landed),
+            Err(Outcome::Refused(Refusal::Invalid))
+        );
+        assert_eq!(fake.asked.len(), 1);
+    }
+
+    /// The fold binds each body word to the reading its row names: a
+    /// reading of the item the write itself binds gives no word, and
+    /// two readings the row names, asked by identical arguments, that
+    /// answer different words refuse the send whole. The three body
+    /// rows keep their behaviour because each of their calls runs the
+    /// named reading once, as the laws of the realms hold.
+    #[test]
+    fn the_body_rows_are_bound_to_their_named_readings() {
+        let m = mapping();
+        // The login, answered by a reading of the issue the post binds.
+        let by = |name: &str, value: &str| Call {
+            arguments: vec![(name.to_string(), value.to_string())],
+            ..notes()
+        };
+        let mut fake = host(vec![
+            status(200, r#"{"id": 7, "login": "Bob", "type": "User"}"#),
+            status(201, "{}"),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w
+            .read("identity.user_by_id", &by("id", "7"), landed)
+            .is_ok());
+        assert_eq!(
+            w.send(&assignees("Bob"), landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "a login answered by a reading of the bound item travelled"
+        );
+        assert_eq!(fake.asked.len(), 1, "the post went after all");
+        // The figure, answered by a reading of the item the post binds:
+        // the sub-issues post and the blocked-by post alike.
+        for (write, want) in [
+            (sub_issues(3001230007), "the sub-issues post went after all"),
+            (blocked_by(3001230007), "the blocked-by post went after all"),
+        ] {
+            let mut fake = host(vec![
+                status(200, r#"{"id": 3001230007, "number": 7}"#),
+                status(201, "{}"),
+            ]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+            assert!(w.read("issues.get", &by("number", "7"), landed).is_ok());
+            assert_eq!(
+                w.send(&write, landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "a figure answered by a reading of the bound item travelled"
+            );
+            assert_eq!(fake.asked.len(), 1, "{want}");
+        }
+        // Two readings the row names, asked by the same arguments and
+        // answering different figures: no send, whichever was asked.
+        for figure in [3001230007, 3001230008] {
+            let mut fake = host(vec![
+                status(200, r#"{"id": 3001230007, "number": 12}"#),
+                status(200, r#"{"id": 3001230008, "number": 12}"#),
+                status(201, "{}"),
+            ]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+            assert!(w.read("issues.get", &issue(), landed).is_ok());
+            assert!(w.read("issues.get", &issue(), landed).is_ok());
+            assert_eq!(
+                w.send(&blocked_by(figure), landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "a disputed figure travelled"
+            );
+            assert_eq!(fake.asked.len(), 2, "the post went on a disputed figure");
+        }
+    }
+
+    /// The read and the remove of the waiting list that the one path
+    /// row of the carrier table pairs, read of the registry files.
+    fn unwait_mapping() -> Mapping {
+        routes::load(&format!(
+            r#"{{"mapping":1,"origins":[{{"id":"api","host":"h","credential":"factory"}}],"routes":[{},{}]}}"#,
+            registry_route(include_str!("registry/routes/issues.get.json")),
+            registry_route(include_str!("registry/routes/issues.unwait.json")),
+        ))
+        .expect("the read and the remove the path row pairs")
+    }
+
+    /// A registry source file shown to the mapping reader sheds the
+    /// generator's placement word `order`: the committed table holds
+    /// routes of the shared keys alone, and the reader takes them at
+    /// their word (tehas-app/tehas-plugin-github#185).
+    fn registry_route(file: &str) -> String {
+        let mut value: serde_json::Value =
+            serde_json::from_str(file).expect("a registry route file reads");
+        value
+            .as_object_mut()
+            .expect("a route object")
+            .remove("order");
+        value.to_string()
+    }
+
+    /// The remove of issue 7 dropping a figure: the write the path row
+    /// pairs with the issue read, plus any arguments the laws add.
+    fn unwait(figure: &str, extra: &[(&str, &str)]) -> Write {
+        let mut arguments = vec![
+            ("no".to_string(), "7".to_string()),
+            ("issue_id".to_string(), figure.to_string()),
+        ];
+        arguments.extend(
+            extra
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string())),
+        );
+        Write {
+            operation: "issues.unwait",
+            arguments,
+            body: None,
+            trigger: None,
+            taken: None,
+        }
+    }
+
+    /// The path figure travels the remove's path alone and only as its
+    /// row-named reading answered it: no figure at all, the reading of
+    /// the very item the remove binds, a spelling that is no number
+    /// word above zero, an argument beside the pair, a body, and a
+    /// reading asked by the very arguments of a reading that answered
+    /// another figure, each refuse the send before any byte goes out.
+    #[test]
+    fn the_path_carrier_sends_only_the_figure_its_reading_answered() {
+        let m = unwait_mapping();
+        let other = r#"{"id": 3001230012, "number": 12}"#;
+        let by = |name: &str, value: &str| Call {
+            arguments: vec![(name.to_string(), value.to_string())],
+            ..notes()
+        };
+        // The figure its reading answered: one DELETE of the path row's
+        // route, with no body, and the read is no write.
+        let mut fake = host(vec![status(200, other), status(204, "")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert_eq!(
+            w.send(&unwait("3001230012", &[]), landed),
+            Ok((204, b"".to_vec()))
+        );
+        assert_eq!(w.asked(), 1, "the read is no write");
+        assert_eq!(fake.asked[1].method, "DELETE");
+        assert_eq!(
+            fake.asked[1].path,
+            "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by/{issue_id}"
+        );
+        assert!(fake.asked[1].body.is_none(), "the remove carries a body");
+        // No reading before it, and figures its reading did not answer:
+        // refused, the read is all that ever goes out.
+        let mut fake = host(vec![status(204, "")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert_eq!(
+            w.send(&unwait("3001230012", &[]), landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "a figure with no reading travelled"
+        );
+        assert!(fake.asked.is_empty());
+        let mut fake = host(vec![status(200, other), status(204, "")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        for figure in ["", "999", "3001230012x"] {
+            assert_eq!(
+                w.send(&unwait(figure, &[]), landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{figure}"
+            );
+        }
+        assert_eq!(fake.asked.len(), 1, "an unanswered figure went out");
+        // The reading of the very item the remove binds answers no
+        // figure the fold admits: the word of one item never travels
+        // the other item's send.
+        let mut fake = host(vec![
+            status(200, r#"{"id": 3001230012, "number": 7}"#),
+            status(204, ""),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &by("number", "7"), landed).is_ok());
+        assert_eq!(
+            w.send(&unwait("3001230012", &[]), landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "the bound item's own figure travelled"
+        );
+        assert_eq!(fake.asked.len(), 1, "the remove went after all");
+        // A figure that is no decimal number word above zero, though a
+        // reading answered it whole: the path admits the canonical word
+        // of a JSON number alone, so zero and a leading zero refuse.
+        for (answer, figure) in [(r#"{"id": 0, "number": 12}"#, "0"), (other, "03001230012")] {
+            let mut fake = host(vec![status(200, answer), status(204, "")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+            assert!(w.read("issues.get", &issue(), landed).is_ok());
+            assert_eq!(
+                w.send(&unwait(figure, &[]), landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{figure}"
+            );
+            assert_eq!(fake.asked.len(), 1, "{figure} went out after all");
+        }
+        // An argument beside the pair, though a word of the call, and a
+        // body, refuse the remove whole: the row's argument set is the
+        // whole write.
+        let mut fake = host(vec![status(200, other), status(204, "")]);
+        let mut w = Writer::new(
+            &mut fake,
+            Some(&m),
+            None,
+            vec!["7".to_string(), "12".to_string()],
+        );
+        assert!(w.read("issues.get", &by("number", "12"), landed).is_ok());
+        assert_eq!(
+            w.send(&unwait("3001230012", &[("number", "12")]), landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "a third argument travelled"
+        );
+        let with_body = Write {
+            body: Some(vec![("issue_id", Field::Given("3001230012".to_string()))]),
+            ..unwait("3001230012", &[])
+        };
+        assert_eq!(
+            w.send(&with_body, landed),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "a body travelled on the remove"
+        );
+        assert_eq!(fake.asked.len(), 1, "the remove went after all");
+        // Two readings the row names, asked by the same arguments and
+        // answering different figures: no send, whichever is asked.
+        let mut fake = host(vec![
+            status(200, other),
+            status(200, r#"{"id": 3001230013, "number": 12}"#),
+            status(204, ""),
+        ]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        assert!(w.read("issues.get", &issue(), landed).is_ok());
+        for figure in ["3001230012", "3001230013"] {
+            assert_eq!(
+                w.send(&unwait(figure, &[]), landed),
+                Err(Outcome::Refused(Refusal::Invalid)),
+                "{figure} travelled on a disputed reading"
+            );
+        }
+        assert_eq!(fake.asked.len(), 2, "the remove went after all");
+    }
+
+    /// The three posts stay inside the writes pool: each is a rest
+    /// `POST` of it, no read may ask one, and a send reaches the host
+    /// through the pool's one rule.
+    #[test]
+    fn the_three_posts_stay_inside_the_writes_pool() {
+        let m = mapping();
+        for operation in ["issues.assignees", "issues.sub_issues", "issues.wait"] {
+            let route = m.route(operation).expect("the committed route");
+            assert_eq!(route.kind, Kind::Rest, "{operation}");
+            assert_eq!(route.method.as_deref(), Some("POST"), "{operation}");
+            assert!(m.is_write(operation), "{operation} is no write");
+            let mut fake = host(vec![status(200, "{}")]);
+            let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+            assert_eq!(
+                w.read(operation, &issue(), landed),
+                Err(Outcome::Refused(Refusal::Unsupported)),
+                "{operation} was asked as a read"
+            );
+            assert!(fake.asked.is_empty(), "{operation} was asked of the host");
+        }
+        let mut fake = host(vec![status(201, "{}")]);
+        let mut w = Writer::new(&mut fake, Some(&m), None, vec!["7".to_string()]);
+        let write = Write {
+            operation: "issues.sub_issues",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: None,
+            trigger: None,
+            taken: None,
+        };
+        assert_eq!(w.send(&write, landed), Ok((201, b"{}".to_vec())));
+        assert_eq!(fake.asked[0].method, "POST");
     }
 
     // The call's words reach a path too, and a call's typed markers give

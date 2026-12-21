@@ -1,0 +1,25 @@
+{
+  "name": "blueprints.attachments",
+  "order": 500,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "issues.get",
+      "BodyEdit"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "attachments",
+      "operation": "issues.get",
+      "order": 495,
+      "comment": [
+        "The blueprint read at the depth of no notes; the body's files",
+        "are read out of it by the site's rule for its links, with no",
+        "request of their own."
+      ]
+    }
+  ]
+}

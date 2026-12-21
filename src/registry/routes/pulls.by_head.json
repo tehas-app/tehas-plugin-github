@@ -1,0 +1,38 @@
+{
+  "operation": "pulls.by_head",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/pulls",
+  "origin": "api",
+  "keys": [
+    [
+      "head",
+      "text(295)"
+    ],
+    [
+      "state",
+      "text(32)"
+    ],
+    [
+      "per_page",
+      "number"
+    ]
+  ],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    }
+  ],
+  "order": 130
+}

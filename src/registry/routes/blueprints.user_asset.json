@@ -1,0 +1,22 @@
+{
+  "operation": "blueprints.user_asset",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/user-attachments/assets/{id}",
+  "origin": "web",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "id",
+      "ty": "tag",
+      "source": "adapter"
+    }
+  ],
+  "order": 892
+}

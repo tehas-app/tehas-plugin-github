@@ -1,0 +1,10 @@
+{
+  "name": "blueprint-writes.open",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.create"
+    ]
+  },
+  "shim_values": []
+}

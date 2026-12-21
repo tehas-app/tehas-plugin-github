@@ -1,0 +1,19 @@
+{
+  "name": "code-host.releases",
+  "order": 30,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "code_host.releases"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "releases",
+      "operation": "code_host.releases",
+      "order": 20
+    }
+  ]
+}

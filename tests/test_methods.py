@@ -11,8 +11,12 @@ shim gives each write entry (`console/adapter-api/src/shim.rs`,
 out, so its request is refused. The laws here read the committed table
 against an explicit list of the methods this plugin serves, against the
 host's own schema (a byte copy in `tests/routes_schema/`), and against
-the gate's rules of the factory's host
-(`console/adapter/src/host/table.rs`, `console/adapter-api/src/http/`).
+the reach the plugin's manifest declares (`tehas-plugin.json`,
+`adapter.reach`): the one rule of which paths the adapter may reach.
+The manifest's reach is the rule itself, with the reach's own words; the
+vendored ports hold it to their `Reach::check` laws in the component's
+own tests (`src/routes.rs`), so this file reads the table against the
+manifest and nothing else names a path.
 
 Run from the repository root, with the pinned tools of
 tests/requirements.txt installed:
@@ -26,6 +30,7 @@ import json
 import re
 import unittest
 from pathlib import Path
+from typing import Any
 
 from jsonschema import Draft202012Validator
 
@@ -33,12 +38,16 @@ ROOT = Path(__file__).resolve().parent.parent
 ROUTES = ROOT / "src" / "routes.json"
 OPERATIONS = ROOT / "src" / "operations.json"
 SCHEMA = ROOT / "tests" / "routes_schema" / "adapter-routes.schema.json"
-# The factory's bytes of api/adapter-routes.schema.json, as
-# tehas-factory#4432 left them.
-SCHEMA_SHA256 = "45327d27133b45369cadd8591873260cfee6fb018dfd75b3322f3542762a9460"
-# The persisted operations stay the factory's corpus, byte for byte: the
-# table adds no graphql route, and every write goes over REST.
-OPERATIONS_SHA256 = "a6ffbd46d5dc788d36729e5ffa9990bf0db418e373e3c77f5d76cfc30904a719"
+# The host's file api/adapter-routes.schema.json whole, with no words
+# of our own ahead of it, pinned by the digest of its bytes. To take a
+# newer copy: copy the host's file again, move this pin, and name the
+# issue that changed it (see tests/routes_schema/README.md).
+SCHEMA_SHA256 = "10768bf3d58895c0ccaec2c94df7fa5352681228b31ffd96a4d2a72e0f59d07f"
+MANIFEST = ROOT / "tehas-plugin.json"
+# The persisted operations are the plugin's own corpus now, held to these
+# bytes: the table adds no graphql route the documents do not answer, and
+# every write goes over REST.
+OPERATIONS_SHA256 = "24196484ded890625ce7344ff8f1de225e3ab86b2d91a81af5e4a980021143b6"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names
@@ -48,75 +57,30 @@ OPERATIONS_SHA256 = "a6ffbd46d5dc788d36729e5ffa9990bf0db418e373e3c77f5d76cfc3090
 # read that asks a question beside its own names the question's route
 # too (ENTRY_ROWS below says which rows each entry's code asks). The
 # last five are the reads the table adds over REST.
-READS: dict[str, tuple[str, ...]] = {
-    "tickets.notes": ("tickets.notes",),
-    "code-host.releases": ("code_host.releases",),
-    "identity.me": ("Viewer",),
-    "code-host.branch": ("Branch",),
-    "code-host.resolve_tag": ("OneTag",),
-    "code-host.tags": ("Tags",),
-    "code-host.branch_checks": ("BranchChecks",),
-    "tickets.history": ("IssueEvents",),
-    "tickets.blockers": ("IssueBlockers",),
-    "tickets.parts": ("IssueParts",),
-    "tickets.recent": ("SearchIssues",),
-    "tickets.search": ("SearchIssues",),
-    "tickets.closed_since": ("ClosedSince",),
-    "tickets.kinds": ("IssueTypes",),
-    "tickets.marks": ("LabelsWithIds",),
-    "tickets.list": ("IssueList",),
-    "tickets.count": ("SearchCount",),
-    "tickets.several_with_closers": ("IssuesWithClosers",),
-    "tickets.several": ("IssuesWithClosers",),
-    "tickets.what_is": ("Items",),
-    "tickets.what_are": ("Items",),
-    "blueprints.search": ("SearchIssues",),
-    "blueprints.body_edits": ("BodiesHistory",),
-    "blueprints.body_edits_of": ("BodiesHistory",),
-    "blueprints.body_edits_together": ("BodiesHistory",),
-    "code-host.changed_files": ("BoardMoreFiles",),
-    "board.open_work": ("OpenWork",),
-    "board.as_blockers": ("ItemsWithState",),
-    "board.open_changes": ("BoardPulls", "BoardPullsFiles"),
-    "code-host.changes": (
-        "PullsList",
-        "PullsListViewer",
-        "PullsByNumber",
-        "PullsByNumberViewer",
-        "PullsListBodies",
-        "PullsListViewerBodies",
-        "PullsByNumberBodies",
-        "PullsByNumberViewerBodies",
-    ),
-    "code-host.activity": ("PullEvents",),
-    "code-host.facts": ("repos.get",),
-    "code-host.remote": ("repos.get",),
-    "blueprints.blueprint": ("issues.get", "BodyEdit", "tickets.notes"),
-    "tickets.ticket": ("issues.get", "IssueFirst", "repos.get"),
-    "blueprints.comments": ("issues.get", "tickets.notes"),
-    "blueprints.comments_by_id": ("comments.get",),
-    "tickets.targets": ("tickets.targets",),
-    "code-host.change": (
-        "pulls.get",
-        "tickets.notes",
-        "pulls.reviews",
-        "pulls.review_comments",
-        "BoardMoreFiles",
-        "ChangeEdits",
-    ),
-    "code-host.reviews": ("pulls.reviews",),
-    "code-host.review_comments": ("pulls.review_comments",),
-    "code-host.conversation": ("tickets.notes",),
-    # The releases singles, the file and the tarball the sink answers,
-    # and the board's work item, which is the ticket read under the
-    # board's name: the issue, the question beside it, the body's edit
-    # where the issue changed, and the repository once on a 404.
-    "code-host.release": ("code_host.release",),
-    "code-host.latest_release": ("code_host.latest_release", "repos.get"),
-    "code-host.recent_releases": ("code_host.recent_releases",),
-    "code-host.download": ("code_host.release", "code_host.release_file"),
-    "code-host.archive": ("code_host.source_archive",),
-    "board.work_item": ("issues.get", "IssueFirst", "BodyEdit", "repos.get"),
+# The expectations of each method, one hand-written file per method in
+# tests/methods/<method>.json, kept apart from the specs src/registry/
+# writes the table from, so these laws stay a second statement of it.
+METHODS = ROOT / "tests" / "methods"
+
+
+def _expectations() -> list[dict[str, Any]]:
+    files = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(METHODS.glob("*.json"))]
+    for p, f in zip(sorted(METHODS.glob("*.json")), files):
+        assert f["name"] == p.stem, f"{p}: names {f['name']!r}"
+    return files
+
+
+EXPECTED = _expectations()
+
+READS: dict[str, tuple[str, ...]] = {f["name"]: tuple(f["reads"]) for f in EXPECTED if "reads" in f}
+
+# The routes an entry's list holds beyond the rows its code asks: the
+# store paths the site redirects to, which the host follows on the
+# download hop and the component never asks of its own (tehas-
+# app/tehas-factory#5526). The table names them to the host's gate; no
+# served read stands behind them.
+FOLLOWED: dict[str, tuple[str, ...]] = {
+    f["name"]: tuple(f["followed"]) for f in EXPECTED if "followed" in f
 }
 
 # The rows of SERVED_READS (src/adapter_export.rs), each `port.method`,
@@ -132,80 +96,17 @@ READS: dict[str, tuple[str, ...]] = {
 # and their Bodies twins), and the board's open changes ask the files'
 # document where the files are asked.
 ENTRY_ROWS: dict[str, tuple[str, ...]] = {
-    "tickets.notes": ("tickets.notes",),
-    "code-host.releases": ("code_host.releases",),
-    "identity.me": ("identity.me",),
-    "code-host.branch": ("code_host.branch",),
-    "code-host.resolve_tag": ("code_host.resolve-tag",),
-    "code-host.tags": ("code_host.tags",),
-    "code-host.branch_checks": ("code_host.branch-checks",),
-    "tickets.history": ("tickets.history",),
-    "tickets.blockers": ("tickets.blockers",),
-    "tickets.parts": ("tickets.parts",),
-    "tickets.recent": ("tickets.recent",),
-    "tickets.search": ("tickets.search",),
-    "tickets.closed_since": ("tickets.closed-since",),
-    "tickets.kinds": ("tickets.kinds",),
-    "tickets.marks": ("tickets.marks",),
-    "tickets.list": ("tickets.list",),
-    "tickets.count": ("tickets.count",),
-    "tickets.several_with_closers": ("tickets.several-with-closers",),
-    "tickets.several": ("tickets.several",),
-    "tickets.what_is": ("tickets.what-is",),
-    "tickets.what_are": ("tickets.what-are",),
-    "blueprints.search": ("blueprints.search",),
-    "blueprints.body_edits": ("blueprints.body-edits",),
-    "blueprints.body_edits_of": ("blueprints.body-edits-of",),
-    "blueprints.body_edits_together": ("blueprints.body-edits-together",),
-    "code-host.changed_files": ("code_host.changed-files",),
-    "board.open_work": ("board.open-work",),
-    "board.as_blockers": ("board.as-blockers",),
-    "board.open_changes": ("board.open-changes", "board.open-changes-files"),
-    "code-host.changes": (
-        "code_host.changes",
-        "code_host.changes-viewer",
-        "code_host.changes-numbers",
-        "code_host.changes-numbers-viewer",
-        "code_host.changes-bodies",
-        "code_host.changes-viewer-bodies",
-        "code_host.changes-numbers-bodies",
-        "code_host.changes-numbers-viewer-bodies",
-    ),
-    "code-host.activity": ("code_host.activity",),
-    "code-host.facts": ("code_host.facts",),
-    "code-host.remote": ("code_host.remote",),
-    "blueprints.blueprint": ("blueprints.blueprint", "blueprints.blueprint-edit", "blueprints.blueprint-notes"),
-    "tickets.ticket": ("tickets.ticket", "tickets.ticket-beside", "tickets.ticket-seen"),
-    "blueprints.comments": ("blueprints.comments", "blueprints.blueprint-notes"),
-    "blueprints.comments_by_id": ("blueprints.comments-by-id",),
-    "tickets.targets": ("tickets.targets",),
-    # The change read whole (`reads_rest::issue`'s `change`): the pull
-    # request, its pages of conversation comments, files, reviews and
-    # review comments, and the one question beside them, each on a row
-    # of its own; the three list reads of the code host ask their one
-    # page route alone.
-    "code-host.change": (
-        "code_host.change",
-        "code_host.change-comments",
-        "code_host.change-files",
-        "code_host.change-reviews",
-        "code_host.change-notes",
-        "code_host.change-edits",
-    ),
-    "code-host.reviews": ("code_host.reviews",),
-    "code-host.review_comments": ("code_host.review-comments",),
-    "code-host.conversation": ("code_host.conversation",),
-    "code-host.release": ("code_host.release",),
-    "code-host.latest_release": ("code_host.latest-release", "code_host.latest-release-seen"),
-    "code-host.recent_releases": ("code_host.recent-releases",),
-    "code-host.download": ("code_host.download", "code_host.download-file"),
-    "code-host.archive": ("code_host.archive",),
-    "board.work_item": (
-        "board.work-item",
-        "board.work-item-beside",
-        "board.work-item-edit",
-        "board.work-item-seen",
-    ),
+    f["name"]: tuple(f["entry_rows"]) for f in EXPECTED if "entry_rows" in f
+}
+
+# The operations the rows of an entry ask, where they differ from the
+# routes the entry sends: the standing entry's account row reads the
+# shared account route the table keeps for the shared reads, while the
+# entry sends its own account route of the call's id word (the ruling of
+# 2026-12-19 on tehas-app/tehas-factory#5243). The equality law holds
+# each row whole to its route, so the two routes answer no other entry.
+ROW_READS: dict[str, tuple[str, ...]] = {
+    f["name"]: tuple(f["row_reads"]) for f in EXPECTED if "row_reads" in f
 }
 
 EXPORT = ROOT / "src" / "adapter_export.rs"
@@ -237,23 +138,12 @@ LABELS = 19
 # nothing first, as in-tree (port/writes.rs:11 and :122-126), and the
 # issue settles it.
 WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
-    "ticket-writes.mark": (1, ("issue_labels.add", "issues.get")),
-    "ticket-writes.unmark": (1, ("issue_labels.remove", "issues.get")),
-    "ticket-writes.ensure_mark": (2, ("labels.create", "labels.update")),
-    "ticket-writes.prepare": (2 * LABELS, ("labels.get", "labels.create", "labels.update")),
-    "ticket-writes.prepare_one": (2, ("labels.get", "labels.create", "labels.update")),
-    "ticket-writes.close": (1, ("issues.get", "issues.update")),
-    "ticket-writes.close_at": (1, ("issues.get", "issues.update")),
-    "ticket-writes.note": (1, ("issues.get", "issues.comment", "tickets.notes")),
-    "ticket-writes.edit": (1, ("issues.get", "issues.update")),
-    "blueprint-writes.open": (1, ("issues.create",)),
-    "blueprint-writes.edit": (1, ("issues.get", "issues.update")),
-    "blueprint-writes.comment": (1, ("issues.get", "issues.comment")),
-    "blueprint-writes.edit_comment": (1, ("comments.get", "comments.update")),
-    "code-host-writes.open_change": (1, ("repos.get", "pulls.by_head", "pulls.create")),
-    "code-host-writes.mark_change": (1, ("pulls.get", "issue_labels.add")),
-    "code-host-writes.unmark_change": (1, ("pulls.get", "issue_labels.remove")),
-    "code-host-writes.comment_change": (1, ("pulls.get", "issues.comment", "tickets.notes")),
+    f["name"]: (
+        f["writes"]["most_per_label"] * LABELS if "most_per_label" in f["writes"] else f["writes"]["most"],
+        tuple(f["writes"]["operations"]),
+    )
+    for f in EXPECTED
+    if "writes" in f
 }
 
 # The values the shim gives each write entry, by name: what the host
@@ -262,23 +152,7 @@ WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
 # `no` (`Entry::issue`, tehas-app/tehas-factory#4684); a blueprint and
 # a change name theirs `no`, and a comment its id `id`.
 SHIM_VALUES: dict[str, tuple[str, ...]] = {
-    "ticket-writes.mark": ("key", "no"),
-    "ticket-writes.unmark": ("key", "no"),
-    "ticket-writes.ensure_mark": (),
-    "ticket-writes.prepare": (),
-    "ticket-writes.prepare_one": (),
-    "ticket-writes.close": ("key", "no"),
-    "ticket-writes.close_at": ("key", "no"),
-    "ticket-writes.note": ("key", "no", "body"),
-    "ticket-writes.edit": ("key", "no", "title", "text"),
-    "blueprint-writes.open": (),
-    "blueprint-writes.edit": ("no", "title", "body"),
-    "blueprint-writes.comment": ("no", "body"),
-    "blueprint-writes.edit_comment": ("id", "body"),
-    "code-host-writes.open_change": (),
-    "code-host-writes.mark_change": ("no",),
-    "code-host-writes.unmark_change": ("no",),
-    "code-host-writes.comment_change": ("no", "body"),
+    f["name"]: tuple(f["shim_values"]) for f in EXPECTED if "shim_values" in f
 }
 
 # The value of each write that names what it writes to, and its type:
@@ -289,6 +163,7 @@ SHIM_VALUES: dict[str, tuple[str, ...]] = {
 TARGETS: dict[str, tuple[str, str]] = {
     "no": ("no", "number"),
     "id": ("id", "bigid"),
+    "ref": ("ref", "ref"),
 }
 
 # The write routes the tickets share with the blueprints and the changes,
@@ -303,8 +178,11 @@ ISSUE_WRITES: dict[str, str] = {
 }
 
 # The words the gate has a type of (table.rs, `typed`): the contract's
-# list without `id`, which the host refuses as a ty.
-GATE_BASE = r"(?:number|bigid|sha|ref|tag|label|login|datetime|bool|text\([1-9][0-9]*\))"
+# list without `id`, which the host refuses as a ty, beside the four
+# words the credential rows spell (tehas-app/tehas-plugin-github#131),
+# which the vendored ports hold: `word` for a word of the instance,
+# and the edge's `code`, `link` and `client` shapes.
+GATE_BASE = r"(?:number|bigid|sha|ref|tag|filename|label|login|datetime|bool|cursor|word|code|link|client|text\([1-9][0-9]*\))"
 GATE_WORD = re.compile(rf"(?:{GATE_BASE}|list\({GATE_BASE}\))\??")
 
 
@@ -319,6 +197,91 @@ def intent_of(method: str) -> dict[str, str]:
     """The intent `method` carries: its target value with its type. A
     read gives no value of a write, so it carries none."""
     return dict(TARGETS[v] for v in SHIM_VALUES.get(method, ()) if v in TARGETS)
+
+
+def reach() -> dict[str, object]:
+    """The reach the manifest declares, as an object: the one rule of
+    which paths the adapter may reach. Its roots open the instance's
+    repository, its exact rows are the reads beside it, its `chosen`
+    rows the writes whose item the component names. The vendored ports
+    hold these very bytes to their `Reach::check` laws in the
+    component's own tests (`src/routes.rs`), so the words read here are
+    the ports' own and no second copy of the rule is spelled below."""
+    value: object = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise AssertionError("tehas-plugin.json is not an object")
+    adapter = value.get("adapter")
+    if not isinstance(adapter, dict):
+        raise AssertionError("tehas-plugin.json: no adapter object")
+    r = adapter.get("reach")
+    if not isinstance(r, dict):
+        raise AssertionError("tehas-plugin.json: the adapter names no reach")
+    return r
+
+
+def reach_list(reach: dict[str, object], field: str) -> list[dict[str, object]]:
+    """One list of the reach, each item an object; empty where absent."""
+    items = reach.get(field, [])
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        raise AssertionError(f"reach: {field} is no list of objects")
+    return items
+
+
+def under_root(path: str, root: dict[str, object]) -> bool:
+    """Whether `path` sits under the root's template: the root's
+    segments open it, each literal one equal, each variable segment a
+    whole one the instance fills."""
+    template = text(root.get("path")).split("/")
+    given = path.split("/")
+    if len(given) < len(template):
+        return False
+    for t, g in zip(template, given):
+        if t.startswith("{") and t.endswith("}"):
+            if not g:
+                return False
+        elif t != g:
+            return False
+    return True
+
+
+def fits_exact_row(route: dict[str, object], rows: list[dict[str, object]]) -> dict[str, object] | None:
+    """The exact row of the reach `route` equals, or None: origin,
+    method, path and credential one and the same. The credential joins
+    the three because the reach lets two rows of one place stand side
+    by side under another credential (the ports' own law in
+    `crates/tehas-ports/src/reach.rs`, tehas-app/tehas-plugin-github#296),
+    and the host takes a row for the class of the call alone: a route
+    equals the row of its place of its credential, and no other."""
+    for x in rows:
+        if (
+            x.get("origin") == route.get("origin")
+            and x.get("method") == route.get("method", "GET")
+            and x.get("path") == route.get("path")
+            and x.get("credential") == route.get("credential")
+        ):
+            return x
+    return None
+
+
+def credential_row(route: dict[str, object], rows: list[dict[str, object]]) -> dict[str, object] | None:
+    """The exact row of the credential ports `route` equals, or None.
+    The host sends those rows at the last trusted hop, fills their
+    taken and holder words and holds their variables to the row: the
+    reach keeps their laws (the vendored ports' `Reach::check`), and
+    `tests/app_setup_laws.rs` pairs each route with its row, so this
+    file's laws of the component's own routes do not reach them (the
+    same exclusion the write law beside them already makes by
+    `fits_exact_row`)."""
+    row = fits_exact_row(route, rows)
+    if row is None:
+        return None
+    methods = row.get("methods", [])
+    # A standing row is of the same kind (tehas-app/tehas-factory#5243).
+    if isinstance(methods, list) and methods and all(
+        str(m).startswith("credentials.") or str(m) == "identity.standing" for m in methods
+    ):
+        return row
+    return None
 
 
 def table() -> dict[str, object]:
@@ -418,7 +381,11 @@ class Methods(unittest.TestCase):
         for name, (writes, operations) in served().items():
             self.assertIn(name, methods, f"{name}: the table does not name it")
             m = methods[name]
-            self.assertEqual(m.get("operations"), list(operations), f"{name}: not the routes it sends")
+            self.assertEqual(
+                m.get("operations"),
+                list(operations) + list(FOLLOWED.get(name, ())),
+                f"{name}: not the routes it sends, with the paths the host follows",
+            )
             self.assertEqual(m.get("writes"), writes, f"{name}: not the writes one call may make")
 
     def test_every_served_read_names_exactly_the_routes_its_rows_ask(self) -> None:
@@ -432,8 +399,9 @@ class Methods(unittest.TestCase):
         self.assertEqual(sorted(ENTRY_ROWS), sorted(READS), "an entry with no rows, or rows of no entry")
         for entry, named in ENTRY_ROWS.items():
             sent = {rows[r] for r in named}
-            self.assertEqual(sorted(sent), sorted(READS[entry]), f"{entry}: not the routes its rows ask")
-            self.assertEqual(len(READS[entry]), len(set(READS[entry])), f"{entry}: a route named twice")
+            asked_by_rows = ROW_READS.get(entry, READS[entry])
+            self.assertEqual(sorted(sent), sorted(asked_by_rows), f"{entry}: not the routes its rows ask")
+            self.assertEqual(len(asked_by_rows), len(set(asked_by_rows)), f"{entry}: a route named twice")
 
     def test_the_table_names_no_method_outside_the_served_set(self) -> None:
         extra = sorted(set(methods_of(table())).difference(served()))
@@ -455,10 +423,21 @@ class Methods(unittest.TestCase):
     def test_a_write_methods_writes_cover_its_write_routes(self) -> None:
         t = table()
         writing = {text(r.get("operation")) for r in routes_of(t) if write_route(r)}
+        # A proposal writes its branch once: the creation of an absent
+        # branch (`git.ref`) and the move of a standing one
+        # (`git.ref.update`) are alternatives, exactly one of a call;
+        # and the one blob (`git.blob`) rides only when the tree's one
+        # body will not carry a file. The figure counts the writes of
+        # one call, not every route the method names.
+        alternatives = {"git.ref", "git.ref.update"}
+        conditional = {"git.blob"}
         for name, (writes, operations) in WRITES.items():
             sent = [o for o in operations if o in writing]
             self.assertTrue(sent, f"{name}: a write method that sends no write")
-            self.assertGreaterEqual(writes, len(sent), f"{name}: fewer writes than its write routes")
+            at_most = len([o for o in sent if o not in alternatives and o not in conditional])
+            at_most += min(1, len([o for o in sent if o in alternatives]))
+            at_most += len([o for o in sent if o in conditional])
+            self.assertGreaterEqual(writes, at_most, f"{name}: fewer writes than its write routes")
 
 
 class Intents(unittest.TestCase):
@@ -469,8 +448,11 @@ class Intents(unittest.TestCase):
     def test_a_write_route_is_named_only_by_methods_of_writes_with_an_intent(self) -> None:
         t = table()
         methods = methods_of(t)
+        rows = reach_list(reach(), "exact")
         for route in routes_of(t):
             if not write_route(route):
+                continue
+            if credential_row(route, rows) is not None:
                 continue
             op = route.get("operation")
             naming = naming_of(methods, text(op))
@@ -521,13 +503,25 @@ class Intents(unittest.TestCase):
     def test_a_write_route_whose_methods_share_one_target_binds_it(self) -> None:
         t = table()
         methods = methods_of(t)
+        rows = reach_list(reach(), "exact")
         for route in routes_of(t):
             if not write_route(route):
                 continue
+            if credential_row(route, rows) is not None:
+                continue
             op = text(route.get("operation"))
             naming = naming_of(methods, text(op))
-            targets = {tuple(intent_of(n).items()) for n in naming}
-            if targets == {()}:
+            # A method's intent speaks of this route only where the
+            # route names that word in its path: the proposal's `ref`
+            # binds the move of the branch, not the change the same
+            # call opens.
+            names = path_names(route)
+            targets = {
+                tuple(intent_of(n).items())
+                for n in naming
+                if any(field in names for (field, _) in intent_of(n).items())
+            }
+            if not targets or targets == {()}:
                 continue
             self.assertEqual(len(targets), 1, f"{op}: two targets, so it is unbound")
             [(field, ty)] = list(targets)[0]
@@ -559,12 +553,12 @@ class Intents(unittest.TestCase):
                 assert isinstance(intent, dict)
                 self.assertEqual(intent.get("no"), "number", f"{op}: {n} gives no `no` of type number")
                 self.assertIn("no", SHIM_VALUES.get(n, ()), f"{op}: {n}'s entry gives no `no`")
-        self.assertEqual(named, 11, "the shared issue writes are not named by their eleven methods")
+        self.assertEqual(named, 17, "the shared issue writes are not named by their seventeen methods")
 
 
 class NoMutation(unittest.TestCase):
-    """(c) No route is a mutation, and the persisted operations stay the
-    factory's corpus."""
+    """(c) No route is a mutation, and every persisted operation stays a
+    query."""
 
     def test_no_route_is_a_mutation(self) -> None:
         for route in routes_of(table()):
@@ -585,26 +579,229 @@ class NoMutation(unittest.TestCase):
         self.assertEqual(hashlib.sha256(OPERATIONS.read_bytes()).hexdigest(), OPERATIONS_SHA256)
 
 
-class OnTheInstance(unittest.TestCase):
-    """(e) Every rest route is under /repos/{owner}/{repo} of the
-    instance, as the host's `under_repos` holds it."""
+# The planned routes that stand under no root and have no row of the reach,
+# each with its reason: behind a gateway they are refused.
+NO_ROW: dict[str, str] = {}
 
-    def test_every_rest_route_is_under_the_instances_repository(self) -> None:
-        rests = [r for r in routes_of(table()) if r.get("kind") == "rest"]
+
+class OnTheReach(unittest.TestCase):
+    """(e) Every route fits inside the reach the manifest declares: a
+    rest route stands under one root, naming the instance's repository,
+    or equals one exact row beside it; a sink stands under a root or
+    rides an origin the manifest keeps the credential from. The
+    manifest is the rule and this file holds the table to it: no word
+    of a path is spelled here, and the test and the manifest state one
+    rule, not two."""
+
+    def test_every_rest_route_stands_in_the_reach(self) -> None:
+        r = reach()
+        roots = reach_list(r, "roots")
+        rows = reach_list(r, "exact")
+        rests = [x for x in routes_of(table()) if x.get("kind") == "rest"]
         self.assertGreater(len(rests), 2)
+        self.assertTrue(roots, "the reach opens no root")
         for route in rests:
             op = route.get("operation")
             path = text(route.get("path"))
-            parts = path.split("/")
-            self.assertEqual(parts[:4], ["", "repos", "{owner}", "{repo}"], f"{op}: {path}")
-            self.assertEqual(route.get("origin"), "api", f"{op}: off the api origin")
+            row = fits_exact_row(route, rows)
+            if row is not None:
+                self.assertEqual(
+                    route.get("credential"),
+                    row.get("credential"),
+                    f"{op}: not its row's credential",
+                )
+                continue
+            origin = route.get("origin")
+            fit = [x for x in roots if x.get("origin") == origin and under_root(path, x)]
+            self.assertTrue(fit, f"{op}: {path} stands under no root and names no exact row")
+            root = fit[0]
+            template = text(root.get("path")).split("/")
+            given = path.split("/")
+            barred_value = root.get("barred", [])
+            assert isinstance(barred_value, list)
+            barred = [str(w).lower() for w in barred_value if str(w)]
+            first = template[1].lower()
+            for i, part in enumerate(given):
+                if i == 0:
+                    continue  # the leading empty segment of the leading slash
+                self.assertTrue(part, f"{op}: an empty segment")
+                self.assertNotIn("%", part, f"{op}: a percent escape")
+                if i >= len(template):
+                    self.assertNotIn(part.lower(), barred, f"{op}: names another repository")
+                    self.assertNotEqual(part.lower(), first, f"{op}: names another repository")
             for word in ("owner", "repo"):
                 held = [v for v in variables_of(route) if v.get("name") == word]
-                self.assertEqual(held, [{"name": word, "ty": "text(100)", "source": "instance"}], f"{op}")
-            for part in parts[4:]:
-                self.assertNotIn(part.lower(), ("repos", "networks"), f"{op}: names another repository")
-                self.assertNotIn("%", part, f"{op}: a percent escape")
-                self.assertTrue(part, f"{op}: an empty segment")
+                self.assertEqual(
+                    held, [{"name": word, "ty": "text(100)", "source": "instance"}], f"{op}"
+                )
+
+    def test_every_sink_stands_in_the_reach(self) -> None:
+        r = reach()
+        roots = reach_list(r, "roots")
+        rows = reach_list(r, "exact")
+        origins = json.loads(MANIFEST.read_text(encoding="utf-8")).get("origins")
+        self.assertIsInstance(origins, dict, "the manifest names no origins")
+        assert isinstance(origins, dict)
+        for route in routes_of(table()):
+            if route.get("kind") != "sink":
+                continue
+            op = route.get("operation")
+            path = text(route.get("path", ""))
+            if fits_exact_row(route, rows) is None and not any(
+                x.get("origin") == route.get("origin") and under_root(path, x) for x in roots
+            ):
+                origin = origins.get(text(route.get("origin")))
+                self.assertIsInstance(origin, dict, f"{op}: an origin the manifest does not name")
+                assert isinstance(origin, dict)
+                self.assertIs(
+                    origin.get("credential"),
+                    False,
+                    f"{op}: stands under no root, names no row and rides no credential-free origin",
+                )
+
+    def test_every_planned_route_has_its_row_in_the_reach(self) -> None:
+        # A gateway lets through what the reach names and nothing else: an
+        # origin that keeps the credential out opens no path by itself. So
+        # each rest and sink route stands under a root, or a row equals it
+        # whole, its variables and its query keys with it, and the rows of
+        # its place name every method that plans it. What has no row yet
+        # stands in NO_ROW with the reason, and leaves it with its row.
+        r = reach()
+        roots, rows = reach_list(r, "roots"), reach_list(r, "exact")
+        methods = table().get("methods")
+        assert isinstance(methods, dict)
+
+        def words(of: object) -> dict[str, tuple[object, object]]:
+            assert isinstance(of, dict)
+            return {str(k): (v.get("ty"), v.get("source")) for k, v in of.items()}
+
+        without: list[str] = []
+        for route in routes_of(table()):
+            op, path = text(route.get("operation")), text(route.get("path"))
+            if route.get("kind") == "graphql" or any(
+                x.get("origin") == route.get("origin") and under_root(path, x) for x in roots
+            ):
+                continue
+            place = [x for x in rows if fits_exact_row(route, [x]) is not None]
+            if not place:
+                without.append(op)
+                continue
+            own = words({v.get("name"): v for v in variables_of(route)})
+            self.assertIn(own, [words(x.get("vars")) for x in place], f"{op}: no row types its words as it does")
+            keys = route.get("keys", [])
+            assert isinstance(keys, list)
+            for x in place:
+                self.assertEqual(x.get("keys"), {k: ty for k, ty in keys}, f"{op}: other query keys than its row's")
+            named: set[object] = set()
+            for x in place:
+                listed = x.get("methods")
+                assert isinstance(listed, list)
+                named.update(listed)
+            planning = {m for m, entry in methods.items() if op in entry.get("operations", [])}
+            self.assertLessEqual(planning, named, f"{op}: a method that plans it is on no row")
+        self.assertEqual(without, sorted(NO_ROW), "the routes of no row are not the ones NO_ROW gives a reason for")
+
+    def test_a_rest_read_holds_a_callers_word_never_a_write(self) -> None:
+        # One word, one meaning: `instance` and `intent` the host fills,
+        # `adapter` the component names and the host holds to its type,
+        # and `argument` the port call in flight gives. The caller's own
+        # word is a read's alone: the file read's path is the
+        # component's word, the value it read first, held to its type
+        # under the root (H14a). A write holds
+        # none, and no locator's name is the caller's; a value the host
+        # gives is never also demanded from a caller. src/routes.rs
+        # refuses the whole mapping at load when this breaks; this pins
+        # the committed bytes. The rows of the credential ports are the
+        # exception the reach spells: the host fills every one of their
+        # words, the taken ones — among them the sign-in's code and
+        # callback and the setup code, taken at the entry's own pages
+        # (tehas-app/tehas-plugin-github#254) — and the holder's client
+        # pair, and holds every one to the row.
+        rows = reach_list(reach(), "exact")
+        for route in routes_of(table()):
+            if route.get("kind") != "rest":
+                continue
+            if credential_row(route, rows) is not None:
+                continue
+            op = route.get("operation")
+            writes = route.get("method") not in (None, "GET")
+            for v in variables_of(route):
+                source, name = v.get("source"), v.get("name")
+                if source == "argument":
+                    self.assertFalse(writes, f"{op}: {name} is demanded of a write's caller")
+                    self.assertNotIn(
+                        name,
+                        ("owner", "name", "repo", "org", "user", "account", "login"),
+                        f"{op}: {name} is a locator's name, no caller's word",
+                    )
+                if source == "instance":
+                    self.assertIn(name, ("owner", "repo"), f"{op}: {name} names no instance word")
+                if source == "intent":
+                    self.assertTrue(writes, f"{op}: a read binds an intent")
+
+    def test_a_write_under_a_root_binds_its_item_to_the_intent(self) -> None:
+        # The item of a write under a root is what the call intends,
+        # never a word the component picks, unless the reach's `chosen`
+        # names the route: those the component reads first, a label by
+        # its name and a wait taken off by its id. The one exception is
+        # the carried figure of the carrier table's single path row,
+        # tehas-app/tehas-plugin-github#208: the blocking figure of the
+        # waiting list's remove, which the component reads first and
+        # the fold in src/writes_rest.rs holds to that one reading, the
+        # load in src/routes.rs admitting the source on that route and
+        # variable alone. A route that is none of these is no table the
+        # host loads.
+        r = reach()
+        roots = reach_list(r, "roots")
+        rows = reach_list(r, "exact")
+        chosen = {
+            (text(c.get("method")), text(c.get("path"))) for c in reach_list(r, "chosen")
+        }
+        bound = 0
+        for route in routes_of(table()):
+            if route.get("kind") != "rest" or not write_route(route):
+                continue
+            if fits_exact_row(route, rows) is not None:
+                continue
+            op = text(route.get("operation"))
+            path = text(route.get("path"))
+            origin = route.get("origin")
+            fit = [x for x in roots if x.get("origin") == origin and under_root(path, x)]
+            self.assertTrue(fit, f"{op}: a write under no root")
+            for v in variables_of(route):
+                name = text(v.get("name"))
+                if name in ("owner", "repo"):
+                    continue
+                bound += 1
+                if (op, name, v.get("ty")) == ("issues.unwait", "issue_id", "number"):
+                    self.assertEqual(
+                        v.get("source"), "carried", f"{op}: {name} is not the carried figure"
+                    )
+                elif (text(route.get("method")), path) in chosen:
+                    self.assertIn(
+                        v.get("source"),
+                        ("intent", "adapter"),
+                        f"{op}: {name} is neither the intent's nor a chosen adapter word",
+                    )
+                else:
+                    self.assertEqual(
+                        v.get("source"), "intent", f"{op}: {name} names a word the component picks"
+                    )
+        self.assertGreater(bound, 0, "no write route names an item past its root")
+        # The one exception, whole: a single carried figure, of the one
+        # route and variable the carrier table names. A second figure
+        # stands nowhere.
+        carried = [
+            (text(route.get("operation")), text(v.get("name")))
+            for route in routes_of(table())
+            for v in variables_of(route)
+            if v.get("source") == "carried"
+        ]
+        self.assertEqual(
+            carried,
+            [("issues.unwait", "issue_id")],
+            "a figure stands carried beside the table's one",
+        )
 
 
 class GateWords(unittest.TestCase):
@@ -637,8 +834,15 @@ class GateWords(unittest.TestCase):
             self.assertIsNotNone(GATE_WORD.fullmatch(word), word)
 
     def test_a_rest_routes_variables_fill_its_path_each_of_a_segments_type(self) -> None:
+        # The rows of the credential ports stand apart: their bodies
+        # hold words the path never names, words the host fills from
+        # the row and sends, and the equality of a route and its row
+        # is held by `tests/app_setup_laws.rs`, not here.
+        rows = reach_list(reach(), "exact")
         for route in routes_of(table()):
             if route.get("kind") != "rest":
+                continue
+            if credential_row(route, rows) is not None:
                 continue
             op = route.get("operation")
             names = path_names(route)
@@ -646,12 +850,30 @@ class GateWords(unittest.TestCase):
                 name, ty = text(v.get("name")), text(v.get("ty"))
                 self.assertIn(name, names, f"{op}: {name} fills no path variable")
                 self.assertFalse(ty.startswith("list("), f"{op}: {name} is a list the gate cannot fill")
-                if v.get("source") == "argument":
+                if v.get("source") == "adapter":
                     bare = ty.rstrip("?")
-                    self.assertFalse(
-                        bare.startswith("text(") or bare in ("ref", "bool"),
-                        f"{op}: {name} is not a segment's type",
-                    )
+                    if (op, name) in (
+                        ("contents.get", "path"),
+                        ("git.ref.get", "ref"),
+                        ("git.compare", "range"),
+                    ):
+                        # The whole-tail exceptions: these are the
+                        # reads' tails: the file read's path, the
+                        # branch the ref read takes (`heads/branch`),
+                        # and the compare's range (`base...head`),
+                        # each a value the component read or composed
+                        # first, the whole tail under the root held to
+                        # its type (H14a, the comment at planned_of;
+                        # tehas-app/tehas-plugin-github#304 for the
+                        # two git tails).
+                        self.assertEqual(
+                            ty, "text(1024)", f"{op}: {name} is no longer the whole read path"
+                        )
+                    else:
+                        self.assertFalse(
+                            bare.startswith("text(") or bare in ("ref", "bool"),
+                            f"{op}: {name} is not a segment's type",
+                        )
             for name in names:
                 self.assertTrue(any(v.get("name") == name for v in variables_of(route)), f"{op}: {name}")
 
@@ -670,6 +892,70 @@ class GateWords(unittest.TestCase):
                         overlap(text(p.get("path")), text(r.get("path"))),
                         f"{name}: {p.get('operation')} and {r.get('operation')} name one path",
                     )
+
+
+# The six history reads: each names the site's item types for what
+# happened on a work item, by its `types` variable. The fourteen kinds
+# and the site's word for each, in the table's order, as the registry
+# writes them and the host's replay table carries them: the kinds are
+# the caller's own kebab words and the words the site's upper form.
+# The rows are closed.
+HISTORY_READS = (
+    "IssueEvents",
+    "IssueEventsLast",
+    "IssueFirstLast",
+    "IssueFirstWhole",
+    "OpenWorkEvents",
+    "OpenWorkEventsChanges",
+)
+HISTORY_ROWS: list[dict[str, str]] = [
+    {"kind": "marked", "word": "LABELED_EVENT"},
+    {"kind": "unmarked", "word": "UNLABELED_EVENT"},
+    {"kind": "assigned", "word": "ASSIGNED_EVENT"},
+    {"kind": "unassigned", "word": "UNASSIGNED_EVENT"},
+    {"kind": "targeted", "word": "MILESTONED_EVENT"},
+    {"kind": "targeted", "word": "DEMILESTONED_EVENT"},
+    {"kind": "retitled", "word": "RENAMED_TITLE_EVENT"},
+    {"kind": "closed", "word": "CLOSED_EVENT"},
+    {"kind": "reopened", "word": "REOPENED_EVENT"},
+    {"kind": "kind", "word": "ISSUE_TYPE_ADDED_EVENT"},
+    {"kind": "kind", "word": "ISSUE_TYPE_CHANGED_EVENT"},
+    {"kind": "kind", "word": "ISSUE_TYPE_REMOVED_EVENT"},
+    {"kind": "blocker-added", "word": "BLOCKED_BY_ADDED_EVENT"},
+    {"kind": "blocker-removed", "word": "BLOCKED_BY_REMOVED_EVENT"},
+]
+
+
+class HistoryRows(unittest.TestCase):
+    """(h) The history reads name the site's item types for what
+    happened: each of the six carries the fourteen kinds as rows of
+    its `types` variable, the same rows in the same order, so the host
+    turns the caller's words by them and a kind no row names leaves
+    that route out of the call."""
+
+    def test_each_history_read_carries_the_fourteen_rows(self) -> None:
+        for route in routes_of(table()):
+            op = text(route.get("operation"))
+            if op not in HISTORY_READS:
+                continue
+            types = [v for v in variables_of(route) if v.get("name") == "types"]
+            self.assertEqual(len(types), 1, f"{op}: not exactly one types variable")
+            (types_variable,) = types
+            self.assertEqual(types_variable.get("ty"), "list(text(32))", f"{op}: types is no list of words")
+            self.assertEqual(types_variable.get("source"), "argument", f"{op}: types is no caller's word")
+            self.assertEqual(types_variable.get("words"), HISTORY_ROWS, f"{op}: its types rows differ")
+        held = {text(route.get("operation")) for route in routes_of(table()) if text(route.get("operation")) in HISTORY_READS}
+        self.assertEqual(held, set(HISTORY_READS), "a history read is not in the table")
+
+    def test_the_history_rows_are_the_closed_fourteen(self) -> None:
+        # The rows the six reads carry are closed: fourteen kinds, each
+        # with its one word, the kinds the caller's kebab words and the
+        # words the site's upper forms, and no kind or word repeats.
+        self.assertEqual(len(HISTORY_ROWS), 14, "the history holds fourteen kinds")
+        for row in HISTORY_ROWS:
+            self.assertRegex(row["kind"], r"^[a-z][a-z-]*$", row["kind"])
+            self.assertRegex(row["word"], r"^[A-Z][A-Z0-9_]*$", row["word"])
+        self.assertEqual(len({row["word"] for row in HISTORY_ROWS}), 14, "a word stands twice")
 
 
 class HostSchema(unittest.TestCase):
@@ -691,17 +977,81 @@ class HostSchema(unittest.TestCase):
     def test_the_schema_is_the_factorys_copy(self) -> None:
         self.assertEqual(hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), SCHEMA_SHA256)
 
+    def test_the_copy_equals_the_pin(self) -> None:
+        # A silent drift of the vendored bytes fails here: the sha256 of
+        # the file's bytes read from disk is the pinned constant.
+        self.assertEqual(hashlib.sha256(SCHEMA.read_bytes()).hexdigest(), SCHEMA_SHA256)
+
     def test_the_table_passes_the_hosts_schema(self) -> None:
         t = table()
         self.assertIn("methods", t, "the table names no methods")
         self.assertEqual(self.errors(t), [])
+
+    def test_the_adapter_variables_of_the_table_are_exercised(self) -> None:
+        # The committed table carries the reach's new words, so the
+        # pass above holds them: a source of `adapter` is no dead word
+        # of the copy, and the exact rows of the reach have their
+        # variables here.
+        adapters = [
+            (text(route.get("operation")), text(variable.get("name")))
+            for route in routes_of(table())
+            for variable in variables_of(route)
+            if variable.get("source") == "adapter"
+        ]
+        self.assertGreater(len(adapters), 0, "the table carries no adapter variable")
+
+    def with_account_variable(self, variable: dict[str, object]) -> list[str]:
+        """The schema's errors for the table with `variable` added to
+        the account read by id, the exact row of the reach."""
+        t = copy.deepcopy(table())
+        for route in routes_of(t):
+            if route.get("operation") == "AccountById":
+                variables = route.get("variables")
+                assert isinstance(variables, list)
+                variables.append(variable)
+        return self.errors(t)
+
+    def test_the_schema_holds_the_new_variable_words(self) -> None:
+        # `words` rows are objects: each names a kind the caller's rule
+        # makes and the site's word it stands for, and the row is
+        # closed: a row without its word is refused, a row carrying a
+        # key the closed object does not name is refused, and the two
+        # words keep their shapes: the kind the caller's kebab word,
+        # the word the site's upper form. The exact rows of our shipped
+        # table's history reads are the sample. The shapes are
+        # enforced, not merely allowed.
+        good: dict[str, object] = {
+            "name": "types",
+            "ty": "list(text(32))",
+            "source": "argument",
+            "words": copy.deepcopy(HISTORY_ROWS),
+        }
+        self.assertEqual(self.with_account_variable(good), [])
+        broken: list[dict[str, object]] = [
+            {**good, "words": [{"kind": "marked"}]},
+            {**good, "words": [{"word": "LABELED_EVENT"}]},
+            {**good, "words": [{"kind": "marked", "word": "LABELED_EVENT", "extra": 1}]},
+            {**good, "words": [{"kind": "Marked", "word": "LABELED_EVENT"}]},
+            {**good, "words": [{"kind": "marked-dup_", "word": "LABELED_EVENT"}]},
+            {**good, "words": [{"kind": "marked", "word": "labeled_event"}]},
+            {**good, "words": [{"kind": "marked", "word": "1EVENT"}]},
+            {**good, "words": ["marked"]},
+            {**good, "words": [["marked", ["LABELED_EVENT"]]]},
+            {**good, "source": "host"},
+            {**good, "holder": "taken"},
+        ]
+        for variable in broken:
+            self.assertTrue(self.with_account_variable(variable), f"{variable} passes the schema")
 
     def test_the_schema_is_enforced_not_skipped(self) -> None:
         t = table()
         for broken in (
             {"Tickets.notes": {"credential": "factory", "writes": 0, "operations": ["tickets.notes"]}},
             {"tickets.notes": {"credential": "factory", "writes": 0, "operations": ["tickets.notes"], "intent": {}}},
-            {"tickets.notes": {"credential": "app", "writes": 0, "operations": ["tickets.notes"]}},
+            # A credential word no schema admits anywhere: the copy must
+            # refuse it, so the pass above proves enforcement, not a
+            # skipped schema.
+            {"tickets.notes": {"credential": "guest", "writes": 0, "operations": ["tickets.notes"]}},
             {"tickets.notes": {"credential": "factory", "writes": 0, "operations": []}},
         ):
             b = copy.deepcopy(t)

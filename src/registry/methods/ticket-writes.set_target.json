@@ -1,0 +1,15 @@
+{
+  "name": "ticket-writes.set_target",
+  "order": 513,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issues.get",
+      "issues.update"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

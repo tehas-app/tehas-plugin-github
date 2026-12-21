@@ -1,0 +1,96 @@
+{
+  "GET /user/{id}": {
+    "id": 99,
+    "login": "acme-dev",
+    "type": "User",
+    "site_admin": false
+  },
+  "GET /repos/{owner}/{name}/installation": {
+    "id": 77,
+    "account": {
+      "id": 98,
+      "login": "acme-org",
+      "type": "Organization"
+    },
+    "repository_selection": "selected",
+    "permissions": {
+      "metadata": "read",
+      "contents": "write",
+      "issues": "write",
+      "pull_requests": "write",
+      "actions": "read",
+      "checks": "read",
+      "statuses": "read"
+    }
+  },
+  "POST /app/installations/{grant}/access_tokens": {
+    "token": "ghs_not-a-secret-not-a-secret-not-a-secret",
+    "expires_at": "2026-12-18T20:00:00Z",
+    "repository_selection": "selected",
+    "permissions": {
+      "metadata": "read",
+      "contents": "write",
+      "issues": "write",
+      "pull_requests": "write",
+      "actions": "read",
+      "checks": "read",
+      "statuses": "read"
+    },
+    "repositories": [
+      {
+        "id": 44,
+        "name": "widgets",
+        "full_name": "acme/widgets",
+        "private": true
+      }
+    ]
+  },
+  "GET /app": {
+    "id": 55,
+    "slug": "tehas",
+    "name": "tehas",
+    "owner": {
+      "id": 98,
+      "login": "acme-org",
+      "type": "Organization"
+    }
+  },
+  "GET /users/{bot}": {
+    "id": 99,
+    "login": "acme-dev",
+    "type": "User",
+    "site_admin": false
+  },
+  "POST /login/oauth/access_token": {
+    "access_token": "ghu_not-a-secret-not-a-secret-not-a-secret",
+    "expires_in": 28800,
+    "token_type": "bearer",
+    "scope": "",
+    "error": "bad_verification_code",
+    "error_description": "The code passed is incorrect.",
+    "error_uri": "https://docs.github.com/rest/apps/oauthapplications#error-codes-for-web-application-authorization-flow"
+  },
+  "GET /user": {
+    "id": 99,
+    "login": "acme-dev",
+    "type": "User",
+    "site_admin": false
+  },
+  "POST /app-manifests/{code}/conversions": {
+    "id": 55,
+    "slug": "tehas",
+    "name": "tehas",
+    "client_id": "Iv1.not-a-client-id",
+    "client_secret": "not-a-secret-not-a-secret-not-a-secret",
+    "pem": "-----BEGIN RSA PRIVATE KEY-----\nnot-a-key-not-a-key-not-a-key\n-----END RSA PRIVATE KEY-----\n"
+  },
+  "GET /repos/{owner}/{name}/collaborators/{account-login}/permission": {
+    "user": {
+      "id": 99,
+      "login": "acme-dev",
+      "type": "User"
+    },
+    "permission": "write",
+    "role_name": "writer"
+  }
+}

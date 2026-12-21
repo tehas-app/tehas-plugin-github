@@ -1,0 +1,32 @@
+{
+  "operation": "code_host.commit_archive",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/{owner}/{name}/legacy.tar.gz/{sha}",
+  "origin": "codeload",
+  "pools": [
+    "calls"
+  ],
+  "credential": "none",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "login",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "tag",
+      "source": "instance"
+    },
+    {
+      "name": "sha",
+      "ty": "sha",
+      "source": "adapter"
+    }
+  ],
+  "order": 791
+}

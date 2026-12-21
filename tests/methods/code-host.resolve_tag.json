@@ -1,0 +1,9 @@
+{
+  "name": "code-host.resolve_tag",
+  "reads": [
+    "OneTag"
+  ],
+  "entry_rows": [
+    "code_host.resolve-tag"
+  ]
+}

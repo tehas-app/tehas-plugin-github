@@ -1,0 +1,29 @@
+{
+  "operation": "issues.update",
+  "kind": "rest",
+  "method": "PATCH",
+  "path": "/repos/{owner}/{repo}/issues/{no}",
+  "origin": "api",
+  "pools": [
+    "writes"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "no",
+      "ty": "number",
+      "source": "intent"
+    }
+  ],
+  "order": 150
+}

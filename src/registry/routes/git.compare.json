@@ -1,0 +1,29 @@
+{
+  "operation": "git.compare",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/compare/{range}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "range",
+      "ty": "text(1024)",
+      "source": "adapter"
+    }
+  ],
+  "order": 876
+}

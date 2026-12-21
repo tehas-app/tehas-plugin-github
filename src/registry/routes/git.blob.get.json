@@ -1,0 +1,30 @@
+{
+  "operation": "git.blob.get",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/git/blobs/{sha}",
+  "origin": "api",
+  "keys": [],
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "sha",
+      "ty": "sha",
+      "source": "adapter"
+    }
+  ],
+  "order": 876
+}

@@ -1,0 +1,16 @@
+{
+  "name": "ticket-writes.add_part",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issues.get",
+      "issues.parent",
+      "issues.sub_issues"
+    ]
+  },
+  "shim_values": [
+    "parent",
+    "child",
+    "no"
+  ]
+}

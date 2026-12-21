@@ -1,0 +1,27 @@
+{
+  "operation": "blueprints.image",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/{uid}/{file}",
+  "origin": "images",
+  "pools": [
+    "calls"
+  ],
+  "credential": "none",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "uid",
+      "ty": "number",
+      "source": "adapter"
+    },
+    {
+      "name": "file",
+      "ty": "filename",
+      "source": "adapter"
+    }
+  ],
+  "order": 896
+}

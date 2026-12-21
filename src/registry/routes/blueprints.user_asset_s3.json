@@ -1,0 +1,27 @@
+{
+  "operation": "blueprints.user_asset_s3",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/{no}/{file}",
+  "origin": "user-asset",
+  "pools": [
+    "calls"
+  ],
+  "credential": "none",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "no",
+      "ty": "bigid",
+      "source": "adapter"
+    },
+    {
+      "name": "file",
+      "ty": "filename",
+      "source": "adapter"
+    }
+  ],
+  "order": 897
+}

@@ -10,6 +10,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
+mod real_table;
+
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as wit_out;
 use github_adapter::reads_rest::issue::{self as reads_issue, Answered, Ask};
@@ -31,7 +33,8 @@ fn json(name: &str) -> Value {
 }
 
 /// One request the fake was asked: the operation, the arguments and the
-/// query pairs of its call.
+/// query pairs of its call. The variables stand beside in their own
+/// list, kept for the one read that carries a word of its own.
 type Asked = (String, Vec<(String, String)>, Vec<(String, String)>);
 
 /// The fake transport keyed by operation name: each operation answers
@@ -42,6 +45,16 @@ type Asked = (String, Vec<(String, String)>, Vec<(String, String)>);
 struct Fake {
     answers: BTreeMap<String, VecDeque<Result<Answered, Outcome>>>,
     asked: Vec<Asked>,
+    /// The variables each call carried, beside [`Fake::asked`] in the
+    /// same order: empty on every ask of these reads, save the body
+    /// edit document of a read that knows its number
+    /// (tehas-app/tehas-plugin-github#196), the by-number edits walk,
+    /// which carries the number and its page mark
+    /// (tehas-app/tehas-plugin-github#133), and the board's files
+    /// question of the change read, which carries the change's own
+    /// number (tehas-app/tehas-plugin-github#305) and its page mark
+    /// (tehas-app/tehas-plugin-github#316).
+    vars: Vec<(String, Vec<(String, String)>)>,
 }
 
 impl Fake {
@@ -57,6 +70,16 @@ impl Fake {
             .entry(operation.to_string())
             .or_default()
             .push_back(answer);
+    }
+
+    /// The fake with the talk page of these comments, whole.
+    fn with_talk(self, items: Vec<serde_json::Value>) -> Self {
+        self.with("tickets.notes", talk_page(items))
+    }
+
+    /// The fake with one more page of the by-number walk.
+    fn with_walk(self, nodes: Vec<serde_json::Value>, more: bool, cursor: Option<&str>) -> Self {
+        self.with("IssueCommentEdits", walk_page(nodes, more, cursor))
     }
 
     /// The operations asked, in order.
@@ -85,10 +108,51 @@ impl Ask for Fake {
             call.arguments.clone(),
             call.query.clone(),
         ));
-        assert!(
-            call.variables.is_empty(),
-            "{operation}: a variable of the call's own"
-        );
+        self.vars
+            .push((operation.to_string(), call.variables.clone()));
+        // Every ask of these reads carries no variable of its own,
+        // save the body edit document of a read that knows its
+        // number, which carries the number with the question
+        // (tehas-app/tehas-plugin-github#196), the by-number edits
+        // walk, which carries the number and, past the first page,
+        // the cursor the last page gave
+        // (tehas-app/tehas-plugin-github#133), and the board's files
+        // question of the change read, which carries the change's own
+        // number (tehas-app/tehas-plugin-github#305) and, past the first
+        // page, the mark the last page gave
+        // (tehas-app/tehas-plugin-github#316).
+        if operation == "BodyEdit" {
+            assert_eq!(
+                call.variables.len(),
+                1,
+                "the body document carries its number alone"
+            );
+            assert_eq!(
+                call.variables[0].0, "number",
+                "the carried word is the number"
+            );
+        } else if operation == "BoardMoreFiles" {
+            assert!(
+                (1..=2).contains(&call.variables.len())
+                    && call.variables[0].0 == "number"
+                    && call.variables.get(1).is_none_or(|(k, _)| k == "files"),
+                "the files question carries the number and, past the first page, the mark: {:?}",
+                call.variables
+            );
+        } else if operation == "IssueCommentEdits" {
+            assert!(
+                (1..=2).contains(&call.variables.len())
+                    && call.variables[0].0 == "number"
+                    && call.variables.get(1).is_none_or(|(k, _)| k == "cursor"),
+                "the walk carries the number and, past the first page, the cursor: {:?}",
+                call.variables
+            );
+        } else {
+            assert!(
+                call.variables.is_empty(),
+                "{operation}: a variable of the call's own"
+            );
+        }
         assert!(call.body.is_none(), "{operation}: a read sends no body");
         let Some(queue) = self.answers.get_mut(operation) else {
             return Err(Outcome::Refused(Refusal::Invalid));
@@ -114,6 +178,176 @@ fn page(per_page: &str, page: &str) -> Vec<(String, String)> {
         ("per_page".to_string(), per_page.to_string()),
         ("page".to_string(), page.to_string()),
     ]
+}
+
+// The by-number comment edits document of tehas-app/tehas-plugin-github#133.
+
+/// An editor the by-number walk names: an account of the site.
+fn walk_editor(who: &str) -> serde_json::Value {
+    serde_json::json!({ "__typename": "User", "login": who, "databaseId": 5 })
+}
+
+/// Our own app, as the by-number walk names it.
+fn walk_bot() -> serde_json::Value {
+    serde_json::json!({ "__typename": "Bot", "login": "Tehas-Bot[bot]", "databaseId": 9 })
+}
+
+/// One version of a node's edit history: text `diff` — None is a
+/// version that names no body — edited at `at` by `editor`, standing
+/// where `gone` is false and deleted at `at` where it is true
+/// (tehas-app/tehas-plugin-github#133).
+fn walk_version(
+    diff: Option<&str>,
+    at: &str,
+    editor: Option<serde_json::Value>,
+    gone: bool,
+) -> serde_json::Value {
+    serde_json::json!({
+        "diff": diff,
+        "editedAt": at,
+        "editor": editor,
+        "deletedAt": if gone { Some(at) } else { None },
+    })
+}
+
+/// One node of the by-number document with `versions` as its edit
+/// history, newest last as the site's connection gives it. The editor
+/// of an edited node counts only where the newest version carries the
+/// body the page gave (tehas-app/tehas-plugin-github#133), so a law that wants a deliberate shape —
+/// a mismatching text, a deleted newest, a version with none — takes
+/// this over [`walk_node`].
+fn walk_node_vers(
+    id: u64,
+    at: Option<&str>,
+    editor: Option<serde_json::Value>,
+    versions: Vec<serde_json::Value>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "databaseId": id,
+        "lastEditedAt": at,
+        "editor": editor,
+        "userContentEdits": { "totalCount": versions.len() as u64, "nodes": versions },
+    })
+}
+
+/// One node of the by-number document edited to carry `body` as the
+/// text of its newest version, the list standing newest FIRST as the
+/// site gives it, behind it an older version of another text stamped
+/// before every law's making. A one-version list would hide the fault
+/// of trusting the order of the list, so the fakes never give one
+/// (tehas-app/tehas-plugin-github#133).
+fn walk_node_body(
+    id: u64,
+    at: Option<&str>,
+    editor: Option<serde_json::Value>,
+    body: &str,
+) -> serde_json::Value {
+    let older = format!("Word {id}. made first.");
+    let versions: Vec<serde_json::Value> = match (at, &editor) {
+        (Some(at), Some(_)) => vec![
+            walk_version(Some(body), at, editor.clone(), false),
+            walk_version(Some(&older), WALK_BEFORE, editor.clone(), false),
+        ],
+        _ => Vec::new(),
+    };
+    walk_node_vers(id, at, editor, versions)
+}
+
+/// One node of the by-number document: the comment `id`, last edited at
+/// `at` by `editor` — never edited where both stand null. An edited
+/// node carries the site's newest-first list of two versions: its text
+/// the body the page gives for a comment of that id (`Word {id}.`, the
+/// talk page's shape) at the last edit, and an older version of
+/// another text behind it, so the editor's hold of
+/// tehas-app/tehas-plugin-github#133 reads the stamp and never the
+/// place in the list; a page whose comment speaks another body passes
+/// it to [`walk_node_body`], and a law that wants a deliberate shape
+/// of the history takes [`walk_node_vers`].
+fn walk_node(id: u64, at: Option<&str>, editor: Option<serde_json::Value>) -> serde_json::Value {
+    walk_node_body(id, at, editor, &format!("Word {id}."))
+}
+
+/// One page of the by-number document: the nodes it holds, whether more
+/// comments follow, and the mark of the next page.
+fn walk_page(nodes: Vec<serde_json::Value>, more: bool, cursor: Option<&str>) -> Vec<u8> {
+    serde_json::json!({
+        "data": { "repository": { "issueOrPullRequest": {
+            "__typename": "Issue",
+            "comments": {
+                "totalCount": nodes.len() as u64,
+                "pageInfo": { "hasNextPage": more, "endCursor": cursor },
+                "nodes": nodes,
+            },
+        }}},
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// The moments the touched laws stand at: made, moved on the page, and
+/// a last edit the walk tells that stands later than the page's stamp.
+const MADE: &str = "2026-11-20T10:00:00Z";
+const MOVED: &str = "2026-11-20T11:30:00Z";
+const LATER: &str = "2026-11-20T12:00:00Z";
+
+/// A stamp before every law's making, for the older versions the
+/// fakes list behind the newest one (the site lists the newest first,
+/// tehas-app/tehas-plugin-github#133).
+const WALK_BEFORE: &str = "2026-11-20T09:00:00Z";
+
+/// The stamps of the moved question comment and of its walk answer.
+const QMOVED: &str = "2026-11-21T11:00:00Z";
+
+/// The stamp of the change's moved conversation comment and of its walk
+/// answer.
+const PMOVED: &str = "2026-11-21T10:00:00Z";
+
+/// One comment of a conversation page of issue seven: made at `made`,
+/// last changed at `changed` (untouched where the two words are one),
+/// written by `who`.
+fn talk_comment(id: u64, made: &str, changed: &str, who: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "html_url": format!("https://github.com/acme/widget/issues/7#issuecomment-{id}"),
+        "body": format!("Word {id}."),
+        "created_at": made,
+        "updated_at": changed,
+        "user": { "login": who, "id": 5, "type": "User" },
+    })
+}
+
+/// A whole conversation page: these comments, no more.
+fn talk_page(items: Vec<serde_json::Value>) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::Value::Array(items)).expect("JSON")
+}
+
+/// The question comment, moved: its `updated_at` stands at `changed`,
+/// so the answer says the comment was touched.
+fn question_moved(changed: &str) -> Vec<u8> {
+    question_with(&[("updated_at", changed.into())])
+}
+
+/// The walk's answer of the moved question comment: its editor and its
+/// last edit stand at the page's own stamp `changed`, which the walk may
+/// not pass, and its newest version carries the body the comment page
+/// gives — our markers stand on the page's body and on the version's
+/// text alike, and both are read out on either side of the hold
+/// (tehas-app/tehas-plugin-github#133).
+fn question_walk(changed: &str) -> Vec<u8> {
+    let body = question_comment()["body"]
+        .as_str()
+        .expect("the question names its body")
+        .to_string();
+    walk_page(
+        vec![walk_node_body(
+            2501230002,
+            Some(changed),
+            Some(walk_editor("Lee")),
+            &body,
+        )],
+        false,
+        None,
+    )
 }
 
 fn malformed<T: std::fmt::Debug>(got: Result<T, Outcome>) {
@@ -369,10 +603,17 @@ fn a_blueprint_changed_since_it_was_opened_asks_its_last_edit() {
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let b = reads_issue::blueprint(&mut host, "7", &depth).expect("the blueprint");
     assert_eq!(host.operations(), vec!["issues.get", "BodyEdit"]);
+    assert!(
+        host.asked[1].1.is_empty() && host.asked[1].2.is_empty(),
+        "the route takes no argument and no query of the caller"
+    );
     assert_eq!(
-        host.asked[1].1,
-        Vec::<(String, String)>::new(),
-        "the host fills it"
+        host.vars[1],
+        (
+            "BodyEdit".to_string(),
+            vec![("number".to_string(), "7".to_string())]
+        ),
+        "the read that knows the number carries it with the question"
     );
     assert_eq!(b.edited, Some(1795248000), "2026-11-21T08:00:00Z");
     let editor = b.editor.as_ref().expect("an editor");
@@ -575,18 +816,14 @@ fn comments_past_the_bound_or_past_the_page_are_cut() {
     let mut next = Fake::default().with("issues.get", recorded("issues-get-7.json"));
     next.answer(
         "tickets.notes",
-        Ok(answered(
-            vec![(
-                "Link".to_string(),
-                "<https://api.github.com/x?page=2>; rel=\"next\"".to_string(),
-            )],
-            recorded("comments-7.json"),
-        )),
+        Ok(answered(link_next(2), recorded("comments-7.json"))),
     );
-    assert_eq!(
-        reads_issue::comments(&mut next, "7", 100).err(),
-        Some(Outcome::Unread(Unread::Cut))
+    next.answer(
+        "tickets.notes",
+        Ok(answered(Vec::new(), talk_page(Vec::new()))),
     );
+    let got = reads_issue::comments(&mut next, "7", 100).expect("the next page ends the walk");
+    assert_eq!(got.len(), 2, "the page that says nothing ends the walk");
 
     let mut more = json("issues-get-7.json");
     more["comments"] = 0.into();
@@ -598,17 +835,164 @@ fn comments_past_the_bound_or_past_the_page_are_cut() {
         Some(Outcome::Unread(Unread::Cut)),
         "the page holds more than the bound though the count said none"
     );
-    assert_eq!(drift.asked[1].2, page("1", "1"), "a page of the bound");
+    assert_eq!(
+        drift.asked[1].2,
+        page("100", "1"),
+        "the route's own page of a hundred"
+    );
 }
 
+/// The Link header of a page that names the next.
+fn link_next(page: usize) -> Vec<(String, String)> {
+    vec![(
+        "Link".to_string(),
+        format!("<https://api.github.com/x?page={page}>; rel=\"next\""),
+    )]
+}
+
+/// A page of the planted thousand: a hundred comments, ids from `from`,
+/// the Link header naming the next page where one stands.
+fn talk_pages(from: u64, next: bool) -> Result<Answered, Outcome> {
+    let items = (0..100u64)
+        .map(|i| talk_comment(from + i, MADE, MADE, "Lee"))
+        .collect();
+    let headers = if next { link_next(2) } else { Vec::new() };
+    Ok(answered(headers, talk_page(items)))
+}
+
+/// The walk of the blueprint's comments: pages of the route's own
+/// hundred, the page numbers rising, until a page says nothing follows
+/// it. A thousand comments read whole in ten page requests of the
+/// call's own hundred, each page asked of a hundred.
 #[test]
-fn comments_of_a_touched_page_are_refused_and_of_a_pull_request_not_found() {
+fn the_walk_of_the_blueprints_comments_reads_a_thousand_in_ten_page_requests() {
+    let mut count = json("issues-get-7.json");
+    count["comments"] = 1000.into();
+    let mut host = Fake::default().with("issues.get", count.to_string().into_bytes());
+    for p in 0..10u64 {
+        host.answer("tickets.notes", talk_pages(p * 100 + 1, p < 9));
+    }
+    let got = reads_issue::comments(&mut host, "7", 1000).expect("the thousand read whole");
+    assert_eq!(got.len(), 1000, "every comment of the ten pages held");
+    let pages: Vec<_> = host
+        .asked
+        .iter()
+        .filter(|(op, _, _)| op == "tickets.notes")
+        .collect();
+    assert_eq!(pages.len(), 10, "ten page requests, no more");
+    for (p, asked) in pages.iter().enumerate() {
+        assert_eq!(
+            asked.2,
+            page("100", &(p + 1).to_string()),
+            "the route's hundred"
+        );
+    }
+}
+
+/// A comment the pages tell twice is the read's
+/// `Unread(Inconsistent)`: the ids must rise from the one before, and
+/// the twice way asks the read once more and the second word stands.
+#[test]
+fn a_comment_told_twice_by_the_pages_leaves_the_second_inconsistent_standing() {
+    let mut count = json("issues-get-7.json");
+    count["comments"] = 4.into();
+    let mut host = Fake::default().with("issues.get", count.to_string().into_bytes());
+    let page = talk_pages(1, true)
+        .map(|a| answered(a.headers, a.body))
+        .unwrap();
+    host.answer("tickets.notes", Ok(page));
+    let got = reads_issue::comments(&mut host, "7", 100);
+    assert_eq!(got.err(), Some(Outcome::Unread(Unread::Inconsistent)));
+    let pages = host
+        .asked
+        .iter()
+        .filter(|(op, _, _)| op == "tickets.notes")
+        .count();
+    assert_eq!(
+        pages, 4,
+        "the twice way asks the pages once more, no third time"
+    );
+}
+
+/// The walk cuts at the caller's bound: a page taken past it answers
+/// `Unread(Cut)`, never a short list handed over.
+#[test]
+fn the_walk_of_the_blueprints_comments_cuts_at_the_bound() {
+    let mut count = json("issues-get-7.json");
+    count["comments"] = 150.into();
+    let mut host = Fake::default().with("issues.get", count.to_string().into_bytes());
+    host.answer("tickets.notes", talk_pages(1, true));
+    host.answer("tickets.notes", talk_pages(101, false));
+    let got = reads_issue::comments(&mut host, "7", 150);
+    assert_eq!(got.err(), Some(Outcome::Unread(Unread::Cut)));
+    let pages = host
+        .asked
+        .iter()
+        .filter(|(op, _, _)| op == "tickets.notes")
+        .count();
+    assert_eq!(pages, 2, "the bound cuts during the walk, never past it");
+}
+
+/// The one count of the call is shared by the walk's pages: the
+/// hundredth request is never issued, the read that would ask it
+/// answers `Unread(Cut)` before the host cuts it off.
+#[test]
+fn the_walk_spends_the_calls_room_and_the_further_ask_answers_cut() {
+    let mut count = json("issues-get-7.json");
+    count["comments"] = 100_000.into();
+    let mut host = Fake::default().with("issues.get", count.to_string().into_bytes());
+    for p in 0..120u64 {
+        host.answer("tickets.notes", talk_pages(p * 100 + 1, true));
+    }
+    let got = reads_issue::comments(&mut host, "7", 100_000);
+    assert_eq!(got.err(), Some(Outcome::Unread(Unread::Cut)));
+    assert_eq!(host.asked.len(), 99, "the read issues no hundredth request");
+}
+
+/// A comment the page says was touched asks the by-number document
+/// beside the page (tehas-app/tehas-plugin-github#133): its editor and
+/// its edit stamp come from that answer, never from the page alone, and
+/// the read that could not serve a touched comment before now serves
+/// it. A comment of a pull request is no blueprint's.
+#[test]
+fn comments_of_a_touched_page_are_served_from_the_walk_and_of_a_pull_request_not_found() {
+    let body = json("comments-7-touched.json")[0]["body"]
+        .as_str()
+        .expect("the touched comment names its body")
+        .to_string();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("tickets.notes", recorded("comments-7-touched.json"));
+        .with("tickets.notes", recorded("comments-7-touched.json"))
+        .with_walk(
+            vec![walk_node_body(
+                2501240001,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                &body,
+            )],
+            false,
+            None,
+        );
+    let got =
+        reads_issue::comments(&mut host, "7", 100).expect("the walk answers the touched comment");
     assert_eq!(
-        reads_issue::comments(&mut host, "7", 100).err(),
-        Some(Outcome::Refused(Refusal::Unsupported))
+        got[0]
+            .editor
+            .as_ref()
+            .expect("the walk names the editor")
+            .login,
+        "lee",
+        "the editor comes from the walk, never from the page"
+    );
+    assert!(got[0].edited.is_some(), "and its edit stamp with it");
+    assert!(
+        got[1].editor.is_none() && got[1].edited.is_none(),
+        "the untouched comment of the page stands untouched"
+    );
+    assert_eq!(
+        host.operations(),
+        ["issues.get", "tickets.notes", "IssueCommentEdits"],
+        "one page of the walk answers the one touched id, and the walk stops there"
     );
     let mut pull = Fake::default().with("issues.get", recorded("issues-get-30-pull.json"));
     assert_eq!(
@@ -616,6 +1000,81 @@ fn comments_of_a_touched_page_are_refused_and_of_a_pull_request_not_found() {
         Some(Outcome::NotFound)
     );
     assert_eq!(pull.operations(), vec!["issues.get"]);
+}
+
+/// Served whole and newest: a blueprint's
+/// comment page holding a touched comment is served WHOLE — every
+/// comment of the page, each with its own words — and the touched one
+/// with the NEWEST: the editor is credited only because the walk's
+/// newest version carries the very body the page gave, and the served
+/// body is the page's own text, neither the walk's raw version nor a
+/// stranger's words (tehas-app/tehas-plugin-github#133).
+#[test]
+fn a_blueprint_with_a_touched_comment_is_served_whole_and_newest() {
+    let body = json("comments-7-touched.json")[0]["body"]
+        .as_str()
+        .expect("the touched comment names its body")
+        .to_string();
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("tickets.notes", recorded("comments-7-touched.json"))
+        .with_walk(
+            vec![walk_node_body(
+                2501240001,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                &body,
+            )],
+            false,
+            None,
+        );
+    let got = reads_issue::comments(&mut host, "7", 100).expect("the page is served whole");
+    assert_eq!(got.len(), 2, "both comments of the page stand served");
+    assert_eq!(
+        got[0]
+            .editor
+            .as_ref()
+            .expect("the newest version's text holds the editor to the page's body")
+            .login,
+        "lee",
+        "the editor is credited because the newest version carries the page's body"
+    );
+    assert!(got[0].edited.is_some(), "with its edit stamp");
+    let alone =
+        github_adapter::reads_rest::issue_comments(7, &[], &recorded("comments-7-touched.json"))
+            .expect("the same page read alone");
+    assert_eq!(
+        got[0].body, alone.comments[0].body,
+        "the served body is the page's own newest text, not the walk's raw version"
+    );
+    assert_eq!(got[1].body, alone.comments[1].body, "and its neighbour");
+    assert!(got[1].editor.is_none() && got[1].edited.is_none());
+    assert_eq!(
+        host.operations(),
+        ["issues.get", "tickets.notes", "IssueCommentEdits"],
+        "one walk page answers the one touched id"
+    );
+}
+
+/// Whole-read refusal: a touched comment the walk
+/// holds not is the read's refusal — never served with `None`, which
+/// in the port means unedited.
+#[test]
+fn comments_of_a_touched_page_the_walk_holds_not_are_refused() {
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("tickets.notes", recorded("comments-7-touched.json"))
+        .with_walk(vec![walk_node(2501240099, None, None)], false, None);
+    assert_eq!(
+        reads_issue::comments(&mut host, "7", 100).err(),
+        Some(Outcome::Refused(Refusal::Unsupported)),
+        "a touched comment the walk does not hold refuses the read, not a silent None"
+    );
+    assert_eq!(
+        host.operations(),
+        ["issues.get", "tickets.notes", "IssueCommentEdits"],
+        "the walk walks its pages and comes back empty of the id"
+    );
 }
 
 #[test]
@@ -952,7 +1411,11 @@ fn recorded_question() -> Vec<u8> {
 
 /// One call asks at most as many comments as one page of the
 /// blueprint's comments holds, 100: past that, each id asked answers
-/// `Refused(Invalid)` and no request is made; at 100 each is read.
+/// `Refused(Invalid)` and no request is made; at 100 the shared count
+/// of the call ([`Counted`], tehas-app/tehas-plugin-github#133) has
+/// spent its ninety-ninth and the hundredth request is never issued:
+/// the last id answers `Unread(Cut)`, the caller's word and not a
+/// refusal in the middle.
 #[test]
 fn comments_by_id_refuses_more_ids_than_one_page_before_any_request() {
     let ids: Vec<String> = (0..101).map(|_| "2501230002".to_string()).collect();
@@ -969,18 +1432,33 @@ fn comments_by_id_refuses_more_ids_than_one_page_before_any_request() {
     assert!(host.asked.is_empty(), "{} asked", host.asked.len());
     let mut host = Fake::default().with("comments.get", recorded_question());
     let got = reads_issue::comments_by_id(&mut host, &ids[..100]);
-    assert!(got.iter().all(|(_, answer)| answer.is_ok()));
-    assert_eq!(host.asked.len(), 100);
+    for (id, answer) in got.iter().take(99) {
+        assert_eq!(id, "2501230002");
+        assert!(
+            answer.is_ok(),
+            "the ninety-ninth request of the call still stands"
+        );
+    }
+    assert_eq!(
+        got[99].1.as_ref().err(),
+        Some(&Outcome::Unread(Unread::Cut)),
+        "the read that would ask the hundredth answers the cut"
+    );
+    assert_eq!(
+        host.asked.len(),
+        99,
+        "not one request past the ninety-ninth"
+    );
 }
 
 /// Each answer is held to the comment asked: an id that is no REST
 /// number is `NotFound` with no request; an answer of another number,
 /// or whose links name another issue or repository than its own API
 /// link, is `Unread(Inconsistent)`; a comment on a pull request is no
-/// blueprint's, `NotFound`; one that was touched is
-/// `Refused(Unsupported)`, as the blueprint's comments read refuses it;
-/// the site's failure is that comment's own outcome. No comment is
-/// skipped: every id asked has its answer, in the order asked.
+/// blueprint's, `NotFound`; the site's failure is that comment's own
+/// outcome. No comment is skipped: every id asked has its answer, in
+/// the order asked. A touched comment is no refusal here — it asks the
+/// by-number walk, its laws beside these (tehas-app/tehas-plugin-github#133).
 #[test]
 fn comments_by_id_holds_each_answer_to_the_comment_asked() {
     for id in [
@@ -1027,10 +1505,6 @@ fn comments_by_id_holds_each_answer_to_the_comment_asked() {
             )]),
             Outcome::NotFound,
         ),
-        (
-            question_with(&[("updated_at", "2026-11-21T11:00:00Z".into())]),
-            Outcome::Refused(Refusal::Unsupported),
-        ),
         (b"[]".to_vec(), Outcome::Unread(Unread::Malformed)),
     ];
     for (body, want) in cases {
@@ -1054,6 +1528,119 @@ fn comments_by_id_holds_each_answer_to_the_comment_asked() {
     assert_eq!(got[1].0, ids[1]);
     assert!(got[1].1.is_ok());
     assert_eq!(host.operations(), ["comments.get", "comments.get"]);
+}
+
+/// A touched comment read by its number costs two requests: its own
+/// `comments.get` and one page of the by-number walk of its issue
+/// (tehas-app/tehas-plugin-github#133). The walk's words answer the
+/// editor and the stamp the rest answer withholds.
+#[test]
+fn comments_by_id_walks_a_touched_comment_and_serves_its_editor() {
+    let mut host = Fake::default()
+        .with("comments.get", question_moved(QMOVED))
+        .with("IssueCommentEdits", question_walk(QMOVED));
+    let got = reads_issue::comments_by_id(&mut host, &["2501230002".to_string()]);
+    let comment = got[0]
+        .1
+        .as_ref()
+        .expect("the walk answers the touched comment");
+    assert_eq!(
+        comment
+            .editor
+            .as_ref()
+            .expect("the walk names the editor")
+            .login,
+        "lee",
+        "the editor of the touched comment, asked at its source"
+    );
+    assert!(comment.edited.is_some(), "and the stamp of the last edit");
+    assert_eq!(
+        host.operations(),
+        ["comments.get", "IssueCommentEdits"],
+        "two requests for the touched comment, one for the untouched"
+    );
+}
+
+/// The same by its id: a touched comment the walk holds
+/// not, or holds edited with no editor the site names, is refused for
+/// that id alone — the other ids of the call answer their own, so the
+/// answer of the call says which comment.
+#[test]
+fn comments_by_id_refuses_a_touched_id_the_walk_holds_not_for_that_id_alone() {
+    let mut host = Fake::default()
+        .with("comments.get", recorded_question())
+        .with("comments.get", question_moved(QMOVED))
+        .with_walk(vec![walk_node(2501239999, None, None)], false, None);
+    let got = reads_issue::comments_by_id(
+        &mut host,
+        &["2501230002".to_string(), "2501230002".to_string()],
+    );
+    assert_eq!(got.len(), 2);
+    assert!(got[0].1.is_ok(), "the untouched id answers its own");
+    assert_eq!(
+        got[1].1.as_ref().err(),
+        Some(&Outcome::Refused(Refusal::Unsupported)),
+        "the refusal stands on the touched id alone: the answer says which comment"
+    );
+    assert_eq!(
+        host.operations(),
+        ["comments.get", "comments.get", "IssueCommentEdits"],
+        "the untouched id asked no walk"
+    );
+}
+
+/// The same for the edit that names no editor: the id is served with
+/// the site's account for nobody, never refused for it (#293).
+#[test]
+fn comments_by_id_answers_a_touched_id_whose_edit_names_no_editor_with_the_ghost() {
+    let q = question_comment();
+    let body = q["body"].as_str().expect("its body").to_string();
+    let mut host = Fake::default()
+        .with("comments.get", question_moved(QMOVED))
+        .with_walk(ghost_nodes(2501230002, QMOVED, &body), false, None);
+    let got = reads_issue::comments_by_id(&mut host, &["2501230002".to_string()]);
+    let c = got[0].1.as_ref().expect("a deleted note answers the ghost");
+    assert_eq!(c.editor.as_ref().expect("never None").login, "ghost");
+    assert_eq!(host.operations(), ["comments.get", "IssueCommentEdits"]);
+}
+
+/// The price of the walk in this read: two requests for each touched
+/// comment of one issue of its own, so the shared
+/// count of the call runs out near the fiftieth touched id and every
+/// id past it answers `Unread(Cut)` (tehas-app/tehas-plugin-github#133).
+#[test]
+fn comments_by_id_cuts_near_the_fiftieth_touched_id_of_its_own_issue() {
+    let ids: Vec<String> = (0..60).map(|_| "2501230002".to_string()).collect();
+    let mut host = Fake::default()
+        .with("comments.get", question_moved(QMOVED))
+        .with("IssueCommentEdits", question_walk(QMOVED));
+    let got = reads_issue::comments_by_id(&mut host, &ids);
+    assert_eq!(got.len(), 60, "no id is skipped, before the cut or past it");
+    for (id, answer) in got.iter().take(49) {
+        assert_eq!(id, "2501230002");
+        assert!(
+            answer.is_ok(),
+            "id past the forty-ninth still stood answered: {answer:?}"
+        );
+    }
+    for (n, (_, answer)) in got.iter().enumerate().skip(49) {
+        assert_eq!(
+            answer.as_ref().err(),
+            Some(&Outcome::Unread(Unread::Cut)),
+            "id {n} stands past the count of the call"
+        );
+    }
+    assert_eq!(
+        host.asked.len(),
+        99,
+        "two requests each for the forty-nine served, one more for the fiftieth: the hundredth never goes"
+    );
+    let walks = host
+        .operations()
+        .iter()
+        .filter(|op| **op == "IssueCommentEdits")
+        .count();
+    assert_eq!(walks, 49, "the fiftieth touched id fell at its walk ask");
 }
 
 // The change, whole, and its three lists.
@@ -1309,15 +1896,37 @@ fn a_change_is_read_whole_in_the_factorys_order() {
         change.reviews[1].notes[0].path, None,
         "its text is a note of the whole change"
     );
-    // The question's words came with nothing of the call's own.
+    // The two persisted questions give no argument and no query of the
+    // call; the board's files carry the change's own number as their
+    // one variable, and the editors' question carries nothing at all,
+    // its number the word of the route's argument that the host fills.
     for (op, arguments, query) in &host.asked {
         if op == "BoardMoreFiles" || op == "ChangeEdits" {
             assert!(
                 arguments.is_empty() && query.is_empty(),
-                "{op}: a persisted question gives no word"
+                "{op}: a persisted question gives no argument and no query"
             );
         }
     }
+    let files = host
+        .vars
+        .iter()
+        .find(|(op, _)| op == "BoardMoreFiles")
+        .expect("the files question was asked");
+    assert_eq!(
+        files.1,
+        vec![("number".to_string(), "7".to_string())],
+        "the board's files carry the change's own number"
+    );
+    let edits = host
+        .vars
+        .iter()
+        .find(|(op, _)| op == "ChangeEdits")
+        .expect("the editors' question was asked");
+    assert!(
+        edits.1.is_empty(),
+        "the editors' question carries no word: the host fills its number"
+    );
 }
 
 /// More than the bound, or more files than the site ever lists, is the
@@ -1355,8 +1964,9 @@ fn a_change_past_the_bound_or_the_sites_files_bound_is_cut_alone() {
     assert_eq!(host.operations(), ["pulls.get"]);
 }
 
-/// The files run to a second page the host cannot ask: the read is the
-/// cut, and it does not answer half the files as the whole.
+/// The files run to a second page and the first names no mark to ask it
+/// by: the read is the cut, and it does not answer half the files as the
+/// whole.
 #[test]
 fn a_change_with_files_running_to_a_second_page_is_cut() {
     let mut host = Fake::default();
@@ -1380,38 +1990,233 @@ fn a_change_with_files_running_to_a_second_page_is_cut() {
     );
 }
 
-/// A conversation comment edited since it was written is the refusal:
-/// who edited it is no word of the rest answer, and the question that
-/// asks it takes the comments' node ids, which the host cannot fill.
+/// The files pages of a change of `total` files, a hundred a page, each
+/// but the last naming the mark of the next.
+fn files_pages(total: usize) -> Vec<Vec<u8>> {
+    let last = total.div_ceil(100);
+    (1..=last)
+        .map(|page| {
+            let nodes: Vec<Value> = ((page - 1) * 100..total.min(page * 100))
+                .map(|n| serde_json::json!({ "path": format!("src/f{n}.rs"), "additions": 1, "deletions": 0 }))
+                .collect();
+            serde_json::to_vec(&serde_json::json!({
+                "data": { "repository": { "pullRequest": { "files": {
+                    "totalCount": total,
+                    "pageInfo": { "hasNextPage": page < last, "endCursor": format!("F{page}") },
+                    "nodes": nodes,
+                }}}}
+            }))
+            .expect("JSON")
+        })
+        .collect()
+}
+
+/// The fake of a change of `total` files, its files on their pages and
+/// the rest of it whole.
+fn change_of_files(total: usize) -> Fake {
+    let pull = pull_body(&[("changed_files", serde_json::json!(total))]);
+    let mut host = Fake::default()
+        .with("pulls.get", pull)
+        .with("tickets.notes", notes_body(2, 901))
+        .with("pulls.reviews", reviews_body())
+        .with("pulls.review_comments", review_notes_body())
+        .with("ChangeEdits", edits_body(HEAD, "2026-11-03T11:00:00Z"));
+    for page in files_pages(total) {
+        host = host.with("BoardMoreFiles", page);
+    }
+    host
+}
+
+/// The files of a change are read to their last page, each page after
+/// the first by the mark the page before gave, and over more than one
+/// page the pull request is read again
+/// (tehas-app/tehas-plugin-github#316): a hundred files are one page, a
+/// hundred and one are two, and the most the read takes are thirty.
 #[test]
-fn a_change_with_an_edited_conversation_comment_is_refused() {
-    let mut host = Fake::default();
-    host.answer(
-        "pulls.get",
-        Ok(answered(
-            Vec::new(),
-            pull_body(&[("comments", serde_json::json!(1))]),
-        )),
-    );
-    let page = serde_json::to_vec(&serde_json::json!([{
-        "id": 901,
-        "html_url": "https://github.com/acme/widget/pull/7#issuecomment-901",
-        "body": "Edited.",
-        "created_at": "2026-11-20T10:00:00Z",
-        "updated_at": "2026-11-21T10:00:00Z",
-        "user": { "login": "Robin", "id": 5, "type": "User" },
-    }]))
-    .unwrap();
-    host.answer("tickets.notes", Ok(answered(Vec::new(), page)));
+fn a_change_is_read_with_every_page_of_its_files() {
+    for (total, pages, pulls) in [(100, 1, 1), (101, 2, 2), (2999, 30, 2)] {
+        let mut host = change_of_files(total);
+        let change = reads_issue::change(&mut host, "7", 5000)
+            .unwrap_or_else(|why| panic!("{total} files: {why:?}"));
+        let paths: Vec<String> = change.files.into_iter().map(|f| f.path).collect();
+        let want: Vec<String> = (0..total).map(|n| format!("src/f{n}.rs")).collect();
+        assert!(paths == want, "{total} files, in the site's order");
+        let asked = |name: &str| host.operations().iter().filter(|op| **op == name).count();
+        assert_eq!(asked("BoardMoreFiles"), pages, "{total} files");
+        assert_eq!(asked("pulls.get"), pulls, "{total} files");
+        let marks: Vec<Option<String>> = host
+            .vars
+            .iter()
+            .filter(|(op, _)| op == "BoardMoreFiles")
+            .map(|(_, words)| words.get(1).map(|(_, mark)| mark.clone()))
+            .collect();
+        let want: Vec<Option<String>> = (0..pages)
+            .map(|page| (page > 0).then(|| format!("F{page}")))
+            .collect();
+        assert_eq!(marks, want, "{total} files");
+    }
+}
+
+/// GitHub lists at most 3000 files, so a change that has as many may
+/// have more: it is the cut, with no page asked.
+#[test]
+fn a_change_of_as_many_files_as_the_site_lists_is_cut() {
+    let mut host = change_of_files(3000);
     assert_eq!(
-        reads_issue::change(&mut host, "7", 100).err(),
-        Some(Outcome::Refused(Refusal::Unsupported)),
-        "an edited comment is refused, as the blueprints' comments are"
+        reads_issue::change(&mut host, "7", 5000).err(),
+        Some(Outcome::Unread(Unread::Cut))
+    );
+    assert_eq!(host.operations(), ["pulls.get"]);
+}
+
+/// A page of the files that fails in the middle fails the change with
+/// its own word, and no page is asked after it.
+#[test]
+fn a_change_whose_files_fail_in_the_middle_is_not_answered() {
+    let mut host = change_of_files(250);
+    let queue = host.answers.get_mut("BoardMoreFiles").expect("the pages");
+    queue[1] = Err(Outcome::Forbidden);
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 5000).err(),
+        Some(Outcome::Forbidden)
     );
     assert_eq!(
         host.operations(),
-        ["pulls.get", "tickets.notes"],
-        "the read stops at the page it cannot answer whole"
+        [
+            "pulls.get",
+            "tickets.notes",
+            "BoardMoreFiles",
+            "BoardMoreFiles"
+        ]
+    );
+}
+
+/// The change's conversation page of one comment, moved after it was
+/// written: the page's stamp stands at the eleventh of November.
+fn pull_note_moved() -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!([{
+        "id": 901,
+        "html_url": "https://github.com/acme/widget/pull/7#issuecomment-901",
+        "body": "Edited.",
+        "created_at": MADE,
+        "updated_at": PMOVED,
+        "user": { "login": "Robin", "id": 5, "type": "User" },
+    }]))
+    .unwrap()
+}
+
+/// The change read wires the walk too (tehas-app/tehas-plugin-github#133):
+/// a conversation comment whose `updated_at` moved asks the by-number
+/// document beside the page, and is served with that answer's editor and
+/// stamp instead of the refusal of the departed node-id question.
+#[test]
+fn a_change_with_an_edited_conversation_comment_is_served_from_the_walk() {
+    let mut host = Fake::default()
+        .with(
+            "pulls.get",
+            pull_body(&[("comments", serde_json::json!(1))]),
+        )
+        .with("tickets.notes", pull_note_moved())
+        .with_walk(
+            vec![walk_node_body(
+                901,
+                Some(PMOVED),
+                Some(walk_editor("Lee")),
+                "Edited.",
+            )],
+            false,
+            None,
+        )
+        .with("BoardMoreFiles", files_body(2, false))
+        .with("pulls.reviews", reviews_body())
+        .with("pulls.review_comments", review_notes_body())
+        .with("ChangeEdits", edits_body(HEAD, "2026-11-03T11:00:00Z"));
+    let change =
+        reads_issue::change(&mut host, "7", 100).expect("the walk answers the edited comment");
+    assert_eq!(change.comments.len(), 1);
+    assert_eq!(
+        change.comments[0]
+            .editor
+            .as_ref()
+            .expect("the walk names the editor")
+            .login,
+        "lee",
+        "the editor of the moved comment, asked at its source"
+    );
+    assert!(change.comments[0].edited.is_some());
+    assert_eq!(
+        host.operations(),
+        [
+            "pulls.get",
+            "tickets.notes",
+            "IssueCommentEdits",
+            "BoardMoreFiles",
+            "pulls.reviews",
+            "pulls.review_comments",
+            "ChangeEdits",
+        ],
+        "the walk is asked with the pages, before the files the question seals"
+    );
+}
+
+/// The same read refuses its whole answer when the walk holds the
+/// touched comment not: no comment of a change is ever served with an
+/// editor left None under a touched stamp.
+#[test]
+fn a_change_whose_edited_comment_the_walk_holds_not_is_refused() {
+    let mut host = Fake::default()
+        .with(
+            "pulls.get",
+            pull_body(&[("comments", serde_json::json!(1))]),
+        )
+        .with("tickets.notes", pull_note_moved())
+        .with_walk(vec![walk_node(999, None, None)], false, None);
+    assert_eq!(
+        reads_issue::change(&mut host, "7", 100).err(),
+        Some(Outcome::Refused(Refusal::Unsupported)),
+        "a touched comment the walk does not hold is the change read's refusal"
+    );
+    assert_eq!(
+        host.operations(),
+        ["pulls.get", "tickets.notes", "IssueCommentEdits"],
+        "the read stops at the comment it cannot answer whole"
+    );
+}
+
+/// Untouched stands unasked: a whole change
+/// with NOT ONE touched conversation comment sends not one request
+/// more than it did before this unit — the walk asks only where a stamp
+/// moved, and an untouched read stands without it.
+#[test]
+fn a_change_with_untouched_conversation_sends_not_one_request_more() {
+    let mut host = Fake::default()
+        .with(
+            "pulls.get",
+            pull_body(&[("comments", serde_json::json!(1))]),
+        )
+        .with("tickets.notes", notes_body(1, 901))
+        .with("BoardMoreFiles", files_body(2, false))
+        .with("pulls.reviews", reviews_body())
+        .with("pulls.review_comments", review_notes_body())
+        .with("ChangeEdits", edits_body(HEAD, "2026-11-03T11:00:00Z"));
+    let change =
+        reads_issue::change(&mut host, "7", 100).expect("the untouched conversation reads whole");
+    assert_eq!(change.comments.len(), 1);
+    assert!(
+        change.comments[0].editor.is_none() && change.comments[0].edited.is_none(),
+        "an untouched comment stands untouched, walk unasked"
+    );
+    assert_eq!(
+        host.operations(),
+        [
+            "pulls.get",
+            "tickets.notes",
+            "BoardMoreFiles",
+            "pulls.reviews",
+            "pulls.review_comments",
+            "ChangeEdits",
+        ],
+        "not one IssueCommentEdits ask where no stamp moved"
     );
 }
 
@@ -1649,6 +2454,850 @@ fn the_list_reads_page_to_the_first_short_page() {
     assert_eq!(talk[0].id, "901");
     assert_eq!(talk[0].edited, None);
     assert_eq!(host.operations(), ["tickets.notes"]);
+}
+
+// The touched comments of the reads, answered by the by-number walk
+// (tehas-app/tehas-plugin-github#133): each rule of the hold, each with
+// its law, over the conversation read that pages its talk.
+
+/// A stamp that passes the page's own, in its refusal shape: body and editor come from
+/// two reads, and a stranger's text must never be credited to a later
+/// editor. The last edit told by the walk stands later than the stamp
+/// the page itself gave for that comment: the read makes both again
+/// once, and a second such is no answer. The page holds the text of a
+/// stranger and the walk names our bot with the later stamp.
+#[test]
+fn a_touched_comment_whose_last_edit_passes_its_stamp_is_made_once_more_then_no_answer() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(
+            vec![walk_node(901, Some(LATER), Some(walk_bot()))],
+            false,
+            None,
+        );
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "a stranger's text is never credited to the bot the walk names at a later stamp"
+    );
+    assert_eq!(
+        host.operations(),
+        [
+            "tickets.notes",
+            "IssueCommentEdits",
+            "tickets.notes",
+            "IssueCommentEdits",
+        ],
+        "page and walk are made once more together, and no further"
+    );
+}
+
+/// The same suspect answered by the one re-read, in the shape the rule
+/// takes: the page reads the comment at T1 and the walk names
+/// the bot's later edit of T2 — a suspect — and the re-read makes BOTH
+/// again: the fresh page now carries the T2 stamp and the walk answers
+/// T2 with a version carrying the fresh page's text, so the second fill
+/// runs on the fresh page's own touched list and the comment is served
+/// from that second pass. An honest edit between the two reads recovers.
+#[test]
+fn a_touched_comment_answered_by_the_reread_is_served_from_it() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_talk(vec![talk_comment(901, MADE, LATER, "octo-dev")])
+        .with_walk(
+            vec![walk_node(901, Some(LATER), Some(walk_bot()))],
+            false,
+            None,
+        )
+        .with_walk(
+            vec![walk_node(901, Some(LATER), Some(walk_bot()))],
+            false,
+            None,
+        );
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("the one re-read answers the suspect at the fresh page's stamp");
+    assert_eq!(talk.len(), 1);
+    assert_eq!(
+        talk[0]
+            .editor
+            .as_ref()
+            .expect("the second pass names the editor")
+            .login,
+        "tehas-bot",
+        "the served words are the second pass's: the bot at the fresh page's own stamp"
+    );
+    assert!(talk[0].edited.is_some());
+    assert_eq!(
+        host.operations(),
+        [
+            "tickets.notes",
+            "IssueCommentEdits",
+            "tickets.notes",
+            "IssueCommentEdits",
+        ],
+        "both reads once more, together, exactly once"
+    );
+}
+
+/// The same rule, its neighbour half: a comment
+/// first touched BETWEEN the two pages stands in no first list, so
+/// under the first page's list it would go out with a stranger's body
+/// and no editor — the second fill runs on the FRESH page's own touched
+/// list, which holds the neighbour, and the second walk answers it too.
+#[test]
+fn a_neighbour_touched_between_the_two_pages_is_answered_by_the_second_walk() {
+    let mut host = Fake::default()
+        .with_talk(vec![
+            talk_comment(901, MADE, MOVED, "octo-dev"),
+            talk_comment(902, MADE, MADE, "ada"),
+        ])
+        .with_talk(vec![
+            talk_comment(901, MADE, LATER, "octo-dev"),
+            talk_comment(902, MADE, LATER, "ada"),
+        ])
+        .with_walk(
+            vec![walk_node(901, Some(LATER), Some(walk_bot()))],
+            false,
+            None,
+        )
+        .with_walk(
+            vec![
+                walk_node(901, Some(LATER), Some(walk_bot())),
+                walk_node(902, Some(LATER), Some(walk_editor("Robin"))),
+            ],
+            false,
+            None,
+        );
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("the fresh page's own list answers the neighbour too");
+    assert_eq!(talk.len(), 2);
+    assert_eq!(
+        talk[0]
+            .editor
+            .as_ref()
+            .expect("the second pass answers the suspect")
+            .login,
+        "tehas-bot"
+    );
+    assert_eq!(
+        talk[1]
+            .editor
+            .as_ref()
+            .expect(
+                "the neighbour first touched between the pages is answered, not served nameless"
+            )
+            .login,
+        "robin",
+        "the second fill judges the fresh page's own touched list"
+    );
+    assert!(talk[1].edited.is_some(), "and the neighbour stands edited");
+    assert_eq!(
+        host.operations(),
+        [
+            "tickets.notes",
+            "IssueCommentEdits",
+            "tickets.notes",
+            "IssueCommentEdits",
+        ],
+        "one walk answers the fresh list of two, and no further"
+    );
+}
+
+/// The race inside one second:
+/// the page reads the comment's stamp at s, our bot edited at s as
+/// well, and the walk names the bot at that very stamp — the stamp
+/// alone cannot tell the bot's edit from the stranger's before it. The
+/// hold is the text: the newest version carries another text, so the
+/// comment is a suspect, both reads are made once more, and a second
+/// such mismatch is `Unread(Inconsistent)` — never the bot's name under
+/// a stranger's words.
+#[test]
+fn a_same_second_edit_with_another_newest_text_is_no_answer() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(
+            vec![walk_node_vers(
+                901,
+                Some(MOVED),
+                Some(walk_bot()),
+                vec![walk_version(
+                    Some("Not what the page holds."),
+                    MOVED,
+                    Some(walk_bot()),
+                    false,
+                )],
+            )],
+            false,
+            None,
+        );
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "a bot at the page's own stamp over a newest version of another text is a suspect twice over"
+    );
+    assert_eq!(
+        host.operations(),
+        [
+            "tickets.notes",
+            "IssueCommentEdits",
+            "tickets.notes",
+            "IssueCommentEdits",
+        ],
+        "the suspect is judged by the one re-read of both, and no further"
+    );
+}
+
+/// The markers are the very thing a program trusts, so they are part of
+/// the hold (tehas-app/tehas-plugin-github#133): a stranger writes an
+/// approval marker into a comment, the page reads it, and our bot takes
+/// it out in the very same second. The newest version then says the
+/// same words without the marker and the page says them with it, and
+/// the words alone cannot tell the two apart. The marker half must be
+/// held too: same words, one marker more on the page, one second, is
+/// `Unread(Inconsistent)` after the one re-read, and never the bot's
+/// name under the stranger's marker.
+#[test]
+fn a_marker_the_newest_version_lacks_is_no_answer() {
+    let raw = "<!-- tehas:finish issue=7 result=opened -->\nWord 901.";
+    let mut page = talk_comment(901, MADE, MOVED, "octo-dev");
+    page["body"] = raw.into();
+    let mut host = Fake::default().with_talk(vec![page]).with_walk(
+        vec![walk_node_vers(
+            901,
+            Some(MOVED),
+            Some(walk_bot()),
+            vec![
+                walk_version(Some("Word 901."), MOVED, Some(walk_bot()), false),
+                walk_version(Some(raw), WALK_BEFORE, Some(walk_bot()), false),
+            ],
+        )],
+        false,
+        None,
+    );
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "same words under the markers, one marker more on the page, the same second: never the bot"
+    );
+    assert_eq!(
+        host.operations(),
+        [
+            "tickets.notes",
+            "IssueCommentEdits",
+            "tickets.notes",
+            "IssueCommentEdits",
+        ],
+        "the suspect stands judged by the one re-read, and the bot is never named"
+    );
+}
+
+/// The list's order is no word to trust (the site lists the newest
+/// version FIRST, `versions_of` reverses the answer to oldest first;
+/// tehas-app/tehas-plugin-github#133): the newest version is the one
+/// stamped at the comment's last edit, never a place in the list. The
+/// same two-version history, written in the site's order and in the
+/// other order, judges the same: served with the editor whose version
+/// stands stamped at the last edit and carries the page's text.
+#[test]
+fn the_edited_history_judges_the_same_whichever_way_the_list_is_ordered() {
+    let newest = walk_version(Some("Word 901."), MOVED, Some(walk_editor("Lee")), false);
+    let older = walk_version(
+        Some("Word 901. made first."),
+        WALK_BEFORE,
+        Some(walk_editor("Lee")),
+        false,
+    );
+    for order in [
+        vec![newest.clone(), older.clone()],
+        vec![older.clone(), newest.clone()],
+    ] {
+        let mut host = Fake::default()
+            .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+            .with_walk(
+                vec![walk_node_vers(
+                    901,
+                    Some(MOVED),
+                    Some(walk_editor("Lee")),
+                    order,
+                )],
+                false,
+                None,
+            );
+        let talk = reads_issue::conversation(&mut host, "7", 100)
+            .expect("the stamp judges the history, not the order of the list");
+        assert_eq!(
+            talk[0]
+                .editor
+                .as_ref()
+                .expect("the version stamped at the last edit names the editor")
+                .login,
+            "lee"
+        );
+        assert!(talk[0].edited.is_some());
+        assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+    }
+}
+
+/// A single version stamped at the last second must name the account
+/// the comment's own edit names, as the shapes of more than one do
+/// (tehas-app/tehas-plugin-github#133): a version that names another
+/// account than the comment is words that disagree with themselves,
+/// whatever text they carry. One version, another name: no answer, and
+/// no name goes out under it.
+#[test]
+fn a_single_version_that_names_another_account_is_no_answer() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(
+            vec![walk_node_vers(
+                901,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                vec![walk_version(
+                    Some("Word 901."),
+                    MOVED,
+                    Some(walk_editor("Ada")),
+                    false,
+                )],
+            )],
+            false,
+            None,
+        );
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "one version at the last second naming another account is no answer, though its text is the page's own"
+    );
+    assert_eq!(
+        host.operations(),
+        [
+            "tickets.notes",
+            "IssueCommentEdits",
+            "tickets.notes",
+            "IssueCommentEdits",
+        ],
+        "the suspect is judged by the one re-read of both, and no further"
+    );
+}
+
+/// Two edits of one second (tehas-app/tehas-plugin-github#133): where
+/// the versions stand stamped at the comment's last edit and name one
+/// account together, the page's own words among their texts answer for
+/// that account: the editor is served and no second read is made.
+#[test]
+fn two_versions_at_the_last_second_of_one_editor_answer_the_page() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(
+            vec![walk_node_vers(
+                901,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                vec![
+                    walk_version(
+                        Some("Word 901. redone."),
+                        MOVED,
+                        Some(walk_editor("Lee")),
+                        false,
+                    ),
+                    walk_version(Some("Word 901."), MOVED, Some(walk_editor("Lee")), false),
+                ],
+            )],
+            false,
+            None,
+        );
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("two versions of one editor hold the page's words");
+    assert_eq!(
+        talk[0]
+            .editor
+            .as_ref()
+            .expect("the versions of the second name the editor together")
+            .login,
+        "lee"
+    );
+    assert!(talk[0].edited.is_some());
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
+/// Two versions stamped at the last second naming two accounts answer
+/// for neither (tehas-app/tehas-plugin-github#133): which text the
+/// page carries cannot tell which hand wrote it, so the editor counts
+/// only where all of them name one account. The comment is a suspect,
+/// judged once more by the re-read of page and walk, and a second such
+/// disagreement is `Unread(Inconsistent)`.
+#[test]
+fn two_versions_at_the_last_second_of_two_editors_answer_none() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(
+            vec![walk_node_vers(
+                901,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                vec![
+                    walk_version(Some("Word 901."), MOVED, Some(walk_editor("Ada")), false),
+                    walk_version(
+                        Some("Word 901. redone."),
+                        MOVED,
+                        Some(walk_editor("Lee")),
+                        false,
+                    ),
+                ],
+            )],
+            false,
+            None,
+        );
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Inconsistent)),
+        "two accounts at one second name no editor, whatever text the page carries"
+    );
+    assert_eq!(
+        host.operations(),
+        [
+            "tickets.notes",
+            "IssueCommentEdits",
+            "tickets.notes",
+            "IssueCommentEdits",
+        ],
+        "the suspect is judged by the one re-read of both, and no further"
+    );
+}
+
+/// Versions that stand nowhere near the last edit answer nothing
+/// (tehas-app/tehas-plugin-github#133): with no version stamped at the
+/// comment's last second there is no newest version and no editor to
+/// name, so the shape is refused outright — not served on the strength
+/// of the stamp, not left silent, and a page word matching an older
+/// version's text is no answer either.
+#[test]
+fn no_version_stamped_at_the_last_edit_answers_no_editor() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(
+            vec![walk_node_vers(
+                901,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                vec![
+                    walk_version(
+                        Some("Word 901."),
+                        WALK_BEFORE,
+                        Some(walk_editor("Lee")),
+                        false,
+                    ),
+                    walk_version(
+                        Some("Word 901. made first."),
+                        WALK_BEFORE,
+                        Some(walk_editor("Lee")),
+                        false,
+                    ),
+                ],
+            )],
+            false,
+            None,
+        );
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Refused(Refusal::Unsupported)),
+        "no version at the last second is no answer: the read refuses, not a silent None"
+    );
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
+/// A newest version that is deleted answers no editor: the comment is
+/// refused, and with it the read (the whole reads) or that id alone
+/// (the by-id read) — never served on the strength of the stamp
+/// (tehas-app/tehas-plugin-github#133).
+#[test]
+fn a_touched_comment_whose_newest_version_is_deleted_is_refused() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(
+            vec![walk_node_vers(
+                901,
+                Some(MOVED),
+                Some(walk_bot()),
+                vec![walk_version(
+                    Some("Word 901."),
+                    MOVED,
+                    Some(walk_bot()),
+                    true,
+                )],
+            )],
+            false,
+            None,
+        );
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Refused(Refusal::Unsupported)),
+        "a deleted newest version is no answer: the read refuses, not a silent None"
+    );
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
+/// The same for the newest version that names no body: a wordless
+/// version answers no editor either, and the refusal stands
+/// (tehas-app/tehas-plugin-github#133).
+#[test]
+fn a_touched_comment_whose_newest_version_names_no_text_is_refused() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(
+            vec![walk_node_vers(
+                901,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                vec![walk_version(None, MOVED, Some(walk_editor("Lee")), false)],
+            )],
+            false,
+            None,
+        );
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Refused(Refusal::Unsupported)),
+        "a newest version with no body is no answer either"
+    );
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
+/// The nodes of the walk page are
+/// judged for the ids it asked alone, so a ghost editor — an edit time
+/// with no editor, the shape of a deleted account's note — on a comment
+/// the read did NOT ask means nothing: the asked comment is served. The
+/// asked ghost is told as the site's account for nobody, beside these
+/// (`comments_by_id_answers_a_touched_id_whose_edit_names_no_editor_with_the_ghost`).
+#[test]
+fn a_ghost_editor_on_an_unasked_comment_of_the_walk_page_means_nothing() {
+    let mut host = Fake::default()
+        .with_talk(vec![
+            talk_comment(901, MADE, MOVED, "octo-dev"),
+            talk_comment(902, MADE, MADE, "ada"),
+        ])
+        .with_walk(
+            vec![
+                walk_node(901, Some(MOVED), Some(walk_editor("Lee"))),
+                walk_node(902, Some(MOVED), None),
+            ],
+            false,
+            None,
+        );
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("a ghost on a comment the read did not ask stops nothing");
+    assert_eq!(talk.len(), 2);
+    assert_eq!(
+        talk[0]
+            .editor
+            .as_ref()
+            .expect("the asked comment stands served")
+            .login,
+        "lee"
+    );
+    assert!(
+        talk[1].editor.is_none() && talk[1].edited.is_none(),
+        "the untouched comment of the page stands untouched, ghost or no ghost beside it"
+    );
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
+/// A fault of the site at the
+/// walk passes as it came — it is the site's word, not a refusal that
+/// looks lasting. The walk answers with the site's unreadable page and
+/// the read fails with THAT outcome, never `Refused(Unsupported)`.
+#[test]
+fn a_failing_walk_ask_passes_its_own_word_to_the_read() {
+    let mut host = Fake::default().with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")]);
+    host.answer("IssueCommentEdits", Err(Outcome::Unread(Unread::Malformed)));
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Unread(Unread::Malformed)),
+        "the site's own word stands: a fault of the walk is passed on, not turned into a refusal"
+    );
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
+/// A comment the page calls touched and the walk
+/// gives with no last edit is unedited — the stamp moves for other
+/// reasons too — both words None, and the read stands.
+#[test]
+fn a_touched_comment_the_walk_gives_unedited_is_served_without_editor_or_stamp() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(vec![walk_node(901, None, None)], false, None);
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("a stamp without an edit is no refusal");
+    assert_eq!(talk.len(), 1);
+    assert!(
+        talk[0].editor.is_none() && talk[0].edited.is_none(),
+        "unedited: both words None, and None means unedited in the port"
+    );
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
+/// The fake of the talk of one moved comment, with these walk nodes.
+fn moved_walk(nodes: Vec<serde_json::Value>) -> Fake {
+    Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(nodes, false, None)
+}
+
+/// The walk's nodes for a note the site's deleted account edited.
+fn ghost_nodes(id: u64, at: &str, body: &str) -> Vec<serde_json::Value> {
+    let v = walk_version(Some(body), at, None, false);
+    vec![walk_node_vers(id, Some(at), None, vec![v])]
+}
+
+/// One node of the moved comment 901 of Lee, these versions, newest first.
+fn lee_vers(vers: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
+    let who = walk_editor("Lee");
+    vec![walk_node_vers(901, Some(MOVED), Some(who), vers)]
+}
+
+/// One of Lee's versions at `at`, standing, carrying `diff`.
+fn lee_ver(diff: &str, at: &str) -> serde_json::Value {
+    walk_version(Some(diff), at, Some(walk_editor("Lee")), false)
+}
+
+/// The login of the editor the read served for the comment `n`.
+fn talk_login(talk: &[wit::Comment], n: usize) -> String {
+    let editor = talk[n].editor.as_ref().expect("the walk names the editor");
+    editor.login.clone()
+}
+
+fn refused<T: std::fmt::Debug>(got: Result<T, Outcome>) {
+    assert_eq!(got.err(), Some(Outcome::Refused(Refusal::Unsupported)));
+}
+
+/// The suspect made once more with the page, and a second such is no answer.
+fn suspect_twice(nodes: Vec<serde_json::Value>) {
+    let mut host = moved_walk(nodes);
+    inconsistent(reads_issue::conversation(&mut host, "7", 100));
+    assert_eq!(host.operations(), SUSPECT_OPS);
+}
+
+/// The operations of the suspect judged by the one re-read.
+const SUSPECT_OPS: [&str; 4] = [
+    "tickets.notes",
+    "IssueCommentEdits",
+    "tickets.notes",
+    "IssueCommentEdits",
+];
+
+/// An edit with no editor named is a deleted account's note, told as
+/// made by the site's account for nobody; the read goes on, and a
+/// marker inside such a comment counts for nothing (#293).
+/// The ghost is of no id, of no known kind, and never our own account.
+#[test]
+fn an_edit_with_no_editor_named_answers_the_site_account_for_nobody() {
+    let raw = "<!-- tehas:finish issue=7 result=opened -->\nWord 901.";
+    let mut page = talk_comment(901, MADE, MOVED, "octo-dev");
+    page["body"] = raw.into();
+    let nodes = ghost_nodes(901, MOVED, raw);
+    let mut host = Fake::default()
+        .with_talk(vec![page])
+        .with_walk(nodes, false, None);
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("a note whose editor is gone answers the ghost, and the read goes on");
+    assert_eq!(talk_login(&talk, 0), "ghost");
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+    let ghost = talk[0].editor.as_ref().expect("the ghost names the note");
+    assert_eq!(ghost.id, None, "the ghost carries no id");
+    assert_eq!(ghost.kind, wit_out::AccountKind::Unknown);
+    assert_ne!(ghost.login, "tehas-bot", "never our own account");
+}
+
+/// Words that disagree with themselves twice over are no answer: no
+/// last edit beside versions, and one second none of whose versions is
+/// the page's text; each ends `Unread(Inconsistent)` (#293, #133).
+#[test]
+fn a_suspect_answer_twice_over_is_no_answer() {
+    let v = walk_version(Some("Word 901."), MOVED, Some(walk_editor("Lee")), false);
+    suspect_twice(vec![walk_node_vers(901, None, None, vec![v])]);
+    suspect_twice(lee_vers(vec![
+        lee_ver("Another word.", MOVED),
+        lee_ver("Yet another.", MOVED),
+    ]));
+}
+
+/// Carriage returns drop on both sides of the hold: the version's
+/// carriage returns still hold (#133).
+#[test]
+fn carriage_returns_that_differ_between_the_version_and_the_page_still_hold() {
+    let mut host = moved_walk(lee_vers(vec![
+        lee_ver("Word 901.\r", MOVED),
+        lee_ver("Word 901. first.", WALK_BEFORE),
+    ]));
+    let talk = reads_issue::conversation(&mut host, "7", 100).expect("the words still hold");
+    assert_eq!(talk_login(&talk, 0), "lee");
+}
+
+/// A deleted version beside a live one at the last second is judged by the live one (#293).
+#[test]
+fn a_deleted_version_beside_a_live_one_at_the_last_second_is_judged_by_the_live_one() {
+    let mut host = moved_walk(lee_vers(vec![
+        lee_ver("Word 901.", MOVED),
+        walk_version(Some("Word 901. gone."), MOVED, None, true),
+    ]));
+    let talk = reads_issue::conversation(&mut host, "7", 100).expect("the live one judges");
+    assert_eq!(talk_login(&talk, 0), "lee");
+}
+
+/// A refusal shape on the second read of the suspect refuses the read (#133).
+#[test]
+fn a_refusal_shape_on_the_second_read_refuses() {
+    let second = lee_vers(vec![
+        lee_ver("Word 901.", WALK_BEFORE),
+        lee_ver("first words", WALK_BEFORE),
+    ]);
+    let mut host = moved_walk(vec![walk_node(901, Some(LATER), Some(walk_bot()))])
+        .with_walk(second, false, None);
+    refused(reads_issue::conversation(&mut host, "7", 100));
+    assert_eq!(host.operations().len(), 4);
+}
+
+/// The blueprint read: its touched comment asks the walk and answers the editor (#133).
+#[test]
+fn the_blueprint_read_answers_the_editor_of_an_edited_comment() {
+    let talk = json("comments-7-touched.json");
+    let body = talk[0]["body"].as_str().expect("its body").to_string();
+    let node = walk_node_body(2501240001, Some(MOVED), Some(walk_editor("Lee")), &body);
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("tickets.notes", recorded("comments-7-touched.json"))
+        .with_walk(vec![node], false, None);
+    let b = reads_issue::blueprint(&mut host, "7", &wit::Depth::All)
+        .expect("the blueprint answers its edited comment");
+    let c = &b.comments.items[0];
+    assert_eq!(c.editor.as_ref().expect("editor").login, "lee");
+    assert_eq!(host.operations().len(), 3);
+}
+
+/// Over the conversation, whole-read: a
+/// touched comment the walk holds not is the read's refusal, with the
+/// pages walked to their end and no silent None among the comments.
+#[test]
+fn a_touched_comment_the_walk_holds_not_refuses_the_conversation() {
+    let mut host = Fake::default()
+        .with_talk(vec![talk_comment(901, MADE, MOVED, "octo-dev")])
+        .with_walk(vec![walk_node(999, None, None)], false, None);
+    assert_eq!(
+        reads_issue::conversation(&mut host, "7", 100).err(),
+        Some(Outcome::Refused(Refusal::Unsupported)),
+        "the walk comes back without the id and the read refuses it whole"
+    );
+    assert_eq!(host.operations(), ["tickets.notes", "IssueCommentEdits"]);
+}
+
+/// The newest comments tail of a long issue costs
+/// its pages and no more. The walk asks from the start of the list, and
+/// stops as soon as every touched id asked for stands answered — the
+/// site saying more pages follow does not draw a third ask.
+#[test]
+fn the_edits_walk_asks_from_the_start_and_stops_at_the_last_touched_id() {
+    let mut host = Fake::default()
+        .with_talk(vec![
+            talk_comment(
+                901,
+                "2026-11-20T10:00:00Z",
+                "2026-11-20T11:00:00Z",
+                "octo-dev",
+            ),
+            talk_comment(
+                905,
+                "2026-11-20T10:05:00Z",
+                "2026-11-20T11:05:00Z",
+                "octo-dev",
+            ),
+        ])
+        .with_walk(
+            vec![walk_node(
+                901,
+                Some("2026-11-20T11:00:00Z"),
+                Some(walk_editor("Lee")),
+            )],
+            true,
+            Some("c1"),
+        )
+        .with_walk(
+            vec![walk_node(
+                905,
+                Some("2026-11-20T11:05:00Z"),
+                Some(walk_editor("Robin")),
+            )],
+            true,
+            Some("c2"),
+        );
+    let talk = reads_issue::conversation(&mut host, "7", 100)
+        .expect("both touched ids stand answered in two pages");
+    assert_eq!(talk.len(), 2);
+    assert_eq!(
+        talk[0]
+            .editor
+            .as_ref()
+            .expect("the first page answered the first id")
+            .login,
+        "lee"
+    );
+    assert_eq!(
+        talk[1]
+            .editor
+            .as_ref()
+            .expect("the second page answered the second id")
+            .login,
+        "robin"
+    );
+    let walks: Vec<&Vec<(String, String)>> = host
+        .vars
+        .iter()
+        .filter(|(op, _)| op == "IssueCommentEdits")
+        .map(|(_, vars)| vars)
+        .collect();
+    assert_eq!(
+        walks.len(),
+        2,
+        "the walk stops as soon as every touched id stands found, though the site said more follow"
+    );
+    assert_eq!(
+        *walks[0],
+        vec![("number".to_string(), "7".to_string())],
+        "the walk asks from the start of the list, not from the tail"
+    );
+    assert_eq!(
+        *walks[1],
+        vec![
+            ("number".to_string(), "7".to_string()),
+            ("cursor".to_string(), "c1".to_string()),
+        ],
+        "the next page carries the mark the last page gave"
+    );
+}
+
+/// An issue with no touched comment sends not one
+/// request more than before the walk — the count of the call sees no
+/// edits ask at all.
+#[test]
+fn an_untouched_read_asks_not_one_edits_walk() {
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("tickets.notes", recorded("comments-7.json"));
+    reads_issue::comments(&mut host, "7", 100).expect("the untouched page reads");
+    assert!(
+        !host.operations().contains(&"IssueCommentEdits"),
+        "no touched comment, no walk: {:?}",
+        host.operations()
+    );
+    let mut host = Fake::default().with("tickets.notes", notes_body(2, 901));
+    reads_issue::conversation(&mut host, "7", 100).expect("the untouched talk reads");
+    assert!(
+        !host.operations().contains(&"IssueCommentEdits"),
+        "no touched comment, no walk: {:?}",
+        host.operations()
+    );
+    // The walk stands unoffered here: were it asked, the host's refusal
+    // of a route it does not hold would fall into the read's answer.
+    let mut host = Fake::default().with_talk(vec![talk_comment(901, MADE, MADE, "octo-dev")]);
+    reads_issue::conversation(&mut host, "7", 100).expect("an untouched talk never asks the walk");
 }
 
 /// More than the bound is the cut, and more than ten pages is the cut
@@ -1997,4 +3646,92 @@ fn the_work_item_digest_carries_the_authors_standing() {
         standing(&item.ticket.digest),
         format!("{:?}", Some(wit_out::Relation::Collaborator))
     );
+}
+
+/// The real-table law of the blueprint walk: every send of a touched
+/// comment page stands under the entry that serves the blueprint,
+/// judged against the generated table. The pages of the talk and the
+/// editors' walk carry only words the table lets the component give,
+/// each of the kind the table names, and no word of the instance or
+/// of the call leaves with them (tehas-app/tehas-plugin-github#305).
+#[test]
+fn the_blueprint_walk_sends_only_words_of_the_table() {
+    let body = json("comments-7-touched.json")[0]["body"]
+        .as_str()
+        .expect("the touched comment names its body")
+        .to_string();
+    let mut host = Fake::default()
+        .with("issues.get", recorded("issues-get-7.json"))
+        .with("tickets.notes", recorded("comments-7-touched.json"))
+        .with_walk(
+            vec![walk_node_body(
+                2501240001,
+                Some(MOVED),
+                Some(walk_editor("Lee")),
+                &body,
+            )],
+            false,
+            None,
+        );
+    reads_issue::comments(&mut host, "7", 100).expect("the page is served whole");
+    assert_eq!(
+        host.operations(),
+        ["issues.get", "tickets.notes", "IssueCommentEdits"],
+        "the walk asks its three questions"
+    );
+    let table = real_table::table();
+    for (at, (operation, arguments, query)) in host.asked.iter().enumerate() {
+        let send = real_table::Send {
+            arguments,
+            query,
+            variables: &host.vars[at].1,
+        };
+        real_table::judge(&table, "blueprints.several", operation, &send).unwrap_or_else(|why| {
+            panic!("the blueprint walk falls the table law on {operation}: {why}")
+        });
+    }
+}
+
+/// The real-table law over the whole change read: every send of the
+/// read stands under the entry that serves the change, judged against
+/// the generated table: the pull read, the notes read, the reviews,
+/// the comments, the board's files and the editors' question
+/// (tehas-app/tehas-plugin-github#305). The board's files carry the
+/// change's own number, the adapter word the route demands of the
+/// component; only a cursor of a walk's first page may stand unwritten,
+/// and no other adapter word of a route may. As a red record this law
+/// falls the moment that number leaves the files ask.
+#[test]
+fn the_change_read_sends_only_words_of_the_table() {
+    let mut host = Fake::default()
+        .with("pulls.get", pull_body(&[]))
+        .with("tickets.notes", notes_body(2, 901))
+        .with("BoardMoreFiles", files_body(2, false))
+        .with("pulls.reviews", reviews_body())
+        .with("pulls.review_comments", review_notes_body())
+        .with("ChangeEdits", edits_body(HEAD, "2026-11-03T11:00:00Z"));
+    reads_issue::change(&mut host, "7", 100).expect("the change reads whole");
+    assert_eq!(
+        host.operations(),
+        [
+            "pulls.get",
+            "tickets.notes",
+            "BoardMoreFiles",
+            "pulls.reviews",
+            "pulls.review_comments",
+            "ChangeEdits",
+        ],
+        "the six questions of the whole read, the last the editors'"
+    );
+    let table = real_table::table();
+    for (at, (operation, arguments, query)) in host.asked.iter().enumerate() {
+        let send = real_table::Send {
+            arguments,
+            query,
+            variables: &host.vars[at].1,
+        };
+        real_table::judge(&table, "code-host.change", operation, &send).unwrap_or_else(|why| {
+            panic!("the change read falls the table law on {operation}: {why}")
+        });
+    }
 }

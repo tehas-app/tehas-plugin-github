@@ -1,0 +1,13 @@
+{
+  "name": "ticket-writes.new_target",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "milestones.create"
+    ]
+  },
+  "shim_values": [
+    "title",
+    "due"
+  ]
+}

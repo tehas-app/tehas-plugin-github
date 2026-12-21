@@ -1,0 +1,30 @@
+{
+  "name": "tickets.closed_since",
+  "order": 140,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "ClosedSince",
+      "ClosedSinceMarked"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "closed-since",
+      "operation": "ClosedSince",
+      "order": 130
+    },
+    {
+      "port": "tickets",
+      "method": "closed-since-marked",
+      "operation": "ClosedSinceMarked",
+      "order": 131,
+      "comment": [
+        "The marked twin of the closed walk: the same page asked",
+        "under the one label the read's marks name."
+      ]
+    }
+  ]
+}

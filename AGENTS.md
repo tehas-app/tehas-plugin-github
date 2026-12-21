@@ -8,10 +8,10 @@ adapter plugin (`kind: "adapter"`, plugin standard std4 section 2a): the one
 implementation of the GitHub port, called by the core on its own path,
 one WebAssembly component that implements the `tehas:adapter` world. The
 adapter's source moved here in one step (tehas-factory#3326); this
-repository owns the component, its build and its docs, and the factory's
-`console/github` copy is marked frozen until tehas-factory#3327 deletes
-it. `wit/` carries the world as byte copies of the factory's
-`adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
+repository owns the component, its build and its docs, and the factory
+holds no copy of the code any more (tehas-factory#3327). `wit/` carries
+the world as byte copies of the factory's `adapter.wit`,
+`credential.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
 `http` import of tehas-factory#4335; the operations the world added
 since answer `Refused(Unsupported)` until tehas-factory#3325. The
 component is built here from `src/` by the one build command,
@@ -73,8 +73,14 @@ The departures this repository takes (their reasons are in
   Sigstore's public instance and stores it with GitHub, and creates the
   release on GitHub with its one asset. The `package` job also
   installs the pinned wasm-tools by version from its lockfile, before
-  the offline build, to read the component's imports back. Nothing
-  else reaches the network.
+  the offline build, to read the component's imports back. On a pull
+  request and on a push the `package` job also hands the package it
+  built, with its sum, to the run's artifact service, where it is kept
+  seven days under a name that says it is no release; the release's own
+  call uploads nothing. The types job and bin/verify also fetch, over https only and each held to
+  its pinned sha256 by tools/api_check.py, GitHub's REST description
+  (github/rest-api-description at a pinned commit) and GraphQL schema
+  (github/docs at a pinned commit). Nothing else reaches the network.
 
 The architecture test reads `.tehas/architecture.toml`; each count is a
 ratchet.
@@ -107,6 +113,13 @@ change is done.
   `.github/` (the release workflow among them), `.tehas/`,
   `scripts/architecture.py`, `scripts/architecture_test.py`, `schema/`
   and `bin/verify`. Say in the pull request when one is wrong.
+- **The changelog.** A change people notice gets an entry, but not in
+  `CHANGELOG.md`, where two open pull requests conflict. Add
+  `changelog.d/<issue>.md`, or with no issue the branch's name with each `/`
+  a `-`, under `### Changes` or `### Known issues`, as in tehas-factory.
+  The pull request that opens a release runs `python3 -I
+  scripts/collect_changelog.py`, which moves the entries under
+  `## Unreleased` and removes their files.
 - **No secrets.** No token, key or credential in code, tests, logs or
   issues; the host holds the credential and it never enters the engine.
 - **Style.** Prose plain, in short sentences, joined by commas, colons

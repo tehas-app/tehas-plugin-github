@@ -1,11 +1,11 @@
 # Building the component
 
 The component builds here, reproducibly, and nowhere else (plugin
-specification 10.10). `wit/` holds the `tehas:adapter@2.0.0` world as
+specification 10.10). `wit/` holds the `tehas:adapter@3.0.0` world as
 the factory's adapter world freeze (tehas-factory#4527, on its `main`)
-has it: four byte copies of the factory's `api/adapter/`,
-`adapter.wit`, `http.wit`, `log.wit` and `blobs.wit`. The factory's
-`shapes-2.0.0.txt` beside them is its own
+has it: five byte copies of the factory's `api/adapter/`,
+`adapter.wit`, `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`.
+The factory's `shapes-3.0.0.txt` beside them is its own
 drift list and is not copied. The world imports `outcome`, `http`, `log`
 and `blobs`, and its `http` is the request of tehas-factory#4335: the
 adapter names an origin id, a method, a route's path template with its
@@ -92,8 +92,8 @@ reads the released copy by its vetted hash alone.
    wasm-tools component wit dist/wasm/adapter.wasm
    ```
 
-   The world it prints is `import tehas:adapter/outcome@2.0.0`,
-   `import tehas:adapter/http@2.0.0` and `export tehas:adapter/site@2.0.0`:
+   The world it prints is `import tehas:adapter/outcome@3.0.0`,
+   `import tehas:adapter/http@3.0.0` and `export tehas:adapter/site@3.0.0`:
    two of the world's four imports and no wasi import at all. The world
    allows `log` and `blobs` and never owes them, and nothing here logs
    or reads a blob yet, so the component imports neither.
@@ -166,29 +166,30 @@ rest reads the committed mapping holds, `tickets.notes` and
 `code_host.releases`, and thirty one graphql reads through the persisted
 operations (registered with the caller work,
 tehas-app/tehas-factory#3325, and the reader rounds since, realm by
-realm): the identity viewer `Viewer`; the
-ten code host reads `Branch`, `OneTag`, `Tags` (whole), `BranchChecks`
-(of a branch), `BoardMoreFiles` (a change's files), the changes the
-filter takes on `PullsList`, on `PullsListViewer` (of the handle's own
-author) and on `PullsByNumber` and `PullsByNumberViewer` (of numbers),
-the author, closing blueprints and times filtered by the component from
-a whole page alone, and `PullEvents` (a change's timeline); the twelve
-ticket reads `IssueEvents`, `IssueBlockers`, `IssueParts`,
-`SearchIssues` (the recent list and the search), `ClosedSince`,
-`IssueTypes`, `LabelsWithIds`, `IssueList`, `SearchCount` and
-`IssuesWithClosers` (the aliased closers and the batch digests); the
-four blueprint reads, the search on `SearchIssues` and the body edits on
-`BodiesHistory`; and the four board reads `OpenWork` (the queue page),
-`ItemsWithState` (the aliased blockers), `BoardPulls` (the open changes,
-and their siblings from a whole list alone) and `BoardPullsFiles` (the
-open changes with each one's files). Six reads that registered before
-answer `Refused(Unsupported)` until the factory's documents can answer
-them whole: the edits of a note and of a comment, one and several
-(`CommentsHistory` asks by a global id and selects no repository of the
-comment), the checks at a commit (`BranchChecks` asks a ref by name and
-requires a check name), the facts (`Repository` selects the id and the
-name alone) and the recent tags (`Tags` lists refs by name, not by
-time).
+realm): the identity viewer `Viewer`; the ten code host reads `Branch`,
+`OneTag`, `Tags` (whole), `BranchChecks` (of a branch), `BoardMoreFiles`
+(a change's files), the changes the filter takes on `PullsList`, on
+`PullsListViewer` (of the handle's own author) and on `PullsByNumber`
+and `PullsByNumberViewer` (of numbers), the author, closing blueprints
+and times filtered by the component from a whole page alone, and
+`PullEvents` (a change's timeline); the twelve ticket reads
+`IssueEvents`, `IssueBlockers`, `IssueParts`, `SearchIssues` (the recent
+list and the search), `ClosedSince`, `IssueTypes`, `LabelsWithIds`,
+`IssueList`, `SearchCount` and `IssuesWithClosers` (the aliased closers
+and the batch digests); the four blueprint reads, the search on
+`SearchIssues` and the body edits on `BodiesHistory`; and the four board
+reads `OpenWork` (the queue page), `ItemsWithState` (the aliased
+blockers), `BoardPulls` (the open changes, and their siblings from a
+whole list alone) and `BoardPullsFiles` (the open changes with each
+one's files). Six reads that registered before answer
+`Refused(Unsupported)` until the factory's documents can answer them
+whole: the edits of a note and of a comment, one and several (the
+documents that asked these edits by the comments' global node ids have
+left the list; the list's edit document now asks an issue or a change by
+number and is not yet wired into these reads), the checks at a commit
+(`BranchChecks` asks a ref by name and requires a check name), the facts
+(`Repository` selects the id and the name alone) and the recent tags
+(`Tags` lists refs by name, not by time).
 
 Each entry names its route in `routes.json`, its instance words the host
 fills, its listed query keys and the caller's arguments, the request is
@@ -220,10 +221,15 @@ recorded; the notes answer a ticket named by its key text
 `Refused(Invalid)`, recorded. An answer of an issue or a pull request of
 another number than the one asked is `Unread(Inconsistent)`, recorded.
 The changed files read checks its key alone: its document selects no
-number of its change. The reads keyed by a ref's name (the tag resolve,
-the branch and the branch checks) check the name before any request, by
-the mapping's rule for the document's `ref` argument, which the host
-fills with the name under `refs/tags/` or `refs/heads/`: a name whose
+number of its change. It reads every page of 100 files, and so does the
+read of a change whole, up to a bound: GitHub lists at most 3000 files of
+a pull request, so a list that is that long may hide the rest of it, and
+a change of 3000 files or more is `Unread(Cut)`, as one of more files
+than the caller's own bound is, never a part of the list. The reads
+keyed by a ref's name (the tag resolve, the branch and the branch
+checks) check the name before any request, by the mapping's rule for the
+document's `ref` argument, which the host fills with the name under
+`refs/tags/` or `refs/heads/`: a name whose
 ref breaks it is `Refused(Invalid)`, recorded; and an answer of a ref of
 another name than the one asked, even one that differs in case alone, is
 `Unread(Inconsistent)`, recorded. The hold comes first: no word that
@@ -257,8 +263,9 @@ link rule and opens nothing, answered because the component knows no
 owner or name to build the site's page from.
 
 The three write realms, the tickets writes, the blueprint writes and
-the code host writes, open and serve the writes the methods map lists,
-each call held to its method's count of writes. A write the component
+the code host writes, open and serve the writes the methods map lists, except those
+`tests/replay/NOT_SERVED.md` names, each call held to its method's
+count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
 request; `tests/replay/NOT_SERVED.md` names each one. The site's
 `meter` has no row; `mark_name` answers the closed set from the

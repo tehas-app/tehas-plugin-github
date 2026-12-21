@@ -1,0 +1,44 @@
+{
+  "operation": "ClosedSinceMarked",
+  "kind": "graphql",
+  "method": "POST",
+  "path": "/graphql",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "cursor",
+      "ty": "cursor",
+      "source": "adapter"
+    },
+    {
+      "name": "since",
+      "ty": "datetime",
+      "source": "adapter"
+    },
+    {
+      "name": "label",
+      "ty": "label",
+      "source": "adapter"
+    },
+    {
+      "name": "milestone",
+      "ty": "text(255)?",
+      "source": "argument"
+    }
+  ],
+  "order": 351
+}

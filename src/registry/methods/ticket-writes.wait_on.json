@@ -1,0 +1,16 @@
+{
+  "name": "ticket-writes.wait_on",
+  "order": 518,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "issues.get",
+      "issues.blocked_by",
+      "issues.wait"
+    ],
+    "intent": {
+      "no": "number"
+    }
+  }
+}

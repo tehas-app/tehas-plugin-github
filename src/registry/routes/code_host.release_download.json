@@ -1,0 +1,27 @@
+{
+  "operation": "code_host.release_download",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/github-production-release-asset/{no}/{id}",
+  "origin": "assets",
+  "pools": [
+    "calls"
+  ],
+  "credential": "none",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "no",
+      "ty": "bigid",
+      "source": "adapter"
+    },
+    {
+      "name": "id",
+      "ty": "tag",
+      "source": "adapter"
+    }
+  ],
+  "order": 790
+}

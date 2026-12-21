@@ -1,0 +1,11 @@
+{
+  "name": "code-host.activity",
+  "reads": [
+    "PullEvents",
+    "PullEventsLast"
+  ],
+  "entry_rows": [
+    "code_host.activity",
+    "code_host.activity-last"
+  ]
+}

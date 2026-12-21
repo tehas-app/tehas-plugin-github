@@ -67,3 +67,27 @@ the plugin's own laws asks that no recording of the document's shape
 answers is a row of its own section, named by its instance and the body
 the host sends; the recorded transport answers it as the site not
 reached, and fails the law on any other request no exchange holds.
+
+## The redirects
+
+Three downloads end at a store: the site answers their first request
+with a redirect to a signed address, and the host follows that hop on
+the rule of tehas-app/tehas-factory#5526.
+Each chain of the `redirects` array of `exchanges.json` names the call
+(`name`), the port method that makes it (`method`), and two exchange
+rows: `first`, the request the component builds, whose recording is the
+302 as taken, and `follow`, the store request the hop rebuilds into,
+whose recording is the 200 of the stored bytes. Both rows keep the
+exchange's fields whole; the chain rows stand outside the `exchanges`
+list and the laws of the replay key.
+
+The follow mirror holds the host's rule pair for pair: the hop goes to
+an origin of the grant that carries no credential, over `https`, with no
+user and no port; its path keeps the rules of 10.3; a `GET` route the
+calling method lists fits it (literal segments equal, instance segments
+the words of the instance, adapter segments of their type); and its
+query stands whole on the route's listed keys or, alone on a sink route
+of credential none, is carried as the store signed it: each key once, no
+value with a control character, the whole at most 8 KiB, never on the
+first request. The values are made up; the addresses, the paths and the
+key names are the measured ones.

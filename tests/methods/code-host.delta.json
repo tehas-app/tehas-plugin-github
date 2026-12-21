@@ -1,0 +1,20 @@
+{
+  "name": "code-host.delta",
+  "reads": [
+    "DeltaPullsOldest",
+    "deltas.comments",
+    "pulls.get"
+  ],
+  "entry_rows": [
+    "code_host.delta",
+    "code_host.delta-comments",
+    "code_host.change"
+  ],
+  "entry_rows_comment": [
+    "The changes delta: the pull requests document read on by the page",
+    "its cursor resumes at, the comments list of the two deltas that",
+    "carry comments, and the standing pull request read the probe of a",
+    "comment's unseen item rides (the row the change read asks beside",
+    "its own)."
+  ]
+}

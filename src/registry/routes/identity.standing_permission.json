@@ -1,0 +1,29 @@
+{
+  "operation": "identity.standing_permission",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{name}/collaborators/{account-login}/permission",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "login",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "tag",
+      "source": "instance"
+    },
+    {
+      "name": "account-login",
+      "ty": "login",
+      "source": "taken"
+    }
+  ],
+  "order": 877
+}

@@ -1,0 +1,15 @@
+{
+  "name": "identity.standing",
+  "reads": [
+    "identity.standing_account",
+    "identity.standing_permission"
+  ],
+  "row_reads": [
+    "identity.user_by_id",
+    "identity.standing_permission"
+  ],
+  "entry_rows": [
+    "identity.standing",
+    "identity.standing-permission"
+  ]
+}

@@ -5,13 +5,16 @@
 //! in one pure table, and nowhere else in the system. A raw status
 //! never passes up the funnel: each row names an outcome, and every
 //! other status fails closed as an unread answer, never as a made-up
-//! value. The table reads the answer's headers through one reader,
+//! value. The one status that passes as a 2xx does is the 405 of the
+//! writes pool: no read asks on that pool, and that 405 is an answer
+//! the write itself reads, the merge's `Refused(NotMergeable)` beside
+//! its 409. The table reads the answer's headers through one reader,
 //! `read_headers`, and nothing else of them. The table, the reasons of
 //! its rows, the no-clock limit on `Spent` and the floor it is proven
 //! at are in `docs/architecture.md`, section 8; this module keeps the
 //! rule, not the reasons.
 
-use tehas_ports::{At, Outcome, Passing, Pool, Sent, Unread};
+use tehas_ports::{At, Lost, Outcome, Passing, Pool, Refusal, Sent, Unread};
 
 /// The word of a route's pool, as the mapping spells it: the first pool
 /// the route names, read to the ports' word. Anything the table does not
@@ -27,8 +30,8 @@ pub fn pool(first: Option<&str>) -> Pool {
 }
 
 /// What the answer's headers say to the table, read once by
-/// [`read_headers`]: the reset the answer gave, and whether its
-/// remaining count says the budget is spent. The reader is split from
+/// [`read_headers`]: the reset the answer gave, whether its remaining
+/// count says the budget is spent, and whether it names a wait. The reader is split from
 /// the table so each is proven alone: the reader over the headers,
 /// the table over every reading the reader can give.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +42,14 @@ pub struct Headers {
     pub reset: Option<i64>,
     /// Whether `x-ratelimit-remaining` says no budget is left.
     pub no_budget: bool,
+    /// Whether the answer carries a `retry-after`, whatever it holds: the
+    /// site says it only to a caller it asks to wait.
+    pub retry_after: bool,
+    /// The second that wait ends at: the `date` the same answer gave and
+    /// the seconds of its `retry-after` after it. The component holds no
+    /// clock, so the site's own word of now is the one it counts from;
+    /// None where either does not read.
+    pub wait_ends: Option<i64>,
 }
 
 /// The answer's headers, read by their first header of each name,
@@ -48,15 +59,18 @@ pub fn read_headers(headers: &[(String, String)]) -> Headers {
     Headers {
         reset: read_reset(headers),
         no_budget: no_budget_left(headers),
+        retry_after: header(headers, b"retry-after").is_some(),
+        wait_ends: read_wait(headers),
     }
 }
 
 /// What an answer reads as: the status the site gave, the headers the
 /// host let through and the body bytes, with the pool the route names
 /// first for the budget rows. None for the 2xx that pass to the body
-/// arm, whose reader joins with tehas-app/tehas-factory#3325; a failure
-/// status is never that arm. The headers reach the table only through
-/// the one reading, [`read_headers`].
+/// arm, whose reader joins with tehas-app/tehas-factory#3325, and for
+/// the 405 of the writes pool, which its write reads itself; every
+/// other failure status is never that arm. The headers reach the table
+/// only through the one reading, [`read_headers`].
 pub fn decode(
     status: u16,
     headers: &[(String, String)],
@@ -73,26 +87,64 @@ pub fn decode(
 fn decode_read(status: u16, read: &Headers, body: &[u8], pool: Pool) -> Option<Outcome> {
     match status {
         200..=299 => None,
+        // The 405 of a write is an answer the write's own reader
+        // holds, as its 2xx is: GitHub says it to a merge it will not
+        // perform, and the merge reads it beside its 409 as
+        // `Refused(NotMergeable)` (crates/github-client/src/ports/
+        // code_host_writes.rs, `merge_of`). No read asks on the writes
+        // pool, so no read is read by this row.
+        405 if pool == Pool::Writes => None,
         401 => Some(Outcome::SignedOut),
         403 => {
-            if read.no_budget || says_limit(body) {
+            if read.no_budget || read.retry_after || says_limit(body) {
                 Some(spent_or_passing(read, pool))
             } else {
                 Some(Outcome::Forbidden)
             }
         }
         404 | 410 => Some(Outcome::NotFound),
+        // A request the site refuses for its content: GitHub's 422
+        // Validation Failed and 400 Bad Request are its word that an
+        // input of the request keeps no rule of the site (its
+        // validation error and its `errors` list name the rule). It is
+        // the ports' refusal of content, `Refused(Invalid)`, the same
+        // word the writes that read their own 422 and 400 give: an
+        // answer that reads and says no, never an answer that does not
+        // read.
+        400 | 422 => Some(Outcome::Refused(Refusal::Invalid)),
+        // A thing that moved: GitHub answers 301 for an issue or a
+        // repository transferred to another owner, its `location`
+        // naming where the thing stands now. The ports' one named word
+        // for moved is `Conflict(Lost::Elsewhere)`, "moved to another
+        // project": the thing is no longer where it was, which is what
+        // the answer says. Never `Unread(Malformed)`: the answer reads
+        // whole, and it says moved.
+        301 => Some(Outcome::Conflict(Lost::Elsewhere)),
         429 => Some(spent_or_passing(read, pool)),
         500..=599 => Some(server_maybe()),
         _ => Some(Outcome::Unread(Unread::Malformed)),
     }
 }
 
-/// A limit is the pool spent until the reset GitHub itself gave; with
-/// no reset readable it is the passing failure of a site that says
-/// nothing of when. Nothing is guessed: no reset, no time.
-fn spent_or_passing(read: &Headers, pool: Pool) -> Outcome {
-    match read.reset {
+/// A limit is the pool spent until the time GitHub itself gave; with
+/// none readable it is the passing failure of a site that says nothing
+/// of when. An answer that names a wait while calls are left is the
+/// site's limit on too many calls at once: the reset is the end of the
+/// hour's budget, which is not spent, so the wait alone says when. With
+/// no calls left the reset says it, and the wait where no reset reads.
+/// Nothing is guessed: no word of when, no time. The one
+/// rule of a limit row, shared with the persisted answer's body word
+/// ([`crate::reads_graphql::spent_budget`]): the component holds no
+/// clock, so it carries the time the answer named whole; the hold of
+/// a far reset to the cap of an hour is the host's rule, the one the
+/// native path read with its clock.
+pub(crate) fn spent_or_passing(read: &Headers, pool: Pool) -> Outcome {
+    let until = if read.retry_after && !read.no_budget {
+        read.wait_ends
+    } else {
+        read.reset.or(read.wait_ends)
+    };
+    match until {
         Some(until) => Outcome::Spent {
             pool,
             until: At::new(until),
@@ -109,19 +161,24 @@ fn server_maybe() -> Outcome {
 }
 
 /// Whether the body carries GitHub's words of a limit, plain or
-/// secondary, in any case. The other half of the 403 decision: the
-/// headers' half is the reader's word, `no_budget`.
+/// secondary, in any case, the earlier words of a secondary one among
+/// them. The other half of the 403 decision: the headers' half is the
+/// reader's word, `no_budget`.
 fn says_limit(body: &[u8]) -> bool {
-    const WORDS: &[u8] = b"rate limit";
-    if body.len() < WORDS.len() {
+    says(body, b"rate limit") || says(body, b"abuse detection")
+}
+
+/// Whether the body holds `words`, given in lower case, in any case.
+fn says(body: &[u8], words: &[u8]) -> bool {
+    if body.len() < words.len() {
         return false;
     }
     let mut at = 0;
-    while at + WORDS.len() <= body.len() {
+    while at + words.len() <= body.len() {
         let mut same = true;
         let mut i = 0;
-        while i < WORDS.len() {
-            if body[at + i].to_ascii_lowercase() != WORDS[i] {
+        while i < words.len() {
+            if body[at + i].to_ascii_lowercase() != words[i] {
                 same = false;
                 break;
             }
@@ -143,7 +200,36 @@ fn says_limit(body: &[u8]) -> bool {
 /// reset the way a failed parse read before. A value ringed by a
 /// non-ASCII Unicode space is no room: it reads as no reset.
 fn read_reset(headers: &[(String, String)]) -> Option<i64> {
-    let value = header(headers, b"x-ratelimit-reset")?.trim_ascii();
+    read_seconds(header(headers, b"x-ratelimit-reset")?)
+}
+
+/// The second the answer's wait ends at: its `retry-after`, a decimal as
+/// the reset is, past its `date`.
+fn read_wait(headers: &[(String, String)]) -> Option<i64> {
+    let wait = read_seconds(header(headers, b"retry-after")?)?;
+    read_date(header(headers, b"date")?)
+        .filter(|sent| *sent >= 0)?
+        .checked_add(wait)
+}
+
+/// The second a `date` header names, in the one shape HTTP writes it in
+/// now (RFC 9110, 5.6.7): `Sun, 20 Dec 2026 16:08:19 GMT`.
+fn read_date(value: &[u8]) -> Option<i64> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let text = std::str::from_utf8(value).ok()?.trim();
+    let words: Vec<&str> = text.split(' ').collect();
+    let [_, day, month, year, time, "GMT"] = words.as_slice() else {
+        return None;
+    };
+    let month = MONTHS.iter().position(|name| name == month)? + 1;
+    crate::reads_graphql::from_iso(&format!("{year}-{month:02}-{day}T{time}Z"))
+}
+
+/// A count of seconds: a decimal of digits and nothing else.
+fn read_seconds(value: &[u8]) -> Option<i64> {
+    let value = value.trim_ascii();
     if value.is_empty() {
         return None;
     }
@@ -206,13 +292,73 @@ mod tests {
             (410, Outcome::NotFound),
             (500, server_maybe()),
             (599, server_maybe()),
-            (301, Outcome::Unread(Unread::Malformed)),
+            (301, Outcome::Conflict(Lost::Elsewhere)),
             (418, Outcome::Unread(Unread::Malformed)),
-            (422, Outcome::Unread(Unread::Malformed)),
         ];
         for (code, want) in cases {
             assert_eq!(decode(code, &[], b"{}", Pool::Calls), Some(want), "{code}");
         }
+    }
+
+    /// A thing that moved is told as moved: GitHub answers 301 for an
+    /// issue or a repository transferred to another owner, its
+    /// `location` naming where the thing stands now. That is the ports'
+    /// `Conflict(Lost::Elsewhere)`, the one named word for moved — not
+    /// the unreadable word, and not the absence either.
+    #[test]
+    fn a_moved_thing_is_told_as_moved() {
+        let body = br#"{"message":"Moved Permanently","url":"https://api.github.com/repositories/9876543/issues/7","documentation_url":"https://docs.github.com/rest"}"#;
+        for pool in [Pool::Calls, Pool::Priced, Pool::Search] {
+            assert_eq!(
+                decode(301, &[], body, pool),
+                Some(Outcome::Conflict(Lost::Elsewhere)),
+                "{pool:?}"
+            );
+        }
+    }
+
+    /// The refusal of content is the ports' refusal, not an unread
+    /// answer: GitHub's 422 Validation Failed and 400 Bad Request are
+    /// its word that an input of the request keeps no rule of the site,
+    /// read as `Refused(Invalid)` — the word the writes that take their
+    /// own 422 and 400 already give. The body of GitHub's validation
+    /// error changes nothing: the status alone names the refusal.
+    #[test]
+    fn a_refusal_for_content_reads_as_the_ports_refusal() {
+        for body in [
+            &b"{}"[..],
+            &br#"{"message":"Validation Failed","errors":[{"resource":"Label","code":"custom","field":"name","message":"name already exists"}]}"#[..],
+        ] {
+            for code in [400u16, 422] {
+                for pool in [Pool::Calls, Pool::Writes, Pool::Search] {
+                    assert_eq!(
+                        decode(code, &[], body, pool),
+                        Some(Outcome::Refused(Refusal::Invalid)),
+                        "{code} {pool:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The 405 of the writes pool passes to the write's own reader, as
+    /// a 2xx does: the merge reads it as its `Refused(NotMergeable)`.
+    /// Every other pool fails closed on it as an unread answer, and a
+    /// 404 of the writes pool is still the table's own `NotFound`.
+    #[test]
+    fn the_405_passes_only_on_the_writes_pool() {
+        assert_eq!(decode(405, &[], b"{}", Pool::Writes), None);
+        for pool in [Pool::Calls, Pool::Priced, Pool::Search, Pool::Unknown] {
+            assert_eq!(
+                decode(405, &[], b"{}", pool),
+                Some(Outcome::Unread(Unread::Malformed)),
+                "{pool:?}"
+            );
+        }
+        assert_eq!(
+            decode(404, &[], b"{}", Pool::Writes),
+            Some(Outcome::NotFound)
+        );
     }
 
     /// A limit with a readable reset is the pool spent until that very
@@ -317,6 +463,7 @@ mod tests {
             &b"API Rate Limit exceeded"[..],
             &b"a secondary RATE LIMIT"[..],
             &b"HTTP 403\nSecondary rate limit"[..],
+            &b"You have triggered an Abuse Detection mechanism."[..],
         ] {
             assert_eq!(
                 decode(403, &reset, body, Pool::Calls),
@@ -327,12 +474,97 @@ mod tests {
                 "{body:?}"
             );
         }
-        for body in [&b"{}"[..], &b"limit"[..], &b"rate"[..], &b"ratelimit"[..]] {
+        for body in [
+            &b"{}"[..],
+            &b"limit"[..],
+            &b"rate"[..],
+            &b"ratelimit"[..],
+            &b"abuse"[..],
+        ] {
             assert_eq!(
                 decode(403, &[], body, Pool::Calls),
                 Some(Outcome::Forbidden),
                 "{body:?}"
             );
+        }
+    }
+
+    /// A 403 that carries a `retry-after` is a limit and no denial,
+    /// whatever the header holds and whatever case its name has. With
+    /// no second read from the wait it is the passing failure, also
+    /// beside a reset: that one is the end of a budget which is not
+    /// spent. Every other status reads as it did.
+    #[test]
+    fn a_403_that_names_a_wait_is_a_limit() {
+        for (name, value) in [
+            ("retry-after", "30"),
+            ("Retry-After", ""),
+            ("RETRY-AFTER", "soon"),
+        ] {
+            let wait = headers(&[("x-ratelimit-remaining", "5"), (name, value)]);
+            assert_eq!(
+                decode(403, &wait, b"{}", Pool::Calls),
+                Some(server_maybe()),
+                "{name}"
+            );
+            let reset = headers(&[(name, value), ("x-ratelimit-reset", "12345")]);
+            assert_eq!(
+                decode(403, &reset, b"{}", Pool::Priced),
+                Some(server_maybe()),
+                "{name}"
+            );
+            assert_eq!(
+                decode(404, &wait, b"{}", Pool::Calls),
+                Some(Outcome::NotFound)
+            );
+        }
+    }
+
+    /// A limit with calls left is spent until the wait it names ends,
+    /// counted from the answer's own `date`, and not until the reset of
+    /// the hour. With no calls left the reset is the time, and the wait
+    /// only where no reset reads. A `date` or a wait of another shape
+    /// names no time.
+    #[test]
+    fn a_limit_with_calls_left_is_spent_until_its_wait_ends() {
+        const DATE: (&str, &str) = ("Date", "Sun, 20 Dec 2026 16:08:19 GMT");
+        const SENT: i64 = 1_797_782_899;
+        let reset = ("x-ratelimit-reset", "1797785000");
+        let until = |at| {
+            Some(Outcome::Spent {
+                pool: Pool::Calls,
+                until: At::new(at),
+            })
+        };
+        let left = ("x-ratelimit-remaining", "4900");
+        let none = ("x-ratelimit-remaining", "0");
+        let wait = ("retry-after", "60");
+        for code in [403, 429] {
+            for (given, want) in [
+                (vec![left, reset, wait, DATE], until(SENT + 60)),
+                (vec![reset, wait, DATE], until(SENT + 60)),
+                (vec![none, reset, wait, DATE], until(1_797_785_000)),
+                (vec![none, wait, DATE], until(SENT + 60)),
+                (vec![left, reset, wait], Some(server_maybe())),
+                (
+                    vec![left, reset, ("retry-after", "soon"), DATE],
+                    Some(server_maybe()),
+                ),
+                (
+                    vec![left, reset, wait, ("date", "2026-12-20T16:08:19Z")],
+                    Some(server_maybe()),
+                ),
+                (
+                    vec![left, wait, ("date", "Sun, 20 Dez 2026 16:08:19 GMT")],
+                    Some(server_maybe()),
+                ),
+            ] {
+                assert_eq!(
+                    decode(code, &headers(&given), b"{}", Pool::Calls),
+                    want,
+                    "{code} {given:?}"
+                );
+            }
         }
     }
 
@@ -444,10 +676,11 @@ mod tests {
 /// header reader's proof. Together they hold the table total, refusing
 /// nothing raw, holding each of its rows, and guessing no time: a
 /// `Spent` carries only a reset the answer gave. The body is one of
-/// four fixed bodies, chosen freely: an empty one, `{}`, and the plain
-/// and the secondary words of a limit in mixed case. The body's half of
-/// the 403 is proven over those four, not over every body; unit tests
-/// hold a few more bodies by example, which is not a proof.
+/// five fixed bodies, chosen freely: an empty one, `{}`, and the plain,
+/// the secondary and the earlier secondary words of a limit in mixed
+/// case. The body's half of the 403 is proven over those five, not over
+/// every body; unit tests hold a few more bodies by example, which is
+/// not a proof.
 #[cfg(kani)]
 mod proofs {
     use super::*;
@@ -483,19 +716,20 @@ mod proofs {
 
     /// A body of the words the table reads, chosen freely.
     fn any_body() -> &'static [u8] {
-        let at: usize = kani::any_where(|i| *i < 4);
+        let at: usize = kani::any_where(|i| *i < 5);
         [
             &b"{}"[..],
             &b""[..],
             &b"API Rate Limit exceeded"[..],
             &b"a secondary RATE LIMIT"[..],
+            &b"an ABUSE Detection"[..],
         ][at]
     }
 
     /// The table proofs' stand-in for the header reader: any reading
     /// the reader can give, and every such reading, chosen freely: the
-    /// reset none or the seconds of any non-negative count, the budget
-    /// flag either way. It over-approximates on purpose: the reader's
+    /// reset and the wait's end none or the seconds of any non-negative count, the budget
+    /// flag and the wait flag either way. It over-approximates on purpose: the reader's
     /// exhaustive test holds that every reading the real reader gives
     /// is one this can give, so a claim of the table proven over every
     /// reading this chooses holds for every header list of the bounds.
@@ -507,6 +741,12 @@ mod proofs {
                 None
             },
             no_budget: kani::any(),
+            retry_after: kani::any(),
+            wait_ends: if kani::any() {
+                Some(kani::any_where(|secs| *secs >= 0))
+            } else {
+                None
+            },
         }
     }
 
@@ -597,19 +837,22 @@ mod proofs {
     /// The table's rule for the 403, written beside it for the proof
     /// to ask.
     fn body_says_limit(body: &[u8]) -> bool {
+        body_holds(body, b"rate limit") || body_holds(body, b"abuse detection")
+    }
+
+    fn body_holds<const N: usize>(body: &[u8], words: &[u8; N]) -> bool {
         // Written apart from the table's own search: it walks the start
         // positions from the end and takes each letter in either case,
         // with plain loops and no copy, so the solver unrolls it whole.
-        const WORDS: &[u8; 10] = b"rate limit";
         let mut start = body.len();
-        while start >= WORDS.len() {
+        while start >= N {
             start -= 1;
-            let from = start + 1 - WORDS.len();
+            let from = start + 1 - N;
             let mut k = 0;
             let mut all = true;
-            while k < WORDS.len() {
+            while k < N {
                 let b = body[from + k];
-                let w = WORDS[k];
+                let w = words[k];
                 if !(b == w || b == w.to_ascii_uppercase()) {
                     all = false;
                     break;
@@ -623,10 +866,19 @@ mod proofs {
         false
     }
 
-    /// What a limit row owes: the pool spent until the reading's reset,
+    /// The time a limit row owes: the end of the wait where the answer
+    /// names one with calls left, else the reset, else that end.
+    fn owed(read: &Headers) -> Option<i64> {
+        match (read.no_budget, read.retry_after, read.reset) {
+            (false, true, _) | (_, _, None) => read.wait_ends,
+            (_, _, reset) => reset,
+        }
+    }
+
+    /// What a limit row owes: the pool spent until the reading's time,
     /// and the passing failure when the reading holds none.
-    fn spent_row(reset: Option<i64>) -> Option<Outcome> {
-        match reset {
+    fn spent_row(read: &Headers) -> Option<Outcome> {
+        match owed(read) {
             Some(until) => Some(Outcome::Spent {
                 pool: Pool::Search,
                 until: At::new(until),
@@ -691,15 +943,19 @@ mod proofs {
         } else if status == 401 {
             assert!(got == Some(Outcome::SignedOut));
         } else if status == 403 {
-            if read.no_budget || body_says_limit(&body) {
-                assert!(got == spent_row(read.reset));
+            if read.no_budget || read.retry_after || body_says_limit(&body) {
+                assert!(got == spent_row(&read));
             } else {
                 assert!(got == Some(Outcome::Forbidden));
             }
         } else if status == 404 || status == 410 {
             assert!(got == Some(Outcome::NotFound));
+        } else if status == 400 || status == 422 {
+            assert!(got == Some(Outcome::Refused(Refusal::Invalid)));
+        } else if status == 301 {
+            assert!(got == Some(Outcome::Conflict(Lost::Elsewhere)));
         } else if status == 429 {
-            assert!(got == spent_row(read.reset));
+            assert!(got == spent_row(&read));
         } else if (500..=599).contains(&status) {
             assert!(got == Some(server_maybe()));
         } else {
@@ -707,10 +963,12 @@ mod proofs {
         }
     }
 
-    /// The table is total and names no refusal of its own: every status
-    /// reads, the 2xx pass to the body arm, every other answer names one
-    /// of the six failure outcomes, and every server status is the
-    /// passing failure of a site that failed on its side. Driven through
+    /// The table is total: every status reads, the 2xx pass to the body
+    /// arm, every other answer names one of the eight failure outcomes
+    /// (the six of the site's conditions beside the ports' refusal of
+    /// content and the ports' word for a thing that moved), and every
+    /// server status is the passing failure of a site that failed on its
+    /// side. Driven through
     /// `decode` itself, with the reader stood in by the over-approximating
     /// `any_read_of`: the rule asked here holds of every reading, so it
     /// holds of the reader's every reading, and so for every header list.
@@ -730,6 +988,8 @@ mod proofs {
                     Outcome::SignedOut
                         | Outcome::Forbidden
                         | Outcome::NotFound
+                        | Outcome::Conflict(Lost::Elsewhere)
+                        | Outcome::Refused(Refusal::Invalid)
                         | Outcome::Spent { .. }
                         | Outcome::Unavailable { .. }
                         | Outcome::Unread(Unread::Malformed)
@@ -748,8 +1008,8 @@ mod proofs {
     }
 
     /// The table never guesses a time: a `Spent` carries the pool it was
-    /// handed and the very reset the reader read, a read time is never
-    /// negative, and with no reset read no answer reads as spent. The
+    /// handed and the very time the reader read, a read time is never
+    /// negative, and with no time read no answer reads as spent. The
     /// reader's exhaustive test ties a read reset to a header that
     /// carries a readable one, so this holds of every header list too.
     #[kani::proof]
@@ -763,10 +1023,10 @@ mod proofs {
             Some(Outcome::Spent { pool, until }) => {
                 assert!(pool == Pool::Search);
                 assert!(until.secs() >= 0);
-                assert!(read.reset == Some(until.secs()));
+                assert!(owed(&read) == Some(until.secs()));
             }
             _ => {
-                if read.reset.is_none() {
+                if owed(&read).is_none() {
                     assert!(!matches!(got, Some(Outcome::Spent { .. })));
                 }
             }

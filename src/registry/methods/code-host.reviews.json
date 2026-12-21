@@ -1,0 +1,19 @@
+{
+  "name": "code-host.reviews",
+  "order": 350,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "pulls.reviews"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "reviews",
+      "operation": "pulls.reviews",
+      "order": 570
+    }
+  ]
+}

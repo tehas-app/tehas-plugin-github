@@ -438,11 +438,10 @@
           "name": "widget",
           "cursor": null,
           "states": null,
-          "labels": null,
           "milestone": null
         }
       },
-      "query_sha256": "ad52543eb6758dcf30a887c7e9830bb9020a2159e3a25619a2dcee551a57a1f4",
+      "query_sha256": "31f57bd85aedf2e0c3b9a58b831d9c8ddaf1de0b30f1ef9e4f720bf5bc1228c8",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -727,100 +726,6 @@
       "form": "body"
     },
     {
-      "operation": "PullsListViewer",
-      "instance": {
-        "owner": "acme",
-        "repo": "many"
-      },
-      "arguments": [],
-      "query": [],
-      "filled": {
-        "states": [
-          "OPEN",
-          "MERGED",
-          "CLOSED"
-        ],
-        "order": "CREATED_AT",
-        "direction": "ASC"
-      },
-      "body": {
-        "operationName": "PullsListViewer",
-        "variables": {
-          "owner": "acme",
-          "name": "many",
-          "head": null,
-          "after": null,
-          "states": [
-            "OPEN",
-            "MERGED",
-            "CLOSED"
-          ],
-          "labels": null,
-          "order": "CREATED_AT",
-          "direction": "ASC"
-        }
-      },
-      "query_sha256": "d61461d7905d338b36f24278772818b9b804ba6be850bb93b82e7dce99ac9501",
-      "outbound": {
-        "origin": "api",
-        "method": "POST",
-        "path": "/graphql",
-        "args": [],
-        "query": []
-      },
-      "sent": {
-        "path": "/graphql",
-        "query": ""
-      },
-      "recording": "code-host/many/changes-OPEN_CLOSED_MERGED-me.json",
-      "form": "body"
-    },
-    {
-      "operation": "PullsList",
-      "instance": {
-        "owner": "acme",
-        "repo": "twice"
-      },
-      "arguments": [],
-      "query": [],
-      "filled": {
-        "states": [
-          "OPEN"
-        ],
-        "order": "CREATED_AT",
-        "direction": "ASC"
-      },
-      "body": {
-        "operationName": "PullsList",
-        "variables": {
-          "owner": "acme",
-          "name": "twice",
-          "head": null,
-          "after": null,
-          "states": [
-            "OPEN"
-          ],
-          "labels": null,
-          "order": "CREATED_AT",
-          "direction": "ASC"
-        }
-      },
-      "query_sha256": "9acee8c0ee3148aa0d5acb04b82d77f2d213688bb6a526bb5ca4dd668c4a9d77",
-      "outbound": {
-        "origin": "api",
-        "method": "POST",
-        "path": "/graphql",
-        "args": [],
-        "query": []
-      },
-      "sent": {
-        "path": "/graphql",
-        "query": ""
-      },
-      "recording": "code-host/twice/changes-OPEN.json",
-      "form": "body"
-    },
-    {
       "operation": "BoardPullsFiles",
       "instance": {
         "owner": "acme",
@@ -941,6 +846,52 @@
       "form": "body"
     },
     {
+      "operation": "BoardPulls",
+      "instance": {
+        "owner": "acme",
+        "repo": "two-pages"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOnBhZ2V1"
+        ]
+      ],
+      "filled": {
+        "states": [
+          "OPEN"
+        ]
+      },
+      "body": {
+        "operationName": "BoardPulls",
+        "variables": {
+          "owner": "acme",
+          "name": "two-pages",
+          "cursor": "Y3Vyc29yOnYyOnBhZ2V1",
+          "states": [
+            "OPEN"
+          ],
+          "head": null
+        }
+      },
+      "query_sha256": "b4af008b0c7ae776302702d6fe2a377a0797e8da962ffa370967863f562ae811",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "board/two-pages/pulls-Y3Vyc29yOnYyOnBhZ2V1.json",
+      "form": "body"
+    },
+    {
       "operation": "BoardPullsFiles",
       "instance": {
         "owner": "acme",
@@ -978,6 +929,49 @@
         "query": ""
       },
       "recording": "board/files-paged/pulls-first.json",
+      "form": "body"
+    },
+    {
+      "operation": "BoardMoreFiles",
+      "instance": {
+        "owner": "acme",
+        "repo": "files-paged"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "number",
+          "40"
+        ],
+        [
+          "files",
+          "Y3Vyc29yOnYyOpHOAAAAZA=="
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "BoardMoreFiles",
+        "variables": {
+          "owner": "acme",
+          "name": "files-paged",
+          "number": 40,
+          "files": "Y3Vyc29yOnYyOpHOAAAAZA=="
+        }
+      },
+      "query_sha256": "f004ad4777d8ca8acaad8d19c7a6a4c87b61a3f4579f5a911d8b25a74d09dc36",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "board/files-paged/files-40-Y3Vyc29yOnYyOpHOAAAAZA==.json",
       "form": "body"
     },
     {
@@ -1086,7 +1080,7 @@
           "cursor": null
         }
       },
-      "query_sha256": "10787a83b407b6841c96672405ffb785cade18a6ecaa579e419070f97bbc9f3d",
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
       "outbound": {
         "origin": "api",
         "method": "POST",
@@ -1100,6 +1094,578 @@
       },
       "recording": "reads_issue/issue-first-20.json",
       "form": "body"
+    },
+    {
+      "operation": "tickets.find_marked",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "labels",
+          "marked"
+        ],
+        [
+          "state",
+          "open"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues",
+        "args": [],
+        "query": [
+          [
+            "labels",
+            "marked"
+          ],
+          [
+            "state",
+            "open"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues",
+        "query": "labels=marked&state=open&per_page=100&page=1"
+      },
+      "recording": "find_marked/list-1.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "21"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "21"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/21",
+        "query": ""
+      },
+      "recording": "find_marked/issues-get-21.json",
+      "form": "body"
+    },
+    {
+      "operation": "tickets.find_marked_comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "22"
+        ]
+      ],
+      "query": [
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}/comments",
+        "args": [
+          [
+            "number",
+            "22"
+          ]
+        ],
+        "query": [
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/22/comments",
+        "query": "per_page=100&page=1"
+      },
+      "recording": "find_marked/comments-22.json",
+      "form": "body"
+    }
+  ],
+  "redirects": [
+    {
+      "name": "release file",
+      "method": "code-host.download",
+      "first": {
+        "operation": "code_host.release_file",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "asset",
+            "796197977"
+          ]
+        ],
+        "query": [],
+        "outbound": {
+          "origin": "api",
+          "method": "GET",
+          "path": "/repos/{owner}/{repo}/releases/assets/{asset}",
+          "args": [
+            [
+              "asset",
+              "796197977"
+            ]
+          ],
+          "query": []
+        },
+        "sent": {
+          "path": "/repos/acme/widget/releases/assets/796197977",
+          "query": ""
+        },
+        "recording": "stores/release-302.http",
+        "form": "http"
+      },
+      "follow": {
+        "operation": "code_host.release_download",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "no",
+            "212613049"
+          ],
+          [
+            "id",
+            "547c02e8-7776-4811-9a41-92b9623dc9dc"
+          ]
+        ],
+        "query": [
+          [
+            "jwt",
+            "eyJhbGciOiJIUzI1Ni0xMjM0NQ"
+          ],
+          [
+            "response-content-disposition",
+            "attachment-filename-tehas-v1.1.0-linux-x86_64.tar.gz"
+          ],
+          [
+            "response-content-type",
+            "application-octet-stream"
+          ],
+          [
+            "rscd",
+            "YW1zLXJzY2QtdmFsdWU"
+          ],
+          [
+            "rsct",
+            "YW1zLXJzY3QtdmFsdWU"
+          ],
+          [
+            "se",
+            "1892160000"
+          ],
+          [
+            "sig",
+            "3f9a1c6d8e0b2a4c5d6e7f8091a2b3c4d5e6f708"
+          ],
+          [
+            "ske",
+            "1892160000"
+          ],
+          [
+            "skoid",
+            "6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b"
+          ],
+          [
+            "sks",
+            "Zm9vYmFyYmF6c2lnbmluZ3NlY3JldA"
+          ],
+          [
+            "skt",
+            "2026-12-18T000000Z"
+          ],
+          [
+            "sktid",
+            "6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b"
+          ],
+          [
+            "skv",
+            "2021-08-06"
+          ],
+          [
+            "sp",
+            "Zm9yZ2V0dGFib3V0cGFkZGluZw"
+          ],
+          [
+            "spr",
+            "https"
+          ],
+          [
+            "sr",
+            "b3RoZXJzaWduZWRyZXNvdXJjZQ"
+          ],
+          [
+            "sv",
+            "2021-08-06"
+          ]
+        ],
+        "outbound": {
+          "origin": "assets",
+          "method": "GET",
+          "path": "/github-production-release-asset/{no}/{id}",
+          "args": [
+            [
+              "no",
+              "212613049"
+            ],
+            [
+              "id",
+              "547c02e8-7776-4811-9a41-92b9623dc9dc"
+            ]
+          ],
+          "query": [
+            [
+              "jwt",
+              "eyJhbGciOiJIUzI1Ni0xMjM0NQ"
+            ],
+            [
+              "response-content-disposition",
+              "attachment-filename-tehas-v1.1.0-linux-x86_64.tar.gz"
+            ],
+            [
+              "response-content-type",
+              "application-octet-stream"
+            ],
+            [
+              "rscd",
+              "YW1zLXJzY2QtdmFsdWU"
+            ],
+            [
+              "rsct",
+              "YW1zLXJzY3QtdmFsdWU"
+            ],
+            [
+              "se",
+              "1892160000"
+            ],
+            [
+              "sig",
+              "3f9a1c6d8e0b2a4c5d6e7f8091a2b3c4d5e6f708"
+            ],
+            [
+              "ske",
+              "1892160000"
+            ],
+            [
+              "skoid",
+              "6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b"
+            ],
+            [
+              "sks",
+              "Zm9vYmFyYmF6c2lnbmluZ3NlY3JldA"
+            ],
+            [
+              "skt",
+              "2026-12-18T000000Z"
+            ],
+            [
+              "sktid",
+              "6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b"
+            ],
+            [
+              "skv",
+              "2021-08-06"
+            ],
+            [
+              "sp",
+              "Zm9yZ2V0dGFib3V0cGFkZGluZw"
+            ],
+            [
+              "spr",
+              "https"
+            ],
+            [
+              "sr",
+              "b3RoZXJzaWduZWRyZXNvdXJjZQ"
+            ],
+            [
+              "sv",
+              "2021-08-06"
+            ]
+          ]
+        },
+        "sent": {
+          "path": "/github-production-release-asset/212613049/547c02e8-7776-4811-9a41-92b9623dc9dc",
+          "query": "jwt=eyJhbGciOiJIUzI1Ni0xMjM0NQ&response-content-disposition=attachment-filename-tehas-v1.1.0-linux-x86_64.tar.gz&response-content-type=application-octet-stream&rscd=YW1zLXJzY2QtdmFsdWU&rsct=YW1zLXJzY3QtdmFsdWU&se=1892160000&sig=3f9a1c6d8e0b2a4c5d6e7f8091a2b3c4d5e6f708&ske=1892160000&skoid=6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b&sks=Zm9vYmFyYmF6c2lnbmluZ3NlY3JldA&skt=2026-12-18T000000Z&sktid=6b2f1a90-7c3d-4e5f-8a6b-9c0d1e2f3a4b&skv=2021-08-06&sp=Zm9yZ2V0dGFib3V0cGFkZGluZw&spr=https&sr=b3RoZXJzaWduZWRyZXNvdXJjZQ&sv=2021-08-06"
+        },
+        "recording": "stores/release-file.http",
+        "form": "http"
+      }
+    },
+    {
+      "name": "archive",
+      "method": "code-host.archive",
+      "first": {
+        "operation": "code_host.source_archive",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "ref",
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        ],
+        "query": [],
+        "outbound": {
+          "origin": "api",
+          "method": "GET",
+          "path": "/repos/{owner}/{repo}/tarball/{ref}",
+          "args": [
+            [
+              "ref",
+              "0123456789abcdef0123456789abcdef01234567"
+            ]
+          ],
+          "query": []
+        },
+        "sent": {
+          "path": "/repos/acme/widget/tarball/0123456789abcdef0123456789abcdef01234567",
+          "query": ""
+        },
+        "recording": "stores/archive-302.http",
+        "form": "http"
+      },
+      "follow": {
+        "operation": "code_host.commit_archive",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "sha",
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        ],
+        "query": [],
+        "outbound": {
+          "origin": "codeload",
+          "method": "GET",
+          "path": "/{owner}/{name}/legacy.tar.gz/{sha}",
+          "args": [
+            [
+              "sha",
+              "0123456789abcdef0123456789abcdef01234567"
+            ]
+          ],
+          "query": []
+        },
+        "sent": {
+          "path": "/acme/widget/legacy.tar.gz/0123456789abcdef0123456789abcdef01234567",
+          "query": ""
+        },
+        "recording": "stores/archive.http",
+        "form": "http"
+      }
+    },
+    {
+      "name": "attachment",
+      "method": "blueprints.fetch",
+      "first": {
+        "operation": "blueprints.user_file",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "no",
+            "18366443"
+          ],
+          [
+            "file",
+            "bunfig-preload.tar.gz"
+          ]
+        ],
+        "query": [],
+        "outbound": {
+          "origin": "web",
+          "method": "GET",
+          "path": "/user-attachments/files/{no}/{file}",
+          "args": [
+            [
+              "no",
+              "18366443"
+            ],
+            [
+              "file",
+              "bunfig-preload.tar.gz"
+            ]
+          ],
+          "query": []
+        },
+        "sent": {
+          "path": "/user-attachments/files/18366443/bunfig-preload.tar.gz",
+          "query": ""
+        },
+        "recording": "stores/attachment-302.http",
+        "form": "http"
+      },
+      "follow": {
+        "operation": "blueprints.file_objects",
+        "instance": {
+          "owner": "acme",
+          "repo": "widget"
+        },
+        "arguments": [
+          [
+            "no",
+            "357728969"
+          ],
+          [
+            "at",
+            "18366443"
+          ]
+        ],
+        "query": [
+          [
+            "X-Amz-Algorithm",
+            "AWS4-HMAC-SHA256"
+          ],
+          [
+            "X-Amz-Credential",
+            "AKIAIOSFODNN7EXAMPLE-20261218-us-east-1-s3-aws4-request"
+          ],
+          [
+            "X-Amz-Date",
+            "20261218T000000Z"
+          ],
+          [
+            "X-Amz-Expires",
+            "3600"
+          ],
+          [
+            "X-Amz-Signature",
+            "4f8a2c1e9d6b3a7c5e0f2d8b6a4c2e0f1a3b5d7c9e1f3a5b7c9d1e3f5a7b9c2d"
+          ],
+          [
+            "X-Amz-SignedHeaders",
+            "host"
+          ],
+          [
+            "response-content-disposition",
+            "attachment-filename-bunfig-preload.tar.gz"
+          ],
+          [
+            "response-content-type",
+            "application-octet-stream"
+          ]
+        ],
+        "outbound": {
+          "origin": "objects",
+          "method": "GET",
+          "path": "/github-production-repository-file-5c1aeb/{no}/{at}",
+          "args": [
+            [
+              "no",
+              "357728969"
+            ],
+            [
+              "at",
+              "18366443"
+            ]
+          ],
+          "query": [
+            [
+              "X-Amz-Algorithm",
+              "AWS4-HMAC-SHA256"
+            ],
+            [
+              "X-Amz-Credential",
+              "AKIAIOSFODNN7EXAMPLE-20261218-us-east-1-s3-aws4-request"
+            ],
+            [
+              "X-Amz-Date",
+              "20261218T000000Z"
+            ],
+            [
+              "X-Amz-Expires",
+              "3600"
+            ],
+            [
+              "X-Amz-Signature",
+              "4f8a2c1e9d6b3a7c5e0f2d8b6a4c2e0f1a3b5d7c9e1f3a5b7c9d1e3f5a7b9c2d"
+            ],
+            [
+              "X-Amz-SignedHeaders",
+              "host"
+            ],
+            [
+              "response-content-disposition",
+              "attachment-filename-bunfig-preload.tar.gz"
+            ],
+            [
+              "response-content-type",
+              "application-octet-stream"
+            ]
+          ]
+        },
+        "sent": {
+          "path": "/github-production-repository-file-5c1aeb/357728969/18366443",
+          "query": "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE-20261218-us-east-1-s3-aws4-request&X-Amz-Date=20261218T000000Z&X-Amz-Expires=3600&X-Amz-Signature=4f8a2c1e9d6b3a7c5e0f2d8b6a4c2e0f1a3b5d7c9e1f3a5b7c9d1e3f5a7b9c2d&X-Amz-SignedHeaders=host&response-content-disposition=attachment-filename-bunfig-preload.tar.gz&response-content-type=application-octet-stream"
+        },
+        "recording": "stores/attachment.http",
+        "form": "http"
+      }
     }
   ]
 }

@@ -1,0 +1,51 @@
+{
+  "name": "board.open_work",
+  "order": 280,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "OpenWork",
+      "OpenWorkEvents",
+      "OpenWorkChanges",
+      "OpenWorkEventsChanges",
+      "OpenWorkNotes",
+      "OpenWorkChangesNotes",
+      "OpenWorkEventsNotes",
+      "OpenWorkEventsChangesNotes",
+      "IssueEventsLast",
+      "OneTicketNotes"
+    ]
+  },
+  "served": [
+    {
+      "port": "board",
+      "method": "open-work",
+      "operation": "OpenWork",
+      "order": 270,
+      "comment": [
+        "The board realm: the queue page, the aliased blockers and the open",
+        "changes, each on its persisted operation, the host filling every",
+        "variable."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-work-events",
+      "operation": "OpenWorkEvents",
+      "order": 271
+    },
+    {
+      "port": "board",
+      "method": "open-work-changes",
+      "operation": "OpenWorkChanges",
+      "order": 272
+    },
+    {
+      "port": "board",
+      "method": "open-work-events-changes",
+      "operation": "OpenWorkEventsChanges",
+      "order": 273
+    }
+  ]
+}

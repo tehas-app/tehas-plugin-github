@@ -1,0 +1,19 @@
+{
+  "name": "tickets.what_are",
+  "order": 220,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "Items"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "what-are",
+      "operation": "Items",
+      "order": 210
+    }
+  ]
+}

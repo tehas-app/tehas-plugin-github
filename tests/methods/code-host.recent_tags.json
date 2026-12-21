@@ -1,0 +1,9 @@
+{
+  "name": "code-host.recent_tags",
+  "reads": [
+    "TagsByTime"
+  ],
+  "entry_rows": [
+    "code_host.recent-tags"
+  ]
+}

@@ -1,0 +1,23 @@
+The factory's image installer, vendored whole for the kit laws.
+
+    source:  host/sandbox/kit-install at tehas-app/tehas-factory@26425dc4720a55227defc1c94be01fa2849c7a24
+    bytes:   sha256 68aff379b99b1da3c11a738b5bc16c01aa291d4316d3f13c2cfd570742e930ed
+    use:     tests/test_kit_install.py runs this script, unchanged, over the
+             kit as our packer ships it, with a stand-in for curl and the
+             KIT_ROOT and KIT_BIN seams the script itself names.
+
+The file is a byte copy: any edit here is a lie about what the image
+build runs. The image build takes its own copy from its own tree at its
+own pin; this copy exists so the kit laws fail here when the installer
+would refuse what we pack.
+
+Why the factory's own test script (test/kit_install_test.sh at the same
+revision, sha256 f8fa87549c8d970edc8338474f57a1c11140d1fe018bc3a7620fba10fcf0cfc6,
+two hundred fifty five lines) is not copied: it drives the installer
+through the factory's test/lib.sh harness and names the forge program
+of its own cases, not our kit. The laws here keep its method whole
+(the jailed PATH, the curl stub that hands out the archive the case
+made, the untouched folders after a refusal) and drive the vendored
+installer over the kit our packer writes, which is the hold the manager
+asked for: what the image build does to this package, told before the
+package is tagged.

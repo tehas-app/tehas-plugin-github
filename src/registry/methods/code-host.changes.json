@@ -1,0 +1,79 @@
+{
+  "name": "code-host.changes",
+  "order": 310,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "PullsList",
+      "PullsListViewer",
+      "PullsByNumber",
+      "PullsByNumberViewer",
+      "PullsListBodies",
+      "PullsListViewerBodies",
+      "PullsByNumberBodies",
+      "PullsByNumberViewerBodies"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "changes",
+      "operation": "PullsList",
+      "order": 310,
+      "comment": [
+        "The code host realm: the changes page and the change's timeline,",
+        "each on its persisted operation, the host filling every variable.",
+        "The changes read on the document of its filter: the list, the list",
+        "beside the account asking (an author of the handle's own), or the",
+        "changes by number (alone, or beside the account asking)."
+      ]
+    },
+    {
+      "port": "code_host",
+      "method": "changes-viewer",
+      "operation": "PullsListViewer",
+      "order": 320
+    },
+    {
+      "port": "code_host",
+      "method": "changes-numbers",
+      "operation": "PullsByNumber",
+      "order": 330
+    },
+    {
+      "port": "code_host",
+      "method": "changes-numbers-viewer",
+      "operation": "PullsByNumberViewer",
+      "order": 340
+    },
+    {
+      "port": "code_host",
+      "method": "changes-bodies",
+      "operation": "PullsListBodies",
+      "order": 360,
+      "comment": [
+        "The changes with their bodies, each on the Bodies twin of the",
+        "document its filter reads on."
+      ]
+    },
+    {
+      "port": "code_host",
+      "method": "changes-viewer-bodies",
+      "operation": "PullsListViewerBodies",
+      "order": 370
+    },
+    {
+      "port": "code_host",
+      "method": "changes-numbers-bodies",
+      "operation": "PullsByNumberBodies",
+      "order": 380
+    },
+    {
+      "port": "code_host",
+      "method": "changes-numbers-viewer-bodies",
+      "operation": "PullsByNumberViewerBodies",
+      "order": 390
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "operation": "pulls.get",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/pulls/{number}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "number",
+      "ty": "number",
+      "source": "adapter"
+    }
+  ],
+  "order": 100
+}

@@ -1,0 +1,20 @@
+{
+  "name": "code-host.archive",
+  "order": 640,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "code_host.source_archive",
+      "code_host.commit_archive"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "archive",
+      "operation": "code_host.source_archive",
+      "order": 660
+    }
+  ]
+}

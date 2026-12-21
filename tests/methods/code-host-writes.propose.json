@@ -1,0 +1,21 @@
+{
+  "name": "code-host-writes.propose",
+  "writes": {
+    "most": 5,
+    "operations": [
+      "repos.get",
+      "pulls.by_head",
+      "git.ref.get",
+      "git.compare",
+      "git.blob",
+      "git.tree",
+      "git.commit",
+      "git.ref",
+      "git.ref.update",
+      "pulls.create"
+    ]
+  },
+  "shim_values": [
+    "ref"
+  ]
+}

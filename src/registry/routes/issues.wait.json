@@ -1,0 +1,29 @@
+{
+  "operation": "issues.wait",
+  "kind": "rest",
+  "method": "POST",
+  "path": "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by",
+  "origin": "api",
+  "pools": [
+    "writes"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "no",
+      "ty": "number",
+      "source": "intent"
+    }
+  ],
+  "order": 163
+}

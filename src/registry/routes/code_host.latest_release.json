@@ -1,0 +1,24 @@
+{
+  "operation": "code_host.latest_release",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/releases/latest",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    }
+  ],
+  "order": 810
+}

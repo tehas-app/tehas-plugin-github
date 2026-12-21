@@ -1,0 +1,19 @@
+{
+  "name": "code-host.resolve_tag",
+  "order": 60,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "OneTag"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "resolve-tag",
+      "operation": "OneTag",
+      "order": 50
+    }
+  ]
+}

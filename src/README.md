@@ -26,8 +26,8 @@ core takes anything from the shell.
 
 The native shape that came with the move, the built-in adapter's `gh`
 and `curl` effect code, the shim, the runners and the port readers
-over them, is gone: nothing here called it, and the factory's built-in
-adapter runs its own frozen copy until tehas-factory#3327 deletes it.
+over them, is gone: nothing here called it, and the factory's own copy
+is deleted too (tehas-factory#3327).
 The served reads of the caller work (tehas-factory#3325) answer over
 `transport::Transport`; the readers of their answers return the same
 way. What answers today, in plain words: the two rest reads (a

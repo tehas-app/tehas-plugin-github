@@ -3,8 +3,18 @@
 # and named by BUILD.md; bin/build copies the tracked file to
 # dist/operations.json, where the package index holds it and the factory
 # reads it by its vetted hash. A recopy rewrites these rows and rebuilds
-# (BUILD.md) before it ships. The rules' owner stays the factory: the
-# corpus moves whole or not at all.
+# (BUILD.md) before it ships. These rows record where the bytes came
+# from, and they stay honest.
+#
+# The corpus is the plugin's own: its laws run here, on the words of the
+# manifest's reach answers (tests/operations_laws.rs and
+# tests/test_operations.py). The factory's vetting tool is the vetting
+# and holds the same laws; this copy exists to fail early.
+# The list is the plugin's own now: the sha256 row below is the digest of
+# these bytes, the copy follows the ruled corpus with the time-ordered
+# tags document holding its page size in its text, which the plugin's own
+# laws decide, and the source and revision rows above stay as the lineage
+# of where the texts came from.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = a6ffbd46d5dc788d36729e5ffa9990bf0db418e373e3c77f5d76cfc30904a719
+operations.sha256 = 24196484ded890625ce7344ff8f1de225e3ab86b2d91a81af5e4a980021143b6

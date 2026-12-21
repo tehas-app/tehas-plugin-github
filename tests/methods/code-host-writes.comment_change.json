@@ -1,0 +1,15 @@
+{
+  "name": "code-host-writes.comment_change",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "pulls.get",
+      "issues.comment",
+      "tickets.notes"
+    ]
+  },
+  "shim_values": [
+    "no",
+    "body"
+  ]
+}

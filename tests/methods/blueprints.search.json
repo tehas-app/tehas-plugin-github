@@ -1,0 +1,9 @@
+{
+  "name": "blueprints.search",
+  "reads": [
+    "SearchIssues"
+  ],
+  "entry_rows": [
+    "blueprints.search"
+  ]
+}

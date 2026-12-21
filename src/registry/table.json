@@ -1,0 +1,40 @@
+{
+  "mapping": 1,
+  "origins": [
+    {
+      "id": "api",
+      "host": "api.github.com",
+      "credential": "factory"
+    },
+    {
+      "id": "web",
+      "host": "github.com",
+      "credential": "none"
+    },
+    {
+      "id": "objects",
+      "host": "objects.githubusercontent.com",
+      "credential": "none"
+    },
+    {
+      "id": "assets",
+      "host": "release-assets.githubusercontent.com",
+      "credential": "none"
+    },
+    {
+      "id": "images",
+      "host": "user-images.githubusercontent.com",
+      "credential": "none"
+    },
+    {
+      "id": "user-asset",
+      "host": "github-production-user-asset-6210df.s3.amazonaws.com",
+      "credential": "none"
+    },
+    {
+      "id": "codeload",
+      "host": "codeload.github.com",
+      "credential": "none"
+    }
+  ]
+}

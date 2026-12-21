@@ -1,0 +1,12 @@
+{
+  "name": "code-host.archive",
+  "reads": [
+    "code_host.source_archive"
+  ],
+  "entry_rows": [
+    "code_host.archive"
+  ],
+  "followed": [
+    "code_host.commit_archive"
+  ]
+}

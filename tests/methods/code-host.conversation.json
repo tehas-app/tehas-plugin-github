@@ -1,0 +1,11 @@
+{
+  "name": "code-host.conversation",
+  "reads": [
+    "tickets.notes",
+    "IssueCommentEdits"
+  ],
+  "entry_rows": [
+    "code_host.conversation",
+    "code_host.conversation-edits"
+  ]
+}

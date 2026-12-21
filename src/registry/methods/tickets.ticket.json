@@ -1,0 +1,64 @@
+{
+  "name": "tickets.ticket",
+  "order": 400,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "issues.get",
+      "IssueFirst",
+      "IssueFirstWhole",
+      "IssueEvents",
+      "IssueFirstLast",
+      "IssueEventsLast",
+      "repos.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "ticket",
+      "operation": "issues.get",
+      "order": 460
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-beside",
+      "operation": "IssueFirst",
+      "order": 470
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-seen",
+      "operation": "repos.get",
+      "order": 490,
+      "comment": [
+        "The one read of the repository a ticket's 404 takes, to tell the",
+        "issue's absence from a refused read (tehas-app/tehas-factory#4083)."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-pages-whole",
+      "operation": "IssueFirstWhole",
+      "order": 475,
+      "comment": [
+        "The digest's beside with the whole window's one history",
+        "page, one answer; the pages document's cursor stays the",
+        "host's null, as the ticket call carries none, and the walk",
+        "reads on from there on the history's own document."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "ticket-pages-last",
+      "operation": "IssueFirstLast",
+      "order": 478,
+      "comment": [
+        "The digest's beside with the last window's newest page,",
+        "one answer; the walk of the history carries the mark from",
+        "there on the walked document."
+      ]
+    }
+  ]
+}

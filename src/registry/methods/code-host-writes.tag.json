@@ -1,0 +1,13 @@
+{
+  "name": "code-host-writes.tag",
+  "order": 690,
+  "entry": {
+    "credential": "factory",
+    "writes": 1,
+    "operations": [
+      "git.get_ref",
+      "git.create_ref"
+    ],
+    "intent": {}
+  }
+}

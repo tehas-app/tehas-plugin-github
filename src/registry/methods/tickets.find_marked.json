@@ -1,0 +1,54 @@
+{
+  "name": "tickets.find_marked",
+  "order": 661,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "tickets.find_marked",
+      "tickets.find_marked_issue",
+      "tickets.find_marked_comments",
+      "BodyEdit",
+      "IssueCommentEdits",
+      "identity.permission"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "find-marked",
+      "operation": "tickets.find_marked",
+      "order": 720
+    },
+    {
+      "port": "tickets",
+      "method": "find-marked-issue",
+      "operation": "tickets.find_marked_issue",
+      "order": 730
+    },
+    {
+      "port": "tickets",
+      "method": "find-marked-comments",
+      "operation": "tickets.find_marked_comments",
+      "order": 740
+    },
+    {
+      "port": "tickets",
+      "method": "find-marked-edit",
+      "operation": "BodyEdit",
+      "order": 750
+    },
+    {
+      "port": "tickets",
+      "method": "find-marked-note-edits",
+      "operation": "IssueCommentEdits",
+      "order": 760
+    },
+    {
+      "port": "tickets",
+      "method": "find-marked-standing",
+      "operation": "identity.permission",
+      "order": 770
+    }
+  ]
+}

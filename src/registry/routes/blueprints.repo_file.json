@@ -1,0 +1,37 @@
+{
+  "operation": "blueprints.repo_file",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/{owner}/{name}/files/{no}/{file}",
+  "origin": "web",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "login",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "tag",
+      "source": "instance"
+    },
+    {
+      "name": "no",
+      "ty": "bigid",
+      "source": "adapter"
+    },
+    {
+      "name": "file",
+      "ty": "filename",
+      "source": "adapter"
+    }
+  ],
+  "order": 895
+}

@@ -11,11 +11,6 @@
 //! cases are its fixtures, inputs and expected bytes
 //! (`tests/recorded/writes_blueprints/PROVENANCE`).
 
-use std::ptr::NonNull;
-use std::sync::{Mutex, Once};
-
-use github_adapter::adapter_export::BlueprintWrites;
-use github_adapter::bindings::exports::tehas::adapter::site::GuestBlueprintWrites;
 use github_adapter::bindings::tehas::adapter::outcome as wo;
 use github_adapter::markers_edit;
 use github_adapter::routes::{self, Mapping};
@@ -732,6 +727,197 @@ fn a_cr_only_blueprint_edit_is_not_sent() {
     assert_eq!(methods(&fake), ["GET"], "a CR only edit was sent");
 }
 
+/// A body that holds a lone carriage return the stored one has not is a
+/// change, not a carriage-return difference: the revision sheds every
+/// carriage return, so the edit is known by its bytes. The lone return
+/// goes out, and the write that may have landed settles on the bytes:
+/// the read-back body with its lone return kept is the edit done, and
+/// the issue still without it answers that nothing was sent.
+#[test]
+fn a_lone_cr_blueprint_edit_is_sent_and_settled_by_its_bytes() {
+    let m = mapping();
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    let stored = v["body"].as_str().expect("a body");
+    let lone = stored
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    assert_ne!(lone.replace("\r\n", "\n"), stored.replace("\r\n", "\n"));
+
+    let landed = with("issue-7.json", &[("body", lone.clone().into())]);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &landed),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lone]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lone),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "a lone return edit that landed was not done"
+    );
+    assert_eq!(
+        methods(&fake),
+        ["GET", "PATCH", "GET"],
+        "a lone return edit was not sent"
+    );
+
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &sample("issue-7.json")),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lone]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lone),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got,
+        Err(Outcome::Unavailable {
+            why: Passing::Timeout,
+            sent: Sent::No,
+        }),
+        "an issue still without the lone return was taken for the edit landed"
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+}
+
+/// The settle of a lone return edit holds the site's keeping, not the
+/// sent bytes: a site that turns the lone carriage return it was given
+/// into a line feed has landed the edit — the read-back body is the
+/// sent bytes with the site's own line end, no longer the one from
+/// before the edit — and the edit answers as landed, though its
+/// revision stands beside the sent one.
+#[test]
+fn a_lone_cr_blueprint_edit_lands_when_the_site_makes_the_return_a_line_feed() {
+    let m = mapping();
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    let stored = v["body"].as_str().expect("a body");
+    let lone = stored
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    let kept = lone.replace('\r', "\n");
+    assert_ne!(kept, lone);
+    assert_ne!(
+        revision_of(v["title"].as_str().unwrap_or_default(), &kept),
+        issue_7_revision(),
+        "the site's answer must not stand at the sent revision"
+    );
+    let landed = with("issue-7.json", &[("body", kept.into())]);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &landed),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lone]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lone),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "the site's own line feed was held against a landed edit"
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+}
+
+/// And so where the site drops the lone carriage return it was given:
+/// the body it answers is the sent bytes shed of it, no longer the one
+/// from before the edit, and the edit answers as landed.
+#[test]
+fn a_lone_cr_blueprint_edit_lands_when_the_site_drops_the_return() {
+    let m = mapping();
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    let stored = v["body"].as_str().expect("a body");
+    let lone = stored
+        .replace("\r\n", "\n")
+        .replace("- read them", "- read\r them");
+    let dropped = lone.replace('\r', "");
+    assert_ne!(dropped, stored);
+    let landed = with("issue-7.json", &[("body", dropped.into())]);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &landed),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[&lone]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&lone),
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "a shed lone return was held against a landed edit"
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
+}
+
+/// The settle of a blueprint edit of the title alone holds the
+/// revision, not the body: such an edit never changes the body, so a
+/// send that may have landed is Done by one read where the revision
+/// answered is the one the edit was to leave and that revision differs
+/// from the one before the edit. The body standing unchanged beside it
+/// is no bar.
+#[test]
+fn a_title_alone_blueprint_edit_is_done_at_the_revision_it_was_to_leave() {
+    let m = mapping();
+    let retitled = "Plan: the widget settings page";
+    let v: Value = serde_json::from_str(&sample("issue-7.json")).expect("json");
+    assert_ne!(retitled, v["title"].as_str().unwrap_or_default());
+    assert_ne!(
+        revision_of(retitled, v["body"].as_str().unwrap_or_default()),
+        issue_7_revision(),
+        "the retitled answer must not stand at the revision before the edit"
+    );
+    let landed = with("issue-7.json", &[("title", retitled.into())]);
+    let mut fake = host(vec![
+        ok(200, &sample("issue-7.json")),
+        timeout(),
+        ok(200, &landed),
+    ]);
+    let mut w = edit_writer(&mut fake, &m, &[retitled]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        Some(retitled),
+        None,
+        &none(),
+        &issue_7_revision(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "the revision the title-alone edit was to leave was held against it"
+    );
+    assert_eq!(
+        methods(&fake),
+        ["GET", "PATCH", "GET"],
+        "a title-alone edit that landed was not sent once and read once"
+    );
+}
+
 // ------------------------------------------------ (b) the comment edit
 
 const QUESTION_ID: &str = "2501230002";
@@ -800,8 +986,8 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
     );
     assert_eq!(got, Err(Outcome::Forbidden));
     assert_eq!(methods(&fake), ["GET"]);
-    // The switch off: no comment edit is served and nothing is asked,
-    // through any handle.
+    // The switch's own `false` arm, lawful as it stands: the refusal is
+    // answered and nothing is asked, through any handle.
     for by in [ours(), wo::Actor::Operator] {
         let mut fake = host(vec![ok(200, &plain_question())]);
         let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
@@ -836,6 +1022,67 @@ fn only_our_own_comment_is_edited_and_only_through_ours() {
         assert_eq!(got, Err(Outcome::Forbidden), "{user}");
         assert_eq!(methods(&fake), ["GET"], "{user}");
     }
+}
+
+/// The law back from the park (tehas-app/tehas-plugin-github#57, the
+/// factory's rule tehas-app/tehas-factory#4681): only the factory's own
+/// comment is edited. The recorded read answers the comment as written
+/// by the factory's own bot under the id the caller gives (a `Bot`
+/// account of that id), and through [`wb::edit_comment_as`] given that
+/// id the edit goes, one GET and the one PATCH of the rendered body; a
+/// second case records a person's comment under that same id (a `User`
+/// account) and reads the refusal, `Forbidden` after the read with no
+/// PATCH.
+#[test]
+fn only_its_own_comment_is_edited() {
+    let m = mapping();
+    let by = ours();
+    let text = "Which defaults: the shipped ones.";
+    let want =
+        "<!-- tehas:question kind=plan issue=7 turn=1 -->\r\nWhich defaults: the shipped ones.";
+    // The factory's own bot under the id the caller gives: the edit
+    // goes, one GET and the one PATCH of the body the render makes.
+    let bot = serde_json::json!({"login": "tehas-bot[bot]", "id": BOT, "type": "Bot"});
+    let mut fake = host(vec![
+        ok(200, &with("comment-7-question.json", &[("user", bot)])),
+        ok(
+            200,
+            &with("comment-7-question.json", &[("body", want.into())]),
+        ),
+    ]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &marked_at(),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+    // A person's comment under that same id is no comment of ours:
+    // `Forbidden` after the read, with no PATCH.
+    let person = serde_json::json!({"login": "octo-dev", "id": BOT, "type": "User"});
+    let mut fake = host(vec![ok(
+        200,
+        &with("comment-7-question.json", &[("user", person)]),
+    )]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        text,
+        &none(),
+        &marked_at(),
+    );
+    assert_eq!(got, Err(Outcome::Forbidden));
+    assert_eq!(methods(&fake), ["GET"]);
 }
 
 /// Law (b), in-tree :198-200 and :1379: a comment no longer at `since`
@@ -880,15 +1127,50 @@ fn a_comment_edit_at_a_stale_revision_is_a_conflict_with_no_patch() {
 /// `comments-by-id`, passed as `since`, edits the comment with one
 /// PATCH; a body changed since that read is `Conflict(Changed)` with no
 /// PATCH, whatever its update time says.
+/// The one comment of a by-id read, asked over a fake that holds just
+/// its `comments.get` answer (the touched walk of
+/// tehas-app/tehas-plugin-github#133 rides this read, so it asks a
+/// host and no bare body).
+struct ByIdHost {
+    body: String,
+}
+
+impl github_adapter::reads_rest::issue::Ask for ByIdHost {
+    fn ask(
+        &mut self,
+        operation: &str,
+        call: routes::Call,
+    ) -> Result<github_adapter::reads_rest::issue::Answered, Outcome> {
+        assert_eq!(
+            operation, "comments.get",
+            "the by-id read asks its one comment"
+        );
+        assert_eq!(
+            call.arguments,
+            vec![("id".to_string(), QUESTION_ID.to_string())],
+            "the number asked travels with the question"
+        );
+        Ok(github_adapter::reads_rest::issue::Answered {
+            headers: Vec::new(),
+            body: self.body.as_bytes().to_vec(),
+        })
+    }
+}
+
 #[test]
 fn a_revision_either_comment_read_gives_is_the_one_the_comment_edit_takes() {
     let m = mapping();
     let by = ours();
     let read = sample("comment-7-question.json");
-    let n: u64 = QUESTION_ID.parse().expect("a number");
-    let by_id = github_adapter::reads_rest::comment_by_id(n, read.as_bytes())
-        .expect("the comment by id")
-        .revision;
+    let mut byhost = ByIdHost { body: read.clone() };
+    let by_id =
+        github_adapter::reads_rest::issue::comments_by_id(&mut byhost, &[QUESTION_ID.to_string()])
+            .into_iter()
+            .next()
+            .expect("one answer")
+            .1
+            .expect("the comment by id")
+            .revision;
     let page = github_adapter::reads_rest::issue_comments(7, &[], format!("[{read}]").as_bytes())
         .expect("the blueprint's comments");
     assert_eq!(page.comments.len(), 1);
@@ -1046,10 +1328,10 @@ fn our_comment_is_read_then_patched_once() {
 /// author is missing or is no App account (a person's) is `Forbidden`
 /// with no PATCH; the factory's comment is edited by one PATCH of the
 /// body the one render makes, its marker kept; one that may have landed
-/// is settled by one read. The switch, `EDIT_COMMENT_SERVED`, is off in
-/// this release (tehas-app/tehas-plugin-github#57): the method answers
-/// `Refused(Unsupported)` with no request, and NOT_SERVED.md names it
-/// exactly when it is off.
+/// is settled by one read. The switch, `EDIT_COMMENT_SERVED`, is on in
+/// this release (tehas-app/tehas-plugin-github#57 served the read of a
+/// comment's editor): the method is served, and NOT_SERVED.md no longer
+/// names it.
 #[test]
 fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
     let m = mapping();
@@ -1120,21 +1402,16 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
         &none(),
         &marked_at(),
     );
-    if wb::EDIT_COMMENT_SERVED {
-        assert_eq!(
-            got.as_deref(),
-            Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
-        );
-        assert_eq!(methods(&fake), ["GET", "PATCH"]);
-        assert_eq!(
-            fake.asked[1].path,
-            "/repos/{owner}/{repo}/issues/comments/{id}"
-        );
-        assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
-    } else {
-        assert_eq!(got, unsupported());
-        assert!(fake.asked.is_empty());
-    }
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002")
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        fake.asked[1].path,
+        "/repos/{owner}/{repo}/issues/comments/{id}"
+    );
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
     // A PATCH that may have landed is settled by one read: the body
     // sent read back is done.
     let mut fake = host(vec![
@@ -1160,7 +1437,7 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
     );
     assert_eq!(methods(&fake), ["GET", "PATCH", "GET"]);
 
-    // The switch and NOT_SERVED.md agree.
+    // The switch is on, and NOT_SERVED.md no longer names the method.
     let not_served = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/replay/NOT_SERVED.md"),
     )
@@ -1168,7 +1445,7 @@ fn the_served_comment_edit_goes_through_ours_and_the_one_render() {
     let row = not_served
         .lines()
         .any(|l| l.starts_with("| blueprint_writes.edit-comment |"));
-    assert_eq!(row, !wb::EDIT_COMMENT_SERVED);
+    assert!(!row, "NOT_SERVED.md still names the served method");
 }
 
 /// The question comment, its marker in, edited (in-tree :1350): the body
@@ -1636,67 +1913,4 @@ fn call_text_with_marker_syntax_is_refused_as_in_tree() {
     for plain in ["", "Plain words.", "<!-- a comment -->", "tehas is a word"] {
         assert!(!markers_edit::foreign_text(plain), "{plain}");
     }
-}
-
-// --------------------------------------------------------- (d) close
-
-static TABLE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-
-unsafe extern "C" fn resource_new(val: *mut u8) -> i32 {
-    let mut table = TABLE.lock().unwrap_or_else(|p| p.into_inner());
-    table.push(val as usize);
-    table.len() as i32
-}
-
-unsafe extern "C" fn resource_rep(handle: i32) -> *mut u8 {
-    let table = TABLE.lock().unwrap_or_else(|p| p.into_inner());
-    table[handle as usize - 1] as *mut u8
-}
-
-unsafe extern "C" fn resource_drop(_handle: i32) {}
-
-/// The world's resource answers for a native linkage, as
-/// tests/writes_open.rs installs them.
-fn install_resolver() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        // SAFETY: the three functions answer exactly the three canonical
-        // resource intrinsics the bindings ask for a guest handle, and
-        // the table lives as long as the process.
-        unsafe {
-            wit_bindgen::rt::register_import_resolver(|module, name| {
-                if !module.starts_with("[export]") {
-                    return None;
-                }
-                let f: unsafe extern "C" fn(*mut u8) -> i32 = resource_new;
-                let r: unsafe extern "C" fn(i32) -> *mut u8 = resource_rep;
-                let d: unsafe extern "C" fn(i32) = resource_drop;
-                match name {
-                    n if n.starts_with("[resource-new]") => NonNull::new(f as *mut ()),
-                    n if n.starts_with("[resource-rep]") => NonNull::new(r as *mut ()),
-                    n if n.starts_with("[resource-drop]") => NonNull::new(d as *mut ()),
-                    _ => None,
-                }
-            });
-        }
-    });
-}
-
-/// Law (d), in-tree :233-235: close answers `Refused(Unsupported)`; it
-/// calls no realm function and makes no request (a request on a native
-/// linkage would reach no host and fail otherwise).
-#[test]
-fn close_is_refused_unsupported_with_no_request() {
-    install_resolver();
-    let handle =
-        <BlueprintWrites as GuestBlueprintWrites>::open(ours(), String::new()).expect("opened");
-    let writes: &BlueprintWrites = handle.get();
-    for done in [true, false] {
-        let got = GuestBlueprintWrites::close(writes, "7".into(), done);
-        assert!(
-            matches!(got, Err(wo::Outcome::Refused(wo::Refusal::Unsupported))),
-            "{got:?}"
-        );
-    }
-    std::mem::forget(handle);
 }

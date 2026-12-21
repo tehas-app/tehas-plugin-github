@@ -1,0 +1,27 @@
+{
+  "name": "blueprints.comments",
+  "order": 410,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "issues.get",
+      "tickets.notes",
+      "IssueCommentEdits"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "comments",
+      "operation": "issues.get",
+      "order": 450
+    },
+    {
+      "port": "blueprints",
+      "method": "comments-edits",
+      "operation": "IssueCommentEdits",
+      "order": 455
+    }
+  ]
+}

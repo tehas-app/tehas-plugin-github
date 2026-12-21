@@ -1,0 +1,12 @@
+{
+  "name": "code-host-writes.open_change",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "repos.get",
+      "pulls.by_head",
+      "pulls.create"
+    ]
+  },
+  "shim_values": []
+}

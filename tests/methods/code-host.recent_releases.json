@@ -1,0 +1,9 @@
+{
+  "name": "code-host.recent_releases",
+  "reads": [
+    "code_host.recent_releases"
+  ],
+  "entry_rows": [
+    "code_host.recent-releases"
+  ]
+}

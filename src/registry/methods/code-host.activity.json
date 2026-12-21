@@ -1,0 +1,30 @@
+{
+  "name": "code-host.activity",
+  "order": 320,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "PullEvents",
+      "PullEventsLast"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "activity",
+      "operation": "PullEvents",
+      "order": 350
+    },
+    {
+      "port": "code_host",
+      "method": "activity-last",
+      "operation": "PullEventsLast",
+      "order": 345,
+      "comment": [
+        "The window last of the activity: same, the walk of the",
+        "change's events carrying its own page mark."
+      ]
+    }
+  ]
+}

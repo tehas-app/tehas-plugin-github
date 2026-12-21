@@ -1,0 +1,11 @@
+{
+  "name": "tickets.count",
+  "reads": [
+    "SearchCount",
+    "tickets.targets"
+  ],
+  "entry_rows": [
+    "tickets.count",
+    "tickets.targets"
+  ]
+}

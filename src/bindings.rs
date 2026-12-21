@@ -84,6 +84,81 @@ fn passing_to_world(why: Passing) -> world::Passing {
     }
 }
 
+/// The world's outcome, in the ports' shape: the inverse of
+/// [`outcome_to_world`], as [`sent_from_world`] is the inverse of
+/// [`sent_to_world`]. An import that answers a failure gives it; the
+/// `blobs.read` of the shell does (wit/blobs.wit). The world is the
+/// type owner and frozen here, so the match is exhaustive: a re-copy
+/// that grows an enum asks this table to say what the new word means.
+pub(crate) fn outcome_from_world(outcome: world::Outcome) -> Outcome {
+    match outcome {
+        world::Outcome::NotFound => Outcome::NotFound,
+        world::Outcome::Conflict(lost) => Outcome::Conflict(lost_from_world(lost)),
+        world::Outcome::Refused(refusal) => Outcome::Refused(refusal_from_world(refusal)),
+        world::Outcome::Forbidden => Outcome::Forbidden,
+        world::Outcome::SignedOut => Outcome::SignedOut,
+        world::Outcome::Spent(spent) => Outcome::Spent {
+            pool: pool_from_world(spent.pool),
+            until: tehas_ports::At::new(spent.until),
+        },
+        world::Outcome::Unavailable(got) => Outcome::Unavailable {
+            why: passing_from_world(got.why),
+            sent: sent_from_world(got.sent),
+        },
+        world::Outcome::Unread(unread) => Outcome::Unread(unread_from_world(unread)),
+    }
+}
+
+fn lost_from_world(lost: world::Lost) -> Lost {
+    match lost {
+        world::Lost::Changed => Lost::Changed,
+        world::Lost::Gone => Lost::Gone,
+        world::Lost::HeadMoved => Lost::HeadMoved,
+        world::Lost::Elsewhere => Lost::Elsewhere,
+    }
+}
+
+fn refusal_from_world(refusal: world::Refusal) -> Refusal {
+    match refusal {
+        world::Refusal::Invalid => Refusal::Invalid,
+        world::Refusal::Cycle => Refusal::Cycle,
+        world::Refusal::NotMergeable => Refusal::NotMergeable,
+        world::Refusal::Exists => Refusal::Exists,
+        world::Refusal::Unsupported => Refusal::Unsupported,
+        world::Refusal::ReadOnly => Refusal::ReadOnly,
+        world::Refusal::Unknown => Refusal::Unknown,
+    }
+}
+
+fn pool_from_world(pool: world::Pool) -> Pool {
+    match pool {
+        world::Pool::Calls => Pool::Calls,
+        world::Pool::Priced => Pool::Priced,
+        world::Pool::Search => Pool::Search,
+        world::Pool::Writes => Pool::Writes,
+        world::Pool::Unknown => Pool::Unknown,
+    }
+}
+
+fn passing_from_world(why: world::Passing) -> Passing {
+    match why {
+        world::Passing::Timeout => Passing::Timeout,
+        world::Passing::Unreachable => Passing::Unreachable,
+        world::Passing::Server => Passing::Server,
+        world::Passing::Broken => Passing::Broken,
+    }
+}
+
+fn unread_from_world(unread: world::Unread) -> Unread {
+    match unread {
+        world::Unread::Cut => Unread::Cut,
+        world::Unread::Inconsistent => Unread::Inconsistent,
+        world::Unread::TooLarge => Unread::TooLarge,
+        world::Unread::Malformed => Unread::Malformed,
+        world::Unread::Unknown => Unread::Unknown,
+    }
+}
+
 /// The world's `sent`, which the host's errors carry, in the ports' word.
 pub(crate) fn sent_from_world(sent: world::Sent) -> Sent {
     match sent {
@@ -184,5 +259,57 @@ mod tests {
     fn the_worlds_sent_reads_as_the_ports() {
         assert_eq!(sent_from_world(world::Sent::No), Sent::No);
         assert_eq!(sent_from_world(world::Sent::Maybe), Sent::Maybe);
+    }
+
+    /// Each of the eight outcomes of the world reads as its own case of
+    /// the ports, with what it carries whole: the inverse of the table
+    /// above, which an import that answers a failure reads through
+    /// (10.2, the type owner is the world).
+    #[test]
+    fn every_outcome_of_the_world_reads_as_its_own_case() {
+        assert_eq!(
+            outcome_from_world(world::Outcome::NotFound),
+            Outcome::NotFound
+        );
+        assert_eq!(
+            outcome_from_world(world::Outcome::Conflict(world::Lost::HeadMoved)),
+            Outcome::Conflict(Lost::HeadMoved)
+        );
+        assert_eq!(
+            outcome_from_world(world::Outcome::Refused(world::Refusal::NotMergeable)),
+            Outcome::Refused(Refusal::NotMergeable)
+        );
+        assert_eq!(
+            outcome_from_world(world::Outcome::Forbidden),
+            Outcome::Forbidden
+        );
+        assert_eq!(
+            outcome_from_world(world::Outcome::SignedOut),
+            Outcome::SignedOut
+        );
+        assert_eq!(
+            outcome_from_world(world::Outcome::Spent(world::OutcomeSpent {
+                pool: world::Pool::Priced,
+                until: 7,
+            })),
+            Outcome::Spent {
+                pool: Pool::Priced,
+                until: tehas_ports::At::new(7),
+            }
+        );
+        assert_eq!(
+            outcome_from_world(world::Outcome::Unavailable(world::OutcomeUnavailable {
+                why: world::Passing::Timeout,
+                sent: world::Sent::Maybe,
+            })),
+            Outcome::Unavailable {
+                why: Passing::Timeout,
+                sent: Sent::Maybe,
+            }
+        );
+        assert_eq!(
+            outcome_from_world(world::Outcome::Unread(world::Unread::Cut)),
+            Outcome::Unread(Unread::Cut)
+        );
     }
 }

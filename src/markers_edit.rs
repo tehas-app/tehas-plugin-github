@@ -54,10 +54,10 @@ impl Rendered {
 /// out with its space (the in-tree table.rs:136-262, `marker_text`),
 /// held to read back through the crate's one reader
 /// (`reads_rest::read_markers`) as exactly the one marker it was made
-/// from. None for a marker that is not writable (tehas-ports
-/// marker.rs:461), one whose words do not read back as itself, a block
-/// whose note holds marker syntax, and a project's own marker, whose
-/// words the table does not hold.
+/// from, industry's three among them ([`project_words`]). None for a
+/// marker that is not writable (tehas-ports marker.rs:461), one whose
+/// words do not read back as itself, a block whose note holds marker
+/// syntax, and a project's own marker of a name 1.0 wrote no form of.
 pub fn render(m: &wit_site::Marker) -> Option<Rendered> {
     let words = words(m).ok()?;
     let (text, markers) = crate::reads_rest::read_markers(&words);
@@ -81,7 +81,9 @@ fn words_of_marker(m: &wit_site::Marker) -> Option<String> {
 }
 
 /// [`render`] with why not: `Invalid` for a marker that is not
-/// writable, `Unsupported` for a project's own (markers.rs:240-247).
+/// writable and for a project marker the reader would not read back,
+/// `Unsupported` for a project's own marker of a name 1.0 wrote no form
+/// of (markers.rs:240-247).
 fn words(m: &wit_site::Marker) -> Result<String, Refusal> {
     use wit_site::Marker as M;
     let invalid = Err(Refusal::Invalid);
@@ -193,9 +195,78 @@ fn words(m: &wit_site::Marker) -> Result<String, Refusal> {
             }
             format!("<!-- tehas:declined question={q} -->")
         }
-        M::Project(_) => return Err(Refusal::Unsupported),
+        M::Project(p) => return project_words(p),
         M::Unreadable(_) | M::Bare(_) | M::Unknown => return invalid,
     })
+}
+
+/// A project marker in the form 1.0 wrote its name in (v2.1.3
+/// marker_write.rs:186-222): the hold as `<!-- industry:hold k=v ... -->`
+/// with its fields in order, om's marker as `<!-- tehas-om
+/// fingerprint=<16 lower hex> -->` for its one field, and the
+/// millwright's own question as `<!-- tehas:millwright asked=<v> -->`
+/// for its one field. A field name and value are held to [`plain`], as
+/// 1.0 held them; a field the kind does not write, and a key that is
+/// not the one its fields make, are `Refused(Invalid)` (marker_write.rs:
+/// 181-183 and its doc: such a marker does not read back). A name 1.0
+/// wrote no form of is `Refused(Unsupported)`, as before.
+fn project_words(p: &wit_out::MarkerProject) -> Result<String, Refusal> {
+    let ok = p
+        .fields
+        .iter()
+        .all(|(k, v)| !k.is_empty() && !k.contains('=') && plain(k) && plain(v));
+    if !ok {
+        return Err(Refusal::Invalid);
+    }
+    match p.name.as_str() {
+        crate::reads_rest::HOLD => {
+            if p.key.is_some() {
+                return Err(Refusal::Invalid);
+            }
+            let mut line = format!("<!-- {}", crate::reads_rest::HOLD);
+            for (k, v) in &p.fields {
+                line.push_str(&format!(" {k}={v}"));
+            }
+            Ok(format!("{line} -->"))
+        }
+        crate::reads_rest::OM => match (p.fields.as_slice(), p.key.as_deref()) {
+            ([(k, v)], Some(key))
+                if k == crate::reads_rest::OM_FINGERPRINT && key == format!("fingerprint={v}") =>
+            {
+                Ok(format!(
+                    "<!-- {} {}={v} -->",
+                    crate::reads_rest::OM_WORD,
+                    crate::reads_rest::OM_FINGERPRINT
+                ))
+            }
+            _ => Err(Refusal::Invalid),
+        },
+        crate::reads_rest::ASKED => match (p.fields.as_slice(), p.key.as_deref()) {
+            ([(k, v)], Some(key))
+                if k == crate::reads_rest::ASKED_FIELD && key == format!("asked={v}") =>
+            {
+                Ok(format!(
+                    "<!-- tehas:millwright {}={v} -->",
+                    crate::reads_rest::ASKED_FIELD
+                ))
+            }
+            _ => Err(Refusal::Invalid),
+        },
+        _ => Err(Refusal::Unsupported),
+    }
+}
+
+/// A project marker's field name or value as it may be written: no white
+/// space, no comment opening or close, nothing of ours (v2.1.3
+/// marker_write.rs:149-154, `plain`). The close is looked for as `-->`
+/// alone, as 1.0 looked for it: white space is refused before it, so a
+/// space before it could never stand, and a value like `a-->b` would
+/// close the comment early.
+fn plain(s: &str) -> bool {
+    !s.contains(char::is_whitespace)
+        && !s.contains("-->")
+        && !s.contains("<!--")
+        && !foreign_text(s)
 }
 
 /// A decimal of at most `digits` digits, no leading zero, never 0.
@@ -230,16 +301,24 @@ fn key_text(v: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'/' | b'-'))
         && !v.bytes().all(|b| b.is_ascii_digit())
 }
+/// The prefixes after a comment's opening that make the comment ours:
+/// tehas's, the prefix of industry's own markers' names, and om's 1.0
+/// word (v2.1.3 marker_write.rs:89-99, `prefixes`).
+const WRAPPER_PREFIXES: [&str; 3] = ["tehas:", "industry:", "tehas-om"];
+
 /// How many of our wrappers, opening or closing, stand in `text`: each
-/// `<!--` that white space and then `tehas:` or `/tehas:`, in any case,
-/// follow (markers.rs:216-227).
+/// `<!--` that white space and then `tehas:`, `industry:` or
+/// `tehas-om`, each maybe `/`ed, in any case, follows
+/// (markers.rs:216-227; v2.1.3 marker_write.rs:104-124, `wrappers_at`).
 fn wrappers(text: &str) -> usize {
     text.match_indices("<!--")
         .filter(|(at, _)| {
             let rest = text[at + 4..].trim_start_matches(char::is_whitespace);
             let rest = rest.strip_prefix('/').unwrap_or(rest);
-            rest.get(..6)
-                .is_some_and(|w| w.eq_ignore_ascii_case("tehas:"))
+            WRAPPER_PREFIXES.iter().any(|p| {
+                rest.get(..p.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(p))
+            })
         })
         .count()
 }
@@ -253,6 +332,30 @@ pub fn foreign_text(text: &str) -> bool {
     wrappers(text) > 0 || !crate::reads_rest::read_markers(text).1.is_empty()
 }
 
+/// Whether `new` and `now` are the same bytes once every CRLF has been
+/// made an LF: the site's own line ends are its keeping, so an edit
+/// that differs only in them is no change and is not sent; a carriage
+/// return that stands alone in the body is a byte of the text, so an
+/// edit that adds or sheds one is a change and must go.
+pub fn kept_after_crlf(new: &str, now: &str) -> bool {
+    new.replace("\r\n", "\n") == now.replace("\r\n", "\n")
+}
+
+/// Whether the body `again` a site read back is the body `sent` as the
+/// site kept it, and no longer the body `before` that stood before the
+/// edit: the bytes sent, their lone carriage returns kept, turned into
+/// line feeds, or shed — a line end the site does not hold is the
+/// site's to keep, and a body whose bytes the call sent, no longer the
+/// old ones, says the edit landed. A body equal to `before` is no such
+/// answer: nothing there changed.
+pub fn kept_as_sent(again: &str, sent: &str, before: &str) -> bool {
+    again != before
+        && (kept_after_crlf(again, sent)
+            || again.replace("\r\n", "\n").replace('\r', "\n")
+                == sent.replace("\r\n", "\n").replace('\r', "\n")
+            || again.replace("\r\n", "\n") == sent.replace("\r\n", "\n").replace('\r', ""))
+}
+
 // ------------------------------------------------- the text and layout
 
 /// The body of `text` and `markers` written on the item `item`, as the
@@ -263,7 +366,8 @@ pub fn foreign_text(text: &str) -> bool {
 /// that holds marker syntax, a marker that cannot be written or is of
 /// another item, a text the reader would trim beside a marker, a whole
 /// that would not read back as given. `Refused(Unsupported)`: a
-/// project's own marker, two markers that would each be the first line.
+/// project's own marker of a name 1.0 wrote no form of, two markers
+/// that would each be the first line.
 pub fn written(text: &str, markers: &[wit_site::Marker], item: u64) -> Did<String> {
     compose_checked(Part::Call(text.to_string()), &called(markers), item).map(|c| c.bytes())
 }
@@ -898,21 +1002,26 @@ fn words_of(s: &str) -> String {
 }
 
 /// The words of a marker the table writes, `Refused(Invalid)` for one
-/// it cannot and `Refused(Unsupported)` for a project's own marker
+/// it cannot write or would not read back and `Refused(Unsupported)`
+/// for a project's own marker of a name 1.0 wrote no form of
 /// (markers.rs:237-247).
 fn rendered(m: &wit_site::Marker) -> Did<Rendered> {
-    match m {
-        wit_site::Marker::Project(_) => Err(Outcome::Refused(Refusal::Unsupported)),
-        _ => render(m).ok_or_else(invalid),
+    match words(m) {
+        Ok(_) => render(m).ok_or_else(invalid),
+        Err(Refusal::Unsupported) => Err(Outcome::Refused(Refusal::Unsupported)),
+        Err(_) => Err(invalid()),
     }
 }
 
-/// Whether a marker's kind goes on the first line (markers.rs:140-142).
+/// Whether a marker's kind goes on the first line (markers.rs:140-142;
+/// v2.1.3 marker_write.rs:58-64, `place`: industry's hold leads too,
+/// 1.0's hold reader takes it from the first line alone).
 fn leads(m: &wit_site::Marker) -> bool {
-    matches!(
-        m,
-        wit_site::Marker::Millwright(_) | wit_site::Marker::Finish(_)
-    )
+    match m {
+        wit_site::Marker::Millwright(_) | wit_site::Marker::Finish(_) => true,
+        wit_site::Marker::Project(p) => p.name == crate::reads_rest::HOLD,
+        _ => false,
+    }
 }
 
 /// Whether a marker names another blueprint than the item `item` in a
@@ -977,6 +1086,92 @@ fn key_of(m: &wit_site::Marker) -> Option<String> {
     }
 }
 
+// ------------------------------------------------------- marker asking
+
+/// Whether a marker is of the kind `kind`, as the ports' `Marker::kind`
+/// says it (crates/tehas-ports/src/marker.rs:405-424): a project marker
+/// answers its own name, and an unreadable or bare form the kind it
+/// names. The read side of [`same_kind`]'s table: a realm asking what
+/// kind a marker it was handed is asks this, never a copy of the table.
+fn kind_matches(m: &wit_site::Marker, kind: &wit_out::MarkerKind) -> bool {
+    match m {
+        wit_site::Marker::Project(p) => {
+            matches!(kind, wit_out::MarkerKind::Project(name) if *name == p.name)
+        }
+        wit_site::Marker::Unreadable(u) => answers_kind(&u.kind, kind),
+        wit_site::Marker::Bare(b) => answers_kind(&b.kind, kind),
+        wit_site::Marker::Unknown => matches!(kind, wit_out::MarkerKind::Unknown),
+        _ => same_kind(m, kind),
+    }
+}
+
+/// Whether the kind `asked` is the kind `named`: two of the world's
+/// kinds held to the table's words, and a project's to its name (the
+/// world's kinds carry no equality of their own).
+fn answers_kind(named: &wit_out::MarkerKind, asked: &wit_out::MarkerKind) -> bool {
+    use wit_out::MarkerKind as K;
+    match (named, asked) {
+        (K::Question, K::Question)
+        | (K::Blocked, K::Blocked)
+        | (K::HoldCleared, K::HoldCleared)
+        | (K::Park, K::Park)
+        | (K::Finish, K::Finish)
+        | (K::LastAttempt, K::LastAttempt)
+        | (K::Millwright, K::Millwright)
+        | (K::TicketOf, K::TicketOf)
+        | (K::Link, K::Link)
+        | (K::Declined, K::Declined)
+        | (K::Unknown, K::Unknown) => true,
+        (K::Project(a), K::Project(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Whether a marker is found by the key `key`, as the ports'
+/// `Marker::key` gives it (crates/tehas-ports/src/marker.rs:426-440): a
+/// project marker's own key is among them; what names no key, an
+/// unreadable or bare form included, is found by none.
+fn key_matches(m: &wit_site::Marker, key: &wit_out::MarkerKey) -> bool {
+    match m {
+        wit_site::Marker::Project(p) => p.key.as_ref() == Some(key),
+        _ => key_of(m).as_ref() == Some(key),
+    }
+}
+
+/// Whether the marker `m` is the one the caller asks: of kind `kind`
+/// and found by key `key`, each asked as the ports ask them
+/// ([`kind_matches`], [`key_matches`]). The one read-side marker check
+/// of the crate: a realm that finds tickets by a marker asks this and
+/// copies no kind table and no key form.
+pub(crate) fn marks(
+    m: &wit_site::Marker,
+    kind: &wit_out::MarkerKind,
+    key: &wit_out::MarkerKey,
+) -> bool {
+    kind_matches(m, kind) && key_matches(m, key)
+}
+
+/// Whether any marker of `markers` is the one asked ([`marks]).
+pub(crate) fn holds(
+    markers: &[wit_site::Marker],
+    kind: &wit_out::MarkerKind,
+    key: &wit_out::MarkerKey,
+) -> bool {
+    markers.iter().any(|m| marks(m, kind, key))
+}
+
+/// Whether `word` can name a marker key (the ports' `marker_key_ok`,
+/// crates/tehas-ports/src/marker.rs:74-79): one to one hundred
+/// twenty-eight of letters, digits, `-`, `=` and `.`. The realm checks
+/// a caller's asked key by this before any call, and copies no form.
+pub(crate) fn key_ok(word: &str) -> bool {
+    !word.is_empty()
+        && word.len() <= 128
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'=' | b'.'))
+}
+
 /// `text` as the reader leaves the text around a marker it took out:
 /// without the white space at its end and the blank lines at its start
 /// (markers.rs:684-692).
@@ -998,4 +1193,94 @@ fn kept_range(text: &str) -> (usize, usize) {
 
 fn invalid() -> Outcome {
     Outcome::Refused(Refusal::Invalid)
+}
+
+#[cfg(test)]
+mod laws {
+    use super::*;
+
+    /// A project marker is matched by its own key: the name of the kind
+    /// and the key it carries, both asked of the ports' rule, find it;
+    /// another name, another key, or no key of its own does not.
+    #[test]
+    fn a_project_marker_is_matched_by_its_own_key() {
+        let named = |name: &str, key: Option<&str>| {
+            wit_site::Marker::Project(wit_out::MarkerProject {
+                name: name.to_string(),
+                key: key.map(str::to_string),
+                fields: Vec::new(),
+            })
+        };
+        let kind = |name: &str| wit_out::MarkerKind::Project(name.to_string());
+        let key = |word: &str| word.to_string();
+        assert!(
+            holds(
+                &[named("riphub", Some("gate-7"))],
+                &kind("riphub"),
+                &key("gate-7")
+            ),
+            "the name and the key the marker carries find it"
+        );
+        assert!(
+            !holds(
+                &[named("riphub", Some("gate-7"))],
+                &kind("riphub"),
+                &key("gate-8")
+            ),
+            "another key does not find it"
+        );
+        assert!(
+            !holds(
+                &[named("riphub", Some("gate-7"))],
+                &kind("factory"),
+                &key("gate-7")
+            ),
+            "another name does not find it"
+        );
+        assert!(
+            !holds(&[named("riphub", None)], &kind("riphub"), &key("gate-7")),
+            "a marker that carries no key is found by none"
+        );
+    }
+
+    /// An unreadable form answers the kind it names: its payload does
+    /// not read, so no key finds it, yet its kind is the kind its
+    /// wrapper names, and the realm asking by that kind is told so.
+    #[test]
+    fn an_unreadable_form_answers_the_kind_it_names() {
+        let unreadable = |kind: wit_out::MarkerKind| {
+            wit_site::Marker::Unreadable(wit_out::MarkerUnreadable { kind })
+        };
+        let park = wit_out::MarkerKind::Park;
+        assert!(
+            kind_matches(&unreadable(park.clone()), &park),
+            "an unreadable park answers park"
+        );
+        assert!(
+            !kind_matches(&unreadable(park.clone()), &wit_out::MarkerKind::Question),
+            "and no other kind"
+        );
+        assert!(
+            !holds(
+                &[unreadable(wit_out::MarkerKind::Project(
+                    "riphub".to_string()
+                ))],
+                &wit_out::MarkerKind::Project("riphub".to_string()),
+                &"gate-7".to_string()
+            ),
+            "what does not read carries no key: none finds it"
+        );
+        let bare = wit_site::Marker::Bare(wit_out::MarkerBare {
+            kind: park.clone(),
+            read: None,
+        });
+        assert!(
+            kind_matches(&bare, &park),
+            "a bare form answers the kind it names likewise"
+        );
+        assert!(
+            kind_matches(&wit_site::Marker::Unknown, &wit_out::MarkerKind::Unknown),
+            "and the kind this copy does not know answers its own word"
+        );
+    }
 }

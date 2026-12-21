@@ -1,0 +1,34 @@
+{
+  "operation": "issue_labels.remove",
+  "kind": "rest",
+  "method": "DELETE",
+  "path": "/repos/{owner}/{repo}/issues/{no}/labels/{name}",
+  "origin": "api",
+  "pools": [
+    "writes"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "no",
+      "ty": "number",
+      "source": "intent"
+    },
+    {
+      "name": "name",
+      "ty": "label",
+      "source": "adapter"
+    }
+  ],
+  "order": 190
+}

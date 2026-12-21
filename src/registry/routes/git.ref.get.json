@@ -1,0 +1,29 @@
+{
+  "operation": "git.ref.get",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/git/ref/{ref}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "ref",
+      "ty": "text(1024)",
+      "source": "adapter"
+    }
+  ],
+  "order": 875
+}

@@ -25,9 +25,10 @@ SCHEMA_DIR = ROOT / "schema"
 SCHEMA = SCHEMA_DIR / "plugin-manifest.schema.json"
 PINS = SCHEMA_DIR / "factory.sha256"
 
-# The adapter world's major follows the manifest's "plugin" number, as the
-# host API's does (plugins.md section 14, a versioned interface).
-WORLD = "tehas:adapter@2."
+# The adapter world the manifest names, at the factory's interface pass A
+# (tehas-factory#5093), which took the world to 3.0.0; the manifest's
+# "plugin" number stays 2.
+WORLD = "tehas:adapter@3."
 
 # The values the plugin specification's part 10.1 writes for this adapter,
 # at the revision its status line names. Each is pinned whole: a changed,
@@ -73,6 +74,39 @@ ORIGINS: dict[str, object] = {
         "methods": ["GET"],
         "body": "none",
     },
+    # The store of images pasted before the attachment folders, and the
+    # storage the site sends asset fetches on to: both stand under no
+    # credential, and their exact rows name the only addresses the fetch
+    # may reach (tehas-app/tehas-plugin-github#144). The images store is
+    # asked directly and 2.1 read those links, so it stands though no
+    # measured redirect goes to it: the manager's rule takes out origins
+    # that nothing asks and nothing redirects to, and this one is asked
+    # (tehas-app/tehas-plugin-github#278).
+    "images": {
+        "url": "https://user-images.githubusercontent.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
+    "user-asset": {
+        "url": "https://github-production-user-asset-6210df.s3.amazonaws.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
+    # The source host a commit archive is redirected to, measured on a
+    # public project with a plain anonymous request
+    # (tehas-app/tehas-plugin-github#278): it takes no credential, and
+    # its one route names the archive path of the instance's own
+    # project. For a private project GitHub may add a query there; that
+    # hop is the host's half of tehas-app/tehas-factory#5526 and is
+    # written as not measured.
+    "codeload": {
+        "url": "https://codeload.github.com",
+        "credential": False,
+        "methods": ["GET"],
+        "body": "none",
+    },
 }
 CREDENTIALED = ["api"]
 
@@ -110,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "cc147782bc01dcc963123e3d45ee919d71071fc79800bdc3750515901f5f10ad"
+ROUTES_SHA256 = "e0b6429a4425484714ca69bfaebc6ab1f6040b523755cb8d405f765c1695d003"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -119,7 +153,11 @@ ROUTES_SHA256 = "cc147782bc01dcc963123e3d45ee919d71071fc79800bdc3750515901f5f10a
 # BASE_WORDS or text(N) with N a positive integer with no leading 0; a
 # word is a base word or list( one base word, itself with an optional
 # ? ), the whole with an optional trailing ?.
-BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "label", "login", "datetime", "bool", "id")
+# Beside the host's own list the four words the credential rows spell
+# (tehas-app/tehas-plugin-github#131), which the vendored ports hold:
+# `word`, the word of the instance, and the edge's `code`, `link` and
+# `client` shapes.
+BASE_WORDS = ("number", "bigid", "sha", "ref", "tag", "filename", "label", "login", "datetime", "bool", "id", "cursor", "word", "code", "link", "client")
 BASE_WORD = "(?:" + "|".join(BASE_WORDS) + r"|text\([1-9][0-9]*\))"
 TYPED_WORD = re.compile(rf"(?:{BASE_WORD}|list\({BASE_WORD}\??\))\??")
 HOST_COMPOSITES = frozenset({"head", "search"})
@@ -165,6 +203,27 @@ def adapter_section(manifest: dict[str, object]) -> dict[str, object]:
     if not isinstance(section, dict):
         raise AssertionError("tehas-plugin.json: no adapter object")
     return section
+
+
+def exact_rows() -> list[dict[str, object]]:
+    """The exact rows of the manifest's reach, each an object: the
+    reads beside the roots the reach opens, with the methods the row
+    lists for that path."""
+    reach = adapter_section(read_object(MANIFEST)).get("reach")
+    if not isinstance(reach, dict):
+        raise AssertionError("tehas-plugin.json: the adapter names no reach")
+    rows = reach.get("exact")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise AssertionError("reach: exact is no list of objects")
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def route_map() -> dict[str, dict[str, object]]:
+    """The routes of the mapping, by operation."""
+    routes = read_object(ROUTES).get("routes")
+    if not isinstance(routes, list) or not all(isinstance(route, dict) for route in routes):
+        raise AssertionError("src/routes.json: no list of route objects")
+    return {str(route.get("operation")): route for route in routes if isinstance(route, dict)}
 
 
 class SchemaCopy(unittest.TestCase):
@@ -287,7 +346,254 @@ class Data(unittest.TestCase):
                 self.assertIsInstance(variable, dict)
                 assert isinstance(variable, dict)
                 name = variable.get("name")
-                want = "instance" if name in ("owner", "name") else "argument"
+                # The ruled departures of the component's own words,
+                # all by ruling: on the board's four closed and target
+                # documents alone the paging cursor and the closed
+                # stamp are the component's own words, of the kinds
+                # `cursor` and `datetime` (the runtime law is in
+                # tests/operations_laws.rs), the by-number comment
+                # edits walk carries its issue number and its page
+                # mark, and the walks of the last window carry their
+                # page mark on the two last-page documents.
+                adapter_word = (
+                    route.get("operation")
+                    in (
+                        "BoardClosed",
+                        "BoardClosedClosers",
+                        "BoardTarget",
+                        "BoardTargetClosers",
+                    )
+                    and name in ("after", "since")
+                ) or (
+                    route.get("operation") == "IssueCommentEdits"
+                    and name in ("number", "cursor")
+                ) or (
+                    # The body edit beside a marked marker: the number
+                    # of the issue whose marker was edited is the
+                    # component's own word, as on the comment walk.
+                    route.get("operation") == "BodyEdit"
+                    and name == "number"
+                ) or (
+                    route.get("operation")
+                    in ("IssueEvents", "IssueEventsLast", "PullEvents", "PullEventsLast")
+                    and name == "cursor"
+                ) or (
+                    # The apart history read of a busy queue ticket
+                    # asks by the number the component holds itself,
+                    # the word of the ticket the page vouched.
+                    route.get("operation") == "IssueEventsLast"
+                    and name == "number"
+                ) or (
+                    # The changes walk: the page cursor the walked pulls
+                    # list carries, on the list, its viewer twin and the
+                    # two Bodies twins (tehas-app/tehas-plugin-github#145).
+                    route.get("operation")
+                    in (
+                        "PullsList",
+                        "PullsListBodies",
+                        "PullsListViewer",
+                        "PullsListViewerBodies",
+                    )
+                    and name == "after"
+                ) or (
+                    # The open changes walk: the cursor of the two queue
+                    # pages, the number and the files mark of the later
+                    # files pages, and the number of the one-change and
+                    # the two events questions
+                    # (tehas-app/tehas-plugin-github#145).
+                    route.get("operation") == "BoardPulls"
+                    and name == "cursor"
+                ) or (
+                    route.get("operation") == "BoardPullsFiles"
+                    and name == "cursor"
+                ) or (
+                    # The open work queue walk: the page mark the walked
+                    # queue carries on its four documents, the words the
+                    # read speaks itself page to page.
+                    route.get("operation")
+                    in (
+                        "OpenWork",
+                        "OpenWorkEvents",
+                        "OpenWorkChanges",
+                        "OpenWorkEventsChanges",
+                    )
+                    and name == "cursor"
+                ) or (
+                    route.get("operation") == "BoardMoreFiles"
+                    and name in ("number", "files")
+                ) or (
+                    route.get("operation")
+                    in ("BoardOnePull", "PullEvents")
+                    and name == "number"
+                ) or (
+                    route.get("operation") == "PullEventsLast"
+                    and name in ("cursor", "number")
+                ) or (
+                    # The notes twins of the open work queue walk: the
+                    # page size and the note window the read halves and
+                    # names itself, beside the page mark the standing
+                    # documents already speak (tehas-app/
+                    # tehas-plugin-github#300).
+                    route.get("operation")
+                    in (
+                        "OpenWorkNotes",
+                        "OpenWorkChangesNotes",
+                        "OpenWorkEventsNotes",
+                        "OpenWorkEventsChangesNotes",
+                    )
+                    and name in ("cursor", "first", "notes")
+                ) or (
+                    # The one-ticket twin: the number no open-work port
+                    # call names, the window it holds and the mark it
+                    # walks back under, as the apart history read's own
+                    # number was ruled.
+                    route.get("operation") == "OneTicketNotes"
+                    and name in ("number", "notes", "before")
+                ) or (
+                    # The closing changes of every state of one ticket,
+                    # asked by the number the read holds.
+                    route.get("operation") == "OneTicketClosers"
+                    and name == "number"
+                ) or (
+                    # The walks of the filtered tickets reads: the page
+                    # mark the walked pages carry, the stamp of the
+                    # closed walk, and the search string of the walked
+                    # search and of the count; the two marked twins ride
+                    # the same words as the plain documents, and the
+                    # walked parts of a ticket carry the page mark too.
+                    route.get("operation")
+                    in (
+                        "IssueList",
+                        "IssueListMarked",
+                        "IssueParts",
+                        "SearchIssuesPage",
+                        "ClosedSince",
+                        "ClosedSinceMarked",
+                        "DeltaIssues",
+                        "DeltaPullsOldest",
+                        # The walked marks: the page mark the marks
+                        # walk carries on both labels documents.
+                        "LabelsHeld",
+                        "LabelsWithIds",
+                    )
+                    and name == "cursor"
+                ) or (
+                    route.get("operation")
+                    in ("ClosedSince", "ClosedSinceMarked", "DeltaIssues")
+                    and name == "since"
+                ) or (
+                    # The label of the one mark the marked walks ask: the
+                    # one word the component composes itself, the host
+                    # knowing no label names of the site.
+                    route.get("operation")
+                    in ("IssueListMarked", "ClosedSinceMarked")
+                    and name == "label"
+                ) or (
+                    # The search string the component composes itself,
+                    # from its own filter words: on the first page, on
+                    # the walked page and on the count.
+                    route.get("operation")
+                    in ("SearchIssues", "SearchIssuesPage", "SearchCount")
+                    and name == "q"
+                ) or (
+                    # The tags walk: the page mark it carries on the
+                    # tags document and its time-ordered twin.
+                    route.get("operation") in ("Tags", "TagsByTime")
+                    and name == "after"
+                )
+                if variable.get("source") == "adapter":
+                    self.assertIn(
+                        (route.get("operation"), name, variable.get("ty")),
+                        (
+                            ("IssueCommentEdits", "number", "number"),
+                            ("IssueCommentEdits", "cursor", "cursor"),
+                            ("BodyEdit", "number", "number"),
+                            ("IssueEvents", "cursor", "cursor"),
+                            ("IssueEventsLast", "cursor", "cursor"),
+                            # the apart history read of a busy queue
+                            # ticket asks its own number, the word the
+                            # component speaks page to page.
+                            ("IssueEventsLast", "number", "number"),
+                            ("PullEventsLast", "cursor", "cursor"),
+                            ("BoardClosed", "after", "cursor"),
+                            ("BoardClosed", "since", "datetime"),
+                            ("BoardClosedClosers", "after", "cursor"),
+                            ("BoardClosedClosers", "since", "datetime"),
+                            ("BoardTarget", "after", "cursor"),
+                            ("BoardTarget", "since", "datetime"),
+                            ("BoardTargetClosers", "after", "cursor"),
+                            ("BoardTargetClosers", "since", "datetime"),
+                            ("IssueList", "cursor", "cursor"),
+                            ("IssueParts", "cursor", "cursor"),
+                            ("IssueListMarked", "cursor", "cursor"),
+                            ("IssueListMarked", "label", "label"),
+                            ("SearchIssuesPage", "cursor", "cursor"),
+                            # the search string the component composes
+                            # itself, on the first page as on the
+                            # walked page and the count.
+                            ("SearchIssues", "q", "text(255)"),
+                            ("SearchIssuesPage", "q", "text(255)"),
+                            ("SearchCount", "q", "text(255)"),
+                            ("ClosedSince", "cursor", "cursor"),
+                            ("ClosedSince", "since", "datetime"),
+                            ("ClosedSinceMarked", "cursor", "cursor"),
+                            ("ClosedSinceMarked", "since", "datetime"),
+                            ("ClosedSinceMarked", "label", "label"),
+                            ("DeltaIssues", "cursor", "cursor"),
+                            ("DeltaIssues", "since", "datetime"),
+                            ("DeltaPullsOldest", "cursor", "cursor"),
+                            # the page mark the marks walk carries on
+                            # both labels documents.
+                            ("LabelsHeld", "cursor", "cursor"),
+                            ("LabelsWithIds", "cursor", "cursor"),
+        ("PullsList", "after", "cursor"),
+        ("PullsListBodies", "after", "cursor"),
+        ("PullsListViewer", "after", "cursor"),
+        ("PullsListViewerBodies", "after", "cursor"),
+        ("BoardPulls", "cursor", "cursor"),
+        ("BoardPullsFiles", "cursor", "cursor"),
+        ("OpenWork", "cursor", "cursor"),
+        ("OpenWorkEvents", "cursor", "cursor"),
+        ("OpenWorkChanges", "cursor", "cursor"),
+        ("OpenWorkEventsChanges", "cursor", "cursor"),
+        # The notes twins: the page size and the note window the walk
+        # halves and names itself, beside the page mark (tehas-app/
+        # tehas-plugin-github#300).
+        ("OpenWorkNotes", "cursor", "cursor"),
+        ("OpenWorkNotes", "first", "number"),
+        ("OpenWorkNotes", "notes", "number"),
+        ("OpenWorkChangesNotes", "cursor", "cursor"),
+        ("OpenWorkChangesNotes", "first", "number"),
+        ("OpenWorkChangesNotes", "notes", "number"),
+        ("OpenWorkEventsNotes", "cursor", "cursor"),
+        ("OpenWorkEventsNotes", "first", "number"),
+        ("OpenWorkEventsNotes", "notes", "number"),
+        ("OpenWorkEventsChangesNotes", "cursor", "cursor"),
+        ("OpenWorkEventsChangesNotes", "first", "number"),
+        ("OpenWorkEventsChangesNotes", "notes", "number"),
+        # The one-ticket twin of the notes family: the number the read
+        # holds, its window, and the mark to walk back under.
+        ("OneTicketClosers", "number", "number"),
+        ("OneTicketNotes", "number", "number"),
+        ("OneTicketNotes", "notes", "number"),
+        ("OneTicketNotes", "before", "cursor"),
+        ("BoardMoreFiles", "number", "number"),
+        ("BoardMoreFiles", "files", "cursor"),
+        ("BoardOnePull", "number", "number"),
+        ("PullEvents", "number", "number"),
+        ("PullEvents", "cursor", "cursor"),
+        ("PullEventsLast", "number", "number"),
+        ("Tags", "after", "cursor"),
+        ("TagsByTime", "after", "cursor"),
+                        ),
+                        f"{route.get('operation')}: {name} is no ruled adapter word",
+                    )
+                if name in ("owner", "name"):
+                    want = "instance"
+                elif adapter_word:
+                    want = "adapter"
+                else:
+                    want = "argument"
                 self.assertEqual(
                     variable.get("source"),
                     want,
@@ -367,9 +673,15 @@ class Data(unittest.TestCase):
 
     def test_no_route_carries_a_credential_to_an_origin_the_manifest_keeps_it_from(self) -> None:
         # The manifest's flag says whether an origin takes the credential
-        # at all, and the host's gate attaches one only where the flag is
-        # true; a route's credential word names the kind. A route on an
-        # origin the manifest keeps the credential from names none.
+        # as its own; a route's credential word names the kind. A route
+        # on an origin the manifest keeps the credential from names none,
+        # except on its exact row: the gate of the host attaches the
+        # factory's token to a first hop by the exact row it names it on
+        # (the ruling of 2026-12-18 on tehas-app/tehas-factory#5515, the
+        # design's DS5 G-BP3), so a route of the factory credential may
+        # stand on a credential-free origin only where the reach holds
+        # its row, whole, of that credential. No other kind reaches an
+        # origin the manifest keeps the credential from.
         declared = read_object(MANIFEST)["origins"]
         assert isinstance(declared, dict)
         value: object = json.loads(ROUTES.read_text(encoding="utf-8"))
@@ -382,10 +694,33 @@ class Data(unittest.TestCase):
             self.assertIsInstance(origin, dict, f"{route.get('operation')}: an origin the manifest does not name")
             assert isinstance(origin, dict)
             if origin.get("credential") is False:
+                credential = route.get("credential")
+                if credential == "none":
+                    continue
                 self.assertEqual(
-                    route.get("credential"),
-                    "none",
-                    f"{route.get('operation')}: a credential on an origin the manifest keeps it from",
+                    credential,
+                    "factory",
+                    f"{route.get('operation')}: {credential!r} on an origin the manifest keeps the credential from",
+                )
+                row = next(
+                    (
+                        r
+                        for r in exact_rows()
+                        if r.get("origin") == route.get("origin")
+                        and r.get("method") == route.get("method")
+                        and r.get("path") == route.get("path")
+                    ),
+                    None,
+                )
+                self.assertIsNotNone(
+                    row,
+                    f"{route.get('operation')}: a credential on an origin the manifest keeps it from, with no exact row",
+                )
+                assert isinstance(row, dict)
+                self.assertEqual(
+                    row.get("credential"),
+                    "factory",
+                    f"{route.get('operation')}: its exact row does not carry the factory credential",
                 )
 
     def test_every_typed_value_names_a_closed_typed_word_and_never_a_host_composite(self) -> None:
@@ -438,6 +773,7 @@ class Data(unittest.TestCase):
             "datetime",
             "bool",
             "id",
+            "cursor",
             "text(1)",
             "text(255)",
             "bool?",
@@ -495,6 +831,145 @@ class Data(unittest.TestCase):
             source = fields.get(f"{crate}.source", "")
             self.assertTrue(source.startswith("tehas-factory "), f"{crate}: the source is not the factory")
             self.assertRegex(fields.get(f"{crate}.rev", ""), r"\A[0-9a-f]{40}\Z", f"{crate}: the rev is not 40 lower-case hex")
+
+
+class Reach(unittest.TestCase):
+    """The exact rows of the manifest's reach, held to the methods map
+    of the mapping: the reads and writes each entry sends beside the
+    roots the reach opens, and the rows that list its method, are one
+    and the same set."""
+
+    def test_each_entry_sends_the_rows_that_list_it(self) -> None:
+        # The rows own the paths beside the roots; the methods map owns
+        # what each method sends. tests/test_methods.py already holds
+        # every rest route of the table to stand under a root or equal
+        # one of these rows; what is unchecked until here is the pair
+        # between them: an entry may send a route a row opens only
+        # where that row lists its method, and every route it sends
+        # that equals a row is listed there. The law walks the entries,
+        # not the rows: a row may name a method the table does not name
+        # yet (a read with no reader registered), and it is then no
+        # entry's mismatch.
+        routes = route_map()
+        methods = read_object(ROUTES).get("methods")
+        if not isinstance(methods, dict) or not all(isinstance(m, dict) for m in methods.values()):
+            raise AssertionError("src/routes.json: methods is no map of objects")
+        rows = exact_rows()
+
+        def paths(row: dict[str, object]) -> tuple[str, str, str]:
+            return (str(row.get("origin")), str(row.get("method")), str(row.get("path")))
+
+        checked = 0
+        for name, entry in methods.items():
+            operations = entry.get("operations")
+            if not isinstance(operations, list):
+                raise AssertionError(f"{name}: no list of operations")
+            sent: set[tuple[str, str, str]] = set()
+            for operation in operations:
+                route = routes.get(str(operation))
+                self.assertIsNotNone(route, f"{name}: {operation} is no route of the table")
+                assert route is not None
+                if route.get("kind") == "graphql":
+                    continue
+                for row in rows:
+                    if all(route.get(word) == row.get(word) for word in ("origin", "method", "path")):
+                        sent.add(paths(row))
+            listed: set[tuple[str, str, str]] = set()
+            for row in rows:
+                names = row.get("methods")
+                if isinstance(names, list) and name in names:
+                    listed.add(paths(row))
+            checked += 1 if sent or listed else 0
+            # A sink is sent as a rest read is: the stores a download goes on
+            # to are rows of their own, and each is listed by its method.
+            self.assertEqual(
+                sorted(sent),
+                sorted(listed),
+                f"{name}: the routes it sends beside the roots and the rows that list it are not one set",
+            )
+        self.assertGreater(checked, 0, "no method entry meets a row of the reach")
+
+
+ANSWER_SHAPES = ROOT / "tests" / "answer-shapes.json"
+
+
+class AnswerShapes(unittest.TestCase):
+    """The recorded answer shape of every row that answers: each take
+    path of the row walks its shape to a value, each equal word holds
+    there, and each word the row shows is a word the shape speaks. The
+    shapes are the site's own answer words of these addresses, held
+    here so a row that reaches for a word the site never answers, or
+    walks a list that is no list of one, fails here first."""
+
+    def test_every_answered_row_walks_its_recorded_shape(self) -> None:
+        shapes = read_object(ANSWER_SHAPES)
+        answered = 0
+        for row in exact_rows():
+            answer = row.get("answer")
+            if not isinstance(answer, dict):
+                continue
+            answered += 1
+            key = f"{row.get('method')} {row.get('path')}"
+            self.assertIn(key, shapes, f"{key}: no recorded shape")
+            shape: object = shapes[key]
+            self.assertIsInstance(shape, dict, f"{key}: the recorded shape is no object")
+            take = answer.get("take")
+            if not isinstance(take, dict):
+                raise AssertionError(f"{key}: an answer with nothing to take")
+            for word, raw in take.items():
+                if not isinstance(raw, list) or not raw:
+                    raise AssertionError(f"{key}: {word} takes by no path of one to four")
+                value = shape
+                for depth, member in enumerate(raw):
+                    if isinstance(member, int):
+                        self.assertEqual(member, 0, f"{key}: {word} walks no single element")
+                        self.assertGreater(
+                            depth, 0, f"{key}: {word} walks a 0 that opens no member"
+                        )
+                        if not isinstance(value, list) or len(value) != 1:
+                            raise AssertionError(f"{key}: {word} walks no list of one")
+                        value = value[0]
+                    elif isinstance(member, str):
+                        if not isinstance(value, dict) or member not in value:
+                            raise AssertionError(
+                                f"{key}: {word} walks a word the shape does not answer: {member}"
+                            )
+                        value = value[member]
+                    else:
+                        raise AssertionError(f"{key}: {word} walks no member: {member}")
+            equal = answer.get("equal")
+            if isinstance(equal, dict):
+                assert isinstance(shape, dict)
+                for word, want in equal.items():
+                    self.assertIn(word, shape, f"{key}: the shape answers no {word} to equal")
+                    self.assertEqual(shape[word], want, f"{key}: the shape's {word} is no {want}")
+            show = answer.get("show")
+            if isinstance(show, list):
+                assert isinstance(shape, dict)
+                for word in show:
+                    self.assertIn(word, shape, f"{key}: the shape speaks no shown word {word}")
+        self.assertGreater(answered, 0, "no row of the reach answers")
+
+    def test_only_the_rows_that_take_a_token_name_a_project(self) -> None:
+        # The project a row names out of an answer is the project the
+        # row's token stands for: a mint that names no project mints
+        # for every project of the installation, and a row that walks
+        # the one element of a list reads one project out of an answer
+        # that named several. A row that takes no token therefore
+        # names no project and walks no list of one.
+        for row in exact_rows():
+            answer = row.get("answer")
+            if not isinstance(answer, dict):
+                continue
+            take = answer.get("take")
+            if not isinstance(take, dict) or "token" in take:
+                continue
+            key = f"{row.get('method')} {row.get('path')}"
+            for word in ("project", "project-id"):
+                self.assertNotIn(word, take, f"{key}: a row that takes no token names no project")
+            for word, raw in take.items():
+                if isinstance(raw, list):
+                    self.assertNotIn(0, raw, f"{key}: {word} walks a list of one that no token proves")
 
 
 class Tree(unittest.TestCase):
@@ -573,6 +1048,79 @@ class Component(unittest.TestCase):
             self.assertIn(f"Realm::{word}", body, f"the export answers no {realm} realm")
             places.append(body.index(f"Realm::{word}"))
         self.assertEqual(places, sorted(places), "the export's realms depart from the manifest's order")
+
+
+class KitRow(unittest.TestCase):
+    """The kit row of the manifest and the kit at kit/, as the release
+    carries them and as the factory's kit reader and image installer will
+    hold them: the row names what the kit names, no name stands twice, the
+    hashes answer the files, and the shim asks the tool where the
+    installer places it (tehas-app/tehas-plugin-github#125)."""
+
+    def kit_doc(self) -> dict[str, object]:
+        return read_object(ROOT / "kit" / "kit.json")
+
+    def kit_names(self) -> list[str]:
+        doc = self.kit_doc()
+        programs = doc.get("programs")
+        tools = doc.get("tools")
+        if not isinstance(programs, list) or not isinstance(tools, list):
+            raise AssertionError("kit/kit.json: programs and tools are no lists")
+        names: list[str] = []
+        for row in [*programs, *tools]:
+            if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+                raise AssertionError("kit/kit.json: a row names no word")
+            names.append(row["name"])
+        return names
+
+    def test_the_row_names_the_kit_and_no_word_stands_twice(self) -> None:
+        names = self.kit_names()
+        self.assertEqual(names, ["gh", "gh-cli"], "the kit names its program gh and its tool gh-cli")
+        self.assertEqual(len(set(names)), len(names), "one name stands twice")
+        row = adapter_section(read_object(MANIFEST))
+        self.assertEqual(row.get("kit_names"), names, "the row names another kit than the tree carries")
+
+    def test_the_row_holds_the_hash_of_the_kit_file_itself(self) -> None:
+        row = adapter_section(read_object(MANIFEST))
+        raw = (ROOT / "kit" / "kit.json").read_bytes()
+        self.assertEqual(
+            row.get("kit_sha256"), hashlib.sha256(raw).hexdigest(), "the row's hash is not kit.json's bytes"
+        )
+
+    def test_every_program_hash_answers_its_file(self) -> None:
+        doc = self.kit_doc()
+        programs = doc.get("programs")
+        assert isinstance(programs, list)
+        for program in programs:
+            assert isinstance(program, dict)
+            name, digest, path = program.get("name"), program.get("sha256"), program.get("path")
+            self.assertEqual(path, f"dist/kit/bin/{name}", "a program names no path of ours")
+            data = (ROOT / "kit" / "bin" / str(name)).read_bytes()
+            self.assertEqual(digest, hashlib.sha256(data).hexdigest(), f"the program {name}'s hash is not its bytes")
+
+    def test_the_tool_takes_its_program_by_address_hash_and_member(self) -> None:
+        doc = self.kit_doc()
+        tools = doc.get("tools")
+        assert isinstance(tools, list)
+        self.assertEqual(len(tools), 1, "the kit brings one tool")
+        tool = tools[0]
+        assert isinstance(tool, dict)
+        self.assertEqual(tool.get("name"), "gh-cli", "the tool is not named apart from the program")
+        url, digest, member = tool.get("url"), tool.get("sha256"), tool.get("member")
+        self.assertIsInstance(url, str)
+        assert isinstance(url, str)
+        self.assertTrue(url.startswith("https://"), "the tool answers to no https address")
+        self.assertIsInstance(digest, str)
+        self.assertRegex(str(digest), r"\A[0-9a-f]{64}\Z", "the tool's hash is no 64 hex digits")
+        self.assertEqual(member, "gh_2.107.0_linux_amd64/bin/gh", "the tool takes another member")
+
+    def test_the_shim_asks_the_tool_where_the_installer_places_it(self) -> None:
+        shim = (ROOT / "kit" / "bin" / "gh").read_text(encoding="utf-8")
+        self.assertIn(
+            "${TEHAS_GH_BIN:-/opt/tehas/kit/gh-cli}",
+            shim,
+            "the shim asks the tool elsewhere than /opt/tehas/kit/gh-cli, where the installer places gh-cli",
+        )
 
 
 if __name__ == "__main__":

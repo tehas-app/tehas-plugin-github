@@ -1,0 +1,19 @@
+{
+  "name": "tickets.several",
+  "order": 200,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "IssuesWithClosers"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "several",
+      "operation": "IssuesWithClosers",
+      "order": 190
+    }
+  ]
+}

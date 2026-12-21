@@ -1,0 +1,29 @@
+{
+  "operation": "identity.assignee_check",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/assignees/{login}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "login",
+      "ty": "login",
+      "source": "adapter"
+    }
+  ],
+  "order": 880
+}

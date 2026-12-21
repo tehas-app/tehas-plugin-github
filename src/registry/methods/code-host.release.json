@@ -1,0 +1,23 @@
+{
+  "name": "code-host.release",
+  "order": 600,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "code_host.release"
+    ]
+  },
+  "served": [
+    {
+      "port": "code_host",
+      "method": "release",
+      "operation": "code_host.release",
+      "order": 600,
+      "comment": [
+        "The releases singles: the one release of a tag, the site's latest,",
+        "and a first page of the list."
+      ]
+    }
+  ]
+}

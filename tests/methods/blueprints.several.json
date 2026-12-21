@@ -1,0 +1,16 @@
+{
+  "name": "blueprints.several",
+  "reads": [
+    "issues.get",
+    "BodyEdit",
+    "tickets.notes"
+  ],
+  "followed": [
+    "IssueCommentEdits"
+  ],
+  "entry_rows": [
+    "blueprints.several",
+    "blueprints.blueprint-edit",
+    "blueprints.blueprint-notes"
+  ]
+}

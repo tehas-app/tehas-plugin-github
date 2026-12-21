@@ -1,0 +1,42 @@
+{
+  "name": "tickets.history",
+  "order": 90,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "IssueEvents",
+      "IssueEventsLast"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "history",
+      "operation": "IssueEvents",
+      "order": 80,
+      "comment": [
+        "The ticket realm: the history, the links, the lists, the",
+        "vocabulary, the search and the closers, each on its persisted",
+        "operation, the host filling every variable. The edits of a note",
+        "are not served, as the blueprints' comment edits are not (below).",
+        "The history's `$types`: the host fills it from the call's `only`",
+        "with the factory port's kind table; the component maps the same",
+        "table to refuse what no item type gives and to keep the kinds",
+        "asked, and sends no `$types` of its own."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "history-last",
+      "operation": "IssueEventsLast",
+      "order": 85,
+      "comment": [
+        "The window last of the history: the last document's own",
+        "cursor and the issue's number are the component's words, the",
+        "walk giving the number on every page and the mark the page",
+        "before answered, and no other word of its own."
+      ]
+    }
+  ]
+}

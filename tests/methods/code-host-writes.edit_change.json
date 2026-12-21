@@ -1,0 +1,15 @@
+{
+  "name": "code-host-writes.edit_change",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "pulls.get",
+      "pulls.update"
+    ]
+  },
+  "shim_values": [
+    "no",
+    "title",
+    "body"
+  ]
+}

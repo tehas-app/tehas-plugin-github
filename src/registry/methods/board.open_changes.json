@@ -1,0 +1,97 @@
+{
+  "name": "board.open_changes",
+  "order": 300,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "BoardPulls",
+      "BoardPullsFiles",
+      "BoardMoreFiles",
+      "BoardOnePull",
+      "PullEvents",
+      "PullEventsLast",
+      "issues.get",
+      "repos.get"
+    ]
+  },
+  "served": [
+    {
+      "port": "board",
+      "method": "open-changes",
+      "operation": "BoardPulls",
+      "order": 290
+    },
+    {
+      "port": "board",
+      "method": "open-changes-files",
+      "operation": "BoardPullsFiles",
+      "order": 300,
+      "comment": [
+        "The board's open changes with each change's first page of files,",
+        "the document the factory's board reads them on."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-changes-more-files",
+      "operation": "BoardMoreFiles",
+      "order": 350,
+      "comment": [
+        "A change's files past the first page, the change's number and",
+        "the page cursor the component's own words of the walk."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-changes-one",
+      "operation": "BoardOnePull",
+      "order": 360,
+      "comment": [
+        "One change by its number, for a named number the open list",
+        "never showed: the number the component's own word."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-changes-events",
+      "operation": "PullEvents",
+      "order": 370,
+      "comment": [
+        "A kept change's events for the whole window, the number the",
+        "component's own word."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-changes-events-last",
+      "operation": "PullEventsLast",
+      "order": 380,
+      "comment": [
+        "A kept change's events for a last window, walked back from the",
+        "newest, the number and the cursor the component's own words."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-changes-blueprint",
+      "operation": "issues.get",
+      "order": 390,
+      "comment": [
+        "The blueprint a change closes: the blueprint and its ticket's",
+        "digest of the one rest read, the number the component's own word."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-changes-seen",
+      "operation": "repos.get",
+      "order": 410,
+      "comment": [
+        "The one read of the repository a closer's 404 takes, to tell",
+        "the issue's absence from a refused read.",
+        "(tehas-app/tehas-factory#4083)"
+      ]
+    }
+  ]
+}

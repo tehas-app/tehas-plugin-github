@@ -1,0 +1,30 @@
+{
+  "name": "blueprints.comments_by_id",
+  "order": 420,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "comments.get",
+      "IssueCommentEdits"
+    ]
+  },
+  "served": [
+    {
+      "port": "blueprints",
+      "method": "comments-by-id",
+      "operation": "comments.get",
+      "order": 480,
+      "comment": [
+        "Each comment by its REST number, the number the comment writes",
+        "take."
+      ]
+    },
+    {
+      "port": "blueprints",
+      "method": "comments-by-id-edits",
+      "operation": "IssueCommentEdits",
+      "order": 482
+    }
+  ]
+}

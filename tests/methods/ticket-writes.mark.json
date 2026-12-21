@@ -1,0 +1,14 @@
+{
+  "name": "ticket-writes.mark",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "issue_labels.add",
+      "issues.get"
+    ]
+  },
+  "shim_values": [
+    "key",
+    "no"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "identity.me",
+  "reads": [
+    "Viewer",
+    "identity.me"
+  ],
+  "entry_rows": [
+    "identity.me",
+    "identity.me-person"
+  ]
+}

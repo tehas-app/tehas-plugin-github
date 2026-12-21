@@ -30,10 +30,28 @@
       "credential": false,
       "methods": ["GET"],
       "body": "none"
+    },
+    "images": {
+      "url": "https://user-images.githubusercontent.com",
+      "credential": false,
+      "methods": ["GET"],
+      "body": "none"
+    },
+    "user-asset": {
+      "url": "https://github-production-user-asset-6210df.s3.amazonaws.com",
+      "credential": false,
+      "methods": ["GET"],
+      "body": "none"
+    },
+    "codeload": {
+      "url": "https://codeload.github.com",
+      "credential": false,
+      "methods": ["GET"],
+      "body": "none"
     }
   },
   "adapter": {
-    "world": "tehas:adapter@2.0.0",
+    "world": "tehas:adapter@3.0.0",
     "component": "dist/wasm/adapter.wasm",
     "realms": ["code-host", "issues", "tickets"],
     "ports": [
@@ -46,6 +64,631 @@
       "identity",
       "board"
     ],
-    "credential": "github"
+    "credential": "github",
+    "reach": {
+      "roots": [
+        {
+          "origin": "api",
+          "path": "/repos/{owner}/{repo}",
+          "barred": ["repos", "networks"]
+        }
+      ],
+      "locators": ["nameWithOwner"],
+      "exact": [
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/user/{id}",
+          "vars": {
+            "id": { "ty": "bigid", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["identity.assignable", "ticket-writes.assign", "tickets.filed_by"]
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/user/{id}",
+          "vars": {
+            "id": { "ty": "bigid", "source": "argument" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["identity.standing"],
+          "answer": {
+            "take": {
+              "account-id": ["id"],
+              "account-login": ["login"]
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/users/{who}",
+          "vars": {
+            "who": { "ty": "login", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["identity.account_by_login"]
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/repos/{owner}/{name}/installation",
+          "vars": {
+            "owner": { "ty": "login", "source": "instance" },
+            "name": { "ty": "tag", "source": "instance" }
+          },
+          "keys": {},
+          "credential": "app",
+          "methods": ["credentials.mint", "credentials.app"],
+          "answer": {
+            "take": {
+              "grant": ["id"],
+              "granted": ["permissions"]
+            }
+          },
+          "app": {
+            "assertion": "jwt-rs256",
+            "levels": ["read", "write", "admin"],
+            "beside": { "metadata": "read" }
+          },
+          "grants": {
+            "full": {
+              "contents": "write",
+              "issues": "write",
+              "pull_requests": "write",
+              "metadata": "read",
+              "actions": "read",
+              "checks": "read",
+              "statuses": "read"
+            },
+            "session": {
+              "contents": "write",
+              "pull_requests": "write",
+              "issues": "read"
+            },
+            "read": {
+              "contents": "read",
+              "pull_requests": "read",
+              "issues": "read"
+            },
+            "files": { "contents": "read" },
+            "agent": {
+              "issues": "write",
+              "pull_requests": "write",
+              "contents": "read"
+            }
+          },
+          "needs": {
+            "contents": "write",
+            "issues": "write",
+            "pull_requests": "write"
+          },
+          "pages": {
+            "sign-in": {
+              "origin": "github.com",
+              "path": "/login/oauth/authorize",
+              "query": {
+                "client_id": "{client-id}",
+                "redirect_uri": "{back}",
+                "state": "{state}",
+                "allow_signup": "false"
+              }
+            },
+            "new-app": {
+              "origin": "github.com",
+              "path": "/settings/apps/new"
+            },
+            "new-app-group": {
+              "origin": "github.com",
+              "path": "/organizations/{owner}/settings/apps/new"
+            },
+            "install": {
+              "origin": "github.com",
+              "path": "/apps/{login}/installations/new"
+            },
+            "app": {
+              "origin": "github.com",
+              "path": "/settings/apps/{login}"
+            },
+            "app-group": {
+              "origin": "github.com",
+              "path": "/organizations/{owner}/settings/apps/{login}"
+            },
+            "home": {
+              "origin": "github.com",
+              "path": "/"
+            }
+          },
+          "form": {
+            "field": "config",
+            "state": "state",
+            "body": {
+              "name": "tehas",
+              "default_permissions": "{scope}"
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "POST",
+          "path": "/app/installations/{grant}/access_tokens",
+          "vars": {
+            "grant": { "ty": "number", "source": "taken" },
+            "name": { "ty": "text(100)", "source": "instance" }
+          },
+          "keys": {},
+          "body": {
+            "permissions": "{scope}",
+            "repositories": ["{name}"]
+          },
+          "credential": "app",
+          "methods": ["credentials.mint"],
+          "answer": {
+            "take": {
+              "token": ["token"],
+              "until": ["expires_at"],
+              "project": ["repositories", 0, "full_name"],
+              "project-id": ["repositories", 0, "id"],
+              "permissions": ["permissions"]
+            },
+            "equal": { "repository_selection": "selected" },
+            "show": ["expires_at"]
+          },
+          "app": {
+            "assertion": "jwt-rs256",
+            "levels": ["read", "write", "admin"],
+            "beside": { "metadata": "read" }
+          },
+          "grants": {
+            "full": {
+              "contents": "write",
+              "issues": "write",
+              "pull_requests": "write",
+              "metadata": "read",
+              "actions": "read",
+              "checks": "read",
+              "statuses": "read"
+            },
+            "session": {
+              "contents": "write",
+              "pull_requests": "write",
+              "issues": "read"
+            },
+            "read": {
+              "contents": "read",
+              "pull_requests": "read",
+              "issues": "read"
+            },
+            "files": { "contents": "read" },
+            "agent": {
+              "issues": "write",
+              "pull_requests": "write",
+              "contents": "read"
+            }
+          },
+          "needs": {
+            "contents": "write",
+            "issues": "write",
+            "pull_requests": "write"
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/app",
+          "vars": {},
+          "keys": {},
+          "credential": "app",
+          "methods": ["credentials.app"],
+          "answer": {
+            "take": {
+              "login": ["slug"]
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/users/{bot}",
+          "vars": {
+            "bot": {
+              "ty": "login",
+              "source": "taken",
+              "after": "[bot]"
+            }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["credentials.app"],
+          "answer": {
+            "take": {
+              "account-id": ["id"],
+              "account-login": ["login"]
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/app/installations",
+          "vars": {},
+          "keys": {},
+          "credential": "app",
+          "methods": ["credentials.app"]
+        },
+        {
+          "origin": "web",
+          "method": "POST",
+          "path": "/login/oauth/access_token",
+          "vars": {
+            "client-id": { "ty": "client", "source": "holder" },
+            "client-secret": { "ty": "client", "source": "holder" },
+            "code": { "ty": "code", "source": "taken" },
+            "back": { "ty": "link", "source": "taken" }
+          },
+          "keys": {},
+          "body": {
+            "client_id": "{client-id}",
+            "client_secret": "{client-secret}",
+            "code": "{code}",
+            "redirect_uri": "{back}"
+          },
+          "credential": "none",
+          "methods": ["credentials.signed_in"],
+          "answer": {
+            "take": {
+              "token": ["access_token"],
+              "lasts": ["expires_in"]
+            },
+            "show": ["error"]
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/user",
+          "vars": {},
+          "keys": {},
+          "credential": "taken",
+          "methods": ["credentials.signed_in"],
+          "answer": {
+            "take": {
+              "account-id": ["id"],
+              "account-login": ["login"]
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/user",
+          "vars": {},
+          "keys": {},
+          "credential": "person",
+          "methods": ["identity.me"]
+        },
+        {
+          "origin": "api",
+          "method": "POST",
+          "path": "/app-manifests/{code}/conversions",
+          "vars": {
+            "code": { "ty": "code", "source": "taken" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["credentials.app_made"],
+          "answer": {
+            "take": {
+              "key": ["pem"],
+              "client-id": ["client_id"],
+              "client-secret": ["client_secret"],
+              "app": ["id"],
+              "login": ["slug"]
+            },
+            "show": []
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/repos/{owner}/{name}/collaborators/{account-login}/permission",
+          "vars": {
+            "owner": { "ty": "login", "source": "instance" },
+            "name": { "ty": "tag", "source": "instance" },
+            "account-login": { "ty": "login", "source": "taken" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["identity.standing"],
+          "answer": {
+            "take": {
+              "level": ["role_name"],
+              "account-id": ["user", "id"],
+              "account-login": ["user", "login"]
+            },
+            "standings": {
+              "read": "read",
+              "triage": "triage",
+              "write": "write",
+              "maintain": "maintain",
+              "admin": "admin",
+              "none": "none"
+            }
+          }
+        },
+        {
+          "origin": "api",
+          "method": "GET",
+          "path": "/users/{group}",
+          "vars": {
+            "group": { "ty": "login", "source": "argument" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["credentials.is_group"]
+        },
+        {
+          "origin": "web",
+          "method": "GET",
+          "path": "/user-attachments/assets/{id}",
+          "vars": {
+            "id": { "ty": "tag", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["blueprints.fetch"]
+        },
+        {
+          "origin": "web",
+          "method": "GET",
+          "path": "/user-attachments/files/{no}/{file}",
+          "vars": {
+            "no": { "ty": "bigid", "source": "adapter" },
+            "file": { "ty": "filename", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["blueprints.fetch"]
+        },
+        {
+          "origin": "web",
+          "method": "GET",
+          "path": "/{owner}/{name}/assets/{no}/{id}",
+          "vars": {
+            "owner": { "ty": "login", "source": "instance" },
+            "name": { "ty": "tag", "source": "instance" },
+            "no": { "ty": "bigid", "source": "adapter" },
+            "id": { "ty": "tag", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["blueprints.fetch"]
+        },
+        {
+          "origin": "web",
+          "method": "GET",
+          "path": "/{owner}/{name}/files/{no}/{file}",
+          "vars": {
+            "owner": { "ty": "login", "source": "instance" },
+            "name": { "ty": "tag", "source": "instance" },
+            "no": { "ty": "bigid", "source": "adapter" },
+            "file": { "ty": "filename", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "factory",
+          "methods": ["blueprints.fetch"]
+        },
+        {
+          "origin": "images",
+          "method": "GET",
+          "path": "/{uid}/{file}",
+          "vars": {
+            "uid": { "ty": "number", "source": "adapter" },
+            "file": { "ty": "filename", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["blueprints.fetch"]
+        },
+        {
+          "origin": "user-asset",
+          "method": "GET",
+          "path": "/{no}/{file}",
+          "vars": {
+            "no": { "ty": "bigid", "source": "adapter" },
+            "file": { "ty": "filename", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["blueprints.fetch"]
+        },
+        {
+          "origin": "objects",
+          "method": "GET",
+          "path": "/github-production-repository-file-5c1aeb/{no}/{at}",
+          "vars": {
+            "no": { "ty": "bigid", "source": "adapter" },
+            "at": { "ty": "bigid", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["blueprints.fetch"]
+        },
+        {
+          "origin": "assets",
+          "method": "GET",
+          "path": "/github-production-release-asset/{no}/{id}",
+          "vars": {
+            "no": { "ty": "bigid", "source": "adapter" },
+            "id": { "ty": "tag", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["code-host.download"]
+        },
+        {
+          "origin": "codeload",
+          "method": "GET",
+          "path": "/{owner}/{name}/legacy.tar.gz/{sha}",
+          "vars": {
+            "owner": { "ty": "login", "source": "instance" },
+            "name": { "ty": "tag", "source": "instance" },
+            "sha": { "ty": "sha", "source": "adapter" }
+          },
+          "keys": {},
+          "credential": "none",
+          "methods": ["code-host.archive"]
+        }
+      ],
+      "chosen": [
+        { "method": "PATCH", "path": "/repos/{owner}/{repo}/labels/{name}" },
+        { "method": "DELETE", "path": "/repos/{owner}/{repo}/issues/{no}/labels/{name}" },
+        {
+          "method": "DELETE",
+          "path": "/repos/{owner}/{repo}/issues/{no}/dependencies/blocked_by/{issue_id}",
+          "carried": {
+            "variable": "issue_id",
+            "read": "issues.get",
+            "field": "id",
+            "read_arg": "number",
+            "write_arg": "no"
+          }
+        }
+      ],
+      "persisted": { "origin": "api", "path": "/graphql" },
+      "search": {
+        "field": "search",
+        "argument": "query",
+        "key": "q",
+        "order": {
+          "sort": ["created", "updated"],
+          "order": ["asc", "desc"]
+        },
+        "scope": "repo",
+        "plain": ["is", "in", "label", "no", "sort", "state", "type", "milestone"],
+        "dated": ["closed", "created", "updated"],
+        "refused": ["AND", "NOT", "OR"]
+      },
+      "authored": {
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "write": "PATCH",
+        "id": ["id"],
+        "author": ["user", "id"],
+        "kind": ["user", "type"],
+        "own": "Bot"
+      },
+      "answers": {
+        "data": "data",
+        "roots": {
+          "repository": "own",
+          "search": "found",
+          "viewer": "self",
+          "nodes": "ids"
+        },
+        "identity": {
+          "at": ["repository", "headRepository", "baseRepository"],
+          "number": "databaseId",
+          "name": "nameWithOwner"
+        },
+        "references": [
+          "closingIssuesReferences",
+          "closers",
+          "closedByPullRequestsReferences",
+          "blockedBy",
+          "subIssues",
+          "parent",
+          "source",
+          "closer",
+          "blockingIssue",
+          "repository"
+        ],
+        "accounts": ["author", "editor", "actor", "assignee", "assignees", "mergedBy", "tagger"],
+        "account_keys": ["__typename", "login", "databaseId", "date"],
+        "self_keys": ["login", "databaseId", "__typename"],
+        "stub_keys": [
+          "__typename",
+          "number",
+          "state",
+          "merged",
+          "url",
+          "repository",
+          "baseRepository"
+        ],
+        "bare_keys": ["__typename", "oid"],
+        "connection": ["totalCount", "pageInfo", "nodes"],
+        "items": "nodes",
+        "linked": [
+          "issue",
+          "pullRequest",
+          "issues",
+          "pullRequests",
+          "issueOrPullRequest",
+          "labels",
+          "label",
+          "milestone",
+          "issueType",
+          "issueTypes",
+          "timelineItems",
+          "events",
+          "renames",
+          "closes",
+          "mentions",
+          "files",
+          "userContentEdits",
+          "comments",
+          "ref",
+          "refs",
+          "target",
+          "checkSuites",
+          "checkRuns",
+          "app",
+          "workflowRun",
+          "workflow",
+          "status",
+          "contexts",
+          "commit",
+          "mergeCommit",
+          "afterCommit",
+          "s0",
+          "s1",
+          "s2",
+          "s3",
+          "s4",
+          "s5",
+          "s6",
+          "s7",
+          "s8",
+          "s9"
+        ],
+        "cut": "closedByPullRequestsReferences"
+      },
+      "headers": {
+        "read": ["x-ratelimit-remaining", "x-ratelimit-reset", "date"],
+        "request_id": "x-github-request-id"
+      }
+    },
+    "docs": "https://github.com/tehas-app/tehas-plugin-github/blob/v2.0.0/docs/app-setup.md",
+    "git_root": "https://github.com/",
+    "container_hosts": [
+      "github.com",
+      "api.github.com",
+      "codeload.github.com",
+      "objects.githubusercontent.com"
+    ],
+    "kit_names": ["gh", "gh-cli"],
+    "kit_sha256": "0a7acc7eb646bf5bbffb7720d5e380fcaf65edfdef20e3294aa32022641054a3",
+    "token_shapes": [
+      { "prefix": "ghp_", "rest": "alnum", "least": 16 },
+      { "prefix": "gho_", "rest": "alnum", "least": 16 },
+      { "prefix": "ghs_", "rest": "alnum", "least": 16 },
+      { "prefix": "ghu_", "rest": "alnum", "least": 16, "person": true },
+      { "prefix": "ghr_", "rest": "alnum", "least": 16 },
+      { "prefix": "github_pat_", "rest": "word", "least": 16 }
+    ]
   }
 }

@@ -10,7 +10,7 @@
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use serde_json::Value;
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Outcome, Unread};
 
 /// The reads of one repository and one issue (`src/reads_issue.rs`):
 /// declared here, beside the rest readers they read with, so the crate
@@ -193,10 +193,16 @@ pub fn release_assets(
 /// names a next page.
 pub struct IssueComments {
     /// The comments of the page, in the site's order, each unedited as
-    /// far as this answer tells.
+    /// far as this answer tells; the touched ones get their editor and
+    /// their edit stamp from the by-number walk that answers them
+    /// (`reads_issue::comment_edits_fill`).
     pub comments: Vec<wit_site::Comment>,
     /// A comment of the page was touched.
     pub touched: bool,
+    /// Each touched comment: its REST number and the `updated_at` stamp
+    /// the page gives it, the stamp the walk's last edit may not pass
+    /// (tehas-app/tehas-plugin-github#133).
+    pub touched_items: Vec<(u64, i64)>,
     /// The Link header names a next page.
     pub next: bool,
 }
@@ -218,27 +224,33 @@ pub fn issue_comments(
         read.push(issue_comment(no, item).ok_or(Unread::Malformed)?);
     }
     let mut before: Option<(u64, i64)> = None;
-    let mut touched = false;
     let mut comments = Vec::with_capacity(read.len());
-    for (number, on_issue, moved, comment) in read {
+    let mut touched_items = Vec::new();
+    for (number, on_issue, touched_item, _moved, updated, comment) in read {
         if !on_issue || before.is_some_and(|(n, at)| number <= n || comment.created < at) {
             return Err(Unread::Inconsistent);
         }
         before = Some((number, comment.created));
-        touched |= moved;
+        if touched_item {
+            touched_items.push((number, updated));
+        }
         comments.push(comment);
     }
+    let touched = !touched_items.is_empty();
     Ok(IssueComments {
         comments,
         touched,
+        touched_items,
         next: has_next(headers),
     })
 }
 
 /// One comment of a blueprint's page: its REST number, whether its link
-/// is its own on issue `no`, whether it was touched, and the comment;
+/// is its own on issue `no`, whether it was touched, whether its
+/// `updated_at` moved from its `created_at` (an answer that only may
+/// name an approval is untouched by this second word), and the comment;
 /// None when a field every comment has does not read.
-fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, wit_site::Comment)> {
+fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, bool, i64, wit_site::Comment)> {
     let number = v.get("id").and_then(Value::as_u64).filter(|i| *i > 0)?;
     let link = text(v.get("html_url"))?;
     let on_issue = link.starts_with("https://github.com/")
@@ -254,12 +266,15 @@ fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, wit_site::Comme
         None | Some(Value::Null) => "",
         Some(body) => body.as_str()?,
     };
-    let touched = updated != created || may_name_approval(raw, no);
+    let moved = updated != created;
+    let touched = moved || may_name_approval(raw, no);
     let (body, markers) = read_markers_of(raw, Some(no));
     Some((
         number,
         on_issue,
         touched,
+        moved,
+        updated,
         wit_site::Comment {
             id: number.to_string(),
             author,
@@ -275,19 +290,20 @@ fn issue_comment(no: u64, v: &Value) -> Option<(u64, bool, bool, wit_site::Comme
     ))
 }
 
-/// One comment read by its REST number `n` (`comments.get`), for
-/// `blueprints.comments-by-id`: the comment as the blueprint's comments
-/// read gives it ([`issue_comments`]), held to the comment asked. Its
-/// `id` must be `n`; its API link names the repository the instance's
-/// route answered from, `https://api.github.com/repos/{owner}/{repo}`,
-/// and its issue link and its page are of an issue of that same
-/// repository. `Unread(Malformed)`: an answer that does not parse, or a
-/// field every comment has that does not read; `Unread(Inconsistent)`:
-/// another number, or a link of another repository or issue; `NotFound`:
-/// a comment on a pull request, which is no blueprint's;
-/// `Refused(Unsupported)`: a comment that was touched, whose editor no
-/// word of the answer names, as the blueprint's comments read refuses it.
-pub fn comment_by_id(n: u64, body: &[u8]) -> Result<wit_site::Comment, Outcome> {
+/// The comment `n` of a `comments.get` answer, held to it by every word
+/// the answer carries: the by-id comment reads and the note edits read
+/// share. Beside the comment: the number of the issue its page link
+/// stands on (the last segment of it), whether the answer says the
+/// comment was touched, whether its `updated_at` moved from its
+/// `created_at`, and the `updated_at` stamp itself — the stamp the
+/// by-number walk's last edit may not pass. The touched refusal is no
+/// word of this read: the reads that ride it lift the touched comment
+/// where the by-number question has answered it, and refuse it where
+/// the walk holds it not (tehas-app/tehas-plugin-github#133).
+pub(crate) fn comment_answer(
+    n: u64,
+    body: &[u8],
+) -> Result<(u64, bool, bool, i64, wit_site::Comment), Outcome> {
     let malformed = Outcome::Unread(Unread::Malformed);
     let inconsistent = Outcome::Unread(Unread::Inconsistent);
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed.clone())?;
@@ -326,14 +342,34 @@ pub fn comment_by_id(n: u64, body: &[u8]) -> Result<wit_site::Comment, Outcome> 
     if text(v.get("issue_url")) != Some(issue.as_str()) {
         return Err(inconsistent);
     }
-    let (_, on_issue, touched, comment) = issue_comment(no, &v).ok_or(malformed)?;
-    if !on_issue {
+    let (answered, on_issue, touched, moved, updated, comment) =
+        issue_comment(no, &v).ok_or(malformed)?;
+    if !on_issue || answered != n {
         return Err(inconsistent);
     }
-    if touched {
-        return Err(Outcome::Refused(Refusal::Unsupported));
-    }
-    Ok(comment)
+    Ok((no, touched, moved, updated, comment))
+}
+
+/// The single comment read the note edits read rides: the one
+/// `comments.get` the by-id reads ride, its adapter word the comment's
+/// own REST number, and the answer held to the comment asked
+/// ([`comment_answer`]). The issue number its page link's last segment
+/// gives is the number the by-number document is asked with; the second
+/// word says whether the comment was touched, the refusal the by-number
+/// answer lifts and the unanswered read keeps.
+pub fn note_edits_comment<A: issue::Ask>(host: &mut A, id: u64) -> Result<(u64, bool), Outcome> {
+    let answer = host.ask(
+        issue::COMMENT_GET,
+        crate::routes::Call {
+            arguments: vec![("id".to_string(), id.to_string())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        },
+    )?;
+    let (no, touched, _, _, _) = comment_answer(id, &answer.body)?;
+    Ok((no, touched))
 }
 
 /// An owner or a repository's name as GitHub's links carry it: no
@@ -426,7 +462,7 @@ fn array(body: &[u8]) -> Option<Value> {
 }
 
 /// Whether the Link header names a next page.
-fn has_next(headers: &[(String, String)]) -> bool {
+pub(crate) fn has_next(headers: &[(String, String)]) -> bool {
     headers.iter().any(|(name, value)| {
         name.eq_ignore_ascii_case("link")
             && value.split(',').any(|part| {
@@ -630,6 +666,41 @@ const OURS: &str = "tehas:";
 
 /// A marker's wrapper as the table writes it, up to the kind's word.
 const WRAP: &str = "<!-- tehas:";
+
+/// The comment's opening, as the rows write it, up to the kind's word.
+const OPEN: &str = "<!-- ";
+
+/// The byte order mark an editor may put before a text: no part of the
+/// first line's words, as CommonMark skips it.
+const BOM: char = '\u{feff}';
+
+/// The name of industry's hold marker, a project marker on a comment:
+/// its fields name who held it and, when it waited on tickets, the
+/// numbers with commas between (tehas-industry v2.1.3
+/// crates/queue/src/ticket.rs:327).
+pub const HOLD: &str = "industry:hold";
+
+/// The name of the millwright's own question, a project marker: 1.0
+/// wrote it as the millwright's marker with `asked=` alone, which the
+/// reader reads as this name, its key and the question's key
+/// (v2.1.3 crates/queue/src/ticket.rs:334).
+pub const ASKED: &str = "industry:asked";
+
+/// The name of om's marker on an issue it filed, a project marker: 1.0
+/// wrote it as `OM_WORD` with `OM_FINGERPRINT`, which the reader reads
+/// as this name, found by that field (v2.1.3
+/// crates/queue/src/ticket.rs:338).
+pub const OM: &str = "industry:om";
+
+/// om's word in the text 1.0 wrote, before its fingerprint.
+pub const OM_WORD: &str = "tehas-om";
+
+/// The field of om's marker, and of its key, that holds the fingerprint.
+pub const OM_FINGERPRINT: &str = "fingerprint";
+
+/// The field of the millwright's question in the text 1.0 wrote, and of
+/// its key.
+pub const ASKED_FIELD: &str = "asked";
 
 /// The 1.x word of a millwright's marker: it reads as an unreadable one.
 const OLD_MILLWRIGHT: &str = "fixer";
@@ -909,11 +980,15 @@ pub(crate) fn read_markers(body: &str) -> (String, Vec<wit_site::Marker>) {
 /// `item`, is no marker of this text, read or unreadable, and its words
 /// stay in the text. With no item, every marker is the text's own, as
 /// [`read_markers`] reads them.
-pub(crate) fn read_markers_of(body: &str, item: Option<u64>) -> (String, Vec<wit_site::Marker>) {
+pub fn read_markers_of(body: &str, item: Option<u64>) -> (String, Vec<wit_site::Marker>) {
     let lines = lines(body);
     let dead = dead(body, &lines);
     let mut found = wrapped(body, &lines, &dead, item);
     found.extend(bare(body, &lines, &dead, &found, item));
+    // Industry's own markers, read beside the factory's rows and ordered
+    // with them by position (v2.1.3 marker_text.rs, `placed`).
+    found.extend(hold(body, &lines));
+    found.extend(fingerprints(body, &lines, &dead));
     found.sort_by_key(|f| f.at);
     let spans: Vec<(usize, usize)> = found.iter().filter_map(|f| f.span).collect();
     let mut markers: Vec<wit_site::Marker> = found.into_iter().filter_map(|f| f.marker).collect();
@@ -1046,6 +1121,24 @@ fn blank(t: &str) -> bool {
     t.bytes().all(|b| b == b' ' || b == b'\t')
 }
 
+/// The leading white space of a line as GitHub columns it, as the
+/// factory's `Cursor` has it: a tab advances to the next fourth
+/// column. The columns decide, the bytes cut: the pair is the column
+/// of the first word and its byte index.
+fn indent(raw: &str) -> (usize, usize) {
+    let mut col = 0;
+    let mut at = 0;
+    while at < raw.len() {
+        match raw.as_bytes()[at] {
+            b' ' => col += 1,
+            b'\t' => col += 4 - col % 4,
+            _ => break,
+        }
+        at += 1;
+    }
+    (col, at)
+}
+
 /// What holds no marker: every line inside a block quote, its own `>`
 /// lines and the lines that lazily continue it, every line of fenced or
 /// indented code with its fences, and what may sit inside a code span of
@@ -1061,16 +1154,16 @@ fn dead(body: &str, lines: &[Line]) -> Vec<(usize, usize)> {
         let raw = &body[l.start..l.end];
         if let Some((c, n)) = fence {
             out.push((l.start, l.next));
-            let t = raw.trim_start_matches(' ');
-            let ind = raw.len() - t.len();
+            let (ind, cut) = indent(raw);
+            let t = &raw[cut..];
             let run = t.bytes().take_while(|b| *b == c).count();
             if ind <= 3 && run >= n && t[run..].bytes().all(|b| b == b' ' || b == b'\t') {
                 fence = None;
             }
             continue;
         }
-        let ind = raw.len() - raw.trim_start_matches([' ', '\t']).len();
-        let t = &raw[ind.min(raw.len())..];
+        let (ind, cut) = indent(raw);
+        let t = &raw[cut..];
         if blank(raw) {
             if let Some((s, e)) = para.take() {
                 spans(body, s, e, &mut out);
@@ -1106,7 +1199,7 @@ fn dead(body: &str, lines: &[Line]) -> Vec<(usize, usize)> {
             continue;
         }
         code_may_open = false;
-        let s = para.map_or(l.start + ind.min(l.end - l.start), |(s, _)| s);
+        let s = para.map_or(l.start + cut, |(s, _)| s);
         para = Some((s, l.end));
     }
     if let Some((s, e)) = para.take() {
@@ -1168,7 +1261,7 @@ fn note_run(runs: &mut Vec<(usize, usize, usize, usize)>, len: usize, start: usi
     }
     for entry in runs.iter_mut() {
         if entry.0 == len {
-            entry.1 = end;
+            entry.2 = end;
             entry.3 += 1;
             return;
         }
@@ -1251,35 +1344,54 @@ fn wrapped(body: &str, lines: &[Line], dead: &[(usize, usize)], item: Option<u64
         };
         let whole = &body[at..end];
         let mut span = (at, end);
-        let marker = match row_of(word) {
-            None => unread(word),
-            Some(row) => {
-                let values = fields_of(row, whole);
-                let block = row.close.and_then(|close| {
-                    let alone = &body[line.start..line.end] == whole;
-                    let shut = lines
-                        .iter()
-                        .find(|l| l.start >= line.next && &body[l.start..l.end] == close)?;
-                    alone.then_some(*shut)
-                });
-                let note = block.map(|shut| {
-                    let held = &body[line.next..shut.start];
-                    let held = held.strip_suffix('\n').unwrap_or(held);
-                    held.strip_suffix('\r').unwrap_or(held)
-                });
-                let read = match (row.close, block) {
-                    (Some(_), None) => None,
-                    _ => values.and_then(|v| build(row.kind, &v, note)),
-                };
-                // A block runs to its close line whether or not it reads.
-                if let Some(shut) = block {
-                    span = (line.start, shut.next);
+        // The millwright's own question, the inner between its word and
+        // the close holding `asked=<key>` alone, reads as the project's
+        // name found by its key (v2.1.3 marker_text.rs:1552-1564);
+        // anything else keeps today's read by the millwright's row.
+        let question = row_of(word)
+            .filter(|r| r.kind == Kind::Millwright)
+            .and_then(|row| {
+                whole
+                    .strip_prefix(WRAP)?
+                    .strip_prefix(row.word)?
+                    .strip_suffix("-->")?
+                    .strip_suffix(' ')?
+                    .strip_prefix(' ')
+                    .and_then(asked)
+            });
+        let marker = match question {
+            Some(m) => m,
+            None => match row_of(word) {
+                None => unread(word),
+                Some(row) => {
+                    let values = fields_of(row, whole);
+                    let block = row.close.and_then(|close| {
+                        let alone = &body[line.start..line.end] == whole;
+                        let shut = lines
+                            .iter()
+                            .find(|l| l.start >= line.next && &body[l.start..l.end] == close)?;
+                        alone.then_some(*shut)
+                    });
+                    let note = block.map(|shut| {
+                        let held = &body[line.next..shut.start];
+                        let held = held.strip_suffix('\n').unwrap_or(held);
+                        held.strip_suffix('\r').unwrap_or(held)
+                    });
+                    let read = match (row.close, block) {
+                        (Some(_), None) => None,
+                        _ => values.and_then(|v| build(row.kind, &v, note)),
+                    };
+                    // A block runs to its close line whether or not it reads.
+                    if let Some(shut) = block {
+                        span = (line.start, shut.next);
+                    }
+                    read.map(outer).unwrap_or(wit_site::Marker::Unreadable(
+                        wit_out::MarkerUnreadable {
+                            kind: wit_kind(row.kind),
+                        },
+                    ))
                 }
-                read.map(outer)
-                    .unwrap_or(wit_site::Marker::Unreadable(wit_out::MarkerUnreadable {
-                        kind: wit_kind(row.kind),
-                    }))
-            }
+            },
         };
         covered = span.1;
         out.push(Found {
@@ -1309,6 +1421,169 @@ fn unread(word: &str) -> wit_site::Marker {
 
 fn row_of(word: &str) -> Option<&'static Row> {
     ROWS.iter().find(|r| r.word.eq_ignore_ascii_case(word))
+}
+
+/// A project marker of `name` that opens `text`, and the text after its
+/// line, by industry 1.0's rule for a hold (v2.1.3 marker_text.rs:340-382).
+/// It is one when the first line that is not blank, with any quote marks
+/// (`>`) and spaces before it taken off, begins the comment's opening
+/// and `name`: such a comment was meant as one, so it is `Unreadable` of
+/// its kind unless that line is the first, ends in the comment's close
+/// and holds only `field=value` words. A quoted hold is unreadable, not
+/// text, as 1.0 read it. GitHub keeps a comment typed in its web editor
+/// with CRLF endings; this line is taken with `lines()`, which drops the
+/// `\r`. A byte order mark before the text is skipped, as CommonMark
+/// skips it: 1.0 read no hold behind one, and a hold missed is a
+/// restraint missed.
+pub fn project_line<'t>(text: &'t str, name: &str) -> Option<(wit_site::Marker, &'t str)> {
+    let text = text.strip_prefix(BOM).unwrap_or(text);
+    let open = format!("{OPEN}{name}");
+    let meant = text
+        .lines()
+        .map(|l| l.trim_start_matches(|c: char| c == '>' || c.is_whitespace()))
+        .find(|l| !l.is_empty())
+        .is_some_and(|l| l.starts_with(&open));
+    if !meant {
+        return None;
+    }
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let first = first.strip_suffix('\r').unwrap_or(first);
+    let fields = first
+        .strip_prefix(&open)
+        .and_then(|l| l.strip_suffix("-->"))
+        .and_then(|words| {
+            words
+                .split_whitespace()
+                .map(|w| w.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
+                .collect::<Option<Vec<_>>>()
+        });
+    let marker = match fields {
+        Some(fields) => wit_site::Marker::Project(wit_out::MarkerProject {
+            name: name.to_owned(),
+            key: None,
+            fields,
+        }),
+        None => wit_site::Marker::Unreadable(wit_out::MarkerUnreadable {
+            kind: wit_out::MarkerKind::Project(name.to_owned()),
+        }),
+    };
+    Some((marker, rest))
+}
+
+/// The hold of a text, by 1.0's rule (`project_line`, v2.1.3
+/// marker_text.rs:384-409). Its line is taken out of the text when it is
+/// the first; a hold meant on a later line, as a quoted one, is
+/// unreadable and its words stay.
+fn hold(body: &str, lines: &[Line]) -> Option<Found> {
+    let (marker, _) = project_line(body, HOLD)?;
+    let first = lines.first()?;
+    let bom = if body[first.start..].starts_with(BOM) {
+        BOM.len_utf8()
+    } else {
+        0
+    };
+    // The mark goes out of the text with the hold's line.
+    let start = first.start;
+    let on_first = body[start + bom..first.end].starts_with(OPEN);
+    let span = on_first.then_some((start, first.end));
+    // A hold meant on a later line covers the first line that is not blank.
+    let meant = lines
+        .iter()
+        .find(|l| !body[l.start..l.end].trim().is_empty())
+        .map_or((0, 0), |l| (l.start, l.end));
+    Some(Found {
+        at: if on_first { start } else { 0 },
+        span,
+        shadow: span.unwrap_or(meant),
+        marker: Some(marker),
+    })
+}
+
+/// The unreadable form of a project marker of `name`.
+fn unreadable_project(name: &str) -> wit_site::Marker {
+    wit_site::Marker::Unreadable(wit_out::MarkerUnreadable {
+        kind: wit_out::MarkerKind::Project(name.to_owned()),
+    })
+}
+
+/// om's fingerprint markers outside a quote and code (v2.1.3
+/// marker_text.rs:417-465): exactly the comment with `fingerprint=` and
+/// 16 lower-case hex digits, else `Unreadable` of om's kind. Each is
+/// taken out of the text.
+fn fingerprints(body: &str, lines: &[Line], dead: &[(usize, usize)]) -> Vec<Found> {
+    let open = format!("{OPEN}{OM_WORD} ");
+    let mut out = Vec::new();
+    for (at, _) in body.match_indices(&open) {
+        if within(dead, at) {
+            continue;
+        }
+        let Some(line) = lines.iter().find(|l| (l.start..l.end).contains(&at)) else {
+            continue;
+        };
+        let rest = &body[at + open.len()..line.end];
+        let Some(close) = rest.find("-->") else {
+            out.push(Found {
+                at,
+                span: None,
+                shadow: (at, line.end),
+                marker: Some(unreadable_project(OM)),
+            });
+            continue;
+        };
+        let end = at + open.len() + close + "-->".len();
+        let print = rest[..close]
+            .trim_end()
+            .strip_prefix(OM_FINGERPRINT)
+            .and_then(|r| r.strip_prefix('='))
+            .filter(|v| {
+                v.len() == 16
+                    && v.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            });
+        let marker = match print {
+            Some(v) if rest[..close].ends_with(' ') => {
+                let word = format!("{OM_FINGERPRINT}={v}");
+                crate::markers_edit::key_ok(&word).then(|| {
+                    wit_site::Marker::Project(wit_out::MarkerProject {
+                        name: OM.to_owned(),
+                        key: Some(word),
+                        fields: vec![(OM_FINGERPRINT.to_owned(), v.to_owned())],
+                    })
+                })
+            }
+            _ => None,
+        };
+        out.push(Found {
+            at,
+            span: Some((at, end)),
+            shadow: (at, end),
+            marker: Some(marker.unwrap_or_else(|| unreadable_project(OM))),
+        });
+    }
+    out
+}
+
+/// The millwright's question of `inner`, the text between its word and
+/// the comment's close (v2.1.3 marker_text.rs:315-331): `asked=<key>`
+/// alone, the key's whole field a marker key (letters, digits, `-`, `=`
+/// and `.`, at most 128) and the key not starting with `=`. None for
+/// anything else, which then reads by the millwright's row, as
+/// `Unreadable` of Millwright: no second kind of unreadable is made for
+/// it. 1.0 wrote fixed keys alone, as `no-park`.
+fn asked(inner: &str) -> Option<wit_site::Marker> {
+    let (name, key) = inner.split_once('=')?;
+    if name != ASKED_FIELD || key.is_empty() || key.starts_with('=') {
+        return None;
+    }
+    let word = format!("{ASKED_FIELD}={key}");
+    if !crate::markers_edit::key_ok(&word) {
+        return None;
+    }
+    Some(wit_site::Marker::Project(wit_out::MarkerProject {
+        name: ASKED.to_owned(),
+        key: Some(word),
+        fields: vec![(ASKED_FIELD.to_owned(), key.to_owned())],
+    }))
 }
 
 /// Whether the fields after a kind's word name another blueprint than
@@ -1662,28 +1937,27 @@ fn without(body: &str, lines: &[Line], spans: &[(usize, usize)]) -> String {
 
 // The targets read, and the reads one change is made of.
 
-/// The targets read: GitHub's list of the project's milestones, as the
-/// port's whole target: its id the milestone's number, its title the
-/// milestone's, its due time the milestone's date where it has one, its
-/// counts the milestone's own open and closed issues, and its open word
-/// the milestone's state. A body that is not a list of milestones, or a
-/// milestone of a field that does not read, is `Unread(Malformed)`; a
-/// page whose Link header names a next page is `Unread(Cut)`, for one
-/// page of a longer list is never the whole list.
+/// One page of the targets list: GitHub's list of the project's
+/// milestones, as the port's whole target: its id the milestone's
+/// number, its title the milestone's, its due time the milestone's date
+/// where it has one, its counts the milestone's own open and closed
+/// issues, and its open word the milestone's state; and `more`, true
+/// exactly where the Link header names a next page, the word the walk
+/// turns by. Unlike the whole read of one page, a page that says more
+/// follows is an answer and not a cut. A body that is not a list of
+/// milestones, or a milestone of a field that does not read, is
+/// `Unread(Malformed)`.
 pub fn milestones(
     headers: &[(String, String)],
     body: &[u8],
-) -> Result<wit_site::WholeTarget, Unread> {
+) -> Result<(wit_site::WholeTarget, bool), Unread> {
     let root = array(body).ok_or(Unread::Malformed)?;
     let items = root.as_array().ok_or(Unread::Malformed)?;
     let mut taken = Vec::with_capacity(items.len());
     for item in items {
         taken.push(milestone(item).ok_or(Unread::Malformed)?);
     }
-    if has_next(headers) {
-        return Err(Unread::Cut);
-    }
-    Ok(taken)
+    Ok((taken, has_next(headers)))
 }
 
 /// One milestone of the list, None when a field the port's value needs
@@ -1915,6 +2189,10 @@ pub struct ChangeComments {
     pub comments: Vec<wit_site::Comment>,
     /// A comment of the page was touched.
     pub touched: bool,
+    /// Each touched comment: its REST number and the `updated_at` stamp
+    /// the page gives it, the stamp the walk's last edit may not pass
+    /// (tehas-app/tehas-plugin-github#133).
+    pub touched_items: Vec<(u64, i64)>,
 }
 
 /// The conversation page of pull request `no` (`tickets.notes`), as
@@ -1927,6 +2205,7 @@ pub fn change_comments_page(no: u64, body: &[u8]) -> Result<ChangeComments, Unre
     let items = root.as_array().ok_or(Unread::Malformed)?;
     let mut comments = Vec::with_capacity(items.len());
     let mut touched = false;
+    let mut touched_items = Vec::new();
     for item in items {
         let number = item
             .get("id")
@@ -1947,6 +2226,10 @@ pub fn change_comments_page(no: u64, body: &[u8]) -> Result<ChangeComments, Unre
             Some(user) => rest_account(user).ok_or(Unread::Malformed)?,
         };
         let (body_text, markers) = read_markers_of(raw, Some(no));
+        if updated != created {
+            touched = true;
+            touched_items.push((number, updated));
+        }
         comments.push(wit_site::Comment {
             id: number.to_string(),
             author,
@@ -1959,9 +2242,12 @@ pub fn change_comments_page(no: u64, body: &[u8]) -> Result<ChangeComments, Unre
             raw: Some(raw.to_owned()),
             link: link.to_owned(),
         });
-        touched |= updated != created;
     }
-    Ok(ChangeComments { comments, touched })
+    Ok(ChangeComments {
+        comments,
+        touched,
+        touched_items,
+    })
 }
 
 /// One review of a page, as both review reads want it: its id for the

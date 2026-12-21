@@ -16,9 +16,9 @@ use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome::{self as out, Sent as WorldSent, State};
 use github_adapter::routes::{self, Mapping};
 use github_adapter::transport::{Answer, Error, Outbound, Rule, Transport};
-use github_adapter::writes_rest::Writer;
+use github_adapter::writes_rest::{Did, Writer};
 use github_adapter::{
-    markers_edit, writes_blueprints, writes_change, writes_marks, writes_tickets,
+    markers_edit, writes_blueprints, writes_change, writes_marks, writes_propose, writes_tickets,
 };
 use serde_json::Value;
 
@@ -106,15 +106,32 @@ impl Fake {
             .push(answer);
         self
     }
+
+    /// The fake with `operation` answering `answer` and nothing else:
+    /// the answer takes the place of what was set before.
+    fn instead(mut self, operation: &str, answer: Result<Answer, Error>) -> Self {
+        *self.answers.entry(operation.to_string()).or_default() = vec![answer];
+        self
+    }
 }
 
 impl Transport for Fake {
     fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
-        let Some((_, _, op)) = self
+        // A request is the route of the mapping that carries its method
+        // and path template. Two rows may share a template — the
+        // committed `git.create_ref` and the propose entry's `git.ref`
+        // both answer `POST /git/refs` — so behind a gate the named
+        // route of the entry's own operations answers, and with no gate
+        // the first row does, as the host's table fills it.
+        let rows: Vec<&(String, String, String)> = self
             .routes
             .iter()
-            .find(|(m, p, _)| *m == request.method && *p == request.path)
-        else {
+            .filter(|(m, p, _)| *m == request.method && *p == request.path)
+            .collect();
+        let Some((_, _, op)) = self.gate.as_ref().map_or_else(
+            || rows.first(),
+            |g| rows.iter().find(|(_, _, op)| g.contains(op)),
+        ) else {
             return Err(Error::Refused(Rule::Route));
         };
         let op = op.clone();
@@ -210,6 +227,241 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
         asked(&m, fake(), None, strings(&["7", "New title"]), |w| {
             let _ = writes_tickets::edit(w, &seven(), Some("New title"), None, &no_edit(), &since);
         }),
+    );
+
+    // The kind and the target: the kind is the issue's one PATCH, the
+    // target the read before it and its timing-out PATCH settled by one
+    // read of the issue again; the milestone made asks its one POST and
+    // changed its one PATCH of that milestone alone.
+    add(
+        "ticket-writes.set_kind",
+        asked(&m, fake(), None, strings(&["7", "Bug"]), |w| {
+            let _ = writes_tickets::set_kind(w, &seven(), Some(&wit::Kind::Bug));
+        }),
+    );
+    add(
+        "ticket-writes.set_target",
+        asked(&m, fake(), None, strings(&["7", "13"]), |w| {
+            let _ = writes_tickets::set_target(w, &seven(), Some(&"13".to_string()));
+        }),
+    );
+    add(
+        "ticket-writes.new_target",
+        asked(
+            &m,
+            Fake::new(&m).on("milestones.create", ok(201, br#"{"number":5}"#.to_vec())),
+            None,
+            strings(&["v2.1", "2026-01-16T12:00:00Z"]),
+            |w| {
+                let _ = writes_tickets::new_target(w, "v2.1", Some(1_768_578_300));
+            },
+        ),
+    );
+    add(
+        "ticket-writes.edit_target",
+        asked(
+            &m,
+            Fake::new(&m).on(
+                "milestones.update",
+                ok(
+                    200,
+                    br#"{"number":3,"title":"v2","state":"open","due_on":null}"#.to_vec(),
+                ),
+            ),
+            None,
+            strings(&["3"]),
+            |w| {
+                let _ = writes_tickets::edit_target(w, &"3".to_string(), &wit::TargetEdit::Close);
+            },
+        ),
+    );
+
+    // The assign, the part and the wait: the account read then the
+    // assignees post; the parent read (finding none), the child read
+    // and the sub-issues post; the two issue reads, the two waiting
+    // lists and the blocked-by post.
+    add(
+        "ticket-writes.assign",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.assign")
+                .on(
+                    "identity.user_by_id",
+                    ok(200, recorded("identity", "user-102.json")),
+                )
+                .on(
+                    "issues.assignees",
+                    ok(201, recorded("writes_tickets", "assignees-7.json")),
+                ),
+            None,
+            strings(&["7", "102"]),
+            |w| {
+                let _ = writes_tickets::assign(w, &seven(), "102");
+            },
+        ),
+    );
+    add(
+        "ticket-writes.add_part",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.add_part")
+                .on("issues.parent", ok(404, b"{}".to_vec()))
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-12.json")),
+                )
+                .on(
+                    "issues.sub_issues",
+                    ok(201, recorded("writes_tickets", "issue-7.json")),
+                ),
+            None,
+            strings(&["7", "12"]),
+            |w| {
+                let _ = writes_tickets::add_part(
+                    w,
+                    &seven(),
+                    &wit::TicketKey::Number("12".to_string()),
+                );
+            },
+        ),
+    );
+    add(
+        "ticket-writes.wait_on",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.wait_on")
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-7.json")),
+                )
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-12.json")),
+                )
+                .on("issues.blocked_by", ok(200, b"[]".to_vec()))
+                .on(
+                    "issues.wait",
+                    ok(201, recorded("writes_tickets", "issue-7.json")),
+                ),
+            None,
+            strings(&["7", "12"]),
+            |w| {
+                let _ = writes_tickets::wait_on(
+                    w,
+                    &seven(),
+                    &wit::Item::Ticket(wit::TicketKey::Number("12".to_string())),
+                );
+            },
+        ),
+    );
+    add(
+        "ticket-writes.stop_waiting",
+        asked(
+            &m,
+            Fake::new(&m)
+                .under("ticket-writes.stop_waiting")
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-7.json")),
+                )
+                .on(
+                    "issues.get",
+                    ok(200, recorded("writes_tickets", "issue-12.json")),
+                )
+                .on(
+                    "issues.blocked_by",
+                    ok(200, br#"[{"id":3001230012,"number":12}]"#.to_vec()),
+                )
+                .on(
+                    "issues.unwait",
+                    ok(200, recorded("writes_tickets", "issue-7.json")),
+                ),
+            None,
+            strings(&["7", "12"]),
+            |w| {
+                let _ = writes_tickets::stop_waiting(
+                    w,
+                    &seven(),
+                    &wit::Item::Ticket(wit::TicketKey::Number("12".to_string())),
+                );
+            },
+        ),
+    );
+
+    // The step: four drives, one part each, held together by the entry:
+    // the note's POST timing out settles on the notes, the mark and the
+    // unmark send their one label write, the close PATCHes after its
+    // read; the four ask every route the entry names between them.
+    let step_fake = || {
+        Fake::new(&m)
+            .on("issues.get", ok(200, issue_7()))
+            .on("issues.comment", timeout())
+            .on("tickets.notes", ok(200, b"[]".to_vec()))
+            .on("issue_labels.add", ok(201, b"{}".to_vec()))
+            .on("issue_labels.remove", ok(200, b"{}".to_vec()))
+            .on("issues.update", timeout())
+    };
+    let step = |note: Option<&str>,
+                unmark: Vec<wit::Mark>,
+                mark: Vec<wit::Mark>,
+                close: Option<wit::CloseReason>| wit::Step {
+        note: note.map(str::to_string),
+        markers: Vec::new(),
+        unmark,
+        mark,
+        close,
+    };
+    let escalated = wit::Mark::State(State::Escalated);
+    let mut step_words = writes_marks::mark_words(&escalated);
+    step_words.push("7".to_string());
+    step_words.push("Note.".to_string());
+    let drive = |part: wit::Step| {
+        asked(&m, step_fake(), None, step_words.clone(), move |w| {
+            let _ = writes_tickets::apply(w, &seven(), &part, 4);
+        })
+    };
+    for part in [
+        step(
+            Some("Note."),
+            Vec::new(),
+            Vec::new(),
+            Some(wit::CloseReason::Done),
+        ),
+        step(None, vec![escalated.clone()], Vec::new(), None),
+        step(None, Vec::new(), vec![escalated.clone()], None),
+        step(None, Vec::new(), Vec::new(), Some(wit::CloseReason::Done)),
+    ] {
+        add("ticket-writes.apply", drive(part));
+    }
+
+    // The filing: one POST, its answer the new issue.
+    let filed = wit::NewTicket {
+        title: "Plan".to_string(),
+        text: out::Body::Text("Body.".to_string()),
+        markers: Vec::new(),
+        marks: vec![wit::Mark::Project("needs-work".to_string())],
+        kind: Some(wit::Kind::Bug),
+        priority: out::Priority::Normal,
+        target: Some("12".to_string()),
+        parent: None,
+    };
+    add(
+        "ticket-writes.file",
+        asked(
+            &m,
+            Fake::new(&m).on(
+                "issues.create",
+                ok(201, recorded("writes_blueprints", "issue-created.json")),
+            ),
+            None,
+            strings(&["Plan", "Body.", "needs-work", "12"]),
+            |w| {
+                let _ = writes_tickets::file(w, &filed);
+            },
+        ),
     );
 
     // The marks.
@@ -446,7 +698,213 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             let _ = writes_change::comment_change(w, &"8".to_string(), "A comment.", &[]);
         }),
     );
+    // The edit, the close, the merge and the tag: each read first (the
+    // tag's read answering no ref), its write timing out, the settle
+    // then settling or not on what the read gives again.
+    let writing = || {
+        Fake::new(&m)
+            .on(
+                "pulls.get",
+                ok(200, recorded("writes_change", "pull-8-open.json")),
+            )
+            .on("pulls.update", timeout())
+            .on("pulls.merge", timeout())
+            .on("git.get_ref", ok(404, b"{}".to_vec()))
+            .on("git.create_ref", timeout())
+    };
+    let at = "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1";
+    add(
+        "code-host-writes.edit_change",
+        asked(
+            &m,
+            writing(),
+            None,
+            strings(&["8", "A new title", "A new body."]),
+            |w| {
+                let _ = writes_change::edit_change(
+                    w,
+                    &"8".to_string(),
+                    Some("A new title"),
+                    Some("A new body."),
+                    &no_edit(),
+                );
+            },
+        ),
+    );
+    add(
+        "code-host-writes.close_change",
+        asked(&m, writing(), None, strings(&["8"]), |w| {
+            let _ = writes_change::close_change(w, &"8".to_string());
+        }),
+    );
+    add(
+        "code-host-writes.merge",
+        asked(&m, writing(), None, strings(&["8", at]), |w| {
+            let _ =
+                writes_change::merge(w, &"8".to_string(), &at.to_string(), wit::MergeHow::Squash);
+        }),
+    );
+    add(
+        "code-host-writes.tag",
+        asked(&m, writing(), None, strings(&["v1", at]), |w| {
+            let _ = writes_change::tag(w, &"v1".to_string(), &at.to_string());
+        }),
+    );
+
+    // The proposal: the reads, the tree carrying the file as content,
+    // the commit, the branch made and the change opened over the absent
+    // branch; the one blob of the file the tree's body will not carry;
+    // over a standing branch a `same-shape` rule may not move, the
+    // compare; and the move of the standing branch the rule may take.
+    // The files answer through the realm's `Files` seam by their sums,
+    // the bytes each sum promises.
+    let base = "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4";
+    let branch = "tehas/finish-7";
+    let propose_change = || wit::NewChange {
+        head: branch.to_string(),
+        base: "main".to_string(),
+        title: "Finish issue #7 from a stopped cycle".to_string(),
+        body: out::Body::Text("B".to_string()),
+        draft: true,
+        closes: Vec::new(),
+    };
+    let proposal = |takeover: out::Takeover| wit::Proposal {
+        base: base.to_string(),
+        branch: branch.to_string(),
+        files: vec![(
+            "src/widget.rs".to_string(),
+            out::Sum {
+                sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                    .to_string(),
+                len: "8".to_string(),
+            },
+        )],
+        message: "Propose finish 7".to_string(),
+        change: propose_change(),
+        takeover,
+    };
+    let propose_words = || {
+        strings(&[
+            "B",
+            branch,
+            "main",
+            "Finish issue #7 from a stopped cycle",
+            base,
+            branch,
+            "Propose finish 7",
+            "src/widget.rs",
+            "big.bin",
+        ])
+    };
+    let propose_fake = || {
+        Fake::new(&m)
+            .on(
+                "repos.get",
+                ok(200, recorded("writes_propose", "repos-get-widget.json")),
+            )
+            .on("pulls.by_head", ok(200, b"[]".to_vec()))
+            .on("git.ref.get", ok(404, b"{}".to_vec()))
+            .on(
+                "git.blob",
+                ok(201, recorded("writes_propose", "blob-created.json")),
+            )
+            .on(
+                "git.tree",
+                ok(201, recorded("writes_propose", "tree-created.json")),
+            )
+            .on(
+                "git.commit",
+                ok(201, recorded("writes_propose", "commit-created.json")),
+            )
+            .on(
+                "git.ref",
+                ok(201, recorded("writes_propose", "ref-at-commit.json")),
+            )
+            .on(
+                "git.ref.update",
+                ok(200, recorded("writes_propose", "ref-at-commit.json")),
+            )
+            .on(
+                "pulls.create",
+                ok(201, recorded("writes_propose", "pull-41-created.json")),
+            )
+    };
+    let propose_asked = |mut fake: Fake, p: &wit::Proposal| {
+        let most = m.writes_of("code-host-writes.propose").unwrap_or(0);
+        let _ = writes_propose::propose(&mut fake, &m, &propose_words(), p, &mut OneFile, most);
+        fake.asked
+    };
+    add(
+        "code-host-writes.propose",
+        propose_asked(
+            propose_fake().under("code-host-writes.propose"),
+            &proposal(out::Takeover::Never),
+        ),
+    );
+    // The standing branch a `same-shape` rule may not move: the compare
+    // is read, finds nothing to move, and the branch is refused.
+    add(
+        "code-host-writes.propose",
+        propose_asked(
+            propose_fake()
+                .instead(
+                    "git.ref.get",
+                    ok(200, recorded("writes_propose", "ref-there.json")),
+                )
+                .on("git.compare", ok(200, b"{\"commits\":[]}".to_vec()))
+                .under("code-host-writes.propose"),
+            &proposal(out::Takeover::SameShape(out::TakeoverSameShape {
+                message: "Propose finish 7".to_string(),
+            })),
+        ),
+    );
+    // The file the tree's one body will not carry goes as the call's
+    // one blob before the tree names it by its sha.
+    let mut blobbed = proposal(out::Takeover::Never);
+    blobbed.files = vec![(
+        "big.bin".to_string(),
+        out::Sum {
+            sha256: "1c".repeat(32),
+            len: "3500000".to_string(),
+        },
+    )];
+    add(
+        "code-host-writes.propose",
+        propose_asked(propose_fake().under("code-host-writes.propose"), &blobbed),
+    );
+    // The standing branch the `same-shape` rule may move: the compare
+    // finds the one commit of the proposal's message, and the branch is
+    // moved by the force update.
+    add(
+        "code-host-writes.propose",
+        propose_asked(
+            propose_fake()
+                .instead(
+                    "git.ref.get",
+                    ok(200, recorded("writes_propose", "ref-there.json")),
+                )
+                .on(
+                    "git.compare",
+                    ok(200, recorded("writes_propose", "compare-one.json")),
+                )
+                .under("code-host-writes.propose"),
+            &proposal(out::Takeover::SameShape(out::TakeoverSameShape {
+                message: "Propose finish 7".to_string(),
+            })),
+        ),
+    );
     out
+}
+
+/// The realm's `Files` seam for the method drives: every sum asked
+/// answers the bytes it promises, whatever their length, so a file of
+/// any promised size is read whole.
+struct OneFile;
+
+impl writes_propose::Files for OneFile {
+    fn read(&mut self, _: &out::Sum, _: u32, len: u32) -> Did<Vec<u8>> {
+        Ok(vec![b'x'; usize::try_from(len).unwrap_or(usize::MAX)])
+    }
 }
 
 /// Each served write method's entry names exactly the routes its code
@@ -478,6 +936,31 @@ fn each_write_entry_names_exactly_the_routes_its_code_sends() {
     }
     // The one render is the one the writes use.
     assert!(markers_edit::render(&wit::Marker::HoldCleared).is_some());
+}
+
+/// The one list of the write method names the export calls, held to the
+/// map both ways: each name on the list has its entry in the `methods`
+/// map with a count of writes of one or more, and every entry of the
+/// map with writes is on the list. A name the export dropped or a write
+/// entry the export never calls turns this law red.
+#[test]
+fn the_write_methods_are_the_entries_of_writes() {
+    let m = mapping();
+    for name in github_adapter::routes::WRITE_METHODS {
+        assert!(
+            m.writes_of(name).is_some_and(|most| most >= 1),
+            "{name}: no entry of writes in the map"
+        );
+    }
+    let v: Value = serde_json::from_str(include_str!("../src/routes.json")).expect("JSON");
+    for (name, entry) in v["methods"].as_object().expect("a methods map") {
+        if entry["writes"].as_u64().expect("a count of writes") >= 1 {
+            assert!(
+                github_adapter::routes::WRITE_METHODS.contains(&name.as_str()),
+                "{name}: the map counts writes for it, no export call names it"
+            );
+        }
+    }
 }
 
 /// The comments of issue 7 as `tickets.notes` answers them: two earlier

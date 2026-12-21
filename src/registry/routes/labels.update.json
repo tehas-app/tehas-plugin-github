@@ -1,0 +1,33 @@
+{
+  "operation": "labels.update",
+  "kind": "rest",
+  "method": "PATCH",
+  "path": "/repos/{owner}/{repo}/labels/{name}",
+  "origin": "api",
+  "pools": [
+    "writes"
+  ],
+  "credential": "factory",
+  "when": {
+    "after": "labels.create",
+    "status": 422
+  },
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "label",
+      "source": "adapter"
+    }
+  ],
+  "order": 50
+}

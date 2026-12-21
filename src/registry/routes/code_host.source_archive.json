@@ -1,0 +1,32 @@
+{
+  "operation": "code_host.source_archive",
+  "kind": "sink",
+  "method": "GET",
+  "path": "/repos/{owner}/{repo}/tarball/{ref}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "accept": "application/octet-stream",
+  "expect_size": "1073741824",
+  "limit": "1073741824",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "repo",
+      "ty": "text(100)",
+      "source": "instance"
+    },
+    {
+      "name": "ref",
+      "ty": "text(64)",
+      "source": "adapter"
+    }
+  ],
+  "order": 840
+}

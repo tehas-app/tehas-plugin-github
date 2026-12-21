@@ -626,7 +626,7 @@ fn ensure_mark_makes_the_label_or_puts_it_back_with_one_patch() {
     assert_eq!(arg(patch, "name"), Some("area-ui"));
     assert_eq!(
         body(patch),
-        serde_json::json!({ "color": "ff0000", "description": "The user interface" })
+        serde_json::json!({ "color": "ff0000", "description": "The user interface", "archived": false })
     );
 
     // The follow refused too: its answer, and no third request.
@@ -666,12 +666,13 @@ fn ensure_mark_makes_the_label_or_puts_it_back_with_one_patch() {
     );
 }
 
-/// A mark name the `label` path type refuses, one with a space, a dot
-/// or a slash, is `Refused(Invalid)` before `labels.create`, the same on
-/// every call: the put back of its 422 could never name it, so nothing
-/// is made that the method could not bring to its spec again.
+/// A project's own mark name, with the space, the dot or the slash it
+/// carries, is no longer refused by the `label` path type: the create
+/// goes, and the put back of its 422 names it just as whole, so the
+/// method can bring the label it made to its spec again. The edge's
+/// encoder takes the name into one segment on the way out.
 #[test]
-fn ensure_mark_of_a_name_the_label_path_refuses_sends_nothing() {
+fn ensure_mark_of_a_name_with_space_dot_or_slash_goes_and_names_itself() {
     let m = mapping();
     for name in ["needs review", "area/ui", "v1.0"] {
         let spec = wit::MarkSpec {
@@ -680,7 +681,7 @@ fn ensure_mark_of_a_name_the_label_path_refuses_sends_nothing() {
             about: None,
         };
         let fake = Fake::new(&m)
-            .on("labels.create", answer(201, "labels-create-escalated.json"))
+            .on("labels.create", answer(422, "labels-create-exists.json"))
             .on("labels.update", answer(200, "labels-create-escalated.json"));
         let (got, fake) = run(
             &m,
@@ -688,13 +689,140 @@ fn ensure_mark_of_a_name_the_label_path_refuses_sends_nothing() {
             vec![name.to_string(), "ff0000".to_string()],
             |w| writes_marks::ensure_mark(w, &spec),
         );
-        assert_eq!(got, Err(invalid()), "{name}");
-        assert!(
-            fake.operations().is_empty(),
-            "{name}: {:?}",
-            fake.operations()
+        assert_eq!(got, Ok(()), "{name}");
+        assert_eq!(
+            fake.operations(),
+            ["labels.create", "labels.update"],
+            "{name}"
+        );
+        assert_eq!(
+            body(fake.of("labels.create")[0])["name"],
+            serde_json::json!(name)
+        );
+        assert_eq!(
+            arg(fake.of("labels.update")[0], "name"),
+            Some(name),
+            "{name}"
         );
     }
+}
+
+/// The check of a mark name and the road that takes a label off refuse
+/// the very same names: one list walks both. A name whose parts hold an
+/// empty part, a single dot or two dots is no name the host's segment
+/// rule lets stand, so no mark is put on only to stand never taken off.
+#[test]
+fn the_name_check_and_the_removal_refuse_the_same_bad_names() {
+    let m = mapping();
+    let fake = || Fake::new(&m).on("issue_labels.remove", raw(204, ""));
+    let drive = |name: &str| {
+        let mark = wit::Mark::Project(name.to_string());
+        run(&m, fake(), given("27", &mark), |w| {
+            writes_marks::unmark(w, &number("27"), &mark)
+        })
+    };
+    for name in ["", "/", "/x", "x/", "a//b", "a/./b", "a/../b", ".", ".."] {
+        assert!(!table::is_mark_name(name), "{name:?}: broken segment");
+        let (got, fake) = drive(name);
+        assert_eq!(got, Err(invalid()), "{name:?}");
+        assert!(fake.asked.is_empty(), "{name:?}: sent despite the bad name");
+    }
+    for name in ["area", "area-1", "part_2", "mark:x-1_2"] {
+        assert!(table::is_mark_name(name), "{name:?}");
+        let (got, fake) = drive(name);
+        assert_eq!(got, Ok(()), "{name:?}");
+        assert_eq!(fake.operations(), ["issue_labels.remove"], "{name:?}");
+        assert_eq!(arg(fake.of("issue_labels.remove")[0], "name"), Some(name));
+    }
+}
+
+/// The path the ports' edge fills for a row of one `label` part.
+fn label_part(name: &str) -> Result<String, String> {
+    use tehas_ports::reach::{edge, Exact};
+    let manifest: Value =
+        serde_json::from_str(include_str!("../tehas-plugin.json")).expect("the manifest is JSON");
+    let reach: tehas_ports::Reach = serde_json::from_value(manifest["adapter"]["reach"].clone())
+        .expect("the reach reads as the ports read it");
+    let row: Exact = serde_json::from_value(serde_json::json!({
+        "origin": "api",
+        "method": "GET",
+        "path": "/labels/{name}",
+        "vars": { "name": { "ty": "label", "source": "taken" } },
+        "keys": {},
+        "credential": "none",
+        "methods": ["identity.me"]
+    }))
+    .expect("the row reads as the ports read it");
+    let call = edge::Values {
+        project: "acme/widgets".to_string(),
+        scope: None,
+        code: None,
+        back: None,
+        name: None,
+        client: None,
+    };
+    let mut taken = edge::Taken::default();
+    taken.seed("name", name);
+    row.render(&reach, &call, &taken).map(|filled| filled.path)
+}
+
+/// A mark carrying the dot, the space and the slash of a project's own
+/// name reads its road over the shipped table: put on by one `POST` and
+/// taken off by one `DELETE` naming the same label, unencoded in the
+/// argument as the host's encoder takes it. That encoder goes into one
+/// segment: the slash and the space in their percent forms, the dot
+/// standing; a name that leads or trails a slash, holds an empty part,
+/// or holds a part that is the dot or its double, is no segment to it,
+/// and a name past fifty bytes is none to the table's own hold. GitHub
+/// was read only for the GET of an encoded slash
+/// (tehas-app/tehas-factory#5609's evidence); the delete road was not
+/// tried live.
+#[test]
+fn a_dotted_spaced_slashed_mark_goes_on_and_off_over_the_shipped_table() {
+    let m = mapping();
+    let mark = wit::Mark::Project("area/ui 1.0".to_string());
+    let fake = Fake::new(&m).on("issue_labels.add", answer(200, "issue-labels-add-20.json"));
+    let (got, fake) = run(&m, fake, given("9", &mark), |w| {
+        writes_marks::mark(w, &number("9"), &mark)
+    });
+    assert_eq!(got, Ok(()));
+    assert_eq!(fake.operations(), ["issue_labels.add"]);
+    assert_eq!(
+        body(fake.of("issue_labels.add")[0]),
+        serde_json::json!({ "labels": ["area/ui 1.0"] })
+    );
+    let fake = Fake::new(&m).on("issue_labels.remove", raw(200, "[]"));
+    let (got, fake) = run(&m, fake, given("9", &mark), |w| {
+        writes_marks::unmark(w, &number("9"), &mark)
+    });
+    assert_eq!(got, Ok(()));
+    assert_eq!(fake.operations(), ["issue_labels.remove"]);
+    assert_eq!(
+        arg(fake.of("issue_labels.remove")[0], "name"),
+        Some("area/ui 1.0")
+    );
+    // The one segment the edge fills, and the refusals beside it.
+    assert_eq!(
+        label_part("area/ui 1.0").as_deref(),
+        Ok("/labels/area%2Fui%201.0")
+    );
+    assert_eq!(
+        label_part("v1.0").as_deref(),
+        Ok("/labels/v1.0"),
+        "the dot stands"
+    );
+    for wild in ["/lead", "trail/", "a//b", "a/./b", "a/../b"] {
+        assert!(label_part(wild).is_err(), "{wild} is no segment");
+    }
+    let long = "x".repeat(51);
+    assert!(
+        !tehas_ports::reach::kind_ok("label", &long),
+        "fifty bytes is the hold"
+    );
+    assert!(
+        routes::check_value("label", &long).is_err(),
+        "and the gate's too"
+    );
 }
 
 // ------------------------------------------------- (e) the marks prepared
@@ -710,7 +838,9 @@ fn prepare_one_makes_the_mark_held() {
     let escalated = wit::Mark::State(State::Escalated);
     let (name, colour, about) = ESCALATED;
     let made = serde_json::json!({ "name": name, "color": colour, "description": about });
-    let back = serde_json::json!({ "new_name": name, "color": colour, "description": about });
+    let back = serde_json::json!({
+        "new_name": name, "color": colour, "description": about, "archived": false,
+    });
 
     // Right: read, and nothing written.
     let fake = Fake::new(&m).on("labels.get", answer(200, "labels-get-escalated.json"));
@@ -775,6 +905,44 @@ fn prepare_one_makes_the_mark_held() {
         })
     );
     assert_eq!(fake.operations(), ["labels.get"]);
+}
+
+/// An archived label is not held ready, whatever it is named by: the
+/// bring asks it as it asks a wrong one — one create and, on its 422,
+/// one `PATCH` that un-archives it, `archived` to false. GitHub's label
+/// says it is archived by `archived_at`, a time (null where it is not),
+/// and `archived_by` beside it; the update's field is `archived`.
+#[test]
+fn prepare_one_brings_an_archived_label_back() {
+    let m = mapping();
+    let escalated = wit::Mark::State(State::Escalated);
+    let (name, colour, about) = ESCALATED;
+    let mut archived: Value =
+        serde_json::from_slice(&recorded("labels-get-escalated.json")).expect("json");
+    archived["archived_at"] = serde_json::json!("2026-12-01T09:30:00Z");
+    archived["archived_by"] = serde_json::json!({
+        "login": "octocat", "id": 1, "node_id": "MDQ6VXNlcjE=", "type": "User",
+    });
+    let fake = Fake::new(&m)
+        .on("labels.get", raw(200, &archived.to_string()))
+        .on("labels.create", answer(422, "labels-create-exists.json"))
+        .on("labels.update", answer(200, "labels-create-escalated.json"));
+    let (got, fake) = run(&m, fake, writes_marks::mark_words(&escalated), |w| {
+        writes_marks::prepare_one(w, &escalated)
+    });
+    assert_eq!(got, Ok(()), "the archived label was left as held");
+    assert_eq!(
+        fake.operations(),
+        ["labels.get", "labels.create", "labels.update"],
+        "the archived label stood ready by its name alone"
+    );
+    assert_eq!(
+        body(fake.of("labels.update")[0]),
+        serde_json::json!({
+            "new_name": name, "color": colour, "description": about, "archived": false,
+        }),
+        "the put back un-archives what it makes ready"
+    );
 }
 
 /// `prepare` brings each label of the factory's table, in the order of
@@ -985,7 +1153,17 @@ fn values(r: &Outbound) -> Vec<String> {
     }
     let mut out: Vec<String> = r.args.iter().map(|(_, v)| v.clone()).collect();
     if let Some(bytes) = &r.body {
-        let v: Value = serde_json::from_slice(bytes).expect("a JSON body");
+        let mut v: Value = serde_json::from_slice(bytes).expect("a JSON body");
+        // The one flag of the code's own a body may carry: `archived`
+        // false, the field GitHub's published description names for the
+        // label's update to take it out of the archive
+        // (tehas-app/tehas-plugin-github#314). Any other flag, or this
+        // one under another name, stays a value the law holds.
+        if let Some(fields) = v.as_object_mut() {
+            if fields.get("archived") == Some(&Value::Bool(false)) {
+                fields.remove("archived");
+            }
+        }
         leaves(&v, &mut out);
     }
     out

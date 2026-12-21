@@ -1,0 +1,23 @@
+{
+  "name": "board.open_changes",
+  "reads": [
+    "BoardPulls",
+    "BoardPullsFiles",
+    "BoardMoreFiles",
+    "BoardOnePull",
+    "PullEvents",
+    "PullEventsLast",
+    "issues.get",
+    "repos.get"
+  ],
+  "entry_rows": [
+    "board.open-changes",
+    "board.open-changes-files",
+    "board.open-changes-more-files",
+    "board.open-changes-one",
+    "board.open-changes-events",
+    "board.open-changes-events-last",
+    "board.open-changes-blueprint",
+    "board.open-changes-seen"
+  ]
+}

@@ -3,11 +3,16 @@
 # is, byte for byte (tehas-factory console/github/tests/samples/ticket-writes,
 # the answers its ticket writes' tests read). A file made from the
 # factory's tests says which, and by what rule.
+assignees-7.json: made by rule from GitHub's answer to the assignees post on issue 7: issue-7.json with the account Bob (id 102) listed; the laws drop or replace the list per case, as the issue_7 rule sets fields of a sample
 comment-posted.json: from the factory's ticket-writes/comment-posted.json: GitHub's answer to a note posted on issue 7, its REST id and its #issuecomment link; the settle's notes page is made from it at run time, two earlier comments with ids, links and bodies of their own and then this one with the body sent, as the factory's issue_7 rule sets fields of a sample
 issue-12.json: from the factory's ticket-writes/issue-12.json: issue 12, the answer of another number
 issue-7-closed.json: from the factory's ticket-writes/issue-7-closed.json: issue 7 closed at 2026-11-23T10:00:00Z
 issue-7.json: from the factory's ticket-writes/issue-7.json: issue 7 open, with two comments; the laws set its title and body by the factory's issue_7 rule (console/github/tests/ticket_writes.rs:711)
+issue-filed.json: from the factory's blueprint-writes/issue-created.json: GitHub's answer to an issue filed, its number 42 and its issues/42 page, the bytes the filing laws read back
 markers-edit-layout.json: made by reading the factory's markers::edit (console/github/src/markers.rs:315-531 at tehas-app/tehas-factory main): each case a stored body with CRLF, mixed or lone CR line ends, or text on the line next to a marker, its text and marker edit, and the bytes markers::edit leaves, traced by hand through edit, take_out and the tail; its source names the lines that decide it
 markers-edit.json: made from the factory's tests: each case of markers::edit in console/github/tests/ticket_writes.rs and console/github/tests/marker_write.rs, named by file and lines, its stored body, text, marker edit and the bytes the factory asserts; a case whose stored body does not render back to its own bytes is refused here, the factory's bytes kept beside it as in_tree; a body of CRLF line ends, or with text on the line next to a marker, renders back and keeps the factory's bytes
 markers-write.json: made from the factory's tests: each case of markers::write in console/github/tests/marker_write.rs and of a note's body in console/github/tests/ticket_writes.rs, named by file and lines, its text, markers and the bytes or refusal the factory asserts
+milestone.json: made by rule from GitHub's milestone answer, the figures this realm reads back: milestone 3 open with no due date; the laws set its number, title, state and due_on per case, as the issue_7 rule sets fields of a sample
 pull-8.json: from the factory's ticket-writes/pull-8.json: number 8, a pull request, no ticket
+user-102.json: a copy of identity/user-102.json: the account Bob, id 102, type User; the answer of the account read before an assign
+user-900.json: a copy of identity/user-900.json: the account tehas-bot[bot], id 900, type Bot; the answer of the account read an assign refuses

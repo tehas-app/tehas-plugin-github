@@ -1,0 +1,13 @@
+{
+  "operation": "identity.me",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/user",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "person",
+  "variables": [],
+  "order": 961
+}

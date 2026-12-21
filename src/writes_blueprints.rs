@@ -22,16 +22,18 @@
 //!   `open` has no read and stays `sent: Maybe` (bw.rs, the law at the
 //!   in-tree tests' :1023).
 //! - `edit_comment` edits only the factory's own comment, through a
-//!   handle of `ours`, known by its account id (bw.rs:189-197). It is
-//!   built behind one switch, [`EDIT_COMMENT_SERVED`], which is off in
-//!   this release: the method answers `Refused(Unsupported)` with no
-//!   request. The reads refuse a comment edited since it was written,
-//!   since who edited it is no word of the rest answer, so a served edit
-//!   would make its own comment and its blueprint's comment page
-//!   unreadable; the edit is served once tehas-app/tehas-plugin-github#57
-//!   serves the read of a comment's editor. [`edit_comment_switched`]
-//!   holds the built path, and [`edit_comment_as`] the in-tree path for a
-//!   handle given the id.
+//!   handle of `ours`, known by its account id (bw.rs:189-197). The
+//!   built path holds the author to an App account, and the factory's
+//!   own id is checked only once it is passed in, by
+//!   [`edit_comment_as`]. It is
+//!   built behind one switch, [`EDIT_COMMENT_SERVED`], which is on in
+//!   this release: the read of a comment's editor is served
+//!   (tehas-app/tehas-plugin-github#57), so an edited comment reads whole
+//!   and a served edit leaves neither its own comment nor its
+//!   blueprint's comment page unreadable; tests/replay/NOT_SERVED.md no
+//!   longer names the method. [`edit_comment_switched`] holds the built
+//!   path, and [`edit_comment_as`] the in-tree path for a handle given
+//!   the id.
 //!
 //! The comment edit's body is the one marker render's
 //! (`markers_edit::edit_body`): the
@@ -389,8 +391,13 @@ pub fn comment<T: Transport>(
 /// a marker is `Refused(Unsupported)`, since it would drop it; nothing
 /// given, or what leaves the revision as it is (a body that differs only
 /// by its carriage returns), sends nothing. One PATCH of what is given;
-/// one that may have landed is settled by one read: at the revision sent
-/// it is done, still at `since` it was not sent, else `sent: Maybe`.
+/// one that may have landed is settled by one read: at the revision
+/// sent, where that revision differs from the one before the edit, it is
+/// done — a title-alone edit never changes the body, so the moved
+/// revision decides it alone; and as done, where the two revisions are
+/// equal (the lone carriage return), a read-back body of the sent bytes
+/// the site kept its own line ends with (turned into a line feed, or
+/// shed); still at `since` it was not sent, else `sent: Maybe`.
 pub fn edit<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::BlueprintNo,
@@ -429,16 +436,22 @@ pub fn edit<T: Transport>(
         trigger: None,
         taken: None,
     };
-    let sent = revision_of(
-        title.unwrap_or(now.title.as_deref().unwrap_or_default()),
-        body.unwrap_or(&now.body),
-    );
-    // What would leave the revision as it is, a body that differs only
-    // by its carriage returns among it, is no change: nothing is sent,
-    // so no settle can take an unchanged issue for the edit landed.
-    if sent == at {
+    let final_title = title.unwrap_or(now.title.as_deref().unwrap_or_default());
+    let final_body = body.unwrap_or(&now.body);
+    let sent = revision_of(final_title, final_body);
+    // What the bytes say is the change: a title and a body that equal
+    // the blueprint's once every CRLF is made an LF are no change,
+    // nothing is sent, and no settle can take an unchanged issue for the
+    // edit landed. A carriage return standing alone in the body is a
+    // byte of the text, not a line end the site keeps: such an edit
+    // leaves the revision as it was and must still go, so the revision
+    // decides nothing here.
+    let title_kept =
+        markers_edit::kept_after_crlf(final_title, now.title.as_deref().unwrap_or_default());
+    if title_kept && markers_edit::kept_after_crlf(final_body, &now.body) {
         return Ok(now.link);
     }
+    let final_body = final_body.to_string();
     w.send_settled(
         &write,
         |_, _, b: &[u8]| {
@@ -455,7 +468,22 @@ pub fn edit<T: Transport>(
                 |_, _, b: &[u8]| read_issue(b),
             );
             match again {
-                Ok(i) if i.no == n && i.revision().as_ref() == Some(&sent) => Settled::Done(i.link),
+                // Done is the revision the edit was to leave, where
+                // that revision differs from the one before the edit: a
+                // title-alone edit never changes the body, so the moved
+                // revision decides it done on its own. Where the two
+                // revisions are equal, which is the lone carriage
+                // return, the site's keeping decides: read-back bytes
+                // standing for the sent ones, the line end turned into
+                // a line feed or shed, have landed the edit too.
+                Ok(i) if i.no == n && i.revision().as_ref() == Some(&sent) && sent != at => {
+                    Settled::Done(i.link)
+                }
+                Ok(i)
+                    if i.no == n && markers_edit::kept_as_sent(&i.body, &final_body, &now.body) =>
+                {
+                    Settled::Done(i.link)
+                }
                 Ok(i) if i.no == n && i.revision().as_ref() == Some(&at) => Settled::NotSent,
                 _ => Settled::Unknown,
             }
@@ -463,15 +491,15 @@ pub fn edit<T: Transport>(
     )
 }
 
-/// The one switch of `blueprint_writes.edit-comment`: `true` serves it
-/// as [`edit_comment_switched`] says; `false`, as in this release,
+/// The one switch of `blueprint_writes.edit-comment`: `true`, as in
+/// this release, serves it as [`edit_comment_switched`] says; `false`
 /// answers `Refused(Unsupported)` with no request, and
 /// tests/replay/NOT_SERVED.md names it (a law holds the two together).
-/// It stays off until tehas-app/tehas-plugin-github#57 serves the read
-/// of a comment's editor: the reads refuse a comment edited since it was
-/// written, so a served edit would leave its own comment and its
-/// blueprint's comment page unreadable.
-pub const EDIT_COMMENT_SERVED: bool = false;
+/// It is on since tehas-app/tehas-plugin-github#57 served the read of a
+/// comment's editor: an edited comment reads whole, so a served edit
+/// leaves neither its own comment nor its blueprint's comment page
+/// unreadable.
+pub const EDIT_COMMENT_SERVED: bool = true;
 
 /// `blueprint_writes.edit-comment`, as the one switch
 /// [`EDIT_COMMENT_SERVED`] sets it.

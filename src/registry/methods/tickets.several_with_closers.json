@@ -1,0 +1,19 @@
+{
+  "name": "tickets.several_with_closers",
+  "order": 190,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "IssuesWithClosers"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "several-with-closers",
+      "operation": "IssuesWithClosers",
+      "order": 180
+    }
+  ]
+}

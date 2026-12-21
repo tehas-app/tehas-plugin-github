@@ -2,6 +2,452 @@
 
 ## Unreleased
 
+## v2.0.0-rc.1 (2026-12-21)
+
+The first release candidate of the plugin for tehas 2.2. Its code is that of v2.0.0-beta.3, and this release is published only after every Kani proof has passed on its commit. The interface between tehas and the plugin is that of v2.0.0-beta.1.
+
+### Changes
+
+Coming from v2.0.0-beta.3:
+
+- The plugin's version is 2.0.0-rc.1. Nothing else changes.
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one checks its sum before it uses it. How to update a host stands in the notes of that release.
+- This release needs tehas v2.2.0-beta.1 or later, as v2.0.0-beta.3 did.
+- Your GitHub App needs no permission that v2.0.0-beta.3 did not need.
+- A host that still has the names of 2.1, such as `TEHAS_GITHUB_APP_ID` and `github-app.pem`, is read by tehas 2.2, which gives a notice with the new name of each. Rename them before 2.3, which no longer reads them. The setup guide lists both names of each.
+
+### Known issues
+
+- When GitHub asks for a pause while calls are left, the pause is read as a limit only where tehas passes the plugin the answer's date, as tehas v2.2.0-beta.3 and later do; on v2.2.0-beta.1 and beta.2 it is read as a server error that passes. Behind an industry, the date is the gateway's and not GitHub's, so the pause can end early (tehas-app/tehas-industry#3146).
+- A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000.
+- A history of an issue or a pull request, or a list, longer than one read of the plugin can take is refused as cut, never read in part; the factory then leaves such an issue out of its poll (tehas-app/tehas-plugin-github#301).
+- A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#319).
+- An issue that already waits for more than 30 others cannot be given a wait or have one taken away. A GitHub App installed for more than 30 accounts gets no facts at all (tehas-app/tehas-plugin-github#314).
+- An issue that was moved to another repository is told as unavailable, not as moved (tehas-app/tehas-plugin-github#314).
+- A project whose name begins with a dot, as `.github`, or ends in `.lock` gets no token, so a factory cannot work on it (tehas-app/tehas-plugin-github#310).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#320).
+- The pull request of a cycle is still opened by `gh` in its container, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5181).
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash, a backslash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+- Pictures and attached files of an issue in a private repository are not fetched.
+
+## v2.0.0-beta.3 (2026-12-20)
+
+The third beta of the plugin for tehas 2.2. Lists that held one odd entry are read, a long history is read whole, searches and lists take more, and the waits, parts and labels of a ticket are held as GitHub gives them. The interface between tehas and the plugin is that of v2.0.0-beta.1. For test hosts only.
+
+### Changes
+
+Coming from v2.0.0-beta.2:
+
+- A request that GitHub refuses for its content, with 422 Validation Failed or 400 Bad Request, is told as a refusal of its content, no longer as an answer that cannot be read
+- A check run whose App no longer exists is kept as a run of no App the project uses, and the list of checks beside it is read; before, it made the whole list unread
+- An issue closed by a project board, or with no one named as its closer, is read as closed by someone unknown, no longer left unread
+- A comment last edited by an account that was deleted is read as edited by GitHub's ghost account, and the list of who edited the comments of that issue is read with it
+- An installation of the GitHub App that belongs to an enterprise, or that names no account, is left out, and the App's other installations are read; before, it made the facts of the App unread
+- The App's installations past GitHub's first page of 30 are told as a list that is cut, no longer as if the first 30 were all of them (tehas-app/tehas-plugin-github#314)
+- When a wait is added or taken away, and GitHub says the issue waits for more than the 30 it answers, the change is refused as cut and nothing is sent; before, the first 30 were taken as all (tehas-app/tehas-plugin-github#314)
+- A wait or a parent in another repository is compared by its owner, its name and its number, no longer by its number alone, so it is never taken for the issue of the same number in this one
+- An archived label of the factory no longer counts as there: the plugin brings it back, and with it the label is no longer archived
+- An account name of a member of an enterprise with managed users, which holds an underscore as in `handle_shortcode`, is taken
+- A recent list or a count narrowed to a milestone searches by the milestone's title, which is what GitHub's search takes, so the issues of the milestone are found. A milestone the project does not have is told as not found before the search
+- `tickets.delta` gives each issue its sub-issues with their titles and links. There, and in `tickets.recent` and `tickets.search`, a parent in the same repository is named as one of this project; before, it was named as one of another project. The other reads that give sub-issues give their titles and links too
+- The whole history of an issue, and the whole activity of a pull request, are read past 100 events, page by page, up to the number asked for. Before, such a read was refused as cut. More events than asked for, or more than one call can read, are still refused as cut (tehas-app/tehas-plugin-github#301)
+- A search takes titles with accented letters, apostrophes and square or curly brackets, and a title too long for GitHub's search is looked for by its first words. Both were refused before. Round brackets were taken before and still are. A search by fewer words can find more than the one title
+- `tickets.list` reads up to 5000 issues where it filters by any of several labels; it stopped at 1000
+- `tickets.recent` with many labels works in a repository with a long name. It asks GitHub in several searches and answers with one list
+- A delta of pull requests or of issues never says that more waits when it holds nothing
+- `tickets.marks` says when each label was made
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one checks its sum before it uses it. How to update a host stands in the notes of that release.
+- This release needs tehas v2.2.0-beta.1 or later, as v2.0.0-beta.2 did.
+- Your GitHub App needs no permission that v2.0.0-beta.2 did not need.
+- A host that still has the names of 2.1, such as `TEHAS_GITHUB_APP_ID` and `github-app.pem`, is read by tehas 2.2, which gives a notice with the new name of each. Rename them before 2.3, which no longer reads them. The setup guide lists both names of each.
+
+### Known issues
+
+- The proofs of `src/status.rs` under Kani, the model checker, were not run for this beta.
+- When GitHub asks for a pause while calls are left, the pause is read as a server error that passes, not as a limit that ends with the pause. The plugin reads the pause only once tehas passes it the `date` of an answer, which no release of tehas does yet.
+- A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000 (tehas-app/tehas-plugin-github#316).
+- A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#312).
+- An issue that already waits for more than 30 others cannot be given a wait or have one taken away. A GitHub App installed for more than 30 accounts gets no facts at all (tehas-app/tehas-plugin-github#314).
+- An issue that was moved to another repository is told as unavailable, not as moved (tehas-app/tehas-plugin-github#314).
+- A project whose name begins with a dot, as `.github`, or ends in `.lock` gets no token, so a factory cannot work on it (tehas-app/tehas-plugin-github#310).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- The pull request of a cycle is still opened by `gh` in its container, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5181).
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+
+## v2.0.0-beta.2 (2026-12-20)
+
+The second beta of the plugin for tehas 2.2. The open work of the board is answered when issues have a long history, a pull request with many files is read whole, an attached file keeps the name the person gave it, and the `gh` of the containers runs more reads on a read-only instance. The interface between tehas and the plugin is that of v2.0.0-beta.1. For test hosts only.
+
+### Changes
+
+Coming from v2.0.0-beta.1:
+
+- The open work of the board reads an open issue with a long history of marks and titles: its events and its notes are read in documents of their own after the queue's last page. What is read for one issue, and for all such issues in one read, has a limit. An issue past it is given as unread, never as whole, and every other issue of the queue is still answered
+- When the open issues with a long history are more than one read of the board has room for, those that carry a mark of the factory (`tehas:ready`, `tehas:running`, `epic` and the others) are read first, and after them the ones with the shortest history. A label of the project's own does not change the order
+- A part of one issue that is refused, or that the time or the rate limit of the read leaves no room for, leaves that issue unread, and the rest of the open work is answered beside it. The reason is in the reports of the read. A refusal of the queue's own document still ends the read, and so does GitHub's answer that the App is signed out or denied. When a denial comes to the read of a single issue, the log names the issue
+- The newest events of one ticket, asked by `tickets.history` and by the ticket read with a window of history, are read with the issue's number on every page
+- A 403 that carries `retry-after`, or GitHub's earlier words for a secondary limit, is read as a rate limit, not as a denied access
+- A pull request with more than 100 changed files is read whole, page by page. GitHub lists at most 3000 files of a pull request, so one with 3000 files or more is refused as cut, and is never shown in part as if it were whole (tehas-app/tehas-plugin-github#316)
+- The plugin gives an attached file the name the person gave it, as the words of its link hold it; tehas does not show it yet: `two words.txt`, where the address on GitHub says `two.words.txt`. A character that cannot stand in a file name is a `_`. The name in the address is taken where the link has no words, and where the words end in another way than that name, as in `[see the log](.../log.txt)`
+- On a read-only instance `gh api` reads a project, a branch, a check or a search of any name, when the name stands in the path or is given as a field. A name with the letters "mutation" in it, as in a branch `fix-mutation`, made the guard take the read for a write, and the read was not run. A graphql query that is no mutation and has the word in its own text is not run and ends with exit 64 and a line that says why: give such a name as a field, `-F name=...`. So do a graphql query sent with `-X GET`, the bare word `mutation` as the whole endpoint, and, when `operationName` is given, a document that holds a mutation and does not begin with it
+- On a read-only instance a graphql query that is no mutation runs with `-X POST` too, which is what `gh` sends for it anyway
+- The setup guide of the GitHub App names the settings, the files and the commands as tehas 2.2 has them: `TEHAS_ADAPTER_APP_ID`, `adapter-app.pem` and `tehas adapter check`. A host of 2.1 may keep its older names until 2.3, and the guide lists them
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one checks its sum before it uses it. How to update a host stands in the notes of that release.
+- This release needs tehas v2.2.0-beta.1 or later, as v2.0.0-beta.1 did.
+- Your GitHub App needs no permission that v2.0.0-beta.1 did not need.
+- A host that still has the names of 2.1, such as `TEHAS_GITHUB_APP_ID` and `github-app.pem`, is read by tehas 2.2, which gives a notice with the new name of each. Rename them before 2.3, which no longer reads them. The setup guide lists both names of each.
+
+### Known issues
+
+- The proofs of `src/status.rs` under Kani, the model checker, were not run for this beta.
+- The whole history of one issue, asked by itself, is refused as cut when it has more than 100 events. The newest events of it are read, and so is the open work of the board (tehas-app/tehas-plugin-github#301).
+- A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000 (tehas-app/tehas-plugin-github#316).
+- A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#312).
+- One odd entry can make a whole list unreadable: an issue closed by a project board, an App installation of an enterprise, a check whose App no longer exists. A comment last edited by a deleted account is read, but the list of who edited the comments of that issue is not (tehas-app/tehas-plugin-github#314).
+- When a wait is added or taken away, what the issue waits for already is read to the first 30. The list of the projects an App is installed for is read to the first 30 too (tehas-app/tehas-plugin-github#314).
+- A search for the issues of a milestone asks with the number of the milestone, and GitHub's search takes its title, so it can miss them (tehas-app/tehas-plugin-github#314).
+- An issue that was moved to another project, and a request that GitHub refuses for its content, are told as an answer that cannot be read (tehas-app/tehas-plugin-github#314).
+- A sub-issue, or an issue that another one waits for, that lies in another repository is compared by its number alone, so it can be taken for the issue of the same number in this one (tehas-app/tehas-plugin-github#314).
+- A label that was archived counts as one that can be used (tehas-app/tehas-plugin-github#314).
+- An account name with an underscore, as a company's managed accounts have, is refused (tehas-app/tehas-plugin-github#314).
+- A project whose name begins with a dot, as `.github`, or ends in `.lock` gets no token, so a factory cannot work on it (tehas-app/tehas-plugin-github#310).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- The pull request of a cycle is still opened by `gh` in its container, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5181).
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+
+## v2.0.0-beta.1 (2026-12-20)
+
+The first beta of the plugin for tehas 2.2. In 2.1 the plugin came with tehas but was switched off by default. In 2.2 tehas itself has no GitHub code any more: what it reads and writes there goes through this plugin, with one exception under Known issues. From here on the interface only grows: nothing that a factory uses is taken away or renamed before v2.0.0. For test hosts only.
+
+### Changes
+
+Coming from v1.0.0, the plugin of tehas 2.1:
+
+- The plugin does the work now. It reads and writes issues, pull requests, labels, milestones, releases and files. v1.0.0 refused many of these (tehas-app/tehas-factory#5102, tehas-app/tehas-factory#5103, tehas-app/tehas-factory#5104)
+- Tokens, sign in and the making of a GitHub App go through the plugin. It names the request alone; tehas fills in the values and keeps every token, key and code to itself (tehas-app/tehas-plugin-github#120)
+- What an account may do on a project is read by tehas itself. The word of the plugin cannot raise it (tehas-app/tehas-factory#5243)
+- Long lists are read page by page: open issues, releases, tags, labels, milestones and the notes of an issue. A list that is too long is refused or says that it was cut, and is never shown in part as if it were whole (tehas-app/tehas-plugin-github#300, tehas-app/tehas-plugin-github#301)
+- The plugin says who edited a comment, and refuses to name anybody when the text and its history do not agree (tehas-app/tehas-plugin-github#133)
+- Files and pictures attached to an issue are fetched by their real name, `Cargo.lock` and `.env.example` too. A link into the files of another project is refused (tehas-app/tehas-plugin-github#144, tehas-app/tehas-plugin-github#295)
+- The holds and marks that an industry leaves in issues are read and written as in 2.1 (tehas-app/tehas-plugin-github#299)
+- The plugin brings the `gh` program for the containers of a factory. It files, edits and comments on issues through the host. What the host cannot do is refused in one line that names `tehas-ask` (tehas-app/tehas-plugin-github#125)
+
+Coming from v2.0.0-alpha.16, every route and every stored query was held against the API descriptions that GitHub publishes:
+
+- The notes that reviewers leave on the files of a pull request are read. They were asked at an address that GitHub does not have, in v1.0.0 too (tehas-app/tehas-plugin-github#312)
+- The search for recent issues, which the daily tidy uses, is answered past its first page. GitHub refused it for a word that a search does not have (tehas-app/tehas-plugin-github#312)
+- The read of the issues that block another one no longer asks for one name in two meanings (tehas-app/tehas-plugin-github#312)
+- Making an issue a part of another, making it wait for another, and ending that wait are told as done when GitHub has done them. Before, the plugin told of an answer it could not read (tehas-app/tehas-plugin-github#313)
+- A merge by the project's own default way is refused at once as not supported. A merge, a squash or a rebase asked by name works as before (tehas-app/tehas-plugin-github#313)
+- What happened on a pull request is read when a review was asked for, its branch was deleted or another issue mentions it. One such event made the whole list fail. The list tells nine kinds of event: a commit, a forced push, a comment, a review, a label put on or taken off, a merge, a close and a reopen (tehas-app/tehas-plugin-github#312)
+- A list of tags is read when one of them was made outside UTC, or names a file or a folder instead of a commit. One such tag made the whole list fail (tehas-app/tehas-plugin-github#312)
+- A ticket is read with the pull requests that close it in any state, as the ticket page of the workshop asks it (tehas-app/tehas-plugin-github#300)
+- On a read-only instance `gh api` with a header reads again. It gave an empty answer and said it had worked. A header that the guard cannot vouch for is refused with a line that says so, and the arguments of `gh api` are read more strictly. It takes `--hostname` again. A call that the guard cannot account for ends with a failure and a line that says why, never with an empty answer and a status of success (tehas-app/tehas-plugin-github#312)
+- Behind the gateway of an industry, a file of a release and the source archive of a commit can be fetched. The plugin did not name the stores where GitHub keeps them, so the gateway refused both (tehas-app/tehas-plugin-github#312)
+
+### Adopter action
+
+- You install nothing by hand. tehas v2.2.0-beta.1, which comes after this release, carries it and checks its sum before it uses it. How to update a host stands in the notes of that release.
+- Your GitHub App needs no permission that the setup guide of 2.1 did not name. After the update `tehas adapter check` says whether the App's token is good and reaches your project.
+
+### Known issues
+
+- This release has not yet carried a factory through a whole piece of work on GitHub itself. The list of releases was read from GitHub; the other long lists were run against recorded answers alone.
+- This release needs tehas v2.2.0-beta.1. An older factory refuses it.
+- When an issue has more than 100 events of one kind, such as a label put on and off, only the newest part of them is read, and the list says that it was cut (tehas-app/tehas-plugin-github#301).
+- A pull request with more than 100 changed files cannot be read whole, so work that needs all of it stops there.
+- A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#312).
+- One odd entry can make a whole list unreadable: an issue closed by a project board, a comment last edited by a deleted account, an App installation of an enterprise, a check whose App no longer exists. And what an issue waits for is read to the first 30 (tehas-app/tehas-plugin-github#314).
+- A project whose name begins with a dot, as `.github`, or ends in `.lock` gets no token, so a factory cannot work on it (tehas-app/tehas-plugin-github#310).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- The pull request of a cycle is still opened by `gh` in its container, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5181).
+- An attached file is refused when its name holds a space, a percent sign, a question mark, a hash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+
+## v2.0.0-alpha.16 (2026-12-20)
+
+The sixteenth and last alpha of the plugin line for the 2.2 cores. A project of any size is read to its end, a pull request can be opened with its files, and the marks that an industry leaves in issues are read and written. The first beta is made on these interfaces. For test hosts only.
+
+### Changes
+
+- Long lists are read to their end: releases, tags, labels, milestones, the notes and the parts of an issue, and the open issues of a large project. Before, a list over a hundred was cut or refused, and a project with more than 25 open issues was not read at all (tehas-app/tehas-plugin-github#300, tehas-app/tehas-plugin-github#301)
+- An issue with a long history is read whole. A part of it that fails is told at the issue it belongs to, and the others are still read (tehas-app/tehas-plugin-github#300)
+- The board tells which pull requests close an issue or have closed it, the merged ones too. It answered for the open ones alone before and refused every other question (tehas-app/tehas-plugin-github#300)
+- An answer that is too large is refused by its size, with a line that says so, before the plugin opens it (tehas-app/tehas-plugin-github#300)
+- A pull request can be opened with its files. The adapter host refused that before (tehas-app/tehas-plugin-github#304)
+- The marks of an industry in the text of an issue are read and written again, as the factory counts them. A queue behind an industry, and a hold set in the workshop, need them (tehas-app/tehas-plugin-github#299)
+- A mark quoted between backticks stays a quotation, also when a paragraph holds two of them (tehas-app/tehas-plugin-github#299)
+- A person can be asked whose token they brought, with that token alone (tehas-app/tehas-plugin-github#296)
+- Some reads sent a word that the list of allowed calls did not name, and the adapter host refused them. The plugin now finds such a word in its own checks (tehas-app/tehas-plugin-github#305)
+
+### Known issues
+
+- This release needs tehas v2.2.0-beta.1. An older factory refuses it.
+- The list of releases was read from GitHub itself. The other long lists were run against recorded answers alone.
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- A project whose name begins with a dot, as `.github`, gets no token.
+
+## v2.0.0-alpha.15 (2026-12-20)
+
+The fifteenth alpha of the plugin line for the 2.2 cores. What a person may do on a project is now read by the factory itself, and an attached file is fetched by its real name. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- What an account may do on the project is asked with the factory's own token, and the factory reads the answer itself. Before, it took the plugin's word for it. An answer about another account is refused (tehas-app/tehas-factory#5243)
+- A custom role on a project counts as read access, never as more (tehas-app/tehas-factory#5243)
+- An attached file with a name like `Cargo.lock`, `.env.example` or `report..txt` can be fetched. The name was held to the rules of a git tag, which refuse such names (tehas-app/tehas-plugin-github#295)
+- An answer that does not name the project it is about is no answer: the list, the history, the queue of open work and the board say so instead of reading on (tehas-app/tehas-plugin-github#61)
+- A filter for a closing number or an author's id that is no number is refused before anything goes out. Numbers are compared by their value, so one written with a zero in front finds the same change or account (tehas-app/tehas-plugin-github#61)
+- An edit is judged by its bytes. Text that differs only in the line endings GitHub keeps is not sent again, and a lone carriage return in the text is sent and settles as done when it landed (tehas-app/tehas-plugin-github#64)
+- A call that meets its limit of writes after it has written something answers that the write may have landed, so the factory reads again. It said before that nothing had happened (tehas-app/tehas-plugin-github#64)
+- A failed write is reported under the port it belongs to, tickets, blueprints or code host, and not as unknown (tehas-app/tehas-plugin-github#45)
+
+### Known issues
+
+- This release needs the factory that comes with it, tehas v2.2.0-alpha.16: an older one refuses it.
+- Nothing can be done as a person yet: the question who a person is, asked with their own token, is not served (tehas-app/tehas-plugin-github#296).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- A project whose name begins with a dot, as `.github`, gets no token.
+
+## v2.0.0-alpha.14 (2026-12-19)
+
+The fourteenth alpha of the plugin line for the 2.2 cores. An issue with an edited comment can be read, the list of open changes answers everything the industry asks of it, and the release carries its kit for the containers. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- An edited comment no longer refuses the read of its issue: the plugin asks who made the last edit and says so. It names an editor only when the newest version of the comment is, byte for byte, the text it read, with the markers in it, so a text is never told under the name of somebody who did not write it (tehas-app/tehas-plugin-github#133)
+- A comment whose last editor deleted the account is read too: the edit is told as made by an account that stands for nobody and is never trusted (tehas-app/tehas-plugin-github#293)
+- An issue without an edited comment costs no request more than before (tehas-app/tehas-plugin-github#133)
+- The list of open changes takes the filters for author, closed tickets and activity, and reads the files of a change past the first page. It stops itself before the hundredth request of a call and says that it did (tehas-app/tehas-plugin-github#145)
+- A change that GitHub no longer has is left out of that list, and the rest is read. When the project itself does not answer either, the read is refused: lost access never looks like an empty list (tehas-app/tehas-plugin-github#145)
+- A web address in a text is named whole, with its `https://`. The name began behind it, so a program that asked what a whole link is got no answer (tehas-app/tehas-plugin-github#292)
+- The release carries a kit for the containers of a factory: the program `gh` that a cycle calls, and the pinned GitHub command line under the name `gh-cli` (tehas-app/tehas-plugin-github#125)
+- The `gh` of the kit files, edits and comments on issues through the host, as that of the factory does. What the host cannot carry is refused in one line that names `tehas-ask` (tehas-app/tehas-plugin-github#125)
+
+### Known issues
+
+- No factory installs the kit yet (tehas-app/tehas-factory#5531).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#293).
+- A project whose name begins with a dot, as `.github`, gets no token.
+
+## v2.0.0-alpha.13 (2026-12-18)
+
+The thirteenth alpha of the plugin line for the 2.2 cores. The plugin finds the tickets an account filed, and a report that a maintainer has mended is found again and not filed twice. It is made for the same tehas-factory alpha as v2.0.0-alpha.12. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- A report that carries a marker is found again after somebody edited it. The edit counts when a bot made it, or an account that may triage the project or more. When GitHub does not say who edited it, the whole search is refused, so that no report is filed a second time. It refused every edited report before (tehas-app/tehas-plugin-github#196)
+- The search for the tickets an account filed asks GitHub by login. It asked with the number of the account before, which GitHub does not know there, so it found none. An account that is gone is refused and never told as an empty list (tehas-app/tehas-plugin-github#104)
+- When GitHub will not let one ticket wait on another, or will not take such a wait away, the plugin says refused. It said before that the answer could not be read (tehas-app/tehas-plugin-github#290)
+
+### Known issues
+
+- Signing in and the other credential calls need the tehas-factory alpha that follows v2.2.0-alpha.13. An earlier host refuses them (tehas-app/tehas-factory#5533).
+- The list of open changes refuses the filters for author, closed tickets and activity. The review loop of tehas-industry and two of its checks ask for them and get no answer (tehas-app/tehas-plugin-github#145).
+- Who edited a comment is not told yet (tehas-app/tehas-plugin-github#133).
+- The release carries no kit for the containers yet (tehas-app/tehas-plugin-github#125).
+- No download arrives yet, neither a release file nor an attachment: the host's part is tehas-app/tehas-factory#5557 and tehas-app/tehas-factory#5526.
+- A project whose name begins with a dot, as `.github`, gets no token.
+
+## v2.0.0-alpha.12 (2026-12-18)
+
+The twelfth alpha of the plugin line for the 2.2 cores. The plugin answers the five credential calls: it asks for a token, reads the App and its groups, completes a sign in and takes over a new App. It is made for the tehas-factory alpha that follows v2.2.0-alpha.13, whose host fills these requests. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- The five credential calls ask GitHub. Until now each of them refused before it sent anything. The plugin names the row alone; the host fills every value and keeps every token, key and code to itself (tehas-app/tehas-plugin-github#120)
+- The plugin refuses its route table when a row, a variable or the table itself holds a key it does not know. A misspelt key was ignored before (tehas-app/tehas-plugin-github#185)
+- A file that GitHub answers as a blob is read when that answer names no size. Its bytes are held to the size of the first answer, as before (tehas-app/tehas-plugin-github#194)
+- The row that mints a token names its one project in a list of one, and reads the project back from that list. Before, the request named no project in words GitHub reads (tehas-app/tehas-factory#5533)
+- The row that reads the installation takes the grant and its permissions alone. It took the account of the owner as well, which would have stood in the place of the bot's account, and it refused an installation that covers all repositories (tehas-app/tehas-factory#5533)
+- The row that reads the App takes its login alone, and the row that asks for the bot takes the account. Both took the account before, so the id of the App stood where the id of the bot belongs until the second answer came (tehas-app/tehas-factory#5533)
+
+### Known issues
+
+- Signing in and the other credential calls need the tehas-factory alpha that follows v2.2.0-alpha.13. An earlier host refuses them (tehas-app/tehas-factory#5533).
+- The search for the tickets an account filed finds none: it asks GitHub with the number of the account where a login belongs (tehas-app/tehas-plugin-github#104).
+- The release carries no kit for the containers yet (tehas-app/tehas-plugin-github#125).
+- No download arrives yet, neither a release file nor an attachment: the host's part is tehas-app/tehas-factory#5557 and tehas-app/tehas-factory#5526.
+- A project whose name begins with a dot, as `.github`, gets no token.
+
+## v2.0.0-alpha.11 (2026-12-18)
+
+The eleventh alpha of the plugin line for the 2.2 cores. The plugin reads the attachments of a text, names the addresses GitHub really sends a download on to, and works for projects with a dot in their name. It is made for tehas-factory v2.2.0-alpha.12. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- The plugin reads the files and pictures that a text links to: five shapes of link on GitHub's own stores, each asked with a read of its own. A link with more parts than its shape is refused (tehas-app/tehas-plugin-github#144)
+- A link into the folder of another project is refused. 2.1 fetched it (tehas-app/tehas-plugin-github#144)
+- The route table names the stores that GitHub redirects a download to: `release-assets.githubusercontent.com` for a release file, `codeload.github.com` for the archive of a commit, which is a new origin of the manifest, and the two stores of attachments. Each call lists the store it ends at (tehas-app/tehas-plugin-github#278)
+- The name of an attachment goes to the host decoded. A name that holds a slash, a space, a question mark, a hash, a percent sign or a control character, or begins with a dot, is refused before any request (tehas-app/tehas-plugin-github#278, tehas-app/tehas-plugin-github#97)
+- A project with a dot in its name, or an owner that begins with a digit, gets its token and its sign in. The manifest refused both (tehas-app/tehas-plugin-github#97)
+- The copy of the factory's port crate is the one of today, which checks each value by its declared type (tehas-app/tehas-plugin-github#97)
+
+### Known issues
+
+- Signing in and every other credential call are refused by the host: tehas-app/tehas-factory#5533.
+- No download arrives yet, neither a release file nor an attachment: the host's part is tehas-app/tehas-factory#5515 and tehas-app/tehas-factory#5526.
+- A project whose name begins with a dot, as `.github`, gets no token.
+
+## v2.0.0-alpha.10 (2026-12-18)
+
+The tenth alpha of the plugin line for the 2.2 cores. A factory's containers reach the same GitHub hosts again as in 2.1, and long lists of changes are read to their end. It is made for tehas-factory v2.2.0-alpha.10. For test hosts only: interfaces may still change between alphas.
+
+### Changes
+
+- The list of changes is read page by page, up to ten pages, so a filter by author, closing issue, merge time, update time or several marks answers for a busy project too, where it refused before (tehas-app/tehas-plugin-github#145)
+- The manifest names `codeload.github.com` and `objects.githubusercontent.com` among the hosts a container may reach, as 2.1 did. Without them a container could not fetch an archive of a repository (tehas-app/tehas-factory#5070)
+
+### Known issues
+
+- Signing in and every other credential call are refused.
+
+## v2.0.0-alpha.9 (2026-12-18)
+
+The ninth alpha of the plugin line for the 2.2 cores. The plugin answers five questions about the site that it refused before, and tells what changed since a moment instead of reading everything again. For test hosts only: interfaces may still change between alphas. It is made for tehas-factory v2.2.0-alpha.10; no earlier factory alpha runs on it.
+
+### Changes
+
+- The plugin answers which items a text names, which project a remote belongs to, the address of a page of the project, whether a text holds a marker, and the address to write a commit author from (tehas-app/tehas-plugin-github#142)
+- The reads of what changed since a moment answer for tickets, blueprints and changes, oldest first, and go on from where the last read stopped (tehas-app/tehas-plugin-github#143)
+- The manifest says which figure a call to take an issue out of a waiting list carries, and which read gives it, so the host can check the call (tehas-app/tehas-factory#5177)
+- The question whether a name is a group is asked with no credential, for it is a public one (tehas-app/tehas-factory#5177)
+- The manifest names the fields the host takes from the two reads of a person's permission and account, so the host reads them itself and the plugin never holds them (tehas-app/tehas-factory#5177)
+- The manifest names the fields that say which project an answer belongs to: its repository, and the head and base repository of a change (tehas-app/tehas-factory#5177)
+
+### Known issues
+
+- Signing in and every other credential call are refused.
+
+## v2.0.0-alpha.8 (2026-12-18)
+
+The eighth alpha of the plugin line for the 2.2 cores. It speaks the adapter interface as the factory has it after the credential and the site changes, carries the rules for the five credential calls, and moves the item type rows into the shipped table. For test hosts only: interfaces may still change between alphas. No factory runs on it before tehas-factory v2.2.0-alpha.10.
+
+### Changes
+
+- The credential port stands in the plugin's interface, and the plugin refuses each of its calls (tehas-app/tehas-plugin-github#119)
+- One module answers the five credential calls from their rows; it is not wired to them yet (tehas-app/tehas-plugin-github#120)
+- The five new answers of the site stand in the interface, each refused, and the four new fields of the ticket reads are empty (tehas-app/tehas-plugin-github#141)
+- The shipped table carries the item type rows beside the caller's words, and the plugin's copy of the route table's schema is the factory's file whole (tehas-app/tehas-plugin-github#230)
+
+### Known issues
+
+- Signing in and every other credential call are refused; the links, names and commit emails the new answers would give are not there yet.
+
+## v2.0.0-alpha.7 (2026-12-18)
+
+The seventh alpha of the plugin line for the 2.2 cores. It refreshes the
+vendored factory ports, brings the credential rows, their routes and the
+loader that reads them, adds the three standing rows with the registry,
+publishes release pages from the changelog section of the tag, and moves the
+standing read onto the new standing operation. Do not run a factory on it yet.
+
+- The vendored copy of the factory ports crate is refreshed (tehas-app/tehas-plugin-github#240)
+- The credential rows, their routes and the loader that reads them (tehas-app/tehas-plugin-github#242)
+- The three standing rows arrive with the registry: the standing permission read of the taken account's own word, the group read beside it, and the standing entry's carve-out as its own named law (tehas-app/tehas-plugin-github#238)
+- The release runs publish their notes from the changelog section of the tag, so a release page carries the plugin's own words (tehas-app/tehas-plugin-github#239)
+- The standing read moves to the new standing operation (tehas-app/tehas-plugin-github#244)
+
+## v2.0.0-alpha.6 (2026-12-17)
+
+The sixth alpha of the plugin line for the 2.2 cores. It serves the last
+windows from walked pages, the open board and the work item with notes,
+history and closers, the filtered ticket reads from walked pages, the
+container kit with its neutral client and pack rules, and carries the
+factory's manifest schema anew so manifests may name the identity value
+types. Do not run a factory on it yet.
+
+- The last windows answer from walked pages (tehas-app/tehas-plugin-github#221)
+- The board answers open work and the work item with notes, history and closers (tehas-app/tehas-plugin-github#224)
+- The board list laws close their untested arms and the closed field intent stands (tehas-app/tehas-plugin-github#227)
+- The filtered ticket reads answer from walked pages (tehas-app/tehas-plugin-github#228)
+- The container kit arrives: the command line, its neutral client, and the pack rules (tehas-app/tehas-plugin-github#232)
+- The plugin carries the factory's manifest schema anew, so manifests may name the identity value types (tehas-app/tehas-plugin-github#234)
+
+## v2.0.0-alpha.5 (2026-12-17)
+
+The fifth alpha of the plugin line for the 2.2 cores. It serves more of
+the port methods landed for them, the closed and target board lists
+page by page, the newest tags whole on their own page, the comment
+editors page by page, two further ticket writes and the blueprint
+comment edit, and still refuses the rest, named in the not served
+list. Do not run a factory on it yet.
+
+- The board answers its closed work and its target work page by page (tehas-app/tehas-plugin-github#204)
+- The newest tags answer whole on the time-ordered document's own page (tehas-app/tehas-plugin-github#206)
+- Ticket writes: the wait begun (tehas-app/tehas-plugin-github#209)
+- Ticket writes: the reach cross check and the part answer hold (tehas-app/tehas-plugin-github#211)
+- The notes page answers who edited each comment, page by page (tehas-app/tehas-plugin-github#214)
+- Registry tidy: the milestone routes carry orders of their own (tehas-app/tehas-plugin-github#215)
+- Ticket writes: the waiting list remove (tehas-app/tehas-plugin-github#217)
+- Blueprint writes: the comment edit served (tehas-app/tehas-plugin-github#219)
+
+## v2.0.0-alpha.4 (2026-12-16)
+
+The fourth alpha of the plugin line for the 2.2 cores. It carries the
+persisted corpus whole and serves more of the port methods landed for
+them, and still refuses the rest, named in the not served list. Do not
+run a factory on it yet.
+
+- The proposal laws hold their own weight (tehas-app/tehas-plugin-github#184)
+- The corpus moves: the deltas, the board lists, the edits by number, the tags by time (tehas-app/tehas-plugin-github#186)
+- Chain pass A in the plugin: the copies after the interface pass, the gone methods' glue out (tehas-app/tehas-plugin-github#188)
+- Ticket writes: the kind and the target, and the milestones (tehas-app/tehas-plugin-github#191)
+- The contents of one file at one revision answer at the port (tehas-app/tehas-plugin-github#193)
+- Ticket writes: the assign and the part (tehas-app/tehas-plugin-github#197)
+- The write permission answer of the code host realm serves at the port (tehas-app/tehas-plugin-github#199)
+- The marked ticket read serves at the port of the tickets realm (tehas-app/tehas-plugin-github#201)
+
+The persisted corpus moved in one unit. The issues delta, the closed
+and target board lists each with and without its nested closers, the
+comment edits of an issue or a change by number, and the tags by time
+joined; the five reads that asked by node id left, and no document now
+takes an id-typed variable at all. The parts and the board lists gained
+titles and links on their nodes, the labels gained a coming time, the
+search hits and the closed marked read gained the repository each item
+names, and the readers of those documents read the new fields for their
+shape where the site gives them. The route table followed the corpus,
+the provenance digest retakes to the plugin's own bytes, and the replay
+record follows with it.
+
+## v2.0.0-alpha.3 (2026-12-16)
+
+The third alpha of the plugin line for the 2.2 cores. It serves more
+of the port methods landed for them, now judges its own corpus on its
+own words, and still refuses the rest, named in the not served list.
+Do not run a factory on it yet.
+
+## v2.0.0-alpha.2 (2026-12-16)
+
+The second alpha of the plugin line for the 2.2 cores. It serves more
+of the port methods landed for them and still refuses the rest, named
+in the not served list. Do not run a factory on it yet.
+
+## v2.0.0-alpha.1 (2026-12-16)
+
+The first alpha of the plugin line for the 2.2 cores. It serves the
+port methods landed for them and still refuses the rest, named in the
+not served list. Do not run a factory on it yet.
+
+- The App setup documentation moved here from the factory, where the
+  GitHub calls ran before this plugin served the port. `docs/app-setup.md`
+  says how a person creates the GitHub App, what its permissions are,
+  where its key goes, and how a factory behind an industry gets its
+  credential. The factory's own operation, the tokens it mints and the
+  writes it makes with the App, keeps its words in the factory's pages.
+
 ## v1.0.0 (2026-12-15)
 
 The first final release of the GitHub plugin. It fixes the package that
@@ -455,14 +901,14 @@ tehas 2.1 carries. The code is the code of v1.0.0-rc.10.
   masked, and a law holds it.
 - The changes read by number and the changes read by a merge or an
   update time are asked through the recorded transport like every other
-  replayed read, with no answer rewritten in code. Their requests have
-  no recording of the right shape, so each is a row of
+  replayed read, and their replayed laws rewrite no answer. Their
+  requests have no recording of the right shape, so each is a row of
   tests/replay/NOT_SERVED.md (tehas-app/tehas-factory#4606) and answers
   as the site not reached. Every unit law is held where it asks: a
-  graphql request with no exchange and no row fails it, and only a
-  closed list of laws of answers no recording holds may compose one;
-  that list shrinks as recordings land under
-  tehas-app/tehas-factory#4606.
+  graphql request with no exchange and no row fails it, and the answer
+  side cases are held only by the closed list of composing laws, the
+  laws that compose an answer no recording holds; that list shrinks as
+  recordings land under tehas-app/tehas-factory#4606.
 - tests/replay/NOT_SERVED.md names every filter and ask of a served read
   the component still refuses, each with its reason and
   tehas-app/tehas-plugin-github#57: bodies, more than one mark and more

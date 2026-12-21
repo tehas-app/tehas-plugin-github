@@ -21,7 +21,7 @@
 // unit laws, and each uses a part of it.
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use github_adapter::bindings::tehas::adapter::outcome::Sent;
@@ -61,6 +61,10 @@ pub struct Exchange {
     pub operation: String,
     arguments: Vec<(String, String)>,
     query: Vec<(String, String)>,
+    /// The `adapter` words the component gives this request: the marks
+    /// and numbers it speaks itself, which the host holds to the route
+    /// and sends as the request gave them.
+    adapter_words: Vec<(String, String)>,
     pub outbound: Want,
     pub sent_path: String,
     pub sent_query: String,
@@ -86,10 +90,19 @@ impl Exchange {
         Call {
             arguments: self.arguments.clone(),
             query: self.query.clone(),
-            variables: Vec::new(),
+            variables: self.adapter_words.clone(),
             body: None,
             trigger: None,
         }
+    }
+
+    /// The `adapter` words of the row, as the host reads them from the
+    /// request body.
+    pub fn words(&self) -> Map<String, Value> {
+        self.adapter_words
+            .iter()
+            .map(|(name, word)| (name.clone(), Value::String(word.clone())))
+            .collect()
     }
 }
 
@@ -121,53 +134,116 @@ fn pairs(v: &Value, what: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// One exchange row of `tests/replay/exchanges.json`, read whole: an
+/// exchange of the `exchanges` list or one half of a redirect chain.
+fn row(x: &Value) -> Exchange {
+    let out = &x["outbound"];
+    let sent = &x["sent"];
+    Exchange {
+        owner: text(&x["instance"], "owner"),
+        repo: text(&x["instance"], "repo"),
+        operation: text(x, "operation"),
+        arguments: pairs(&x["arguments"], "arguments"),
+        query: pairs(&x["query"], "query"),
+        adapter_words: x
+            .get("variables")
+            .map(|v| pairs(v, "variables"))
+            .unwrap_or_default(),
+        outbound: Want {
+            origin: text(out, "origin"),
+            method: text(out, "method"),
+            path: text(out, "path"),
+            args: pairs(&out["args"], "outbound.args"),
+            query: pairs(&out["query"], "outbound.query"),
+        },
+        sent_path: text(sent, "path"),
+        sent_query: text(sent, "query"),
+        recording: text(x, "recording"),
+        form: match text(x, "form").as_str() {
+            "body" => Form::Body,
+            "http" => Form::Http,
+            other => panic!("{other}: no such form"),
+        },
+        graphql: x.get("body").map(|body| Graphql {
+            filled: x["filled"].clone(),
+            body: body.clone(),
+            query_sha256: text(x, "query_sha256"),
+        }),
+    }
+}
+
 /// The exchanges of `tests/replay/exchanges.json`, in order.
 pub fn exchanges() -> Vec<Exchange> {
-    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/replay/exchanges.json");
-    let all: Value = serde_json::from_str(
-        &std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display())),
-    )
-    .unwrap_or_else(|e| panic!("{}: {e}", at.display()));
-    all["exchanges"]
+    exchanges_file()["exchanges"]
         .as_array()
         .expect("an exchanges list")
         .iter()
-        .map(|x| {
-            let out = &x["outbound"];
-            let sent = &x["sent"];
-            Exchange {
-                owner: text(&x["instance"], "owner"),
-                repo: text(&x["instance"], "repo"),
-                operation: text(x, "operation"),
-                arguments: pairs(&x["arguments"], "arguments"),
-                query: pairs(&x["query"], "query"),
-                outbound: Want {
-                    origin: text(out, "origin"),
-                    method: text(out, "method"),
-                    path: text(out, "path"),
-                    args: pairs(&out["args"], "outbound.args"),
-                    query: pairs(&out["query"], "outbound.query"),
-                },
-                sent_path: text(sent, "path"),
-                sent_query: text(sent, "query"),
-                recording: text(x, "recording"),
-                form: match text(x, "form").as_str() {
-                    "body" => Form::Body,
-                    "http" => Form::Http,
-                    other => panic!("{other}: no such form"),
-                },
-                graphql: x.get("body").map(|body| Graphql {
-                    filled: x["filled"].clone(),
-                    body: body.clone(),
-                    query_sha256: text(x, "query_sha256"),
-                }),
-            }
+        .map(row)
+        .collect()
+}
+
+/// The whole of `tests/replay/exchanges.json`.
+fn exchanges_file() -> Value {
+    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/replay/exchanges.json");
+    serde_json::from_str(
+        &std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display())),
+    )
+    .unwrap_or_else(|e| panic!("{}: {e}", at.display()))
+}
+
+/// One recorded redirect: what the call is named for, the port method
+/// that makes it, the request the component builds, and the store
+/// request the host follows the redirect with. Both halves are exchange
+/// rows; the chain replays first to its `first` recording (a 302) and
+/// then to its `follow` recording (the stored bytes).
+#[derive(Clone, Debug)]
+pub struct RedirectChain {
+    pub name: String,
+    pub method: String,
+    pub first: Exchange,
+    pub follow: Exchange,
+}
+
+/// The chains of the `redirects` array of `tests/replay/exchanges.json`,
+/// in order: the three downloads the site hands on to a signed store
+/// address (tehas-app/tehas-factory#5526).
+pub fn redirect_chains() -> Vec<RedirectChain> {
+    exchanges_file()["redirects"]
+        .as_array()
+        .expect("a redirects list")
+        .iter()
+        .map(|c| RedirectChain {
+            name: text(c, "name"),
+            method: text(c, "method"),
+            first: row(&c["first"]),
+            follow: row(&c["follow"]),
+        })
+        .collect()
+}
+
+/// The committed methods map: each entry's operations, as the host's
+/// gate lists the routes one calling method may reach.
+pub fn method_entries() -> BTreeMap<String, BTreeSet<String>> {
+    let v: Value =
+        serde_json::from_str(include_str!("../../src/routes.json")).expect("the mapping reads");
+    v["methods"]
+        .as_object()
+        .expect("a methods map")
+        .iter()
+        .map(|(name, entry)| {
+            let ops = entry["operations"]
+                .as_array()
+                .expect("operations")
+                .iter()
+                .map(|o| o.as_str().expect("an operation").to_string())
+                .collect();
+            (name.clone(), ops)
         })
         .collect()
 }
 
 /// The committed mapping, as the component compiles it in.
-fn mapping() -> routes::Mapping {
+pub fn mapping() -> routes::Mapping {
     routes::parse(include_str!("../../src/routes.json")).expect("the committed mapping reads")
 }
 
@@ -316,27 +392,48 @@ pub fn host_body_in(
     operation: &str,
     filled: &Value,
 ) -> Value {
+    host_body_words(m, owner, repo, operation, filled, &Map::new())
+}
+
+/// As [`host_body_in`], with the words the component gave its request:
+/// the mirror of the host's fill (its `dist::read_adapter`,
+/// console/adapter/src/host/table.rs at
+/// tehas-app/tehas-factory@26425dc4720a55227defc1c94be01fa2849c7a24),
+/// which takes every `adapter` variable from the plugin's own body —
+/// a word the plugin does not give stands null — and every `argument`
+/// variable from the port call in flight. The key of an exchange is the
+/// body the host sends after this fill, so a walked page is a row of
+/// its own by the cursor the component spoke.
+pub fn host_body_words(
+    m: &routes::Mapping,
+    owner: &str,
+    repo: &str,
+    operation: &str,
+    filled: &Value,
+    adapter: &Map<String, Value>,
+) -> Value {
     let route = m
         .route(operation)
         .unwrap_or_else(|| panic!("{operation}: no route"));
     let given = filled
         .as_object()
         .unwrap_or_else(|| panic!("{operation}: the port call's words are not an object"));
-    for name in given.keys() {
-        assert!(
-            route
-                .variables
-                .iter()
-                .any(|v| v.name == *name && v.source == "argument"),
-            "{operation}: {name} is no argument variable of the route"
-        );
-    }
+    // The port call in flight may carry words of other reads of the
+    // same read (the board's states and head ride every question of
+    // the open changes read); the host fills only the route's own
+    // argument variables and leaves the rest of the call's words
+    // unused. A word the component speaks is held to the route where
+    // it is asked, not here.
     let mut variables = Map::new();
     for v in &route.variables {
         let value = match (v.source.as_str(), v.name.as_str()) {
             ("instance", "owner") => Value::String(owner.to_string()),
             ("instance", "name") => Value::String(repo.to_string()),
             ("instance", other) => panic!("{operation}: {other} is no instance word"),
+            ("adapter", _) => match adapter.get(&v.name) {
+                Some(word) => fill(&v.ty, word, &v.name),
+                None => Value::Null,
+            },
             _ => fill(&v.ty, given.get(&v.name).unwrap_or(&Value::Null), &v.name),
         };
         let ty = declared(operation, &v.name);
@@ -412,20 +509,35 @@ pub fn refused_ask_rows() -> Vec<(String, String)> {
 }
 
 /// The adapter's body of a graphql request, held to the one form the
-/// host's gate takes: exactly `{"operation": <name>, "variables": {}}`.
-/// The name it gives; any other body fails the test.
-fn adapter_operation(body: &[u8]) -> String {
+/// host's gate takes: exactly `{"operation": <name>, "variables": {...}}`
+/// of plain values — the operation's name and the `adapter` words this
+/// component speaks ([`host_body_words`], the mirror of the host's
+/// fill); no document text, no payload of its own. Any other body fails
+/// the test.
+fn adapter_request(body: &[u8]) -> (String, Map<String, Value>) {
     let given: Value = serde_json::from_slice(body).expect("the adapter's body is JSON");
     let name = given["operation"]
         .as_str()
         .unwrap_or_else(|| panic!("{given}: names no operation"))
         .to_string();
+    let variables = given["variables"]
+        .as_object()
+        .unwrap_or_else(|| panic!("{given}: no variables of the adapter"))
+        .clone();
     assert_eq!(
-        given,
-        serde_json::json!({ "operation": name, "variables": {} }),
+        given
+            .as_object()
+            .map(|o| o.keys().map(String::as_str).collect::<Vec<_>>()),
+        Some(vec!["operation", "variables"]),
         "the adapter's body is not the one the gate takes"
     );
-    name
+    for value in variables.values() {
+        assert!(
+            value.is_string(),
+            "the adapter's body is not the one the gate takes: {given}"
+        );
+    }
+    (name, variables)
 }
 
 /// The bytes a filled body is keyed by: the JSON written with its keys in
@@ -615,7 +727,10 @@ impl Recorded {
                 };
                 match name {
                     "owner" => self.owner.clone(),
-                    "repo" => self.repo.clone(),
+                    // The folder word the store rows carry for the
+                    // project: the wit record keeps host words out of
+                    // the args, so the fake fills it as `repo`.
+                    "repo" | "name" => self.repo.clone(),
                     _ => {
                         let (_, value) = request
                             .args
@@ -664,13 +779,27 @@ impl Transport for Recorded {
         let (path, query) = self.sent(request);
         let filled = match (&request.body, request.path.as_str()) {
             (Some(body), "/graphql") => {
-                let operation = adapter_operation(body);
-                Some(host_body_in(
+                let (operation, words) = adapter_request(body);
+                let route = self
+                    .mapping
+                    .route(&operation)
+                    .unwrap_or_else(|| panic!("{operation}: no route"));
+                for name in words.keys() {
+                    assert!(
+                        route
+                            .variables
+                            .iter()
+                            .any(|v| &v.name == name && v.source == "adapter"),
+                        "{operation}: {name} is no word of the adapter: the component gave it"
+                    );
+                }
+                Some(host_body_words(
                     &self.mapping,
                     &self.owner,
                     &self.repo,
                     &operation,
                     &self.flight,
+                    &words,
                 ))
             }
             (body, _) => {
@@ -712,4 +841,309 @@ impl Transport for Recorded {
         self.asked.push(recording.clone());
         Ok(answer_of(&recording, form))
     }
+}
+
+// ------------------------------------------- following a recorded redirect
+//
+// The mirror of the host's `redirect` at tehas-app/tehas-factory#5526
+// (console/adapter-api/src/http.rs, with rules.rs), the head of
+// tehas-app/tehas-factory#5526: a hop onto an origin that carries no
+// credential may hold a query its route does not list, alone on a sink
+// route of credential none that fits by path, never on the first
+// request, the query at most 8 KiB with each key once and no value
+// holding a control character. Every other hop keeps the old rule, the
+// query whole on the route's listed keys.
+
+/// The most one redirect's carried query may be, in bytes, as the host
+/// bounds a store's signed download address.
+const SIGNED_QUERY: usize = 8 << 10;
+
+/// The variable a template segment names, as the host reads it.
+fn variable(segment: &str) -> Option<&str> {
+    let name = segment.strip_prefix('{')?.strip_suffix('}')?;
+    let ok = !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    ok.then_some(name)
+}
+
+/// Whether `a` and `b`, a template and a filled path, can name one
+/// path: as many segments and each pair equal in any case, or one of the
+/// two a variable and the other not empty. The host's `overlap`.
+fn overlaps(a: &str, b: &str) -> bool {
+    let (a, b) = (segments(a), segments(b));
+    a.len() == b.len()
+        && a.iter()
+            .zip(&b)
+            .all(|(x, y)| match (variable(x), variable(y)) {
+                (None, None) => x.eq_ignore_ascii_case(y),
+                _ => !x.is_empty() && !y.is_empty(),
+            })
+}
+
+/// The segments of `path` split on `/`, a trailing empty one dropped
+/// but the root's, as the host counts them.
+fn segments(path: &str) -> Vec<&str> {
+    let mut s: Vec<&str> = path.split('/').collect();
+    if s.len() > 2 && s.last() == Some(&"") {
+        s.pop();
+    }
+    s
+}
+
+/// Whether `path` keeps the 10.3 rules the host keeps a hop to: whole
+/// printable, no `?`, `#` or `\`, no `//` and no `.` or `..` segment.
+/// The recordings hold no percent at all; one is a refusal here.
+fn path_keeps_the_rules(path: &str) -> bool {
+    !path.is_empty()
+        && path.starts_with('/')
+        && !path.contains('%')
+        && path.bytes().all(|b| (b'!'..=b'~').contains(&b))
+        && !path.contains(['?', '#', '\\'])
+        && !path.contains("//")
+        && !path.split('/').any(|s| s == "." || s == "..")
+}
+
+/// Whether a row of the entry, carrying a credential of `origin` and
+/// `method` other than none, could name `path`: the host refuses the
+/// carried query outright where one does, as a signed address never
+/// rides where a person, an App or a taken credential has a row.
+fn credential_row_names(origin: &str, method: &str, path: &str) -> bool {
+    let manifest: Value =
+        serde_json::from_str(include_str!("../../tehas-plugin.json")).expect("the manifest reads");
+    let rows = manifest["adapter"]["reach"]["exact"]
+        .as_array()
+        .expect("the reach rows");
+    let given = path
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>();
+    rows.iter().any(|r| {
+        r["origin"].as_str() == Some(origin)
+            && r["method"].as_str() == Some(method)
+            && r["credential"].as_str() != Some("none")
+            && {
+                let template = r["path"].as_str().unwrap_or_default();
+                let t = template
+                    .split('/')
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>();
+                t.len() == given.len()
+                    && t.iter()
+                        .zip(&given)
+                        .all(|(t, g)| variable(t).is_some() || t == g)
+            }
+    })
+}
+
+/// The host's answer to a redirect of a download, `answer`, followed by
+/// the rule of tehas-app/tehas-factory#5526: the location must be
+/// `https` on a granted origin of no credential, its path keep the
+/// rules and be named by a `GET` route the calling method lists, and
+/// one of those routes must fit the path with the fill's rules (literal
+/// segments equal, instance segments the words of the instance, adapter
+/// segments of their type) and hold the query: whole on its listed keys
+/// as ever, or, on this one case of a sink of credential none, carried
+/// as a store's signed address, bounded and plain. The request that
+/// goes out is rebuilt from the location: the route's template, the
+/// adapter's words in template order, the query pairs in order, no
+/// header and no body. A refusal says why.
+pub fn follow(
+    m: &routes::Mapping,
+    entries: &BTreeMap<String, BTreeSet<String>>,
+    method: &str,
+    owner: &str,
+    repo: &str,
+    answer: &Answer,
+) -> Result<Outbound, String> {
+    let location = &answer
+        .headers
+        .iter()
+        .find(|(name, _)| name == "location")
+        .ok_or("the answer carries no location")?
+        .1;
+    let rest = location
+        .strip_prefix("https://")
+        .ok_or_else(|| format!("{location}: a hop leaves https"))?;
+    if rest.contains('#') {
+        return Err(format!("{location}: a location holds a fragment"));
+    }
+    let (authority, rest) = rest
+        .split_once('/')
+        .ok_or_else(|| format!("{location}: a location holds no path"))?;
+    if authority.is_empty() || authority.contains('@') || authority.contains(':') {
+        return Err(format!(
+            "{location}: a hop carries a user, a port or no host"
+        ));
+    }
+    let (path, query) = match rest.split_once('?') {
+        Some((path, query)) => (format!("/{path}"), Some(query)),
+        None => (format!("/{rest}"), None),
+    };
+    let origin = m
+        .origins
+        .iter()
+        .find(|o| o.host == *authority)
+        .ok_or_else(|| format!("{authority}: the grant holds no origin there"))?;
+    if !path_keeps_the_rules(&path) {
+        return Err(format!("{path}: a hop breaks the path rules"));
+    }
+    let query: Vec<(String, String)> = match query {
+        None | Some("") => Vec::new(),
+        Some(q) => {
+            if q.contains('%') {
+                return Err("a hop carries an encoded query byte".to_string());
+            }
+            q.split('&')
+                .map(|pair| {
+                    let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+                    (plain(k, "a query key"), plain(v, k))
+                })
+                .collect()
+        }
+    };
+    let joined = query
+        .iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    // Each key once, the host's hold of every carried query.
+    for (n, (k, _)) in query.iter().enumerate() {
+        if query[..n].iter().any(|(j, _)| j == k) {
+            return Err(format!("{k}: a hop carries a key twice"));
+        }
+    }
+    // The one case a hop may carry keys its route does not list (tehas-
+    // app/tehas-factory#5526): a sink of credential none, read only,
+    // onto an origin that carries none, never the first request, with
+    // no row of the entry carrying a credential of this origin and
+    // method naming the path.
+    let carried_origin = origin.credential == "none";
+    let carried = carried_origin
+        && joined.len() <= SIGNED_QUERY
+        && !credential_row_names(&origin.id, "GET", &path);
+    let ops = entries
+        .get(method)
+        .ok_or_else(|| format!("{method}: the table lists no such method"))?;
+    let mut candidates: Vec<&routes::Route> = Vec::new();
+    for r in &m.routes {
+        if !ops.contains(&r.operation)
+            || r.origin != origin.id
+            || r.method.as_deref() != Some("GET")
+        {
+            continue;
+        }
+        let Some(template) = r.path.as_deref() else {
+            continue;
+        };
+        if overlaps(template, &path) {
+            candidates.push(r);
+        }
+    }
+    if candidates.is_empty() {
+        return Err(format!(
+            "no {method} route the method lists names {path} on {}",
+            origin.id
+        ));
+    }
+    let class = candidates[0].kind;
+    if !candidates.iter().all(|r| r.kind == class) {
+        return Err("two routes of the path differ in kind".to_string());
+    }
+    let filled = candidates
+        .iter()
+        .find(|r| {
+            let template = r.path.as_deref().unwrap_or_default();
+            if !fits(template, r, &path, owner, repo) {
+                return false;
+            }
+            if query.is_empty() {
+                return true;
+            }
+            let unlisted = query
+                .iter()
+                .any(|(k, _)| !r.keys.iter().any(|(q, _)| q == k));
+            if unlisted {
+                // The carried case alone: a sink of credential none, the
+                // listed keys kept of their types, every key once and
+                // the whole query bounded.
+                carried
+                    && class == routes::Kind::Sink
+                    && r.credential == "none"
+                    && r.keys.iter().all(|(k, ty)| {
+                        query
+                            .iter()
+                            .filter(|(q, _)| q == k)
+                            .all(|(_, v)| routes::check_value(ty, v).is_ok())
+                    })
+            } else {
+                // The old rule: every key the route's, typed once each.
+                query.iter().all(|(k, v)| {
+                    r.keys
+                        .iter()
+                        .find(|(q, _)| q == k)
+                        .is_some_and(|(_, ty)| routes::check_value(ty, v).is_ok())
+                })
+            }
+        })
+        .ok_or_else(|| format!("no {method} route names {path} and holds its query"))?;
+    let template = filled
+        .path
+        .as_deref()
+        .expect("a listed route holds its path");
+    let mut args: Vec<(String, String)> = Vec::new();
+    for (segment, value) in template.split('/').zip(path.split('/')) {
+        if let Some(name) = variable(segment) {
+            if filled
+                .variables
+                .iter()
+                .any(|v| v.name == name && v.source == "adapter")
+            {
+                args.push((name.to_string(), value.to_string()));
+            }
+        }
+    }
+    Ok(Outbound {
+        origin: origin.id.clone(),
+        method: "GET".to_string(),
+        path: template.to_string(),
+        args,
+        query,
+        headers: Vec::new(),
+        body: None,
+    })
+}
+
+/// Whether the filled `path` is one the route could fill: as many
+/// segments, each literal one equal in any case, each variable's
+/// segment the host's word where the host fills it and of its type
+/// where the adapter does. The host's `fits`.
+fn fits(template: &str, route: &routes::Route, path: &str, owner: &str, repo: &str) -> bool {
+    let t: Vec<&str> = template.split('/').collect();
+    let p: Vec<&str> = path.split('/').collect();
+    if t.len() != p.len() {
+        return false;
+    }
+    t.iter().zip(&p).all(|(t, p)| {
+        let Some(name) = variable(t) else {
+            return t.eq_ignore_ascii_case(p);
+        };
+        match route
+            .variables
+            .iter()
+            .find(|v| v.name == name)
+            .map(|v| (v.source.as_str(), &v.ty))
+        {
+            Some(("instance", _)) => {
+                if name == "owner" {
+                    *p == owner
+                } else {
+                    *p == repo
+                }
+            }
+            Some(("adapter", ty)) => routes::check_value(ty, p).is_ok(),
+            _ => false,
+        }
+    })
 }

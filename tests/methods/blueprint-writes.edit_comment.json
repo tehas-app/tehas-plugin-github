@@ -1,0 +1,14 @@
+{
+  "name": "blueprint-writes.edit_comment",
+  "writes": {
+    "most": 1,
+    "operations": [
+      "comments.get",
+      "comments.update"
+    ]
+  },
+  "shim_values": [
+    "id",
+    "body"
+  ]
+}

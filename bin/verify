@@ -8,7 +8,10 @@
 # It installs the pinned tools of tests/requirements.txt into .venv/ (by
 # hash, with uv where it is installed), then runs the architecture
 # script's own tests, the architecture test, mypy --strict on tests/ and
-# tools/, shellcheck on bin/ and the tests. shellcheck comes from the
+# tools/, shellcheck on bin/, the laws of the kit's gh, the
+# tests, and the API conformance check (tools/api_check.py, which fetches
+# the two descriptions pinned there into the machine's cache over https
+# and holds every route and document against them). The shellcheck comes from the
 # system, as on the workflow's runner; without it the gate fails. It
 # builds nothing: the tests read the tracked sources, and read dist/ only
 # when bin/build has written one.
@@ -49,6 +52,10 @@ echo "== mypy, strict"
 .venv/bin/mypy --strict --explicit-package-bases tests/ tools/
 echo "== shellcheck"
 shellcheck -x bin/*
+echo "== the laws of the kit's gh"
+sh kit/gh_test.sh
 echo "== the manifest against the host's schema, and the package laws"
 .venv/bin/python -I -m unittest discover -s tests
+echo "== the routes and documents against what GitHub publishes"
+.venv/bin/python -I tools/api_check.py
 echo "verify: ok"

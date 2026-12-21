@@ -1,5 +1,6 @@
 # The release workflow (plugin standard std4 section 3a): on a v* tag on
-# the protected main, it checks out the tagged commit, runs the one build
+# the protected main, or an alpha or a beta on v22_riphub, where 2.0 is
+# made, it runs the gate of check.yml on the tagged commit, then the one build
 # command bin/build offline with the pinned toolchain, attests the
 # package, and attaches it as the release's one asset,
 # <name>-<tag>.plugin.tgz. A tag with a hyphen (v1.0.0-rc.1) makes a
@@ -9,11 +10,13 @@
 # an alpha or a beta (-alpha.N, -beta.N) may go without them (repository
 # conventions std4 section 7). The kind job reads the tag by a strict
 # pattern and fails closed: a tag that is not clearly an alpha or a beta
-# needs the proofs.
+# needs the proofs. A pre-alpha (vX.Y.Z-alpha.0.N) is a git tag and no
+# release: it starts nothing here.
 name: release
 on:
   push:
-    tags: ["v*"]
+    # The pattern with ! takes the pre-alphas out of the one before it.
+    tags: ["v*", "!v*-alpha.0.*"]
 permissions: {}
 concurrency:
   group: release-${{ github.ref_name }}
@@ -45,7 +48,9 @@ jobs:
     # are dealt over SHARDS jobs, shard N on the forge runner labelled
     # kani-shard-N: sorted, every SHARDS-th from index N-1, so each
     # harness runs in exactly one shard.
-    needs: kind
+    # Last, after every other job (std4 section 7): no proof time on a
+    # commit that fails the gate.
+    needs: [kind, gate]
     if: ${{ needs.kind.outputs.skip-proofs != 'true' }}
     runs-on: [self-hosted, "kani-shard-${{ matrix.shard }}"]
     timeout-minutes: 90
@@ -102,13 +107,22 @@ jobs:
           # -j needs terse output.
           CARGO_NET_OFFLINE=true "$KANI_BIN" kani -Z stubbing --exact "${filters[@]}" -j 2 --output-format terse
 
+  gate:
+    # The gate of every pull request, check.yml's jobs without its
+    # proofs, on the tagged commit: no release, an alpha included, goes
+    # out untested.
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+
   release:
-    # A final and a release candidate wait for the proofs to pass; an
-    # alpha or a beta, whose proofs job is skipped, does not. A failed
-    # kind job releases nothing.
-    needs: [kind, proofs]
+    # Every release waits for the gate. A final and a release candidate
+    # wait for the proofs to pass too; an alpha or a beta, whose proofs
+    # job is skipped, does not. A failed kind job releases nothing.
+    needs: [kind, gate, proofs]
     if: >-
       ${{ !cancelled() && needs.kind.result == 'success' &&
+      needs.gate.result == 'success' &&
       (needs.proofs.result == 'success' ||
       (needs.proofs.result == 'skipped' && needs.kind.outputs.skip-proofs == 'true')) }}
     # GitHub's hosted runner: the package is never built on a machine of
@@ -126,13 +140,21 @@ jobs:
           persist-credentials: false
           # The tag's commit is checked against main's history.
           fetch-depth: 0
-      - name: the tag names this commit, on main
+      - name: the tag names this commit, on main, or an alpha or a beta on v22_riphub
         env:
           TAG: ${{ github.ref_name }}
+          PRE: ${{ needs.kind.outputs.skip-proofs }}
         run: |
-          git fetch --no-tags origin main
+          git fetch --no-tags origin main v22_riphub
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
-          git merge-base --is-ancestor HEAD origin/main
+          # An rc and a final stand on main. An alpha or a beta of 2.0 may
+          # stand on v22_riphub, the branch it is made on.
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            [ "$PRE" = true ] && git merge-base --is-ancestor HEAD origin/v22_riphub || {
+              echo "$TAG is not on main, nor an alpha or a beta on v22_riphub" >&2
+              exit 1
+            }
+          fi
       - name: no release of this tag exists yet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -163,6 +185,19 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/package/*.plugin.tgz
+      - name: the release notes, from the changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The tag's own section, or for a prerelease without one what is
+          # new since the tag before it; never the whole of Unreleased. The
+          # notes come from scripts/release-notes.sh, and a failure here
+          # publishes nothing.
+          notes=$(scripts/release-notes.sh "$TAG") || {
+            echo "no release notes for $TAG, as said above; nothing was published" >&2
+            exit 1
+          }
+          printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
       - name: the release, with its one asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -174,4 +209,4 @@ jobs:
           # --verify-tag refuses a tag that is not on the remote; create
           # fails when a release of the tag exists, so none is replaced.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "$TAG" --notes "" "${pre[@]}" "$1"
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}" "$1"
