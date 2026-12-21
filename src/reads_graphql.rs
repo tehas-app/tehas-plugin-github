@@ -7,7 +7,9 @@
 //! holds, `Inconsistent` where its count disagrees with the nodes it
 //! gives or it names one thing twice, and `Malformed` only for an
 //! answer that does not parse as its document (one that does not
-//! decode, whose `data` is null, or that carries `errors`). A single
+//! decode, whose `data` is null, or that carries `errors`). An answer
+//! whose errors stand with no data at all is the site's refusal, decided
+//! once by [`site_refused`] before any reader reads. A single
 //! keyed read whose answer is the site's word that it holds nothing
 //! under the key ([`holds_none`]) is the ports' `NotFound`, decided
 //! before its reader reads. The words of the values (the folded logins, the peeled commits,
@@ -31,7 +33,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use tehas_ports::{Outcome, Pool, Unread};
+use tehas_ports::{Outcome, Pool, Refusal, Unread};
 
 /// A reader's answer: the value, or the ports' unread word for why the
 /// answer is no value (`Cut`, `Inconsistent`, or `Malformed` for an
@@ -244,6 +246,68 @@ pub fn spent_budget(headers: &[(String, String)], body: &[u8]) -> Option<Outcome
         .then(|| {
             crate::status::spent_or_passing(&crate::status::read_headers(headers), Pool::Priced)
         })
+}
+
+/// The error types GitHub gives a whole query it will not run for its
+/// size: a page past its `first` limit, more nodes than one query may
+/// ask, or a cost past the site's limits. Each says the question does
+/// not keep the site's rule, the ports' `Refused(Invalid)`.
+const PAST_LIMITS: [&str; 3] = [
+    "EXCESSIVE_PAGINATION",
+    "MAX_NODE_LIMIT_EXCEEDED",
+    "RESOURCE_LIMITS_EXCEEDED",
+];
+
+/// The longest error type told on the log: a plain word longer than
+/// this is told as no named type.
+const TYPE_MAX: usize = 64;
+
+/// The site's refusal of a whole persisted answer: an answer of 2xx that
+/// is an object, carries a non-empty list of `errors` at its top level
+/// and no `data` (absent or null), and whose errors do not say the
+/// spent-budget word, which [`spent_budget`] reads first. GitHub ran
+/// nothing it could answer and said why, so the answer is no answer that
+/// does not parse: it is the refusal beside the type of its first error,
+/// `Invalid` for a type of [`PAST_LIMITS`] and `Unknown` for any other.
+/// The type is handed on only where it is a plain word (letters, digits
+/// and underscores, at most [`TYPE_MAX`] of them), else None; the
+/// message is never read, for it may carry names. An answer with data
+/// beside its errors is no such refusal and reads on by its reader. The
+/// one place this answer is decided: the funnel asks it of every
+/// persisted answer before any reader, so no graphql reader reads it.
+pub fn site_refused(body: &[u8]) -> Option<(Refusal, Option<String>)> {
+    let answer: Value = serde_json::from_slice(body).ok()?;
+    let answer = answer.as_object()?;
+    if answer.get("data").is_some_and(|data| !data.is_null()) {
+        return None;
+    }
+    let errors = answer
+        .get("errors")
+        .and_then(Value::as_array)
+        .filter(|errors| !errors.is_empty())?;
+    if errors
+        .iter()
+        .any(|error| text(error, "type") == Some(RATE_LIMITED))
+    {
+        return None;
+    }
+    let kind = errors
+        .first()
+        .and_then(|error| text(error, "type"))
+        .filter(|kind| plain_word(kind));
+    let refusal = if kind.is_some_and(|kind| PAST_LIMITS.contains(&kind)) {
+        Refusal::Invalid
+    } else {
+        Refusal::Unknown
+    };
+    Some((refusal, kind.map(str::to_string)))
+}
+
+/// Whether an error type is a plain word: one to [`TYPE_MAX`] letters,
+/// digits or underscores, nothing else.
+fn plain_word(kind: &str) -> bool {
+    (1..=TYPE_MAX).contains(&kind.len())
+        && kind.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// A text field of a node, None when it is absent or null.

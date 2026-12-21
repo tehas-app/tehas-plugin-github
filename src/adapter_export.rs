@@ -1602,7 +1602,11 @@ fn ask_answered<T: Transport>(
 /// [`crate::reads_graphql::spent_budget`], the priced pool spent until
 /// the reset the same answer gave; None on a rest answer, whose
 /// limits the status table reads by its headers and its body alone,
-/// and on any answer whose errors say no such word.
+/// and on any answer whose errors say no such word. Past that word, a
+/// graphql answer of errors with no data is the site's refusal, read
+/// by [`crate::reads_graphql::site_refused`]: the world's refusal has
+/// no place for GitHub's error type, so the log's line names the
+/// operation and the type, and never the error's message.
 fn persisted_limit(
     mapping: &routes::Mapping,
     operation: &str,
@@ -1611,7 +1615,16 @@ fn persisted_limit(
     mapping
         .route(operation)
         .filter(|route| route.kind == routes::Kind::Graphql)
-        .and_then(|_| crate::reads_graphql::spent_budget(&answer.headers, &answer.body))
+        .and_then(|_| {
+            crate::reads_graphql::spent_budget(&answer.headers, &answer.body).or_else(|| {
+                let (refusal, kind) = crate::reads_graphql::site_refused(&answer.body)?;
+                crate::wit_shell::tell(&format!(
+                    "{operation} refused by GitHub: {}",
+                    kind.as_deref().unwrap_or("an error of no named type")
+                ));
+                Some(Outcome::Refused(refusal))
+            })
+        })
 }
 
 /// The new ticket link a component answers before the host has named the

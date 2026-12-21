@@ -1661,8 +1661,10 @@ fn an_error_outside_the_issue_nodes_fails_the_walk_whole() {
 }
 
 /// An error whose place the read cannot name fails the read whole, as
-/// `data` refuses it today, and data that does not parse fails the
-/// read whole whatever the errors say: the read fails, recorded once.
+/// `data` refuses it today, and null data beside its errors fails the
+/// read whole whatever the errors say, as the site's refusal of the
+/// question, of the type it does not know: the read fails, recorded
+/// once.
 #[test]
 fn an_error_naming_no_place_the_read_can_name_fails_the_walk_whole() {
     let one = queue_node(1, no_labels(), no_events(), no_closers(), None, None);
@@ -1687,9 +1689,62 @@ fn an_error_naming_no_place_the_read_can_name_fails_the_walk_whole() {
         || handle.open_work(board_ask(any_filter()), 50),
     );
     let got = got.expect_err("null data is no answer whatever the errors say");
-    assert!(unread_as(&got, Unread::Malformed), "{got:?}");
+    assert_eq!(
+        word(&got),
+        outcome_word(Outcome::Refused(Refusal::Unknown)),
+        "{got:?}"
+    );
     assert_eq!(asked.len(), 1, "the answer is refused after the one ask");
     assert_eq!(Board::take_reports(&handle).len(), 1, "recorded once");
+}
+
+/// The open work's queue page answered `body` once: the world's
+/// outcome as one word, the lines the log was told, the asks, and the
+/// rows the handle recorded.
+fn open_work_answered(body: &[u8]) -> (String, Vec<String>, usize, usize) {
+    let _ = crate::wit_shell::told_lines();
+    let handle = Board::default();
+    let (got, asked) = through(vec![reply(body.to_vec())], || {
+        handle.open_work(board_ask(any_filter()), 50)
+    });
+    let got = word(&got.expect_err("no value"));
+    let rows = Board::take_reports(&handle).len();
+    (got, crate::wit_shell::told_lines(), asked.len(), rows)
+}
+
+/// A page past the site's `first` limit, GitHub's EXCESSIVE_PAGINATION
+/// with no data, on the open work's queue page is the read refused as
+/// invalid, never read as an answer that does not parse: asked once,
+/// the type told once beside the operation, recorded once.
+#[test]
+fn an_excessive_pagination_queue_page_is_refused_invalid() {
+    let (got, told, asked, rows) =
+        open_work_answered(super::handle::refused_answers::EXCESSIVE_PAGINATION);
+    assert_eq!(got, outcome_word(Outcome::Refused(Refusal::Invalid)));
+    assert_eq!(told, ["OpenWork refused by GitHub: EXCESSIVE_PAGINATION"]);
+    assert_eq!((asked, rows), (1, 1), "asked once, recorded once");
+}
+
+/// A type this copy does not know on the queue page is a refusal it
+/// does not know, its plain word told.
+#[test]
+fn an_unknown_type_on_the_queue_page_is_an_unknown_refusal() {
+    let (got, told, asked, rows) = open_work_answered(super::handle::refused_answers::UNKNOWN_KIND);
+    assert_eq!(got, outcome_word(Outcome::Refused(Refusal::Unknown)));
+    assert_eq!(told, ["OpenWork refused by GitHub: UNKNOWN_KIND"]);
+    assert_eq!((asked, rows), (1, 1), "asked once, recorded once");
+}
+
+/// A type that is no plain word on the queue page is a refusal of no
+/// named type, and nothing of the error reaches the log.
+#[test]
+fn a_type_that_is_no_plain_word_on_the_queue_page_is_unnamed() {
+    let (got, told, _, _) = open_work_answered(super::handle::refused_answers::NO_PLAIN_TYPE);
+    assert_eq!(got, outcome_word(Outcome::Refused(Refusal::Unknown)));
+    assert_eq!(
+        told,
+        ["OpenWork refused by GitHub: an error of no named type"]
+    );
 }
 
 /// The busy ticket reads its own events document back under the marks

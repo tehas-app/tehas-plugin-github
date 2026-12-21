@@ -3281,6 +3281,69 @@ fn reads_graphql_errors_of_another_type_refuse_once_and_spend_nothing() {
     );
 }
 
+// The site's refusal of a whole persisted answer, read over recordings
+// under `tests/recorded/refused/graphql`: errors at the top level with
+// no data are the refusal beside the type of the first error, when the
+// type is a plain word; the message is never handed on.
+
+/// The site's refusal read from a recording of `refused/graphql`.
+fn site_refused(name: &str) -> Option<(tehas_ports::Refusal, Option<String>)> {
+    reads_graphql::site_refused(&recorded(&format!("refused/graphql/{name}")))
+}
+
+/// A page or a cost past the site's limits is the invalid refusal, its
+/// type handed on.
+#[test]
+fn reads_graphql_a_limit_with_no_data_is_the_invalid_refusal_of_its_type() {
+    for (name, kind) in [
+        ("excessive-pagination.json", "EXCESSIVE_PAGINATION"),
+        ("resource-limits.json", "RESOURCE_LIMITS_EXCEEDED"),
+    ] {
+        assert_eq!(
+            site_refused(name),
+            Some((tehas_ports::Refusal::Invalid, Some(kind.to_string()))),
+            "{name}"
+        );
+    }
+}
+
+/// A type this copy does not know is the unknown refusal, its type
+/// handed on; a type that is no plain word is handed on as none.
+#[test]
+fn reads_graphql_an_unknown_or_unplain_type_is_the_unknown_refusal() {
+    assert_eq!(
+        site_refused("unknown-kind.json"),
+        Some((
+            tehas_ports::Refusal::Unknown,
+            Some("UNKNOWN_KIND".to_string())
+        ))
+    );
+    assert_eq!(
+        site_refused("no-plain-type.json"),
+        Some((tehas_ports::Refusal::Unknown, None))
+    );
+}
+
+/// The spent-budget word is no refusal of the site: it stays the
+/// spent pool [`reads_graphql::spent_budget`] reads.
+#[test]
+fn reads_graphql_a_rate_limited_answer_is_no_refusal_of_the_site() {
+    let (headers, body) = response("rate/graphql/limited-reset.answer");
+    assert_eq!(reads_graphql::site_refused(&body), None);
+    assert!(reads_graphql::spent_budget(&headers, &body).is_some());
+}
+
+/// An answer with data beside its errors is no refusal of the site,
+/// and its reader reads it as before; so is an answer with no errors.
+#[test]
+fn reads_graphql_data_beside_errors_is_no_refusal_of_the_site() {
+    assert_eq!(site_refused("partial.json"), None);
+    let (_, kept) = response("rate/graphql/kept.answer");
+    assert_eq!(reads_graphql::site_refused(&kept), None);
+    let (_, foreign) = response("rate/graphql/foreign-error.answer");
+    assert_eq!(reads_graphql::site_refused(&foreign), None);
+}
+
 // ------------------------------------------- the project an answer answers
 
 /// The recording with the answered project's stable id taken out: every
