@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+## v2.0.0-rc.2 (2026-12-21)
+
+The second release candidate of the plugin for tehas 2.2. It tells a GraphQL answer in which GitHub ran nothing as GitHub's refusal, and it lets a blueprint's body be read and given back. This release is published only after every Kani proof has passed on its commit. The interface between tehas and the plugin is that of v2.0.0-beta.1.
+
+### Changes
+
+Coming from v2.0.0-rc.1:
+
+- A GraphQL answer in which GitHub ran nothing and said why, with errors and no data, is told as a refusal and not as an answer that cannot be read. A page or a cost past GitHub's limits, such as `EXCESSIVE_PAGINATION`, is refused as invalid, any other error as an unknown refusal. The plugin's log names the operation and GitHub's error type, never the error's message (tehas-app/tehas-plugin-github#323).
+- In the open work, an issue whose own read was refused, by GitHub or by the host, answers that refusal. Before, it was told as cut, as if its answer were longer than its bound. The other issues still answer, and the refusal is recorded once for the read (tehas-app/tehas-plugin-github#323).
+- A blueprint's body, read and given back with a change, is edited and not refused, unless a marker of the blueprint stands amid its text, between lines of the text: such a body is still refused as unsupported after the read. Otherwise the markers the stored body holds are kept where they stood, and the marker of another item the read gave as text is taken back. A marker of ours the read did not give is still refused as invalid, before any request, or after the read alone for another item's marker the stored body does not hold as often. An edit over a stored body that holds marker syntax the edit could not give back, such as a marker in code or another item's marker left open, is refused as unsupported after the read, with nothing written. Where another item's marker stands in the body, a line end at the end of the text or a blank line at its start is not refused (tehas-app/tehas-plugin-github#325).
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one checks its sum before it uses it. How to update a host stands in the notes of that release.
+- This release needs tehas v2.2.0-beta.1 or later, as v2.0.0-rc.1 did.
+- Your GitHub App needs no permission that v2.0.0-rc.1 did not need.
+- A host that still has the names of 2.1, such as `TEHAS_GITHUB_APP_ID` and `github-app.pem`, is read by tehas 2.2, which gives a notice with the new name of each. Rename them before 2.3, which no longer reads them. The setup guide lists both names of each.
+
+### Known issues
+
+- GitHub's error type of such a refusal reaches only the plugin's log. The interface between tehas and the plugin has no place for it in a refusal, so tehas cannot say it (tehas-app/tehas-factory#5669).
+- An edit of a blueprint or a ticket whose body holds only its own markers is refused as invalid when the new text ends in a line end or starts with a blank line (tehas-app/tehas-plugin-github#328).
+- When GitHub asks for a pause while calls are left, the pause is read as a limit only where tehas passes the plugin the answer's date, as tehas v2.2.0-beta.3 and later do; on v2.2.0-beta.1 and beta.2 it is read as a server error that passes. Behind an industry, the date is the gateway's and not GitHub's, so the pause can end early (tehas-app/tehas-industry#3146).
+- A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000.
+- A history of an issue or a pull request, or a list, longer than one read of the plugin can take is refused as cut, never read in part; the factory then leaves such an issue out of its poll (tehas-app/tehas-plugin-github#301).
+- A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#319).
+- An issue that already waits for more than 30 others cannot be given a wait or have one taken away. A GitHub App installed for more than 30 accounts gets no facts at all (tehas-app/tehas-plugin-github#314).
+- An issue that was moved to another repository is told as unavailable, not as moved (tehas-app/tehas-plugin-github#314).
+- A project whose name begins with a dot, as `.github`, or ends in `.lock` gets no token, so a factory cannot work on it (tehas-app/tehas-plugin-github#310).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#320).
+- The pull request of a cycle is still opened by `gh` in its container, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5181, tehas-app/tehas-factory#5666).
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash, a backslash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+- Pictures and attached files of an issue in a private repository are not fetched.
+
 ## v2.0.0-rc.1 (2026-12-21)
 
 The first release candidate of the plugin for tehas 2.2. Its code is that of v2.0.0-beta.3, and this release is published only after every Kani proof has passed on its commit. The interface between tehas and the plugin is that of v2.0.0-beta.1.
