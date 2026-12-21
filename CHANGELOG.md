@@ -21,7 +21,7 @@ Coming from v2.0.0-beta.3:
 
 ### Known issues
 
-- A pause GitHub asks for is read as a limit when tehas passes the answer's date, as factory v2.2.0-beta.3 and later do and industry from v2.2.0-rc.1 (tehas-app/tehas-industry#3146).
+- When GitHub asks for a pause while calls are left, the pause is read as a limit only where tehas passes the plugin the answer's date, as tehas v2.2.0-beta.3 and later do; on v2.2.0-beta.1 and beta.2 it is read as a server error that passes. Behind an industry, the date is the gateway's and not GitHub's, so the pause can end early (tehas-app/tehas-industry#3146).
 - A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000.
 - A history of an issue or a pull request, or a list, longer than one read of the plugin can take is refused as cut, never read in part; the factory then leaves such an issue out of its poll (tehas-app/tehas-plugin-github#301).
 - A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#319).
