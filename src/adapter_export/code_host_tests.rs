@@ -869,7 +869,7 @@ fn name_the_project() {
 /// One page of the deltas' pull requests question, its next cursor
 /// beside it.
 fn delta_changes_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
-    serde_json::json!({"data": {"repository": {"pullRequests": {
+    serde_json::json!({"data": {"repository": {"databaseId": 7001, "pullRequests": {
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -892,6 +892,7 @@ fn delta_pr_node(number: u64, updated: &str) -> serde_json::Value {
         "additions": 3, "deletions": 1, "changedFiles": 1,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "editor": null, "mergedBy": null, "mergeCommit": null, "renames": {"nodes": []},
+        "body": format!("The work of change {number}."),
         "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": 0, "nodes": []}})
 }
