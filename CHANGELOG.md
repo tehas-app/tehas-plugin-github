@@ -23,14 +23,16 @@ Coming from v2.0.0-beta.3:
 
 - A pause GitHub asks for is read as a limit when tehas passes the answer's date, as factory v2.2.0-beta.3 and later do and industry from v2.2.0-rc.1 (tehas-app/tehas-industry#3146).
 - A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000.
+- A history of an issue or a pull request, or a list, longer than one read of the plugin can take is refused as cut, never read in part; the factory then leaves such an issue out of its poll (tehas-app/tehas-plugin-github#301).
 - A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#319).
 - An issue that already waits for more than 30 others cannot be given a wait or have one taken away. A GitHub App installed for more than 30 accounts gets no facts at all (tehas-app/tehas-plugin-github#314).
 - An issue that was moved to another repository is told as unavailable, not as moved (tehas-app/tehas-plugin-github#314).
 - A project whose name begins with a dot, as `.github`, or ends in `.lock` gets no token, so a factory cannot work on it (tehas-app/tehas-plugin-github#310).
 - A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#320).
 - The pull request of a cycle is still opened by `gh` in its container, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5181).
-- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash, a backslash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
 - The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+- Pictures and attached files of an issue in a private repository are not fetched.
 
 ## v2.0.0-beta.3 (2026-12-20)
 
