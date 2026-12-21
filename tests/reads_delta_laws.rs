@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
-use github_adapter::bindings::tehas::adapter::outcome::RefTicketKey;
+use github_adapter::bindings::tehas::adapter::outcome::{RefBlueprintNo, RefTicketKey};
 use github_adapter::reads_delta::{self, Of, Place};
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
@@ -166,9 +166,13 @@ fn instance() -> Instance {
 
 // The answer shapes, in the site's own words.
 
-/// One page of the issues connection of the deltas' question.
-fn issues_page(nodes: Vec<Value>, next: Option<&str>) -> Value {
+/// One page of the issues connection of the deltas' question, with
+/// the count the question selects: `total`, the count of the whole
+/// connection, the same on every page of one listing (the delta reads
+/// no count).
+fn issues_page(total: usize, nodes: Vec<Value>, next: Option<&str>) -> Value {
     json!({"data": {"repository": {"databaseId": 7001, "issues": {
+        "totalCount": total,
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -194,16 +198,20 @@ fn issue_node(number: u64, updated: &str, text: &str, closed: Option<&str>) -> V
         "subIssues": parts(vec![], 0)})
 }
 
-/// One page of the pull requests connection of the changes delta.
-fn changes_page(nodes: Vec<Value>, next: Option<&str>) -> Value {
-    json!({"data": {"repository": {"pullRequests": {
+/// One page of the pull requests connection of the changes delta, with
+/// the count the question selects: `total`, the count of the whole
+/// connection, the same on every page of one listing (the delta reads
+/// no count).
+fn changes_page(total: usize, nodes: Vec<Value>, next: Option<&str>) -> Value {
+    json!({"data": {"repository": {"databaseId": 7001, "pullRequests": {
+        "totalCount": total,
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
 }
 
-/// One pull request node of it, in the whole shape the document
-/// selects, open on a clean merge.
+/// One pull request node of it, with every field the document selects,
+/// open on a clean merge from a branch of this repository by a member.
 fn pr_node(number: u64, updated: &str) -> Value {
     json!({"number": number, "title": format!("Change {number}"),
         "url": format!("https://github.com/acme/widget/pull/{number}"),
@@ -217,7 +225,10 @@ fn pr_node(number: u64, updated: &str) -> Value {
         "mergedAt": null, "closedAt": null,
         "additions": 3, "deletions": 1, "changedFiles": 1,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
-        "editor": null, "mergedBy": null, "mergeCommit": null, "renames": {"nodes": []},
+        "authorAssociation": "MEMBER",
+        "editor": null, "mergedBy": null, "mergeCommit": null,
+        "headRepository": {"databaseId": 7001}, "renames": {"nodes": []},
+        "body": format!("The work of change {number}."),
         "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": 0, "nodes": []}})
 }
@@ -261,6 +272,7 @@ fn malformed<T: std::fmt::Debug>(got: Result<T, Outcome>) {
 #[test]
 fn the_ticket_delta_reads_its_issues_and_marks_the_second_it_got_to() {
     let page = issues_page(
+        2,
         vec![
             issue_node(7, S1, "Plain text.", None),
             issue_node(
@@ -311,7 +323,10 @@ fn the_ticket_delta_gives_each_ticket_its_parts_and_its_parent() {
     let mut child = issue_node(8, S2, "b", None);
     child["parent"] = json!({"number": 7, "repository": here});
     let read = |nodes: Vec<Value>| {
-        let mut host = Fake::default().with("deltas.issues", body(&issues_page(nodes, None)));
+        let mut host = Fake::default().with(
+            "deltas.issues",
+            body(&issues_page(nodes.len(), nodes, None)),
+        );
         reads_delta::tickets(&mut host, None, 5)
     };
 
@@ -365,6 +380,7 @@ fn the_ticket_delta_pages_by_its_cursor_and_reads_a_second_again_whole() {
     // one gives them one a pass, and each pass re-reads the list it got
     // to whole, skipping only the items already taken in its second.
     let page = issues_page(
+        3,
         vec![
             issue_node(7, S1, "a", None),
             issue_node(8, S2, "b", None),
@@ -401,14 +417,18 @@ fn the_ticket_delta_reads_on_past_a_page_by_its_cursor() {
             "deltas.issues",
             Ok(answered(
                 Vec::new(),
-                body(&issues_page(vec![issue_node(7, S1, "a", None)], Some("C1"))),
+                body(&issues_page(
+                    2,
+                    vec![issue_node(7, S1, "a", None)],
+                    Some("C1"),
+                )),
             )),
         )
         .answer(
             "deltas.issues",
             Ok(answered(
                 Vec::new(),
-                body(&issues_page(vec![issue_node(8, S2, "b", None)], None)),
+                body(&issues_page(2, vec![issue_node(8, S2, "b", None)], None)),
             )),
         );
     let delta = reads_delta::tickets(&mut host, None, 5).expect("both pages read");
@@ -433,7 +453,10 @@ fn the_delta_never_answers_the_cut_outcome_past_the_cap() {
     // delta's answer.
     let mut host = Fake::default().with(
         "deltas.issues",
+        // An endless list: its count stands past the twelve pages the
+        // cap reads.
         body(&issues_page(
+            1300,
             (1..=100)
                 .map(|n| issue_node(n, S1, "a", None))
                 .collect::<Vec<Value>>(),
@@ -534,7 +557,7 @@ fn the_delta_gives_oldest_first_and_an_item_before_a_comment_of_its_second() {
     let mut host = Fake::default()
         .with(
             "deltas.issues",
-            body(&issues_page(vec![issue_node(7, S2, "text", None)], None)),
+            body(&issues_page(1, vec![issue_node(7, S2, "text", None)], None)),
         )
         .with(
             "deltas.comments",
@@ -596,6 +619,46 @@ fn the_change_delta_takes_pull_request_comments_matched_by_the_issue_link() {
     assert_eq!(delta.next, format!("v1 changes i={T2}:9 c={T3}:502 p=-"));
 }
 
+/// The changes delta reads each change whole, as the other readers of
+/// a pull request node do: its body without its own markers, the
+/// blueprints that body says it closes, and the closing references
+/// read against the answered project's id, so an issue of this project
+/// is named here and not elsewhere.
+#[test]
+fn the_change_delta_reads_the_body_and_closes_of_this_project() {
+    let mut node = pr_node(9, S2);
+    node["body"] = json!("The work.\n\nCloses #7\n\n<!-- tehas:finish issue=9 result=opened -->");
+    node["closingIssuesReferences"] = json!({"totalCount": 2, "nodes": [
+        {"number": 7, "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+        {"number": 7, "repository": {"databaseId": 8002, "nameWithOwner": "octo/tools"}},
+    ]});
+    let mut host = Fake::default()
+        .with("deltas.changes", body(&changes_page(1, vec![node], None)))
+        .with("deltas.comments", body(&json!([])));
+    let delta = reads_delta::changes(&mut host, &instance(), None, 5).expect("the changes read");
+    assert_eq!(delta.changes.len(), 1);
+    let change = &delta.changes[0];
+    assert_eq!(change.no, "9");
+    let text = change.body.as_deref().expect("the change's body is read");
+    assert!(text.contains("Closes #7"), "the body is kept: {text:?}");
+    assert!(
+        !text.contains("tehas:"),
+        "the body is read without its own markers: {text:?}"
+    );
+    assert!(
+        matches!(change.says_closes.as_slice(), [RefBlueprintNo::Here(no)] if no == "7"),
+        "the body says it closes 7 of this project: {:?}",
+        change.says_closes
+    );
+    assert!(
+        matches!(change.closes.as_slice(), [RefBlueprintNo::Here(no), RefBlueprintNo::Elsewhere(at)]
+            if no == "7" && at.project == "octo/tools" && at.item == "7"),
+        "the reference to 7 of the answered project is named here, \
+         and 7 of another project stays elsewhere: {:?}",
+        change.closes
+    );
+}
+
 #[test]
 fn a_comment_of_an_unknown_absent_number_is_passed_over_by_one_ask() {
     // A comment naming a number the changes read did not reach: the
@@ -605,7 +668,7 @@ fn a_comment_of_an_unknown_absent_number_is_passed_over_by_one_ask() {
     let mut host = Fake::default()
         .with(
             "deltas.changes",
-            body(&changes_page(vec![pr_node(9, S2)], None)),
+            body(&changes_page(1, vec![pr_node(9, S2)], None)),
         )
         .with(
             "deltas.comments",
@@ -635,7 +698,7 @@ fn a_comment_of_another_project_is_passed_over_and_said_once() {
     let mut host = Fake::default()
         .with(
             "deltas.changes",
-            body(&changes_page(vec![pr_node(9, S2)], None)),
+            body(&changes_page(1, vec![pr_node(9, S2)], None)),
         )
         .with("deltas.comments", recorded("comments-foreign.json"));
     let delta = reads_delta::changes(&mut host, &instance(), None, 5).expect("the changes read");
@@ -671,7 +734,7 @@ fn a_comment_address_that_is_no_issue_address_makes_the_list_no_answer() {
     let mut host = Fake::default()
         .with(
             "deltas.issues",
-            body(&issues_page(vec![issue_node(7, S2, "a", None)], None)),
+            body(&issues_page(1, vec![issue_node(7, S2, "a", None)], None)),
         )
         .with("deltas.comments", body(&json!([row])));
     malformed(reads_delta::blueprints(&mut host, &instance(), None, 5));
@@ -684,7 +747,7 @@ fn a_full_page_of_one_second_reads_on_by_the_link_header() {
     let mut host = Fake::default()
         .with(
             "deltas.issues",
-            body(&issues_page(vec![issue_node(7, S2, "a", None)], None)),
+            body(&issues_page(1, vec![issue_node(7, S2, "a", None)], None)),
         )
         .answer(
             "deltas.comments",
@@ -729,7 +792,7 @@ fn the_comments_read_on_by_time_so_an_edit_meanwhile_is_not_lost() {
     let mut host = Fake::default()
         .with(
             "deltas.issues",
-            body(&issues_page(vec![issue_node(7, S2, "a", None)], None)),
+            body(&issues_page(1, vec![issue_node(7, S2, "a", None)], None)),
         )
         .answer(
             "deltas.comments",
@@ -776,14 +839,14 @@ fn the_change_delta_pages_on_by_its_cursor_and_resumes_at_its_page() {
             "deltas.changes",
             Ok(answered(
                 Vec::new(),
-                body(&changes_page(vec![pr_node(8, S1)], Some("Y3Vyc29yOjE="))),
+                body(&changes_page(2, vec![pr_node(8, S1)], Some("Y3Vyc29yOjE="))),
             )),
         )
         .answer(
             "deltas.changes",
             Ok(answered(
                 Vec::new(),
-                body(&changes_page(vec![pr_node(9, S2)], None)),
+                body(&changes_page(2, vec![pr_node(9, S2)], None)),
             )),
         );
     let delta = reads_delta::changes(&mut host, &instance(), None, 1).expect("one of two");
@@ -883,14 +946,14 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
             "deltas.changes",
             Ok(answered(
                 Vec::new(),
-                body(&changes_page(vec![pr_node(8, S1)], None)),
+                body(&changes_page(1, vec![pr_node(8, S1)], None)),
             )),
         )
         .answer(
             "deltas.changes",
             Ok(answered(
                 Vec::new(),
-                body(&changes_page(vec![pr_node(8, S1), pr_node(9, S2)], None)),
+                body(&changes_page(2, vec![pr_node(8, S1), pr_node(9, S2)], None)),
             )),
         )
         .answer("deltas.comments", Ok(answered(Vec::new(), body(&comment))))
@@ -941,7 +1004,12 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
 fn a_delta_that_says_more_is_never_empty() {
     let place = format!("v1 changes i={T1}:8 c=- p=-");
     let read = |second: Vec<Value>| {
-        let page = |nodes| Ok(answered(Vec::new(), body(&changes_page(nodes, None))));
+        let page = |nodes: Vec<Value>| {
+            Ok(answered(
+                Vec::new(),
+                body(&changes_page(nodes.len(), nodes, None)),
+            ))
+        };
         let comment = json!([comment_row(502, 9, "on the new shape", S3)]);
         let mut host = Fake::default()
             .answer("deltas.changes", page(vec![pr_node(8, S1)]))
@@ -967,7 +1035,12 @@ fn a_delta_that_says_more_is_never_empty() {
 #[test]
 fn a_blueprint_delta_that_says_more_is_never_empty() {
     let place = format!("v1 blueprints i={T1}:7 c=- p=-");
-    let page = |nodes| Ok(answered(Vec::new(), body(&issues_page(nodes, None))));
+    let page = |nodes: Vec<Value>| {
+        Ok(answered(
+            Vec::new(),
+            body(&issues_page(nodes.len(), nodes, None)),
+        ))
+    };
     let mut host = Fake::default()
         .answer("deltas.issues", page(vec![issue_node(7, S1, "a", None)]))
         .answer(
@@ -997,7 +1070,7 @@ fn a_read_from_no_cursor_applies_the_page_cap_before_reading_every_page() {
     // Twenty full pages of comments, none of them read whole.
     let mut host = Fake::default().with(
         "deltas.changes",
-        body(&changes_page(vec![pr_node(9, S1)], None)),
+        body(&changes_page(1, vec![pr_node(9, S1)], None)),
     );
     for page in 0..20u32 {
         let at = stamp(T0 + i64::from(page));
@@ -1046,7 +1119,7 @@ fn a_hundred_pages_of_passed_over_comments_do_not_stall_the_change_delta() {
     let mut host = Fake::default()
         .with(
             "deltas.changes",
-            body(&changes_page(vec![pr_node(9, S1)], None)),
+            body(&changes_page(1, vec![pr_node(9, S1)], None)),
         )
         .answer("pulls.get", Err(Outcome::NotFound));
     for page in 0..13u32 {

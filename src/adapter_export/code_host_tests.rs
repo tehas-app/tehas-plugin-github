@@ -867,9 +867,12 @@ fn name_the_project() {
 }
 
 /// One page of the deltas' pull requests question, its next cursor
-/// beside it.
-fn delta_changes_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
-    serde_json::json!({"data": {"repository": {"pullRequests": {
+/// beside it, with the count the question selects: `total`, the count
+/// of the whole connection, the same on every page of one listing (the
+/// delta reads no count).
+fn delta_changes_page(total: usize, nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
+    serde_json::json!({"data": {"repository": {"databaseId": 7001, "pullRequests": {
+        "totalCount": total,
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -877,7 +880,8 @@ fn delta_changes_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<
     .into_bytes()
 }
 
-/// One pull request node of it, open on a clean merge.
+/// One pull request node of it, with every field the question selects,
+/// open on a clean merge from a branch of this repository by a member.
 fn delta_pr_node(number: u64, updated: &str) -> serde_json::Value {
     serde_json::json!({"number": number, "title": format!("Change {number}"),
         "url": format!("https://github.com/acme/widget/pull/{number}"),
@@ -891,7 +895,10 @@ fn delta_pr_node(number: u64, updated: &str) -> serde_json::Value {
         "mergedAt": null, "closedAt": null,
         "additions": 3, "deletions": 1, "changedFiles": 1,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
-        "editor": null, "mergedBy": null, "mergeCommit": null, "renames": {"nodes": []},
+        "authorAssociation": "MEMBER",
+        "editor": null, "mergedBy": null, "mergeCommit": null,
+        "headRepository": {"databaseId": 7001}, "renames": {"nodes": []},
+        "body": format!("The work of change {number}."),
         "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": 0, "nodes": []}})
 }
@@ -917,7 +924,7 @@ fn delta_comment_row(id: u64, number: u64, text: &str, updated: &str) -> serde_j
 #[test]
 fn the_change_delta_takes_pull_requests_and_their_comments_alone() {
     name_the_project();
-    let page = delta_changes_page(vec![delta_pr_node(9, DELTA_S0)], None);
+    let page = delta_changes_page(1, vec![delta_pr_node(9, DELTA_S0)], None);
     let comments = serde_json::Value::Array(vec![
         delta_comment_row(501, 7, "On an issue, not a change.", DELTA_S1),
         delta_comment_row(502, 9, "On the pull request.", DELTA_S1),
@@ -1000,8 +1007,9 @@ fn the_change_delta_takes_pull_requests_and_their_comments_alone() {
 #[test]
 fn the_change_delta_resumes_at_the_page_its_cursor_holds() {
     name_the_project();
-    let first = delta_changes_page(vec![delta_pr_node(9, DELTA_S0)], Some("Y3Vyc29yOjE="));
+    let first = delta_changes_page(2, vec![delta_pr_node(9, DELTA_S0)], Some("Y3Vyc29yOjE="));
     let second = delta_changes_page(
+        2,
         vec![delta_pr_node(9, DELTA_S0), delta_pr_node(10, DELTA_S1)],
         None,
     );

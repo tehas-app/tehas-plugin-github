@@ -4540,7 +4540,8 @@ fn delta_issues_read(body: &[u8]) -> Read<(Vec<DeltaIssue>, Option<String>)> {
 
 /// One page of the deltas' pull requests question: the digests and the
 /// cursor of the next page, None where the list ends with this page.
-/// Each digest is as [`pull_of`] reads it, without the body.
+/// Each digest is as [`pull_with_body`] reads it, with its body and
+/// against the answered project's id.
 pub fn delta_changes(body: &[u8]) -> Got<(Vec<wit_site::ChangeDigest>, Option<String>)> {
     worded(delta_changes_read(body))
 }
@@ -4549,11 +4550,13 @@ pub fn delta_changes(body: &[u8]) -> Got<(Vec<wit_site::ChangeDigest>, Option<St
 fn delta_changes_read(body: &[u8]) -> Read<(Vec<wit_site::ChangeDigest>, Option<String>)> {
     let data = data(body)?;
     let repository = data.get("repository").filter(|r| !r.is_null())?;
+    // The document selects the project's id: an answer without it is no answer.
+    let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let pulls = repository.get("pullRequests").filter(|p| p.is_object())?;
     let (nodes, next) = take!(delta_page(pulls));
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
-        out.push(take!(pull_of(node, None)));
+        out.push(take!(pull_with_body(node, here)));
     }
     Some(Ok((out, next)))
 }
