@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-### Changes
-
-- A blueprint's body, read and given back with a change, is edited and not refused: the markers the stored body holds are kept where they stood, and the marker of another item the read gave as text is taken back. A marker of ours the read did not give is still refused, and so is an edit over a stored body that holds marker syntax the edit could not give back, such as a marker in code or another item's marker left open. Where another item's marker stands in the body, a line end at the end of the text or a blank line at its start is not refused (tehas-app/tehas-plugin-github#325).
-
 ## v2.0.0-rc.1 (2026-12-21)
 
 The first release candidate of the plugin for tehas 2.2. Its code is that of v2.0.0-beta.3, and this release is published only after every Kani proof has passed on its commit. The interface between tehas and the plugin is that of v2.0.0-beta.1.
