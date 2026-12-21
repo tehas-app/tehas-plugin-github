@@ -1763,10 +1763,15 @@ fn reads_graphql_the_open_work_read_holds_the_queue_page() {
         "the blocker count that is not its nodes fails its item alone"
     );
     let seven = got[0].1.as_ref().expect("the first item reads whole");
+    // The issue's notes are its blueprint's comments: not read, so
+    // empty, with the issue's count of none for more.
+    let comments = &seven.blueprints[0].comments;
+    assert_eq!(seven.blueprints[0].no, "7", "the issue's own blueprint");
     assert!(
-        seven.notes.items.is_empty() && seven.notes.more,
+        comments.items.is_empty() && !comments.more,
         "the notes are not read"
     );
+    assert!(seven.notes.items.is_empty() && !seven.notes.more);
     assert!(
         seven.ticket.history.items.is_empty() && seven.ticket.history.more,
         "the history is not read"

@@ -3469,10 +3469,12 @@ fn mentions_of(mentions: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo
 /// One open issue of the queue page as its work item, None when the item
 /// cannot be vouched whole; it then fails alone, not the page. The issue
 /// is its own blueprint; its text is kept cut as the queue asks and whole
-/// beside it, its notes, history and closing changes are what the plain
+/// beside it, its history and closing changes are what the plain
 /// document does not ask, so they stand as lists not read: empty, with the
-/// word for more, the factory's own `not_read`. The board reads the label
-/// ids, so a label the marks read cannot hold fails the item (#4049).
+/// word for more, the factory's own `not_read`. Its notes are its
+/// blueprint's comments, empty with the comments count for more, and the
+/// item's own notes stay empty ([`ticket_comments`]). The board reads
+/// the label ids, so a label the marks read cannot hold fails the item (#4049).
 /// The state a reader of the whole-work-item documents asks its rows to
 /// stand in: the open state (the open work queue and the ticket reads),
 /// the closed state (`BoardClosed`), or every state (`BoardTarget`). A
@@ -3496,6 +3498,21 @@ impl ItemState {
                 | (ItemState::Closed, wit::TicketState::Closed(_))
                 | (ItemState::Every, _)
         )
+    }
+}
+
+/// The comments a ticket's notes are held in, as the ports' contract
+/// reads them (`WorkItem::ticket_comments`): where the ticket and its
+/// blueprint are one item, the blueprint of the ticket's own number, its
+/// comments; else the item's notes. An issue is always one item with its
+/// blueprint, so its note window goes there and the notes stay empty.
+pub(crate) fn ticket_comments(work: &mut wit_site::WorkItem) -> &mut wit_site::TookComment {
+    let wit_site::TicketKey::Number(no) = &work.ticket.digest.key else {
+        return &mut work.notes;
+    };
+    match work.blueprints.iter_mut().find(|b| &b.no == no) {
+        Some(same) => &mut same.comments,
+        None => &mut work.notes,
     }
 }
 
@@ -3623,9 +3640,11 @@ pub(crate) fn work_item_in(
     };
     Some(Ok(wit_site::WorkItem {
         ticket,
+        // The issue and its blueprint are one item: its notes are the
+        // blueprint's comments ([`ticket_comments`]), and these stay empty.
         notes: wit_site::TookComment {
             items: Vec::new(),
-            more: true,
+            more: false,
         },
         blueprints: vec![blueprint],
         changes: wit::TookChangeDigest {

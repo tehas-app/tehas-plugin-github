@@ -589,8 +589,9 @@ fn queue_page(
 /// document asked beside it. A part the one answer cannot vouch whole
 /// fails this item alone, with its own word. `notes` says the document
 /// asked the newest notes of every ticket: the page's notes connection
-/// answers `work.notes`, the older side of a ticket's notes told by the
-/// window's word, never cut for their number.
+/// answers the issue's notes, its own blueprint's comments
+/// ([`crate::reads_graphql::ticket_comments`]), the older side of a
+/// ticket's notes told by the window's word, never cut for their number.
 fn item_of(
     node: &Value,
     here: Option<u64>,
@@ -603,7 +604,7 @@ fn item_of(
     if notes {
         let comments = node.get("comments").filter(|c| !c.is_null())?;
         let window = take!(notes_window(comments, &work.ticket.digest.link));
-        work.notes = wit_site::TookComment {
+        *reads_graphql::ticket_comments(&mut work) = wit_site::TookComment {
             items: window.items,
             more: window.more,
         };

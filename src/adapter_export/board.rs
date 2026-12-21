@@ -1,6 +1,6 @@
 use super::tickets::{filter_carried, Carries};
 use super::*;
-use crate::reads_graphql::FilesPage;
+use crate::reads_graphql::{ticket_comments, FilesPage};
 use crate::reads_rest::issue::{Answered, Ask};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -988,7 +988,7 @@ impl Aparts<'_> {
             }
             if let QueueEntry::Whole(work) = &mut item.entry {
                 match self.notes_apart(&item.number, &work.ticket.digest.link)? {
-                    Ok(took) => work.notes = took,
+                    Ok(took) => *ticket_comments(work) = took,
                     Err(word) => item.entry = word,
                 }
             }
@@ -1268,7 +1268,8 @@ fn holds(item: QueueEntry, ask: &wit_site::BoardAsk) -> QueueEntry {
     // The notes the page twin holds, kept to the ask's window; the
     // whole depth carries what its walk gathered, unwindowed.
     if let NotesAsk::Window { keep, cut } = notes_of(ask) {
-        work.notes = hold_notes(&work.notes, keep, cut);
+        let notes = ticket_comments(&mut work);
+        *notes = hold_notes(notes, keep, cut);
     }
     if history_asked(ask) {
         match take_history(&work.ticket.history, ask) {
@@ -1714,12 +1715,12 @@ impl wit_site::GuestBoard for Board {
                         more: notes.more,
                     }
                 };
-                work.notes = hold_notes(&took, keep, cut);
+                *ticket_comments(&mut work) = hold_notes(&took, keep, cut);
             }
             NotesAsk::All => {
                 let link = work.ticket.digest.link.clone();
                 let most = host.calls_left();
-                work.notes = notes_walk(&mut host, &number, &link, most)
+                *ticket_comments(&mut work) = notes_walk(&mut host, &number, &link, most)
                     .map_err(|outcome| self.recorded("board", outcome))?;
             }
         }
