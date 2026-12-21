@@ -576,6 +576,21 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_window_the_newest_page_fills_reads_a_long_history_whole",
     "the_history_last_window_stands_behind_its_own_gate",
     "the_ticket_with_a_window_of_history_stands_behind_its_own_gate",
+    // The site's refusal of a whole persisted answer (tehas-app/tehas-
+    // plugin-github#323): errors at the top level with no data, beside
+    // the spent-budget word and a partial answer, composed under
+    // tests/recorded/refused/graphql; no exchange of a document holds
+    // an answer in which GitHub ran nothing.
+    "an_excessive_pagination_answer_of_recent_tickets_is_refused_invalid",
+    "a_resource_limits_answer_of_recent_tickets_is_refused_invalid",
+    "an_unknown_type_of_recent_tickets_is_an_unknown_refusal",
+    "a_type_that_is_no_plain_word_is_an_unnamed_refusal",
+    "a_rate_limited_answer_of_recent_tickets_stays_spent",
+    "a_partial_answer_of_recent_tickets_reads_as_before",
+    "an_excessive_pagination_queue_page_is_refused_invalid",
+    "an_unknown_type_on_the_queue_page_is_an_unknown_refusal",
+    "a_type_that_is_no_plain_word_on_the_queue_page_is_unnamed",
+    "an_apart_read_the_site_refuses_is_that_tickets_refusal_never_its_cut",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

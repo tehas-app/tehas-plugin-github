@@ -545,15 +545,19 @@ struct QueueShape<'a> {
 }
 
 /// One item of the walked queue as the read answers it: whole, the
-/// ports' unread word for that item alone, or the site's word that the
+/// ports' unread word for that item alone, the site's word that the
 /// actor may not read the issue, where the error lying under its node
-/// said FORBIDDEN.
+/// said FORBIDDEN, or the refusal of its own apart read.
 enum QueueEntry {
     /// The item as the read answers it, boxed to keep the word's side
     /// of the entry small.
     Whole(Box<wit_site::WorkItem>),
     Unread(Unread),
     Forbidden,
+    /// The request of the item's own apart read was refused, by the host
+    /// or by the site: the refusal it got, never a cut, which would say
+    /// its answer is longer than its bound.
+    Refused(Refusal),
 }
 
 /// One walk of the queue: every page pins its count to the first
@@ -985,7 +989,7 @@ impl Aparts<'_> {
             if let QueueEntry::Whole(work) = &mut item.entry {
                 match self.notes_apart(&item.number, &work.ticket.digest.link)? {
                     Ok(took) => work.notes = took,
-                    Err(word) => item.entry = QueueEntry::Unread(word),
+                    Err(word) => item.entry = word,
                 }
             }
         }
@@ -1016,7 +1020,7 @@ impl Aparts<'_> {
                 work.ticket.history = took;
                 QueueEntry::Whole(Box::new(work))
             }
-            Err(word) => QueueEntry::Unread(word),
+            Err(word) => word,
         })
     }
 
@@ -1027,10 +1031,10 @@ impl Aparts<'_> {
         &mut self,
         number: &str,
         link: &str,
-    ) -> Result<Got<wit_site::TookComment>, Outcome> {
+    ) -> Result<Result<wit_site::TookComment, QueueEntry>, Outcome> {
         let most = self.pages_left();
         if most == 0 {
-            return Ok(Err(Unread::Cut));
+            return Ok(Err(QueueEntry::Unread(Unread::Cut)));
         }
         let got = if matches!(notes_of(self.ask), NotesAsk::All) {
             notes_walk(self.host, number, link, most)
@@ -1041,7 +1045,7 @@ impl Aparts<'_> {
             })
         };
         Ok(self.own_word(number, got)?.map_err(|word| match word {
-            Unread::TooLarge => Unread::Cut,
+            QueueEntry::Unread(Unread::TooLarge) => QueueEntry::Unread(Unread::Cut),
             word => word,
         }))
     }
@@ -1049,28 +1053,34 @@ impl Aparts<'_> {
     /// One apart read's answer, its failure as that ticket's own word
     /// where it is one: an unread word as it stands; the site's word that
     /// it holds no such issue, which disagrees with the page that named
-    /// it, as inconsistent; a refused request as the ticket's cut, the
+    /// it, as inconsistent; a refused request, by the host or by the
+    /// site, as the ticket's refusal of that kind and never its cut, the
     /// refusal recorded once for the read. A timeout, a site that does
-    /// not answer and a spent limit are the ticket's cut too, recorded,
+    /// not answer and a spent limit are the ticket's cut, recorded,
     /// and no further apart read is asked: the queue was read whole
     /// before them, so its other issues stand. The actor signed out or
     /// forbidden is no ticket's word and ends the read: an issue moved or
     /// deleted is no such issue or an error in the answer, never a denial
     /// of the request. A report has no place for the issue, so the log's
     /// line names the one whose read was forbidden.
-    fn own_word<T>(&mut self, number: &str, got: Result<T, Outcome>) -> Result<Got<T>, Outcome> {
+    fn own_word<T>(
+        &mut self,
+        number: &str,
+        got: Result<T, Outcome>,
+    ) -> Result<Result<T, QueueEntry>, Outcome> {
         let outcome = match got {
             Ok(value) => return Ok(Ok(value)),
             Err(outcome) => outcome,
         };
         match outcome {
-            Outcome::Unread(word) => return Ok(Err(word)),
-            Outcome::NotFound => return Ok(Err(Unread::Inconsistent)),
-            Outcome::Refused(_) => {
+            Outcome::Unread(word) => return Ok(Err(QueueEntry::Unread(word))),
+            Outcome::NotFound => return Ok(Err(QueueEntry::Unread(Unread::Inconsistent))),
+            Outcome::Refused(refusal) => {
                 if !self.refused {
                     self.refused = true;
                     self.board.recorded("board", outcome);
                 }
+                return Ok(Err(QueueEntry::Refused(refusal)));
             }
             Outcome::Unavailable { .. } | Outcome::Spent { .. } => {
                 self.stopped = true;
@@ -1085,7 +1095,7 @@ impl Aparts<'_> {
                 return Err(outcome);
             }
         }
-        Ok(Err(Unread::Cut))
+        Ok(Err(QueueEntry::Unread(Unread::Cut)))
     }
 }
 
@@ -1282,7 +1292,7 @@ fn holds(item: QueueEntry, ask: &wit_site::BoardAsk) -> QueueEntry {
 fn keeps(item: &QueueEntry, filter: &wit_site::Filter) -> bool {
     match item {
         QueueEntry::Whole(work) => stands(work, filter),
-        QueueEntry::Unread(_) | QueueEntry::Forbidden => true,
+        QueueEntry::Unread(_) | QueueEntry::Forbidden | QueueEntry::Refused(_) => true,
     }
 }
 
@@ -1638,6 +1648,9 @@ impl wit_site::GuestBoard for Board {
                         }
                         QueueEntry::Forbidden => {
                             Err(crate::bindings::outcome_to_world(Outcome::Forbidden))
+                        }
+                        QueueEntry::Refused(refusal) => {
+                            Err(crate::bindings::outcome_to_world(Outcome::Refused(refusal)))
                         }
                     };
                     (wit_site::TicketKey::Number(number), answer)

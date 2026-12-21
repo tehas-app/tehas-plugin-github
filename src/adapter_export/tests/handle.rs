@@ -1198,6 +1198,137 @@ fn a_whole_list_past_its_bound_is_cut() {
     assert!(unread_as(&got.expect_err("malformed"), Unread::Malformed));
 }
 
+// The site's refusal of a whole persisted answer: an answer of 200 whose
+// errors stand at the top level with no data is GitHub's word that it
+// ran nothing, and the read is refused for it, never read as an answer
+// that does not parse. The world's refusal holds no word, so the error's
+// type goes to the log's line, and its message nowhere.
+
+/// The recorded answers of `tests/recorded/refused/graphql`.
+pub(crate) mod refused_answers {
+    pub(crate) const EXCESSIVE_PAGINATION: &[u8] =
+        include_bytes!("../../../tests/recorded/refused/graphql/excessive-pagination.json");
+    pub(crate) const RESOURCE_LIMITS: &[u8] =
+        include_bytes!("../../../tests/recorded/refused/graphql/resource-limits.json");
+    pub(crate) const UNKNOWN_KIND: &[u8] =
+        include_bytes!("../../../tests/recorded/refused/graphql/unknown-kind.json");
+    pub(crate) const NO_PLAIN_TYPE: &[u8] =
+        include_bytes!("../../../tests/recorded/refused/graphql/no-plain-type.json");
+    pub(crate) const PARTIAL: &[u8] =
+        include_bytes!("../../../tests/recorded/refused/graphql/partial.json");
+}
+
+/// The recent tickets read answered `body` once, on a named instance:
+/// the world's outcome as one word, the lines the log was told, and the
+/// rows the handle recorded.
+fn recent_answered(body: &[u8]) -> (String, Vec<String>, usize) {
+    name_the_instance();
+    let _ = crate::wit_shell::told_lines();
+    let handle = Tickets::default();
+    let (got, asked) = through(vec![answered(200, &[], body)], || {
+        handle.recent(any_filter(), 1)
+    });
+    assert_eq!(asked.len(), 1, "one ask, never asked again");
+    let got = word(&got.expect_err("no value"));
+    let rows = Tickets::take_reports(&handle).len();
+    (got, crate::wit_shell::told_lines(), rows)
+}
+
+/// The world's word of a refusal.
+fn refused_word(refusal: Refusal) -> String {
+    word(&crate::bindings::outcome_to_world(Outcome::Refused(
+        refusal,
+    )))
+}
+
+/// A page past the site's `first` limit: GitHub's EXCESSIVE_PAGINATION
+/// with no data is the read refused as invalid, the type told once on
+/// the log beside the operation, and recorded once.
+#[test]
+fn an_excessive_pagination_answer_of_recent_tickets_is_refused_invalid() {
+    let (got, told, rows) = recent_answered(refused_answers::EXCESSIVE_PAGINATION);
+    assert_eq!(got, refused_word(Refusal::Invalid));
+    assert_eq!(
+        told,
+        ["SearchIssues refused by GitHub: EXCESSIVE_PAGINATION"]
+    );
+    assert_eq!(rows, 1, "recorded once");
+}
+
+/// A cost past the site's limits, with a null data beside it, is the
+/// same refusal, its own type told.
+#[test]
+fn a_resource_limits_answer_of_recent_tickets_is_refused_invalid() {
+    let (got, told, rows) = recent_answered(refused_answers::RESOURCE_LIMITS);
+    assert_eq!(got, refused_word(Refusal::Invalid));
+    assert_eq!(
+        told,
+        ["SearchIssues refused by GitHub: RESOURCE_LIMITS_EXCEEDED"]
+    );
+    assert_eq!(rows, 1, "recorded once");
+}
+
+/// A type this copy does not know is a refusal it does not know, its
+/// plain word told all the same.
+#[test]
+fn an_unknown_type_of_recent_tickets_is_an_unknown_refusal() {
+    let (got, told, _) = recent_answered(refused_answers::UNKNOWN_KIND);
+    assert_eq!(got, refused_word(Refusal::Unknown));
+    assert_eq!(told, ["SearchIssues refused by GitHub: UNKNOWN_KIND"]);
+}
+
+/// A type that is no plain word is a refusal of no named type: the
+/// line names no type, and nothing of the type or the message, which
+/// may carry names, reaches the log.
+#[test]
+fn a_type_that_is_no_plain_word_is_an_unnamed_refusal() {
+    let (got, told, _) = recent_answered(refused_answers::NO_PLAIN_TYPE);
+    assert_eq!(got, refused_word(Refusal::Unknown));
+    assert_eq!(
+        told,
+        ["SearchIssues refused by GitHub: an error of no named type"]
+    );
+    assert!(told.iter().all(|line| !line.contains("acme")), "{told:?}");
+}
+
+/// The spent-budget word stays the priced pool spent until the reset,
+/// though no data stands beside it, and no refusal is told.
+#[test]
+fn a_rate_limited_answer_of_recent_tickets_stays_spent() {
+    name_the_instance();
+    let _ = crate::wit_shell::told_lines();
+    let body =
+        br#"{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}"#;
+    let headers = [
+        ("x-ratelimit-remaining", "0"),
+        ("x-ratelimit-reset", "1797500000"),
+    ];
+    let (got, _) = through(vec![answered(200, &headers, body)], || {
+        Tickets::default().recent(any_filter(), 1)
+    });
+    let spent = word(&crate::bindings::outcome_to_world(Outcome::Spent {
+        pool: Pool::Priced,
+        until: tehas_ports::At::new(1797500000),
+    }));
+    assert_eq!(word(&got.expect_err("spent")), spent);
+    assert!(crate::wit_shell::told_lines().is_empty(), "no refusal told");
+}
+
+/// An answer with data beside its errors is no refusal of the site: it
+/// reads as it always read, the answer that does not parse, and no
+/// refusal is told.
+#[test]
+fn a_partial_answer_of_recent_tickets_reads_as_before() {
+    let (got, told, _) = recent_answered(refused_answers::PARTIAL);
+    assert!(
+        got == word(&crate::bindings::outcome_to_world(Outcome::Unread(
+            Unread::Malformed
+        ))),
+        "{got}"
+    );
+    assert!(told.is_empty(), "{told:?}");
+}
+
 /// The batch reads answer the keys asked: alias i is the i-th asked
 /// key, and each asked key has exactly one answer, in the order asked.
 /// A null alias that carries a NOT_FOUND error scoped to its own path

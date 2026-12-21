@@ -1,0 +1,1 @@
+{"data":{"search":{"pageInfo":{"hasNextPage":false},"nodes":[]}},"errors":[{"type":"EXCESSIVE_PAGINATION","path":["search"],"message":"Requesting 101 records on the `search` connection exceeds the `first` limit of 100 records."}]}
