@@ -849,7 +849,7 @@ fn edit_over(stored: &str, body: &str) -> (Result<String, Outcome>, Counting) {
 /// tehas-app/tehas-plugin-github#325: a stored body that holds marker
 /// syntax the read leaves in its text and the edit could not give back
 /// (a wrapper in a code span or a quote, another item's wrapper left
-/// open) is `Unsupported` after the read, with no PATCH, as before the
+/// open, an industry wrapper on a later line) is `Unsupported` after the read, with no PATCH, as before the
 /// read-back edit: the PATCH would take those bytes out. Every case is
 /// tried before the law fails, so a failure names each one.
 #[test]
@@ -861,6 +861,8 @@ fn a_stored_body_with_marker_syntax_the_edit_cannot_give_back_is_unsupported() {
         "Do it.\n\n> <!-- tehas:finish issue=8 result=opened -->",
         "<!-- tehas:link blueprint=7 -->\nDo it.\n\n`<!-- tehas:finish issue=8 result=opened -->`",
         "<!-- tehas:link blueprint=7 -->\nDo it.\n\n<!-- tehas:finish issue=8 result=opened",
+        "Do it.\n\n<!-- industry:hold -->",
+        "<!-- tehas:link blueprint=7 -->\nDo it.\n\n<!-- industry:hold -->",
     ] {
         let (got, fake) = edit_over(stored, "New");
         if got != unsupported() || methods(&fake) != ["GET"] {
