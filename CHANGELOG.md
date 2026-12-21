@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## v2.0.0-rc.1 (2026-12-21)
+
+The first release candidate of the plugin for tehas 2.2. Its code is that of v2.0.0-beta.3, and this release is published only after every Kani proof has passed on its commit. The interface between tehas and the plugin is that of v2.0.0-beta.1.
+
+### Changes
+
+Coming from v2.0.0-beta.3:
+
+- The plugin's version is 2.0.0-rc.1. Nothing else changes.
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one checks its sum before it uses it. How to update a host stands in the notes of that release.
+- This release needs tehas v2.2.0-beta.1 or later, as v2.0.0-beta.3 did.
+- Your GitHub App needs no permission that v2.0.0-beta.3 did not need.
+- A host that still has the names of 2.1, such as `TEHAS_GITHUB_APP_ID` and `github-app.pem`, is read by tehas 2.2, which gives a notice with the new name of each. Rename them before 2.3, which no longer reads them. The setup guide lists both names of each.
+
+### Known issues
+
+- When GitHub asks for a pause while calls are left, the pause is read as a limit only where tehas passes the plugin the answer's date, as tehas v2.2.0-beta.3 and later do; on v2.2.0-beta.1 and beta.2 it is read as a server error that passes. Behind an industry, the date is the gateway's and not GitHub's, so the pause can end early (tehas-app/tehas-industry#3146).
+- A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000.
+- A history of an issue or a pull request, or a list, longer than one read of the plugin can take is refused as cut, never read in part; the factory then leaves such an issue out of its poll (tehas-app/tehas-plugin-github#301).
+- A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#319).
+- An issue that already waits for more than 30 others cannot be given a wait or have one taken away. A GitHub App installed for more than 30 accounts gets no facts at all (tehas-app/tehas-plugin-github#314).
+- An issue that was moved to another repository is told as unavailable, not as moved (tehas-app/tehas-plugin-github#314).
+- A project whose name begins with a dot, as `.github`, or ends in `.lock` gets no token, so a factory cannot work on it (tehas-app/tehas-plugin-github#310).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#320).
+- The pull request of a cycle is still opened by `gh` in its container, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5181).
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash, a backslash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+- Pictures and attached files of an issue in a private repository are not fetched.
+
 ## v2.0.0-beta.3 (2026-12-20)
 
 The third beta of the plugin for tehas 2.2. Lists that held one odd entry are read, a long history is read whole, searches and lists take more, and the waits, parts and labels of a ticket are held as GitHub gives them. The interface between tehas and the plugin is that of v2.0.0-beta.1. For test hosts only.
