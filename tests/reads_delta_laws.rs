@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
-use github_adapter::bindings::tehas::adapter::outcome::RefTicketKey;
+use github_adapter::bindings::tehas::adapter::outcome::{RefBlueprintNo, RefTicketKey};
 use github_adapter::reads_delta::{self, Of, Place};
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
@@ -196,7 +196,7 @@ fn issue_node(number: u64, updated: &str, text: &str, closed: Option<&str>) -> V
 
 /// One page of the pull requests connection of the changes delta.
 fn changes_page(nodes: Vec<Value>, next: Option<&str>) -> Value {
-    json!({"data": {"repository": {"pullRequests": {
+    json!({"data": {"repository": {"databaseId": 7001, "pullRequests": {
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
         "nodes": nodes,
     }}}})
@@ -218,6 +218,7 @@ fn pr_node(number: u64, updated: &str) -> Value {
         "additions": 3, "deletions": 1, "changedFiles": 1,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "editor": null, "mergedBy": null, "mergeCommit": null, "renames": {"nodes": []},
+        "body": format!("The work of change {number}."),
         "labels": {"totalCount": 0, "nodes": []},
         "closingIssuesReferences": {"totalCount": 0, "nodes": []}})
 }
@@ -594,6 +595,43 @@ fn the_change_delta_takes_pull_request_comments_matched_by_the_issue_link() {
         "the comment names a change this pass read: nothing to ask it for"
     );
     assert_eq!(delta.next, format!("v1 changes i={T2}:9 c={T3}:502 p=-"));
+}
+
+/// The changes delta reads each change whole, as the other readers of
+/// a pull request node do: its body without its own markers, the
+/// blueprints that body says it closes, and the closing references
+/// read against the answered project's id, so an issue of this project
+/// is named here and not elsewhere.
+#[test]
+fn the_change_delta_reads_the_body_and_closes_of_this_project() {
+    let mut node = pr_node(9, S2);
+    node["body"] = json!("The work.\n\nCloses #7\n\n<!-- tehas:finish issue=9 result=opened -->");
+    node["closingIssuesReferences"] = json!({"totalCount": 1, "nodes": [
+        {"number": 7, "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}},
+    ]});
+    let mut host = Fake::default()
+        .with("deltas.changes", body(&changes_page(vec![node], None)))
+        .with("deltas.comments", body(&json!([])));
+    let delta = reads_delta::changes(&mut host, &instance(), None, 5).expect("the changes read");
+    assert_eq!(delta.changes.len(), 1);
+    let change = &delta.changes[0];
+    assert_eq!(change.no, "9");
+    let text = change.body.as_deref().expect("the change's body is read");
+    assert!(text.contains("Closes #7"), "the body is kept: {text:?}");
+    assert!(
+        !text.contains("tehas:"),
+        "the body is read without its own markers: {text:?}"
+    );
+    assert!(
+        matches!(change.says_closes.as_slice(), [RefBlueprintNo::Here(no)] if no == "7"),
+        "the body says it closes 7 of this project: {:?}",
+        change.says_closes
+    );
+    assert!(
+        matches!(change.closes.as_slice(), [RefBlueprintNo::Here(no)] if no == "7"),
+        "the reference to 7 of the answered project is named here: {:?}",
+        change.closes
+    );
 }
 
 #[test]
