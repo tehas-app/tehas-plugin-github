@@ -11,7 +11,13 @@
 //! - `open`, `edit` and `comment` carry no marker. Markers given are
 //!   `Refused(Unsupported)`, a text that holds our marker syntax is
 //!   `Refused(Invalid)`, and `edit` refuses every marker edit; each with
-//!   nothing sent (bw.rs:30-36, 60-64, 126-129).
+//!   nothing sent (bw.rs:30-36, 60-64, 126-129). The one exception is
+//!   `edit`'s text: it may give back, whole, a marker of another item
+//!   that the stored body holds, as the read gave it in the body's text
+//!   (tehas-app/tehas-plugin-github#325). Since the read gives that
+//!   marker as text, the edit may also leave it out: with no marker of
+//!   the blueprint's own in the stored body, an edit can drop another
+//!   item's marker that the stored body holds.
 //! - `edit` and `comment` read the issue first, `edit_comment` the
 //!   comment. A read that fails is its outcome with nothing sent; a pull
 //!   request is `NotFound`; an answer of another issue, comment or
