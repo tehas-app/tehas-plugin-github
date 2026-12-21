@@ -421,6 +421,115 @@ pub fn edit_body(
     edit_parts(body, text, edit, item).map(|b| b.map(|c| (c.bytes(), c.field())))
 }
 
+/// The other items' markers `text` holds whole, read as a text of the
+/// item `item` ([`crate::reads_rest::others_of`]), and the pieces of
+/// `text` beside them. A wrapper of another item left open, with no
+/// close, stays in a piece.
+fn others_split(text: &str, item: u64) -> (Vec<&str>, Vec<&str>) {
+    let mut others = Vec::new();
+    let mut pieces = Vec::new();
+    let mut from = 0;
+    for (s, e) in crate::reads_rest::others_of(text, item) {
+        let words = &text[s..e];
+        if !words.ends_with("-->") || wrappers(words) != 1 {
+            continue;
+        }
+        pieces.push(&text[from..s]);
+        others.push(words);
+        from = e;
+    }
+    pieces.push(&text[from..]);
+    (others, pieces)
+}
+
+/// The guard of a blueprint's new body before any request: no marker
+/// syntax but other items' markers, each whole. The port's
+/// `Blueprint.body` is "without our markers: they are in `markers`",
+/// and the reader of the item keeps another item's marker in the text
+/// (the factory's `markers::read(body, Some(item))`): it is no marker of
+/// this blueprint, so it is the blueprint's text, and the edit takes it
+/// back as the read gave it. Every other wrapper of ours, a marker of
+/// this item, a bare one or one in a quote or code, is
+/// `Refused(Invalid)` as before ([`foreign_text`]); whether the stored
+/// body holds each other item's marker is for [`edit_text`].
+pub fn guard_text_of(text: &str, item: u64) -> Did<()> {
+    let (_, pieces) = others_split(text, item);
+    if pieces.iter().any(|p| foreign_text(p))
+        || !crate::reads_rest::read_markers_of(text, Some(item))
+            .1
+            .is_empty()
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// The body a blueprint's edit of its text alone leaves, no marker
+/// named (`BlueprintWrites::edit`: "Markers not named in `markers` are
+/// kept"): `text` in place of the text the read gave, every marker of
+/// the item the stored `body` holds kept where it stood, as the site
+/// holds it. None when the body would not change.
+///
+/// - A body with no marker of the item is `text` itself, as given.
+/// - A body and a text with no other item's marker go by [`edit_body`],
+///   the one edit of a marked body, byte equal to the factory's
+///   `markers::edit`.
+/// - Where other items' markers stand, each one `text` holds is one the
+///   stored body holds, as often, or the text forges it:
+///   `Refused(Invalid)`. The text the read gave is replaced where it
+///   stands once in the body, the rest kept as the site's bytes; the
+///   whole must read back as `text` and the same markers, or it is
+///   `Refused(Unsupported)`.
+pub fn edit_text(body: &str, text: &str, item: u64) -> Did<Option<(String, Field)>> {
+    guard_text_of(text, item)?;
+    let (held, _) = others_split(body, item);
+    let (given, _) = others_split(text, item);
+    let forged = given.iter().any(|w| {
+        given.iter().filter(|g| *g == w).count() > held.iter().filter(|h| *h == w).count()
+    });
+    if forged {
+        return Err(invalid());
+    }
+    let (stored, own) = crate::reads_rest::read_markers_of(body, Some(item));
+    if own.is_empty() {
+        return Ok(Some((text.to_string(), Field::Given(text.to_string()))));
+    }
+    if held.is_empty() && given.is_empty() {
+        let none = wit_site::MarkerEdit {
+            set: Vec::new(),
+            drop: Vec::new(),
+        };
+        return edit_body(body, Some(text), &none, item);
+    }
+    let unsupported = || Outcome::Refused(Refusal::Unsupported);
+    if kept(text) != text {
+        return Err(invalid());
+    }
+    let s = once(body, &stored).ok_or_else(unsupported)?;
+    let e = s + stored.len();
+    let out = Composed(vec![
+        Part::Site(body[..s].to_string()),
+        Part::Call(text.to_string()),
+        Part::Site(body[e..].to_string()),
+    ]);
+    let bytes = out.bytes();
+    if bytes == body {
+        return Ok(None);
+    }
+    let (after_text, after) = crate::reads_rest::read_markers_of(&bytes, Some(item));
+    let same = after.len() == own.len()
+        && after.iter().zip(&own).all(|(b, m)| {
+            render(b).is_some() && render(m).is_some() && words_of_marker(b) == words_of_marker(m)
+        });
+    if !same || words_of(&after_text) != words_of(text) {
+        return Err(unsupported());
+    }
+    if wrappers(&bytes) + wrappers(&stored) != wrappers(body) + wrappers(text) {
+        return Err(invalid());
+    }
+    Ok(Some((bytes, out.field())))
+}
+
 /// The guards of an edit before any request (writes.rs:217-220): each
 /// marker set writable, the text free of marker syntax.
 pub(crate) fn guard_edit(text: Option<&str>, edit: &wit_site::MarkerEdit) -> Did<()> {
