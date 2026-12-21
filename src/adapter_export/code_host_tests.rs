@@ -867,10 +867,10 @@ fn name_the_project() {
 }
 
 /// One page of the deltas' pull requests question, its next cursor
-/// beside it, with the count the question selects: these nodes, and one
-/// more where a next page follows (the delta reads no count).
-fn delta_changes_page(nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
-    let total = nodes.len() + usize::from(next.is_some());
+/// beside it, with the count the question selects: `total`, the count
+/// of the whole connection, the same on every page of one listing (the
+/// delta reads no count).
+fn delta_changes_page(total: usize, nodes: Vec<serde_json::Value>, next: Option<&str>) -> Vec<u8> {
     serde_json::json!({"data": {"repository": {"databaseId": 7001, "pullRequests": {
         "totalCount": total,
         "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
@@ -924,7 +924,7 @@ fn delta_comment_row(id: u64, number: u64, text: &str, updated: &str) -> serde_j
 #[test]
 fn the_change_delta_takes_pull_requests_and_their_comments_alone() {
     name_the_project();
-    let page = delta_changes_page(vec![delta_pr_node(9, DELTA_S0)], None);
+    let page = delta_changes_page(1, vec![delta_pr_node(9, DELTA_S0)], None);
     let comments = serde_json::Value::Array(vec![
         delta_comment_row(501, 7, "On an issue, not a change.", DELTA_S1),
         delta_comment_row(502, 9, "On the pull request.", DELTA_S1),
@@ -1007,8 +1007,9 @@ fn the_change_delta_takes_pull_requests_and_their_comments_alone() {
 #[test]
 fn the_change_delta_resumes_at_the_page_its_cursor_holds() {
     name_the_project();
-    let first = delta_changes_page(vec![delta_pr_node(9, DELTA_S0)], Some("Y3Vyc29yOjE="));
+    let first = delta_changes_page(2, vec![delta_pr_node(9, DELTA_S0)], Some("Y3Vyc29yOjE="));
     let second = delta_changes_page(
+        2,
         vec![delta_pr_node(9, DELTA_S0), delta_pr_node(10, DELTA_S1)],
         None,
     );
