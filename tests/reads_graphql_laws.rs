@@ -1691,6 +1691,46 @@ fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
     );
 }
 
+/// A body whose last editor deleted their account: the site answers the
+/// version's editor null. The version reads as made by the site's ghost,
+/// of no id, and the history stands; in the batch the other number's
+/// history beside it stands too. The body's own last edit (`BodyEdit`)
+/// with its editor null reads as the ghost alike, never as unedited
+/// (the recorded history with its newest editor made null; composed
+/// from the BodyEdit document's shape; tehas-app/tehas-plugin-github#314).
+#[test]
+fn reads_graphql_a_body_whose_last_editor_is_gone_reads_as_the_ghost_and_the_list_stands() {
+    let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
+    let mut gone: serde_json::Value = serde_json::from_str(&good).expect("json");
+    gone["number"] = 8.into();
+    gone["userContentEdits"]["nodes"][0]["editor"] = serde_json::Value::Null;
+    let body = format!(r#"{{"data":{{"repository":{{"s0":{good},"s1":{gone}}}}}}}"#);
+    let got = present(
+        reads_graphql::body_edits_of(body.as_bytes())
+            .expect("a gone editor is no reason to refuse the batch"),
+    );
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].1.as_ref().expect("the other stands").len(), 3);
+    assert_eq!(got[1].0, "8");
+    let edits = got[1].1.as_ref().expect("the gone editor's history reads");
+    assert_eq!(edits.len(), 3);
+    let newest = edits[2].by.as_ref().expect("the ghost, never no one");
+    assert_eq!(newest.login, "ghost");
+    assert!(newest.id.is_none(), "the ghost is of no id");
+    assert_eq!(
+        edits[1].by.as_ref().expect("the bot").login,
+        "tehas-bot",
+        "the other versions keep their editors"
+    );
+
+    let edit = br#"{"data":{"repository":{"issue":{"lastEditedAt":"2026-11-21T08:00:00Z","editor":null}}}}"#;
+    let (at, editor) = reads_graphql::body_edit(edit).expect("the body's edit reads");
+    assert!(at.is_some(), "the body was edited");
+    let editor = editor.expect("the ghost, never no one");
+    assert_eq!(editor.login, "ghost");
+    assert!(editor.id.is_none());
+}
+
 /// The files page of a whole list: the files the change carries, with
 /// their counts (composed from the BoardMoreFiles document's selection
 /// shape, for which no whole recording stands).
