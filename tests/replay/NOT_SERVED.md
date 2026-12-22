@@ -111,14 +111,18 @@ recording can make it pass.
 | `scopes::a_cycle_with_the_merge_grant_merges_its_own_change` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (change 20 open, then merged, while the refused merges need it open) | tehas-app/tehas-plugin-github#340 |
 | `marks::prepare_one_makes_the_mark_held` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the marks without the escalated mark, then with it) | tehas-app/tehas-plugin-github#340 |
 | `pin::its_own_project_is_written` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (ticket 7 with the question mark, while three other laws read it without) | tehas-app/tehas-plugin-github#340 |
+| `code_host::merge_at_the_proposed_head` | a static book answers one request one way, and this law's next request would create a branch in the fixture, a step the recordings cannot make | tehas-app/tehas-plugin-github#340 |
 | `code_host::two_apps_runs_of_one_name_are_both_held` | it needs check runs of a second App on the commit where the one-App law holds the same name to one App, and the test App can only read checks | tehas-app/tehas-plugin-github#341 |
 | `tickets::part_takes_the_parts_of_it` | refused before any request: the host's gate refuses the issue list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
 | `tickets::mention_takes_the_tickets_that_mention_it` | refused before any request: the host's gate refuses the issue list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
 | `code_host::carrying_takes_changes_with_every_mark` | refused before any request: the host's gate refuses the pulls list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
 | `blueprints::several_edits_are_each_ones` | refused before any request: the host's gate refuses the body of `BodiesHistory` (`Rule::Body`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
+| `tickets::blocker_takes_the_tickets_it_blocks` | refused before any request: the host's gate refuses the blocker-filtered issue list (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
 | `anonymous::reads_public_releases_and_writes_nothing` | it needs a public repository read with no token, and the recorded repository is private; making a public one is the owner's call | tehas-app/tehas-plugin-github#343 |
 | `markers::a_cited_marker_is_no_marker` | the harness types the cited marker as a word the plugin does not render, so the plugin refuses the comment before any request | tehas-app/tehas-plugin-github#339 |
-| `code_host::recent_tags_and_releases_are_newest_first` | the ports law orders recent tags by the tagger's time, while the plugin's `TagsByTime` and the site order them by the tagged commit, so the seeded tags cannot hold both orders | PENDING-E |
+| `markers::an_unreadable_marker_is_kept` | a text edit of a body that holds an unreadable marker is refused, so the law's edit never reaches the site | tehas-app/tehas-plugin-github#344 |
+| `blueprints::an_authors_relation_is_given` (its change half) | the change readers read an author of relation CONTRIBUTOR as Unknown, where the issue readers read the same author as Outside | tehas-app/tehas-plugin-github#345 |
+| `code_host::recent_tags_and_releases_are_newest_first` | the ports law orders recent tags by the tagger's time, while the plugin's `TagsByTime` and the site order them by the tagged commit, so the seeded tags cannot hold both orders | tehas-app/tehas-plugin-github#346 |
 
 ## Requests of the plugin's laws no recording answers
 
