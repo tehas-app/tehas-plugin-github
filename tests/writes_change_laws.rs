@@ -2092,6 +2092,91 @@ fn an_open_with_issues_write_alone_is_refused_as_it_was() {
     only_the_instances_routes(&m, &fake);
 }
 
+/// The issues route's answer `bytes` with `change` made to its JSON.
+fn changed(bytes: Vec<u8>, change: impl FnOnce(&mut serde_json::Map<String, Value>)) -> Vec<u8> {
+    let mut v: Value = serde_json::from_slice(&bytes).expect("json");
+    change(v.as_object_mut().expect("an object"));
+    v.to_string().into_bytes()
+}
+
+/// Hand-made, in the form GitHub documents, to be replaced by a
+/// recording: the issue of `issue_of_pull` with its pull request merged
+/// (`pull_request.merged_at` set), as GitHub answers an issue whose pull
+/// request was merged.
+fn issue_of_merged_pull(no: u64, title: &str, body: &str, state: &str) -> Vec<u8> {
+    changed(issue_of_pull(no, title, body, state), |issue| {
+        issue["pull_request"]["merged_at"] = Value::from("2026-11-23T08:59:00Z");
+    })
+}
+
+/// The close race: the change is open when the close reads it, and
+/// merged before the issues route's write lands. The issues route
+/// closes the issue and answers it with `pull_request.merged_at` set;
+/// the close is refused as the pull request route refuses a merged
+/// change, `Refused(Invalid)` (tehas-ports' fake: a merged change does
+/// not close), and is never taken as done. Nothing is sent again.
+#[test]
+fn a_close_by_the_issues_route_of_a_change_merged_meanwhile_is_refused_as_merged() {
+    let m = mapping();
+    for state in ["closed", "open"] {
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.update", no_pull_write())
+            .on(
+                "issues.update",
+                bytes(200, issue_of_merged_pull(8, OLD_TITLE, OLD_BODY, state)),
+            );
+        assert_eq!(close(&m, &mut fake, "8"), Err(INVALID), "{state}");
+        assert_eq!(
+            fake.operations(),
+            ["pulls.get", "pulls.update", "issues.update"],
+            "{state}"
+        );
+        assert_eq!(fake.writes(), 2, "{state}");
+        only_the_instances_routes(&m, &fake);
+    }
+    // The same refusal the pull request route gives a merged change.
+    let mut fake = Fake::new(&m).on("pulls.get", answer(200, "pull-8-merged.json"));
+    assert_eq!(close(&m, &mut fake, "8"), Err(INVALID));
+    assert_eq!(fake.writes(), 0);
+}
+
+/// The edit has no such race to refuse: the pull request route edits
+/// the title and the text of a merged change as of an open one, so the
+/// issues route's answer with `pull_request.merged_at` set holds the
+/// edit as any other does.
+#[test]
+fn an_edit_by_the_issues_route_of_a_change_merged_meanwhile_holds_as_the_pull_route_does() {
+    let m = mapping();
+    let merged_edited = changed(recorded("pull-8-merged.json"), |pull| {
+        pull.insert("title".to_string(), Value::from(NEW_TITLE));
+    });
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-merged.json"))
+        .on("pulls.update", bytes(200, merged_edited));
+    assert_eq!(
+        edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()),
+        Ok("https://github.com/acme/widget/pull/8".to_string())
+    );
+    assert_eq!(fake.operations(), ["pulls.get", "pulls.update"]);
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", no_pull_write())
+        .on(
+            "issues.update",
+            bytes(200, issue_of_merged_pull(8, NEW_TITLE, OLD_BODY, "closed")),
+        );
+    assert_eq!(
+        edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()),
+        Ok("https://github.com/acme/widget/pull/8".to_string())
+    );
+    assert_eq!(
+        fake.operations(),
+        ["pulls.get", "pulls.update", "issues.update"]
+    );
+    only_the_instances_routes(&m, &fake);
+}
+
 // ------------------------------------------------------------ the merge
 
 /// A merge reads the change, then one `PUT` of `pulls.merge` gives the
