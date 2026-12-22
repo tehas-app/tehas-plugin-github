@@ -192,3 +192,44 @@ fn an_issue_answer_of_another_repository_is_told_as_moved() {
     });
     assert!(got.is_ok(), "the instance's own issue in another case");
 }
+
+/// With no instance named by the host, an issue answer cannot be held
+/// to the instance, and the hop the host follows does not wait on the
+/// naming: so no 2xx answer of an issue read is handed on. The issue of
+/// another repository the hop brings back is refused, as the host
+/// refused the hop before the route of the moved issue was listed, and
+/// so is an issue that names the instance's words, for the shell knows
+/// them not: the answer fails closed and no reader sees its body.
+#[test]
+fn an_issue_answer_is_not_handed_on_while_no_instance_is_named() {
+    let call = || Call {
+        arguments: vec![("number".to_string(), "41".to_string())],
+        query: Vec::new(),
+        variables: Vec::new(),
+        body: None,
+        trigger: None,
+    };
+    let ask = || IssueAsk {
+        port: "tickets",
+        caller: None,
+    };
+    let refused = word(&crate::bindings::outcome_to_world(
+        crate::transport::failure(Error::RefusedAfterSend(Rule::Redirect)).outcome,
+    ));
+    let elsewhere = answer_of(&chain().follow.recording, Form::Http);
+    let here = String::from_utf8(elsewhere.body.clone())
+        .expect("the recording is text")
+        .replace("octo/elsewhere", "acme/widget");
+    for body in [elsewhere.body.clone(), here.into_bytes()] {
+        let (got, asked) = through(vec![answered(200, &[], &body)], || {
+            crate::reads_rest::issue::Ask::ask(&mut ask(), "issues.get", call())
+        });
+        let got = got.err().expect("no issue is handed on unnamed");
+        assert_eq!(
+            word(&crate::bindings::outcome_to_world(got)),
+            refused,
+            "the answer is refused as the hop it may be"
+        );
+        assert_eq!(asked.len(), 1, "the issue read alone was asked");
+    }
+}
