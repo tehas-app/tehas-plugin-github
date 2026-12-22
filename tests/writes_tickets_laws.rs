@@ -885,6 +885,51 @@ fn a_ticket_text_with_a_line_end_around_it_over_its_own_markers_goes() {
     assert_eq!(fake.operations(), [GET]);
 }
 
+/// tehas-app/tehas-plugin-github#332, the factory's
+/// tehas-app/tehas-factory#5597: a marker alone between two blank lined
+/// paragraphs is dropped with one of the blank lines, and the check
+/// after the edit reads a run of blank lines as one, so the drop is not
+/// refused: in LF and in CRLF bodies, and the blank lines the text
+/// already held keep their bytes. Any other change of the item's own
+/// text is still refused.
+#[test]
+fn a_marker_dropped_from_between_blank_lined_paragraphs_goes_with_one_blank_line() {
+    let drop = wit::MarkerEdit {
+        set: Vec::new(),
+        drop: vec![(out::MarkerKind::Blocked, None)],
+    };
+    for (body, want) in [
+        (
+            "Do it.\n\n<!-- tehas:blocked by=3 -->\n\nMore.",
+            "Do it.\n\nMore.",
+        ),
+        (
+            "Do it.\r\n\r\n<!-- tehas:blocked by=3 -->\r\n\r\nMore.",
+            "Do it.\r\n\r\nMore.",
+        ),
+        (
+            "Do it.\n\n\n<!-- tehas:blocked by=3 -->\n\nMore.",
+            "Do it.\n\n\nMore.",
+        ),
+    ] {
+        assert_eq!(
+            markers_edit::edited(body, None, &drop, 7),
+            Ok(Some(want.to_string())),
+            "{body:?}"
+        );
+    }
+    assert!(
+        markers_edit::edited(
+            "Do it.\n\n<!-- tehas:blocked by=3 -->\n\nMore.",
+            Some("Not it."),
+            &drop,
+            7
+        )
+        .is_err(),
+        "a text that is not the item's own is refused"
+    );
+}
+
 /// Condition 3 and law (f): call text holding marker syntax is handled
 /// exactly as in-tree (`markers::foreign_text`): `Refused(Invalid)`
 /// before any request, a title or a text of an edit, a note's body.
