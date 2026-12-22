@@ -48,7 +48,7 @@
         "path": "/repos/acme/widget/issues/7/comments",
         "query": "per_page=100&page=1"
       },
-      "recording": "edits/site/comments-7.json",
+      "recording": "rec-widget/issues-7-comments-per-page-100-page-1.json",
       "form": "body"
     },
     {
@@ -88,7 +88,7 @@
         "path": "/repos/tehas-app/tehas-rec-releases/releases",
         "query": "per_page=100&page=1"
       },
-      "recording": "releases/fixture/releases-1.json",
+      "recording": "rec-widget/releases/releases-per-page-100-page-1.json",
       "form": "body"
     },
     {
@@ -318,7 +318,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "releases/fixture/tags.json",
+      "recording": "rec-widget/releases/g-Tags.json",
       "form": "body"
     },
     {
@@ -352,7 +352,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "activity/branch/branch-main.json",
+      "recording": "rec-widget/g-Branch-main.json",
       "form": "body"
     },
     {
@@ -419,7 +419,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "issue-7/history.json",
+      "recording": "rec-widget/g-IssueEvents-7.json",
       "form": "body"
     },
     {
@@ -453,7 +453,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "five/list.json",
+      "recording": "rec-widget/g-IssueList-all.json",
       "form": "body"
     },
     {
@@ -485,7 +485,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "vocabulary/live/types-first.json",
+      "recording": "rec-widget/g-IssueTypes.json",
       "form": "body"
     },
     {
@@ -534,7 +534,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+      "recording": "rec-widget/g-PullsList-all-created.json",
       "form": "body"
     },
     {
@@ -579,7 +579,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "code-host/widget/changes-OPEN.json",
+      "recording": "rec-widget/g-PullsList-open-created.json",
       "form": "body"
     },
     {
@@ -628,7 +628,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "code-host/widget/changes-OPEN_CLOSED_MERGED-me.json",
+      "recording": "rec-widget/g-PullsListViewer-all-created.json",
       "form": "body"
     },
     {
@@ -677,7 +677,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "code-host/widget/changes-OPEN_CLOSED_MERGED-updated.json",
+      "recording": "rec-widget/g-PullsList-all-updated.json",
       "form": "body"
     },
     {
@@ -722,7 +722,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "code-host/widget/changes-OPEN-updated.json",
+      "recording": "rec-widget/g-PullsList-open-updated.json",
       "form": "body"
     },
     {
@@ -993,7 +993,7 @@
         "path": "/repos/acme/widget",
         "query": ""
       },
-      "recording": "reads_issue/repos-get-widget.json",
+      "recording": "rec-widget/repo.json",
       "form": "body"
     },
     {
@@ -1025,7 +1025,7 @@
         "path": "/repos/acme/widget/issues/7",
         "query": ""
       },
-      "recording": "reads_issue/issues-get-7.json",
+      "recording": "rec-widget/issues-7.json",
       "form": "body"
     },
     {
@@ -1057,7 +1057,7 @@
         "path": "/repos/acme/widget/issues/20",
         "query": ""
       },
-      "recording": "reads_issue/issues-get-20.json",
+      "recording": "rec-widget/issues-20.json",
       "form": "body"
     },
     {
@@ -1092,7 +1092,7 @@
         "path": "/graphql",
         "query": ""
       },
-      "recording": "reads_issue/issue-first-20.json",
+      "recording": "rec-widget/g-IssueFirst-20.json",
       "form": "body"
     },
     {
@@ -1180,7 +1180,7 @@
         "path": "/repos/acme/widget/issues/21",
         "query": ""
       },
-      "recording": "find_marked/issues-get-21.json",
+      "recording": "rec-widget/issues-21.json",
       "form": "body"
     },
     {
@@ -1231,6 +1231,2267 @@
         "query": "per_page=100&page=1"
       },
       "recording": "find_marked/comments-22.json",
+      "form": "body"
+    },
+    {
+      "operation": "Branch",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "ref": "refs/heads/gone/branch"
+      },
+      "body": {
+        "operationName": "Branch",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "ref": "refs/heads/gone/branch"
+        }
+      },
+      "query_sha256": "76817f0fa7a8fb95096788db752c2965f2a5dfdeb7f0dfc264851be999c837ba",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-Branch-gone.json",
+      "form": "body"
+    },
+    {
+      "operation": "Branch",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "ref": "refs/heads/agent-bump"
+      },
+      "body": {
+        "operationName": "Branch",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "ref": "refs/heads/agent-bump"
+        }
+      },
+      "query_sha256": "76817f0fa7a8fb95096788db752c2965f2a5dfdeb7f0dfc264851be999c837ba",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-Branch-ref_refs_heads_agent_bump.json",
+      "form": "body"
+    },
+    {
+      "operation": "Branch",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "ref": "refs/heads/left-1"
+      },
+      "body": {
+        "operationName": "Branch",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "ref": "refs/heads/left-1"
+        }
+      },
+      "query_sha256": "76817f0fa7a8fb95096788db752c2965f2a5dfdeb7f0dfc264851be999c837ba",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-Branch-ref_refs_heads_left_1.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 20
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 20,
+          "cursor": null
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-cursor_null_number_20.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueCommentEdits",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "number",
+          "7"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "IssueCommentEdits",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "cursor": null
+        }
+      },
+      "query_sha256": "1f8340d84e6ffcb959bce3bf17322288a2d65a4590227cba5a1a08e508fa0f4c",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueCommentEdits-cursor_null_number_7.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueEventsLast",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "number",
+          "7"
+        ]
+      ],
+      "filled": {
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueEventsLast",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "cursor": null,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "5c91096aec7caa7205aacfee04db1c965c5ab0f8a2fb04ac7a34b7f21af30829",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueEventsLast-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_E.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 7
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "cursor": null
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-cursor_null_number_7.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 7,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "cursor": null,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_E.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueListMarked",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "label",
+          "epic"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "IssueListMarked",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": null,
+          "states": null,
+          "label": "epic",
+          "milestone": null
+        }
+      },
+      "query_sha256": "c3bc00a3ce5e0c21d4320881d2c25b33b22a779e8e569e945e83f062548ec12c",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueListMarked-cursor_null_label_epic_milestone_null_states_null.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueParts",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 7
+      },
+      "body": {
+        "operationName": "IssueParts",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "cursor": null
+        }
+      },
+      "query_sha256": "e462754b08dfe94f79ba7be4e2ace2f1689802b02422644c72e5a098a1a9d597",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueParts-cursor_null_number_7.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssuesWithClosers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "n0": 27,
+        "use0": true,
+        "n1": 0,
+        "use1": false,
+        "n2": 0,
+        "use2": false,
+        "n3": 0,
+        "use3": false,
+        "n4": 0,
+        "use4": false,
+        "n5": 0,
+        "use5": false,
+        "n6": 0,
+        "use6": false,
+        "n7": 0,
+        "use7": false,
+        "n8": 0,
+        "use8": false,
+        "n9": 0,
+        "use9": false
+      },
+      "body": {
+        "operationName": "IssuesWithClosers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "n0": 27,
+          "use0": true,
+          "n1": 0,
+          "use1": false,
+          "n2": 0,
+          "use2": false,
+          "n3": 0,
+          "use3": false,
+          "n4": 0,
+          "use4": false,
+          "n5": 0,
+          "use5": false,
+          "n6": 0,
+          "use6": false,
+          "n7": 0,
+          "use7": false,
+          "n8": 0,
+          "use8": false,
+          "n9": 0,
+          "use9": false
+        }
+      },
+      "query_sha256": "69b9232ab1c42476fdddd1e3a8e25d01e771889e90348ddf53dfbbae303b9421",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssuesWithClosers-n0_27_n1_0_n2_0_n3_0_n4_0_n5_0_n6_0_n7_0_n8_0_n9_0_use0_true_use1_false_use2_false_use3_false_use4_false_use5_false_use6.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssuesWithClosers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "n0": 7,
+        "use0": true,
+        "n1": 0,
+        "use1": false,
+        "n2": 0,
+        "use2": false,
+        "n3": 0,
+        "use3": false,
+        "n4": 0,
+        "use4": false,
+        "n5": 0,
+        "use5": false,
+        "n6": 0,
+        "use6": false,
+        "n7": 0,
+        "use7": false,
+        "n8": 0,
+        "use8": false,
+        "n9": 0,
+        "use9": false
+      },
+      "body": {
+        "operationName": "IssuesWithClosers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "n0": 7,
+          "use0": true,
+          "n1": 0,
+          "use1": false,
+          "n2": 0,
+          "use2": false,
+          "n3": 0,
+          "use3": false,
+          "n4": 0,
+          "use4": false,
+          "n5": 0,
+          "use5": false,
+          "n6": 0,
+          "use6": false,
+          "n7": 0,
+          "use7": false,
+          "n8": 0,
+          "use8": false,
+          "n9": 0,
+          "use9": false
+        }
+      },
+      "query_sha256": "69b9232ab1c42476fdddd1e3a8e25d01e771889e90348ddf53dfbbae303b9421",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssuesWithClosers-n0_7_n1_0_n2_0_n3_0_n4_0_n5_0_n6_0_n7_0_n8_0_n9_0_use0_true_use1_false_use2_false_use3_false_use4_false_use5_false_use6_.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssuesWithClosers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "n0": 7,
+        "use0": true,
+        "n1": 8,
+        "use1": true,
+        "n2": 17,
+        "use2": true,
+        "n3": 18,
+        "use3": true,
+        "n4": 19,
+        "use4": true,
+        "n5": 25,
+        "use5": true,
+        "n6": 26,
+        "use6": true,
+        "n7": 27,
+        "use7": true,
+        "n8": 0,
+        "use8": false,
+        "n9": 0,
+        "use9": false
+      },
+      "body": {
+        "operationName": "IssuesWithClosers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "n0": 7,
+          "use0": true,
+          "n1": 8,
+          "use1": true,
+          "n2": 17,
+          "use2": true,
+          "n3": 18,
+          "use3": true,
+          "n4": 19,
+          "use4": true,
+          "n5": 25,
+          "use5": true,
+          "n6": 26,
+          "use6": true,
+          "n7": 27,
+          "use7": true,
+          "n8": 0,
+          "use8": false,
+          "n9": 0,
+          "use9": false
+        }
+      },
+      "query_sha256": "69b9232ab1c42476fdddd1e3a8e25d01e771889e90348ddf53dfbbae303b9421",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssuesWithClosers-n0_7_n1_8_n2_17_n3_18_n4_19_n5_25_n6_26_n7_27_n8_0_n9_0_use0_true_use1_true_use2_true_use3_true_use4_true_use5_true_use6.json",
+      "form": "body"
+    },
+    {
+      "operation": "ItemsWithState",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "n0": 7,
+        "use0": true,
+        "n1": 27,
+        "use1": true,
+        "n2": 21,
+        "use2": true,
+        "n3": 0,
+        "use3": false,
+        "n4": 0,
+        "use4": false,
+        "n5": 0,
+        "use5": false,
+        "n6": 0,
+        "use6": false,
+        "n7": 0,
+        "use7": false,
+        "n8": 0,
+        "use8": false,
+        "n9": 0,
+        "use9": false
+      },
+      "body": {
+        "operationName": "ItemsWithState",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "n0": 7,
+          "use0": true,
+          "n1": 27,
+          "use1": true,
+          "n2": 21,
+          "use2": true,
+          "n3": 0,
+          "use3": false,
+          "n4": 0,
+          "use4": false,
+          "n5": 0,
+          "use5": false,
+          "n6": 0,
+          "use6": false,
+          "n7": 0,
+          "use7": false,
+          "n8": 0,
+          "use8": false,
+          "n9": 0,
+          "use9": false
+        }
+      },
+      "query_sha256": "848e76e309094628e16ba2876e761da2f52a3e0532cf58572d5e9de94af9a150",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-ItemsWithState-n0_7_n1_27_n2_21_n3_0_n4_0_n5_0_n6_0_n7_0_n8_0_n9_0_use0_true_use1_true_use2_true_use3_false_use4_false_use5_false_use6_.json",
+      "form": "body"
+    },
+    {
+      "operation": "LabelsWithIds",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {},
+      "body": {
+        "operationName": "LabelsWithIds",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": null
+        }
+      },
+      "query_sha256": "fccd683760eff96d0fc43eac19c2fee3763ba870d75c10967804c9aeb70cbeab",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-LabelsWithIds-cursor_null.json",
+      "form": "body"
+    },
+    {
+      "operation": "OneTag",
+      "instance": {
+        "owner": "tehas-app",
+        "repo": "tehas-rec-releases"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "ref": "refs/tags/v1.1.0"
+      },
+      "body": {
+        "operationName": "OneTag",
+        "variables": {
+          "owner": "tehas-app",
+          "name": "tehas-rec-releases",
+          "ref": "refs/tags/v1.1.0"
+        }
+      },
+      "query_sha256": "72d5a1bc8deeb4d45c7cab525a6917c9a905672495ba0b8a5ccf5bac58643afa",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/releases/g-OneTag-ref_refs_tags_v1_1_0.json",
+      "form": "body"
+    },
+    {
+      "operation": "OneTag",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "ref": "refs/tags/v2.0.0"
+      },
+      "body": {
+        "operationName": "OneTag",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "ref": "refs/tags/v2.0.0"
+        }
+      },
+      "query_sha256": "72d5a1bc8deeb4d45c7cab525a6917c9a905672495ba0b8a5ccf5bac58643afa",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-OneTag-v2.0.0.json",
+      "form": "body"
+    },
+    {
+      "operation": "OpenWorkEvents",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "OpenWorkEvents",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": null,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "41438530e1ae00107f43c9eec8dc905f536be90e2cdb3af31e26cda8cce36135",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-OpenWorkEvents-cursor_null_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_EVENT_RENA.json",
+      "form": "body"
+    },
+    {
+      "operation": "PullsListBodies",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN"
+        ],
+        "order": "CREATED_AT",
+        "direction": "ASC"
+      },
+      "body": {
+        "operationName": "PullsListBodies",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "head": null,
+          "after": null,
+          "states": [
+            "OPEN"
+          ],
+          "labels": null,
+          "order": "CREATED_AT",
+          "direction": "ASC"
+        }
+      },
+      "query_sha256": "de498ea7fa5f2ddda2e9a70914be8461538a7cd01a3cdd46f07d9daba00281df",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsListBodies-after_null_direction_ASC_head_null_labels_null_order_CREATED_AT_states_OPEN.json",
+      "form": "body"
+    },
+    {
+      "operation": "PullsListBodies",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN",
+          "MERGED",
+          "CLOSED"
+        ],
+        "order": "CREATED_AT",
+        "direction": "ASC"
+      },
+      "body": {
+        "operationName": "PullsListBodies",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "head": null,
+          "after": null,
+          "states": [
+            "OPEN",
+            "MERGED",
+            "CLOSED"
+          ],
+          "labels": null,
+          "order": "CREATED_AT",
+          "direction": "ASC"
+        }
+      },
+      "query_sha256": "de498ea7fa5f2ddda2e9a70914be8461538a7cd01a3cdd46f07d9daba00281df",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsListBodies-after_null_direction_ASC_head_null_labels_null_order_CREATED_AT_states_OPEN_MERGED_CLOSED.json",
+      "form": "body"
+    },
+    {
+      "operation": "SearchCount",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "q",
+          "repo:acme/widget is:issue"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "SearchCount",
+        "variables": {
+          "q": "repo:acme/widget is:issue"
+        }
+      },
+      "query_sha256": "f2a464c7088d7516deb7ac201a0817b8d10b01d6bbb622869a738134857689a1",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-SearchCount-q_repo_acme_widget_is_issue.json",
+      "form": "body"
+    },
+    {
+      "operation": "SearchCount",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "q",
+          "repo:acme/widget is:issue label:epic,\"tehas:running\""
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "SearchCount",
+        "variables": {
+          "q": "repo:acme/widget is:issue label:epic,\"tehas:running\""
+        }
+      },
+      "query_sha256": "f2a464c7088d7516deb7ac201a0817b8d10b01d6bbb622869a738134857689a1",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-SearchCount-q_repo_acme_widget_is_issue_label_epic_tehas_running.json",
+      "form": "body"
+    },
+    {
+      "operation": "SearchIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "q",
+          "repo:acme/widget is:issue sort:updated"
+        ]
+      ],
+      "filled": {
+        "first": 2
+      },
+      "body": {
+        "operationName": "SearchIssues",
+        "variables": {
+          "q": "repo:acme/widget is:issue sort:updated",
+          "first": 2
+        }
+      },
+      "query_sha256": "4e8ef4c1b1e27ba03e66aa99c2dafe85cd16eda94ef36bb60d434ddaaaefd582",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-SearchIssues-first_2_q_repo_acme_widget_is_issue_sort_updated.json",
+      "form": "body"
+    },
+    {
+      "operation": "SearchIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "q",
+          "repo:acme/widget is:issue in:title alpha"
+        ]
+      ],
+      "filled": {
+        "first": 4
+      },
+      "body": {
+        "operationName": "SearchIssues",
+        "variables": {
+          "q": "repo:acme/widget is:issue in:title alpha",
+          "first": 4
+        }
+      },
+      "query_sha256": "4e8ef4c1b1e27ba03e66aa99c2dafe85cd16eda94ef36bb60d434ddaaaefd582",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-SearchIssues-first_4_q_repo_acme_widget_is_issue_in_title_alpha.json",
+      "form": "body"
+    },
+    {
+      "operation": "SearchIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "q",
+          "repo:acme/widget is:issue in:title alpha"
+        ]
+      ],
+      "filled": {
+        "first": 50
+      },
+      "body": {
+        "operationName": "SearchIssues",
+        "variables": {
+          "q": "repo:acme/widget is:issue in:title alpha",
+          "first": 50
+        }
+      },
+      "query_sha256": "4e8ef4c1b1e27ba03e66aa99c2dafe85cd16eda94ef36bb60d434ddaaaefd582",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-SearchIssues-first_50_q_repo_acme_widget_is_issue_in_title_alpha.json",
+      "form": "body"
+    },
+    {
+      "operation": "TagsByTime",
+      "instance": {
+        "owner": "tehas-app",
+        "repo": "tehas-rec-releases"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {},
+      "body": {
+        "operationName": "TagsByTime",
+        "variables": {
+          "owner": "tehas-app",
+          "name": "tehas-rec-releases",
+          "after": null
+        }
+      },
+      "query_sha256": "cb13dfd9d49894f82c97c51a06d6f2d04e742e21f72fb8f3c77cf00f1e1e4ce7",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/releases/g-TagsByTime-after_null.json",
+      "form": "body"
+    },
+    {
+      "operation": "repos.get",
+      "instance": {
+        "owner": "tehas-app",
+        "repo": "tehas-rec-releases"
+      },
+      "arguments": [],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/tehas-app/tehas-rec-releases",
+        "query": ""
+      },
+      "recording": "rec-widget/releases/repo.json",
+      "form": "body"
+    },
+    {
+      "operation": "identity.permission",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "login",
+          "nobody-here"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/collaborators/{login}/permission",
+        "args": [
+          [
+            "login",
+            "nobody-here"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/collaborators/nobody-here/permission",
+        "query": ""
+      },
+      "recording": "rec-widget/collaborators-nobody-here-permission.json",
+      "form": "body"
+    },
+    {
+      "operation": "identity.permission",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "login",
+          "alice"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/collaborators/{login}/permission",
+        "args": [
+          [
+            "login",
+            "alice"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/collaborators/alice/permission",
+        "query": ""
+      },
+      "recording": "rec-widget/collaborators-alice-permission.json",
+      "form": "body"
+    },
+    {
+      "operation": "commits.check_runs",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "sha",
+          "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+        ]
+      ],
+      "query": [
+        [
+          "filter",
+          "all"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/commits/{sha}/check-runs",
+        "args": [
+          [
+            "sha",
+            "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+          ]
+        ],
+        "query": [
+          [
+            "filter",
+            "all"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/commits/e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1/check-runs",
+        "query": "filter=all&per_page=100&page=1"
+      },
+      "recording": "rec-widget/commits-e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1-check-runs-filter-all-per-page-100-page-1.json",
+      "form": "body"
+    },
+    {
+      "operation": "commits.check_runs",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "sha",
+          "761ea6d6915b74b5479e29e25019d4d9f09e58c7"
+        ]
+      ],
+      "query": [
+        [
+          "filter",
+          "all"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ],
+        [
+          "check_name",
+          "build"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/commits/{sha}/check-runs",
+        "args": [
+          [
+            "sha",
+            "761ea6d6915b74b5479e29e25019d4d9f09e58c7"
+          ]
+        ],
+        "query": [
+          [
+            "filter",
+            "all"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ],
+          [
+            "check_name",
+            "build"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/commits/761ea6d6915b74b5479e29e25019d4d9f09e58c7/check-runs",
+        "query": "filter=all&per_page=100&page=1&check_name=build"
+      },
+      "recording": "rec-widget/commits-761ea6d6915b74b5479e29e25019d4d9f09e58c7-check-runs-filter-all-per-page-100-page-1-check-name-build.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "10"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "10"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/10",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-10.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "11"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "11"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/11",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-11.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "12"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "12"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/12",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-12.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "13"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "13"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/13",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-13.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "14"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "14"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/14",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-14.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "15"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "15"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/15",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-15.json",
+      "form": "body"
+    },
+    {
+      "operation": "tickets.notes",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "21"
+        ]
+      ],
+      "query": [
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}/comments",
+        "args": [
+          [
+            "number",
+            "21"
+          ]
+        ],
+        "query": [
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/21/comments",
+        "query": "per_page=100&page=1"
+      },
+      "recording": "rec-widget/issues-21-comments-per-page-100-page-1.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "27"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "27"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/27",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-27.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "6"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "6"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/6",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-6.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "9"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}",
+        "args": [
+          [
+            "number",
+            "9"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/9",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-9.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "20"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls/{number}",
+        "args": [
+          [
+            "number",
+            "20"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls/20",
+        "query": ""
+      },
+      "recording": "rec-widget/pulls-20.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "21"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls/{number}",
+        "args": [
+          [
+            "number",
+            "21"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls/21",
+        "query": ""
+      },
+      "recording": "rec-widget/pulls-21.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.review_comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "21"
+        ]
+      ],
+      "query": [
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls/{number}/comments",
+        "args": [
+          [
+            "number",
+            "21"
+          ]
+        ],
+        "query": [
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls/21/comments",
+        "query": "per_page=100&page=1"
+      },
+      "recording": "rec-widget/pulls-21-comments-per-page-100-page-1.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.reviews",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "21"
+        ]
+      ],
+      "query": [
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls/{number}/reviews",
+        "args": [
+          [
+            "number",
+            "21"
+          ]
+        ],
+        "query": [
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls/21/reviews",
+        "query": "per_page=100&page=1"
+      },
+      "recording": "rec-widget/pulls-21-reviews-per-page-100-page-1.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "22"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls/{number}",
+        "args": [
+          [
+            "number",
+            "22"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls/22",
+        "query": ""
+      },
+      "recording": "rec-widget/pulls-22.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "23"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls/{number}",
+        "args": [
+          [
+            "number",
+            "23"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls/23",
+        "query": ""
+      },
+      "recording": "rec-widget/pulls-23.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.reviews",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "23"
+        ]
+      ],
+      "query": [
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls/{number}/reviews",
+        "args": [
+          [
+            "number",
+            "23"
+          ]
+        ],
+        "query": [
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls/23/reviews",
+        "query": "per_page=100&page=1"
+      },
+      "recording": "rec-widget/pulls-23-reviews-per-page-100-page-1.json",
+      "form": "body"
+    },
+    {
+      "operation": "code_host.release",
+      "instance": {
+        "owner": "tehas-app",
+        "repo": "tehas-rec-releases"
+      },
+      "arguments": [
+        [
+          "tag",
+          "v1.0.0"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/releases/tags/{tag}",
+        "args": [
+          [
+            "tag",
+            "v1.0.0"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/tehas-app/tehas-rec-releases/releases/tags/v1.0.0",
+        "query": ""
+      },
+      "recording": "rec-widget/releases/releases-tags-v1-0-0.json",
+      "form": "body"
+    },
+    {
+      "operation": "commits.statuses",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "sha",
+          "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/commits/{sha}/status",
+        "args": [
+          [
+            "sha",
+            "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/commits/e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1/status",
+        "query": ""
+      },
+      "recording": "rec-widget/commits-e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1-status.json",
+      "form": "body"
+    },
+    {
+      "operation": "AccountById",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "101"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/user/{id}",
+        "args": [
+          [
+            "id",
+            "101"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/user/101",
+        "query": ""
+      },
+      "recording": "rec-widget/user-101.json",
+      "form": "body"
+    },
+    {
+      "operation": "AccountByLogin",
+      "instance": {
+        "owner": "tehas-app",
+        "repo": "tehas-rec-releases"
+      },
+      "arguments": [
+        [
+          "who",
+          "tehas-app"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/users/{who}",
+        "args": [
+          [
+            "who",
+            "tehas-app"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/users/tehas-app",
+        "query": ""
+      },
+      "recording": "rec-widget/accounts/users-tehas-app.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": null,
+          "since": null
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/delta-issues-first.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaPullsOldest",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaPullsOldest",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": null
+        }
+      },
+      "query_sha256": "bce2c97b7466aca7cb9a10600131c25b241bb4977f590817a0168e9e332f433a",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/delta-pulls-first.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100"
+      },
+      "recording": "rec-widget/delta-comments-first.json",
       "form": "body"
     }
   ],
