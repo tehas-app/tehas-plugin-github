@@ -15008,6 +15008,2122 @@
       },
       "recording": "rec-widget/delta-comments-since-130928.json",
       "form": "body"
+    },
+    {
+      "operation": "IssueList",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {},
+      "body": {
+        "operationName": "IssueList",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": null
+        }
+      },
+      "query_sha256": "31f57bd85aedf2e0c3b9a58b831d9c8ddaf1de0b30f1ef9e4f720bf5bc1228c8",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueList-all-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueTypes",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {},
+      "body": {
+        "operationName": "IssueTypes",
+        "variables": {
+          "owner": "acme",
+          "name": "widget"
+        }
+      },
+      "query_sha256": "59a623a45133e072faf3df14677f8333b31d61fcac79c831f8533e471bb1002f",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueTypes-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "PullsList",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN",
+          "MERGED",
+          "CLOSED"
+        ],
+        "order": "CREATED_AT",
+        "direction": "ASC"
+      },
+      "body": {
+        "operationName": "PullsList",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "after": null,
+          "states": [
+            "OPEN",
+            "MERGED",
+            "CLOSED"
+          ],
+          "order": "CREATED_AT",
+          "direction": "ASC"
+        }
+      },
+      "query_sha256": "9acee8c0ee3148aa0d5acb04b82d77f2d213688bb6a526bb5ca4dd668c4a9d77",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsList-all-created-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "PullsList",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN"
+        ],
+        "order": "CREATED_AT",
+        "direction": "ASC"
+      },
+      "body": {
+        "operationName": "PullsList",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "after": null,
+          "states": [
+            "OPEN"
+          ],
+          "order": "CREATED_AT",
+          "direction": "ASC"
+        }
+      },
+      "query_sha256": "9acee8c0ee3148aa0d5acb04b82d77f2d213688bb6a526bb5ca4dd668c4a9d77",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsList-open-created-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "PullsListViewer",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN",
+          "MERGED",
+          "CLOSED"
+        ],
+        "order": "CREATED_AT",
+        "direction": "ASC"
+      },
+      "body": {
+        "operationName": "PullsListViewer",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "after": null,
+          "states": [
+            "OPEN",
+            "MERGED",
+            "CLOSED"
+          ],
+          "order": "CREATED_AT",
+          "direction": "ASC"
+        }
+      },
+      "query_sha256": "d61461d7905d338b36f24278772818b9b804ba6be850bb93b82e7dce99ac9501",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsListViewer-all-created-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "PullsList",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN",
+          "MERGED",
+          "CLOSED"
+        ],
+        "order": "UPDATED_AT",
+        "direction": "DESC"
+      },
+      "body": {
+        "operationName": "PullsList",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "after": null,
+          "states": [
+            "OPEN",
+            "MERGED",
+            "CLOSED"
+          ],
+          "order": "UPDATED_AT",
+          "direction": "DESC"
+        }
+      },
+      "query_sha256": "9acee8c0ee3148aa0d5acb04b82d77f2d213688bb6a526bb5ca4dd668c4a9d77",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsList-all-updated-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "PullsList",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN"
+        ],
+        "order": "UPDATED_AT",
+        "direction": "DESC"
+      },
+      "body": {
+        "operationName": "PullsList",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "after": null,
+          "states": [
+            "OPEN"
+          ],
+          "order": "UPDATED_AT",
+          "direction": "DESC"
+        }
+      },
+      "query_sha256": "9acee8c0ee3148aa0d5acb04b82d77f2d213688bb6a526bb5ca4dd668c4a9d77",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsList-open-updated-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 20
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 20
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-20-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 20
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 20
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-cursor_null_number_20-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 7
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-cursor_null_number_7-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 7,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIG-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueListMarked",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "label",
+          "epic"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "IssueListMarked",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": null,
+          "label": "epic"
+        }
+      },
+      "query_sha256": "c3bc00a3ce5e0c21d4320881d2c25b33b22a779e8e569e945e83f062548ec12c",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueListMarked-cursor_null_label_epic_milestone_null_states_null-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "PullsListBodies",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN"
+        ],
+        "order": "CREATED_AT",
+        "direction": "ASC"
+      },
+      "body": {
+        "operationName": "PullsListBodies",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "after": null,
+          "states": [
+            "OPEN"
+          ],
+          "order": "CREATED_AT",
+          "direction": "ASC"
+        }
+      },
+      "query_sha256": "de498ea7fa5f2ddda2e9a70914be8461538a7cd01a3cdd46f07d9daba00281df",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsListBodies-after_null_direction_ASC_head_null_labels_null_order_CREATED_A-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "PullsListBodies",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "states": [
+          "OPEN",
+          "MERGED",
+          "CLOSED"
+        ],
+        "order": "CREATED_AT",
+        "direction": "ASC"
+      },
+      "body": {
+        "operationName": "PullsListBodies",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "after": null,
+          "states": [
+            "OPEN",
+            "MERGED",
+            "CLOSED"
+          ],
+          "order": "CREATED_AT",
+          "direction": "ASC"
+        }
+      },
+      "query_sha256": "de498ea7fa5f2ddda2e9a70914be8461538a7cd01a3cdd46f07d9daba00281df",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-PullsListBodies-after_null_direction_ASC_head_null_labels_null_order_CREATED_A-b-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 1
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 1
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-1-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 10
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 10
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-10-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 11
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 11
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-11-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 12
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 12
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-12-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 13
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 13
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-13-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 14
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 14
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-14-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 15
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 15
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-15-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 16
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 16
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-16-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 2
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 2
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-2-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 3
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 3
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-3-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 4
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 4
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-4-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 5
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 5
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-5-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 6
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 6
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-6-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 9
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 9
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-9-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueListMarked",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "label",
+          "tehas:running"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "IssueListMarked",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": null,
+          "label": "tehas:running"
+        }
+      },
+      "query_sha256": "c3bc00a3ce5e0c21d4320881d2c25b33b22a779e8e569e945e83f062548ec12c",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueListMarked-running-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 17
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 17
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-17-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 18
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 18
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-18-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 19
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 19
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-19-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 25
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 25
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-25-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 26
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 26
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-26-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 27
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 27
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-27-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 7
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-7-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueBlockers",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 8
+      },
+      "body": {
+        "operationName": "IssueBlockers",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 8
+        }
+      },
+      "query_sha256": "a1b51ee96a871f2fd8628c55ed1e76c1addfe37540471cbc1c5b4011b99205de",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueBlockers-8-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 17
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 17
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-17-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 18
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 18
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-18-no-null-args.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 19
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 19
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-19-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 25
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 25
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-25-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 26
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 26
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-26-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 27
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 27
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-27-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirst",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 8
+      },
+      "body": {
+        "operationName": "IssueFirst",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 8
+        }
+      },
+      "query_sha256": "f95214fa6492513c646e49cdee1fec3bc3d7c4e50e1a9db62a124689d59d7e15",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirst-8-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 17,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 17,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-17-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 18,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 18,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-18-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 19,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 19,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-19-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 25,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 25,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-25-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 26,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 26,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-26-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 27,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 27,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-27-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "IssueFirstWhole",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 8,
+        "types": [
+          "LABELED_EVENT",
+          "UNLABELED_EVENT",
+          "ASSIGNED_EVENT",
+          "UNASSIGNED_EVENT",
+          "MILESTONED_EVENT",
+          "DEMILESTONED_EVENT",
+          "RENAMED_TITLE_EVENT",
+          "CLOSED_EVENT",
+          "REOPENED_EVENT",
+          "ISSUE_TYPE_ADDED_EVENT",
+          "ISSUE_TYPE_CHANGED_EVENT",
+          "ISSUE_TYPE_REMOVED_EVENT",
+          "BLOCKED_BY_ADDED_EVENT",
+          "BLOCKED_BY_REMOVED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueFirstWhole",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 8,
+          "types": [
+            "LABELED_EVENT",
+            "UNLABELED_EVENT",
+            "ASSIGNED_EVENT",
+            "UNASSIGNED_EVENT",
+            "MILESTONED_EVENT",
+            "DEMILESTONED_EVENT",
+            "RENAMED_TITLE_EVENT",
+            "CLOSED_EVENT",
+            "REOPENED_EVENT",
+            "ISSUE_TYPE_ADDED_EVENT",
+            "ISSUE_TYPE_CHANGED_EVENT",
+            "ISSUE_TYPE_REMOVED_EVENT",
+            "BLOCKED_BY_ADDED_EVENT",
+            "BLOCKED_BY_REMOVED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "f349ed81275888dfcb588d27cb83c19908d2154ba17ff55c373ed1482471e4b6",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueFirstWhole-8-no-null-args.json",
+      "form": "body",
+      "laws": "factory"
     }
   ],
   "redirects": [
