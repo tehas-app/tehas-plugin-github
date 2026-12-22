@@ -24,6 +24,15 @@
 //!   [`Field::Flag`], [`Field::Null`]). A value that is no word of the call, or a key
 //!   named twice, is `Refused(Invalid)` before the send: no byte read
 //!   from the site, or made up, reaches a body.
+//! - One word of the call may go in slices, each a [`Piece::Cut`], so
+//!   that an item's own kept bytes stand in place between them
+//!   (tehas-app/tehas-plugin-github#353). The cut rule: a field's cuts,
+//!   joined in order, are exactly one word of the call, whole, each byte
+//!   once; every cut but the last ends in a line end, and none ends
+//!   inside a CRLF; no cut is empty; and only kept pieces or the code's
+//!   own words stand between the first cut and the last. A field that
+//!   breaks it is `Refused(Invalid)` before the send. So every byte sent
+//!   is still the call's, the code's, or the item's own read body.
 //! - A path value ([`Write::arguments`]) is held the same way: each is
 //!   one of the call's words, whole, or the write is `Refused(Invalid)`
 //!   before the send. The one admitted exception is the figure of the
@@ -88,7 +97,12 @@ pub enum Piece {
     /// holds it whole.
     Kept(String),
     /// A slice of one word the call gave, cut at a line end so that kept
-    /// bytes or the code's words can stand between the slices.
+    /// bytes or the code's words can stand between the slices. It passes
+    /// only by the cut rule ([`cuts_hold`]): the field's cuts join, in
+    /// order, to exactly one word of the call, whole, each byte once;
+    /// every cut but the last ends in a line end and none inside a CRLF;
+    /// none is empty; and nothing but [`Piece::Kept`] and [`Piece::Word`]
+    /// stands between them.
     Cut(String),
 }
 
@@ -656,6 +670,9 @@ fn body_of(
                 serde_json::Value::from(words.clone())
             }
             Field::Text(pieces) => {
+                if !cuts_hold(pieces, given) {
+                    return None;
+                }
                 let mut text = String::new();
                 for piece in pieces {
                     match piece {
@@ -695,6 +712,42 @@ fn body_of(
         }
     }
     Some(serde_json::Value::Object(object).to_string().into_bytes())
+}
+
+/// Whether the cuts of a text field keep the cut rule ([`Piece::Cut`]):
+/// none, or their join in order is exactly one word of `given`, every
+/// cut but the last ends in a line end and none between the CR and the LF
+/// of a CRLF, none is empty, and only kept pieces and the code's words
+/// stand between the first cut and the last. A kept piece is held to its
+/// read by [`body_of`] as everywhere.
+fn cuts_hold(pieces: &[Piece], given: &[String]) -> bool {
+    let cuts: Vec<usize> = pieces
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| matches!(p, Piece::Cut(_)))
+        .map(|(i, _)| i)
+        .collect();
+    let (Some(&first), Some(&last)) = (cuts.first(), cuts.last()) else {
+        return true;
+    };
+    let mut word = String::new();
+    for (i, piece) in pieces.iter().enumerate().take(last + 1).skip(first) {
+        match piece {
+            Piece::Cut(slice) => {
+                let at_line_end = slice.ends_with('\n') || slice.ends_with('\r');
+                if slice.is_empty() || (i != last && !at_line_end) {
+                    return false;
+                }
+                if word.ends_with('\r') && slice.starts_with('\n') {
+                    return false;
+                }
+                word.push_str(slice);
+            }
+            Piece::Kept(_) | Piece::Word(_) => {}
+            Piece::Given(_) => return false,
+        }
+    }
+    given.iter().any(|g| *g == word)
 }
 
 /// One read of a rest `GET` route of the mapping, asked of `host` once;
