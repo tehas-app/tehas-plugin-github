@@ -3114,9 +3114,10 @@ fn reads_graphql_the_recent_read_answers_the_authors_standing() {
         standing_node(20, Some("MEMBER")),
         standing_node(21, None),
         standing_node(22, Some("FIRST_TIMER")),
+        standing_node(23, Some("SURPRISED")),
     ];
     let took = reads_graphql::recent(&search_standing_body(&nodes)).expect("the page");
-    assert_eq!(took.items.len(), 3);
+    assert_eq!(took.items.len(), 4);
     assert_eq!(relation_word(&took.items[0]), "member");
     assert_eq!(
         relation_word(&took.items[1]),
@@ -3125,6 +3126,11 @@ fn reads_graphql_the_recent_read_answers_the_authors_standing() {
     );
     assert_eq!(
         relation_word(&took.items[2]),
+        "outside",
+        "a first timer is outside, as the issue read reads it"
+    );
+    assert_eq!(
+        relation_word(&took.items[3]),
         "unknown",
         "a word this copy does not know is none of these, fail closed"
     );
@@ -3138,11 +3144,13 @@ fn reads_graphql_the_list_read_answers_the_authors_standing() {
         standing_node(30, Some("OWNER")),
         standing_node(31, None),
         standing_node(32, Some("FIRST_TIMER")),
+        standing_node(33, Some("SURPRISED")),
     ];
     let digests = reads_graphql::list(&list_standing_body(&nodes)).expect("the whole list");
     assert_eq!(relation_word(&digests[0]), "owner");
     assert_eq!(relation_word(&digests[1]), "none");
-    assert_eq!(relation_word(&digests[2]), "unknown");
+    assert_eq!(relation_word(&digests[2]), "outside");
+    assert_eq!(relation_word(&digests[3]), "unknown");
 }
 
 /// The several reads answer the author's standing on every digest they
@@ -3204,13 +3212,17 @@ fn reads_graphql_the_open_work_read_answers_the_authors_standing() {
         r#""author":null,"authorAssociation":"MEMBER","#,
     );
     let silent = work_node(8);
-    let odd = work_node(9).replace(
+    let first = work_node(9).replace(
         r#""author":null,"#,
         r#""author":null,"authorAssociation":"FIRST_TIMER","#,
     );
-    let got =
-        reads_graphql::open_work(&work_body(&[member, silent, odd], 3, false)).expect("the page");
-    assert_eq!(got.len(), 3);
+    let odd = work_node(10).replace(
+        r#""author":null,"#,
+        r#""author":null,"authorAssociation":"SURPRISED","#,
+    );
+    let got = reads_graphql::open_work(&work_body(&[member, silent, first, odd], 4, false))
+        .expect("the page");
+    assert_eq!(got.len(), 4);
     assert_eq!(
         relation_word(&got[0].1.as_ref().expect("whole").ticket.digest),
         "member"
@@ -3221,6 +3233,10 @@ fn reads_graphql_the_open_work_read_answers_the_authors_standing() {
     );
     assert_eq!(
         relation_word(&got[2].1.as_ref().expect("whole").ticket.digest),
+        "outside"
+    );
+    assert_eq!(
+        relation_word(&got[3].1.as_ref().expect("whole").ticket.digest),
         "unknown"
     );
 }
