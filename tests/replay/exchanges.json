@@ -2447,7 +2447,7 @@
       "arguments": [
         [
           "login",
-          "nobody-here"
+          "outsider-kq4w9"
         ]
       ],
       "query": [],
@@ -2458,16 +2458,16 @@
         "args": [
           [
             "login",
-            "nobody-here"
+            "outsider-kq4w9"
           ]
         ],
         "query": []
       },
       "sent": {
-        "path": "/repos/acme/widget/collaborators/nobody-here/permission",
+        "path": "/repos/acme/widget/collaborators/outsider-kq4w9/permission",
         "query": ""
       },
-      "recording": "rec-widget/collaborators-nobody-here-permission.json",
+      "recording": "rec-widget/collaborators-outsider-kq4w9-permission.json",
       "form": "body"
     },
     {
