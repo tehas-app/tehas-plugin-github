@@ -7,5 +7,8 @@
   "entry_rows": [
     "blueprints.attachments",
     "blueprints.blueprint-edit"
+  ],
+  "followed": [
+    "issues.moved"
   ]
 }

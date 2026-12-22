@@ -5883,9 +5883,9 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "issues.moved",
         "tickets.notes",
-        "IssueCommentEdits"
+        "IssueCommentEdits",
+        "issues.moved"
       ]
     },
     "tickets.delta": {
@@ -6167,8 +6167,8 @@
         "PullEvents",
         "PullEventsLast",
         "issues.get",
-        "issues.moved",
-        "repos.get"
+        "repos.get",
+        "issues.moved"
       ]
     },
     "code-host.changes": {
@@ -6263,10 +6263,10 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "issues.moved",
         "BodyEdit",
         "tickets.notes",
-        "IssueCommentEdits"
+        "IssueCommentEdits",
+        "issues.moved"
       ]
     },
     "tickets.ticket": {
@@ -6274,13 +6274,13 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "issues.moved",
         "IssueFirst",
         "IssueFirstWhole",
         "IssueEvents",
         "IssueFirstLast",
         "IssueEventsLast",
-        "repos.get"
+        "repos.get",
+        "issues.moved"
       ]
     },
     "blueprints.comments": {
@@ -6288,9 +6288,9 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "issues.moved",
         "tickets.notes",
-        "IssueCommentEdits"
+        "IssueCommentEdits",
+        "issues.moved"
       ]
     },
     "blueprints.comments_by_id": {
@@ -6306,12 +6306,12 @@
       "writes": 4,
       "operations": [
         "issues.get",
-        "issues.moved",
         "issues.comment",
         "tickets.notes",
         "issue_labels.remove",
         "issue_labels.add",
-        "issues.update"
+        "issues.update",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6375,8 +6375,8 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
-        "issues.update"
+        "issues.update",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6387,10 +6387,10 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "issues.moved",
         "BodyEdit",
         "tickets.notes",
-        "IssueCommentEdits"
+        "IssueCommentEdits",
+        "issues.moved"
       ]
     },
     "ticket-writes.close_at": {
@@ -6398,8 +6398,8 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
-        "issues.update"
+        "issues.update",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6410,8 +6410,8 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "issues.moved",
-        "BodyEdit"
+        "BodyEdit",
+        "issues.moved"
       ]
     },
     "ticket-writes.note": {
@@ -6419,9 +6419,9 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
         "issues.comment",
-        "tickets.notes"
+        "tickets.notes",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6445,8 +6445,8 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
-        "issues.update"
+        "issues.update",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6467,8 +6467,8 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
-        "issues.update"
+        "issues.update",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6516,9 +6516,9 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
         "issues.parent",
-        "issues.sub_issues"
+        "issues.sub_issues",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6529,9 +6529,9 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
         "issues.blocked_by",
-        "issues.wait"
+        "issues.wait",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6542,9 +6542,9 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
         "issues.blocked_by",
-        "issues.unwait"
+        "issues.unwait",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6563,8 +6563,8 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
-        "issues.update"
+        "issues.update",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6575,8 +6575,8 @@
       "writes": 1,
       "operations": [
         "issues.get",
-        "issues.moved",
-        "issues.comment"
+        "issues.comment",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6700,14 +6700,14 @@
       "writes": 0,
       "operations": [
         "issues.get",
-        "issues.moved",
         "IssueFirst",
         "BodyEdit",
         "repos.get",
         "IssueEventsLast",
         "IssuesWithClosers",
         "OneTicketClosers",
-        "OneTicketNotes"
+        "OneTicketNotes",
+        "issues.moved"
       ]
     },
     "code-host-writes.edit_change": {

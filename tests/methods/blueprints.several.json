@@ -6,7 +6,8 @@
     "tickets.notes"
   ],
   "followed": [
-    "IssueCommentEdits"
+    "IssueCommentEdits",
+    "issues.moved"
   ],
   "entry_rows": [
     "blueprints.several",

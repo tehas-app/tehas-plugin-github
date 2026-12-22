@@ -10,6 +10,9 @@
     "issues.get",
     "repos.get"
   ],
+  "followed": [
+    "issues.moved"
+  ],
   "entry_rows": [
     "board.open-changes",
     "board.open-changes-files",

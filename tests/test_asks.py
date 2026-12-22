@@ -78,7 +78,11 @@ HOLDERS = ("routes.rs", "corpus.rs")
 
 # The tables that say which rows stand or which bytes a write keeps. An
 # asker looks a name up in them; none of them is asked.
-TABLES = ("SERVED_READS", "NOTES_DOCUMENTS", "CHANGES_SERVED", "KEPT")
+# `MOVED` names the issue read whose 301 the host follows and the route
+# of that hop (tehas-app/tehas-plugin-github#354): the shell holds the
+# first's answer to the instance and refuses the second as a request of
+# its own, asking neither.
+TABLES = ("SERVED_READS", "NOTES_DOCUMENTS", "CHANGES_SERVED", "KEPT", "MOVED")
 
 # The functions that look a name up in a table: the only ones that may
 # name one, so that no name is taken out of a table and asked unseen.
@@ -87,6 +91,7 @@ LOOKUPS = {
     "NOTES_DOCUMENTS": {"adapter_export/board.rs:ask"},
     "CHANGES_SERVED": {"adapter_export/board.rs:ask"},
     "KEPT": {"writes_rest.rs:same_item"},
+    "MOVED": {"adapter_export.rs:request", "adapter_export.rs:told_as_moved"},
 }
 
 # What an entry lists and no arm names: the store paths the host follows

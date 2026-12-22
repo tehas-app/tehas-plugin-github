@@ -6,8 +6,8 @@
     "writes": 0,
     "operations": [
       "issues.get",
-      "issues.moved",
-      "BodyEdit"
+      "BodyEdit",
+      "issues.moved"
     ]
   },
   "served": [

@@ -12,5 +12,8 @@
     "no",
     "title",
     "text"
+  ],
+  "followed": [
+    "issues.moved"
   ]
 }

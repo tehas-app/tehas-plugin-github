@@ -297,7 +297,7 @@ impl Transport for Shell {
         // The route of a moved issue is the host's hop alone: the
         // component never sends it, so its id is always the one the
         // site's 301 named, never a word of a caller.
-        if is_route(request, MOVED_ISSUE) {
+        if is_route(request, MOVED.1) {
             return Err(transport::Error::Refused(transport::Rule::Route));
         }
         // One request the shell carries is one call and one point on
@@ -352,9 +352,12 @@ impl Transport for Shell {
     }
 }
 
-/// The route a moved issue's 301 names: the issue read by its
-/// repository's id. The host's hop alone rides it.
-const MOVED_ISSUE: &str = "issues.moved";
+/// The read of an issue by number whose 301 the host follows, beside
+/// the route that 301 names: the issue read by its repository's id,
+/// which the host's hop alone rides (tehas-app/tehas-plugin-github#354).
+/// A table the shell looks up: no request is asked by it, the first
+/// route's answer is held to the instance and the second is refused.
+const MOVED: (&str, &str) = ("issues.get", "issues.moved");
 
 /// Whether `request` is the route `operation` of the table: its
 /// origin, its method and its path template.
@@ -378,9 +381,7 @@ fn is_route(request: &Outbound, operation: &str) -> bool {
 /// word of the other repository reaches a reader. Without the host's
 /// naming of the instance nothing is compared.
 fn told_as_moved(request: &Outbound, answer: &mut transport::Answer) {
-    if !(200..=299).contains(&answer.status)
-        || !is_route(request, crate::reads_rest::issue::ISSUES_GET)
-    {
+    if !(200..=299).contains(&answer.status) || !is_route(request, MOVED.0) {
         return;
     }
     let Some(held) = instance() else {

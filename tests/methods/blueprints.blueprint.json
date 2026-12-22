@@ -11,5 +11,8 @@
     "blueprints.blueprint-edit",
     "blueprints.blueprint-notes",
     "blueprints.blueprint-comment-edits"
+  ],
+  "followed": [
+    "issues.moved"
   ]
 }

@@ -6,8 +6,8 @@
     "writes": 1,
     "operations": [
       "issues.get",
-      "issues.moved",
-      "issues.comment"
+      "issues.comment",
+      "issues.moved"
     ],
     "intent": {
       "no": "number"

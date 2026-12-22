@@ -15,5 +15,8 @@
     "the two deltas that carry comments, and the standing issue read",
     "the probe of a comment's unseen item rides (the row the blueprint",
     "read asks beside its own)."
+  ],
+  "followed": [
+    "issues.moved"
   ]
 }

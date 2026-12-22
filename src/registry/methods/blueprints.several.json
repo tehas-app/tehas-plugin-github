@@ -6,10 +6,10 @@
     "writes": 0,
     "operations": [
       "issues.get",
-      "issues.moved",
       "BodyEdit",
       "tickets.notes",
-      "IssueCommentEdits"
+      "IssueCommentEdits",
+      "issues.moved"
     ]
   },
   "served": [

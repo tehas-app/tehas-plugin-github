@@ -9,6 +9,9 @@
     "IssueEventsLast",
     "repos.get"
   ],
+  "followed": [
+    "issues.moved"
+  ],
   "entry_rows": [
     "tickets.ticket",
     "tickets.ticket-beside",

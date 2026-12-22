@@ -6,9 +6,9 @@
     "writes": 1,
     "operations": [
       "issues.get",
-      "issues.moved",
       "issues.parent",
-      "issues.sub_issues"
+      "issues.sub_issues",
+      "issues.moved"
     ],
     "intent": {
       "no": "number"

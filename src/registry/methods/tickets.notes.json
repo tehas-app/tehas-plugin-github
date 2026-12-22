@@ -6,9 +6,9 @@
     "writes": 0,
     "operations": [
       "issues.get",
-      "issues.moved",
       "tickets.notes",
-      "IssueCommentEdits"
+      "IssueCommentEdits",
+      "issues.moved"
     ]
   },
   "served": [
