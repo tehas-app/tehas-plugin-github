@@ -309,6 +309,16 @@
       "method": "GET",
       "path": "/repos/{owner}/{repo}/issues/{number}/dependencies/blocked_by",
       "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
       "pools": [
         "calls"
       ],
@@ -5775,6 +5785,16 @@
       "method": "GET",
       "path": "/app/installations",
       "origin": "api",
+      "keys": [
+        [
+          "per_page",
+          "number"
+        ],
+        [
+          "page",
+          "number"
+        ]
+      ],
       "pools": [
         "calls"
       ],

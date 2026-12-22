@@ -3551,11 +3551,12 @@ fn a_wait_begun_reads_both_issues_and_posts_the_figure_the_other_answered() {
     }
 }
 
-/// What a ticket waits on is answered thirty to a page: a Link that
-/// promises another page says the site holds more waits than this
-/// answer gives, and the read is the ports' `Unread(Cut)`, past the
-/// cap — a wait beyond the cap is never told as gone, and nothing is
-/// sent on a half-read list.
+/// What a ticket waits on is read a page at a time while a Link
+/// promises another page: a list that still promises more past the ten
+/// pages one read walks says the site holds more waits than the read
+/// took, and the read is the ports' `Unread(Cut)`, past the cap — a
+/// wait beyond the cap is never told as gone, and nothing is sent on a
+/// half-read list.
 #[test]
 fn a_waiting_list_the_site_promises_more_of_is_cut_and_never_told_gone() {
     let m = mapping();
@@ -3570,10 +3571,12 @@ fn a_waiting_list_the_site_promises_more_of_is_cut_and_never_told_gone() {
         Err(Outcome::Unread(Unread::Cut)),
         "the empty page of a promised longer list says nothing of the waits past it"
     );
+    let mut walked = vec![GET, GET];
+    walked.extend([BLOCKED_BY; 10]);
     assert_eq!(
         fake.operations(),
-        [GET, GET, BLOCKED_BY],
-        "the walk stops at the cut list, nothing posts"
+        walked,
+        "the walk stops at the cut list past its ten pages, nothing posts"
     );
 }
 

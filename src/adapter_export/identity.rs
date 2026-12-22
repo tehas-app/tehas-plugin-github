@@ -148,10 +148,11 @@ impl crate::credential::Ask for CredentialAsk {
     fn ask(&mut self, operation: &str, call: Call) -> Result<transport::Answer, transport::Error> {
         // The realm asks every row with no words of its own: a word
         // here is the export filling a row of the host's, which the
-        // world refuses.
+        // world refuses. The one word it gives is the page of a row
+        // that lists its paging keys, the App's installations, held to
+        // the keys and types the row lists below.
         debug_assert!(
             call.arguments.is_empty()
-                && call.query.is_empty()
                 && call.variables.is_empty()
                 && call.body.is_none()
                 && call.trigger.is_none()
@@ -173,12 +174,23 @@ impl crate::credential::Ask for CredentialAsk {
         let (Some(method), Some(path)) = (route.method.clone(), route.path.clone()) else {
             return Err(refused());
         };
+        // A query key the row does not list, or a value not of its
+        // type, is refused as the host refuses it, before any byte.
+        let listed = call.query.iter().all(|(key, value)| {
+            route
+                .keys
+                .iter()
+                .any(|(k, ty)| k == key && routes::check_value(ty, value).is_ok())
+        });
+        if !listed {
+            return Err(transport::Error::Refused(transport::Rule::Query));
+        }
         shell(None).request(&Outbound {
             origin: route.origin.clone(),
             method,
             path,
             args: Vec::new(),
-            query: Vec::new(),
+            query: call.query,
             headers: Vec::new(),
             body: None,
         })

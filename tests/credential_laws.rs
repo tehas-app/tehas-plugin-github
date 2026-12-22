@@ -325,11 +325,11 @@ fn an_enterprise_or_a_null_installation_is_left_out_and_the_list_stands() {
     );
 }
 
-/// GitHub answers the App's installations thirty to a page, with a
-/// Link that names the next page where more stand: such a list is cut,
-/// the ports' `Unread(Cut)`, never the first thirty told as all of
-/// them; no row asks the next page, for the realm's rows take no query
-/// key, and the installation of the project is not asked after.
+/// GitHub answers the App's installations a page at a time, with a
+/// Link that names the next page where more stand: a list that still
+/// names one past the ten pages one read walks is cut, the ports'
+/// `Unread(Cut)`, never the pages read told as all of them, and the
+/// installation of the project is not asked after.
 #[test]
 fn an_installations_list_with_a_next_page_is_cut() {
     let list: Vec<serde_json::Value> = (1..=30)
@@ -353,9 +353,11 @@ fn an_installations_list_with_a_next_page_is_cut() {
         Some(Outcome::Unread(Unread::Cut)),
         "thirty installations of more were told as all of them"
     );
+    let mut walked = vec![credential::APP, credential::BOT];
+    walked.extend([credential::INSTALLATIONS; 10]);
     assert_eq!(
         host.operations(),
-        vec![credential::APP, credential::BOT, credential::INSTALLATIONS],
+        walked,
         "a row was asked after a cut list"
     );
 }

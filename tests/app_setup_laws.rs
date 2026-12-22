@@ -246,10 +246,17 @@ fn the_manifest_carries_the_credential_rows() {
             r["credential"], credential,
             "{method} {path}: its credential"
         );
+        // No row of the credential calls takes a query key, but the
+        // page of the App's installations: its size and its number,
+        // both numbers, and nothing else (tehas-app/tehas-plugin-github#314).
+        let want = if path == "/app/installations" {
+            serde_json::json!({ "per_page": "number", "page": "number" })
+        } else {
+            Value::Object(Default::default())
+        };
         assert_eq!(
-            r["keys"],
-            Value::Object(Default::default()),
-            "{method} {path}: no row of the credential calls takes a query key"
+            r["keys"], want,
+            "{method} {path}: no row of the credential calls takes a query key but the paging of the installations"
         );
     }
     for name in [
