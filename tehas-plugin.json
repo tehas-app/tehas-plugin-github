@@ -120,7 +120,7 @@
           "path": "/repos/{owner}/{name}/installation",
           "vars": {
             "owner": { "ty": "login", "source": "instance" },
-            "name": { "ty": "tag", "source": "instance" }
+            "name": { "ty": "filename", "source": "instance" }
           },
           "keys": {},
           "credential": "app",
@@ -399,7 +399,7 @@
           "path": "/repos/{owner}/{name}/collaborators/{account-login}/permission",
           "vars": {
             "owner": { "ty": "login", "source": "instance" },
-            "name": { "ty": "tag", "source": "instance" },
+            "name": { "ty": "filename", "source": "instance" },
             "account-login": { "ty": "login", "source": "taken" }
           },
           "keys": {},
@@ -461,7 +461,7 @@
           "path": "/{owner}/{name}/assets/{no}/{id}",
           "vars": {
             "owner": { "ty": "login", "source": "instance" },
-            "name": { "ty": "tag", "source": "instance" },
+            "name": { "ty": "filename", "source": "instance" },
             "no": { "ty": "bigid", "source": "adapter" },
             "id": { "ty": "tag", "source": "adapter" }
           },
@@ -475,7 +475,7 @@
           "path": "/{owner}/{name}/files/{no}/{file}",
           "vars": {
             "owner": { "ty": "login", "source": "instance" },
-            "name": { "ty": "tag", "source": "instance" },
+            "name": { "ty": "filename", "source": "instance" },
             "no": { "ty": "bigid", "source": "adapter" },
             "file": { "ty": "filename", "source": "adapter" }
           },
@@ -537,7 +537,7 @@
           "path": "/{owner}/{name}/legacy.tar.gz/{sha}",
           "vars": {
             "owner": { "ty": "login", "source": "instance" },
-            "name": { "ty": "tag", "source": "instance" },
+            "name": { "ty": "filename", "source": "instance" },
             "sha": { "ty": "sha", "source": "adapter" }
           },
           "keys": {},
