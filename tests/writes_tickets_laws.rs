@@ -987,10 +987,11 @@ fn seeded_7_body() -> String {
 /// a line added, no marker named, is one PATCH: every marker, the
 /// unreadable ones too, kept byte for byte where it stood, and read back
 /// the new text and the same markers in the same order. The seeded
-/// issue 7 itself holds those markers amid its text: that edit is
-/// `Unsupported` after the read, with no PATCH, as a readable marker
-/// amid the text is, and no longer `Invalid`. An unreadable marker set
-/// by the call is still refused, with nothing sent.
+/// issue 7 itself holds those markers amid its text: that edit goes in
+/// one PATCH too (tehas-app/tehas-plugin-github#353), the seeded body
+/// with the line added, the text cut at its line ends around the
+/// markers kept where they stood. An unreadable marker set by the call
+/// is still refused, with nothing sent.
 #[test]
 fn a_ticket_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
     let seeded = seeded_7_body();
@@ -1023,10 +1024,15 @@ fn a_ticket_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
     let (got, fake) = edit_text_over(&seeded, &amid);
     assert_eq!(
         got,
-        Err(Outcome::Refused(Refusal::Unsupported)),
+        Ok(LINK_7.to_string()),
         "the seeded issue 7, its markers amid its text"
     );
-    assert_eq!(fake.operations(), [GET]);
+    assert_eq!(fake.operations(), [GET, UPDATE]);
+    let want = format!("{seeded}\n\nA line added.");
+    assert_eq!(fake.body_of(UPDATE), serde_json::json!({ "body": want }));
+    let (again, after) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
+    assert_eq!(again, amid, "the new text read back");
+    assert_eq!(shapes(&after), shapes(&before), "the same markers");
 
     let m = mapping();
     let set = wit::MarkerEdit {
