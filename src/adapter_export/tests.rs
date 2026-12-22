@@ -1304,18 +1304,30 @@ fn replay_filtered(
 /// is the account asking, every state, from the recorded list beside
 /// its viewer. The viewer is the factory's App, which opened none of
 /// the five changes the list holds, all Bob's: none is the handle's.
+/// Held to the same list with Bob, 102, as the viewer, the handle's
+/// own are all five; with no viewer, none.
 fn replay_changes_by_me() -> Keys {
     let filter = wit_site::ChangeFilter {
         author: Some(world::Author::Me),
         ..change_filter(world::ChangeStates::All)
     };
     let words = pulls_words(world::ChangeStates::All, false);
-    let (got, keys) = replay_filtered("acme", "widget", words, filter);
+    let (got, keys) = replay_filtered("acme", "widget", words, filter.clone());
     assert_eq!(numbers_of(&got.expect("the changes")), Vec::<&str>::new());
     let listed =
         crate::reads_graphql::changes(&recording("rec-widget/g-PullsListViewer-all-created.json"))
             .expect("the recorded list beside its viewer reads");
     assert_eq!(numbers_of(&listed), ["20", "21", "22", "23", "24"]);
+    let mine = |viewer: Option<&str>| -> Vec<&str> {
+        listed
+            .iter()
+            .filter(|change| change_taken(&filter, viewer, change))
+            .map(|change| change.no.as_str())
+            .collect()
+    };
+    assert_eq!(mine(Some("102")), ["20", "21", "22", "23", "24"]);
+    assert_eq!(mine(Some("932")), Vec::<&str>::new());
+    assert_eq!(mine(None), Vec::<&str>::new());
     keys
 }
 
