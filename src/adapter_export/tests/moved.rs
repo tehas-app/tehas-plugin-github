@@ -104,7 +104,8 @@ fn every_method_that_reads_an_issue_follows_its_301() {
     assert_eq!(readers.len(), 22, "the entries that read an issue");
     for name in &readers {
         let hop = follow(&mapping(), &entries, name, "acme", "widget", &answer)
-            .unwrap_or_else(|e| panic!("{name}: the host does not follow the 301: {e}"));
+            .map_err(|e| format!("{name}: {e}"))
+            .expect("the host follows the 301");
         let want = &chain.follow.outbound;
         assert_eq!(hop.origin, want.origin, "{name}");
         assert_eq!(hop.method, want.method, "{name}");
