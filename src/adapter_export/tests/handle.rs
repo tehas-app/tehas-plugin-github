@@ -2828,6 +2828,9 @@ fn the_rest_reads_of_the_repository_and_the_issue_replay_their_exchanges() {
         remote.expect("the remote"),
         "https://github.com/acme/widget.git"
     );
+    // The host names the instance before it reads an issue, as the
+    // factory's host does: the blueprint's answer is held to it.
+    name_the_instance();
     let (blueprint, keys) = replayed("acme", "widget", serde_json::json!({}), || {
         Blueprints::default().blueprint(
             "7".to_string(),

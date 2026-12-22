@@ -1143,8 +1143,10 @@ fn replay_history() -> Keys {
 
 /// Ticket `no` at depth cut: the issue's rest read (`issues.get`), then
 /// what stands beside it (`IssueFirst`, the number, no cursor), each
-/// its recorded exchange.
+/// its recorded exchange. The host names the instance first, as a host
+/// that reads an issue does: the issue's answer is held to it.
 fn replay_one_ticket(no: u32) -> (wit_site::Ticket, Keys) {
+    name_the_instance();
     let (got, keys) = replayed(
         "acme",
         "widget",

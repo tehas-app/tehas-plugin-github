@@ -346,7 +346,7 @@ impl Transport for Shell {
             }
         }
         if let Ok(answer) = &mut answer {
-            told_as_moved(request, answer);
+            told_as_moved(request, answer)?;
         }
         answer
     }
@@ -376,22 +376,36 @@ fn is_route(request: &Outbound, operation: &str) -> bool {
 /// the issue's new address, and the host follows it onto the route of
 /// the moved issue: what comes back is a 2xx of the issue where it
 /// stands now, which names its own repository. An answer that names
-/// another repository than the instance's is that 301 again, with no
-/// body: the status table tells it as `Conflict(Elsewhere)`, and no
-/// word of the other repository reaches a reader. Without the host's
-/// naming of the instance nothing is compared.
-fn told_as_moved(request: &Outbound, answer: &mut transport::Answer) {
+/// another repository than the instance's, compared without regard to
+/// case as GitHub holds names, is that 301 again, with no body: the
+/// status table tells it as `Conflict(Elsewhere)`, and no word of the
+/// other repository reaches a reader. The host follows the 301 whether
+/// or not it has named the instance, so an answer that names a
+/// repository while no instance is named cannot be held, and is not
+/// handed on: it is refused as the host refused the hop before the
+/// route of the moved issue was listed, `refused-after-send(redirect)`,
+/// and fails closed.
+fn told_as_moved(
+    request: &Outbound,
+    answer: &mut transport::Answer,
+) -> Result<(), transport::Error> {
     if !(200..=299).contains(&answer.status) || !is_route(request, MOVED.0) {
-        return;
+        return Ok(());
     }
+    let Some(home) = crate::reads_rest::repository_named(&answer.body) else {
+        return Ok(());
+    };
     let Some(held) = instance() else {
-        return;
+        return Err(transport::Error::RefusedAfterSend(
+            transport::Rule::Redirect,
+        ));
     };
     let (owner, name) = held.words();
-    if crate::reads_rest::names_another_repository(&answer.body, owner, name) {
+    if !home.eq_ignore_ascii_case(&format!("{owner}/{name}")) {
         answer.status = 301;
         answer.body = Vec::new();
     }
+    Ok(())
 }
 
 /// The guard's line: an answer whose estimate passes it is not opened
