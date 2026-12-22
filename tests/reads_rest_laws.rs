@@ -220,7 +220,8 @@ fn reads_rest_releases_anonymous_recording_decodes() {
     assert_eq!(all[0].id, "459506112");
     assert_eq!(all[0].tag, "v0.101.0");
     assert_eq!(all[0].published, Some(1795702445));
-    // The seeded repository's page (ruling R1 of the recording run):
+    // The seeded repository's page, under the key of the releases
+    // repository the laws ask, tehas-app/tehas-rec-releases:
     // the prerelease v1.2.0, then v1.1.0 with its notes, then v1.0.0,
     // in the site's order; none carries a file. The files of a release
     // decode in reads_rest_releases_fixture_recording_decodes.
