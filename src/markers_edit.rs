@@ -1117,19 +1117,26 @@ fn take_out(body: &str, (s, e): (usize, usize)) -> (usize, usize, Vec<Part>) {
     (start, end, Vec::new())
 }
 
-/// A text's words line by line, each run of spaces and tabs one space:
-/// what an edit's text is held to read back as (markers.rs:459-472).
+/// A text's words line by line, each run of spaces and tabs one space
+/// and each run of blank lines one blank line: what an edit's text is
+/// held to read back as (markers.rs:459-479). Where a marker shared a
+/// line, the space beside it went with it; where a marker stood alone
+/// between blank lines, [`take_out`] took one of them with it
+/// (tehas-app/tehas-factory#5597, tehas-app/tehas-plugin-github#332).
 fn words_of(s: &str) -> String {
-    kept(s)
-        .lines()
-        .map(|l| {
-            l.split([' ', '\t'])
-                .filter(|w| !w.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut lines: Vec<String> = Vec::new();
+    for l in kept(s).lines() {
+        let words = l
+            .split([' ', '\t'])
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if words.is_empty() && lines.last().is_some_and(|p| p.is_empty()) {
+            continue;
+        }
+        lines.push(words);
+    }
+    lines.join("\n")
 }
 
 /// The words of a marker the table writes, `Refused(Invalid)` for one
