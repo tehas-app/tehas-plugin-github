@@ -95,8 +95,8 @@ another shape (other aliases, a rest search) is not pointed at.
 ## Port laws left not run
 
 Each is a factory port law the recordings of the seeded repository
-(tehas-app/tehas-plugin-github#324) leave not run, by the ruling that
-agreed this list, with why no recording can make it pass.
+(tehas-app/tehas-plugin-github#324) leave not run, with why no
+recording can make it pass.
 
 | subject | reason | issue |
 | --- | --- | --- |
