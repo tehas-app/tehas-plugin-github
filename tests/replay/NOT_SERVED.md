@@ -124,6 +124,9 @@ recording can make it pass.
 | `blueprints::an_authors_relation_is_given` (its change half) | the change readers read an author of relation CONTRIBUTOR as Unknown, where the issue readers read the same author as Outside | tehas-app/tehas-plugin-github#345 |
 | `code_host::recent_tags_and_releases_are_newest_first` | the ports law orders recent tags by the tagger's time, while the plugin's `TagsByTime` and the site order them by the tagged commit, so the seeded tags cannot hold both orders | tehas-app/tehas-plugin-github#346 |
 | `history::oldest_first` (on a host that leaves out an optional argument with no value) | the history of blueprint 7 without a cursor was recorded after one more label event than its pages, so the two answers disagree by one event | tehas-app/tehas-plugin-github#347 |
+| `delta::changes_page_on` | the comments of change 21 were recorded at two moments, so its pages and its whole list disagree | tehas-app/tehas-plugin-github#347 |
+| `code_host::may_write_never_guesses_a_name_it_does_not_know` | it needs the site's answer for a login the site does not hold, and no such answer is recorded yet | tehas-app/tehas-plugin-github#347 |
+| `identity::an_accounts_spellings_fold_to_one_login` | the account reads of the two spellings of one recorded login are not recorded yet | tehas-app/tehas-plugin-github#347 |
 
 ## Requests of the plugin's laws no recording answers
 
