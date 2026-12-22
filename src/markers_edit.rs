@@ -306,11 +306,11 @@ fn key_text(v: &str) -> bool {
 /// word (v2.1.3 marker_write.rs:89-99, `prefixes`).
 const WRAPPER_PREFIXES: [&str; 3] = ["tehas:", "industry:", "tehas-om"];
 
-/// How many of our wrappers, opening or closing, stand in `text`: each
-/// `<!--` that white space and then `tehas:`, `industry:` or
+/// Where each of our wrappers, opening or closing, stands in `text`:
+/// each `<!--` that white space and then `tehas:`, `industry:` or
 /// `tehas-om`, each maybe `/`ed, in any case, follows
 /// (markers.rs:216-227; v2.1.3 marker_write.rs:104-124, `wrappers_at`).
-fn wrappers(text: &str) -> usize {
+fn wrapper_starts(text: &str) -> impl Iterator<Item = usize> + '_ {
     text.match_indices("<!--")
         .filter(|(at, _)| {
             let rest = text[at + 4..].trim_start_matches(char::is_whitespace);
@@ -320,16 +320,43 @@ fn wrappers(text: &str) -> usize {
                     .is_some_and(|head| head.eq_ignore_ascii_case(p))
             })
         })
-        .count()
+        .map(|(at, _)| at)
+}
+
+/// How many of our wrappers stand in `text`, in code too.
+fn wrappers(text: &str) -> usize {
+    wrapper_starts(text).count()
+}
+
+/// Where each of our wrappers stands in `text` outside code: a wrapper
+/// in fenced or indented code, or in a code span on one line, is the
+/// text's words, as the plugin's own cite of a marker quotes them
+/// (`web_words::cite`), and the reader reads no marker there
+/// ([`crate::reads_rest::code_of`]; tehas-app/tehas-plugin-github#339).
+/// A wrapper in a quote, or in what may be code but is not for sure,
+/// counts.
+fn live_starts(text: &str) -> Vec<usize> {
+    let code = crate::reads_rest::code_of(text);
+    wrapper_starts(text)
+        .filter(|at| !code.iter().any(|(s, e)| (*s..*e).contains(at)))
+        .collect()
+}
+
+/// How many of our wrappers stand in `text` outside code ([`live_starts`]).
+fn live_wrappers(text: &str) -> usize {
+    live_starts(text).len()
 }
 
 /// Whether a text a caller gives may not go into a body: it holds our
-/// wrapper anywhere, opening or closing, in a quote or code too, or
+/// wrapper, opening or closing, outside code, in a quote too, or
 /// anything the reader reports as a marker, bare too
-/// (markers.rs:249-256, `tehas_core::text::has_marker` within). The one
-/// check of the crate: the tickets, blueprints and change realms call it.
+/// (markers.rs:249-256, `tehas_core::text::has_marker` within). A
+/// wrapper in code is the text's words: a cite of a marker, its words
+/// quoted as code, is no marker (tehas-app/tehas-plugin-github#339).
+/// The one check of the crate: the tickets, blueprints and change realms
+/// call it.
 pub fn foreign_text(text: &str) -> bool {
-    wrappers(text) > 0 || !crate::reads_rest::read_markers(text).1.is_empty()
+    live_wrappers(text) > 0 || !crate::reads_rest::read_markers(text).1.is_empty()
 }
 
 /// Whether `new` and `now` are the same bytes once every CRLF has been
@@ -395,7 +422,7 @@ pub fn written_field(text: &str, markers: &[wit_site::Marker], item: u64) -> Did
 /// (tehas-app/tehas-plugin-github#344).
 /// `Refused(Invalid)`: a body that does not parse
 /// (a marker sharing its line with text, a marker of no kind the table
-/// has or of another item, marker syntax in the text, in code too), what
+/// has or of another item, marker syntax in the text outside code), what
 /// [`guard_edit`] refuses, and a result with more of our wrappers than its
 /// markers; `Refused(Unsupported)`: a marker set of another item, a
 /// second marker that would be the first line, a text to replace that
@@ -455,8 +482,10 @@ fn others_split(text: &str, item: u64) -> (Vec<&str>, Vec<&str>) {
 /// (the factory's `markers::read(body, Some(item))`): it is no marker of
 /// this blueprint, so it is the blueprint's text, and the edit takes it
 /// back as the read gave it. Every other wrapper of ours, a marker of
-/// this item, a bare one or one in a quote or code, is
-/// `Refused(Invalid)` as before ([`foreign_text`]); whether the stored
+/// this item, a bare one or one in a quote or in what may be code but
+/// is not for sure, is `Refused(Invalid)` as before ([`foreign_text`]);
+/// a wrapper in code, as a cite of a marker quotes it, is the text's
+/// words (tehas-app/tehas-plugin-github#339). Whether the stored
 /// body holds each other item's marker is for [`edit_text`].
 pub fn guard_text_of(text: &str, item: u64) -> Did<()> {
     let (_, pieces) = others_split(text, item);
@@ -478,7 +507,8 @@ pub fn guard_text_of(text: &str, item: u64) -> Did<()> {
 ///
 /// - A stored body whose read text holds marker syntax
 ///   [`guard_text_of`] would not take back given again, one in a quote
-///   or code, another item's wrapper left open, is
+///   or in what may be code but is not for sure, another item's wrapper
+///   left open, is
 ///   `Refused(Unsupported)`: the edit could not keep it.
 /// - A body with no marker of the item is `text` itself, as given.
 /// - A body and a text with no other item's marker go by [`edit_body`],
@@ -495,9 +525,10 @@ pub fn edit_text(body: &str, text: &str, item: u64) -> Did<Option<(String, Field
     let unsupported = || Outcome::Refused(Refusal::Unsupported);
     let (stored, own) = crate::reads_rest::read_markers_of(body, Some(item));
     // The stored body's marker syntax the read leaves in the text and
-    // the guard would not take back (one in a quote or code, another
-    // item's wrapper left open, one the reader does not count): the
-    // edit could not give it back, and would take it out.
+    // the guard would not take back (one in a quote or what may be code
+    // but is not for sure, another item's wrapper left open, one the
+    // reader does not count): the edit could not give it back, and
+    // would take it out.
     if guard_text_of(&stored, item).is_err() {
         return Err(unsupported());
     }
@@ -733,7 +764,7 @@ fn compose_placed(text: Part, placed: &[Placed]) -> Did<Composed> {
         .iter()
         .filter(|(m, _)| matches!(m, wit_site::Marker::LastAttempt(_)))
         .count();
-    if back_text != text.text() || !same || wrappers(&body) != want.len() + blocks {
+    if back_text != text.text() || !same || live_wrappers(&body) != want.len() + blocks {
         return Err(invalid());
     }
     Ok(composed)
@@ -829,13 +860,16 @@ fn parse(body: &str, item: u64) -> Did<Parsed> {
         }
     }
     let lines = lines_of(body);
+    // A line of the text holds no wrapper of ours outside code: a cite
+    // of a marker in code is the text's words.
+    let live = live_starts(body);
     let mut marks = read.into_iter();
     let mut slots = Vec::new();
     let mut parts = Vec::new();
     let mut i = 0;
     while let Some(&(start, end, eol)) = lines.get(i) {
         let line = &body[start..end];
-        if wrappers(line) == 0 {
+        if !live.iter().any(|at| (start..end).contains(at)) {
             parts.push(Part::Site(line.to_string()));
             parts.extend(eol.map(|e| Part::Word(e.word())));
             i += 1;
@@ -1071,7 +1105,7 @@ fn edit_parts(
         .iter()
         .filter(|m| matches!(m, wit_site::Marker::LastAttempt(_)))
         .count();
-    if wrappers(&bytes) != want.len() + blocks {
+    if live_wrappers(&bytes) != want.len() + blocks {
         return Err(invalid());
     }
     Ok(Some(out))

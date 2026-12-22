@@ -135,7 +135,8 @@
     }
    }
   ],
-  "want": {
+  "want": "<!-- tehas:finish issue=7 result=refused -->\nTehas took `tehas:finish` off this issue and finished nothing: no reason. To ask again, write a new comment that starts with `<!-- tehas:millwright issue=7 action=finish -->` and apply `tehas:finish`.",
+  "in_tree": {
    "refused": "invalid"
   }
  },
@@ -765,7 +766,8 @@
   "source": "console/github/tests/ticket_writes.rs:658-666",
   "text": "See `<!-- tehas:millwright issue=7 action=finish -->` here",
   "markers": [],
-  "want": {
+  "want": "See `<!-- tehas:millwright issue=7 action=finish -->` here",
+  "in_tree": {
    "refused": "invalid"
   }
  },

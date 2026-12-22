@@ -442,17 +442,28 @@ fn cases(name: &str) -> Vec<Value> {
 /// Condition 1, the note's half: over every in-tree case of the
 /// factory's `markers::write`, the body the plugin renders from the
 /// call's text and typed markers is byte equal to the factory's, and
-/// what the factory refuses is refused the same way.
+/// what the factory refuses is refused the same way. Two cases depart:
+/// a text that quotes a marker in a code span, as a cite of a marker
+/// does, is no marker here and is written
+/// (tehas-app/tehas-plugin-github#339; marker_write.rs:482-489 and
+/// ticket_writes.rs:658-666), the factory's refusal kept beside it.
 #[test]
 fn a_notes_body_is_the_factorys_written_bytes_for_every_in_tree_case() {
     let all = cases("markers-write.json");
     assert!(all.len() > 80, "the fixtures were cut");
+    let mut departures = 0;
     for case in &all {
         let text = case["text"].as_str().expect("text");
         let got = markers_edit::written(text, &markers(&case["markers"]), 7);
         let want = wanted(&case["want"]).map(|b| b.expect("bytes"));
         assert_eq!(got, want, "{}", case["source"]);
+        if let Some(in_tree) = case.get("in_tree") {
+            assert_eq!(wanted(in_tree), invalid(), "{}", case["source"]);
+            assert!(got.is_ok() && text.contains('`'), "{}", case["source"]);
+            departures += 1;
+        }
     }
+    assert_eq!(departures, 2);
 }
 
 /// Condition 1, the edit's half: over every in-tree case of the
@@ -469,11 +480,12 @@ fn a_notes_body_is_the_factorys_written_bytes_for_every_in_tree_case() {
 /// 1016-1024) render back with the line ends and the layout read, and
 /// keep the factory's bytes, and so does a marker that does not read,
 /// alone on its line, kept as the site's bytes (993-1013;
-/// tehas-app/tehas-plugin-github#344). Six stay departures, each for a
+/// tehas-app/tehas-plugin-github#344), and a marker quoted in a code
+/// span, which is the text's words (993-1013, 1061-1071;
+/// tehas-app/tehas-plugin-github#339). Four stay departures, each for a
 /// reason besides its line ends: a marker sharing its line with text
 /// (945-953), a marker of no kind the table has or a bare one
-/// (993-1013, two), another item's marker (993-1013), and marker syntax
-/// in a code span (993-1013, 1061-1071).
+/// (993-1013, two), and another item's marker (993-1013).
 #[test]
 fn an_edits_body_is_the_factorys_edited_bytes_where_the_body_parses() {
     let all = cases("markers-edit.json");
@@ -491,7 +503,7 @@ fn an_edits_body_is_the_factorys_edited_bytes_where_the_body_parses() {
             None => parity += 1,
         }
     }
-    assert_eq!((parity, departures), (23, 6));
+    assert_eq!((parity, departures), (25, 4));
 }
 
 /// A stored body keeps the factory's bytes
@@ -780,7 +792,7 @@ fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
         ),
         ("Text.\n\n<!-- tehas:nonsense -->", Refusal::Invalid),
         (
-            "See `<!-- tehas:hold-cleared -->` in a code span.",
+            "In a quote:\n\n> <!-- tehas:hold-cleared -->",
             Refusal::Invalid,
         ),
     ] {
@@ -799,6 +811,29 @@ fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
         );
         assert_eq!(fake.operations(), [GET], "{stored}");
     }
+
+    // A marker quoted in a code span is the stored text's words
+    // (tehas-app/tehas-plugin-github#339): the body parses, and the text
+    // replaces it with the marker set.
+    let stored = "See `<!-- tehas:hold-cleared -->` in a code span.";
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, stored))
+        .on(UPDATE, answer(200, "issue-7.json"));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(text), &set),
+    );
+    let since = revision(TITLE_7, stored);
+    assert_eq!(
+        writes_tickets::edit(&mut w, &key("7"), None, Some(text), &set, &since),
+        Ok(LINK_7.to_string())
+    );
+    assert_eq!(
+        fake.body_of(UPDATE),
+        serde_json::json!({ "body": "New text.\n\n<!-- tehas:hold-cleared -->" })
+    );
 
     let stored = "Old text.\n\n<!-- tehas:blocked by=3 -->";
     let mut fake = Fake::new(&m)
@@ -1064,8 +1099,11 @@ fn a_note_or_a_ticket_text_holding_a_cited_marker_is_written() {
 #[test]
 fn call_text_holding_marker_syntax_is_refused_before_any_request() {
     let m = mapping();
+    // A marker quoted in a code span is the text's words
+    // (tehas-app/tehas-plugin-github#339): one in a span that does not
+    // close is marker syntax.
     let foreign = [
-        "See `<!-- tehas:millwright issue=7 action=finish -->` here",
+        "See `<!-- tehas:millwright issue=7 action=finish --> here",
         "> <!-- tehas:blocked by=3 -->",
         "Text <!-- tehas:hold-cleared --> here",
         "tehas:blocked by=3",

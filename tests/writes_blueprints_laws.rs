@@ -744,9 +744,12 @@ fn read_back_7() -> (String, wit_site::Blueprint) {
 /// tehas-app/tehas-plugin-github#325: the read-back body takes back
 /// only the other items' markers the stored body holds. A marker of
 /// ours the read did not give is forged and `Invalid`, with no PATCH:
-/// one of this blueprint, bare or wrapped, or one in code, with no
-/// request at all; another item's marker the stored body does not hold,
-/// or holds fewer times, after the read alone.
+/// one of this blueprint, bare or wrapped, or one in a code span that
+/// does not close, with no request at all; another item's marker the
+/// stored body does not hold, or holds fewer times, after the read
+/// alone. A marker quoted in a code span is no marker but the text's
+/// words (tehas-app/tehas-plugin-github#339): it forges nothing, and the
+/// edit goes in one PATCH.
 #[test]
 fn a_read_back_body_that_forges_a_marker_is_refused_invalid() {
     let (text, before) = read_back_7();
@@ -755,7 +758,8 @@ fn a_read_back_body_that_forges_a_marker_is_refused_invalid() {
         "<!-- tehas:link blueprint=7 -->",
         "<!-- tehas:finish issue=7 result=opened -->",
         "tehas:finish issue=7 result=opened",
-        "`<!-- tehas:finish issue=8 result=opened -->`",
+        "`<!-- tehas:link blueprint=7 -->",
+        "`a` <!-- tehas:finish issue=8 result=opened --> `b`",
         "<!-- tehas:finish issue=9 result=opened",
         "<!-- tehas:blocked by=3 -->",
         // A link's field names no blueprint of the reader's table, so
@@ -797,6 +801,29 @@ fn a_read_back_body_that_forges_a_marker_is_refused_invalid() {
         assert_eq!(got, invalid(), "{forged}");
         assert_eq!(methods(&fake), ["GET"], "{forged}");
     }
+    let cited = "`<!-- tehas:finish issue=8 result=opened -->`";
+    let body = format!("{}\n\n{cited}", before.body);
+    let mut fake = host(vec![ok(200, &text), ok(200, &text)]);
+    let mut w = edit_writer(&mut fake, &m, &[&body]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&body),
+        &none(),
+        &before.revision,
+    );
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({
+            "body": format!(
+                "<!-- tehas:link blueprint=7 -->\r\nDo it.\r\n\r\n\
+                 <!-- tehas:finish issue=8 result=opened -->\n\n{cited}"
+            )
+        })
+    );
 }
 
 /// tehas-app/tehas-plugin-github#325: markers named in `markers` with
@@ -848,24 +875,41 @@ fn edit_over(stored: &str, body: &str) -> (Result<String, Outcome>, Counting) {
 
 /// tehas-app/tehas-plugin-github#325: a stored body that holds marker
 /// syntax the read leaves in its text and the edit could not give back
-/// (a wrapper in a code span or a quote, another item's wrapper left
-/// open, an industry wrapper on a later line) is `Unsupported` after the read, with no PATCH, as before the
-/// read-back edit: the PATCH would take those bytes out. Every case is
-/// tried before the law fails, so a failure names each one.
+/// (a wrapper in a quote or between two code spans, another item's
+/// wrapper left open, an industry wrapper on a later line) is
+/// `Unsupported` after the read, with no PATCH, as before the read-back
+/// edit: the PATCH would take those bytes out. Every case is tried
+/// before the law fails, so a failure names each one. A wrapper quoted
+/// in a code span is the text's words, which the edit can give back
+/// (tehas-app/tehas-plugin-github#339): the edit goes in one PATCH, the
+/// new text in place of the old, the item's own marker kept.
 #[test]
 fn a_stored_body_with_marker_syntax_the_edit_cannot_give_back_is_unsupported() {
     let mut wrong = Vec::new();
     for stored in [
-        "Do it.\n\n`<!-- tehas:link blueprint=7 -->`",
+        "Do it.\n\n`a` <!-- tehas:link blueprint=7 --> `b`",
         "Do it.\n\n<!-- tehas:finish issue=8 result=opened",
         "Do it.\n\n> <!-- tehas:finish issue=8 result=opened -->",
-        "<!-- tehas:link blueprint=7 -->\nDo it.\n\n`<!-- tehas:finish issue=8 result=opened -->`",
+        "<!-- tehas:link blueprint=7 -->\nDo it.\n\n`a` <!-- tehas:finish issue=8 result=opened --> `b`",
         "<!-- tehas:link blueprint=7 -->\nDo it.\n\n<!-- tehas:finish issue=8 result=opened",
         "Do it.\n\n<!-- industry:hold -->",
         "<!-- tehas:link blueprint=7 -->\nDo it.\n\n<!-- industry:hold -->",
     ] {
         let (got, fake) = edit_over(stored, "New");
         if got != unsupported() || methods(&fake) != ["GET"] {
+            wrong.push((stored, got, methods(&fake)));
+        }
+    }
+    for (stored, want) in [
+        ("Do it.\n\n`<!-- tehas:link blueprint=7 -->`", "New"),
+        (
+            "<!-- tehas:link blueprint=7 -->\nDo it.\n\n`<!-- tehas:finish issue=8 result=opened -->`",
+            "<!-- tehas:link blueprint=7 -->\nNew",
+        ),
+    ] {
+        let (got, fake) = edit_over(stored, "New");
+        let patched = (methods(&fake) == ["GET", "PATCH"]).then(|| sent(&fake, 1));
+        if got.is_err() || patched != Some(serde_json::json!({ "body": want })) {
             wrong.push((stored, got, methods(&fake)));
         }
     }

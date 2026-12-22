@@ -343,10 +343,13 @@ fn each_page_kind_gives_its_address_and_an_unknown_page_none() {
 
 /// A text that holds one of our markers in any form may not be written
 /// as it stands: a wrapped marker, a closing wrapper, a wrapper in
-/// another case, a marker bare at a line's start, one inside code where
-/// the site cannot tell, and one the reader cannot read. A plain text,
-/// of numbers and addresses of its own, is not refused
-/// (`markers_edit::foreign_text`, the crate's one check).
+/// another case, a marker bare at a line's start, one in a code span
+/// that does not close or between two code spans, where the site cannot
+/// tell, one in a quote, and one the reader cannot read. A plain text,
+/// of numbers and addresses of its own, is not refused, nor is a marker
+/// quoted in a code span or in fenced code, as the plugin's own cite of
+/// a marker quotes it (tehas-app/tehas-plugin-github#339;
+/// `markers_edit::foreign_text`, the crate's one check).
 #[test]
 fn a_text_holding_a_marker_in_any_form_is_refused_and_a_plain_text_not() {
     for text in [
@@ -354,7 +357,9 @@ fn a_text_holding_a_marker_in_any_form_is_refused_and_a_plain_text_not() {
         "notes\n<!-- /tehas:last-attempt -->\nmore",
         "Pre <!--  TEHAS:blocked by=1 -->",
         "tehas:blocked by=3",
-        "See `<!-- tehas:x -->` in the guide.",
+        "See `<!-- tehas:x --> in the guide.",
+        "See `a` <!-- tehas:x --> `b` in the guide.",
+        "> `<!-- tehas:x -->`",
         "<!-- tehas:question kind=nope issue=1 turn=1 -->",
     ] {
         assert!(holds_marker(text), "{text:?} holds a marker");
@@ -364,6 +369,8 @@ fn a_text_holding_a_marker_in_any_form_is_refused_and_a_plain_text_not() {
         "Plain words about #3 and https://github.com/a/b/pull/2.",
         "tehas: hold-cleared, with a space",
         "1 < 2 and 3 > 2",
+        "See `<!-- tehas:x -->` in the guide.",
+        "```\n<!-- tehas:hold-cleared -->\n```",
     ] {
         assert!(!holds_marker(text), "{text:?} is plain");
     }
