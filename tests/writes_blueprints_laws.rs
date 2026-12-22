@@ -980,9 +980,9 @@ fn a_read_back_body_with_a_line_end_or_a_blank_line_around_it_goes() {
 /// tehas-app/tehas-plugin-github#325, changed on purpose by
 /// tehas-app/tehas-plugin-github#353: where another item's marker
 /// stands, a stored body with a marker of the item amid its text is no
-/// longer refused. The marker stays where it stood, its anchor in the
-/// unchanged leading lines, before the new text, and the edit goes in
-/// one PATCH.
+/// longer refused. The marker's anchor is the first line the edit
+/// changes, so it stays at the start of the change, before the new
+/// text, and the edit goes in one PATCH.
 #[test]
 fn a_marker_of_the_item_amid_a_text_beside_another_items_marker_is_kept_in_place() {
     let stored = "<!-- tehas:finish issue=8 result=opened -->\n\n\
