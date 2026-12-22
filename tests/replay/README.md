@@ -23,7 +23,21 @@ A request is matched on exactly this key, and on nothing else.
 A rest exchange: the origin id, the method, the path as the host fills
 it (`{owner}` and `{repo}` from the instance, every other variable from
 the call's words) and the query pairs joined in order, as `sent` names
-them.
+them. The host encodes each value as it does on the road: a path value
+as one segment, every byte but the unreserved ones in its percent form
+(a mark's `tehas:ready` is `tehas%3Aready`), the last text segment of a
+file's path or a ref in its folders; and the query in the form encoding
+(`head=acme%3Aleft-1`).
+
+A write is a rest exchange keyed by its body besides: the payload the
+host sends, compared as JSON, which the exchange names as `body`. Two
+writes of one path are two exchanges when their bodies differ. A write's
+recording is of the http form, named by its method, its path and query
+and the first twelve hex digits of the sha256 of its body as JSON.
+
+The http form holds the status the site answered: a write's 201, and a
+refusal such as a 404 or a 422 with GitHub's message, for a read and a
+write alike. The body form is a 200 and nothing else.
 
 A graphql exchange is keyed by its body: the body the host sends after
 it fills the persisted operation's variables, compared as JSON:
@@ -55,7 +69,16 @@ origin id `api`, `POST`, `/graphql` and no query. A reader that keys
 on the rest fields alone gets one key for all of them, and would
 answer every graphql request with one recording; it must not read a
 graphql exchange so. No two exchanges share a key unless both are
-graphql and their bodies differ.
+graphql, or both writes, and their bodies differ.
+
+## Rows for the factory's laws
+
+A graphql exchange booked for the factory's port laws alone, from the
+recordings of the seeded repository (tehas-app/tehas-plugin-github#324),
+carries `"laws": "factory"`. No unit law of the component asks it, and
+`every_graphql_exchange_is_asked_by_a_replayed_law` holds that so; every
+other graphql exchange is asked by a unit law. The replay law replays
+every exchange, marked or not, and the key is the same for both.
 
 ## Not served
 

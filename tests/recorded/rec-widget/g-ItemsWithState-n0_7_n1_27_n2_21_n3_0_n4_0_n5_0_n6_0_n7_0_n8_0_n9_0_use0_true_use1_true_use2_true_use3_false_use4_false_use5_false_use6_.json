@@ -1,0 +1,1 @@
+{"data":{"repository":{"s0":{"__typename":"Issue","number":7,"state":"OPEN"},"s1":{"__typename":"Issue","number":27,"state":"CLOSED"},"s2":{"__typename":"PullRequest","number":21,"pullState":"MERGED"}}}}

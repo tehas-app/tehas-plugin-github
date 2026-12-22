@@ -648,7 +648,7 @@ fn the_history_read_replays_its_recorded_exchange() {
 
 #[test]
 fn the_ticket_read_replays_its_recorded_exchanges() {
-    assert_eq!(replay_ticket().len(), 1);
+    assert_eq!(replay_ticket().len(), 2);
 }
 
 #[test]

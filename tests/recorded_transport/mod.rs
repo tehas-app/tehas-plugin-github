@@ -15,7 +15,18 @@
 //! was taken on success, which is a 200 with no header kept. `http` is the
 //! whole answer as it was taken: the status line, the headers and, after
 //! the blank line, the body; it is named by the request's path and query
-//! (see [`key`]).
+//! (see [`key`]), and a write's also by its method and body
+//! ([`write_key`]). The http form holds any status: a write's 201, and a
+//! 404 or a 422 as the site answered it.
+//!
+//! A write is keyed as a read is, and by its body besides: the JSON the
+//! host sends, compared as JSON, which the exchange names as `body`
+//! (a rest exchange's `body` is its payload; a graphql exchange's is the
+//! filled body the host sends). The host fills each path value and joins
+//! the query as it does on the road: a path value percent-encoded as one
+//! segment, a mark's slash and space inside it, the last text segment
+//! of a file's path or a ref in its folders, and the query in the form
+//! encoding (see [`Recorded::sent`]).
 
 // Two crates include this file, the replay law and the component's own
 // unit laws, and each uses a part of it.
@@ -71,6 +82,13 @@ pub struct Exchange {
     pub recording: String,
     pub form: Form,
     pub graphql: Option<Graphql>,
+    /// The payload of a write, as the host sends it: none for a read and
+    /// for a graphql exchange.
+    pub payload: Option<Value>,
+    /// Whether the book marks the exchange as booked for the factory's
+    /// port laws alone (`"laws": "factory"`): no unit law of the
+    /// component asks it, and the replay law replays it all the same.
+    pub factory: bool,
 }
 
 /// What a graphql exchange adds: the port call's words, the filled body
@@ -91,7 +109,7 @@ impl Exchange {
             arguments: self.arguments.clone(),
             query: self.query.clone(),
             variables: self.adapter_words.clone(),
-            body: None,
+            body: self.payload.as_ref().map(keyed),
             trigger: None,
         }
     }
@@ -139,6 +157,10 @@ fn pairs(v: &Value, what: &str) -> Vec<(String, String)> {
 fn row(x: &Value) -> Exchange {
     let out = &x["outbound"];
     let sent = &x["sent"];
+    // A graphql exchange is the one of `/graphql`; its `body` is the
+    // filled body the host sends. Any other exchange's `body` is the
+    // payload of a write.
+    let graphql = text(out, "path") == "/graphql";
     Exchange {
         owner: text(&x["instance"], "owner"),
         repo: text(&x["instance"], "repo"),
@@ -164,11 +186,17 @@ fn row(x: &Value) -> Exchange {
             "http" => Form::Http,
             other => panic!("{other}: no such form"),
         },
-        graphql: x.get("body").map(|body| Graphql {
+        graphql: x.get("body").filter(|_| graphql).map(|body| Graphql {
             filled: x["filled"].clone(),
             body: body.clone(),
             query_sha256: text(x, "query_sha256"),
         }),
+        payload: x.get("body").filter(|_| !graphql).cloned(),
+        factory: match x.get("laws").map(|l| l.as_str()) {
+            None => false,
+            Some(Some("factory")) => true,
+            Some(other) => panic!("{other:?}: no laws the book names"),
+        },
     }
 }
 
@@ -367,6 +395,44 @@ fn fill(ty: &str, value: &Value, what: &str) -> Value {
     }
 }
 
+/// How the host fills an optional `argument` variable the port call
+/// gives no value. Before tehas-app/tehas-factory#5729 it sent a null,
+/// which GitHub reads as a filter of its own (a null milestone is "no
+/// milestone"); from that change on it leaves the variable out. The
+/// book keeps rows of both forms, because the factory's laws run
+/// against hosts on either side of that change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostForm {
+    /// An optional argument with no value goes out as null.
+    Null,
+    /// An optional argument with no value is left out of the variables.
+    LeftOut,
+}
+
+impl Exchange {
+    /// The host form this graphql exchange was sent in: `LeftOut` where
+    /// its body leaves out a variable of its route, else `Null` (a body
+    /// with no argument the call left empty is the same in both forms).
+    pub fn host_form(&self, m: &routes::Mapping) -> HostForm {
+        let Some(g) = &self.graphql else {
+            return HostForm::Null;
+        };
+        let route = m
+            .route(&self.operation)
+            .unwrap_or_else(|| panic!("{}: no route", self.operation));
+        let sent = g.body["variables"].as_object();
+        if route
+            .variables
+            .iter()
+            .any(|v| !sent.is_some_and(|o| o.contains_key(&v.name)))
+        {
+            HostForm::LeftOut
+        } else {
+            HostForm::Null
+        }
+    }
+}
+
 /// The body the host sends for `operation` in the instance `owner`/`repo`
 /// with the port call's words `filled`, on the committed mapping
 /// ([`host_body_in`]).
@@ -412,6 +478,21 @@ pub fn host_body_words(
     filled: &Value,
     adapter: &Map<String, Value>,
 ) -> Value {
+    host_body_words_in(HostForm::Null, m, owner, repo, operation, filled, adapter)
+}
+
+/// As [`host_body_words`], by the host of `form`: under
+/// [`HostForm::LeftOut`] an `argument` variable the port call gives no
+/// value is left out of the variables, not filled null.
+pub fn host_body_words_in(
+    form: HostForm,
+    m: &routes::Mapping,
+    owner: &str,
+    repo: &str,
+    operation: &str,
+    filled: &Value,
+    adapter: &Map<String, Value>,
+) -> Value {
     let route = m
         .route(operation)
         .unwrap_or_else(|| panic!("{operation}: no route"));
@@ -437,12 +518,16 @@ pub fn host_body_words(
             _ => fill(&v.ty, given.get(&v.name).unwrap_or(&Value::Null), &v.name),
         };
         let ty = declared(operation, &v.name);
+        let left_out = form == HostForm::LeftOut && v.source == "argument" && value.is_null();
         assert!(
             of_type(&value, &ty),
             "{operation}: the route's ty {} fills ${} = {value}, not a {ty}",
             v.ty,
             v.name
         );
+        if left_out {
+            continue;
+        }
         variables.insert(v.name.clone(), value);
     }
     serde_json::json!({ "operationName": operation, "variables": variables })
@@ -561,6 +646,15 @@ pub fn key(path: &str, query: &str) -> String {
         .collect()
 }
 
+/// The name a whole recording of a write was taken under: its method,
+/// the [`key`] of its path and query, and the first twelve hex digits of
+/// the sha256 of its body as the host sends it, keyed as JSON, so two
+/// writes of one path are two recordings.
+pub fn write_key(method: &str, path: &str, query: &str, body: &Value) -> String {
+    let sum = tehas_core::sum::sha256_hex(&keyed(body));
+    format!("{method}_{}_{}", key(path, query), &sum[..12])
+}
+
 /// The answer a recording holds, read straight from its file.
 pub fn answer_of(recording: &str, form: Form) -> Answer {
     let at = recorded_root().join(recording);
@@ -601,6 +695,79 @@ pub fn answer_of(recording: &str, form: Form) -> Answer {
     }
 }
 
+/// `value` percent-encoded as one segment, as the host's `segment_of`
+/// speaks it (console/adapter-api/src/http/rules.rs): every byte but
+/// the unreserved ones of RFC 3986 in its percent form. A value the host
+/// refuses to fill, empty, `.` or `..`, or holding a `/`, a `%` or a
+/// control character, fails the test.
+fn segment(value: &str, what: &str) -> String {
+    assert!(
+        !value.is_empty()
+            && value != "."
+            && value != ".."
+            && !value.contains(['/', '%'])
+            && !value.chars().any(char::is_control),
+        "{what} = {value:?}: a value the host never fills"
+    );
+    value
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// `value` as the host fills it into the path, by the variable's source
+/// and type and its place in the template (the host's `fill`): a mark's
+/// slash speaks its percent form inside the one segment, the last
+/// segment of an adapter's text and of a ref the call intends stands in
+/// its folders, each part one segment, and every other value is one
+/// segment.
+fn path_value(value: &str, source: &str, ty: &str, last: bool, what: &str) -> String {
+    let folders = last
+        && ((source == "adapter" && ty.starts_with("text("))
+            || (source == "intent" && ty == "ref"));
+    if folders {
+        value
+            .split('/')
+            .map(|part| segment(part, what))
+            .collect::<Vec<_>>()
+            .join("/")
+    } else if source == "adapter" && ty == "label" {
+        value
+            .split('/')
+            .map(|part| segment(part, what))
+            .collect::<Vec<_>>()
+            .join("%2F")
+    } else {
+        segment(value, what)
+    }
+}
+
+/// `value` in the form encoding the host joins a query with (the `url`
+/// crate's `form_urlencoded`): letters, digits and `*-._` as they are,
+/// a space a `+`, every other byte in its percent form. An empty value,
+/// or one with a control character, fails the test: the recordings
+/// never sent one.
+fn query_value(value: &str, what: &str) -> String {
+    assert!(
+        !value.is_empty() && !value.chars().any(char::is_control),
+        "{what} = {value:?}: a value the recordings never sent"
+    );
+    value
+        .bytes()
+        .map(|b| match b {
+            b' ' => "+".to_string(),
+            b if b.is_ascii_alphanumeric() || b"*-._".contains(&b) => (b as char).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 /// A value the fake fills in as it is: the recordings' requests hold no
 /// byte that needs encoding, and a value that would is not one of them.
 fn plain(value: &str, what: &str) -> String {
@@ -627,6 +794,7 @@ pub struct Recorded {
     mapping: routes::Mapping,
     known: BTreeMap<Asked, (String, Form)>,
     flight: Value,
+    form: HostForm,
     asked: Vec<String>,
     keys: Vec<(String, String, Value)>,
     not_served: Vec<(String, String, Value)>,
@@ -659,7 +827,10 @@ impl Recorded {
                 x.outbound.method.clone(),
                 x.sent_path.clone(),
                 x.sent_query.clone(),
-                x.graphql.as_ref().map(|g| keyed(&g.body)),
+                x.graphql
+                    .as_ref()
+                    .map(|g| keyed(&g.body))
+                    .or_else(|| x.payload.as_ref().map(keyed)),
             );
             if let Some((other, _)) = known.insert(ask, (x.recording.clone(), x.form)) {
                 panic!("{} and {other} answer the same request", x.recording);
@@ -671,6 +842,7 @@ impl Recorded {
             mapping,
             known,
             flight: Value::Object(Map::new()),
+            form: HostForm::Null,
             asked: Vec::new(),
             keys: Vec::new(),
             not_served: not_served_requests()
@@ -712,26 +884,51 @@ impl Recorded {
     }
 
     /// The request the host sends for `request`: the template with each
-    /// variable filled, `owner` and `repo` from the instance and the rest
-    /// from the call's values, and the query pairs joined in order. A
-    /// variable no one fills, or a value the template does not hold,
-    /// fails the test.
+    /// variable filled, `owner` and `repo` (or the store rows' `name`)
+    /// from the instance where the route's variable is the instance's,
+    /// and the rest from the call's values, each encoded as the host
+    /// fills it ([`path_value`]); and the query pairs joined in order,
+    /// each in the form encoding ([`query_value`]). A template no route
+    /// of the mapping names, a variable no one fills, or a value the
+    /// template does not hold, fails the test.
     pub fn sent(&self, request: &Outbound) -> (String, String) {
+        let route = self
+            .mapping
+            .routes
+            .iter()
+            .find(|r| {
+                r.origin == request.origin
+                    && r.method.as_deref().unwrap_or("GET") == request.method
+                    && r.path.as_deref() == Some(request.path.as_str())
+            })
+            .unwrap_or_else(|| {
+                panic!(
+                    "no route names {} {} {}",
+                    request.method, request.origin, request.path
+                )
+            });
+        let parts: Vec<&str> = request.path.split('/').collect();
         let mut used = 0;
-        let path = request
-            .path
-            .split('/')
-            .map(|part| {
+        let path = parts
+            .iter()
+            .enumerate()
+            .map(|(at, part)| {
                 let Some(name) = part.strip_prefix('{').and_then(|p| p.strip_suffix('}')) else {
                     return part.to_string();
                 };
-                match name {
-                    "owner" => self.owner.clone(),
+                let var = route
+                    .variables
+                    .iter()
+                    .find(|v| v.name == name)
+                    .unwrap_or_else(|| panic!("{{{name}}} of {} names no variable", request.path));
+                match (var.source.as_str(), name) {
+                    ("instance", "owner") => self.owner.clone(),
                     // The folder word the store rows carry for the
                     // project: the wit record keeps host words out of
                     // the args, so the fake fills it as `repo`.
-                    "repo" | "name" => self.repo.clone(),
-                    _ => {
+                    ("instance", "repo" | "name") => self.repo.clone(),
+                    ("instance", other) => panic!("{other} is no instance word"),
+                    (source, _) => {
                         let (_, value) = request
                             .args
                             .iter()
@@ -740,7 +937,7 @@ impl Recorded {
                                 panic!("{{{name}}} of {} is not filled", request.path)
                             });
                         used += 1;
-                        plain(value, name)
+                        path_value(value, source, &var.ty, at + 1 == parts.len(), name)
                     }
                 }
             })
@@ -755,10 +952,28 @@ impl Recorded {
         let query = request
             .query
             .iter()
-            .map(|(k, v)| format!("{}={}", plain(k, "a query key"), plain(v, k)))
+            .map(|(k, v)| format!("{}={}", query_value(k, "a query key"), query_value(v, k)))
             .collect::<Vec<_>>()
             .join("&");
         (path, query)
+    }
+
+    /// This host as the host of `form` fills a graphql route's
+    /// variables ([`host_body_words_in`]); a new host is of
+    /// [`HostForm::Null`].
+    pub fn in_form(mut self, form: HostForm) -> Recorded {
+        self.form = form;
+        self
+    }
+
+    /// The form this host fills a graphql route's variables in.
+    pub fn form(&self) -> HostForm {
+        self.form
+    }
+
+    /// The recordings requests have asked for so far, in order.
+    pub fn asked(&self) -> &[String] {
+        &self.asked
     }
 
     /// The recordings no request has asked for yet, in order.
@@ -772,9 +987,10 @@ impl Recorded {
 }
 
 impl Transport for Recorded {
-    /// The recorded answer of `request`; a request no recording holds
-    /// fails the test. A graphql request is keyed by the body the host
-    /// sends for it ([`host_body`]).
+    /// The recorded answer of `request`, whatever its status; a request
+    /// no recording holds fails the test. A graphql request is keyed by
+    /// the body the host sends for it ([`host_body`]), a write by its
+    /// payload as JSON, and a read sends no body.
     fn request(&mut self, request: &Outbound) -> Result<Answer, Error> {
         let (path, query) = self.sent(request);
         let filled = match (&request.body, request.path.as_str()) {
@@ -793,7 +1009,8 @@ impl Transport for Recorded {
                         "{operation}: {name} is no word of the adapter: the component gave it"
                     );
                 }
-                Some(host_body_words(
+                Some(host_body_words_in(
+                    self.form,
                     &self.mapping,
                     &self.owner,
                     &self.repo,
@@ -803,16 +1020,27 @@ impl Transport for Recorded {
                 ))
             }
             (body, _) => {
-                assert!(body.is_none(), "{}: a read sends no body", request.path);
+                assert!(
+                    body.is_none() || request.method != "GET",
+                    "{}: a read sends no body",
+                    request.path
+                );
                 None
             }
         };
+        let payload: Option<Value> =
+            match (&filled, &request.body) {
+                (None, Some(body)) => Some(serde_json::from_slice(body).unwrap_or_else(|e| {
+                    panic!("{}: a write's body is not JSON: {e}", request.path)
+                })),
+                _ => None,
+            };
         let ask = (
             request.origin.clone(),
             request.method.clone(),
             path,
             query,
-            filled.as_ref().map(keyed),
+            filled.as_ref().or(payload.as_ref()).map(keyed),
         );
         let Some((recording, form)) = self.known.get(&ask).cloned() else {
             if let Some(body) = &filled {
@@ -828,7 +1056,9 @@ impl Transport for Recorded {
             } else {
                 format!("?{query}")
             };
-            let body = filled.map_or(String::new(), |b| format!(" {b}"));
+            let body = filled
+                .or(payload)
+                .map_or(String::new(), |b| format!(" {b}"));
             panic!(
                 "no recording of {method} {origin} {path}{query}{body}, \
                  and no row of tests/replay/NOT_SERVED.md names it"

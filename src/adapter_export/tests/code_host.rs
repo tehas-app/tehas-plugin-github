@@ -1055,11 +1055,11 @@ fn the_branch_read_replays_its_recorded_exchange() {
 fn the_changes_reads_replay_their_recorded_exchanges() {
     let all = replay_changes(
         world::ChangeStates::All,
-        "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+        "rec-widget/g-PullsList-all-created.json",
     );
     let open = replay_changes(
         world::ChangeStates::Open,
-        "code-host/widget/changes-OPEN.json",
+        "rec-widget/g-PullsList-open-created.json",
     );
     assert_eq!((all.len(), open.len()), (1, 1));
 }
@@ -1067,7 +1067,7 @@ fn the_changes_reads_replay_their_recorded_exchanges() {
 #[test]
 fn the_changes_the_component_filters_replay_their_recorded_exchanges() {
     assert_eq!(replay_changes_by_me().len(), 1);
-    assert_eq!(replay_changes_by_account().len(), 1);
+    assert_eq!(replay_changes_by_account().len(), 2);
     assert_eq!(replay_changes_closing().len(), 1);
     assert_eq!(replay_changes_merged_since().len(), 1);
     assert_eq!(replay_changes_updated_since().len(), 1);

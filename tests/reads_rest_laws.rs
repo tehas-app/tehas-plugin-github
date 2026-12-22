@@ -220,23 +220,24 @@ fn reads_rest_releases_anonymous_recording_decodes() {
     assert_eq!(all[0].id, "459506112");
     assert_eq!(all[0].tag, "v0.101.0");
     assert_eq!(all[0].published, Some(1795702445));
+    // The seeded repository's page, under the key of the releases
+    // repository the laws ask, tehas-app/tehas-rec-releases:
+    // the prerelease v1.2.0, then v1.1.0 with its notes, then v1.0.0,
+    // in the site's order; none carries a file. The files of a release
+    // decode in reads_rest_releases_fixture_recording_decodes.
     let (_, body) = response("anonymous/repos_tehas_app_tehas_rec_releases_releases_per_page_100");
     let all = reads_rest::releases(&[], &body).expect("the releases answer decodes");
     assert_eq!(all.len(), 3);
-    assert_eq!(all[0].tag, "v1.4.0");
-    assert_eq!(all[0].published, Some(1795702221), "2026-11-26T14:10:21Z");
-    assert_eq!(all[1].tag, "v1.2.0");
-    assert!(all[1].prerelease);
-    assert_eq!(all[2].tag, "v1.1.0");
-    assert_eq!(all[2].notes, "What changed.");
-    assert_eq!(all[2].files.len(), 2);
-    assert_eq!(all[2].files[0].name, "tehas-v1.1.0-linux-x86_64.tar.gz");
-    assert_eq!(all[2].files[0].size, "232");
-    assert_eq!(
-        all[2].files[1].name,
-        "tehas-v1.1.0-linux-x86_64.tar.gz.sha256"
-    );
-    assert_eq!(all[2].files[1].size, "99");
+    assert_eq!(all[0].tag, "v1.2.0");
+    assert_eq!(all[0].published, Some(1797944416), "2026-12-22T13:00:16Z");
+    assert!(all[0].prerelease);
+    assert_eq!(all[1].tag, "v1.1.0");
+    assert!(!all[1].prerelease);
+    assert_eq!(all[1].notes, "What changed.");
+    assert!(all[1].files.is_empty());
+    assert_eq!(all[2].tag, "v1.0.0");
+    assert_eq!(all[2].notes, "");
+    assert!(all[2].files.is_empty());
 }
 
 /// The notes of a release go through the marker reading too: the world's

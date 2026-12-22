@@ -2809,7 +2809,9 @@ fn unknown_names_nothing() {
 }
 
 /// The facts, the remote and blueprint 7 at depth cut of no notes:
-/// each the rest read its recorded exchange answers, no graphql.
+/// each the rest read its recorded exchange answers; the facts and the
+/// remote ask no graphql, and blueprint 7, edited since it was opened,
+/// asks one graphql read alone, the last edit of its body.
 #[test]
 fn the_rest_reads_of_the_repository_and_the_issue_replay_their_exchanges() {
     let (facts, keys) = replayed("acme", "widget", serde_json::json!({}), || {
@@ -2833,28 +2835,66 @@ fn the_rest_reads_of_the_repository_and_the_issue_replay_their_exchanges() {
         )
     });
     let blueprint = blueprint.expect("the blueprint");
-    assert_eq!(blueprint.title, "A plan");
+    assert_eq!(blueprint.title, "A fixture ticket");
     assert!(blueprint.comments.more);
-    assert!(keys.is_empty());
+    assert!(blueprint.edited.is_some());
+    let asked: Vec<(&str, &serde_json::Value)> = keys
+        .iter()
+        .map(|(_, _, body)| {
+            (
+                body["operationName"].as_str().unwrap_or_default(),
+                &body["variables"]["number"],
+            )
+        })
+        .collect();
+    assert_eq!(asked, [("BodyEdit", &serde_json::json!(7))]);
 }
 
 /// Every graphql exchange of `tests/replay/exchanges.json` is asked
-/// by at least one replayed law, and no replayed law asks a graphql
-/// request no exchange holds (the recorded host fails the law on a
-/// miss): the recordings and the laws are one list.
+/// by at least one replayed law, but those the book marks as booked for
+/// the factory's port laws (`"laws": "factory"`), which no replayed law
+/// asks; and no replayed law asks a graphql request no exchange holds
+/// (the recorded host fails the law on a miss): the recordings and the
+/// laws are one list. The marked rows are replayed by the replay law
+/// all the same (tests/replay.rs). The replayed laws run on the host
+/// that sends an optional argument with no value as null; a row of the
+/// host that leaves it out (tehas-app/tehas-factory#5729) is asked by
+/// the replay law on that host, never by these laws, and is held here
+/// as a marked row: no replayed law asks it.
 #[test]
 fn every_graphql_exchange_is_asked_by_a_replayed_law() {
     let asked = replay_every_law();
-    let listed: Vec<(String, String, serde_json::Value)> = exchanges()
+    let m = super::recorded_transport::mapping();
+    let mut all: Vec<_> = exchanges()
         .into_iter()
-        .filter_map(|x| {
-            let body = x.graphql?.body;
-            Some((x.owner, x.repo, body))
-        })
+        .filter(|x| x.graphql.is_some())
         .collect();
-    let unasked: Vec<&(String, String, serde_json::Value)> =
-        listed.iter().filter(|x| !asked.contains(x)).collect();
+    for x in &mut all {
+        if x.host_form(&m) == super::recorded_transport::HostForm::LeftOut {
+            x.factory = true;
+        }
+    }
+    let key = |x: &super::recorded_transport::Exchange| {
+        let body = x.graphql.as_ref().map(|g| g.body.clone());
+        (x.owner.clone(), x.repo.clone(), body.unwrap_or_default())
+    };
+    let listed: Vec<(String, String, serde_json::Value)> =
+        all.iter().filter(|x| !x.factory).map(key).collect();
+    let unasked: Vec<&str> = all
+        .iter()
+        .filter(|x| !x.factory && !asked.contains(&key(x)))
+        .map(|x| x.recording.as_str())
+        .collect();
     assert!(unasked.is_empty(), "exchanges no law asks: {unasked:?}");
+    let taken: Vec<&str> = all
+        .iter()
+        .filter(|x| x.factory && asked.contains(&key(x)))
+        .map(|x| x.recording.as_str())
+        .collect();
+    assert!(
+        taken.is_empty(),
+        "exchanges marked for the factory's laws a replayed law asks: {taken:?}"
+    );
     assert!(asked.iter().all(|x| listed.contains(x)));
 }
 

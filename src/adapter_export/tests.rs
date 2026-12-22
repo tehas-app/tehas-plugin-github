@@ -1095,7 +1095,7 @@ fn replay_tags() -> Keys {
         serde_json::json!({}),
         || CodeHost::default().tags(50),
     );
-    let want = crate::reads_graphql::tags(&recording("releases/fixture/tags.json"))
+    let want = crate::reads_graphql::tags(&recording("rec-widget/releases/g-Tags.json"))
         .expect("the recorded tags read");
     assert_eq!(format!("{:?}", got.expect("the tags")), format!("{want:?}"));
     keys
@@ -1132,7 +1132,7 @@ fn replay_history() -> Keys {
             )
         },
     );
-    let want = crate::reads_graphql::history(&recording("issue-7/history.json"))
+    let want = crate::reads_graphql::history(&recording("rec-widget/g-IssueEvents-7.json"))
         .expect("the recorded history reads");
     let got = got.expect("the history");
     assert!(!got.items.is_empty() && !got.more);
@@ -1140,27 +1140,40 @@ fn replay_history() -> Keys {
     keys
 }
 
-/// Ticket 20 at depth cut: the issue's rest read (`issues.get`), then
+/// Ticket `no` at depth cut: the issue's rest read (`issues.get`), then
 /// what stands beside it (`IssueFirst`, the number, no cursor), each
 /// its recorded exchange.
-fn replay_ticket() -> Keys {
+fn replay_one_ticket(no: u32) -> (wit_site::Ticket, Keys) {
     let (got, keys) = replayed(
         "acme",
         "widget",
-        serde_json::json!({ "number": 20 }),
+        serde_json::json!({ "number": no }),
         || {
             Tickets::default().ticket(
-                wit_site::TicketKey::Number("20".to_string()),
+                wit_site::TicketKey::Number(no.to_string()),
                 wit_site::Depth::Cut(world::DepthCut { notes: 0 }),
                 None,
             )
         },
     );
-    let got = got.expect("the ticket");
-    assert_eq!(got.digest.title, "Ship the importer");
-    assert_eq!(got.parts.len(), 3);
-    assert_eq!(got.blockers.len(), 1);
-    assert!(got.history.items.is_empty() && got.history.more);
+    (got.expect("the ticket"), keys)
+}
+
+/// Tickets 7 and 18 of the seeded project at depth cut: 7 has two parts
+/// and no blocker, 18 one blocker and no part, and neither reads its
+/// history at this depth.
+fn replay_ticket() -> Keys {
+    let (seven, mut keys) = replay_one_ticket(7);
+    assert_eq!(seven.digest.title, "A fixture ticket");
+    assert_eq!(seven.parts.len(), 2);
+    assert_eq!(seven.blockers.len(), 0);
+    assert!(seven.history.items.is_empty() && seven.history.more);
+    let (eighteen, more) = replay_one_ticket(18);
+    assert_eq!(eighteen.digest.title, "Wait on the fixture ticket");
+    assert_eq!(eighteen.parts.len(), 0);
+    assert_eq!(eighteen.blockers.len(), 1);
+    assert!(eighteen.history.items.is_empty() && eighteen.history.more);
+    keys.extend(more);
     keys
 }
 
@@ -1170,8 +1183,8 @@ fn replay_list() -> Keys {
     let (got, keys) = replayed("acme", "widget", serde_json::json!({}), || {
         Tickets::default().list(any_filter(), 50)
     });
-    let want =
-        crate::reads_graphql::list(&recording("five/list.json")).expect("the recorded list reads");
+    let want = crate::reads_graphql::list(&recording("rec-widget/g-IssueList-all.json"))
+        .expect("the recorded list reads");
     assert_eq!(format!("{:?}", got.expect("the list")), format!("{want:?}"));
     keys
 }
@@ -1222,11 +1235,11 @@ fn replay_every_law() -> Keys {
     keys.extend(replay_kinds());
     keys.extend(replay_changes(
         world::ChangeStates::All,
-        "code-host/widget/changes-OPEN_CLOSED_MERGED.json",
+        "rec-widget/g-PullsList-all-created.json",
     ));
     keys.extend(replay_changes(
         world::ChangeStates::Open,
-        "code-host/widget/changes-OPEN.json",
+        "rec-widget/g-PullsList-open-created.json",
     ));
     keys.extend(replay_changes_by_me());
     keys.extend(replay_changes_by_account());
@@ -1270,6 +1283,10 @@ const JAN_3: i64 = 1_767_398_400;
 /// 2026-01-05T00:00:00Z.
 const JAN_5: i64 = 1_767_571_200;
 
+/// 2026-12-22T06:33:26Z: between the updates of the seeded project's
+/// open changes 20 (06:33:24) and 22 (06:33:27).
+const AFTER_20: i64 = 1_797_921_206;
+
 /// A filtered changes read at `owner`/`repo` with the host filling
 /// `words`: what the handle answered beside the requests asked.
 fn replay_filtered(
@@ -1285,44 +1302,64 @@ fn replay_filtered(
 
 /// The handle's own changes (`PullsListViewer`): those whose author
 /// is the account asking, every state, from the recorded list beside
-/// its viewer.
+/// its viewer. The viewer is the factory's App, which opened none of
+/// the five changes the list holds, all Bob's: none is the handle's.
+/// Held to the same list with Bob, 102, as the viewer, the handle's
+/// own are all five; with no viewer, none.
 fn replay_changes_by_me() -> Keys {
     let filter = wit_site::ChangeFilter {
         author: Some(world::Author::Me),
         ..change_filter(world::ChangeStates::All)
     };
     let words = pulls_words(world::ChangeStates::All, false);
-    let (got, keys) = replay_filtered("acme", "widget", words, filter);
-    assert_eq!(
-        numbers_of(&got.expect("the changes")),
-        ["19", "20", "21", "23"]
-    );
+    let (got, keys) = replay_filtered("acme", "widget", words, filter.clone());
+    assert_eq!(numbers_of(&got.expect("the changes")), Vec::<&str>::new());
+    let listed =
+        crate::reads_graphql::changes(&recording("rec-widget/g-PullsListViewer-all-created.json"))
+            .expect("the recorded list beside its viewer reads");
+    assert_eq!(numbers_of(&listed), ["20", "21", "22", "23", "24"]);
+    let mine = |viewer: Option<&str>| -> Vec<&str> {
+        listed
+            .iter()
+            .filter(|change| change_taken(&filter, viewer, change))
+            .map(|change| change.no.as_str())
+            .collect()
+    };
+    assert_eq!(mine(Some("102")), ["20", "21", "22", "23", "24"]);
+    assert_eq!(mine(Some("932")), Vec::<&str>::new());
+    assert_eq!(mine(None), Vec::<&str>::new());
     keys
 }
 
 /// The changes of another account (`PullsList`, filtered here on the
-/// author's id the list selects).
+/// author's id the list selects): Bob, 102, opened all five, and
+/// alice, 101, none.
 fn replay_changes_by_account() -> Keys {
-    let filter = wit_site::ChangeFilter {
-        author: Some(world::Author::Account("102".to_string())),
-        ..change_filter(world::ChangeStates::All)
-    };
-    let words = pulls_words(world::ChangeStates::All, false);
-    let (got, keys) = replay_filtered("acme", "widget", words, filter);
-    assert_eq!(numbers_of(&got.expect("the changes")), ["22"]);
+    let mut keys = Vec::new();
+    for (id, want) in [("102", vec!["20", "21", "22", "23", "24"]), ("101", vec![])] {
+        let filter = wit_site::ChangeFilter {
+            author: Some(world::Author::Account(id.to_string())),
+            ..change_filter(world::ChangeStates::All)
+        };
+        let words = pulls_words(world::ChangeStates::All, false);
+        let (got, asked) = replay_filtered("acme", "widget", words, filter);
+        assert_eq!(numbers_of(&got.expect("the changes")), want, "{id}");
+        keys.extend(asked);
+    }
     keys
 }
 
-/// The changes that close blueprint 7 of this project (`PullsList`,
-/// filtered here on the closing references the list selects).
+/// The changes that close blueprint 27 of this project (`PullsList`,
+/// filtered here on the closing references the list selects): the
+/// merged change 21 alone.
 fn replay_changes_closing() -> Keys {
     let filter = wit_site::ChangeFilter {
-        closing: vec!["7".to_string()],
+        closing: vec!["27".to_string()],
         ..change_filter(world::ChangeStates::All)
     };
     let words = pulls_words(world::ChangeStates::All, false);
     let (got, keys) = replay_filtered("acme", "widget", words, filter);
-    assert_eq!(numbers_of(&got.expect("the changes")), ["19", "20"]);
+    assert_eq!(numbers_of(&got.expect("the changes")), ["21"]);
     keys
 }
 
@@ -1339,20 +1376,18 @@ fn replay_changes_merged_since() -> Keys {
     keys
 }
 
-/// The open changes updated since 5 January (`PullsList`, updated
-/// newest first, filtered here on the update time the list selects),
-/// in the order of their numbers.
+/// The open changes updated since 06:33:26 of the seeding day
+/// (`PullsList`, updated newest first, filtered here on the update time
+/// the list selects), in the order of their numbers: 22 and 23, not
+/// 20, updated before.
 fn replay_changes_updated_since() -> Keys {
     let filter = wit_site::ChangeFilter {
-        updated_since: Some(JAN_5),
+        updated_since: Some(AFTER_20),
         ..change_filter(world::ChangeStates::Open)
     };
     let words = pulls_words(world::ChangeStates::Open, true);
     let (got, keys) = replay_filtered("acme", "widget", words, filter);
-    assert_eq!(
-        numbers_of(&got.expect("the changes")),
-        ["23", "24", "25", "26"]
-    );
+    assert_eq!(numbers_of(&got.expect("the changes")), ["22", "23"]);
     keys
 }
 

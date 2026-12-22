@@ -1,0 +1,30 @@
+HTTP/1.1 201 Created
+date: Tue, 22 Dec 2026 14:32:06 GMT
+content-type: application/json; charset=utf-8
+content-length: 1092
+cache-control: private, max-age=60, s-maxage=60
+vary: Accept, Authorization, Cookie, X-GitHub-OTP,Accept-Encoding, Accept, X-Requested-With
+etag: "77abe12bd93861cd7133d832a039fc3685aaddbd80ba59ce7b104809a2e0d8c3"
+location: https://api.github.com/repos/acme/widget/git/commits/b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1
+x-github-media-type: github.v3; format=json
+x-accepted-github-permissions: contents=write
+x-github-api-version-selected: 2022-11-28
+access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+access-control-allow-origin: *
+strict-transport-security: max-age=31536000; includeSubdomains; preload
+x-frame-options: deny
+x-content-type-options: nosniff
+x-xss-protection: 0
+referrer-policy: origin-when-cross-origin, strict-origin-when-cross-origin
+content-security-policy: default-src 'none'
+server: github.com
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 4824
+x-ratelimit-reset: 1797951231
+x-ratelimit-used: 176
+x-ratelimit-resource: core
+x-github-request-id: A95E:38F73D:8ADA848:D1EBE28:6B2A89E5
+x-github-edge-region: fra
+connection: close
+
+{"sha":"b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1","node_id":"C_kwDOAAAbWdoAKGIxYjFiMWIxYjFiMWIxYjFiMWIxYjFiMWIxYjFiMWIxYjFiMWIxYjE","url":"https://api.github.com/repos/acme/widget/git/commits/b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1","html_url":"https://github.com/acme/widget/commit/b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1","author":{"name":"acme-factory[bot]","email":"932+acme-factory[bot]@users.noreply.github.com","date":"2026-12-22T14:32:05Z"},"committer":{"name":"GitHub","email":"noreply@example.invalid","date":"2026-12-22T14:32:05Z"},"tree":{"sha":"897ae1b1583d5f1cc470790218bd3b8753f57c91","url":"https://api.github.com/repos/acme/widget/git/trees/897ae1b1583d5f1cc470790218bd3b8753f57c91"},"message":"Propose bump-1","parents":[{"sha":"e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1","url":"https://api.github.com/repos/acme/widget/git/commits/e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1","html_url":"https://github.com/acme/widget/commit/e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"}],"verification":{"verified":false,"reason":"unsigned","signature":null,"payload":null,"verified_at":null}}

@@ -1,4 +1,4 @@
-# Not served at v1.0.0-rc.6
+# Not served
 
 What the component does not serve at this release, one row each: the
 port method, filter, ask, sample or request, why, and the issue. The
@@ -88,17 +88,45 @@ another shape (other aliases, a rest search) is not pointed at.
 
 | subject | reason | issue |
 | --- | --- | --- |
-| `GET api /repos/acme/widget/releases?per_page=100&page=1` (scopes::read_scope_fetches_and_writes_nothing) | no recording of the releases of acme/widget exists, here or in the factory's recorded tree | tehas-app/tehas-factory#4606 |
-| `IssueList`, `labels` `["epic"]` and `["tehas:running"]` (tickets::carrying_any_takes_any_of_the_marks) | no recording of the list of one mark | tehas-app/tehas-factory#4606 |
-| `SearchIssues`, `q` of the project's issues by update, `first` 2, 50 and 100 (tickets::recent_is_newest_updated_first, tickets::every_digest_answers_parent_or_refuses) | the search recordings are rest search pages, not the document's answer | tehas-app/tehas-factory#4606 |
-| `SearchCount`, `q` of the project's issues (tickets::count_is_the_lists_length) | no recording of the count | tehas-app/tehas-factory#4606 |
 | `ClosedSince`, `since` `1970-01-01T00:00:00Z` (tickets::recently_closed_is_newest_updated_first, tickets::several_lists_merged_as_closed_since, tickets::every_digest_answers_parent_or_refuses) | no recording of the closed tickets since that time | tehas-app/tehas-factory#4606 |
-| `IssueParts`, `number` 7 (tickets::a_parent_holds_its_parts, tickets::every_digest_answers_parent_or_refuses) | no recording of the parts of ticket 7 | tehas-app/tehas-factory#4606 |
-| `IssuesWithClosers`, the numbers 7, 8, 17, 19, 20, 21, 25, 27, the number 7, and the number 27 (tickets::stable_ids_are_each_ones, tickets::several_carries_each_closer, tickets::several_lists_merged_as_closed_since, tickets::a_stable_id_survives_a_move, tickets::every_label_is_in_labels_in_order) | the closers recordings name their aliases by number, not `s0` to `s9` as the document does | tehas-app/tehas-factory#4606 |
-| `ItemsWithState`, the numbers 7, 27, 21 (board::as_blockers_name_each_number) | the blockers recordings name their aliases by number, not `s0` to `s9` as the document does | tehas-app/tehas-factory#4606 |
 | `BodiesHistory`, blueprints 7, 8 and 9999 alone and 7, 8, 9999, 7 together (blueprints::several_edits_are_each_ones) | the edits recordings hold one issue's node, not the document's aliased answer | tehas-app/tehas-factory#4606 |
-| `SearchIssues`, `q` of `alpha` in titles and everywhere, and of `alpha docs` (search::first_n_by_relevance, search::titles_only_matches_titles, search::words_never_widen) | the search recordings are rest search pages, not the document's answer | tehas-app/tehas-factory#4606 |
 | `PullsList`, `labels` `["tehas:refreshing"]`, every state (code_host::carrying_takes_changes_with_every_mark) | no recording of the changes of that mark at acme/widget | tehas-app/tehas-factory#4606 |
+
+## Port laws left not run
+
+Each is a factory port law the recordings of the seeded repository
+(tehas-app/tehas-plugin-github#324) leave not run, with why no
+recording can make it pass.
+
+| subject | reason | issue |
+| --- | --- | --- |
+| `tickets::a_renamed_mark_keeps_its_id` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the rename) | tehas-app/tehas-plugin-github#340 |
+| `marks::a_mark_keeps_its_time_over_a_rename` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the rename) | tehas-app/tehas-plugin-github#340 |
+| `code_host::the_sites_way_merges_and_an_unknown_one_is_refused` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (change 20 open, then merged) | tehas-app/tehas-plugin-github#340 |
+| `code_host::merge_at_a_moved_head_is_a_conflict` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the push that moves the head) | tehas-app/tehas-plugin-github#340 |
+| `code_host::a_closed_proposal_opens_anew` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the proposal of bump-3 none, then open, then none) | tehas-app/tehas-plugin-github#340 |
+| `code_host::takeover_by_shape` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the branch before and after a moving proposal) | tehas-app/tehas-plugin-github#340 |
+| `blueprints::an_edit_moves_the_revision` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the blueprint before and after its edit) | tehas-app/tehas-plugin-github#340 |
+| `blueprints::only_its_own_comment_is_edited` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the comment before and after its edit), and it needs a second account under the factory's login, which GitHub cannot hold | tehas-app/tehas-plugin-github#340 |
+| `scopes::a_cycle_with_the_merge_grant_merges_its_own_change` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (change 20 open, then merged, while the refused merges need it open) | tehas-app/tehas-plugin-github#340 |
+| `marks::prepare_one_makes_the_mark_held` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (the marks without the escalated mark, then with it) | tehas-app/tehas-plugin-github#340 |
+| `pin::its_own_project_is_written` | a static book answers one request one way, and this law needs the same request answered before and after a step the recordings cannot make (ticket 7 with the question mark, while three other laws read it without) | tehas-app/tehas-plugin-github#340 |
+| `code_host::merge_at_the_proposed_head` | a static book answers one request one way, and this law's next request would create a branch in the fixture, a step the recordings cannot make | tehas-app/tehas-plugin-github#340 |
+| `code_host::two_apps_runs_of_one_name_are_both_held` | it needs check runs of a second App on the commit where the one-App law holds the same name to one App, and the test App can only read checks | tehas-app/tehas-plugin-github#341 |
+| `tickets::part_takes_the_parts_of_it` | refused before any request: the host's gate refuses the issue list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
+| `tickets::mention_takes_the_tickets_that_mention_it` | refused before any request: the host's gate refuses the issue list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
+| `code_host::carrying_takes_changes_with_every_mark` | refused before any request: the host's gate refuses the pulls list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
+| `blueprints::several_edits_are_each_ones` | refused before any request: the host's gate refuses the body of `BodiesHistory` (`Rule::Body`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
+| `tickets::blocker_takes_the_tickets_it_blocks` | refused before any request: the host's gate refuses the blocker-filtered issue list (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
+| `anonymous::reads_public_releases_and_writes_nothing` | it needs a public repository read with no token, and the recorded repository is private; making a public one is the owner's call | tehas-app/tehas-plugin-github#343 |
+| `markers::a_cited_marker_is_no_marker` | the harness types the cited marker as a word the plugin does not render, so the plugin refuses the comment before any request | tehas-app/tehas-plugin-github#339 |
+| `markers::an_unreadable_marker_is_kept` | a text edit of a body that holds an unreadable marker is refused, so the law's edit never reaches the site | tehas-app/tehas-plugin-github#344 |
+| `blueprints::an_authors_relation_is_given` (its change half) | the change readers read an author of relation CONTRIBUTOR as Unknown, where the issue readers read the same author as Outside | tehas-app/tehas-plugin-github#345 |
+| `code_host::recent_tags_and_releases_are_newest_first` | the ports law orders recent tags by the tagger's time, while the plugin's `TagsByTime` and the site order them by the tagged commit, so the seeded tags cannot hold both orders | tehas-app/tehas-plugin-github#346 |
+| `history::oldest_first` (on a host that leaves out an optional argument with no value) | the history of blueprint 7 without a cursor was recorded after one more label event than its pages, so the two answers disagree by one event | tehas-app/tehas-plugin-github#347 |
+| `delta::changes_page_on` | the comments of change 21 were recorded at two moments, so its pages and its whole list disagree | tehas-app/tehas-plugin-github#347 |
+| `code_host::may_write_never_guesses_a_name_it_does_not_know` | it needs the site's answer for a login the site does not hold, and no such answer is recorded yet | tehas-app/tehas-plugin-github#347 |
+| `identity::an_accounts_spellings_fold_to_one_login` | the account reads of the two spellings of one recorded login are not recorded yet | tehas-app/tehas-plugin-github#347 |
 
 ## Requests of the plugin's laws no recording answers
 
