@@ -74,7 +74,10 @@
 //!   fields go once by `issues.update`, its answer an issue that names
 //!   the pull request, held as the pull request's answer is; a write by
 //!   it that may have landed is settled by one read of the change
-//!   (`pulls.get`), never sent again. Every other refusal of
+//!   (`pulls.get`), never sent again. A close whose answer says the
+//!   pull request was merged meanwhile is `Refused(Invalid)`, as a
+//!   merged change read before is; an edit of one holds, as the pull
+//!   request's own route edits a merged change. Every other refusal of
 //!   `pulls.update` is its own outcome; the open, the merge, the
 //!   proposal and a change of the base stay on the pull requests'
 //!   routes.
@@ -352,7 +355,9 @@ pub fn edit_change<T: Transport>(
 /// `PATCH` of `pulls.update` sets the state `closed`, its answer and
 /// one settle read held to it. GitHub's 403 to a token without pull
 /// requests write sends the state once by `issues.update`, held and
-/// settled the same way (tehas-app/tehas-factory#5661).
+/// settled the same way (tehas-app/tehas-factory#5661); an issue whose
+/// pull request is merged by then (`merged_at` set) is
+/// `Refused(Invalid)`, as the merged change the read finds is.
 pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo) -> Did<()> {
     let number = number_of(no)?;
     let now = pull_held(w, &number)?;
@@ -395,8 +400,13 @@ pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo
                 taken: None,
                 ..write
             };
+            // A change merged since the read is refused as the read
+            // refuses a merged one: the issue closed is no close of it.
             let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
-                if issue_held_of(bytes, &number, &now.link)?.closed {
+                let after = issue_held_of(bytes, &number, &now.link)?;
+                if after.merged {
+                    Err(invalid())
+                } else if after.closed {
                     Ok(())
                 } else {
                     Err(Outcome::Forbidden)
@@ -733,12 +743,13 @@ fn not_accessible(body: &[u8]) -> bool {
         .is_some_and(|message| NOT_ACCESSIBLE.contains(&message.as_str()))
 }
 
-/// An issue as the issues route's answer gives it: its title, its body
-/// and whether it is closed.
+/// An issue as the issues route's answer gives it: its title, its body,
+/// whether it is closed, and whether its pull request is merged.
 struct IssueHeld {
     title: String,
     body: String,
     closed: bool,
+    merged: bool,
 }
 
 /// The issue of GitHub's answer `bytes` to `issues.update`, held to be
@@ -746,7 +757,8 @@ struct IssueHeld {
 /// an answer that does not parse or lacks a field every issue has is
 /// `Unread(Malformed)`; one of another number, one that names no pull
 /// request, or one whose pull request's link is not `link`, is
-/// `Unread(Inconsistent)`.
+/// `Unread(Inconsistent)`. Its pull request is merged when its
+/// `merged_at` holds a time; one that holds no text is `Unread(Malformed)`.
 fn issue_held_of(bytes: &[u8], number: &str, link: &str) -> Did<IssueHeld> {
     let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
     let got = v
@@ -767,12 +779,18 @@ fn issue_held_of(bytes: &[u8], number: &str, link: &str) -> Did<IssueHeld> {
         Some(w) if w.eq_ignore_ascii_case("closed") => true,
         _ => return Err(malformed()),
     };
-    let pull = match v.get("pull_request") {
+    let (pull, merged) = match v.get("pull_request") {
         None | Some(Value::Null) => return Err(Outcome::Unread(Unread::Inconsistent)),
-        Some(p) => p
-            .get("html_url")
-            .and_then(Value::as_str)
-            .ok_or_else(malformed)?,
+        Some(p) => (
+            p.get("html_url")
+                .and_then(Value::as_str)
+                .ok_or_else(malformed)?,
+            match p.get("merged_at") {
+                None | Some(Value::Null) => false,
+                Some(Value::String(_)) => true,
+                Some(_) => return Err(malformed()),
+            },
+        ),
     };
     if got.to_string() != number || !pull.eq_ignore_ascii_case(link) {
         return Err(Outcome::Unread(Unread::Inconsistent));
@@ -781,6 +799,7 @@ fn issue_held_of(bytes: &[u8], number: &str, link: &str) -> Did<IssueHeld> {
         title: title.to_string(),
         body: body.to_string(),
         closed,
+        merged,
     })
 }
 
