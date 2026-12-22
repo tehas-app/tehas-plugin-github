@@ -387,10 +387,13 @@ pub fn written_field(text: &str, markers: &[wit_site::Marker], item: u64) -> Did
 /// and markers changed as `text` and `edit` say (markers.rs:315-479), and
 /// the body rendered again from the layout. The line ends read are kept;
 /// a line end the edit adds is a LF, as in-tree adds it. None when the
-/// body would not change. `Refused(Invalid)`: a body that does not parse
+/// body would not change. A text with a line end at its end or a blank
+/// line at its start goes as the call gave it, and is held to read back
+/// as the read trims it (tehas-app/tehas-plugin-github#328).
+/// `Refused(Invalid)`: a body that does not parse
 /// (a marker sharing its line with text, a marker that does not read or
 /// is of another item, marker syntax in the text, in code too), what
-/// [`written`] refuses, and a result with more of our wrappers than its
+/// [`guard_edit`] refuses, and a result with more of our wrappers than its
 /// markers; `Refused(Unsupported)`: a marker set of another item, a
 /// second marker that would be the first line, a text to replace that
 /// does not stand in the body in one piece, a result that does not read
@@ -1033,8 +1036,12 @@ fn edit_parts(
         .chain(tail.into_iter().map(|(m, _)| m))
         .collect();
     let (after_text, after) = crate::reads_rest::read_markers(&bytes);
+    // A line end at the text's end or a blank line at its start is no
+    // marker and changes no marker: the text goes as the call gave it,
+    // and reads back as the read trims it ([`words_of`]), as the edit of
+    // a body with another item's marker takes it ([`edit_text`];
+    // tehas-app/tehas-plugin-github#328).
     let wanted = match text {
-        Some(t) if !after.is_empty() && kept(t) != t => return Err(invalid()),
         Some(t) => t.to_string(),
         None => stored,
     };
