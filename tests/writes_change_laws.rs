@@ -30,7 +30,7 @@ use github_adapter::transport::{Answer, Error, Outbound, Transport};
 use github_adapter::writes_change;
 use github_adapter::writes_rest::{self, Writer};
 use serde_json::Value;
-use tehas_ports::{Lost, Outcome, Passing, Refusal, Sent, Unread};
+use tehas_ports::{At, Lost, Outcome, Passing, Pool, Refusal, Sent, Unread};
 
 // ------------------------------------------------------------ the mapping
 
@@ -2175,6 +2175,211 @@ fn an_edit_by_the_issues_route_of_a_change_merged_meanwhile_holds_as_the_pull_ro
         ["pulls.get", "pulls.update", "issues.update"]
     );
     only_the_instances_routes(&m, &fake);
+}
+
+/// Hand-made, in the form GitHub documents, to be replaced by a
+/// recording: GitHub's 403 to a write the token holds no permission
+/// for, as it answers a fine-grained personal access token ("Resource
+/// not accessible by personal access token"; the REST docs,
+/// troubleshooting), with the rate headers of an answer that has calls
+/// left.
+fn no_pull_write_by_token() -> Result<Answer, Error> {
+    Ok(Answer {
+        status: 403,
+        headers: pairs(&[
+            ("x-ratelimit-limit", "5000"),
+            ("x-ratelimit-remaining", "4999"),
+            ("x-ratelimit-reset", "1797500000"),
+            ("x-ratelimit-resource", "core"),
+        ]),
+        body: br#"{"message":"Resource not accessible by personal access token","documentation_url":"https://docs.github.com/rest/pulls/pulls#update-a-pull-request","status":"403"}"#.to_vec(),
+    })
+}
+
+/// GitHub's 403 to a personal access token without pull requests write
+/// takes the issues route as the integration's does: the edit and the
+/// close each send the same fields once by `issues.update`.
+#[test]
+fn the_personal_access_tokens_403_also_goes_once_by_the_issues_route() {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", no_pull_write_by_token())
+        .on(
+            "issues.update",
+            bytes(200, issue_of_pull(8, NEW_TITLE, OLD_BODY, "open")),
+        );
+    assert_eq!(
+        edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()),
+        Ok("https://github.com/acme/widget/pull/8".to_string())
+    );
+    assert_eq!(
+        fake.operations(),
+        ["pulls.get", "pulls.update", "issues.update"]
+    );
+    assert_eq!(
+        fake.of("issues.update")[0].body,
+        fake.of("pulls.update")[0].body
+    );
+    only_the_instances_routes(&m, &fake);
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", no_pull_write_by_token())
+        .on(
+            "issues.update",
+            bytes(200, issue_of_pull(8, OLD_TITLE, OLD_BODY, "closed")),
+        );
+    assert_eq!(close(&m, &mut fake, "8"), Ok(()));
+    assert_eq!(
+        fake.operations(),
+        ["pulls.get", "pulls.update", "issues.update"]
+    );
+    assert_eq!(
+        json(fake.of("issues.update")[0]),
+        serde_json::json!({ "state": "closed" })
+    );
+    only_the_instances_routes(&m, &fake);
+}
+
+/// The words of no permission beside a sign of a limit are a limit, as
+/// they were before the issues route: a 403 with
+/// `x-ratelimit-remaining: 0` or a `retry-after` is never the issues
+/// route's. With a time it reads, it is the writes pool spent until
+/// then; with none, a write that may have landed, settled by one read
+/// of the change, which finds it as it was.
+#[test]
+fn the_words_of_no_permission_beside_a_limit_are_the_limit_and_take_no_other_route() {
+    let m = mapping();
+    // The `date` of the answer and its second, the wait counted from it.
+    const DATE: (&str, &str) = ("date", "Sun, 20 Dec 2026 16:08:19 GMT");
+    const SENT: i64 = 1_797_782_899;
+    let words = br#"{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest/pulls/pulls#update-a-pull-request","status":"403"}"#;
+    let spent = |at: i64| -> Result<(), Outcome> {
+        Err(Outcome::Spent {
+            pool: Pool::Writes,
+            until: At::new(at),
+        })
+    };
+    for (headers, want, settled) in [
+        (
+            vec![
+                ("x-ratelimit-remaining", "0"),
+                ("x-ratelimit-reset", "1797500000"),
+            ],
+            spent(1_797_500_000),
+            false,
+        ),
+        (
+            vec![
+                ("x-ratelimit-remaining", "4999"),
+                ("x-ratelimit-reset", "1797500000"),
+                ("retry-after", "60"),
+                DATE,
+            ],
+            spent(SENT + 60),
+            false,
+        ),
+        (
+            vec![("x-ratelimit-remaining", "0")],
+            Err(not_sent(Passing::Server)),
+            true,
+        ),
+        (
+            vec![
+                ("x-ratelimit-remaining", "4999"),
+                ("x-ratelimit-reset", "1797500000"),
+                ("retry-after", "60"),
+            ],
+            Err(not_sent(Passing::Server)),
+            true,
+        ),
+    ] {
+        let limited = Ok(Answer {
+            status: 403,
+            headers: pairs(&headers),
+            body: words.to_vec(),
+        });
+        let ops: &[&str] = if settled {
+            &["pulls.get", "pulls.update", "pulls.get"]
+        } else {
+            &["pulls.get", "pulls.update"]
+        };
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.update", limited.clone())
+            .on(
+                "issues.update",
+                bytes(200, issue_of_pull(8, NEW_TITLE, OLD_BODY, "open")),
+            );
+        assert_eq!(
+            edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()),
+            want.clone().map(|()| String::new()),
+            "{headers:?}"
+        );
+        assert_eq!(fake.operations(), ops, "{headers:?}");
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.update", limited)
+            .on(
+                "issues.update",
+                bytes(200, issue_of_pull(8, OLD_TITLE, OLD_BODY, "closed")),
+            );
+        assert_eq!(close(&m, &mut fake, "8"), want, "{headers:?}");
+        assert_eq!(fake.operations(), ops, "{headers:?}");
+    }
+}
+
+/// The issues route's answer of the right number that names a page of
+/// another repository, by its own `html_url`, by its pull request's, or
+/// by both, is `Unread(Inconsistent)` and never taken as held, for the
+/// edit and the close alike. Nothing is sent again.
+#[test]
+fn the_issues_routes_answer_of_another_repository_is_never_held() {
+    let m = mapping();
+    let elsewhere = "https://github.com/other/widget/pull/8";
+    type Change = fn(&mut serde_json::Map<String, Value>, &str);
+    let own: Change = |issue, at| {
+        issue.insert("html_url".to_string(), Value::from(at));
+    };
+    let pull: Change = |issue, at| {
+        issue["pull_request"]["html_url"] = Value::from(at);
+    };
+    let both: Change = |issue, at| {
+        issue.insert("html_url".to_string(), Value::from(at));
+        issue["pull_request"]["html_url"] = Value::from(at);
+    };
+    for (name, change) in [("own", own), ("pull", pull), ("both", both)] {
+        let answered = changed(issue_of_pull(8, NEW_TITLE, OLD_BODY, "open"), |issue| {
+            change(issue, elsewhere);
+        });
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.update", no_pull_write())
+            .on("issues.update", bytes(200, answered));
+        assert_eq!(
+            edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()),
+            Err(INCONSISTENT),
+            "{name}"
+        );
+        assert_eq!(
+            fake.operations(),
+            ["pulls.get", "pulls.update", "issues.update"],
+            "{name}"
+        );
+        let answered = changed(issue_of_pull(8, OLD_TITLE, OLD_BODY, "closed"), |issue| {
+            change(issue, elsewhere);
+        });
+        let mut fake = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.update", no_pull_write())
+            .on("issues.update", bytes(200, answered));
+        assert_eq!(close(&m, &mut fake, "8"), Err(INCONSISTENT), "{name}");
+        assert_eq!(
+            fake.operations(),
+            ["pulls.get", "pulls.update", "issues.update"],
+            "{name}"
+        );
+    }
 }
 
 // ------------------------------------------------------------ the merge
