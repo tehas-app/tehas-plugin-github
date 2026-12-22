@@ -300,7 +300,8 @@ pub struct Write {
     /// The operation and status a conditional write follows.
     pub trigger: Option<(String, u16)>,
     /// A status besides a 2xx that reaches the reader rather than the
-    /// status table.
+    /// status table, save an answer the table reads as a write that may
+    /// have landed, which is settled.
     pub taken: Option<u16>,
 }
 
@@ -509,12 +510,18 @@ impl<'a, T: Transport> Writer<'a, T> {
         self.made.push(would);
         self.asked = self.asked.saturating_add(1);
         let met = match self.host.request(&request) {
-            Ok(answer) if write.taken == Some(answer.status) => {
-                return read(answer.status, &answer.headers, &answer.body)
-            }
             Ok(answer) => {
                 match status::decode(answer.status, &answer.headers, &answer.body, Pool::Writes) {
                     None => return read(answer.status, &answer.headers, &answer.body),
+                    // A status the write takes reaches its reader, save
+                    // where the table reads it as a write that may have
+                    // landed (a 403 of a limit with no time): that one is
+                    // settled below, as any other such answer is.
+                    Some(outcome)
+                        if write.taken == Some(answer.status) && !may_have_landed(&outcome) =>
+                    {
+                        return read(answer.status, &answer.headers, &answer.body)
+                    }
                     Some(outcome) => outcome,
                 }
             }
@@ -544,6 +551,18 @@ impl<'a, T: Transport> Writer<'a, T> {
             }
         }
     }
+}
+
+/// Whether `outcome` is a write that may have landed, which only a
+/// settle can tell.
+fn may_have_landed(outcome: &Outcome) -> bool {
+    matches!(
+        outcome,
+        Outcome::Unavailable {
+            sent: Sent::Maybe,
+            ..
+        }
+    )
 }
 
 /// The request of `write`, or the refusal that keeps it from the host:
