@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Load this plugin's route table through the real tehas host's own code
-(the release desk's ask after v2.0.2's first try; PM msg 4926).
+(added after v2.0.2's first try).
 
     python3 -I tools/host_check.py [--plugin DIR] [--factory DIR] [--stage-only]
 
