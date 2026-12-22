@@ -475,6 +475,22 @@ pub(crate) fn has_next(headers: &[(String, String)]) -> bool {
     })
 }
 
+/// Whether an issue answer names a repository other than `owner`/`name`
+/// by its `repository_url` (`.../repos/{owner}/{name}`, GitHub's issue
+/// schema), compared without regard to case, as GitHub holds names. An
+/// answer with no such url, or one of no shape GitHub gives, names no
+/// other repository here: its own reader judges it.
+pub(crate) fn names_another_repository(body: &[u8], owner: &str, name: &str) -> bool {
+    let Ok(root) = serde_json::from_slice::<Value>(body) else {
+        return false;
+    };
+    let Some(url) = text(root.get("repository_url")) else {
+        return false;
+    };
+    crate::writes_tickets::home_of_repository_url(url)
+        .is_ok_and(|home| !home.eq_ignore_ascii_case(&format!("{owner}/{name}")))
+}
+
 /// The text of a field, None when it is absent, null or not a string.
 fn text(v: Option<&Value>) -> Option<&str> {
     v.and_then(Value::as_str)

@@ -126,10 +126,13 @@ UNCHECKED_ORIGINS: Final = {"web"}
 # checked against instead, with the same method: a route of that name
 # with another method or another path is checked as any other and
 # fails. Keep the list short and every entry named.
-# The one entry is no fault of the route: GitHub's ref endpoint keeps
+# Neither entry is a fault of the route. GitHub's ref endpoint keeps
 # the ref in one path parameter that may hold a slash, so a request for
 # refs under tags/ reads /git/ref/tags/v1, bytes the published
-# description cannot name (it gives {ref} a single segment).
+# description cannot name (it gives {ref} a single segment). And the
+# read of an issue by its repository's id is the address GitHub's 301
+# names for a moved issue, which the description gives as a location
+# and not as a path of its own.
 
 
 @dataclass(frozen=True)
@@ -152,6 +155,17 @@ KNOWN: Final[tuple[Known, ...]] = (
         "GitHub answers /git/ref/tags/<name>, where its {ref} parameter holds the slash; "
         "the published description marks {ref} x-multi-segment, which this check does not "
         "read yet, so the path is held to /git/ref/{ref} by name",
+    ),
+    Known(
+        "issues.moved",
+        "GET",
+        "/repositories/{repository_id}/issues/{issue_number}",
+        "/repos/{owner}/{repo}/issues/{issue_number}",
+        "GitHub answers the read of an issue moved to another repository with a 301 whose "
+        "location is /repositories/{repository_id}/issues/{issue_number}, the issue read by "
+        "the repository's id; the published description names that address only as the "
+        "location of its documented 301, so the route is held to the issue read it stands "
+        "for by name (tehas-app/tehas-plugin-github#354)",
     ),
 )
 

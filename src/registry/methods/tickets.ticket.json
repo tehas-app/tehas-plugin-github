@@ -6,6 +6,7 @@
     "writes": 0,
     "operations": [
       "issues.get",
+      "issues.moved",
       "IssueFirst",
       "IssueFirstWhole",
       "IssueEvents",

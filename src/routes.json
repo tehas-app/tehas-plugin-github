@@ -281,6 +281,29 @@
       ]
     },
     {
+      "operation": "issues.moved",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repositories/{repository_id}/issues/{issue_number}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "repository_id",
+          "ty": "bigid",
+          "source": "adapter"
+        },
+        {
+          "name": "issue_number",
+          "ty": "number",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
       "operation": "issues.blocked_by",
       "kind": "rest",
       "method": "GET",
@@ -5840,6 +5863,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
+        "issues.moved",
         "tickets.notes",
         "IssueCommentEdits"
       ]
@@ -5873,7 +5897,8 @@
       "operations": [
         "DeltaIssues",
         "deltas.comments",
-        "issues.get"
+        "issues.get",
+        "issues.moved"
       ]
     },
     "code-host.releases": {
@@ -6122,6 +6147,7 @@
         "PullEvents",
         "PullEventsLast",
         "issues.get",
+        "issues.moved",
         "repos.get"
       ]
     },
@@ -6217,6 +6243,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
+        "issues.moved",
         "BodyEdit",
         "tickets.notes",
         "IssueCommentEdits"
@@ -6227,6 +6254,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
+        "issues.moved",
         "IssueFirst",
         "IssueFirstWhole",
         "IssueEvents",
@@ -6240,6 +6268,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
+        "issues.moved",
         "tickets.notes",
         "IssueCommentEdits"
       ]
@@ -6257,6 +6286,7 @@
       "writes": 4,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.comment",
         "tickets.notes",
         "issue_labels.remove",
@@ -6272,7 +6302,8 @@
       "writes": 1,
       "operations": [
         "issue_labels.add",
-        "issues.get"
+        "issues.get",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6283,7 +6314,8 @@
       "writes": 1,
       "operations": [
         "issue_labels.remove",
-        "issues.get"
+        "issues.get",
+        "issues.moved"
       ],
       "intent": {
         "no": "number"
@@ -6323,6 +6355,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.update"
       ],
       "intent": {
@@ -6334,6 +6367,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
+        "issues.moved",
         "BodyEdit",
         "tickets.notes",
         "IssueCommentEdits"
@@ -6344,6 +6378,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.update"
       ],
       "intent": {
@@ -6355,6 +6390,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
+        "issues.moved",
         "BodyEdit"
       ]
     },
@@ -6363,6 +6399,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.comment",
         "tickets.notes"
       ],
@@ -6388,6 +6425,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.update"
       ],
       "intent": {
@@ -6409,6 +6447,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.update"
       ],
       "intent": {
@@ -6457,6 +6496,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.parent",
         "issues.sub_issues"
       ],
@@ -6469,6 +6509,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.blocked_by",
         "issues.wait"
       ],
@@ -6481,6 +6522,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.blocked_by",
         "issues.unwait"
       ],
@@ -6501,6 +6543,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.update"
       ],
       "intent": {
@@ -6512,6 +6555,7 @@
       "writes": 1,
       "operations": [
         "issues.get",
+        "issues.moved",
         "issues.comment"
       ],
       "intent": {
@@ -6636,6 +6680,7 @@
       "writes": 0,
       "operations": [
         "issues.get",
+        "issues.moved",
         "IssueFirst",
         "BodyEdit",
         "repos.get",

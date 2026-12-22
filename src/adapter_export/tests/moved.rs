@@ -109,7 +109,10 @@ fn every_method_that_reads_an_issue_follows_its_301() {
         assert_eq!(hop.origin, want.origin, "{name}");
         assert_eq!(hop.method, want.method, "{name}");
         assert_eq!(hop.path, want.path, "{name}");
-        assert_eq!(hop.args, want.args, "{name}: the id and number the site named");
+        assert_eq!(
+            hop.args, want.args,
+            "{name}: the id and number the site named"
+        );
         assert!(hop.query.is_empty() && hop.body.is_none(), "{name}");
     }
     let listing: Vec<&String> = entries

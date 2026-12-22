@@ -6,6 +6,7 @@
     "writes": 1,
     "operations": [
       "issues.get",
+      "issues.moved",
       "issues.blocked_by",
       "issues.wait"
     ],

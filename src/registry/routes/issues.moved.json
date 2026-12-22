@@ -1,0 +1,24 @@
+{
+  "operation": "issues.moved",
+  "kind": "rest",
+  "method": "GET",
+  "path": "/repositories/{repository_id}/issues/{issue_number}",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "repository_id",
+      "ty": "bigid",
+      "source": "adapter"
+    },
+    {
+      "name": "issue_number",
+      "ty": "number",
+      "source": "adapter"
+    }
+  ],
+  "order": 72
+}

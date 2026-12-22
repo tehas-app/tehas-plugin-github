@@ -6,7 +6,8 @@
     "writes": 1,
     "operations": [
       "issue_labels.add",
-      "issues.get"
+      "issues.get",
+      "issues.moved"
     ],
     "intent": {
       "no": "number"

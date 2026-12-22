@@ -119,7 +119,10 @@ CREDENTIALED = ["api"]
 # writes one call may make and every route it may send, and a write its
 # intent (tests/test_methods.py holds the map to the host's schema and
 # rules). The rest routes it adds read and write the instance's
-# repository alone, under /repos/{owner}/{repo}; no graphql route is
+# repository alone, under /repos/{owner}/{repo}, but one: the read of a
+# moved issue by its repository's id, which only the host's hop of
+# GitHub's 301 to an issue read of the instance rides, and which the
+# component never sends (tehas-app/tehas-plugin-github#354); no graphql route is
 # added, and src/operations.json stays the factory's corpus. On every
 # persisted graphql route the variable `name`, the repository's name,
 # is an instance word beside `owner`, so the host fills both from the
@@ -144,7 +147,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "5955aff3d7c90c2a20a07b74389524afaa2c1fc6f3c29844e80e7255b28d9936"
+ROUTES_SHA256 = "e0ec892d1ddc839c6a1a44c4b1a20af48de2325fdeb8ca6228ec81dd28dbadfd"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
