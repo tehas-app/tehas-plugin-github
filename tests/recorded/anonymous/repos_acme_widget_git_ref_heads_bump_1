@@ -1,0 +1,28 @@
+HTTP/1.1 404 Not Found
+date: Tue, 22 Dec 2026 13:24:18 GMT
+content-type: application/json; charset=utf-8
+content-length: 114
+x-poll-interval: 300
+x-github-media-type: github.v3; format=json
+x-accepted-github-permissions: contents=read
+x-github-api-version-selected: 2022-11-28
+access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+access-control-allow-origin: *
+strict-transport-security: max-age=31536000; includeSubdomains; preload
+x-frame-options: deny
+x-content-type-options: nosniff
+x-xss-protection: 0
+referrer-policy: origin-when-cross-origin, strict-origin-when-cross-origin
+content-security-policy: default-src 'none'
+vary: Accept-Encoding, Accept, X-Requested-With
+server: github.com
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 4754
+x-ratelimit-reset: 1797947000
+x-ratelimit-used: 246
+x-ratelimit-resource: core
+x-github-request-id: B412:3F4A7C:7DBEDA7:BDF8D6E:6B2A7A02
+x-github-edge-region: fra
+connection: close
+
+{"message":"Not Found","documentation_url":"https://docs.github.com/rest/git/refs#get-a-reference","status":"404"}

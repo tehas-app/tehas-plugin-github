@@ -1,0 +1,27 @@
+HTTP/1.1 404 Not Found
+access-control-allow-origin: *
+access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+content-length: 120
+content-security-policy: default-src 'none'
+content-type: application/json; charset=utf-8
+date: Tue, 22 Dec 2026 13:09:21 GMT
+referrer-policy: origin-when-cross-origin, strict-origin-when-cross-origin
+strict-transport-security: max-age=31536000; includeSubdomains; preload
+vary: Accept-Encoding, Accept, X-Requested-With
+x-accepted-github-permissions: pull_requests=read; contents=read
+x-content-type-options: nosniff
+x-frame-options: deny
+x-github-api-version-selected: 2022-11-28
+x-github-media-type: github.v3; format=json
+x-xss-protection: 0
+server: github.com
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 4851
+x-ratelimit-reset: 1797947602
+x-ratelimit-used: 149
+x-ratelimit-resource: core
+x-github-request-id: EC80:3FC7FA:76583E1:B37ECB8:6B2A7681
+x-github-edge-region: fra
+connection: close
+
+{"message":"Not Found","documentation_url":"https://docs.github.com/rest/pulls/pulls#get-a-pull-request","status":"404"}

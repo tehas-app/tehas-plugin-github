@@ -11050,6 +11050,2296 @@
       },
       "recording": "rec-widget/commits-e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1-check-runs-filter-all-per-page-100-page-1-check-name-test.json",
       "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952088796"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952088796"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952088796",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952088796.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952089424"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952089424"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952089424",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952089424.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952090054"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952090054"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952090054",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952090054.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952090561"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952090561"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952090561",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952090561.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952091071"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952091071"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952091071",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952091071.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952091532"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952091532"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952091532",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952091532.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952092025"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952092025"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952092025",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952092025.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952092513"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952092513"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952092513",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952092513.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952093098"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952093098"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952093098",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952093098.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952093627"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952093627"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952093627",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952093627.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952094066"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952094066"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952094066",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952094066.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952094594"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952094594"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952094594",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952094594.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952095126"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952095126"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952095126",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952095126.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952095598"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952095598"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952095598",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952095598.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952096193"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952096193"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952096193",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952096193.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952096727"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952096727"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952096727",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952096727.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952097195"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952097195"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952097195",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952097195.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952097758"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952097758"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952097758",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952097758.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952098184"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952098184"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952098184",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952098184.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952098592"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952098592"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952098592",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952098592.json",
+      "form": "body"
+    },
+    {
+      "operation": "comments.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "id",
+          "7952099182"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments/{id}",
+        "args": [
+          [
+            "id",
+            "7952099182"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments/7952099182",
+        "query": ""
+      },
+      "recording": "rec-widget/issues-comments-7952099182.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls/{number}",
+        "args": [
+          [
+            "number",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls/7",
+        "query": ""
+      },
+      "recording": "anonymous/repos_acme_widget_pulls_7",
+      "form": "http"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "epic"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "epic"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/epic",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-epic.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "needs-human-attention"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "needs-human-attention"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/needs-human-attention",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-needs-human-attention.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:awaiting-merge"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:awaiting-merge"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Aawaiting-merge",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-awaiting-merge.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:blocked"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:blocked"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Ablocked",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-blocked.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:classic"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:classic"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Aclassic",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-classic.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:finish"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:finish"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Afinish",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-finish.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:improvement"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:improvement"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Aimprovement",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-improvement.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:lean"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:lean"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Alean",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-lean.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:millwright-escalated"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:millwright-escalated"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Amillwright-escalated",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-millwright-escalated.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:plan"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:plan"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Aplan",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-plan.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:planning"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:planning"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Aplanning",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-planning.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:question"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:question"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Aquestion",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-question.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:ready"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:ready"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Aready",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-ready.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:refine"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:refine"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Arefine",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-refine.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:refined"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:refined"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Arefined",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-refined.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:refreshing"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:refreshing"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Arefreshing",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-refreshing.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:replaced"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:replaced"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Areplaced",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-replaced.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:running"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:running"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Arunning",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-running.json",
+      "form": "body"
+    },
+    {
+      "operation": "labels.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "name",
+          "tehas:shipped"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/labels/{name}",
+        "args": [
+          [
+            "name",
+            "tehas:shipped"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/labels/tehas%3Ashipped",
+        "query": ""
+      },
+      "recording": "rec-widget/labels-tehas-shipped.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.by_head",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "state",
+          "open"
+        ],
+        [
+          "head",
+          "acme:bump-1"
+        ],
+        [
+          "per_page",
+          "100"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls",
+        "args": [],
+        "query": [
+          [
+            "state",
+            "open"
+          ],
+          [
+            "head",
+            "acme:bump-1"
+          ],
+          [
+            "per_page",
+            "100"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls",
+        "query": "state=open&head=acme%3Abump-1&per_page=100"
+      },
+      "recording": "rec-widget/pulls-state-open-head-acme-bump-1-per-page-100.json",
+      "form": "body"
+    },
+    {
+      "operation": "pulls.by_head",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "state",
+          "open"
+        ],
+        [
+          "head",
+          "acme:bump-3"
+        ],
+        [
+          "per_page",
+          "100"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls",
+        "args": [],
+        "query": [
+          [
+            "state",
+            "open"
+          ],
+          [
+            "head",
+            "acme:bump-3"
+          ],
+          [
+            "per_page",
+            "100"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls",
+        "query": "state=open&head=acme%3Abump-3&per_page=100"
+      },
+      "recording": "rec-widget/pulls-state-open-head-acme-bump-3-per-page-100.json",
+      "form": "body"
+    },
+    {
+      "operation": "git.ref.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "ref",
+          "heads/bump-1"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/git/ref/{ref}",
+        "args": [
+          [
+            "ref",
+            "heads/bump-1"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/git/ref/heads/bump-1",
+        "query": ""
+      },
+      "recording": "anonymous/repos_acme_widget_git_ref_heads_bump_1",
+      "form": "http"
+    },
+    {
+      "operation": "git.ref.get",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "ref",
+          "heads/bump-3"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/git/ref/{ref}",
+        "args": [
+          [
+            "ref",
+            "heads/bump-3"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/git/ref/heads/bump-3",
+        "query": ""
+      },
+      "recording": "anonymous/repos_acme_widget_git_ref_heads_bump_3",
+      "form": "http"
+    },
+    {
+      "operation": "pulls.by_head",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "state",
+          "open"
+        ],
+        [
+          "head",
+          "acme:left-1"
+        ],
+        [
+          "per_page",
+          "100"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/pulls",
+        "args": [],
+        "query": [
+          [
+            "state",
+            "open"
+          ],
+          [
+            "head",
+            "acme:left-1"
+          ],
+          [
+            "per_page",
+            "100"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/pulls",
+        "query": "state=open&head=acme%3Aleft-1&per_page=100"
+      },
+      "recording": "rec-widget/pulls-state-open-head-acme-left-1-per-page-100.json",
+      "form": "body"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:ready`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_8b003033f7ba",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:plan`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_4193cf454746",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:refine`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_267dc370eddf",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:finish`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_7682f88cd855",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:blocked`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_d706bcf65585",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:pause`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_431ea0050133",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:running`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_78b7839299b5",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:planning`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_27d7bef69fd9",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:refreshing`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_42ee406e7367",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:awaiting-merge`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_c29bfde862a3",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:shipped`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_14e36da20cba",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:question`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_34ee8de19f4c",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`needs-human-attention`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_c1407304e1b6",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:replaced`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_cd3ae4b56efd",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:refined`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_599b616f0be9",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:millwright-escalated`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_1da9cfa50011",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:improvement`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_fb4d1c4d4902",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:lean`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_550f60be0cf1",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`tehas:classic`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_a631bd176cff",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`epic`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_11d16051bd5f",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "`bug`"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_comments_b1c39ec20949",
+      "form": "http"
+    },
+    {
+      "operation": "issues.comment",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "21"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/comments",
+        "args": [
+          [
+            "no",
+            "21"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/21/comments",
+        "query": ""
+      },
+      "body": {
+        "body": "Seen."
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_21_comments_221b822127d9",
+      "form": "http"
     }
   ],
   "redirects": [
