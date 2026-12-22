@@ -2532,6 +2532,7 @@ fn the_items_own_text_reaches_no_body() {
                 Piece::Given(t) => assert!(!t.contains(old), "{t:?}"),
                 Piece::Word(w) => assert!(!w.contains(old), "{w:?}"),
                 Piece::Kept(k) => assert!(!k.contains(old), "{k:?}"),
+                Piece::Cut(c) => assert!(!c.contains(old), "{c:?}"),
             }
         }
         assert!(!bytes.contains(old), "{text:?}");

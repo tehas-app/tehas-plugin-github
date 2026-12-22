@@ -1388,7 +1388,7 @@ fn joined(pieces: &[Piece]) -> String {
     pieces
         .iter()
         .map(|p| match p {
-            Piece::Given(w) | Piece::Kept(w) => w.as_str(),
+            Piece::Given(w) | Piece::Kept(w) | Piece::Cut(w) => w.as_str(),
             Piece::Word(w) => w,
         })
         .collect()
@@ -1408,7 +1408,7 @@ fn carried(field: &Field, given: &[String]) -> bool {
         Field::Text(pieces) => pieces.iter().all(|p| match p {
             Piece::Word(_) => true,
             Piece::Given(w) => its_own(w),
-            Piece::Kept(_) => false,
+            Piece::Kept(_) | Piece::Cut(_) => false,
         }),
         Field::Word(_) | Field::Words(_) | Field::Flag(_) | Field::Null => true,
         Field::Login(_) | Field::Figure(_) => false,
