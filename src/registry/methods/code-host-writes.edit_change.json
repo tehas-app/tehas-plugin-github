@@ -3,10 +3,11 @@
   "order": 660,
   "entry": {
     "credential": "factory",
-    "writes": 1,
+    "writes": 2,
     "operations": [
       "pulls.get",
-      "pulls.update"
+      "pulls.update",
+      "issues.update"
     ],
     "intent": {
       "no": "number"

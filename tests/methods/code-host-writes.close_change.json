@@ -1,10 +1,11 @@
 {
   "name": "code-host-writes.close_change",
   "writes": {
-    "most": 1,
+    "most": 2,
     "operations": [
       "pulls.get",
-      "pulls.update"
+      "pulls.update",
+      "issues.update"
     ]
   },
   "shim_values": [
