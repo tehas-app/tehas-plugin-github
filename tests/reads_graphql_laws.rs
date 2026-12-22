@@ -478,7 +478,7 @@ fn reads_graphql_the_fold_holds_apps_apart_and_keeps_the_newest() {
 fn reads_graphql_a_suite_whose_app_no_longer_exists_is_kept_and_the_checks_stand() {
     let body = |gone: &str| {
         format!(
-            r#"{{"data":{{"repository":{{"ref":{{"name":"main","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"aaaaaaa","checkSuites":{{"totalCount":2,"nodes":[{{"databaseId":1,"app":{{"databaseId":99,"slug":"other-app"}},"workflowRun":null,"checkRuns":{{"totalCount":1,"nodes":[{{"databaseId":11,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:00:00Z"}}]}}}},{{"databaseId":2,"app":{gone},"workflowRun":null,"checkRuns":{{"totalCount":1,"nodes":[{{"databaseId":21,"name":"build","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-26T11:00:00Z"}}]}}}}]}},"status":{{"contexts":[{{"context":"lint","state":"SUCCESS"}}]}}}}}}}}}}"#
+            r#"{{"data":{{"repository":{{"ref":{{"name":"main","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"aaaaaaa","checkSuites":{{"totalCount":2,"nodes":[{{"databaseId":1,"app":{{"databaseId":99,"slug":"other-app"}},"workflowRun":null,"checkRuns":{{"totalCount":1,"nodes":[{{"databaseId":11,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:00:00Z"}}]}}}},{{"databaseId":2,"app":{gone},"workflowRun":null,"checkRuns":{{"totalCount":1,"nodes":[{{"databaseId":21,"name":"build","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-26T11:00:00Z"}}]}}}}]}},"status":{{"contexts":[{{"context":"lint","state":"SUCCESS"}}]}}}}}}}}}}}}"#
         )
     };
     let (head, checks) = reads_graphql::branch_checks(body("null").as_bytes())
