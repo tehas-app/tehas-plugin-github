@@ -114,3 +114,16 @@ of credential none, is carried as the store signed it: each key once, no
 value with a control character, the whole at most 8 KiB, never on the
 first request. The values are made up; the addresses, the paths and the
 key names are the measured ones.
+
+One chain is no download: the moved issue (`moved issue`,
+tehas-app/tehas-plugin-github#354). The site answers the read of an
+issue that moved to another repository with `301 Moved Permanently`
+and a `location` of `/repositories/{repository_id}/issues/{issue_number}`,
+as GitHub's REST description documents for "Get an issue" and its best
+practices say of a redirect. Its `first` is that read, its recording the
+301 as the description shapes it (GitHub's basic error, with the `url`
+beside the `location`); its `follow` is the hop onto the route of the
+moved issue, which every method that reads an issue lists, its
+recording the issue at its new place. Both are written for the laws
+from the documented shape, not taken from the site: no live moved issue
+was recorded. The id, the number and the other repository are made up.

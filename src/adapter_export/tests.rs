@@ -12,6 +12,7 @@ mod code_host;
 mod code_host_writes;
 mod handle;
 mod identity;
+mod moved;
 mod ticket_writes;
 mod tickets;
 
