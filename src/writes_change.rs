@@ -756,14 +756,20 @@ struct IssueHeld {
 /// the pull request `number` whose link the read before gave, `link`:
 /// an answer that does not parse or lacks a field every issue has is
 /// `Unread(Malformed)`; one of another number, one that names no pull
-/// request, or one whose pull request's link is not `link`, is
-/// `Unread(Inconsistent)`. Its pull request is merged when its
+/// request, or one whose own link or pull request's link is not `link`,
+/// is `Unread(Inconsistent)`: an answer of another repository is never
+/// held. GitHub gives a pull request's issue the pull request's link;
+/// its issue link of the same number is taken too. Its pull request is merged when its
 /// `merged_at` holds a time; one that holds no text is `Unread(Malformed)`.
 fn issue_held_of(bytes: &[u8], number: &str, link: &str) -> Did<IssueHeld> {
     let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
     let got = v
         .get("number")
         .and_then(Value::as_u64)
+        .ok_or_else(malformed)?;
+    let own = v
+        .get("html_url")
+        .and_then(Value::as_str)
         .ok_or_else(malformed)?;
     let title = v
         .get("title")
@@ -792,7 +798,12 @@ fn issue_held_of(bytes: &[u8], number: &str, link: &str) -> Did<IssueHeld> {
             },
         ),
     };
-    if got.to_string() != number || !pull.eq_ignore_ascii_case(link) {
+    let issue_link = link
+        .rsplit_once("/pull/")
+        .map(|(repo, no)| format!("{repo}/issues/{no}"));
+    let own_is_link =
+        own.eq_ignore_ascii_case(link) || issue_link.is_some_and(|l| own.eq_ignore_ascii_case(&l));
+    if got.to_string() != number || !pull.eq_ignore_ascii_case(link) || !own_is_link {
         return Err(Outcome::Unread(Unread::Inconsistent));
     }
     Ok(IssueHeld {

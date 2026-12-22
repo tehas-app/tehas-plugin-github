@@ -2332,7 +2332,8 @@ fn the_words_of_no_permission_beside_a_limit_are_the_limit_and_take_no_other_rou
 /// The issues route's answer of the right number that names a page of
 /// another repository, by its own `html_url`, by its pull request's, or
 /// by both, is `Unread(Inconsistent)` and never taken as held, for the
-/// edit and the close alike. Nothing is sent again.
+/// edit and the close alike. Nothing is sent again. Its issue link of
+/// the same repository and number is held.
 #[test]
 fn the_issues_routes_answer_of_another_repository_is_never_held() {
     let m = mapping();
@@ -2380,6 +2381,19 @@ fn the_issues_routes_answer_of_another_repository_is_never_held() {
             "{name}"
         );
     }
+    // The issue link of the same repository and number names the same
+    // change, and is held.
+    let answered = changed(issue_of_pull(8, NEW_TITLE, OLD_BODY, "open"), |issue| {
+        own(issue, "https://github.com/acme/widget/issues/8");
+    });
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("pulls.update", no_pull_write())
+        .on("issues.update", bytes(200, answered));
+    assert_eq!(
+        edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()),
+        Ok("https://github.com/acme/widget/pull/8".to_string())
+    );
 }
 
 // ------------------------------------------------------------ the merge
