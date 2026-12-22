@@ -617,8 +617,9 @@ fn the_dot_project_fetches_its_own_folder() {
 }
 
 /// The project words the filename rule refuses stay refused: the lone
-/// dot, its double and a word with a slash answer nothing, whether the
-/// host named them or not, in the asset and the file forms both.
+/// dot, its double, a word with a slash and a word with a percent
+/// answer nothing, whether the host named them or not, in the asset
+/// and the file forms both.
 #[test]
 fn the_own_folder_of_a_project_no_filename_names_is_refused() {
     for (link, repo) in [
@@ -630,6 +631,10 @@ fn the_own_folder_of_a_project_no_filename_names_is_refused() {
         ("https://github.com/acme/a%2Fb/files/3/log.txt", "a/b"),
         ("https://github.com/acme/a%2Fb/files/3/log.txt", "a%2Fb"),
         ("https://github.com/acme/a%2Fb/assets/7/deadbeef", "a%2Fb"),
+        // A whole escape of a plain letter passes the walk's own text
+        // check, so this row is refused by the filename rule alone: a
+        // percent is no part of a filename.
+        ("https://github.com/acme/a%41b/files/3/log.txt", "a%41b"),
     ] {
         assert!(
             reads_fetch::plan(link, "acme", repo).is_none(),
