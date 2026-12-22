@@ -1028,27 +1028,29 @@ fn seeded_7() -> String {
     std::fs::read_to_string(at).expect("the recording")
 }
 
-/// tehas-app/tehas-plugin-github#344: the seeded blueprint 7, read
-/// through the plugin's own read and edited with its own text and a
-/// line added at the read's revision, no marker named, is one PATCH:
-/// the port keeps the markers not named, and an unreadable marker is a
-/// marker the read gives. The body sent is the stored body with the
-/// line added, so every marker, the two unreadable ones too, stays byte
-/// for byte where it stood, between the lines of the text; read back it
-/// gives the new text and the same four markers in the same order.
-#[test]
-fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
-    let site = seeded_7();
-    let v: Value = serde_json::from_str(&site).expect("json");
-    let stored = v["body"].as_str().expect("a body").to_string();
-    let mut asked = Vec::new();
-    // The issue was edited after it was opened, so the read asks its
-    // body's edit too, answered by the seeded recording of that read.
+/// The seeded body with its marker paragraphs moved after its text, in
+/// their order: the same text and the same markers, none amid the text.
+fn markers_after_text(seeded: &str) -> String {
+    let (markers, text): (Vec<&str>, Vec<&str>) = seeded
+        .split("\n\n")
+        .partition(|p| p.starts_with("<!-- tehas:"));
+    format!("{}\n\n{}", text.join("\n\n"), markers.join("\n\n"))
+}
+
+/// The blueprint 7 the site answers with `body`, read through the
+/// plugin's own read: the site's answer and the blueprint. The issue was
+/// edited after it was opened, so the read asks its body's edit too,
+/// answered by the seeded recording of that read.
+fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
+    let mut v: Value = serde_json::from_str(&seeded_7()).expect("json");
+    v["body"] = body.into();
+    let site = v.to_string();
     let edit_7 = {
         let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/recorded/rec-widget/g-BodyEdit-7.json");
         std::fs::read(at).expect("the recording")
     };
+    let mut asked = Vec::new();
     let mut read_host = |op: &str, _: routes::Call| -> Result<reads_issue::Answered, Outcome> {
         asked.push(op.to_string());
         Ok(reads_issue::Answered {
@@ -1062,6 +1064,32 @@ fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
     let depth = wit_site::Depth::Cut(wo::DepthCut { notes: 0 });
     let before = reads_issue::blueprint(&mut read_host, "7", &depth).expect("the blueprint");
     assert_eq!(asked[0], "issues.get");
+    (site, before)
+}
+
+/// tehas-app/tehas-plugin-github#344: a blueprint whose body holds the
+/// seeded blueprint 7's four markers of its own, two of them
+/// unreadable, after its text, read through the plugin's own read and
+/// edited with its own text and a line added at the read's revision, no
+/// marker named, is one PATCH: the port keeps the markers not named,
+/// and an unreadable marker is a marker the read gives. Every marker,
+/// the two unreadable ones too, stays byte for byte where it stood, and
+/// read back the body gives the new text and the same four markers in
+/// the same order.
+///
+/// The seeded blueprint 7 itself holds those markers amid its text. Its
+/// text cannot go whole with the markers kept where they stood, and the
+/// writer takes a call's text only whole
+/// (`writes_rest::Piece::Given`), so that edit is `Unsupported` after
+/// the read, with no PATCH, as a body with a readable marker amid its
+/// text is (tehas-app/tehas-plugin-github#325); it is no longer
+/// `Invalid`.
+#[test]
+fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
+    let v: Value = serde_json::from_str(&seeded_7()).expect("json");
+    let seeded = v["body"].as_str().expect("a body").to_string();
+    let stored = markers_after_text(&seeded);
+    let (site, before) = read_seeded_7(&stored);
     let shapes = |ms: &[wo::Marker]| ms.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>();
     assert_eq!(before.markers.len(), 4, "{:?}", shapes(&before.markers));
     assert!(
@@ -1090,7 +1118,8 @@ fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
         methods(&fake)
     );
     assert_eq!(methods(&fake), ["GET", "PATCH"]);
-    let want = format!("{stored}\n\nA line added.");
+    let want = stored.replacen(&before.body, &body, 1);
+    assert_ne!(want, stored);
     assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
     let (text, markers) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
     assert_eq!(text, body, "the new text read back");
@@ -1099,6 +1128,25 @@ fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
         shapes(&before.markers),
         "the same markers"
     );
+
+    let (site, before) = read_seeded_7(&seeded);
+    let body = format!("{}\n\nA line added.", before.body);
+    let mut fake = host(vec![ok(200, &site), ok(200, &site)]);
+    let mut w = edit_writer(&mut fake, &m, &[&body]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&body),
+        &none(),
+        &before.revision,
+    );
+    assert_eq!(
+        got,
+        unsupported(),
+        "the seeded blueprint 7, its markers amid its text"
+    );
+    assert_eq!(methods(&fake), ["GET"]);
 }
 
 /// in-tree :98-113 and :973: an edit that may have landed is settled by

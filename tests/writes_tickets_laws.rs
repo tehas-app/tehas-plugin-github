@@ -945,27 +945,51 @@ fn seeded_7_body() -> String {
 }
 
 /// tehas-app/tehas-plugin-github#344: a ticket whose stored body holds
-/// unreadable markers of its own, the seeded issue 7, edited with the
-/// text its read gives and a line added, no marker named, is one PATCH:
-/// every marker, the unreadable ones too, kept byte for byte where it
-/// stood between the lines of the text, and read back the new text and
-/// the same markers in the same order. An unreadable marker set by the
-/// call is still refused, with nothing sent.
+/// the seeded issue 7's four markers of its own, two of them
+/// unreadable, after its text, edited with the text its read gives and
+/// a line added, no marker named, is one PATCH: every marker, the
+/// unreadable ones too, kept byte for byte where it stood, and read back
+/// the new text and the same markers in the same order. The seeded
+/// issue 7 itself holds those markers amid its text: that edit is
+/// `Unsupported` after the read, with no PATCH, as a readable marker
+/// amid the text is, and no longer `Invalid`. An unreadable marker set
+/// by the call is still refused, with nothing sent.
 #[test]
 fn a_ticket_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
-    let stored = seeded_7_body();
+    let seeded = seeded_7_body();
+    let (markers, paragraphs): (Vec<&str>, Vec<&str>) = seeded
+        .split("\n\n")
+        .partition(|p| p.starts_with("<!-- tehas:"));
+    let stored = format!("{}\n\n{}", paragraphs.join("\n\n"), markers.join("\n\n"));
     let (read, before) = github_adapter::reads_rest::read_markers_of(&stored, Some(7));
     let shapes = |ms: &[wit::Marker]| ms.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>();
     assert_eq!(before.len(), 4, "{:?}", shapes(&before));
+    assert!(
+        matches!(before[0], wit::Marker::Unreadable(_))
+            && matches!(before[2], wit::Marker::Unreadable(_)),
+        "{:?}",
+        shapes(&before)
+    );
     let text = format!("{read}\n\nA line added.");
     let (got, fake) = edit_text_over(&stored, &text);
     assert_eq!(got, Ok(LINK_7.to_string()), "{:?}", fake.operations());
     assert_eq!(fake.operations(), [GET, UPDATE]);
-    let want = format!("{stored}\n\nA line added.");
+    let want = stored.replacen(&read, &text, 1);
+    assert_ne!(want, stored);
     assert_eq!(fake.body_of(UPDATE), serde_json::json!({ "body": want }));
     let (again, after) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
     assert_eq!(again, text, "the new text read back");
     assert_eq!(shapes(&after), shapes(&before), "the same markers");
+
+    let (read, _) = github_adapter::reads_rest::read_markers_of(&seeded, Some(7));
+    let amid = format!("{read}\n\nA line added.");
+    let (got, fake) = edit_text_over(&seeded, &amid);
+    assert_eq!(
+        got,
+        Err(Outcome::Refused(Refusal::Unsupported)),
+        "the seeded issue 7, its markers amid its text"
+    );
+    assert_eq!(fake.operations(), [GET]);
 
     let m = mapping();
     let set = wit::MarkerEdit {
