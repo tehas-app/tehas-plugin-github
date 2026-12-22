@@ -747,7 +747,7 @@ fn cuts_hold(pieces: &[Piece], given: &[String]) -> bool {
             Piece::Given(_) => return false,
         }
     }
-    given.iter().any(|g| *g == word)
+    given.contains(&word)
 }
 
 /// One read of a rest `GET` route of the mapping, asked of `host` once;
