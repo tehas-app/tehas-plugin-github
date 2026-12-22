@@ -1018,6 +1018,89 @@ fn a_text_with_a_line_end_around_it_over_a_body_of_own_markers_goes() {
     assert_eq!(methods(&fake), ["GET"]);
 }
 
+/// The seeded repository's blueprint 7 as the site answers it
+/// (tests/recorded/rec-widget/issues-7.json): a paragraph, four markers
+/// of its own each alone between blank lines, two of them unreadable,
+/// then the plan with a file link and an image.
+fn seeded_7() -> String {
+    let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/recorded/rec-widget/issues-7.json");
+    std::fs::read_to_string(at).expect("the recording")
+}
+
+/// tehas-app/tehas-plugin-github#344: the seeded blueprint 7, read
+/// through the plugin's own read and edited with its own text and a
+/// line added at the read's revision, no marker named, is one PATCH:
+/// the port keeps the markers not named, and an unreadable marker is a
+/// marker the read gives. The body sent is the stored body with the
+/// line added, so every marker, the two unreadable ones too, stays byte
+/// for byte where it stood, between the lines of the text; read back it
+/// gives the new text and the same four markers in the same order.
+#[test]
+fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
+    let site = seeded_7();
+    let v: Value = serde_json::from_str(&site).expect("json");
+    let stored = v["body"].as_str().expect("a body").to_string();
+    let mut asked = Vec::new();
+    // The issue was edited after it was opened, so the read asks its
+    // body's edit too, answered by the seeded recording of that read.
+    let edit_7 = {
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/recorded/rec-widget/g-BodyEdit-7.json");
+        std::fs::read(at).expect("the recording")
+    };
+    let mut read_host = |op: &str, _: routes::Call| -> Result<reads_issue::Answered, Outcome> {
+        asked.push(op.to_string());
+        Ok(reads_issue::Answered {
+            headers: Vec::new(),
+            body: match op {
+                reads_issue::BODY_EDIT => edit_7.clone(),
+                _ => site.as_bytes().to_vec(),
+            },
+        })
+    };
+    let depth = wit_site::Depth::Cut(wo::DepthCut { notes: 0 });
+    let before = reads_issue::blueprint(&mut read_host, "7", &depth).expect("the blueprint");
+    assert_eq!(asked[0], "issues.get");
+    let shapes = |ms: &[wo::Marker]| ms.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>();
+    assert_eq!(before.markers.len(), 4, "{:?}", shapes(&before.markers));
+    assert!(
+        matches!(before.markers[0], wo::Marker::Unreadable(_))
+            && matches!(before.markers[2], wo::Marker::Unreadable(_)),
+        "{:?}",
+        shapes(&before.markers)
+    );
+
+    let body = format!("{}\n\nA line added.", before.body);
+    let m = mapping();
+    let mut fake = host(vec![ok(200, &site), ok(200, &site), ok(200, &site)]);
+    let mut w = edit_writer(&mut fake, &m, &[&body]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&body),
+        &none(),
+        &before.revision,
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "asked {:?}",
+        methods(&fake)
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    let want = format!("{stored}\n\nA line added.");
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+    let (text, markers) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
+    assert_eq!(text, body, "the new text read back");
+    assert_eq!(
+        shapes(&markers),
+        shapes(&before.markers),
+        "the same markers"
+    );
+}
+
 /// in-tree :98-113 and :973: an edit that may have landed is settled by
 /// one read and never sent again: at the revision of what was sent it is
 /// done, still at `since` it was not sent, else `sent: Maybe`.

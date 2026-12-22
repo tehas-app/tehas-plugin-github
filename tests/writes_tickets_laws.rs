@@ -930,6 +930,65 @@ fn a_marker_dropped_from_between_blank_lined_paragraphs_goes_with_one_blank_line
     );
 }
 
+/// The seeded repository's issue 7 body (tests/recorded/rec-widget/
+/// issues-7.json): a paragraph, four markers of its own each alone
+/// between blank lines, two of them unreadable, then the plan with a
+/// file link and an image.
+fn seeded_7_body() -> String {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/recorded/rec-widget/issues-7.json");
+    let v: Value = serde_json::from_slice(
+        &std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())),
+    )
+    .expect("json");
+    v["body"].as_str().expect("a body").to_string()
+}
+
+/// tehas-app/tehas-plugin-github#344: a ticket whose stored body holds
+/// unreadable markers of its own, the seeded issue 7, edited with the
+/// text its read gives and a line added, no marker named, is one PATCH:
+/// every marker, the unreadable ones too, kept byte for byte where it
+/// stood between the lines of the text, and read back the new text and
+/// the same markers in the same order. An unreadable marker set by the
+/// call is still refused, with nothing sent.
+#[test]
+fn a_ticket_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
+    let stored = seeded_7_body();
+    let (read, before) = github_adapter::reads_rest::read_markers_of(&stored, Some(7));
+    let shapes = |ms: &[wit::Marker]| ms.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>();
+    assert_eq!(before.len(), 4, "{:?}", shapes(&before));
+    let text = format!("{read}\n\nA line added.");
+    let (got, fake) = edit_text_over(&stored, &text);
+    assert_eq!(got, Ok(LINK_7.to_string()), "{:?}", fake.operations());
+    assert_eq!(fake.operations(), [GET, UPDATE]);
+    let want = format!("{stored}\n\nA line added.");
+    assert_eq!(fake.body_of(UPDATE), serde_json::json!({ "body": want }));
+    let (again, after) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
+    assert_eq!(again, text, "the new text read back");
+    assert_eq!(shapes(&after), shapes(&before), "the same markers");
+
+    let m = mapping();
+    let set = wit::MarkerEdit {
+        set: vec![wit::Marker::Unreadable(out::MarkerUnreadable {
+            kind: out::MarkerKind::Blocked,
+        })],
+        drop: Vec::new(),
+    };
+    let mut fake = Fake::new(&m).on(GET, issue_7(TITLE_7, &stored));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(&text), &set),
+    );
+    let since = revision(TITLE_7, &stored);
+    assert_eq!(
+        writes_tickets::edit(&mut w, &key("7"), None, Some(&text), &set, &since),
+        invalid()
+    );
+    assert!(fake.operations().is_empty());
+}
+
 /// Condition 3 and law (f): call text holding marker syntax is handled
 /// exactly as in-tree (`markers::foreign_text`): `Refused(Invalid)`
 /// before any request, a title or a text of an edit, a note's body.
