@@ -457,7 +457,7 @@ impl Mapping {
 
     /// Whether every rest and sink route keeps the ruled source words:
     /// `owner`, `repo` and the project folder word `name` are `instance`
-    /// words the host fills from the instance, `name` typed `tag` among
+    /// words the host fills from the instance, `name` typed `filename` among
     /// them on the own-project fetch and commit archive routes
     /// [`PROJECT_FOLDER_ROUTES`] names and nowhere else the loader
     /// reaches (the credential rows
@@ -506,12 +506,12 @@ impl Mapping {
                             matches!(v.name.as_str(), "owner" | "repo")
                                 // The project folder word is no general
                                 // licence either: the instance fills it
-                                // typed `tag` on the own-project fetch
+                                // typed `filename` on the own-project fetch
                                 // and commit archive routes alone, the
                                 // credential rows spelling theirs
                                 // through [`CREDENTIAL_WORDS`].
                                 || (v.name == "name"
-                                    && v.ty == "tag"
+                                    && v.ty == "filename"
                                     && PROJECT_FOLDER_ROUTES.contains(&r.operation.as_str()))
                                 || credential_word(r, v)
                         }
@@ -569,9 +569,13 @@ const LOCATORS: [&str; 7] = ["owner", "name", "repo", "org", "user", "account", 
 /// (tehas-app/tehas-plugin-github#144) and the store route of the
 /// commit archive, whose path names the project the host serves and
 /// no other (tehas-app/tehas-plugin-github#278, the manager's ruling).
-/// Their folder word `name`, typed `tag`, is the third word the
+/// Their folder word `name`, typed `filename`, is the third word the
 /// instance fills; the loader admits it on these three alone, as the
-/// carrier table names its one carried route.
+/// carrier table names its one carried route. The kind is the file's,
+/// not the tag's: a tag refuses a name that begins with a dot or ends
+/// in `.lock`, which GitHub allows for a repository, and the file's
+/// kind still refuses the lone dot, its double and a slash
+/// (tehas-app/tehas-plugin-github#310).
 const PROJECT_FOLDER_ROUTES: [&str; 3] = [
     "blueprints.repo_asset",
     "blueprints.repo_file",
@@ -734,7 +738,13 @@ const STANDING_PERMISSION_ROUTE: &str = "identity.standing_permission";
 /// holds it as a path segment (a word the row sends in its body
 /// stands outside the template).
 const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 11] = [
-    ("credentials.installation", "name", "tag", "instance", true),
+    (
+        "credentials.installation",
+        "name",
+        "filename",
+        "instance",
+        true,
+    ),
     ("credentials.token", "grant", "number", "taken", true),
     ("credentials.token", "name", "text(100)", "instance", false),
     ("credentials.bot", "bot", "login", "taken", true),
@@ -748,7 +758,7 @@ const CREDENTIAL_WORDS: [(&str, &str, &str, &str, bool); 11] = [
     (
         "identity.standing_permission",
         "name",
-        "tag",
+        "filename",
         "instance",
         true,
     ),
@@ -2106,7 +2116,7 @@ mod tests {
                 route
                     .variables
                     .iter()
-                    .any(|v| v.name == "name" && v.ty == "tag" && v.source == "instance"),
+                    .any(|v| v.name == "name" && v.ty == "filename" && v.source == "instance"),
                 "{operation}: the project folder is not the instance's word"
             );
         }
@@ -2117,7 +2127,7 @@ mod tests {
                 "path":"/{{owner}}/{{name}}/assets/{{no}}","origin":"api","pools":["calls"],
                 "credential":"factory","variables":[
                 {{"name":"owner","ty":"login","source":"instance"}},
-                {{"name":"name","ty":"tag","source":"{source}"}},
+                {{"name":"name","ty":"filename","source":"{source}"}},
                 {{"name":"no","ty":"bigid","source":"adapter"}}]}}]}}"#
             )
         };
@@ -2141,7 +2151,7 @@ mod tests {
                 "path":"/{{owner}}/{{name}}/assets/{{no}}","origin":"api","pools":["calls"],
                 "credential":"factory","variables":[
                 {{"name":"owner","ty":"login","source":"instance"}},
-                {{"name":"name","ty":"tag","source":"{source}"}},
+                {{"name":"name","ty":"filename","source":"{source}"}},
                 {{"name":"no","ty":"bigid","source":"adapter"}}]}}]}}"#
             )
         };
@@ -2151,7 +2161,7 @@ mod tests {
         );
     }
 
-    /// `name` typed `tag` of the instance loads on each of the three
+    /// `name` typed `filename` of the instance loads on each of the three
     /// routes the folder table names, and the same table on a fourth
     /// route refuses the load (tehas-app/tehas-plugin-github#307).
     #[test]
@@ -2163,7 +2173,7 @@ mod tests {
                 "path":"/{{owner}}/{{name}}/assets/{{no}}","origin":"api","pools":["calls"],
                 "credential":"factory","variables":[
                 {{"name":"owner","ty":"login","source":"instance"}},
-                {{"name":"name","ty":"tag","source":"instance"}},
+                {{"name":"name","ty":"filename","source":"instance"}},
                 {{"name":"no","ty":"bigid","source":"adapter"}}]}}]}}"#
             )
         };
@@ -2394,7 +2404,7 @@ mod tests {
             words,
             vec![
                 ("owner", "login", "instance"),
-                ("name", "tag", "instance"),
+                ("name", "filename", "instance"),
                 ("account-login", "login", "taken"),
             ],
             "the route is its three host words and nothing else"

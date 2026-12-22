@@ -255,9 +255,11 @@ pub fn page_link(project: &str, page: &Page) -> Option<String> {
 }
 
 /// Whether `text` holds one of our markers in any form, so it may not
-/// be written as it stands: a wrapper of ours anywhere, opening or
-/// closing, in a quote or code too, and anything the crate's one reader
-/// reports as a marker, bare too. True where the site cannot tell. The
+/// be written as it stands: a wrapper of ours, opening or closing,
+/// outside code, in a quote too, and anything the crate's one reader
+/// reports as a marker, bare too. True where the site cannot tell. A
+/// wrapper in code, as the plugin's own cite of a marker quotes it, is
+/// the text's words (tehas-app/tehas-plugin-github#339). The
 /// crate's one check lives in `markers_edit`, called into and not
 /// copied (R1).
 pub fn holds_marker(text: &str) -> bool {

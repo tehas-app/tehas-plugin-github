@@ -16,7 +16,7 @@
     },
     {
       "name": "name",
-      "ty": "tag",
+      "ty": "filename",
       "source": "instance"
     },
     {

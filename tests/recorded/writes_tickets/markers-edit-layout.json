@@ -277,7 +277,7 @@
   "want": "Do it.\r\n\r\n<!-- tehas:hold-cleared -->"
  },
  {
-  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line after a blank line (\\n\\r\\n), its line end goes with it; the text read back then differs, markers.rs:459-475",
+  "source": "markers.rs:373-381 and 497-531, take_out: alone on its line after a blank line (\\n\\r\\n), its line end goes with it and the blank line after it; the text read back reads a run of blank lines as one, markers.rs:459-479 (tehas-app/tehas-factory#5597)",
   "body": "Do it.\r\n\r\n<!-- tehas:blocked by=3 -->\r\n\r\nMore.\r\n",
   "text": null,
   "set": [],
@@ -287,9 +287,7 @@
     null
    ]
   ],
-  "want": {
-   "refused": "unsupported"
-  }
+  "want": "Do it.\r\n\r\nMore.\r\n"
  },
  {
   "source": "markers.rs:344-361, a text added after a leading marker at the body's end: a LF, the text",

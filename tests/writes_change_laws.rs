@@ -968,6 +968,39 @@ fn a_comment_reads_the_change_then_posts_its_body_once() {
     only_the_instances_routes(&m, &fake);
 }
 
+/// tehas-app/tehas-plugin-github#339: a cite of a marker, its words
+/// quoted as code as the plugin's own `cite` gives them, is no marker in
+/// the change realm either: a comment on a change that holds one is one
+/// POST of its bytes. A live marker beside code is still refused with
+/// nothing asked.
+#[test]
+fn a_change_comment_holding_a_cited_marker_is_posted() {
+    let m = mapping();
+    let body = "Cleared by `<!-- tehas:hold-cleared -->`.";
+    let mut fake = Fake::new(&m)
+        .on("pulls.get", answer(200, "pull-8-open.json"))
+        .on("issues.comment", answer(201, "comment-8-created.json"));
+    let posted = comment(&m, &mut fake, "8", body, &[]);
+    assert!(posted.is_ok(), "{posted:?}");
+    assert_eq!(fake.operations(), ["pulls.get", "issues.comment"]);
+    assert_eq!(
+        json(fake.of("issues.comment")[0]),
+        serde_json::json!({ "body": body })
+    );
+    for live in [
+        "`<!-- tehas:hold-cleared -->",
+        "`a` <!-- tehas:hold-cleared --> `b`",
+    ] {
+        let mut fake = Fake::new(&m).on("pulls.get", answer(200, "pull-8-open.json"));
+        assert_eq!(
+            comment(&m, &mut fake, "8", live, &[]).map(|p| p.id),
+            Err(Outcome::Refused(Refusal::Invalid)),
+            "{live}"
+        );
+        assert!(fake.operations().is_empty(), "{live}");
+    }
+}
+
 /// (e) A comment with markers is `Refused(Unsupported)` with nothing
 /// asked (code_host_writes.rs:108-110); a body that holds marker syntax
 /// is `Refused(Invalid)` with nothing asked (:111-113); and a number
