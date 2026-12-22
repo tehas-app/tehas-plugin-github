@@ -113,7 +113,17 @@ fn every_recorded_exchange_replays_through_the_transport() {
             );
         } else if matches!(
             x.operation.as_str(),
-            "repos.get" | "issues.get" | "code_host.release" | "code_host.latest_release"
+            "repos.get"
+                | "issues.get"
+                | "code_host.release"
+                | "code_host.latest_release"
+                | "pulls.get"
+                | "labels.get"
+                | "identity.permission"
+                | "commits.check_runs"
+                | "commits.statuses"
+                | "AccountById"
+                | "AccountByLogin"
         ) {
             assert!(
                 body.is_object(),
