@@ -1,4 +1,4 @@
-use super::tests::{behind, by, change, through};
+use super::tests::{by, change, through};
 use super::*;
 use wit_site::GuestCodeHostWrites;
 
@@ -112,13 +112,15 @@ fn the_four_served_change_writes_ask_and_answer_through_the_handle() {
 
 /// Issues write alone (tehas-app/tehas-factory#5661): GitHub refuses
 /// `pulls.update` with its 403 of an integration, and the edit and the
-/// close go once more by `issues.update`, behind the gate of their own
-/// method entry, which names that route and a cap of two writes. The
+/// close go once more by `issues.update`, through the handle, under the
+/// cap and the routes of their own method entry, which names that route
+/// and a cap of two writes (the unit laws' host holds each request to a
+/// route the entry of the call in flight lists). The
 /// answers are hand-made, in the form GitHub documents, to be replaced
 /// by recordings with tehas-app/tehas-plugin-github#347; they are kept
 /// here and out of tests/recorded.
 #[test]
-fn with_issues_write_alone_the_edit_and_the_close_go_by_the_issues_route_behind_their_gate() {
+fn with_issues_write_alone_the_edit_and_the_close_go_by_the_issues_route_under_their_entry() {
     let json = |status: u16, body: &str| {
         Ok(crate::transport::Answer {
             status,
@@ -154,8 +156,7 @@ fn with_issues_write_alone_the_edit_and_the_close_go_by_the_issues_route_behind_
         caller: None,
     };
     let title = "The settings page, in the new frame";
-    let (got, asked) = behind(
-        "code-host-writes.edit_change",
+    let (got, asked) = through(
         vec![
             json(200, pull),
             json(403, refused),
@@ -164,17 +165,16 @@ fn with_issues_write_alone_the_edit_and_the_close_go_by_the_issues_route_behind_
         || handle.edit_change("8".to_string(), Some(title.to_string()), None, edit_none()),
     );
     assert_eq!(
-        got.ok().as_deref(),
+        got.as_deref().ok(),
         Some("https://github.com/acme/widget/pull/8"),
-        "{asked:?}"
+        "{got:?} {asked:?}"
     );
     assert_eq!(asked.len(), 3, "{asked:?}");
     assert_eq!(asked[1].path, "/repos/{owner}/{repo}/pulls/{no}");
     assert_eq!(asked[2].method, "PATCH");
     assert_eq!(asked[2].path, "/repos/{owner}/{repo}/issues/{no}");
     assert_eq!(asked[2].body, asked[1].body);
-    let (got, asked) = behind(
-        "code-host-writes.close_change",
+    let (got, asked) = through(
         vec![
             json(200, pull),
             json(403, refused),
