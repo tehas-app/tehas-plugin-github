@@ -23,8 +23,11 @@
 //! it sends, and the host refuses a question mark, a hash and a
 //! percent in a part of a path, so a decoded name that holds one of
 //! the three is refused before any request; none of them is a word
-//! of the stores. A project whose name begins with a dot gets
-//! its plain refusal for the attachments of its own folder. The two
+//! of the stores. A project whose name begins with a dot, ends with
+//! a dot or ends in .lock gets its plain refusal for the attachments
+//! of its own folder: the walk holds the project word to the tag rule
+//! by its own ruled law, though the routes of those forms type the
+//! word as a filename since tehas-app/tehas-plugin-github#310. The two
 //! project words of a repository link are held to the words the host
 //! named, and the store of pasted images answers its one shape alone:
 //! a number and a file. The query of the link is not sent, and a
@@ -196,11 +199,13 @@ fn text(word: &str) -> bool {
     !word.is_empty() && word.len() <= 255 && plain_part(word)
 }
 
-/// A value of the route's tag type, held before any request to what
-/// the type itself refuses: beside the plain segment, a name that
-/// begins with a dot, ends with a dot or ends with .lock is no file of
-/// the stores, and the dot project of the ruling gets its plain
-/// refusal for the attachments of its own folder.
+/// The project word of the own-folder forms, held before any request
+/// to the tag rule: beside the plain segment, a name that begins with
+/// a dot, ends with a dot or ends with .lock is refused. The routes of
+/// these forms type the word as a filename since
+/// tehas-app/tehas-plugin-github#310, which takes such a name; the
+/// rule here is the plugin's own, the ruled cost that the dot project
+/// gets its plain refusal for the attachments of its own folder.
 fn tag(word: &str) -> bool {
     text(word) && !word.starts_with('.') && !word.ends_with('.') && !word.ends_with(".lock")
 }
