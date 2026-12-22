@@ -1,4 +1,4 @@
-# Not served at v1.0.0-rc.6
+# Not served
 
 What the component does not serve at this release, one row each: the
 port method, filter, ask, sample or request, why, and the issue. The
