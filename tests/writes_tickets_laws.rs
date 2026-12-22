@@ -467,11 +467,13 @@ fn a_notes_body_is_the_factorys_written_bytes_for_every_in_tree_case() {
 /// around a marker (ticket_writes.rs:906-915 and 954-962) and a body
 /// with text on the line next to a marker (916-921, 922-927, 936-944,
 /// 1016-1024) render back with the line ends and the layout read, and
-/// keep the factory's bytes. Seven stay departures, each for a reason
-/// besides its line ends: a marker sharing its line with text (945-953),
-/// a marker that does not read or a bare one (993-1013, three), another
-/// item's marker (993-1013), and marker syntax in a code span
-/// (993-1013, 1061-1071).
+/// keep the factory's bytes, and so does a marker that does not read,
+/// alone on its line, kept as the site's bytes (993-1013;
+/// tehas-app/tehas-plugin-github#344). Six stay departures, each for a
+/// reason besides its line ends: a marker sharing its line with text
+/// (945-953), a marker of no kind the table has or a bare one
+/// (993-1013, two), another item's marker (993-1013), and marker syntax
+/// in a code span (993-1013, 1061-1071).
 #[test]
 fn an_edits_body_is_the_factorys_edited_bytes_where_the_body_parses() {
     let all = cases("markers-edit.json");
@@ -489,7 +491,7 @@ fn an_edits_body_is_the_factorys_edited_bytes_where_the_body_parses() {
             None => parity += 1,
         }
     }
-    assert_eq!((parity, departures), (22, 7));
+    assert_eq!((parity, departures), (23, 6));
 }
 
 /// A stored body keeps the factory's bytes

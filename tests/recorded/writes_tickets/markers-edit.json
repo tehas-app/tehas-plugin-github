@@ -298,10 +298,7 @@
    }
   ],
   "drop": [],
-  "want": {
-   "refused": "invalid"
-  },
-  "in_tree": "Text.\n\n<!-- tehas:blocked by=03 -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
+  "want": "Text.\n\n<!-- tehas:blocked by=03 -->\n<!-- tehas:last-attempt base=0000000000000000000000000000000000000000000000000000000000000000 -->\nNote.\n<!-- /tehas:last-attempt -->"
  },
  {
   "source": "console/github/tests/ticket_writes.rs:993-1013",

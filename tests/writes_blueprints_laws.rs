@@ -2316,19 +2316,20 @@ fn the_marker_text_is_the_words_the_component_writes() {
 }
 
 /// A site body that does not parse into typed markers,
-/// the item's text and line ends (a marker that shares a line, one that
-/// does not read, another item's marker) is `Refused(Invalid)`, with no
-/// PATCH. A text split by a marker parses under the one layout
+/// the item's text and line ends (a marker that shares a line, one of no
+/// kind the table has, another item's marker) is `Refused(Invalid)`,
+/// with no PATCH. A text split by a marker parses under the one layout
 /// but does not stand in the body in one piece:
 /// `Refused(Unsupported)`, as in-tree (markers.rs:363-364), with no
-/// PATCH.
+/// PATCH. A marker that does not read, alone on its line, parses since
+/// tehas-app/tehas-plugin-github#344: it is kept as the site's bytes,
+/// and the comment's text edit is one PATCH.
 #[test]
 fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
     let m = mapping();
     let by = ours();
     for (body, refusal) in [
         ("A. <!-- tehas:blocked by=3 --> B.", Refusal::Invalid),
-        ("Text.\n\n<!-- tehas:blocked by=03 -->", Refusal::Invalid),
         ("Text.\n\n<!-- tehas:nonsense -->", Refusal::Invalid),
         (
             "Split.\n\n<!-- tehas:millwright issue=8 action=retry -->",
@@ -2355,6 +2356,27 @@ fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
         assert_eq!(got, Err(Outcome::Refused(refusal)), "{body:?}");
         assert_eq!(methods(&fake), ["GET"], "{body:?}");
     }
+
+    let body = "Text.\n\n<!-- tehas:blocked by=03 -->";
+    let want = "x\n\n<!-- tehas:blocked by=03 -->";
+    assert_eq!(
+        markers_edit::edited(body, Some("x"), &none(), 7),
+        Ok(Some(want.to_string()))
+    );
+    let read = with("comment-7-question.json", &[("body", body.into())]);
+    let mut fake = host(vec![ok(200, &read), ok(200, &read)]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        "x",
+        &none(),
+        &sum_of(body),
+    );
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
 }
 
 /// The item's own text is never carried:

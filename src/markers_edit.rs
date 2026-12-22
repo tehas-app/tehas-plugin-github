@@ -389,10 +389,13 @@ pub fn written_field(text: &str, markers: &[wit_site::Marker], item: u64) -> Did
 /// a line end the edit adds is a LF, as in-tree adds it. None when the
 /// body would not change. A text with a line end at its end or a blank
 /// line at its start goes as the call gave it, and is held to read back
-/// as the read trims it (tehas-app/tehas-plugin-github#328).
+/// as the read trims it (tehas-app/tehas-plugin-github#328). An
+/// unreadable marker of the item, alone on its line, is kept as the
+/// site's bytes where it stood, as no call names it
+/// (tehas-app/tehas-plugin-github#344).
 /// `Refused(Invalid)`: a body that does not parse
-/// (a marker sharing its line with text, a marker that does not read or
-/// is of another item, marker syntax in the text, in code too), what
+/// (a marker sharing its line with text, a marker of no kind the table
+/// has or of another item, marker syntax in the text, in code too), what
 /// [`guard_edit`] refuses, and a result with more of our wrappers than its
 /// markers; `Refused(Unsupported)`: a marker set of another item, a
 /// second marker that would be the first line, a text to replace that
@@ -535,10 +538,7 @@ pub fn edit_text(body: &str, text: &str, item: u64) -> Did<Option<(String, Field
         return Ok(None);
     }
     let (after_text, after) = crate::reads_rest::read_markers_of(&bytes, Some(item));
-    let same = after.len() == own.len()
-        && after.iter().zip(&own).all(|(b, m)| {
-            render(b).is_some() && render(m).is_some() && words_of_marker(b) == words_of_marker(m)
-        });
+    let same = after.len() == own.len() && after.iter().zip(&own).all(|(b, m)| same_marker(b, m));
     if !same || words_of(&after_text) != words_of(text) {
         return Err(unsupported());
     }
@@ -801,12 +801,13 @@ fn words_on(m: &wit_site::Marker, inner: Option<(Eol, Eol)>) -> Option<String> {
 /// reader reads it, each marker typed with the bytes of the body it
 /// stands on, and the body rendered again from its typed layout: each
 /// line the item's own text or a marker rendered from its typed value,
+/// an unreadable marker its own line's bytes as the site holds them,
 /// each line end a typed word. Every marker stands alone on its lines,
 /// the line before and after it text, blank or none, whatever their line
 /// ends. `Refused(Invalid)`: a text that holds marker syntax (in a code
-/// span, a quote, bare), a marker that does not read or is of another
-/// item, a marker that shares its line with text, and a body the layout
-/// does not render back to byte for byte.
+/// span, a quote, bare), a marker of no kind the table has, a marker of
+/// another item, a marker that shares its line with text, and a body
+/// the layout does not render back to byte for byte.
 struct Parsed {
     stored: String,
     slots: Vec<Slot>,
@@ -823,7 +824,7 @@ fn parse(body: &str, item: u64) -> Did<Parsed> {
         return Err(invalid());
     }
     for m in &read {
-        if render(m).is_none() || of_another(m, item) {
+        if (render(m).is_none() && !unreadable(m)) || of_another(m, item) {
             return Err(invalid());
         }
     }
@@ -841,6 +842,23 @@ fn parse(body: &str, item: u64) -> Did<Parsed> {
             continue;
         }
         let m = marks.next().ok_or_else(invalid)?;
+        // An unreadable marker has no words of the table to render: it
+        // is kept as the site's own bytes, where it stands, when its
+        // line is its wrapper alone and reads alone as it
+        // (tehas-app/tehas-plugin-github#344).
+        if unreadable(&m) {
+            let words = &body[start..end];
+            let (rest, alone) = crate::reads_rest::read_markers(words);
+            let one = matches!(alone.as_slice(), [only] if same_marker(only, &m));
+            if !rest.is_empty() || !one || wrappers(words) != 1 {
+                return Err(invalid());
+            }
+            parts.push(Part::Site(words.to_string()));
+            parts.extend(eol.map(|e| Part::Word(e.word())));
+            slots.push((m, Part::Site(words.to_string()), (start, end), true));
+            i += 1;
+            continue;
+        }
         // A block runs from its open line to its close line, the first
         // after it, its note between (src/reads_rest.rs:769-788).
         let (last, inner) = match &m {
@@ -1045,11 +1063,7 @@ fn edit_parts(
         Some(t) => t.to_string(),
         None => stored,
     };
-    let same = after.len() == want.len()
-        && after
-            .iter()
-            .zip(&want)
-            .all(|(b, m)| render(b).is_some() && words_of_marker(b) == words_of_marker(m));
+    let same = after.len() == want.len() && after.iter().zip(&want).all(|(b, m)| same_marker(b, m));
     if !same || words_of(&after_text) != words_of(&wanted) {
         return Err(unsupported());
     }
@@ -1061,6 +1075,26 @@ fn edit_parts(
         return Err(invalid());
     }
     Ok(Some(out))
+}
+
+/// Whether a marker is one the reader found and could not read: its
+/// wrapper names a kind of the table, its words do not read as one.
+/// The port's read gives it, so an edit that names it not keeps it
+/// (tehas-app/tehas-plugin-github#344); no call writes one ([`words`]).
+fn unreadable(m: &wit_site::Marker) -> bool {
+    matches!(m, wit_site::Marker::Unreadable(_))
+}
+
+/// Whether the marker `b` read back is the marker `m` the edit meant to
+/// leave: a marker the table writes by the same words, or an unreadable
+/// marker of the same kind, whose bytes the edit kept as the site's.
+fn same_marker(b: &wit_site::Marker, m: &wit_site::Marker) -> bool {
+    match (b, m) {
+        (wit_site::Marker::Unreadable(x), wit_site::Marker::Unreadable(y)) => {
+            answers_kind(&x.kind, &y.kind)
+        }
+        _ => render(b).is_some() && render(m).is_some() && words_of_marker(b) == words_of_marker(m),
+    }
 }
 
 /// The close line of a block, the one row of host/markers.tsv with a
