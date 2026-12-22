@@ -178,7 +178,7 @@ fn an_issue_answer_of_another_repository_is_told_as_moved() {
     let (got, _) = through(vec![Ok(elsewhere.clone())], || {
         crate::reads_rest::issue::Ask::ask(&mut ask(), "issues.get", call())
     });
-    let got = got.expect_err("the issue of another repository");
+    let got = got.err().expect("the issue of another repository");
     assert_eq!(
         word(&crate::bindings::outcome_to_world(got)),
         moved(),
