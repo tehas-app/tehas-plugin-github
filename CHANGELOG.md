@@ -6,7 +6,7 @@
 
 The release of the plugin for tehas 2.2. Over v2.0.0-rc.2, it reads each pull request of the changes delta with its body and the issues it closes, it reads a marker a person writes in a comment on an issue, and it reads the source archive of a commit, which GitHub refused before. Its tests now replay what GitHub answered for a repository seeded for the factory's port laws, and each of those laws that no recording can make pass is named with its ticket. This release is published only after every Kani proof has passed on its commit. The interface between tehas and the plugin is that of v2.0.0-beta.1, unchanged.
 
-For an adopter of v1.0.0: that release was the package tehas 2.1 carries, where the path through this plugin is off by default and every factory uses the GitHub code built into tehas. In tehas 2.2 tehas itself has no GitHub code any more: what it reads and writes on GitHub goes through this plugin, with the one exception under Known issues, and the plugin names each request alone while tehas fills in the token and keeps every key and the tokens of the plugin's requests to itself. This release pairs with tehas 2.2, from v2.2.0-beta.1 on, and your GitHub App needs no permission that the setup guide of 2.1 did not name. You install nothing by hand: the release of tehas 2.2 that carries it brings it to your host. The changes below are the step from v2.0.0-rc.2, the last release candidate.
+For an adopter of v1.0.0: that release was the package tehas 2.1 carries, where the path through this plugin is off by default and every factory uses the GitHub code built into tehas. In tehas 2.2 what a factory reads and writes on GitHub goes through this plugin; the notes of tehas 2.2 name the calls that still reach GitHub another way: the cycle's own gh (under Known issues here), the checks and tokens of tehas setup and tehas adapter check, and git's fetches and pushes. The plugin names each request alone while tehas fills in the token and keeps every key and the tokens of the plugin's requests to itself. This release pairs with tehas 2.2, from v2.2.0-beta.1 on, and your GitHub App needs no permission that the setup guide of 2.1 did not name. You install nothing by hand: the release of tehas 2.2 that carries it brings it to your host. The changes below are the step from v2.0.0-rc.2, the last release candidate.
 
 ### Changes
 
@@ -44,7 +44,7 @@ Coming from v2.0.0-rc.2:
 - The pull request of a cycle is still opened by `gh` in its container, the `gh` that comes with this plugin's kit, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5666).
 - An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash, a backslash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
 - The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
-- Pictures and attached files of an issue in a private repository are not fetched.
+- Pictures and attached files of an issue in a private repository are not fetched (tehas-app/tehas-plugin-github#331).
 
 ## v2.0.0-rc.2 (2026-12-21)
 
