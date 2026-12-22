@@ -1175,8 +1175,11 @@ pub(crate) fn code_of(body: &str) -> Vec<(usize, usize)> {
     shade(body, &lines(body)).1
 }
 
+/// Ranges of a body's bytes, each from where it starts to where it ends.
+type Ranges = Vec<(usize, usize)>;
+
 /// [`dead`] and [`code_of`] in one walk of the lines.
-fn shade(body: &str, lines: &[Line]) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
+fn shade(body: &str, lines: &[Line]) -> (Ranges, Ranges) {
     let mut out = Vec::new();
     let mut code = Vec::new();
     let mut fence: Option<(u8, usize)> = None;
