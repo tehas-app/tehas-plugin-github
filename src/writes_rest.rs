@@ -1237,18 +1237,20 @@ mod tests {
                 ],
             ),
         ];
+        // Every case is tried before the law fails, so a failure names
+        // each one.
+        let mut wrong = Vec::new();
         for (case, pieces) in refused {
             let mut fake = host(vec![status(200, &stored), status(200, "{}")]);
             let m = mapping();
             let mut w = Writer::new(&mut fake, Some(&m), None, words());
             assert!(w.read("issues.get", &notes(), landed).is_ok(), "{case}");
-            assert_eq!(
-                w.send(&update(pieces), landed),
-                Err(Outcome::Refused(Refusal::Invalid)),
-                "{case}"
-            );
-            assert_eq!(fake.asked.len(), 1, "{case}: sent");
+            let got = w.send(&update(pieces), landed);
+            if got != Err(Outcome::Refused(Refusal::Invalid)) || fake.asked.len() != 1 {
+                wrong.push((case, got));
+            }
         }
+        assert!(wrong.is_empty(), "{wrong:#?}");
         let mut fake = host(vec![status(200, &stored), status(200, "{}")]);
         let m = mapping();
         let mut w = Writer::new(&mut fake, Some(&m), None, words());
