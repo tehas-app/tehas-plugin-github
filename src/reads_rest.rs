@@ -1161,15 +1161,44 @@ fn indent(raw: &str) -> (usize, usize) {
 /// a paragraph. The safe reading, as the factory has it: a marker that
 /// may be code is no marker.
 fn dead(body: &str, lines: &[Line]) -> Vec<(usize, usize)> {
+    shade(body, lines).0
+}
+
+/// Where `body` holds code for sure, as a writer may take it
+/// (tehas-app/tehas-plugin-github#339): every line of fenced or indented
+/// code with its fences, outside a quote, and each code span of a
+/// paragraph that GitHub pairs for sure on one line ([`pairs`]). Each
+/// lies within what the reader reads as no marker ([`dead`]), so what
+/// stands here is no marker to the reader either; what may be code but
+/// is not code for sure is not here, the safe way for a writer.
+pub(crate) fn code_of(body: &str) -> Vec<(usize, usize)> {
+    shade(body, &lines(body)).1
+}
+
+/// Ranges of a body's bytes, each from where it starts to where it ends.
+type Ranges = Vec<(usize, usize)>;
+
+/// [`dead`] and [`code_of`] in one walk of the lines.
+fn shade(body: &str, lines: &[Line]) -> (Ranges, Ranges) {
     let mut out = Vec::new();
+    let mut code = Vec::new();
     let mut fence: Option<(u8, usize)> = None;
     let mut quote = false;
     let mut code_may_open = true;
     let mut para: Option<(usize, usize)> = None;
+    let ended = |para: &mut Option<(usize, usize)>,
+                 out: &mut Vec<(usize, usize)>,
+                 code: &mut Vec<(usize, usize)>| {
+        if let Some((s, e)) = para.take() {
+            spans(body, s, e, out);
+            pairs(body, s, e, code);
+        }
+    };
     for l in lines {
         let raw = &body[l.start..l.end];
         if let Some((c, n)) = fence {
             out.push((l.start, l.next));
+            code.push((l.start, l.next));
             let (ind, cut) = indent(raw);
             let t = &raw[cut..];
             let run = t.bytes().take_while(|b| *b == c).count();
@@ -1181,9 +1210,7 @@ fn dead(body: &str, lines: &[Line]) -> Vec<(usize, usize)> {
         let (ind, cut) = indent(raw);
         let t = &raw[cut..];
         if blank(raw) {
-            if let Some((s, e)) = para.take() {
-                spans(body, s, e, &mut out);
-            }
+            ended(&mut para, &mut out, &mut code);
             quote = false;
             code_may_open = true;
             continue;
@@ -1194,21 +1221,19 @@ fn dead(body: &str, lines: &[Line]) -> Vec<(usize, usize)> {
             continue;
         }
         if ind <= 3 && opens_fence(t) {
-            if let Some((s, e)) = para.take() {
-                spans(body, s, e, &mut out);
-            }
+            ended(&mut para, &mut out, &mut code);
             fence = fence_of(t);
             out.push((l.start, l.next));
+            code.push((l.start, l.next));
             continue;
         }
         if ind >= 4 && code_may_open {
             out.push((l.start, l.next));
+            code.push((l.start, l.next));
             continue;
         }
         if ind <= 3 && t.starts_with('>') {
-            if let Some((s, e)) = para.take() {
-                spans(body, s, e, &mut out);
-            }
+            ended(&mut para, &mut out, &mut code);
             quote = true;
             code_may_open = false;
             out.push((l.start, l.next));
@@ -1218,10 +1243,8 @@ fn dead(body: &str, lines: &[Line]) -> Vec<(usize, usize)> {
         let s = para.map_or(l.start + cut, |(s, _)| s);
         para = Some((s, l.end));
     }
-    if let Some((s, e)) = para.take() {
-        spans(body, s, e, &mut out);
-    }
-    out
+    ended(&mut para, &mut out, &mut code);
+    (out, code)
 }
 
 /// Whether the line's text opens a fence: three or more backticks or
@@ -1283,6 +1306,46 @@ fn note_run(runs: &mut Vec<(usize, usize, usize, usize)>, len: usize, start: usi
         }
     }
     runs.push((len, start, end, 1));
+}
+
+/// The code spans of a paragraph GitHub pairs for sure: a run of
+/// backticks opens one and the next run of the same length closes it; a
+/// run with no such close is a backtick of the text. Only a span on one
+/// line is taken: a line in between could open an HTML block, which
+/// ends the paragraph first. A paragraph with a backslash before a
+/// backtick takes none, since an escape changes what pairs. What is
+/// taken lies within [`spans`]' reading of the same paragraph.
+fn pairs(body: &str, from: usize, to: usize, out: &mut Vec<(usize, usize)>) {
+    let bytes = &body.as_bytes()[from..to];
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'`' {
+            i += 1;
+            continue;
+        }
+        if i > 0 && bytes[i - 1] == b'\\' {
+            return;
+        }
+        let n = bytes[i..].iter().take_while(|b| **b == b'`').count();
+        runs.push((i, n));
+        i += n;
+    }
+    let mut k = 0;
+    while k < runs.len() {
+        let (open, n) = runs[k];
+        match runs[k + 1..].iter().position(|r| r.1 == n) {
+            Some(j) => {
+                let (close, _) = runs[k + 1 + j];
+                let span = &bytes[open..close + n];
+                if !span.contains(&b'\n') && !span.contains(&b'\r') {
+                    out.push((from + open, from + close + n));
+                }
+                k += j + 2;
+            }
+            None => k += 1,
+        }
+    }
 }
 
 /// Whether the reading finds any byte at `at` inside one of `ranges`.

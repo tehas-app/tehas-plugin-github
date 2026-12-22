@@ -744,9 +744,12 @@ fn read_back_7() -> (String, wit_site::Blueprint) {
 /// tehas-app/tehas-plugin-github#325: the read-back body takes back
 /// only the other items' markers the stored body holds. A marker of
 /// ours the read did not give is forged and `Invalid`, with no PATCH:
-/// one of this blueprint, bare or wrapped, or one in code, with no
-/// request at all; another item's marker the stored body does not hold,
-/// or holds fewer times, after the read alone.
+/// one of this blueprint, bare or wrapped, or one in a code span that
+/// does not close, with no request at all; another item's marker the
+/// stored body does not hold, or holds fewer times, after the read
+/// alone. A marker quoted in a code span is no marker but the text's
+/// words (tehas-app/tehas-plugin-github#339): it forges nothing, and the
+/// edit goes in one PATCH.
 #[test]
 fn a_read_back_body_that_forges_a_marker_is_refused_invalid() {
     let (text, before) = read_back_7();
@@ -755,7 +758,8 @@ fn a_read_back_body_that_forges_a_marker_is_refused_invalid() {
         "<!-- tehas:link blueprint=7 -->",
         "<!-- tehas:finish issue=7 result=opened -->",
         "tehas:finish issue=7 result=opened",
-        "`<!-- tehas:finish issue=8 result=opened -->`",
+        "`<!-- tehas:link blueprint=7 -->",
+        "`a` <!-- tehas:finish issue=8 result=opened --> `b`",
         "<!-- tehas:finish issue=9 result=opened",
         "<!-- tehas:blocked by=3 -->",
         // A link's field names no blueprint of the reader's table, so
@@ -797,6 +801,29 @@ fn a_read_back_body_that_forges_a_marker_is_refused_invalid() {
         assert_eq!(got, invalid(), "{forged}");
         assert_eq!(methods(&fake), ["GET"], "{forged}");
     }
+    let cited = "`<!-- tehas:finish issue=8 result=opened -->`";
+    let body = format!("{}\n\n{cited}", before.body);
+    let mut fake = host(vec![ok(200, &text), ok(200, &text)]);
+    let mut w = edit_writer(&mut fake, &m, &[&body]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&body),
+        &none(),
+        &before.revision,
+    );
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({
+            "body": format!(
+                "<!-- tehas:link blueprint=7 -->\r\nDo it.\r\n\r\n\
+                 <!-- tehas:finish issue=8 result=opened -->\n\n{cited}"
+            )
+        })
+    );
 }
 
 /// tehas-app/tehas-plugin-github#325: markers named in `markers` with
@@ -848,24 +875,41 @@ fn edit_over(stored: &str, body: &str) -> (Result<String, Outcome>, Counting) {
 
 /// tehas-app/tehas-plugin-github#325: a stored body that holds marker
 /// syntax the read leaves in its text and the edit could not give back
-/// (a wrapper in a code span or a quote, another item's wrapper left
-/// open, an industry wrapper on a later line) is `Unsupported` after the read, with no PATCH, as before the
-/// read-back edit: the PATCH would take those bytes out. Every case is
-/// tried before the law fails, so a failure names each one.
+/// (a wrapper in a quote or between two code spans, another item's
+/// wrapper left open, an industry wrapper on a later line) is
+/// `Unsupported` after the read, with no PATCH, as before the read-back
+/// edit: the PATCH would take those bytes out. Every case is tried
+/// before the law fails, so a failure names each one. A wrapper quoted
+/// in a code span is the text's words, which the edit can give back
+/// (tehas-app/tehas-plugin-github#339): the edit goes in one PATCH, the
+/// new text in place of the old, the item's own marker kept.
 #[test]
 fn a_stored_body_with_marker_syntax_the_edit_cannot_give_back_is_unsupported() {
     let mut wrong = Vec::new();
     for stored in [
-        "Do it.\n\n`<!-- tehas:link blueprint=7 -->`",
+        "Do it.\n\n`a` <!-- tehas:link blueprint=7 --> `b`",
         "Do it.\n\n<!-- tehas:finish issue=8 result=opened",
         "Do it.\n\n> <!-- tehas:finish issue=8 result=opened -->",
-        "<!-- tehas:link blueprint=7 -->\nDo it.\n\n`<!-- tehas:finish issue=8 result=opened -->`",
+        "<!-- tehas:link blueprint=7 -->\nDo it.\n\n`a` <!-- tehas:finish issue=8 result=opened --> `b`",
         "<!-- tehas:link blueprint=7 -->\nDo it.\n\n<!-- tehas:finish issue=8 result=opened",
         "Do it.\n\n<!-- industry:hold -->",
         "<!-- tehas:link blueprint=7 -->\nDo it.\n\n<!-- industry:hold -->",
     ] {
         let (got, fake) = edit_over(stored, "New");
         if got != unsupported() || methods(&fake) != ["GET"] {
+            wrong.push((stored, got, methods(&fake)));
+        }
+    }
+    for (stored, want) in [
+        ("Do it.\n\n`<!-- tehas:link blueprint=7 -->`", "New"),
+        (
+            "<!-- tehas:link blueprint=7 -->\nDo it.\n\n`<!-- tehas:finish issue=8 result=opened -->`",
+            "<!-- tehas:link blueprint=7 -->\nNew",
+        ),
+    ] {
+        let (got, fake) = edit_over(stored, "New");
+        let patched = (methods(&fake) == ["GET", "PATCH"]).then(|| sent(&fake, 1));
+        if got.is_err() || patched != Some(serde_json::json!({ "body": want })) {
             wrong.push((stored, got, methods(&fake)));
         }
     }
@@ -970,6 +1014,265 @@ fn a_new_text_that_reshapes_the_kept_markers_is_unsupported() {
         sent(&fake, 1),
         serde_json::json!({"body": format!("{body}\n\n<!-- tehas:blocked by=3 -->")})
     );
+}
+
+/// tehas-app/tehas-plugin-github#328: over a stored body that holds the
+/// blueprint's own markers and no other item's, a new text that ends in
+/// a line end, or starts with a blank line, is no marker and changes no
+/// marker. It goes in one PATCH, the text as the call gave it and the
+/// markers kept where they stood; a text that differs from the read text
+/// by a line end alone goes too. A text that still cannot be placed,
+/// here one that would leave the marker in an open code fence, is
+/// `Unsupported` after the read, not `Invalid`. Every case is tried
+/// before the law fails, so a failure names each one.
+#[test]
+fn a_text_with_a_line_end_around_it_over_a_body_of_own_markers_goes() {
+    let mut wrong = Vec::new();
+    for (stored, body, want) in [
+        (
+            "<!-- tehas:link blueprint=7 -->\nDo it.",
+            "Do it.\n\nEdited.\n",
+            "<!-- tehas:link blueprint=7 -->\nDo it.\n\nEdited.\n",
+        ),
+        (
+            "<!-- tehas:link blueprint=7 -->\nDo it.",
+            "\nDo it.\n\nEdited.",
+            "<!-- tehas:link blueprint=7 -->\n\nDo it.\n\nEdited.",
+        ),
+        (
+            "<!-- tehas:link blueprint=7 -->\nDo it.",
+            "Do it.\n",
+            "<!-- tehas:link blueprint=7 -->\nDo it.\n",
+        ),
+        (
+            "Do it.\n\n<!-- tehas:blocked by=3 -->",
+            "Edited.\n",
+            "Edited.\n\n\n<!-- tehas:blocked by=3 -->",
+        ),
+    ] {
+        let (got, fake) = edit_over(stored, body);
+        let patched = (methods(&fake) == ["GET", "PATCH"]).then(|| sent(&fake, 1));
+        if got.is_err() || patched != Some(serde_json::json!({ "body": want })) {
+            wrong.push((stored, body, got, methods(&fake)));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let (got, fake) = edit_over("Do it.\n\n<!-- tehas:blocked by=3 -->", "Do it.\n\n```\n");
+    assert_eq!(got, unsupported());
+    assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// The seeded repository's blueprint 7 as the site answers it
+/// (tests/recorded/rec-widget/issues-7.json): a paragraph, four markers
+/// of its own each alone between blank lines, two of them unreadable,
+/// then the plan with a file link and an image.
+fn seeded_7() -> String {
+    let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/recorded/rec-widget/issues-7.json");
+    std::fs::read_to_string(at).expect("the recording")
+}
+
+/// The seeded body with its marker paragraphs moved after its text, in
+/// their order: the same text and the same markers, none amid the text.
+fn markers_after_text(seeded: &str) -> String {
+    let (markers, text): (Vec<&str>, Vec<&str>) = seeded
+        .split("\n\n")
+        .partition(|p| p.starts_with("<!-- tehas:"));
+    format!("{}\n\n{}", text.join("\n\n"), markers.join("\n\n"))
+}
+
+/// The blueprint 7 the site answers with `body`, read through the
+/// plugin's own read: the site's answer and the blueprint. The issue was
+/// edited after it was opened, so the read asks its body's edit too,
+/// answered by the seeded recording of that read.
+fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
+    let mut v: Value = serde_json::from_str(&seeded_7()).expect("json");
+    v["body"] = body.into();
+    let site = v.to_string();
+    let edit_7 = {
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/recorded/rec-widget/g-BodyEdit-7.json");
+        std::fs::read(at).expect("the recording")
+    };
+    let mut asked = Vec::new();
+    let mut read_host = |op: &str, _: routes::Call| -> Result<reads_issue::Answered, Outcome> {
+        asked.push(op.to_string());
+        Ok(reads_issue::Answered {
+            headers: Vec::new(),
+            body: match op {
+                reads_issue::BODY_EDIT => edit_7.clone(),
+                _ => site.as_bytes().to_vec(),
+            },
+        })
+    };
+    let depth = wit_site::Depth::Cut(wo::DepthCut { notes: 0 });
+    let before = reads_issue::blueprint(&mut read_host, "7", &depth).expect("the blueprint");
+    assert_eq!(asked[0], "issues.get");
+    (site, before)
+}
+
+/// tehas-app/tehas-plugin-github#344: a blueprint whose body holds the
+/// seeded blueprint 7's four markers of its own, two of them
+/// unreadable, after its text, read through the plugin's own read and
+/// edited with its own text and a line added at the read's revision, no
+/// marker named, is one PATCH: the port keeps the markers not named,
+/// and an unreadable marker is a marker the read gives. Every marker,
+/// the two unreadable ones too, stays byte for byte where it stood, and
+/// read back the body gives the new text and the same four markers in
+/// the same order.
+///
+/// The seeded blueprint 7 itself holds those markers amid its text. Its
+/// text cannot go whole with the markers kept where they stood, and the
+/// writer takes a call's text only whole
+/// (`writes_rest::Piece::Given`), so that edit is `Unsupported` after
+/// the read, with no PATCH, as a body with a readable marker amid its
+/// text is (tehas-app/tehas-plugin-github#325); it is no longer
+/// `Invalid`.
+#[test]
+fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
+    let v: Value = serde_json::from_str(&seeded_7()).expect("json");
+    let seeded = v["body"].as_str().expect("a body").to_string();
+    let stored = markers_after_text(&seeded);
+    let (site, before) = read_seeded_7(&stored);
+    let shapes = |ms: &[wo::Marker]| ms.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>();
+    assert_eq!(before.markers.len(), 4, "{:?}", shapes(&before.markers));
+    assert!(
+        matches!(before.markers[0], wo::Marker::Unreadable(_))
+            && matches!(before.markers[2], wo::Marker::Unreadable(_)),
+        "{:?}",
+        shapes(&before.markers)
+    );
+
+    let body = format!("{}\n\nA line added.", before.body);
+    let m = mapping();
+    let mut fake = host(vec![ok(200, &site), ok(200, &site), ok(200, &site)]);
+    let mut w = edit_writer(&mut fake, &m, &[&body]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&body),
+        &none(),
+        &before.revision,
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
+        "asked {:?}",
+        methods(&fake)
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    let want = stored.replacen(&before.body, &body, 1);
+    assert_ne!(want, stored);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+    let (text, markers) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
+    assert_eq!(text, body, "the new text read back");
+    assert_eq!(
+        shapes(&markers),
+        shapes(&before.markers),
+        "the same markers"
+    );
+
+    let (site, before) = read_seeded_7(&seeded);
+    let body = format!("{}\n\nA line added.", before.body);
+    let mut fake = host(vec![ok(200, &site), ok(200, &site)]);
+    let mut w = edit_writer(&mut fake, &m, &[&body]);
+    let got = wb::edit(
+        &mut w,
+        &"7".to_string(),
+        None,
+        Some(&body),
+        &none(),
+        &before.revision,
+    );
+    assert_eq!(
+        got,
+        unsupported(),
+        "the seeded blueprint 7, its markers amid its text"
+    );
+    assert_eq!(methods(&fake), ["GET"]);
+}
+
+/// tehas-app/tehas-plugin-github#339: a cite of a marker, the marker's
+/// words quoted as code as the plugin's own `cite` gives them, is no
+/// marker, nor is a marker in fenced code. A comment that holds one is
+/// posted on the seeded blueprint 7 in one POST of its bytes, and read
+/// back it gives no marker and holds the cite's words. A blueprint's
+/// text that holds a cite is edited in one PATCH, its own marker kept,
+/// and so is a stored body that holds one.
+#[test]
+fn a_comment_or_a_text_holding_a_cited_marker_is_written() {
+    let cite = github_adapter::web_words::cite(
+        &wit_site::Cite::Marker(wo::Marker::HoldCleared),
+        markers_edit::render_words,
+    );
+    assert_eq!(cite, "`<!-- tehas:hold-cleared -->`");
+    let m = mapping();
+    for body in [
+        cite.clone(),
+        format!("Cleared by {cite}."),
+        "```\n<!-- tehas:hold-cleared -->\n```".to_string(),
+    ] {
+        let mut fake = host(vec![
+            ok(200, &seeded_7()),
+            ok(201, &sample("comment-created.json")),
+        ]);
+        let mut w = comment_writer(&mut fake, &m, &body);
+        let got = wb::comment(&mut w, &"7".to_string(), &body, &[]);
+        assert!(got.is_ok(), "{body:?}: {got:?}");
+        assert_eq!(methods(&fake), ["GET", "POST"], "{body:?}");
+        assert_eq!(sent(&fake, 1), serde_json::json!({ "body": body }));
+        let (text, markers) = github_adapter::reads_rest::read_markers_of(&body, Some(7));
+        assert!(markers.is_empty(), "{body:?} reads a marker");
+        assert_eq!(text, body, "the cite's words read back");
+    }
+
+    let stored = "Do it.\n\n<!-- tehas:blocked by=3 -->";
+    let body = format!("See {cite}.");
+    let (got, fake) = edit_over(stored, &body);
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({ "body": format!("{body}\n\n<!-- tehas:blocked by=3 -->") })
+    );
+    let stored = format!("See {cite}.\n\n<!-- tehas:blocked by=3 -->");
+    let (got, fake) = edit_over(&stored, "New.");
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({ "body": "New.\n\n<!-- tehas:blocked by=3 -->" })
+    );
+}
+
+/// tehas-app/tehas-plugin-github#339, what is kept: a text that would be
+/// read as a live marker is still `Refused(Invalid)` on a comment, with
+/// nothing sent: a marker outside code, a wrapper outside code, a code
+/// span that does not close, a marker between two code spans, a cite
+/// in a quote, a bare marker.
+#[test]
+fn a_comment_holding_a_live_marker_is_still_refused() {
+    let m = mapping();
+    for body in [
+        "<!-- tehas:hold-cleared -->",
+        "Cleared: <!-- tehas:hold-cleared -->",
+        "a closing <!-- /tehas:last-attempt -->",
+        "`<!-- tehas:hold-cleared -->",
+        "<!-- tehas:hold-cleared -->`",
+        "`a` <!-- tehas:hold-cleared --> `b`",
+        "> `<!-- tehas:hold-cleared -->`",
+        "Text.\n\ntehas:blocked by=3",
+    ] {
+        let mut fake = host(vec![ok(200, &seeded_7())]);
+        let mut w = comment_writer(&mut fake, &m, body);
+        assert_eq!(
+            wb::comment(&mut w, &"7".to_string(), body, &[]).map(|_| ()),
+            invalid(),
+            "{body:?}"
+        );
+        assert!(fake.asked.is_empty(), "{body:?}");
+    }
 }
 
 /// in-tree :98-113 and :973: an edit that may have landed is settled by
@@ -2139,19 +2442,20 @@ fn the_marker_text_is_the_words_the_component_writes() {
 }
 
 /// A site body that does not parse into typed markers,
-/// the item's text and line ends (a marker that shares a line, one that
-/// does not read, another item's marker) is `Refused(Invalid)`, with no
-/// PATCH. A text split by a marker parses under the one layout
+/// the item's text and line ends (a marker that shares a line, one of no
+/// kind the table has, another item's marker) is `Refused(Invalid)`,
+/// with no PATCH. A text split by a marker parses under the one layout
 /// but does not stand in the body in one piece:
 /// `Refused(Unsupported)`, as in-tree (markers.rs:363-364), with no
-/// PATCH.
+/// PATCH. A marker that does not read, alone on its line, parses since
+/// tehas-app/tehas-plugin-github#344: it is kept as the site's bytes,
+/// and the comment's text edit is one PATCH.
 #[test]
 fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
     let m = mapping();
     let by = ours();
     for (body, refusal) in [
         ("A. <!-- tehas:blocked by=3 --> B.", Refusal::Invalid),
-        ("Text.\n\n<!-- tehas:blocked by=03 -->", Refusal::Invalid),
         ("Text.\n\n<!-- tehas:nonsense -->", Refusal::Invalid),
         (
             "Split.\n\n<!-- tehas:millwright issue=8 action=retry -->",
@@ -2178,6 +2482,27 @@ fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
         assert_eq!(got, Err(Outcome::Refused(refusal)), "{body:?}");
         assert_eq!(methods(&fake), ["GET"], "{body:?}");
     }
+
+    let body = "Text.\n\n<!-- tehas:blocked by=03 -->";
+    let want = "x\n\n<!-- tehas:blocked by=03 -->";
+    assert_eq!(
+        markers_edit::edited(body, Some("x"), &none(), 7),
+        Ok(Some(want.to_string()))
+    );
+    let read = with("comment-7-question.json", &[("body", body.into())]);
+    let mut fake = host(vec![ok(200, &read), ok(200, &read)]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        "x",
+        &none(),
+        &sum_of(body),
+    );
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
 }
 
 /// The item's own text is never carried:
