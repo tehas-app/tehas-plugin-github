@@ -972,6 +972,52 @@ fn a_new_text_that_reshapes_the_kept_markers_is_unsupported() {
     );
 }
 
+/// tehas-app/tehas-plugin-github#328: over a stored body that holds the
+/// blueprint's own markers and no other item's, a new text that ends in
+/// a line end, or starts with a blank line, is no marker and changes no
+/// marker. It goes in one PATCH, the text as the call gave it and the
+/// markers kept where they stood; a text that differs from the read text
+/// by a line end alone goes too. A text that still cannot be placed,
+/// here one that would leave the marker in an open code fence, is
+/// `Unsupported` after the read, not `Invalid`. Every case is tried
+/// before the law fails, so a failure names each one.
+#[test]
+fn a_text_with_a_line_end_around_it_over_a_body_of_own_markers_goes() {
+    let mut wrong = Vec::new();
+    for (stored, body, want) in [
+        (
+            "<!-- tehas:link blueprint=7 -->\nDo it.",
+            "Do it.\n\nEdited.\n",
+            "<!-- tehas:link blueprint=7 -->\nDo it.\n\nEdited.\n",
+        ),
+        (
+            "<!-- tehas:link blueprint=7 -->\nDo it.",
+            "\nDo it.\n\nEdited.",
+            "<!-- tehas:link blueprint=7 -->\n\nDo it.\n\nEdited.",
+        ),
+        (
+            "<!-- tehas:link blueprint=7 -->\nDo it.",
+            "Do it.\n",
+            "<!-- tehas:link blueprint=7 -->\nDo it.\n",
+        ),
+        (
+            "Do it.\n\n<!-- tehas:blocked by=3 -->",
+            "Edited.\n",
+            "Edited.\n\n\n<!-- tehas:blocked by=3 -->",
+        ),
+    ] {
+        let (got, fake) = edit_over(stored, body);
+        let patched = (methods(&fake) == ["GET", "PATCH"]).then(|| sent(&fake, 1));
+        if got.is_err() || patched != Some(serde_json::json!({ "body": want })) {
+            wrong.push((stored, body, got, methods(&fake)));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let (got, fake) = edit_over("Do it.\n\n<!-- tehas:blocked by=3 -->", "Do it.\n\n```\n");
+    assert_eq!(got, unsupported());
+    assert_eq!(methods(&fake), ["GET"]);
+}
+
 /// in-tree :98-113 and :973: an edit that may have landed is settled by
 /// one read and never sent again: at the revision of what was sent it is
 /// done, still at `since` it was not sent, else `sent: Maybe`.

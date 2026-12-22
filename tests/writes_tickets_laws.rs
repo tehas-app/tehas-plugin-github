@@ -822,6 +822,69 @@ fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
     );
 }
 
+/// The ticket 7 edit of `text`, no marker named, over the stored body
+/// `stored` at its revision: the outcome and the fake.
+fn edit_text_over(stored: &str, text: &str) -> (Result<String, Outcome>, Fake) {
+    let m = mapping();
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, stored))
+        .on(UPDATE, answer(200, "issue-7.json"));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(text), &no_edit()),
+    );
+    let since = revision(TITLE_7, stored);
+    let got = writes_tickets::edit(&mut w, &key("7"), None, Some(text), &no_edit(), &since);
+    (got, fake)
+}
+
+/// tehas-app/tehas-plugin-github#328: over a stored body that holds the
+/// ticket's own markers alone, a new text that ends in a line end, or
+/// starts with a blank line, goes in one PATCH, the text as the call
+/// gave it and the markers kept where they stood; a text that differs
+/// from the read text by a line end alone goes too. A text that still
+/// cannot be placed, one that would leave the marker in an open code
+/// fence, is `Unsupported` after the read, not `Invalid`.
+#[test]
+fn a_ticket_text_with_a_line_end_around_it_over_its_own_markers_goes() {
+    let lead = "<!-- tehas:millwright issue=7 action=retry -->";
+    let mut wrong = Vec::new();
+    for (stored, text, want) in [
+        (
+            format!("{lead}\nDo it."),
+            "Do it.\n\nEdited.\n",
+            format!("{lead}\nDo it.\n\nEdited.\n"),
+        ),
+        (
+            format!("{lead}\nDo it."),
+            "\nDo it.\n\nEdited.",
+            format!("{lead}\n\nDo it.\n\nEdited."),
+        ),
+        (
+            format!("{lead}\nDo it."),
+            "Do it.\n",
+            format!("{lead}\nDo it.\n"),
+        ),
+        (
+            "Do it.\n\n<!-- tehas:blocked by=3 -->".to_string(),
+            "Edited.\n",
+            "Edited.\n\n\n<!-- tehas:blocked by=3 -->".to_string(),
+        ),
+    ] {
+        let (got, fake) = edit_text_over(&stored, text);
+        let patched = (fake.operations() == [GET, UPDATE]).then(|| fake.body_of(UPDATE));
+        if got.is_err() || patched != Some(serde_json::json!({ "body": want })) {
+            wrong.push((stored, text, got, fake.operations().join(" ")));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let (got, fake) = edit_text_over("Do it.\n\n<!-- tehas:blocked by=3 -->", "Do it.\n\n```\n");
+    assert_eq!(got, Err(Outcome::Refused(Refusal::Unsupported)));
+    assert_eq!(fake.operations(), [GET]);
+}
+
 /// Condition 3 and law (f): call text holding marker syntax is handled
 /// exactly as in-tree (`markers::foreign_text`): `Refused(Invalid)`
 /// before any request, a title or a text of an edit, a note's body.
