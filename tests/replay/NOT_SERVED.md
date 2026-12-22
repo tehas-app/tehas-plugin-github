@@ -123,6 +123,7 @@ recording can make it pass.
 | `markers::an_unreadable_marker_is_kept` | a text edit of a body that holds an unreadable marker is refused, so the law's edit never reaches the site | tehas-app/tehas-plugin-github#344 |
 | `blueprints::an_authors_relation_is_given` (its change half) | the change readers read an author of relation CONTRIBUTOR as Unknown, where the issue readers read the same author as Outside | tehas-app/tehas-plugin-github#345 |
 | `code_host::recent_tags_and_releases_are_newest_first` | the ports law orders recent tags by the tagger's time, while the plugin's `TagsByTime` and the site order them by the tagged commit, so the seeded tags cannot hold both orders | tehas-app/tehas-plugin-github#346 |
+| `history::oldest_first` (on a host that leaves out an optional argument with no value) | the history of blueprint 7 without a cursor was recorded after one more label event than its pages, so the two answers disagree by one event | tehas-app/tehas-plugin-github#347 |
 
 ## Requests of the plugin's laws no recording answers
 
