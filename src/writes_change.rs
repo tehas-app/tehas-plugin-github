@@ -65,6 +65,22 @@
 //! - A close reads the change: closed is done with nothing sent, merged
 //!   is `Refused(Invalid)` (tehas-ports' fake); else one `PATCH` of
 //!   `pulls.update` sets the state `closed`.
+//! - The edit and the close with issues write alone
+//!   (tehas-app/tehas-factory#5661): GitHub refuses `pulls.update` to a
+//!   token without pull requests write by its 403 of `Resource not
+//!   accessible by integration` (or `by personal access token`), and
+//!   takes the same fields by `issues.update`, whose path takes a pull
+//!   request's number too. On that 403, and on no other answer, the same
+//!   fields go once by `issues.update`, its answer an issue that names
+//!   the pull request, held as the pull request's answer is; a write by
+//!   it that may have landed is settled by one read of the change
+//!   (`pulls.get`), never sent again. A close whose answer says the
+//!   pull request was merged meanwhile is `Refused(Invalid)`, as a
+//!   merged change read before is; an edit of one holds, as the pull
+//!   request's own route edits a merged change. Every other refusal of
+//!   `pulls.update` is its own outcome; the open, the merge, the
+//!   proposal and a change of the base stay on the pull requests'
+//!   routes.
 //! - A merge reads the change: merged at that head is a merge that
 //!   landed, `MergeHow::Unknown` is `Refused(Invalid)` before any
 //!   request, any other merged or a closed one `Refused(NotMergeable)`,
@@ -84,12 +100,13 @@
 //!   read of the item it wrote and never sent again.
 
 use serde_json::Value;
-use tehas_ports::{Lost, Outcome, Refusal, Unread};
+use tehas_ports::{Lost, Outcome, Pool, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::markers_edit::{self, foreign_text};
 use crate::routes::{self, Call};
+use crate::status;
 use crate::transport::Transport;
 use crate::writes_rest::{self, unsent, Did, Field, Piece, Settled, Settler, Write, Writer};
 
@@ -106,6 +123,24 @@ const OPEN: &str = "pulls.create";
 const COMMENT: &str = "issues.comment";
 /// The write of a pull request's state, title and body.
 const UPDATE: &str = "pulls.update";
+/// The write of an issue's state, title and body, which takes a pull
+/// request's number too: the edit's and the close's write when GitHub
+/// refuses [`UPDATE`] to a token with issues write alone
+/// (tehas-app/tehas-factory#5661).
+const ISSUE_UPDATE: &str = "issues.update";
+/// GitHub's 403 status, the answer [`UPDATE`] takes to tell a token
+/// without pull requests write.
+const FORBIDDEN: u16 = 403;
+/// GitHub's words of its 403 to a token that holds no permission for
+/// the write: an App's installation token, and a fine-grained personal
+/// access token (GitHub's REST docs, troubleshooting). The integration
+/// words are those of the composed
+/// tests/recorded/rate/rest/forbidden-403.answer; the personal access
+/// token words come from GitHub's docs alone.
+const NOT_ACCESSIBLE: [&str; 2] = [
+    "Resource not accessible by integration",
+    "Resource not accessible by personal access token",
+];
 /// The write of a merge.
 const MERGE: &str = "pulls.merge";
 /// The read of a tag's ref: before a tag, and its settle.
@@ -182,6 +217,9 @@ pub fn comment_change<T: Transport>(
 /// read link. Then one `PATCH` of what differs. A `PATCH` that leaves
 /// the change as it was is `Forbidden` (the built-in adapter's
 /// `NOT_APPLIED`); one that may have landed is settled by one read.
+/// GitHub's 403 to a token without pull requests write sends the same
+/// fields once by `issues.update`, held and settled the same way
+/// (tehas-app/tehas-factory#5661).
 pub fn edit_change<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::ChangeNo,
@@ -262,7 +300,7 @@ pub fn edit_change<T: Transport>(
         arguments: bound(&number),
         body: Some(fields),
         trigger: None,
-        taken: None,
+        taken: Some(FORBIDDEN),
     };
     // What the answer and the settle read must hold: every field sent,
     // and no other changed (edit_of's `holds`).
@@ -270,12 +308,15 @@ pub fn edit_change<T: Transport>(
         want_title.as_deref().is_none_or(|want| want == t)
             && sent_body.as_deref().is_none_or(|want| want == b)
     };
-    let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
+    let read = |status: u16, headers: &[(String, String)], bytes: &[u8]| {
+        if status == FORBIDDEN {
+            return no_pull_write(headers, bytes).map(|()| Patched::NoPullWrite);
+        }
         let after = pull_held_of(bytes, &number)?;
         if !holds(&after.title, &after.body) {
             return Err(Outcome::Forbidden);
         }
-        Ok(after.link)
+        Ok(Patched::Done(after.link))
     };
     let settle = |s: &mut Settler<'_, T>| match s.read(PULL, &pull_call(&number), |_, _, b| {
         pull_held_of(b, &number)
@@ -284,7 +325,27 @@ pub fn edit_change<T: Transport>(
         Ok(again) if again.title == now.title && again.body == now.body => Settled::NotSent,
         _ => Settled::Unknown,
     };
-    w.send_settled(&write, read, settle)
+    match w.send_settled(&write, read, |s| patched(settle(s)))? {
+        Patched::Done(link) => Ok(link),
+        Patched::NoPullWrite => {
+            // Issues write alone: the same fields once by the issues
+            // route, its answer an issue held to this pull request, a
+            // maybe settled by the same one read of the change.
+            let again = Write {
+                operation: ISSUE_UPDATE,
+                taken: None,
+                ..write
+            };
+            let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
+                let after = issue_held_of(bytes, &number, &now.link)?;
+                if !holds(&after.title, &after.body) {
+                    return Err(Outcome::Forbidden);
+                }
+                Ok(now.link.clone())
+            };
+            w.send_settled(&again, read, settle)
+        }
+    }
 }
 
 /// `code_host_writes.close-change`: the change `no` closed
@@ -292,7 +353,11 @@ pub fn edit_change<T: Transport>(
 /// closed is done with nothing sent, merged is `Refused(Invalid)`
 /// (tehas-ports' fake: a merged change does not close); else one
 /// `PATCH` of `pulls.update` sets the state `closed`, its answer and
-/// one settle read held to it.
+/// one settle read held to it. GitHub's 403 to a token without pull
+/// requests write sends the state once by `issues.update`, held and
+/// settled the same way (tehas-app/tehas-factory#5661); an issue whose
+/// pull request is merged by then (`merged_at` set) is
+/// `Refused(Invalid)`, as the merged change the read finds is.
 pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo) -> Did<()> {
     let number = number_of(no)?;
     let now = pull_held(w, &number)?;
@@ -306,13 +371,17 @@ pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo
         arguments: bound(&number),
         body: Some(vec![("state", Field::Word("closed"))]),
         trigger: None,
-        taken: None,
+        taken: Some(FORBIDDEN),
     };
-    let read =
-        |_: u16, _: &[(String, String)], bytes: &[u8]| match pull_held_of(bytes, &number)?.state {
-            State::Closed => Ok(()),
+    let read = |status: u16, headers: &[(String, String)], bytes: &[u8]| {
+        if status == FORBIDDEN {
+            return no_pull_write(headers, bytes).map(|()| Patched::NoPullWrite);
+        }
+        match pull_held_of(bytes, &number)?.state {
+            State::Closed => Ok(Patched::Done(())),
             _ => Err(Outcome::Forbidden),
-        };
+        }
+    };
     let settle = |s: &mut Settler<'_, T>| match s.read(PULL, &pull_call(&number), |_, _, b| {
         pull_held_of(b, &number)
     }) {
@@ -320,7 +389,32 @@ pub fn close_change<T: Transport>(w: &mut Writer<'_, T>, no: &wit_site::ChangeNo
         Ok(again) if again.state == State::Open => Settled::NotSent,
         _ => Settled::Unknown,
     };
-    w.send_settled(&write, read, settle)
+    match w.send_settled(&write, read, |s| patched(settle(s)))? {
+        Patched::Done(()) => Ok(()),
+        Patched::NoPullWrite => {
+            // Issues write alone: the state once by the issues route,
+            // its answer an issue held to this pull request, a maybe
+            // settled by the same one read of the change.
+            let again = Write {
+                operation: ISSUE_UPDATE,
+                taken: None,
+                ..write
+            };
+            // A change merged since the read is refused as the read
+            // refuses a merged one: the issue closed is no close of it.
+            let read = |_: u16, _: &[(String, String)], bytes: &[u8]| {
+                let after = issue_held_of(bytes, &number, &now.link)?;
+                if after.merged {
+                    Err(invalid())
+                } else if after.closed {
+                    Ok(())
+                } else {
+                    Err(Outcome::Forbidden)
+                }
+            };
+            w.send_settled(&again, read, settle)
+        }
+    }
 }
 
 /// `code_host_writes.merge`: the change `no` merged at `head`
@@ -606,6 +700,117 @@ fn pull_held_of(bytes: &[u8], number: &str) -> Did<Held> {
         draft,
         head: head.to_string(),
         mergeable,
+    })
+}
+
+/// What the `PATCH` of a pull request answered: the write's value, or
+/// GitHub's 403 to a token without pull requests write, which the
+/// issues route takes once more.
+enum Patched<V> {
+    Done(V),
+    NoPullWrite,
+}
+
+/// A settle of the pull request's `PATCH`, as [`Patched`] carries it.
+fn patched<V>(settled: Settled<V>) -> Settled<Patched<V>> {
+    match settled {
+        Settled::Done(value) => Settled::Done(Patched::Done(value)),
+        Settled::NotSent => Settled::NotSent,
+        Settled::Unknown => Settled::Unknown,
+    }
+}
+
+/// GitHub's 403 to the `PATCH` of a pull request, with its `headers`
+/// and `body`: the plain denial in GitHub's words of a token that
+/// holds no permission for the write ([`NOT_ACCESSIBLE`]) is no pull
+/// requests write, which the issues route takes; any other 403 is the
+/// outcome the status table reads it as, a limit among them, as it was
+/// before the write took the status.
+fn no_pull_write(headers: &[(String, String)], body: &[u8]) -> Did<()> {
+    match status::decode(FORBIDDEN, headers, body, Pool::Writes) {
+        Some(Outcome::Forbidden) if not_accessible(body) => Ok(()),
+        Some(outcome) => Err(outcome),
+        None => Err(Outcome::Forbidden),
+    }
+}
+
+/// Whether GitHub's answer `body` says, as its whole `message`, that
+/// the token holds no permission for the write.
+fn not_accessible(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| v.get("message").and_then(Value::as_str).map(str::to_string))
+        .is_some_and(|message| NOT_ACCESSIBLE.contains(&message.as_str()))
+}
+
+/// An issue as the issues route's answer gives it: its title, its body,
+/// whether it is closed, and whether its pull request is merged.
+struct IssueHeld {
+    title: String,
+    body: String,
+    closed: bool,
+    merged: bool,
+}
+
+/// The issue of GitHub's answer `bytes` to `issues.update`, held to be
+/// the pull request `number` whose link the read before gave, `link`:
+/// an answer that does not parse or lacks a field every issue has is
+/// `Unread(Malformed)`; one of another number, one that names no pull
+/// request, or one whose own link or pull request's link is not `link`,
+/// is `Unread(Inconsistent)`: an answer of another repository is never
+/// held. GitHub gives a pull request's issue the pull request's link;
+/// its issue link of the same number is taken too. Its pull request is merged when its
+/// `merged_at` holds a time; one that holds no text is `Unread(Malformed)`.
+fn issue_held_of(bytes: &[u8], number: &str, link: &str) -> Did<IssueHeld> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| malformed())?;
+    let got = v
+        .get("number")
+        .and_then(Value::as_u64)
+        .ok_or_else(malformed)?;
+    let own = v
+        .get("html_url")
+        .and_then(Value::as_str)
+        .ok_or_else(malformed)?;
+    let title = v
+        .get("title")
+        .and_then(Value::as_str)
+        .ok_or_else(malformed)?;
+    let body = match v.get("body") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(s)) => s.as_str(),
+        Some(_) => return Err(malformed()),
+    };
+    let closed = match v.get("state").and_then(Value::as_str) {
+        Some(w) if w.eq_ignore_ascii_case("open") => false,
+        Some(w) if w.eq_ignore_ascii_case("closed") => true,
+        _ => return Err(malformed()),
+    };
+    let (pull, merged) = match v.get("pull_request") {
+        None | Some(Value::Null) => return Err(Outcome::Unread(Unread::Inconsistent)),
+        Some(p) => (
+            p.get("html_url")
+                .and_then(Value::as_str)
+                .ok_or_else(malformed)?,
+            match p.get("merged_at") {
+                None | Some(Value::Null) => false,
+                Some(Value::String(_)) => true,
+                Some(_) => return Err(malformed()),
+            },
+        ),
+    };
+    let issue_link = link
+        .rsplit_once("/pull/")
+        .map(|(repo, no)| format!("{repo}/issues/{no}"));
+    let own_is_link =
+        own.eq_ignore_ascii_case(link) || issue_link.is_some_and(|l| own.eq_ignore_ascii_case(&l));
+    if got.to_string() != number || !pull.eq_ignore_ascii_case(link) || !own_is_link {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
+    Ok(IssueHeld {
+        title: title.to_string(),
+        body: body.to_string(),
+        closed,
+        merged,
     })
 }
 

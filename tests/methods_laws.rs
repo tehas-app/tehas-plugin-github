@@ -737,6 +737,52 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             let _ = writes_change::close_change(w, &"8".to_string());
         }),
     );
+    // The edit and the close with issues write alone
+    // (tehas-app/tehas-factory#5661): GitHub refuses `pulls.update` by
+    // its 403 of an integration, a hand-made answer in the form GitHub
+    // documents, to be replaced by a recording with
+    // tehas-app/tehas-plugin-github#347; the same fields then go by
+    // `issues.update`, timing out, the settle reading the change again.
+    let issues_write_alone = || {
+        Fake::new(&m)
+            .on(
+                "pulls.get",
+                ok(200, recorded("writes_change", "pull-8-open.json")),
+            )
+            .on(
+                "pulls.update",
+                ok(
+                    403,
+                    br#"{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest/pulls/pulls#update-a-pull-request","status":"403"}"#
+                        .to_vec(),
+                ),
+            )
+            .on("issues.update", timeout())
+    };
+    add(
+        "code-host-writes.edit_change",
+        asked(
+            &m,
+            issues_write_alone(),
+            None,
+            strings(&["8", "A new title"]),
+            |w| {
+                let _ = writes_change::edit_change(
+                    w,
+                    &"8".to_string(),
+                    Some("A new title"),
+                    None,
+                    &no_edit(),
+                );
+            },
+        ),
+    );
+    add(
+        "code-host-writes.close_change",
+        asked(&m, issues_write_alone(), None, strings(&["8"]), |w| {
+            let _ = writes_change::close_change(w, &"8".to_string());
+        }),
+    );
     add(
         "code-host-writes.merge",
         asked(&m, writing(), None, strings(&["8", at]), |w| {

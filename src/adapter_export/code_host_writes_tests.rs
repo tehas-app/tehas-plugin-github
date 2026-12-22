@@ -110,6 +110,85 @@ fn the_four_served_change_writes_ask_and_answer_through_the_handle() {
     assert_eq!(forbidden[0].calls, 1, "{forbidden:?}");
 }
 
+/// Issues write alone (tehas-app/tehas-factory#5661): GitHub refuses
+/// `pulls.update` with its 403 of an integration, and the edit and the
+/// close go once more by `issues.update`, through the handle, under the
+/// cap and the routes of their own method entry, which names that route
+/// and a cap of two writes (the unit laws' host holds each request to a
+/// route the entry of the call in flight lists). The
+/// answers are hand-made, in the form GitHub documents, to be replaced
+/// by recordings with tehas-app/tehas-plugin-github#347; they are kept
+/// here and out of tests/recorded.
+#[test]
+fn with_issues_write_alone_the_edit_and_the_close_go_by_the_issues_route_under_their_entry() {
+    let json = |status: u16, body: &str| {
+        Ok(crate::transport::Answer {
+            status,
+            headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        })
+    };
+    let pull = include_str!("../../tests/recorded/writes_change/pull-8-open.json");
+    // Hand-made: GitHub's 403 to an installation token without pull
+    // requests write.
+    let refused = r#"{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest/pulls/pulls#update-a-pull-request","status":"403"}"#;
+    // Hand-made: GitHub's issue answer of pull request 8, edited, then
+    // closed.
+    let issue = |title: &str, state: &str| {
+        serde_json::json!({
+            "url": "https://api.github.com/repos/acme/widget/issues/8",
+            "html_url": "https://github.com/acme/widget/pull/8",
+            "number": 8,
+            "title": title,
+            "body": "The settings page, as the plan says.\n\nCloses #7",
+            "state": state,
+            "pull_request": {
+                "url": "https://api.github.com/repos/acme/widget/pulls/8",
+                "html_url": "https://github.com/acme/widget/pull/8",
+                "merged_at": null
+            }
+        })
+        .to_string()
+    };
+    let handle = CodeHostWrites {
+        reports: RefCell::default(),
+        by: by(),
+        caller: None,
+    };
+    let title = "The settings page, in the new frame";
+    let (got, asked) = through(
+        vec![
+            json(200, pull),
+            json(403, refused),
+            json(200, &issue(title, "open")),
+        ],
+        || handle.edit_change("8".to_string(), Some(title.to_string()), None, edit_none()),
+    );
+    assert_eq!(
+        got.as_deref().ok(),
+        Some("https://github.com/acme/widget/pull/8"),
+        "{got:?} {asked:?}"
+    );
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked[1].path, "/repos/{owner}/{repo}/pulls/{no}");
+    assert_eq!(asked[2].method, "PATCH");
+    assert_eq!(asked[2].path, "/repos/{owner}/{repo}/issues/{no}");
+    assert_eq!(asked[2].body, asked[1].body);
+    let (got, asked) = through(
+        vec![
+            json(200, pull),
+            json(403, refused),
+            json(200, &issue("Settings page", "closed")),
+        ],
+        || handle.close_change("8".to_string()),
+    );
+    assert!(got.is_ok(), "{got:?} {asked:?}");
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked[2].path, "/repos/{owner}/{repo}/issues/{no}");
+    assert_eq!(asked[2].body, asked[1].body);
+    assert!(CodeHostWrites::take_reports(&handle).is_empty());
+}
+
 /// The marker edit of a call that sets and drops nothing.
 fn edit_none() -> wit_site::MarkerEdit {
     wit_site::MarkerEdit {
