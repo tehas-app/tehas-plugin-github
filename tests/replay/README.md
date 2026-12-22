@@ -71,6 +71,15 @@ answer every graphql request with one recording; it must not read a
 graphql exchange so. No two exchanges share a key unless both are
 graphql, or both writes, and their bodies differ.
 
+## Rows for the factory's laws
+
+A graphql exchange booked for the factory's port laws alone, from the
+recordings of the seeded repository (tehas-app/tehas-plugin-github#324),
+carries `"laws": "factory"`. No unit law of the component asks it, and
+`every_graphql_exchange_is_asked_by_a_replayed_law` holds that so; every
+other graphql exchange is asked by a unit law. The replay law replays
+every exchange, marked or not, and the key is the same for both.
+
 ## Not served
 
 `NOT_SERVED.md` names every port method, filter, ask, sample and request

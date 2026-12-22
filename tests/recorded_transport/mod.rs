@@ -85,6 +85,10 @@ pub struct Exchange {
     /// The payload of a write, as the host sends it: none for a read and
     /// for a graphql exchange.
     pub payload: Option<Value>,
+    /// Whether the book marks the exchange as booked for the factory's
+    /// port laws alone (`"laws": "factory"`): no unit law of the
+    /// component asks it, and the replay law replays it all the same.
+    pub factory: bool,
 }
 
 /// What a graphql exchange adds: the port call's words, the filled body
@@ -188,6 +192,11 @@ fn row(x: &Value) -> Exchange {
             query_sha256: text(x, "query_sha256"),
         }),
         payload: x.get("body").filter(|_| !graphql).cloned(),
+        factory: match x.get("laws").map(|l| l.as_str()) {
+            None => false,
+            Some(Some("factory")) => true,
+            Some(other) => panic!("{other:?}: no laws the book names"),
+        },
     }
 }
 

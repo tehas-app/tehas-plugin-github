@@ -1093,7 +1093,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirst-20.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "tickets.find_marked",
@@ -1265,7 +1266,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-Branch-gone.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "Branch",
@@ -1299,7 +1301,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-Branch-ref_refs_heads_agent_bump.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "Branch",
@@ -1333,7 +1336,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-Branch-ref_refs_heads_left_1.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -1368,7 +1372,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-cursor_null_number_20.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueCommentEdits",
@@ -1407,7 +1412,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueCommentEdits-cursor_null_number_7.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEventsLast",
@@ -1479,7 +1485,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEventsLast-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_E.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirst",
@@ -1581,7 +1588,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirstWhole-cursor_null_number_7_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_E.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueListMarked",
@@ -1622,7 +1630,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueListMarked-cursor_null_label_epic_milestone_null_states_null.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueParts",
@@ -1657,7 +1666,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueParts-cursor_null_number_7.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -1729,7 +1739,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-n0_27_n1_0_n2_0_n3_0_n4_0_n5_0_n6_0_n7_0_n8_0_n9_0_use0_true_use1_false_use2_false_use3_false_use4_false_use5_false_use6.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -1801,7 +1812,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-n0_7_n1_0_n2_0_n3_0_n4_0_n5_0_n6_0_n7_0_n8_0_n9_0_use0_true_use1_false_use2_false_use3_false_use4_false_use5_false_use6_.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -1873,7 +1885,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-n0_7_n1_8_n2_17_n3_18_n4_19_n5_25_n6_26_n7_27_n8_0_n9_0_use0_true_use1_true_use2_true_use3_true_use4_true_use5_true_use6.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "ItemsWithState",
@@ -1945,7 +1958,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-ItemsWithState-n0_7_n1_27_n2_21_n3_0_n4_0_n5_0_n6_0_n7_0_n8_0_n9_0_use0_true_use1_true_use2_true_use3_false_use4_false_use5_false_use6_.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "LabelsWithIds",
@@ -1977,7 +1991,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-LabelsWithIds-cursor_null.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "OneTag",
@@ -2011,7 +2026,8 @@
         "query": ""
       },
       "recording": "rec-widget/releases/g-OneTag-ref_refs_tags_v1_1_0.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "OneTag",
@@ -2045,7 +2061,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-OneTag-v2.0.0.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "OpenWorkEvents",
@@ -2110,7 +2127,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-OpenWorkEvents-cursor_null_types_LABELED_EVENT_UNLABELED_EVENT_ASSIGNED_EVENT_UNASSIGNED_EVENT_MILESTONED_EVENT_DEMILESTONED_EVENT_RENA.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "PullsListBodies",
@@ -2155,7 +2173,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-PullsListBodies-after_null_direction_ASC_head_null_labels_null_order_CREATED_AT_states_OPEN.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "PullsListBodies",
@@ -2204,7 +2223,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-PullsListBodies-after_null_direction_ASC_head_null_labels_null_order_CREATED_AT_states_OPEN_MERGED_CLOSED.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchCount",
@@ -2240,7 +2260,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchCount-q_repo_acme_widget_is_issue.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -2279,7 +2300,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-first_2_q_repo_acme_widget_is_issue_sort_updated.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -2318,7 +2340,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-first_4_q_repo_acme_widget_is_issue_in_title_alpha.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -2357,7 +2380,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-first_50_q_repo_acme_widget_is_issue_in_title_alpha.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "TagsByTime",
@@ -2389,7 +2413,8 @@
         "query": ""
       },
       "recording": "rec-widget/releases/g-TagsByTime-after_null.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "repos.get",
@@ -3376,7 +3401,8 @@
         "query": ""
       },
       "recording": "rec-widget/delta-issues-first.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaPullsOldest",
@@ -3408,7 +3434,8 @@
         "query": ""
       },
       "recording": "rec-widget/delta-pulls-first.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "deltas.comments",
@@ -3495,7 +3522,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-BoardMoreFiles-20.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "BoardMoreFiles",
@@ -3534,7 +3562,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-BoardMoreFiles-21.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "BoardMoreFiles",
@@ -3573,7 +3602,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-BoardMoreFiles-22.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "BoardMoreFiles",
@@ -3612,7 +3642,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-BoardMoreFiles-23.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "BoardMoreFiles",
@@ -3651,7 +3682,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-BoardMoreFiles-24.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "BodyEdit",
@@ -3689,7 +3721,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-BodyEdit-7.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -3728,7 +3761,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-next.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaPullsOldest",
@@ -3766,7 +3800,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaPullsOldest-next.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -3801,7 +3836,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-1.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -3836,7 +3872,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-10.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -3871,7 +3908,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-11.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -3906,7 +3944,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-12.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -3941,7 +3980,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-13.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -3976,7 +4016,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-14.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -4011,7 +4052,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-15.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -4046,7 +4088,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-16.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -4081,7 +4124,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-2.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -4116,7 +4160,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-3.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -4151,7 +4196,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-4.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -4186,7 +4232,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-5.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -4221,7 +4268,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-6.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -4256,7 +4304,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-9.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueListMarked",
@@ -4297,7 +4346,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueListMarked-running.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueParts",
@@ -4332,7 +4382,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueParts-17.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueParts",
@@ -4367,7 +4418,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueParts-8.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -4439,7 +4491,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-17.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -4511,7 +4564,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-18.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -4583,7 +4637,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-19.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -4655,7 +4710,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-25.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -4727,7 +4783,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-26.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssuesWithClosers",
@@ -4799,7 +4856,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssuesWithClosers-8.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -4838,7 +4896,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-1-intitle_alpha.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -4877,7 +4936,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-1-intitle_body_alpha.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -4916,7 +4976,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-4-intitle_body_alpha.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -4955,7 +5016,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-50-intitle_alpha_docs.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -4994,7 +5056,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-50-intitle_body_alpha.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -5033,7 +5096,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-50-intitle_body_alpha_docs.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssuesPage",
@@ -5070,7 +5134,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssuesPage-all.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssuesPage",
@@ -5107,7 +5172,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssuesPage-updated.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "issues.parent",
@@ -5385,7 +5451,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-ChangeEdits-20.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "ChangeEdits",
@@ -5419,7 +5486,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-ChangeEdits-21.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "ChangeEdits",
@@ -5453,7 +5521,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-ChangeEdits-22.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "ChangeEdits",
@@ -5487,7 +5556,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-ChangeEdits-23.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "ChangeEdits",
@@ -5521,7 +5591,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-ChangeEdits-24.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -5556,7 +5627,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-17.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -5591,7 +5663,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-18.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -5626,7 +5699,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-19.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -5661,7 +5735,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-25.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -5696,7 +5771,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-26.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -5731,7 +5807,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-27.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -5766,7 +5843,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-7.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueBlockers",
@@ -5801,7 +5879,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueBlockers-8.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueCommentEdits",
@@ -5840,7 +5919,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueCommentEdits-17.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueCommentEdits",
@@ -5879,7 +5959,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueCommentEdits-18.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueCommentEdits",
@@ -5918,7 +5999,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueCommentEdits-19.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueCommentEdits",
@@ -5957,7 +6039,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueCommentEdits-25.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueCommentEdits",
@@ -5996,7 +6079,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueCommentEdits-26.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueCommentEdits",
@@ -6035,7 +6119,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueCommentEdits-27.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueCommentEdits",
@@ -6074,7 +6159,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueCommentEdits-8.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -6141,7 +6227,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-17.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -6208,7 +6295,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-18.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -6275,7 +6363,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-19.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -6342,7 +6431,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-25.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -6409,7 +6499,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-26.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -6476,7 +6567,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-27.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -6543,7 +6635,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-8.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirst",
@@ -6578,7 +6671,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirst-17.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirst",
@@ -6648,7 +6742,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirst-19.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirst",
@@ -6683,7 +6778,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirst-25.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirst",
@@ -6718,7 +6814,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirst-26.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirst",
@@ -6753,7 +6850,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirst-27.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirst",
@@ -6788,7 +6886,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirst-8.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueParts",
@@ -6823,7 +6922,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueParts-18.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueParts",
@@ -6858,7 +6958,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueParts-19.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueParts",
@@ -6893,7 +6994,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueParts-25.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueParts",
@@ -6928,7 +7030,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueParts-26.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueParts",
@@ -6963,7 +7066,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueParts-27.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "PullEvents",
@@ -7002,7 +7106,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-PullEvents-20.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "PullEvents",
@@ -7041,7 +7146,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-PullEvents-21.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "PullEvents",
@@ -7080,7 +7186,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-PullEvents-22.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "PullEvents",
@@ -7119,7 +7226,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-PullEvents-23.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "PullEvents",
@@ -7158,7 +7266,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-PullEvents-24.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "commits.check_runs",
@@ -8473,7 +8582,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-00.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8512,7 +8622,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-01.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8551,7 +8662,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-02.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8590,7 +8702,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-03.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8629,7 +8742,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-04.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8668,7 +8782,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-05.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8707,7 +8822,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-06.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8746,7 +8862,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-07.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8785,7 +8902,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-08.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8824,7 +8942,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-09.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8863,7 +8982,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-10.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8902,7 +9022,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-11.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8941,7 +9062,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-12.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -8980,7 +9102,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-13.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -9019,7 +9142,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-14.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -9058,7 +9182,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-15.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -9097,7 +9222,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-16.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -9136,7 +9262,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-17.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -9175,7 +9302,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-since-18.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaPullsOldest",
@@ -9213,7 +9341,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaPullsOldest-seen.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEventsLast",
@@ -9261,7 +9390,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEventsLast-7-lab-unlab.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirstWhole",
@@ -9328,7 +9458,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirstWhole-17.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirstWhole",
@@ -9395,7 +9526,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirstWhole-18.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirstWhole",
@@ -9462,7 +9594,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirstWhole-19.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirstWhole",
@@ -9529,7 +9662,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirstWhole-25.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirstWhole",
@@ -9596,7 +9730,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirstWhole-26.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirstWhole",
@@ -9663,7 +9798,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirstWhole-27.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueFirstWhole",
@@ -9730,7 +9866,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueFirstWhole-8.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -9769,7 +9906,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-2-intitle_alpha.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -9808,7 +9946,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-3-intitle_alpha.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "actions.workflow_runs",
@@ -9940,7 +10079,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-BranchChecks-main-build.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -9983,7 +10123,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063244Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10026,7 +10167,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063245Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10069,7 +10211,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063246Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10112,7 +10255,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063247Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10155,7 +10299,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063248Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10198,7 +10343,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063255Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10241,7 +10387,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063256Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10284,7 +10431,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063257Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10327,7 +10475,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063258Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10370,7 +10519,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063259Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10413,7 +10563,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063300Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10456,7 +10607,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063301Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10499,7 +10651,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063302Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10542,7 +10695,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063303Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10585,7 +10739,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063304Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10628,7 +10783,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063401Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10671,7 +10827,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063403Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10714,7 +10871,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T125727Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "DeltaIssues",
@@ -10757,7 +10915,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T130854Z.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -10798,7 +10957,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-7-labeled.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "IssueEvents",
@@ -10839,7 +10999,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-IssueEvents-7-unlabeled.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -10878,7 +11039,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-100-updated.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "SearchIssues",
@@ -10917,7 +11079,8 @@
         "query": ""
       },
       "recording": "rec-widget/g-SearchIssues-50-updated.json",
-      "form": "body"
+      "form": "body",
+      "laws": "factory"
     },
     {
       "operation": "commits.check_runs",
