@@ -352,7 +352,7 @@
           "method": "GET",
           "path": "/app/installations",
           "vars": {},
-          "keys": { "per_page": "number", "page": "number" },
+          "keys": { "page": "number", "per_page": "number" },
           "credential": "app",
           "methods": ["credentials.app"]
         },

@@ -953,6 +953,26 @@ impl writes_propose::Files for OneFile {
     }
 }
 
+/// The routes the entry `name` names that the host follows on its own,
+/// the `followed` of its expectation under tests/methods.
+fn followed(name: &str) -> BTreeSet<String> {
+    let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/methods")
+        .join(format!("{name}.json"));
+    let v: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display())),
+    )
+    .unwrap_or_else(|e| panic!("{}: {e}", at.display()));
+    v["followed"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .map(|o| o.as_str().expect("a followed route").to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Each served write method's entry names exactly the routes its code
 /// sends: none it never sends, and none it sends unnamed; and every
 /// write entry of the map is driven here, so a write the map names and
@@ -974,7 +994,20 @@ fn each_write_entry_names_exactly_the_routes_its_code_sends() {
             unlisted.is_empty(),
             "{name}: sends routes its entry does not name: {unlisted:?}"
         );
-        let unsent: Vec<&String> = listed.iter().filter(|o| !ops.contains(*o)).collect();
+        // A route the host follows on its own, as the 301 of a moved
+        // issue (tehas-app/tehas-plugin-github#354), is named by the
+        // entry and sent by no code: the `followed` of the method's
+        // expectation under tests/methods, and never one the code sends.
+        let followed = followed(name);
+        let sent_followed: Vec<&String> = ops.iter().filter(|o| followed.contains(*o)).collect();
+        assert!(
+            sent_followed.is_empty(),
+            "{name}: sends routes only the host follows: {sent_followed:?}"
+        );
+        let unsent: Vec<&String> = listed
+            .iter()
+            .filter(|o| !ops.contains(*o) && !followed.contains(*o))
+            .collect();
         assert!(
             unsent.is_empty(),
             "{name}: names routes its code never sends: {unsent:?}"
