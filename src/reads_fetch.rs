@@ -23,11 +23,13 @@
 //! it sends, and the host refuses a question mark, a hash and a
 //! percent in a part of a path, so a decoded name that holds one of
 //! the three is refused before any request; none of them is a word
-//! of the stores. A project whose name begins with a dot, ends with
-//! a dot or ends in .lock gets its plain refusal for the attachments
-//! of its own folder: the walk holds the project word to the tag rule
-//! by its own ruled law, though the routes of those forms type the
-//! word as a filename since tehas-app/tehas-plugin-github#310. The two
+//! of the stores. The project word of the own-folder forms is held
+//! to the rule the routes of those forms type it with since
+//! tehas-app/tehas-plugin-github#310, the filename rule, as the host
+//! holds it: a project whose name begins with a dot, ends with a dot
+//! or ends in .lock has its own folder fetched, while the lone dot,
+//! its double, a slash, a question mark, a hash and a percent stay
+//! refused (tehas-app/tehas-plugin-github#351). The two
 //! project words of a repository link are held to the words the host
 //! named, and the store of pasted images answers its one shape alone:
 //! a number and a file. The query of the link is not sent, and a
@@ -71,7 +73,7 @@ pub fn plan(link: &str, owner: &str, repo: &str) -> Option<Plan> {
                     arguments: words2(no, &file),
                 }),
             [who, which, "assets", no, id] => {
-                (*who == owner && *which == repo && bigid(no) && tag(repo))
+                (*who == owner && *which == repo && bigid(no) && project(repo))
                     .then(|| tag_value(id))
                     .flatten()
                     .map(|id| Plan {
@@ -80,7 +82,7 @@ pub fn plan(link: &str, owner: &str, repo: &str) -> Option<Plan> {
                     })
             }
             [who, which, "files", no, file] => {
-                (*who == owner && *which == repo && bigid(no) && tag(repo))
+                (*who == owner && *which == repo && bigid(no) && project(repo))
                     .then(|| filename_value(file))
                     .flatten()
                     .map(|file| Plan {
@@ -200,14 +202,14 @@ fn text(word: &str) -> bool {
 }
 
 /// The project word of the own-folder forms, held before any request
-/// to the tag rule: beside the plain segment, a name that begins with
-/// a dot, ends with a dot or ends with .lock is refused. The routes of
-/// these forms type the word as a filename since
-/// tehas-app/tehas-plugin-github#310, which takes such a name; the
-/// rule here is the plugin's own, the ruled cost that the dot project
-/// gets its plain refusal for the attachments of its own folder.
-fn tag(word: &str) -> bool {
-    text(word) && !word.starts_with('.') && !word.ends_with('.') && !word.ends_with(".lock")
+/// to the rule its routes type it with since
+/// tehas-app/tehas-plugin-github#310: a plain segment that is a
+/// filename by [`crate::routes::check_value`], as the host checks it.
+/// A name that begins with a dot, ends with a dot or ends with .lock
+/// is one (tehas-app/tehas-plugin-github#351); the lone dot, its
+/// double, a slash, a question mark, a hash and a percent are not.
+fn project(word: &str) -> bool {
+    text(word) && crate::routes::check_value("filename", word).is_ok()
 }
 
 /// An upload's number: a decimal of at most twenty digits, the route's
