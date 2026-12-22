@@ -591,6 +591,11 @@ const COMPOSING_LAWS: &[&str] = &[
     "an_unknown_type_on_the_queue_page_is_an_unknown_refusal",
     "a_type_that_is_no_plain_word_on_the_queue_page_is_unnamed",
     "an_apart_read_the_site_refuses_is_that_tickets_refusal_never_its_cut",
+    // The notes of an issue as its own blueprint's comments, the ports'
+    // contract for a ticket that is one item with its blueprint: a queue
+    // page with a person's blocked marker in an issue's note window, which
+    // no recording gives, as for the notes family above.
+    "an_open_issues_notes_are_its_blueprints_comments_and_carry_a_persons_blocked_marker",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

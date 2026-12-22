@@ -259,7 +259,12 @@ fn the_closed_list_is_asked_at_the_stamp_and_answers_its_item_whole() {
         "the plain document asks no closers"
     );
     assert!(work.ticket.history.items.is_empty() && work.ticket.history.more);
-    assert!(work.notes.items.is_empty() && work.notes.more);
+    // The issue's notes are its blueprint's comments: not read, so
+    // empty, with the issue's count of none for more.
+    assert_eq!(work.blueprints[0].no, "12", "the issue's own blueprint");
+    let comments = &work.blueprints[0].comments;
+    assert!(comments.items.is_empty() && !comments.more);
+    assert!(work.notes.items.is_empty() && !work.notes.more);
 }
 
 /// The keep rule of the closed list: a ticket the site closed before

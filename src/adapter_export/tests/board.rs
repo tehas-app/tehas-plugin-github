@@ -652,7 +652,8 @@ fn a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it() {
         got.ticket.digest.key
     );
     assert!(got.ticket.history.items.is_empty() && got.ticket.history.more);
-    assert!(got.notes.items.is_empty() && got.notes.more);
+    assert!(ticket_comments(&got).items.is_empty() && ticket_comments(&got).more);
+    assert!(got.notes.items.is_empty() && !got.notes.more);
     assert!(got.changes.items.is_empty() && got.changes.more);
     assert_eq!(
         got.blueprints.len(),
@@ -1093,7 +1094,7 @@ fn the_ticket_pages_ask_answers_the_closing_changes_of_every_state() {
     );
     assert!(!work.changes.more, "the window held them all");
     assert_eq!(work.ticket.history.items.len(), 1);
-    assert_eq!(work.notes.items.len(), 1);
+    assert_eq!(ticket_comments(&work).items.len(), 1);
     assert!(Board::take_reports(&handle).is_empty());
     let mut many: Vec<_> = (11..=16).map(|n| change(n, "MERGED", 7001)).collect();
     many.push(change(10, "OPEN", 7001));
@@ -4012,7 +4013,7 @@ fn the_notes_page_of_the_busy_queue_reads_the_newest_hundred_bodies_in_one_reque
     );
     let work = got.items[0].1.as_ref().expect("the loud ticket");
     assert_eq!(
-        work.notes
+        ticket_comments(work)
             .items
             .iter()
             .map(|n| n.body.as_str())
@@ -4021,13 +4022,85 @@ fn the_notes_page_of_the_busy_queue_reads_the_newest_hundred_bodies_in_one_reque
         "the newest bodies answer beside the page"
     );
     assert!(
-        work.notes.more,
+        ticket_comments(work).more,
         "the older side of the window is told, never cut"
     );
     let mate = got.items[1].1.as_ref().expect("the quiet page-mate");
     assert!(
-        mate.notes.items.is_empty() && !mate.notes.more,
+        ticket_comments(mate).items.is_empty() && !ticket_comments(mate).more,
         "no notes, no word"
+    );
+}
+
+/// The comments a ticket marker is read from, as the ports' contract
+/// reads them (`WorkItem::ticket_comments`): where the ticket and its
+/// blueprint are one item, that blueprint's comments; else the notes.
+fn ticket_comments(work: &wit_site::WorkItem) -> &wit_site::TookComment {
+    let wit_site::TicketKey::Number(no) = &work.ticket.digest.key else {
+        return &work.notes;
+    };
+    work.blueprints
+        .iter()
+        .find(|b| &b.no == no)
+        .map_or(&work.notes, |b| &b.comments)
+}
+
+/// An issue is one item with its blueprint, so its notes window is that
+/// blueprint's comments and the item's notes stand empty, as the ports
+/// contract says. A person's blocked marker on the issue reads where
+/// every reader of the ticket's comments looks for it, with its author.
+#[test]
+fn an_open_issues_notes_are_its_blueprints_comments_and_carry_a_persons_blocked_marker() {
+    let ask = || wit_site::BoardAsk {
+        depth: world::Depth::Last(world::DepthLast { notes: 100 }),
+        ..board_ask(any_filter())
+    };
+    let text = "Waits on the other one. <!-- tehas:blocked by=12 -->";
+    let (wanted_body, wanted_markers) = crate::reads_rest::read_markers(text);
+    let blocked = serde_json::json!({
+        "__typename": "IssueComment",
+        "databaseId": 31,
+        "body": text,
+        "author": {"__typename": "User", "login": "dave", "databaseId": 104},
+        "createdAt": "2026-01-02T00:00:00Z",
+        "lastEditedAt": null,
+        "editor": null,
+    });
+    let node = noted(
+        queue_node(7, no_labels(), no_events(), no_closers(), None, None),
+        notes_conn(vec![blocked], 1, false, None),
+    );
+    let (got, _) = through(vec![reply(queue_body(&[node], 1, false))], || {
+        Board::default().open_work(ask(), 50)
+    });
+    let got = got.expect("the page answers the issue with its notes");
+    let work = got.items[0].1.as_ref().expect("the issue");
+    assert!(
+        work.notes.items.is_empty() && !work.notes.more,
+        "the ticket and its blueprint are one: the notes stand empty"
+    );
+    let comments = ticket_comments(work);
+    assert!(
+        !std::ptr::eq(comments, &work.notes),
+        "the issue's own blueprint answers its comments"
+    );
+    assert_eq!(comments.items.len(), 1, "the person's comment");
+    assert!(!comments.more, "the window holds every comment");
+    let note = &comments.items[0];
+    assert_eq!(note.id, "31");
+    let author = note.author.as_ref().expect("the author answers");
+    assert_eq!(author.login, "dave");
+    assert_eq!(author.id.as_deref(), Some("104"));
+    assert!(matches!(
+        author.kind,
+        crate::bindings::tehas::adapter::outcome::AccountKind::Person
+    ));
+    assert_eq!(note.body, wanted_body);
+    assert_eq!(note.markers.len(), wanted_markers.len());
+    assert!(
+        matches!(note.markers.as_slice(), [wit_site::Marker::Blocked(b)] if b.by.len() == 1),
+        "the blocked marker names its blocker: {:?}",
+        note.markers
     );
 }
 
@@ -4139,8 +4212,15 @@ fn no_page_is_asked_twice_at_the_same_size_and_a_smaller_page_is_re_asked_from_t
             .1
             .as_ref()
             .expect("the page-mates answer with their notes");
-        assert_eq!(mate.notes.items.len(), 1, "its newest window came apart");
-        assert_eq!(mate.notes.items[0].body, format!("note {}", no + 1));
+        assert_eq!(
+            ticket_comments(mate).items.len(),
+            1,
+            "its newest window came apart"
+        );
+        assert_eq!(
+            ticket_comments(mate).items[0].body,
+            format!("note {}", no + 1)
+        );
     }
     let ops: Vec<String> = asked.iter().map(operation_of).collect();
     assert_eq!(
@@ -4234,7 +4314,7 @@ fn the_staged_busy_page_halves_from_the_twenty_fifth_and_stands_at_the_floor_fiv
         .as_ref()
         .expect("the fattest ticket answers whole at the floor");
     assert_eq!(
-        fat.notes.items[0].body.chars().count(),
+        ticket_comments(fat).items[0].body.chars().count(),
         167_000,
         "the 167 KB note is handed whole, not cut"
     );
@@ -4325,9 +4405,13 @@ fn the_newest_window_tells_more_and_is_never_cut_for_the_number_of_notes() {
         words(&[("number", "7"), ("notes", "100")]),
         "the twin asks by the number it holds and the window the read takes"
     );
-    assert_eq!(got.notes.items.len(), 100, "the ask's window, kept");
+    assert_eq!(
+        ticket_comments(&got).items.len(),
+        100,
+        "the ask's window, kept"
+    );
     assert!(
-        got.notes.more,
+        ticket_comments(&got).more,
         "the older side stands outside the window and is told"
     );
 }
@@ -4391,10 +4475,14 @@ fn every_note_walked_back_under_the_marks_is_cut_only_at_the_bound_of_the_call()
     );
     assert_eq!(question_of(twins[2]).1["before"], "n151");
     assert_eq!(question_of(twins[3]).1["before"], "n51");
-    assert_eq!(got.notes.items.len(), 350, "all of them");
-    assert!(!got.notes.more, "the walk reached the notes' end");
+    assert_eq!(ticket_comments(&got).items.len(), 350, "all of them");
+    assert!(
+        !ticket_comments(&got).more,
+        "the walk reached the notes' end"
+    );
     assert_eq!(
-        got.notes.items[0].body, "c1",
+        ticket_comments(&got).items[0].body,
+        "c1",
         "oldest first, the contract's order"
     );
     // Cut only at the bound of the call: the window counting a walk
@@ -4483,8 +4571,8 @@ fn the_one_ticket_twin_answers_the_editor_of_every_note_as_the_notes_read_does()
         1,
         "the window is one request beside the ticket read"
     );
-    assert_eq!(got.notes.items.len(), 2);
-    let a = &got.notes.items[0];
+    assert_eq!(ticket_comments(&got).items.len(), 2);
+    let a = &ticket_comments(&got).items[0];
     let author = a.author.as_ref().expect("the author answers");
     assert_eq!(author.login, "dave");
     assert_eq!(
@@ -4525,7 +4613,7 @@ fn the_one_ticket_twin_answers_the_editor_of_every_note_as_the_notes_read_does()
     );
     assert_eq!(a.body, wanted_body);
     assert_eq!(a.raw.as_deref(), Some(text), "the text stands whole beside");
-    let b = &got.notes.items[1];
+    let b = &ticket_comments(&got).items[1];
     assert!(b.edited.is_some(), "the note was edited");
     assert!(b.editor.is_none(), "and the answer names no editor");
     assert!(
@@ -4618,10 +4706,13 @@ fn the_plain_open_work_reads_answer_by_the_standing_documents_alone() {
             );
         }
         let work = got.items[0].1.as_ref().expect("the item answers");
+        // The issue's notes are its blueprint's comments: not read, so
+        // empty, with the issue's count of none for more.
         assert!(
-            work.notes.items.is_empty() && work.notes.more,
+            ticket_comments(work).items.is_empty() && !ticket_comments(work).more,
             "{name}: the standing word for notes the read did not read"
         );
+        assert!(work.notes.items.is_empty() && !work.notes.more);
     }
     // The last window of no notes is no window at all: the standing
     // document answers it too, with the notes empty beside the items.
@@ -4639,9 +4730,10 @@ fn the_plain_open_work_reads_answer_by_the_standing_documents_alone() {
     assert_eq!(operation_of(&asked[0]), "OpenWork");
     let work = got.items[0].1.as_ref().expect("the item answers");
     assert!(
-        work.notes.items.is_empty() && work.notes.more,
-        "the notes stand where they stood: empty, more, unread"
+        ticket_comments(work).items.is_empty() && !ticket_comments(work).more,
+        "the notes stand where they stood: empty, unread, none by the count"
     );
+    assert!(work.notes.items.is_empty() && !work.notes.more);
 }
 
 // The words the notes walks hold: the unread word of one ticket's
@@ -4712,7 +4804,8 @@ fn the_malformed_word_of_one_tickets_notes_marks_that_ticket_alone() {
         .as_ref()
         .expect("the first page-mate answers whole");
     assert_eq!(
-        first.notes.items[0].body, "note 1",
+        ticket_comments(first).items[0].body,
+        "note 1",
         "its notes answer beside it"
     );
     let last = got.items[2]
@@ -4720,7 +4813,8 @@ fn the_malformed_word_of_one_tickets_notes_marks_that_ticket_alone() {
         .as_ref()
         .expect("the last page-mate answers whole");
     assert_eq!(
-        last.notes.items[0].body, "note 3",
+        ticket_comments(last).items[0].body,
+        "note 3",
         "and so the walk goes on"
     );
     assert_eq!(
@@ -4759,7 +4853,7 @@ fn the_notes_walk_that_runs_out_of_room_cuts_its_ticket_alone() {
         .1
         .as_ref()
         .expect("the page-mate answers with its notes");
-    assert_eq!(mate.notes.items[0].body, "note 1");
+    assert_eq!(ticket_comments(mate).items[0].body, "note 1");
 }
 
 /// Signed out is the actor's word, no word of one ticket's notes: the
@@ -4859,12 +4953,20 @@ fn the_one_ticket_twin_walks_back_to_fill_a_window_past_the_hundred() {
         "the older page rides under the mark"
     );
     assert_eq!(question_of(twins[2]).1["before"], "n151");
-    assert_eq!(got.notes.items.len(), 250, "the asked number, gathered");
     assert_eq!(
-        got.notes.items[0].body, "c101",
+        ticket_comments(&got).items.len(),
+        250,
+        "the asked number, gathered"
+    );
+    assert_eq!(
+        ticket_comments(&got).items[0].body,
+        "c101",
         "the newest two hundred fifty, oldest first"
     );
-    assert!(got.notes.more, "the older side stands outside the window");
+    assert!(
+        ticket_comments(&got).more,
+        "the older side stands outside the window"
+    );
     let mut whole = pages;
     whole.push(window(1, 50, false, None));
     let (got, asked) = through(whole, || {
@@ -4880,11 +4982,11 @@ fn the_one_ticket_twin_walks_back_to_fill_a_window_past_the_hundred() {
         "the walk turns every page the ticket holds"
     );
     assert_eq!(
-        got.notes.items.len(),
+        ticket_comments(&got).items.len(),
         350,
         "all of them, short of the window"
     );
-    assert!(!got.notes.more, "the ticket has nothing older");
+    assert!(!ticket_comments(&got).more, "the ticket has nothing older");
 }
 
 /// The apart twin that the room of the call cannot fill any more
@@ -4911,7 +5013,7 @@ fn the_apart_twin_without_room_in_the_call_cuts_its_ticket_alone() {
         .1
         .as_ref()
         .expect("the later ticket answers whole");
-    assert_eq!(mate.notes.items[0].body, "note 3");
+    assert_eq!(ticket_comments(mate).items[0].body, "note 3");
 }
 
 /// One ask of the open work as a program makes it: its caller, the
@@ -5592,8 +5694,8 @@ fn an_issue_of_the_bound_is_whole_and_one_past_it_is_cut() {
     };
     let (got, _) = read(noted(10), every_note());
     let work = got.items[0].1.as_ref().expect("ten pages are whole");
-    assert_eq!(work.notes.items.len(), 10, "a note of each page");
-    assert!(!work.notes.more, "to the first note");
+    assert_eq!(ticket_comments(work).items.len(), 10, "a note of each page");
+    assert!(!ticket_comments(work).more, "to the first note");
     let (got, _) = read(noted(11), every_note());
     assert_eq!(whole_and_cut(&got), (vec!["2"], vec!["1"]));
 }

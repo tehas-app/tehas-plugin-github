@@ -1893,9 +1893,10 @@ pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>,
 /// edit (`BodyEdit`), unedited otherwise. The ask's shape is the export's
 /// to keep ([`crate::adapter_export`]'s guard of the board reads): this
 /// read answers the queue page's own shape, the ticket cut, its notes
-/// empty with more, one blueprint of the ticket's own number with the
-/// issue's comments count for its `more`, and no closing change, the
-/// same words the queue page answers. A key that is no number cannot be
+/// empty, one blueprint of the ticket's own number with the issue's
+/// comments count for its `more` (the issue's notes are that
+/// blueprint's comments, [`crate::reads_graphql::ticket_comments`]),
+/// and no closing change, the same words the queue page answers. A key that is no number cannot be
 /// asked by number, `Refused(Unsupported)`; an issue that is a pull
 /// request, `NotFound`; an answer of another number, or a body that does
 /// not read, the ports' own words, as [`ticket`] reads them.
@@ -1933,7 +1934,7 @@ pub fn work_item<A: Ask>(
         ticket,
         notes: wit_site::TookComment {
             items: Vec::new(),
-            more: true,
+            more: false,
         },
         blueprints: vec![blueprint],
         changes: wit_out::TookChangeDigest {
