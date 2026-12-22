@@ -1,0 +1,1 @@
+{"data":{"repository":{"pullRequest":{"number":23,"events":{"pageInfo":{"hasNextPage":false,"endCursor":"Y3Vyc29yOnYyOpPPAAABopxxdTgH2gAzNTk2OTE5NzY5NDo0ZjljZmMwNTY0OWU0ODQzYTU4ZjY4NGIwZDY1MTZmODI4MjYwMWFh"},"nodes":[{"__typename":"PullRequestCommit","commit":{"committedDate":"2026-12-22T06:30:11Z"}}]}}}}}

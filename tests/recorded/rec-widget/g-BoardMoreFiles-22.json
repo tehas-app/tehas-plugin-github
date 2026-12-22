@@ -1,0 +1,1 @@
+{"data":{"repository":{"pullRequest":{"files":{"totalCount":1,"pageInfo":{"hasNextPage":false,"endCursor":"MQ"},"nodes":[{"path":"src/reader.rs","additions":5,"deletions":0}]}}}}}
