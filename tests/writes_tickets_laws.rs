@@ -783,13 +783,36 @@ fn an_edit_with_text_re_renders_the_body_and_never_copies_site_bytes() {
         serde_json::json!({ "body": "New text.\n\n<!-- tehas:hold-cleared -->" })
     );
 
-    // A text split by a marker does not stand in the body in one piece:
-    // `Refused(Unsupported)`, as in-tree (markers.rs:363-364).
+    // A text split by a marker does not stand in the body in one piece,
+    // which in-tree refuses (markers.rs:363-364); since
+    // tehas-app/tehas-plugin-github#353 the marker stays, its anchor
+    // inside the changed lines taking it before the new text, and the
+    // edit is one PATCH, the marker set added after the text.
+    let stored = "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.\r\n";
+    let mut fake = Fake::new(&m)
+        .on(GET, issue_7(TITLE_7, stored))
+        .on(UPDATE, answer(200, "issue-7.json"));
+    let mut w = Writer::new(
+        &mut fake,
+        Some(&m),
+        None,
+        edit_words("7", None, Some(text), &set),
+    );
+    let since = revision(TITLE_7, stored);
+    assert_eq!(
+        writes_tickets::edit(&mut w, &key("7"), None, Some(text), &set, &since),
+        Ok(LINK_7.to_string())
+    );
+    assert_eq!(fake.operations(), [GET, UPDATE]);
+    assert_eq!(
+        fake.body_of(UPDATE),
+        serde_json::json!({
+            "body": "<!-- tehas:blocked by=3 -->\nNew text.\n\n<!-- tehas:hold-cleared -->"
+        })
+    );
+
+    // A stored body that does not parse is refused, with no PATCH.
     for (stored, refusal) in [
-        (
-            "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.\r\n",
-            Refusal::Unsupported,
-        ),
         ("Text.\n\n<!-- tehas:nonsense -->", Refusal::Invalid),
         (
             "In a quote:\n\n> <!-- tehas:hold-cleared -->",
@@ -927,8 +950,10 @@ fn a_ticket_text_with_a_line_end_around_it_over_its_own_markers_goes() {
 /// paragraphs is dropped with one of the blank lines, and the check
 /// after the edit reads a run of blank lines as one, so the drop is not
 /// refused: in LF and in CRLF bodies, and the blank lines the text
-/// already held keep their bytes. Any other change of the item's own
-/// text is still refused.
+/// already held keep their bytes. A new text with the drop, which the
+/// marker amid the old text once had refused, goes since
+/// tehas-app/tehas-plugin-github#353: the dropped marker goes with its
+/// own line alone and the new text takes the old one's place.
 #[test]
 fn a_marker_dropped_from_between_blank_lined_paragraphs_goes_with_one_blank_line() {
     let drop = wit::MarkerEdit {
@@ -955,15 +980,15 @@ fn a_marker_dropped_from_between_blank_lined_paragraphs_goes_with_one_blank_line
             "{body:?}"
         );
     }
-    assert!(
+    assert_eq!(
         markers_edit::edited(
             "Do it.\n\n<!-- tehas:blocked by=3 -->\n\nMore.",
             Some("Not it."),
             &drop,
             7
-        )
-        .is_err(),
-        "a text that is not the item's own is refused"
+        ),
+        Ok(Some("Not it.".to_string())),
+        "a new text with the drop"
     );
 }
 
