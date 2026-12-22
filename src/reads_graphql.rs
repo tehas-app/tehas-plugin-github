@@ -774,9 +774,21 @@ fn head_checks_of(at: &Value) -> Read<HeadChecks> {
     let mut runs: Vec<(Run, wit::Check)> = Vec::new();
     for suite in suites {
         let suite_id = suite.get("databaseId").and_then(Value::as_u64)?;
-        let app = suite.get("app").filter(|a| !a.is_null())?;
-        let app_id = app.get("databaseId").and_then(Value::as_u64)?;
-        let actions = app.get("slug").and_then(Value::as_str) == Some(ACTIONS);
+        // A suite whose App no longer exists answers `"app": null`, as a
+        // run of the REST list does (`reads_checks::read_runs`): it is no
+        // suite of GitHub Actions, and its runs fold by suite under App
+        // id zero, which GitHub gives no App, apart from every App that
+        // stands. The one odd suite never takes the checks beside it
+        // (tehas-app/tehas-plugin-github#314). An `app` key that is
+        // absent, or an object that names no id, is no answer, as ever.
+        let (app_id, actions) = match suite.get("app") {
+            Some(Value::Null) => (0, false),
+            Some(app) => (
+                app.get("databaseId").and_then(Value::as_u64)?,
+                app.get("slug").and_then(Value::as_str) == Some(ACTIONS),
+            ),
+            None => return None,
+        };
         if let Some(ran) = suite.get("workflowRun").filter(|r| !r.is_null()) {
             let event = text(ran, "event").filter(|e| !e.is_empty())?.to_string();
             let workflow = ran
