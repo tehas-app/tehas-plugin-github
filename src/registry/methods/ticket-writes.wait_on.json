@@ -7,8 +7,7 @@
     "operations": [
       "issues.get",
       "issues.blocked_by",
-      "issues.wait",
-      "issues.moved"
+      "issues.wait"
     ],
     "intent": {
       "no": "number"

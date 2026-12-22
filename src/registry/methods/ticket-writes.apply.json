@@ -10,8 +10,7 @@
       "tickets.notes",
       "issue_labels.remove",
       "issue_labels.add",
-      "issues.update",
-      "issues.moved"
+      "issues.update"
     ],
     "intent": {
       "no": "number"

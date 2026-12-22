@@ -1,6 +1,0 @@
-HTTP/1.1 200 OK
-content-type: application/json; charset=utf-8
-content-length: 548
-x-github-api-version-selected: 2022-11-28
-
-{"url":"https://api.github.com/repos/octo/elsewhere/issues/12","repository_url":"https://api.github.com/repos/octo/elsewhere","html_url":"https://github.com/octo/elsewhere/issues/12","id":3000000041,"node_id":"I_kwDOAJa7j86y0Ckp","number":12,"title":"Issue 41, moved","user":{"login":"octo-person","id":555,"type":"User"},"labels":[],"state":"open","locked":false,"assignees":[],"milestone":null,"comments":0,"created_at":"2026-11-20T00:00:00Z","updated_at":"2026-11-21T00:00:00Z","closed_at":null,"author_association":"MEMBER","body":"Text of 41"}

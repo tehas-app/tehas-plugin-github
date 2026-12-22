@@ -11,8 +11,7 @@
       "IssueEvents",
       "IssueFirstLast",
       "IssueEventsLast",
-      "repos.get",
-      "issues.moved"
+      "repos.get"
     ]
   },
   "served": [

@@ -12,8 +12,5 @@
     "parent",
     "child",
     "no"
-  ],
-  "followed": [
-    "issues.moved"
   ]
 }

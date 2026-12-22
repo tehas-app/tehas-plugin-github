@@ -294,12 +294,6 @@ fn shell(meter: Option<Meter>) -> Shell {
 
 impl Transport for Shell {
     fn request(&mut self, request: &Outbound) -> Result<transport::Answer, transport::Error> {
-        // The route of a moved issue is the host's hop alone: the
-        // component never sends it, so its id is always the one the
-        // site's 301 named, never a word of a caller.
-        if is_route(request, MOVED.1) {
-            return Err(transport::Error::Refused(transport::Rule::Route));
-        }
         // One request the shell carries is one call and one point on
         // its line: counted as it leaves, whatever the host answers.
         if let Some(meter) = &self.meter {
@@ -318,7 +312,7 @@ impl Transport for Shell {
         // The unit laws drive the handles themselves: there the shell
         // answers from the fake host the law sets for its thread, and
         // never reaches the world's import, which a native build lacks.
-        let mut answer = {
+        let answer = {
             #[cfg(test)]
             {
                 let _ = self.ask;
@@ -345,67 +339,8 @@ impl Transport for Shell {
                 }
             }
         }
-        if let Ok(answer) = &mut answer {
-            told_as_moved(request, answer)?;
-        }
         answer
     }
-}
-
-/// The read of an issue by number whose 301 the host follows, beside
-/// the route that 301 names: the issue read by its repository's id,
-/// which the host's hop alone rides (tehas-app/tehas-plugin-github#354).
-/// A table the shell looks up: no request is asked by it, the first
-/// route's answer is held to the instance and the second is refused.
-const MOVED: (&str, &str) = ("issues.get", "issues.moved");
-
-/// Whether `request` is the route `operation` of the table: its
-/// origin, its method and its path template.
-fn is_route(request: &Outbound, operation: &str) -> bool {
-    mapping()
-        .and_then(|m| m.route(operation))
-        .is_some_and(|route| {
-            route.origin == request.origin
-                && route.method.as_deref() == Some(request.method.as_str())
-                && route.path.as_deref() == Some(request.path.as_str())
-        })
-}
-
-/// The answer of an issue read held to the instance. GitHub answers
-/// the read of an issue moved to another repository with a 301 to
-/// the issue's new address, and the host follows it onto the route of
-/// the moved issue: what comes back is a 2xx of the issue where it
-/// stands now, which names its own repository. An answer that names
-/// another repository than the instance's, compared without regard to
-/// case as GitHub holds names, is that 301 again, with no body: the
-/// status table tells it as `Conflict(Elsewhere)`, and no word of the
-/// other repository reaches a reader. The host follows the 301 whether
-/// or not it has named the instance, so an answer that names a
-/// repository while no instance is named cannot be held, and is not
-/// handed on: it is refused as the host refused the hop before the
-/// route of the moved issue was listed, `refused-after-send(redirect)`,
-/// and fails closed.
-fn told_as_moved(
-    request: &Outbound,
-    answer: &mut transport::Answer,
-) -> Result<(), transport::Error> {
-    if !(200..=299).contains(&answer.status) || !is_route(request, MOVED.0) {
-        return Ok(());
-    }
-    let Some(home) = crate::reads_rest::repository_named(&answer.body) else {
-        return Ok(());
-    };
-    let Some(held) = instance() else {
-        return Err(transport::Error::RefusedAfterSend(
-            transport::Rule::Redirect,
-        ));
-    };
-    let (owner, name) = held.words();
-    if !home.eq_ignore_ascii_case(&format!("{owner}/{name}")) {
-        answer.status = 301;
-        answer.body = Vec::new();
-    }
-    Ok(())
 }
 
 /// The guard's line: an answer whose estimate passes it is not opened

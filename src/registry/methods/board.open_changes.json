@@ -12,8 +12,7 @@
       "PullEvents",
       "PullEventsLast",
       "issues.get",
-      "repos.get",
-      "issues.moved"
+      "repos.get"
     ]
   },
   "served": [

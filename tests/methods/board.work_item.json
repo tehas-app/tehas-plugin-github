@@ -10,9 +10,6 @@
     "OneTicketClosers",
     "OneTicketNotes"
   ],
-  "followed": [
-    "issues.moved"
-  ],
   "entry_rows": [
     "board.work-item",
     "board.work-item-beside",

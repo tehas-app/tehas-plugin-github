@@ -10,8 +10,5 @@
   "shim_values": [
     "no",
     "body"
-  ],
-  "followed": [
-    "issues.moved"
   ]
 }

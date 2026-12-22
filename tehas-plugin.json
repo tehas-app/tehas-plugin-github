@@ -117,41 +117,6 @@
         {
           "origin": "api",
           "method": "GET",
-          "path": "/repositories/{repository_id}/issues/{issue_number}",
-          "vars": {
-            "repository_id": { "ty": "bigid", "source": "adapter" },
-            "issue_number": { "ty": "number", "source": "adapter" }
-          },
-          "keys": {},
-          "credential": "factory",
-          "methods": [
-            "blueprint-writes.comment",
-            "blueprint-writes.edit",
-            "blueprints.attachments",
-            "blueprints.blueprint",
-            "blueprints.comments",
-            "blueprints.delta",
-            "blueprints.several",
-            "board.open_changes",
-            "board.work_item",
-            "ticket-writes.add_part",
-            "ticket-writes.apply",
-            "ticket-writes.close",
-            "ticket-writes.close_at",
-            "ticket-writes.edit",
-            "ticket-writes.mark",
-            "ticket-writes.note",
-            "ticket-writes.set_target",
-            "ticket-writes.stop_waiting",
-            "ticket-writes.unmark",
-            "ticket-writes.wait_on",
-            "tickets.notes",
-            "tickets.ticket"
-          ]
-        },
-        {
-          "origin": "api",
-          "method": "GET",
           "path": "/repos/{owner}/{name}/installation",
           "vars": {
             "owner": { "ty": "login", "source": "instance" },
@@ -352,7 +317,7 @@
           "method": "GET",
           "path": "/app/installations",
           "vars": {},
-          "keys": { "page": "number", "per_page": "number" },
+          "keys": {},
           "credential": "app",
           "methods": ["credentials.app"]
         },

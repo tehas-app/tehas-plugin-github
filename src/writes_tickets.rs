@@ -1209,7 +1209,7 @@ fn promises_more(headers: &[(String, String)]) -> bool {
 /// two segments are the name and the owner, and the one before them is
 /// `repos`. Never cut at the first `/repos/`: an owner whose login is
 /// `repos`, or a repository of that name, is a repository like any.
-pub(crate) fn home_of_repository_url(url: &str) -> Did<String> {
+fn home_of_repository_url(url: &str) -> Did<String> {
     let mut parts = url.rsplitn(4, '/');
     match (parts.next(), parts.next(), parts.next(), parts.next()) {
         (Some(name), Some(owner), Some("repos"), Some(_))

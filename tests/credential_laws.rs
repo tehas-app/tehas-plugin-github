@@ -60,19 +60,8 @@ impl Fake {
 
 impl credential::Ask for Fake {
     fn ask(&mut self, operation: &str, call: Call) -> Result<Answer, Error> {
-        // The one word the export gives a row: the page of the App's
-        // installations, its size and its number, the two keys that
-        // route lists (tehas-app/tehas-plugin-github#314).
-        let paged = operation == credential::INSTALLATIONS
-            && call.query.len() == 2
-            && call.query[0].0 == "per_page"
-            && call.query[1].0 == "page"
-            && call
-                .query
-                .iter()
-                .all(|(_, v)| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
         assert!(
-            call.arguments.is_empty() && (call.query.is_empty() || paged),
+            call.arguments.is_empty() && call.query.is_empty(),
             "{operation}: the export gave a word of its own"
         );
         assert!(
@@ -325,11 +314,11 @@ fn an_enterprise_or_a_null_installation_is_left_out_and_the_list_stands() {
     );
 }
 
-/// GitHub answers the App's installations a page at a time, with a
-/// Link that names the next page where more stand: a list that still
-/// names one past the ten pages one read walks is cut, the ports'
-/// `Unread(Cut)`, never the pages read told as all of them, and the
-/// installation of the project is not asked after.
+/// GitHub answers the App's installations thirty to a page, with a
+/// Link that names the next page where more stand: such a list is cut,
+/// the ports' `Unread(Cut)`, never the first thirty told as all of
+/// them; no row asks the next page, for the realm's rows take no query
+/// key, and the installation of the project is not asked after.
 #[test]
 fn an_installations_list_with_a_next_page_is_cut() {
     let list: Vec<serde_json::Value> = (1..=30)
@@ -353,86 +342,11 @@ fn an_installations_list_with_a_next_page_is_cut() {
         Some(Outcome::Unread(Unread::Cut)),
         "thirty installations of more were told as all of them"
     );
-    let mut walked = vec![credential::APP, credential::BOT];
-    walked.extend([credential::INSTALLATIONS; 10]);
     assert_eq!(
         host.operations(),
-        walked,
+        vec![credential::APP, credential::BOT, credential::INSTALLATIONS],
         "a row was asked after a cut list"
     );
-}
-
-/// The App's installations are read past their first page
-/// (tehas-app/tehas-plugin-github#314): each page asks a hundred by
-/// `per_page` and `page`, and while the Link promises a next page the
-/// read walks on, so an App installed for more accounts than one page
-/// holds gets its facts whole, and the installation of the project is
-/// asked after the last page.
-#[test]
-fn an_installations_list_past_its_first_page_is_read_whole() {
-    let page = |from: u64, to: u64| -> serde_json::Value {
-        serde_json::Value::Array(
-            (from..=to)
-                .map(|n| installation(n, "Organization", organisation(&format!("org{n}"))))
-                .collect(),
-        )
-    };
-    let mut host = Fake::default()
-        .giving(
-            credential::APP,
-            answer(
-                200,
-                r#"{"slug":"tehas-bot","permissions":{"contents":"write","metadata":"read"}}"#,
-            ),
-        )
-        .giving(
-            credential::BOT,
-            answer(200, r#"{"login":"tehas-bot[bot]"}"#),
-        )
-        .giving(
-            credential::INSTALLATIONS,
-            Ok(Answer {
-                status: 200,
-                headers: vec![(
-                    "link".to_string(),
-                    "<https://api.github.com/app/installations?per_page=100&page=2>; rel=\"next\", \
-                     <https://api.github.com/app/installations?per_page=100&page=2>; rel=\"last\""
-                        .to_string(),
-                )],
-                body: page(1, 100).to_string().into_bytes(),
-            }),
-        )
-        .giving(
-            credential::INSTALLATIONS,
-            answer(200, &page(101, 101).to_string()),
-        )
-        .giving(credential::INSTALLATION, whole());
-    let facts = credential::app(&mut host).expect("the facts of every installation");
-    assert_eq!(facts.on.len(), 101, "both pages are read");
-    assert_eq!(facts.on.last().map(String::as_str), Some("org101"));
-    assert_eq!(
-        host.operations(),
-        vec![
-            credential::APP,
-            credential::BOT,
-            credential::INSTALLATIONS,
-            credential::INSTALLATIONS,
-            credential::INSTALLATION,
-        ]
-    );
-    let pages: Vec<&Vec<(String, String)>> = host
-        .asked
-        .iter()
-        .filter(|(op, _, _)| op == credential::INSTALLATIONS)
-        .map(|(_, _, query)| query)
-        .collect();
-    let want = |n: &str| {
-        vec![
-            ("per_page".to_string(), "100".to_string()),
-            ("page".to_string(), n.to_string()),
-        ]
-    };
-    assert_eq!(pages, [&want("1"), &want("2")]);
 }
 
 /// A 404 of the last row answers the facts without this project: the

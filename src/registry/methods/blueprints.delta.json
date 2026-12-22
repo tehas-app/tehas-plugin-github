@@ -7,8 +7,7 @@
     "operations": [
       "DeltaIssues",
       "deltas.comments",
-      "issues.get",
-      "issues.moved"
+      "issues.get"
     ]
   },
   "served": [

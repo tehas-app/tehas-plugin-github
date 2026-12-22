@@ -475,16 +475,6 @@ pub(crate) fn has_next(headers: &[(String, String)]) -> bool {
     })
 }
 
-/// The repository an issue answer names by its `repository_url`
-/// (`.../repos/{owner}/{name}`, GitHub's issue schema), `owner/name` as
-/// the site spells it. An answer with no such url, or one of no shape
-/// GitHub gives, names no repository here: its own reader judges it.
-pub(crate) fn repository_named(body: &[u8]) -> Option<String> {
-    let root = serde_json::from_slice::<Value>(body).ok()?;
-    let url = text(root.get("repository_url"))?;
-    crate::writes_tickets::home_of_repository_url(url).ok()
-}
-
 /// The text of a field, None when it is absent, null or not a string.
 fn text(v: Option<&Value>) -> Option<&str> {
     v.and_then(Value::as_str)

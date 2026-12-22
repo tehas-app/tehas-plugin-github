@@ -12,8 +12,5 @@
     "key",
     "on",
     "no"
-  ],
-  "followed": [
-    "issues.moved"
   ]
 }

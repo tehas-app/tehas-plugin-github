@@ -7,8 +7,7 @@
     "operations": [
       "issues.get",
       "tickets.notes",
-      "IssueCommentEdits",
-      "issues.moved"
+      "IssueCommentEdits"
     ]
   },
   "served": [

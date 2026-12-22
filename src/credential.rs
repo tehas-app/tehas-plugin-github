@@ -131,22 +131,6 @@ fn no_words() -> Call {
     }
 }
 
-/// The most pages of the App's installations one read walks: a
-/// thousand installations, a hundred to a page.
-const INSTALLATION_PAGES_MAX: usize = 10;
-
-/// The call of one page of the App's installations: its size and its
-/// number, the two query keys that row lists, and no other word.
-fn page_words(page: usize) -> Call {
-    Call {
-        query: vec![
-            ("per_page".to_string(), "100".to_string()),
-            ("page".to_string(), page.to_string()),
-        ],
-        ..no_words()
-    }
-}
-
 /// One row asked of `host`: its answer whole, or the host's own error
 /// read by the one error table.
 fn asked<A: Ask>(host: &mut A, operation: &str) -> Result<Answer, Outcome> {
@@ -228,9 +212,8 @@ pub fn mint<A: Ask>(host: &mut A) -> Result<(), Outcome> {
 /// without this project, with nothing kept of it. A bot account whose
 /// login is the App's own login again is no account of its kind, and
 /// the whole facts are then what the site does not know: `NotFound`.
-/// The installations are read page by page while GitHub promises a
-/// next page; a list still promising more past the pages one read
-/// takes is `Unread(Cut)`, never the pages read told as all of them.
+/// An installations list GitHub promises a next page of is
+/// `Unread(Cut)`, never the first thirty told as all of them.
 pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
     let row = asked(host, APP)?;
     if let Some(outcome) = failed(row.status, true, Sent::No) {
@@ -257,45 +240,19 @@ pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
     if bot == slug {
         return Err(Outcome::NotFound);
     }
-    // GitHub answers the App's installations a page at a time: each
-    // page asks a hundred, and while the Link promises a next page the
-    // read walks on, up to the pages one read takes; a list still
-    // promising more past them is `Unread(Cut)`, never the pages read
-    // told as all of them.
-    let mut on = Vec::new();
-    let mut whole = false;
-    for page in 1..=INSTALLATION_PAGES_MAX {
-        let row = host
-            .ask(INSTALLATIONS, page_words(page))
-            .map_err(|error| transport::failure(error).outcome)?;
-        if let Some(outcome) = failed(row.status, false, Sent::No) {
-            return Err(outcome);
-        }
-        installed_on(&read(&row.body)?, &mut on)?;
-        if !reads_rest::has_next(&row.headers) {
-            whole = true;
-            break;
-        }
+    let row = asked(host, INSTALLATIONS)?;
+    if let Some(outcome) = failed(row.status, false, Sent::No) {
+        return Err(outcome);
     }
-    if !whole {
+    // GitHub answers the App's installations thirty to a page: a Link
+    // that promises a next page says the list is cut, which the ports
+    // tell as `Unread(Cut)`. Its rows take no query key of their own,
+    // so the next page is never asked here.
+    if reads_rest::has_next(&row.headers) {
         return Err(Outcome::Unread(Unread::Cut));
     }
-    let row = asked(host, INSTALLATION)?;
-    let here = match row.status {
-        404 => false,
-        _ => {
-            if let Some(outcome) = failed(row.status, false, Sent::No) {
-                return Err(outcome);
-            }
-            true
-        }
-    };
-    Ok(wit_credential::AppFacts { grants, on, here })
-}
-
-/// The accounts one page of the App's installations names, put on
-/// `on` in the order the site gave them.
-fn installed_on(list: &Value, on: &mut Vec<String>) -> Result<(), Outcome> {
+    let list = read(&row.body)?;
+    let mut on = Vec::new();
     for held in list.as_array().ok_or(Outcome::Unread(Unread::Malformed))? {
         // One installation never holds the list. GitHub's description
         // gives its account as a user or organisation, named by its
@@ -326,7 +283,17 @@ fn installed_on(list: &Value, on: &mut Vec<String>) -> Result<(), Outcome> {
             .ok_or(Outcome::Unread(Unread::Malformed))?;
         on.push(name.to_string());
     }
-    Ok(())
+    let row = asked(host, INSTALLATION)?;
+    let here = match row.status {
+        404 => false,
+        _ => {
+            if let Some(outcome) = failed(row.status, false, Sent::No) {
+                return Err(outcome);
+            }
+            true
+        }
+    };
+    Ok(wit_credential::AppFacts { grants, on, here })
 }
 
 /// Whether the name the account row names is a group and not a person:

@@ -554,9 +554,7 @@ fn the_making_export_asks_the_conversion_once() {
 
 /// No argument, no query key, no header and no body ever leaves with a
 /// credential row: over the whole realm, ten requests, every one of
-/// them the row's bare template and nothing beside, but the page of the
-/// App's installations, which carries its size and its number alone
-/// (tehas-app/tehas-plugin-github#314).
+/// them the row's bare template and nothing beside.
 #[test]
 fn no_word_of_a_credential_call_ever_leaves() {
     let mut asked = Vec::new();
@@ -601,19 +599,10 @@ fn no_word_of_a_credential_call_ever_leaves() {
         .1,
     );
     assert_eq!(asked.len(), 10, "every row of the realm, asked bare");
-    let paged = vec![
-        ("per_page".to_string(), "100".to_string()),
-        ("page".to_string(), "1".to_string()),
-    ];
     for row in &asked {
-        let query = if row.path == "/app/installations" {
-            &paged
-        } else {
-            &Vec::new()
-        };
         assert!(
             row.args.is_empty()
-                && row.query == *query
+                && row.query.is_empty()
                 && row.headers.is_empty()
                 && row.body.is_none(),
             "{} {}: a word left with the row",

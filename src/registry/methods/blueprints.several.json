@@ -8,8 +8,7 @@
       "issues.get",
       "BodyEdit",
       "tickets.notes",
-      "IssueCommentEdits",
-      "issues.moved"
+      "IssueCommentEdits"
     ]
   },
   "served": [
