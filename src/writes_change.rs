@@ -130,8 +130,10 @@ const ISSUE_UPDATE: &str = "issues.update";
 const FORBIDDEN: u16 = 403;
 /// GitHub's words of its 403 to a token that holds no permission for
 /// the write: an App's installation token, and a fine-grained personal
-/// access token (GitHub's REST docs, troubleshooting; the composed
-/// tests/recorded/rate/rest/forbidden-403.answer).
+/// access token (GitHub's REST docs, troubleshooting). The integration
+/// words are those of the composed
+/// tests/recorded/rate/rest/forbidden-403.answer; the personal access
+/// token words come from GitHub's docs alone.
 const NOT_ACCESSIBLE: [&str; 2] = [
     "Resource not accessible by integration",
     "Resource not accessible by personal access token",
