@@ -1149,6 +1149,88 @@ fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
     assert_eq!(methods(&fake), ["GET"]);
 }
 
+/// tehas-app/tehas-plugin-github#339: a cite of a marker, the marker's
+/// words quoted as code as the plugin's own `cite` gives them, is no
+/// marker, nor is a marker in fenced code. A comment that holds one is
+/// posted on the seeded blueprint 7 in one POST of its bytes, and read
+/// back it gives no marker and holds the cite's words. A blueprint's
+/// text that holds a cite is edited in one PATCH, its own marker kept,
+/// and so is a stored body that holds one.
+#[test]
+fn a_comment_or_a_text_holding_a_cited_marker_is_written() {
+    let cite = github_adapter::web_words::cite(
+        &wit_site::Cite::Marker(wo::Marker::HoldCleared),
+        markers_edit::render_words,
+    );
+    assert_eq!(cite, "`<!-- tehas:hold-cleared -->`");
+    let m = mapping();
+    for body in [
+        cite.clone(),
+        format!("Cleared by {cite}."),
+        "```\n<!-- tehas:hold-cleared -->\n```".to_string(),
+    ] {
+        let mut fake = host(vec![
+            ok(200, &seeded_7()),
+            ok(201, &sample("comment-created.json")),
+        ]);
+        let mut w = comment_writer(&mut fake, &m, &body);
+        let got = wb::comment(&mut w, &"7".to_string(), &body, &[]);
+        assert!(got.is_ok(), "{body:?}: {got:?}");
+        assert_eq!(methods(&fake), ["GET", "POST"], "{body:?}");
+        assert_eq!(sent(&fake, 1), serde_json::json!({ "body": body }));
+        let (text, markers) = github_adapter::reads_rest::read_markers_of(&body, Some(7));
+        assert!(markers.is_empty(), "{body:?} reads a marker");
+        assert_eq!(text, body, "the cite's words read back");
+    }
+
+    let stored = "Do it.\n\n<!-- tehas:blocked by=3 -->";
+    let body = format!("See {cite}.");
+    let (got, fake) = edit_over(stored, &body);
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({ "body": format!("{body}\n\n<!-- tehas:blocked by=3 -->") })
+    );
+    let stored = format!("See {cite}.\n\n<!-- tehas:blocked by=3 -->");
+    let (got, fake) = edit_over(&stored, "New.");
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({ "body": "New.\n\n<!-- tehas:blocked by=3 -->" })
+    );
+}
+
+/// tehas-app/tehas-plugin-github#339, what is kept: a text that would be
+/// read as a live marker is still `Refused(Invalid)` on a comment, with
+/// nothing sent: a marker outside code, a wrapper outside code, a code
+/// span that does not close, a marker between two code spans, a cite
+/// in a quote, a bare marker.
+#[test]
+fn a_comment_holding_a_live_marker_is_still_refused() {
+    let m = mapping();
+    for body in [
+        "<!-- tehas:hold-cleared -->",
+        "Cleared: <!-- tehas:hold-cleared -->",
+        "a closing <!-- /tehas:last-attempt -->",
+        "`<!-- tehas:hold-cleared -->",
+        "<!-- tehas:hold-cleared -->`",
+        "`a` <!-- tehas:hold-cleared --> `b`",
+        "> `<!-- tehas:hold-cleared -->`",
+        "Text.\n\ntehas:blocked by=3",
+    ] {
+        let mut fake = host(vec![ok(200, &seeded_7())]);
+        let mut w = comment_writer(&mut fake, &m, body);
+        assert_eq!(
+            wb::comment(&mut w, &"7".to_string(), body, &[]).map(|_| ()),
+            invalid(),
+            "{body:?}"
+        );
+        assert!(fake.asked.is_empty(), "{body:?}");
+    }
+}
+
 /// in-tree :98-113 and :973: an edit that may have landed is settled by
 /// one read and never sent again: at the revision of what was sent it is
 /// done, still at `since` it was not sent, else `sent: Maybe`.

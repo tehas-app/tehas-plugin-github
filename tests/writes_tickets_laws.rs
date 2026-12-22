@@ -1015,6 +1015,49 @@ fn a_ticket_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
     assert!(fake.operations().is_empty());
 }
 
+/// tehas-app/tehas-plugin-github#339: a cite of a marker, its words
+/// quoted as code as the plugin's own `cite` gives them, is no marker in
+/// the tickets realm either: a note that holds one is one POST of its
+/// bytes, and a ticket's text that holds one is one PATCH, its own
+/// marker kept. A live marker in a note is still refused before any
+/// request.
+#[test]
+fn a_note_or_a_ticket_text_holding_a_cited_marker_is_written() {
+    let m = mapping();
+    let cite = "`<!-- tehas:hold-cleared -->`";
+    let body = format!("Cleared by {cite}.");
+    let mut fake = Fake::new(&m)
+        .on(GET, answer(200, "issue-7.json"))
+        .on(COMMENT, answer(201, "comment-posted.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, note_words("7", &body, &[]));
+    let got = writes_tickets::note(&mut w, &key("7"), &body, &[]).map(|p| p.id);
+    assert_eq!(got, Ok("2507654321".to_string()));
+    assert_eq!(fake.operations(), [GET, COMMENT]);
+    assert_eq!(fake.body_of(COMMENT), serde_json::json!({ "body": body }));
+
+    let (got, fake) = edit_text_over("Do it.\n\n<!-- tehas:blocked by=3 -->", &body);
+    assert_eq!(got, Ok(LINK_7.to_string()));
+    assert_eq!(fake.operations(), [GET, UPDATE]);
+    assert_eq!(
+        fake.body_of(UPDATE),
+        serde_json::json!({ "body": format!("{body}\n\n<!-- tehas:blocked by=3 -->") })
+    );
+
+    for live in [
+        "`<!-- tehas:hold-cleared -->",
+        "`a` <!-- tehas:hold-cleared --> `b`",
+    ] {
+        let mut fake = Fake::new(&m).on(GET, answer(200, "issue-7.json"));
+        let mut w = Writer::new(&mut fake, Some(&m), None, note_words("7", live, &[]));
+        assert_eq!(
+            writes_tickets::note(&mut w, &key("7"), live, &[]).map(|p| p.id),
+            invalid(),
+            "{live}"
+        );
+        assert!(fake.operations().is_empty(), "{live}");
+    }
+}
+
 /// Condition 3 and law (f): call text holding marker syntax is handled
 /// exactly as in-tree (`markers::foreign_text`): `Refused(Invalid)`
 /// before any request, a title or a text of an edit, a note's body.
