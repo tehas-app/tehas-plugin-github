@@ -415,7 +415,7 @@ fn issue_of(v: &Value) -> Option<Issue> {
         reason: text("state_reason").map(str::to_string),
         closed,
         author,
-        relation: text("author_association").map(relation_of),
+        relation: text("author_association").map(reads_graphql::relation_of),
         created: reads_rest::epoch(text("created_at")?)?,
         updated: reads_rest::epoch(text("updated_at")?)?,
         comments: usize::try_from(v.get("comments")?.as_u64()?).ok()?,
@@ -453,21 +453,6 @@ fn milestone_of(m: &Value) -> Option<wit_out::TargetName> {
         open,
         due,
     })
-}
-
-/// How an author stands to the project, from GitHub's
-/// `author_association`, as the factory reads it
-/// (`port/code_host/change.rs`, `relation`).
-fn relation_of(word: &str) -> wit_out::Relation {
-    match word {
-        "OWNER" => wit_out::Relation::Owner,
-        "MEMBER" => wit_out::Relation::Member,
-        "COLLABORATOR" => wit_out::Relation::Collaborator,
-        "CONTRIBUTOR" | "FIRST_TIME_CONTRIBUTOR" | "FIRST_TIMER" | "NONE" | "MANNEQUIN" => {
-            wit_out::Relation::Outside
-        }
-        _ => wit_out::Relation::Unknown,
-    }
 }
 
 /// The issue `number`, asked once and read.

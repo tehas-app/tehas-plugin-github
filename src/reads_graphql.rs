@@ -774,9 +774,21 @@ fn head_checks_of(at: &Value) -> Read<HeadChecks> {
     let mut runs: Vec<(Run, wit::Check)> = Vec::new();
     for suite in suites {
         let suite_id = suite.get("databaseId").and_then(Value::as_u64)?;
-        let app = suite.get("app").filter(|a| !a.is_null())?;
-        let app_id = app.get("databaseId").and_then(Value::as_u64)?;
-        let actions = app.get("slug").and_then(Value::as_str) == Some(ACTIONS);
+        // A suite whose App no longer exists answers `"app": null`, as a
+        // run of the REST list does (`reads_checks::read_runs`): it is no
+        // suite of GitHub Actions, and its runs fold by suite under App
+        // id zero, which GitHub gives no App, apart from every App that
+        // stands. The one odd suite never takes the checks beside it
+        // (tehas-app/tehas-plugin-github#314). An `app` key that is
+        // absent, or an object that names no id, is no answer, as ever.
+        let (app_id, actions) = match suite.get("app") {
+            Some(Value::Null) => (0, false),
+            Some(app) => (
+                app.get("databaseId").and_then(Value::as_u64)?,
+                app.get("slug").and_then(Value::as_str) == Some(ACTIONS),
+            ),
+            None => return None,
+        };
         if let Some(ran) = suite.get("workflowRun").filter(|r| !r.is_null()) {
             let event = text(ran, "event").filter(|e| !e.is_empty())?.to_string();
             let workflow = ran
@@ -1496,14 +1508,24 @@ fn merge_state_of(mergeable: Option<&str>, status: Option<&str>) -> wit::Mergeab
     }
 }
 
-/// The relation the site records with an item, its word read whole; any
-/// other word counts as none of these.
+/// How an author stands to the project, from the relation word the site
+/// records with an item (GraphQL's `authorAssociation`, REST's
+/// `author_association`), as the factory reads it
+/// (`port/code_host/change.rs`, `relation`). The one reader of the word
+/// for every read that carries it: the issue read, the pull read and
+/// the change and ticket digests (tehas-app/tehas-plugin-github#345).
+/// A contributor, a first-time contributor, a first timer, none and a
+/// mannequin are outside; a word this copy does not know is unknown,
+/// which counts as none of these. No word at all is no relation, which
+/// the callers keep apart: they read a word only where the site gives one.
 pub(crate) fn relation_of(word: &str) -> wit::Relation {
     match word {
         "OWNER" => wit::Relation::Owner,
         "MEMBER" => wit::Relation::Member,
         "COLLABORATOR" => wit::Relation::Collaborator,
-        "NONE" => wit::Relation::Outside,
+        "CONTRIBUTOR" | "FIRST_TIME_CONTRIBUTOR" | "FIRST_TIMER" | "NONE" | "MANNEQUIN" => {
+            wit::Relation::Outside
+        }
         _ => wit::Relation::Unknown,
     }
 }

@@ -467,6 +467,39 @@ fn reads_graphql_the_fold_holds_apps_apart_and_keeps_the_newest() {
     assert_eq!(overall_word(&checks.overall), "fail");
 }
 
+/// A check suite whose App no longer exists answers `"app": null`: its
+/// runs are kept, held apart from every App that stands (a run of one
+/// name under a standing App and under the gone one are both held),
+/// and the suites, runs and statuses beside it stand; the one odd
+/// suite never makes the branch's checks unread. An `app` object that
+/// names no id is still no answer (composed from the BranchChecks
+/// document's selection shape; tehas-app/tehas-plugin-github#314).
+#[test]
+fn reads_graphql_a_suite_whose_app_no_longer_exists_is_kept_and_the_checks_stand() {
+    let body = |gone: &str| {
+        format!(
+            r#"{{"data":{{"repository":{{"ref":{{"name":"main","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"aaaaaaa","checkSuites":{{"totalCount":2,"nodes":[{{"databaseId":1,"app":{{"databaseId":99,"slug":"other-app"}},"workflowRun":null,"checkRuns":{{"totalCount":1,"nodes":[{{"databaseId":11,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:00:00Z"}}]}}}},{{"databaseId":2,"app":{gone},"workflowRun":null,"checkRuns":{{"totalCount":1,"nodes":[{{"databaseId":21,"name":"build","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-26T11:00:00Z"}}]}}}}]}},"status":{{"contexts":[{{"context":"lint","state":"SUCCESS"}}]}}}}}}}}}}}}"#
+        )
+    };
+    let (head, checks) = reads_graphql::branch_checks(body("null").as_bytes())
+        .expect("the odd suite is no reason to refuse the checks")
+        .expect("the branch is there");
+    assert_eq!(head, "aaaaaaa");
+    assert_eq!(checks.runs.len(), 3, "both runs of build and the status");
+    assert_run(&checks.runs[0], "build", "done:passed");
+    assert_run(&checks.runs[1], "build", "done:failed");
+    assert_run(&checks.runs[2], "lint", "done:passed");
+    assert_eq!(
+        overall_word(&checks.overall),
+        "fail",
+        "the gone App's failed run still counts"
+    );
+    assert!(
+        reads_graphql::branch_checks(body(r#"{"slug":"nameless"}"#).as_bytes()).is_err(),
+        "an App object that names no id is no answer"
+    );
+}
+
 /// What the checks add up to: every one passed or skipped is a pass; a
 /// run still open holds the whole pending; no runs is none (composed
 /// from the BranchChecks document's selection shape).
@@ -1689,6 +1722,46 @@ fn reads_graphql_the_body_edits_of_read_answers_each_number_it_owns() {
         got[1].1.is_err(),
         "the one that does not read whole answers none"
     );
+}
+
+/// A body whose last editor deleted their account: the site answers the
+/// version's editor null. The version reads as made by the site's ghost,
+/// of no id, and the history stands; in the batch the other number's
+/// history beside it stands too. The body's own last edit (`BodyEdit`)
+/// with its editor null reads as the ghost alike, never as unedited
+/// (the recorded history with its newest editor made null; composed
+/// from the BodyEdit document's shape; tehas-app/tehas-plugin-github#314).
+#[test]
+fn reads_graphql_a_body_whose_last_editor_is_gone_reads_as_the_ghost_and_the_list_stands() {
+    let good = String::from_utf8(recorded("edits/never-edited/issue-7.json")).unwrap();
+    let mut gone: serde_json::Value = serde_json::from_str(&good).expect("json");
+    gone["number"] = 8.into();
+    gone["userContentEdits"]["nodes"][0]["editor"] = serde_json::Value::Null;
+    let body = format!(r#"{{"data":{{"repository":{{"s0":{good},"s1":{gone}}}}}}}"#);
+    let got = present(
+        reads_graphql::body_edits_of(body.as_bytes())
+            .expect("a gone editor is no reason to refuse the batch"),
+    );
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[0].1.as_ref().expect("the other stands").len(), 3);
+    assert_eq!(got[1].0, "8");
+    let edits = got[1].1.as_ref().expect("the gone editor's history reads");
+    assert_eq!(edits.len(), 3);
+    let newest = edits[2].by.as_ref().expect("the ghost, never no one");
+    assert_eq!(newest.login, "ghost");
+    assert!(newest.id.is_none(), "the ghost is of no id");
+    assert_eq!(
+        edits[1].by.as_ref().expect("the bot").login,
+        "tehas-bot",
+        "the other versions keep their editors"
+    );
+
+    let edit = br#"{"data":{"repository":{"issue":{"lastEditedAt":"2026-11-21T08:00:00Z","editor":null}}}}"#;
+    let (at, editor) = reads_graphql::body_edit(edit).expect("the body's edit reads");
+    assert!(at.is_some(), "the body was edited");
+    let editor = editor.expect("the ghost, never no one");
+    assert_eq!(editor.login, "ghost");
+    assert!(editor.id.is_none());
 }
 
 /// The files page of a whole list: the files the change carries, with
@@ -3041,9 +3114,10 @@ fn reads_graphql_the_recent_read_answers_the_authors_standing() {
         standing_node(20, Some("MEMBER")),
         standing_node(21, None),
         standing_node(22, Some("FIRST_TIMER")),
+        standing_node(23, Some("SURPRISED")),
     ];
     let took = reads_graphql::recent(&search_standing_body(&nodes)).expect("the page");
-    assert_eq!(took.items.len(), 3);
+    assert_eq!(took.items.len(), 4);
     assert_eq!(relation_word(&took.items[0]), "member");
     assert_eq!(
         relation_word(&took.items[1]),
@@ -3052,6 +3126,11 @@ fn reads_graphql_the_recent_read_answers_the_authors_standing() {
     );
     assert_eq!(
         relation_word(&took.items[2]),
+        "outside",
+        "a first timer is outside, as the issue read reads it"
+    );
+    assert_eq!(
+        relation_word(&took.items[3]),
         "unknown",
         "a word this copy does not know is none of these, fail closed"
     );
@@ -3065,11 +3144,13 @@ fn reads_graphql_the_list_read_answers_the_authors_standing() {
         standing_node(30, Some("OWNER")),
         standing_node(31, None),
         standing_node(32, Some("FIRST_TIMER")),
+        standing_node(33, Some("SURPRISED")),
     ];
     let digests = reads_graphql::list(&list_standing_body(&nodes)).expect("the whole list");
     assert_eq!(relation_word(&digests[0]), "owner");
     assert_eq!(relation_word(&digests[1]), "none");
-    assert_eq!(relation_word(&digests[2]), "unknown");
+    assert_eq!(relation_word(&digests[2]), "outside");
+    assert_eq!(relation_word(&digests[3]), "unknown");
 }
 
 /// The several reads answer the author's standing on every digest they
@@ -3131,13 +3212,17 @@ fn reads_graphql_the_open_work_read_answers_the_authors_standing() {
         r#""author":null,"authorAssociation":"MEMBER","#,
     );
     let silent = work_node(8);
-    let odd = work_node(9).replace(
+    let first = work_node(9).replace(
         r#""author":null,"#,
         r#""author":null,"authorAssociation":"FIRST_TIMER","#,
     );
-    let got =
-        reads_graphql::open_work(&work_body(&[member, silent, odd], 3, false)).expect("the page");
-    assert_eq!(got.len(), 3);
+    let odd = work_node(10).replace(
+        r#""author":null,"#,
+        r#""author":null,"authorAssociation":"SURPRISED","#,
+    );
+    let got = reads_graphql::open_work(&work_body(&[member, silent, first, odd], 4, false))
+        .expect("the page");
+    assert_eq!(got.len(), 4);
     assert_eq!(
         relation_word(&got[0].1.as_ref().expect("whole").ticket.digest),
         "member"
@@ -3148,6 +3233,10 @@ fn reads_graphql_the_open_work_read_answers_the_authors_standing() {
     );
     assert_eq!(
         relation_word(&got[2].1.as_ref().expect("whole").ticket.digest),
+        "outside"
+    );
+    assert_eq!(
+        relation_word(&got[3].1.as_ref().expect("whole").ticket.digest),
         "unknown"
     );
 }
