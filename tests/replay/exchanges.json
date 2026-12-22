@@ -9905,6 +9905,1151 @@
       },
       "recording": "rec-widget/actions-runs-head-sha-761ea6d6915b74b5479e29e25019d4d9f09e58c7-per-page-100-page-1.json",
       "form": "body"
+    },
+    {
+      "operation": "BranchChecks",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "ref": "refs/heads/main",
+        "check": "build"
+      },
+      "body": {
+        "operationName": "BranchChecks",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "ref": "refs/heads/main",
+          "check": "build"
+        }
+      },
+      "query_sha256": "5537dff4f1e91728dc217c62260ee32eebd9eacb11adfd6898d81b1ac7ed1897",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-BranchChecks-main-build.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:44Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:44Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063244Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:45Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:45Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063245Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:46Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:46Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063246Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:47Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:47Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063247Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:48Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:48Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063248Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:55Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:55Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063255Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:56Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:56Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063256Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:57Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:57Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063257Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:58Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:58Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063258Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:32:59Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:32:59Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063259Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:33:00Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:33:00Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063300Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:33:01Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:33:01Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063301Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:33:02Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:33:02Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063302Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:33:03Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:33:03Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063303Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:33:04Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:33:04Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063304Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:34:01Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:34:01Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063401Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T06:34:03Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T06:34:03Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T063403Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T12:57:27Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T12:57:27Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T125727Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "DeltaIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "cursor",
+          "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E="
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:54Z"
+        ]
+      ],
+      "filled": {},
+      "body": {
+        "operationName": "DeltaIssues",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "cursor": "Y3Vyc29yOnYyOpK0MjAyNi0xMi0yMlQxMzowODo1NFrPAAAAAavDF6E=",
+          "since": "2026-12-22T13:08:54Z"
+        }
+      },
+      "query_sha256": "afa16225d8a91b232468e86b83e1ce0d1928679c14ef9d8d3cb8c642815be565",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-DeltaIssues-X-2026-12-22T130854Z.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueEvents",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 7,
+        "types": [
+          "LABELED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueEvents",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "cursor": null,
+          "types": [
+            "LABELED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "b1bbc42b61b3e03031dc8cb965649ac21ce5f93e5b783ac735cc4b67ebfda03a",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueEvents-7-labeled.json",
+      "form": "body"
+    },
+    {
+      "operation": "IssueEvents",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "number": 7,
+        "types": [
+          "UNLABELED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueEvents",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "cursor": null,
+          "types": [
+            "UNLABELED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "b1bbc42b61b3e03031dc8cb965649ac21ce5f93e5b783ac735cc4b67ebfda03a",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueEvents-7-unlabeled.json",
+      "form": "body"
+    },
+    {
+      "operation": "SearchIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "q",
+          "repo:acme/widget is:issue sort:updated"
+        ]
+      ],
+      "filled": {
+        "first": 100
+      },
+      "body": {
+        "operationName": "SearchIssues",
+        "variables": {
+          "q": "repo:acme/widget is:issue sort:updated",
+          "first": 100
+        }
+      },
+      "query_sha256": "4e8ef4c1b1e27ba03e66aa99c2dafe85cd16eda94ef36bb60d434ddaaaefd582",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-SearchIssues-100-updated.json",
+      "form": "body"
+    },
+    {
+      "operation": "SearchIssues",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "q",
+          "repo:acme/widget is:issue sort:updated"
+        ]
+      ],
+      "filled": {
+        "first": 50
+      },
+      "body": {
+        "operationName": "SearchIssues",
+        "variables": {
+          "q": "repo:acme/widget is:issue sort:updated",
+          "first": 50
+        }
+      },
+      "query_sha256": "4e8ef4c1b1e27ba03e66aa99c2dafe85cd16eda94ef36bb60d434ddaaaefd582",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-SearchIssues-50-updated.json",
+      "form": "body"
+    },
+    {
+      "operation": "commits.check_runs",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "sha",
+          "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+        ]
+      ],
+      "query": [
+        [
+          "filter",
+          "all"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ],
+        [
+          "check_name",
+          "deploy"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/commits/{sha}/check-runs",
+        "args": [
+          [
+            "sha",
+            "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+          ]
+        ],
+        "query": [
+          [
+            "filter",
+            "all"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ],
+          [
+            "check_name",
+            "deploy"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/commits/e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1/check-runs",
+        "query": "filter=all&per_page=100&page=1&check_name=deploy"
+      },
+      "recording": "rec-widget/commits-e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1-check-runs-filter-all-per-page-100-page-1-check-name-deploy.json",
+      "form": "body"
+    },
+    {
+      "operation": "commits.check_runs",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "sha",
+          "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+        ]
+      ],
+      "query": [
+        [
+          "filter",
+          "all"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ],
+        [
+          "check_name",
+          "test"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/commits/{sha}/check-runs",
+        "args": [
+          [
+            "sha",
+            "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+          ]
+        ],
+        "query": [
+          [
+            "filter",
+            "all"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ],
+          [
+            "check_name",
+            "test"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/commits/e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1/check-runs",
+        "query": "filter=all&per_page=100&page=1&check_name=test"
+      },
+      "recording": "rec-widget/commits-e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1-check-runs-filter-all-per-page-100-page-1-check-name-test.json",
+      "form": "body"
     }
   ],
   "redirects": [
