@@ -467,6 +467,39 @@ fn reads_graphql_the_fold_holds_apps_apart_and_keeps_the_newest() {
     assert_eq!(overall_word(&checks.overall), "fail");
 }
 
+/// A check suite whose App no longer exists answers `"app": null`: its
+/// runs are kept, held apart from every App that stands (a run of one
+/// name under a standing App and under the gone one are both held),
+/// and the suites, runs and statuses beside it stand; the one odd
+/// suite never makes the branch's checks unread. An `app` object that
+/// names no id is still no answer (composed from the BranchChecks
+/// document's selection shape; tehas-app/tehas-plugin-github#314).
+#[test]
+fn reads_graphql_a_suite_whose_app_no_longer_exists_is_kept_and_the_checks_stand() {
+    let body = |gone: &str| {
+        format!(
+            r#"{{"data":{{"repository":{{"ref":{{"name":"main","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"aaaaaaa","checkSuites":{{"totalCount":2,"nodes":[{{"databaseId":1,"app":{{"databaseId":99,"slug":"other-app"}},"workflowRun":null,"checkRuns":{{"totalCount":1,"nodes":[{{"databaseId":11,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-11-26T10:00:00Z"}}]}}}},{{"databaseId":2,"app":{gone},"workflowRun":null,"checkRuns":{{"totalCount":1,"nodes":[{{"databaseId":21,"name":"build","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-11-26T11:00:00Z"}}]}}}}]}},"status":{{"contexts":[{{"context":"lint","state":"SUCCESS"}}]}}}}}}}}}}"#
+        )
+    };
+    let (head, checks) = reads_graphql::branch_checks(body("null").as_bytes())
+        .expect("the odd suite is no reason to refuse the checks")
+        .expect("the branch is there");
+    assert_eq!(head, "aaaaaaa");
+    assert_eq!(checks.runs.len(), 3, "both runs of build and the status");
+    assert_run(&checks.runs[0], "build", "done:passed");
+    assert_run(&checks.runs[1], "build", "done:failed");
+    assert_run(&checks.runs[2], "lint", "done:passed");
+    assert_eq!(
+        overall_word(&checks.overall),
+        "fail",
+        "the gone App's failed run still counts"
+    );
+    assert!(
+        reads_graphql::branch_checks(body(r#"{"slug":"nameless"}"#).as_bytes()).is_err(),
+        "an App object that names no id is no answer"
+    );
+}
+
 /// What the checks add up to: every one passed or skipped is a pass; a
 /// run still open holds the whole pending; no runs is none (composed
 /// from the BranchChecks document's selection shape).
