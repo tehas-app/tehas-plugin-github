@@ -395,6 +395,44 @@ fn fill(ty: &str, value: &Value, what: &str) -> Value {
     }
 }
 
+/// How the host fills an optional `argument` variable the port call
+/// gives no value. Before tehas-app/tehas-factory#5729 it sent a null,
+/// which GitHub reads as a filter of its own (a null milestone is "no
+/// milestone"); from that change on it leaves the variable out. The
+/// book keeps rows of both forms, because the factory's laws run
+/// against hosts on either side of that change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostForm {
+    /// An optional argument with no value goes out as null.
+    Null,
+    /// An optional argument with no value is left out of the variables.
+    LeftOut,
+}
+
+impl Exchange {
+    /// The host form this graphql exchange was sent in: `LeftOut` where
+    /// its body leaves out a variable of its route, else `Null` (a body
+    /// with no argument the call left empty is the same in both forms).
+    pub fn host_form(&self, m: &routes::Mapping) -> HostForm {
+        let Some(g) = &self.graphql else {
+            return HostForm::Null;
+        };
+        let route = m
+            .route(&self.operation)
+            .unwrap_or_else(|| panic!("{}: no route", self.operation));
+        let sent = g.body["variables"].as_object();
+        if route
+            .variables
+            .iter()
+            .any(|v| !sent.is_some_and(|o| o.contains_key(&v.name)))
+        {
+            HostForm::LeftOut
+        } else {
+            HostForm::Null
+        }
+    }
+}
+
 /// The body the host sends for `operation` in the instance `owner`/`repo`
 /// with the port call's words `filled`, on the committed mapping
 /// ([`host_body_in`]).
@@ -440,6 +478,21 @@ pub fn host_body_words(
     filled: &Value,
     adapter: &Map<String, Value>,
 ) -> Value {
+    host_body_words_in(HostForm::Null, m, owner, repo, operation, filled, adapter)
+}
+
+/// As [`host_body_words`], by the host of `form`: under
+/// [`HostForm::LeftOut`] an `argument` variable the port call gives no
+/// value is left out of the variables, not filled null.
+pub fn host_body_words_in(
+    form: HostForm,
+    m: &routes::Mapping,
+    owner: &str,
+    repo: &str,
+    operation: &str,
+    filled: &Value,
+    adapter: &Map<String, Value>,
+) -> Value {
     let route = m
         .route(operation)
         .unwrap_or_else(|| panic!("{operation}: no route"));
@@ -465,12 +518,16 @@ pub fn host_body_words(
             _ => fill(&v.ty, given.get(&v.name).unwrap_or(&Value::Null), &v.name),
         };
         let ty = declared(operation, &v.name);
+        let left_out = form == HostForm::LeftOut && v.source == "argument" && value.is_null();
         assert!(
             of_type(&value, &ty),
             "{operation}: the route's ty {} fills ${} = {value}, not a {ty}",
             v.ty,
             v.name
         );
+        if left_out {
+            continue;
+        }
         variables.insert(v.name.clone(), value);
     }
     serde_json::json!({ "operationName": operation, "variables": variables })
@@ -737,6 +794,7 @@ pub struct Recorded {
     mapping: routes::Mapping,
     known: BTreeMap<Asked, (String, Form)>,
     flight: Value,
+    form: HostForm,
     asked: Vec<String>,
     keys: Vec<(String, String, Value)>,
     not_served: Vec<(String, String, Value)>,
@@ -784,6 +842,7 @@ impl Recorded {
             mapping,
             known,
             flight: Value::Object(Map::new()),
+            form: HostForm::Null,
             asked: Vec::new(),
             keys: Vec::new(),
             not_served: not_served_requests()
@@ -899,6 +958,24 @@ impl Recorded {
         (path, query)
     }
 
+    /// This host as the host of `form` fills a graphql route's
+    /// variables ([`host_body_words_in`]); a new host is of
+    /// [`HostForm::Null`].
+    pub fn in_form(mut self, form: HostForm) -> Recorded {
+        self.form = form;
+        self
+    }
+
+    /// The form this host fills a graphql route's variables in.
+    pub fn form(&self) -> HostForm {
+        self.form
+    }
+
+    /// The recordings requests have asked for so far, in order.
+    pub fn asked(&self) -> &[String] {
+        &self.asked
+    }
+
     /// The recordings no request has asked for yet, in order.
     pub fn unasked(&self) -> Vec<String> {
         self.known
@@ -932,7 +1009,8 @@ impl Transport for Recorded {
                         "{operation}: {name} is no word of the adapter: the component gave it"
                     );
                 }
-                Some(host_body_words(
+                Some(host_body_words_in(
+                    self.form,
                     &self.mapping,
                     &self.owner,
                     &self.repo,

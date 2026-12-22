@@ -18,7 +18,7 @@ use github_adapter::routes;
 use github_adapter::transport::{Outbound, Transport};
 use recorded_transport::{
     answer_of, exchanges, host_body, host_body_in, key, recorded_root, write_key, Exchange, Form,
-    Recorded,
+    HostForm, Recorded,
 };
 
 /// The rest exchanges, in order.
@@ -87,21 +87,23 @@ fn each_exchange_builds_the_recorded_outbound() {
 }
 
 /// Every listed exchange replays: the `Outbound` the core builds is
-/// carried by the recorded transport of its instance, which answers with
-/// the recording whole, and no listed recording is left unasked.
+/// carried by the recorded transport of its instance and of the host
+/// form it was sent in, which answers with the recording whole, and no
+/// listed recording is left unasked by every host.
 #[test]
 fn every_recorded_exchange_replays_through_the_transport() {
     let m = mapping();
     let all = exchanges();
     let mut fakes: Vec<Recorded> = Vec::new();
     for x in &all {
+        let form = x.host_form(&m);
         let at = match fakes
             .iter()
-            .position(|f| f.owner() == x.owner && f.repo() == x.repo)
+            .position(|f| f.owner() == x.owner && f.repo() == x.repo && f.form() == form)
         {
             Some(at) => at,
             None => {
-                fakes.push(Recorded::new(&x.owner, &x.repo, &all));
+                fakes.push(Recorded::new(&x.owner, &x.repo, &all).in_form(form));
                 fakes.len() - 1
             }
         };
@@ -194,7 +196,14 @@ fn every_recorded_exchange_replays_through_the_transport() {
             );
         }
     }
-    let unasked: Vec<String> = fakes.iter().flat_map(Recorded::unasked).collect();
+    let asked: Vec<&String> = fakes.iter().flat_map(|f| f.asked()).collect();
+    let mut unasked: Vec<String> = fakes
+        .iter()
+        .flat_map(Recorded::unasked)
+        .filter(|r| !asked.contains(&r))
+        .collect();
+    unasked.sort();
+    unasked.dedup();
     assert_eq!(unasked, Vec::<String>::new(), "recordings never asked");
 }
 
@@ -332,7 +341,8 @@ fn each_graphql_exchange_is_keyed_by_the_body_the_host_sends() {
         );
         assert_eq!(
             g.body,
-            recorded_transport::host_body_words(
+            recorded_transport::host_body_words_in(
+                x.host_form(&m),
                 &mapping(),
                 &x.owner,
                 &x.repo,
@@ -467,6 +477,69 @@ fn a_graphql_request_no_exchange_holds_fails_the_test() {
     )
     .expect("the request builds");
     let _ = transport.request(&request);
+}
+
+/// A list that names no target sends no milestone, and the book shows
+/// what that answers (tehas-app/tehas-factory#5729). GitHub reads a null
+/// `milestone` as "issues with no milestone", so a host that sent the
+/// null left out every issue that has one, and a book of such answers
+/// hid it. Every exchange of a route with a `milestone` argument whose
+/// call gives none is replayed by the host that leaves the argument
+/// out: its body holds no `milestone` key, a recording answers it, and
+/// at least one of those answers holds an issue with a milestone.
+#[test]
+fn a_list_that_names_no_target_sends_no_milestone() {
+    let m = mapping();
+    let all = exchanges();
+    let mut lists = 0;
+    let mut milestoned = 0;
+    for x in all.iter().filter(|x| {
+        x.graphql
+            .as_ref()
+            .is_some_and(|g| g.filled.get("milestone").is_none())
+            && m.route(&x.operation).is_some_and(|r| {
+                r.variables
+                    .iter()
+                    .any(|v| v.name == "milestone" && v.source == "argument")
+            })
+    }) {
+        let g = x.graphql.as_ref().expect("a graphql exchange");
+        let mut host = Recorded::new(&x.owner, &x.repo, &all).in_form(HostForm::LeftOut);
+        host.in_flight(g.filled.clone());
+        let request = routes::request(&m, &x.operation, &x.call())
+            .unwrap_or_else(|why| panic!("{}: {why}", x.recording));
+        let Ok(answer) = host.request(&request) else {
+            panic!("{}: the recorded transport answered an error", x.recording);
+        };
+        let (_, _, sent) = host.graphql_asked().last().expect("a graphql request");
+        assert!(
+            sent["variables"].get("milestone").is_none(),
+            "{}: a list with no target sends a milestone: {sent}",
+            x.recording
+        );
+        let body: serde_json::Value =
+            serde_json::from_slice(&answer.body).expect("the answer reads");
+        lists += 1;
+        if holds_a_milestone(&body) {
+            milestoned += 1;
+        }
+    }
+    assert!(lists > 0, "no list with no target is booked");
+    assert!(
+        milestoned > 0,
+        "no answer of the {lists} lists with no target holds an issue with a milestone"
+    );
+}
+
+/// Whether `value` holds, anywhere, a `milestone` that is not null.
+fn holds_a_milestone(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(o) => o
+            .iter()
+            .any(|(k, v)| (k == "milestone" && !v.is_null()) || holds_a_milestone(v)),
+        serde_json::Value::Array(items) => items.iter().any(holds_a_milestone),
+        _ => false,
+    }
 }
 
 /// The committed mapping with the route of `operation` giving its

@@ -2856,14 +2856,24 @@ fn the_rest_reads_of_the_repository_and_the_issue_replay_their_exchanges() {
 /// asks; and no replayed law asks a graphql request no exchange holds
 /// (the recorded host fails the law on a miss): the recordings and the
 /// laws are one list. The marked rows are replayed by the replay law
-/// all the same (tests/replay.rs).
+/// all the same (tests/replay.rs). The replayed laws run on the host
+/// that sends an optional argument with no value as null; a row of the
+/// host that leaves it out (tehas-app/tehas-factory#5729) is asked by
+/// the replay law on that host, never by these laws, and is held here
+/// as a marked row: no replayed law asks it.
 #[test]
 fn every_graphql_exchange_is_asked_by_a_replayed_law() {
     let asked = replay_every_law();
-    let all: Vec<_> = exchanges()
+    let m = super::recorded_transport::mapping();
+    let mut all: Vec<_> = exchanges()
         .into_iter()
         .filter(|x| x.graphql.is_some())
         .collect();
+    for x in &mut all {
+        if x.host_form(&m) == super::recorded_transport::HostForm::LeftOut {
+            x.factory = true;
+        }
+    }
     let key = |x: &super::recorded_transport::Exchange| {
         let body = x.graphql.as_ref().map(|g| g.body.clone());
         (x.owner.clone(), x.repo.clone(), body.unwrap_or_default())
