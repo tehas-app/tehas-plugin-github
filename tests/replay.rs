@@ -146,6 +146,12 @@ fn every_recorded_exchange_replays_through_the_transport() {
                 "{}: a refusal says its message",
                 x.recording
             );
+        } else if write && x.operation == "issue_labels.add" {
+            assert!(
+                body.is_array(),
+                "{}: adding marks answers the issue's marks",
+                x.recording
+            );
         } else if write {
             assert!(
                 body.is_object(),
@@ -194,14 +200,14 @@ fn every_recorded_exchange_replays_through_the_transport() {
 
 /// A request no recording holds is never answered: the test fails.
 #[test]
-#[should_panic(expected = "no recording of GET api /repos/acme/widget/issues/8/comments")]
+#[should_panic(expected = "no recording of GET api /repos/acme/widget/issues/9/comments")]
 fn a_request_no_recording_holds_fails_the_test() {
     let mut transport = Recorded::new("acme", "widget", &exchanges());
     let _ = transport.request(&Outbound {
         origin: "api".into(),
         method: "GET".into(),
         path: "/repos/{owner}/{repo}/issues/{number}/comments".into(),
-        args: vec![("number".into(), "8".into())],
+        args: vec![("number".into(), "9".into())],
         query: vec![
             ("per_page".into(), "100".into()),
             ("page".into(), "1".into()),

@@ -13503,6 +13503,1511 @@
       },
       "recording": "anonymous/POST_repos_acme_widget_issues_21_comments_221b822127d9",
       "form": "http"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:54Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:54Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A54Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130854.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T06:33:26Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T06:33:26Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T06%3A33%3A26Z"
+      },
+      "recording": "rec-widget/delta-comments-since-063326.json",
+      "form": "body"
+    },
+    {
+      "operation": "tickets.notes",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "number",
+          "8"
+        ]
+      ],
+      "query": [
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "page",
+          "1"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/{number}/comments",
+        "args": [
+          [
+            "number",
+            "8"
+          ]
+        ],
+        "query": [
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "page",
+            "1"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/8/comments",
+        "query": "per_page=100&page=1"
+      },
+      "recording": "rec-widget/issues-8-comments-per-page-100-page-1.json",
+      "form": "body"
+    },
+    {
+      "operation": "issue_labels.remove",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ],
+        [
+          "name",
+          "tehas:question"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "DELETE",
+        "path": "/repos/{owner}/{repo}/issues/{no}/labels/{name}",
+        "args": [
+          [
+            "no",
+            "7"
+          ],
+          [
+            "name",
+            "tehas:question"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/labels/tehas%3Aquestion",
+        "query": ""
+      },
+      "recording": "anonymous/repos_acme_widget_issues_7_labels_tehas_3Aquestion",
+      "form": "http"
+    },
+    {
+      "operation": "issue_labels.add",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [
+        [
+          "no",
+          "7"
+        ]
+      ],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/issues/{no}/labels",
+        "args": [
+          [
+            "no",
+            "7"
+          ]
+        ],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/7/labels",
+        "query": ""
+      },
+      "body": {
+        "labels": [
+          "tehas:question"
+        ]
+      },
+      "recording": "anonymous/POST_repos_acme_widget_issues_7_labels_5e3dee169318",
+      "form": "http"
+    },
+    {
+      "operation": "git.tree",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/git/trees",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/git/trees",
+        "query": ""
+      },
+      "body": {
+        "base_tree": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+        "tree": [
+          {
+            "content": "2.0.0\n",
+            "mode": "100644",
+            "path": "VERSION",
+            "type": "blob"
+          }
+        ]
+      },
+      "recording": "anonymous/POST_repos_acme_widget_git_trees_e5e24c0a2719",
+      "form": "http"
+    },
+    {
+      "operation": "IssueEventsLast",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "variables": [
+        [
+          "number",
+          "7"
+        ]
+      ],
+      "filled": {
+        "types": [
+          "UNLABELED_EVENT"
+        ]
+      },
+      "body": {
+        "operationName": "IssueEventsLast",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "number": 7,
+          "cursor": null,
+          "types": [
+            "UNLABELED_EVENT"
+          ]
+        }
+      },
+      "query_sha256": "5c91096aec7caa7205aacfee04db1c965c5ab0f8a2fb04ac7a34b7f21af30829",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-IssueEventsLast-7-unlabeled.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "BranchChecks",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "filled": {
+        "ref": "refs/heads/gone/branch",
+        "check": "build"
+      },
+      "body": {
+        "operationName": "BranchChecks",
+        "variables": {
+          "owner": "acme",
+          "name": "widget",
+          "ref": "refs/heads/gone/branch",
+          "check": "build"
+        }
+      },
+      "query_sha256": "5537dff4f1e91728dc217c62260ee32eebd9eacb11adfd6898d81b1ac7ed1897",
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/graphql",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/graphql",
+        "query": ""
+      },
+      "recording": "rec-widget/g-BranchChecks-gone-branch-build.json",
+      "form": "body",
+      "laws": "factory"
+    },
+    {
+      "operation": "git.commit",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [],
+      "outbound": {
+        "origin": "api",
+        "method": "POST",
+        "path": "/repos/{owner}/{repo}/git/commits",
+        "args": [],
+        "query": []
+      },
+      "sent": {
+        "path": "/repos/acme/widget/git/commits",
+        "query": ""
+      },
+      "body": {
+        "message": "Propose bump-1\n",
+        "parents": [
+          "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1"
+        ],
+        "tree": "897ae1b1583d5f1cc470790218bd3b8753f57c91"
+      },
+      "recording": "anonymous/POST_repos_acme_widget_git_commits_ac8bfe35bb24",
+      "form": "http"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:34Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:34Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A34Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130834.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:35Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:35Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A35Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130835.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:36Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:36Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A36Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130836.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:37Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:37Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A37Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130837.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:38Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:38Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A38Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130838.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:39Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:39Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A39Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130839.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:40Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:40Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A40Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130840.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:41Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:41Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A41Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130841.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:42Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:42Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A42Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130842.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:43Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:43Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A43Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130843.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:44Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:44Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A44Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130844.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:45Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:45Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A45Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130845.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:46Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:46Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A46Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130846.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:47Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:47Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A47Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130847.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:48Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:48Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A48Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130848.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:49Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:49Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A49Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130849.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:50Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:50Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A50Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130850.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:51Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:51Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A51Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130851.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:08:52Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:08:52Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A08%3A52Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130852.json",
+      "form": "body"
+    },
+    {
+      "operation": "deltas.comments",
+      "instance": {
+        "owner": "acme",
+        "repo": "widget"
+      },
+      "arguments": [],
+      "query": [
+        [
+          "sort",
+          "updated"
+        ],
+        [
+          "direction",
+          "asc"
+        ],
+        [
+          "per_page",
+          "100"
+        ],
+        [
+          "since",
+          "2026-12-22T13:09:28Z"
+        ]
+      ],
+      "outbound": {
+        "origin": "api",
+        "method": "GET",
+        "path": "/repos/{owner}/{repo}/issues/comments",
+        "args": [],
+        "query": [
+          [
+            "sort",
+            "updated"
+          ],
+          [
+            "direction",
+            "asc"
+          ],
+          [
+            "per_page",
+            "100"
+          ],
+          [
+            "since",
+            "2026-12-22T13:09:28Z"
+          ]
+        ]
+      },
+      "sent": {
+        "path": "/repos/acme/widget/issues/comments",
+        "query": "sort=updated&direction=asc&per_page=100&since=2026-12-22T13%3A09%3A28Z"
+      },
+      "recording": "rec-widget/delta-comments-since-130928.json",
+      "form": "body"
     }
   ],
   "redirects": [

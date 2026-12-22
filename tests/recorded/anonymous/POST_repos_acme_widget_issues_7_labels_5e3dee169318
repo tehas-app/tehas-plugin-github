@@ -1,0 +1,29 @@
+HTTP/1.1 200 OK
+date: Tue, 22 Dec 2026 14:26:03 GMT
+content-type: application/json; charset=utf-8
+content-length: 1046
+cache-control: private, max-age=60, s-maxage=60
+vary: Accept, Authorization, Cookie, X-GitHub-OTP,Accept-Encoding, Accept, X-Requested-With
+etag: "aedfdd0e01a7fb1eaaa8802c591e1b4d9f51d706cc6a5b886f45c7dd7ec70d0a"
+x-github-media-type: github.v3; format=json
+x-accepted-github-permissions: issues=write; pull_requests=write
+x-github-api-version-selected: 2022-11-28
+access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+access-control-allow-origin: *
+strict-transport-security: max-age=31536000; includeSubdomains; preload
+x-frame-options: deny
+x-content-type-options: nosniff
+x-xss-protection: 0
+referrer-policy: origin-when-cross-origin, strict-origin-when-cross-origin
+content-security-policy: default-src 'none'
+server: github.com
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 4829
+x-ratelimit-reset: 1797951231
+x-ratelimit-used: 171
+x-ratelimit-resource: core
+x-github-request-id: D86C:38F73D:899F99A:D0126A5:6B2A887A
+x-github-edge-region: fra
+connection: close
+
+[{"id":13577241685,"node_id":"LA_kwDOAAAbWc8AAAADKUREVQ","url":"https://api.github.com/repos/acme/widget/labels/bug","name":"bug","color":"d73a4a","default":true,"description":"Something isn't working","archived_at":null,"archived_by":null},{"id":13577652574,"node_id":"LA_kwDOAAAbWc8AAAADKUqJXg","url":"https://api.github.com/repos/acme/widget/labels/tehas:running","name":"tehas:running","color":"1d76db","default":false,"description":"Tehas: a /work cycle owns this issue","archived_at":null,"archived_by":null},{"id":13577653012,"node_id":"LA_kwDOAAAbWc8AAAADKUqLFA","url":"https://api.github.com/repos/acme/widget/labels/tehas:question","name":"tehas:question","color":"5319e7","default":false,"description":"Tehas: a question on this issue waits for an answer","archived_at":null,"archived_by":null},{"id":13577654606,"node_id":"LA_kwDOAAAbWc8AAAADKUqRTg","url":"https://api.github.com/repos/acme/widget/labels/not%20a%20label?","name":"not a label?","color":"ededed","default":false,"description":"","archived_at":null,"archived_by":null}]

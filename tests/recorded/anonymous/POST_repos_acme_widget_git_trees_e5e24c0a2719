@@ -1,0 +1,30 @@
+HTTP/1.1 201 Created
+date: Tue, 22 Dec 2026 14:26:04 GMT
+content-type: application/json; charset=utf-8
+content-length: 986
+cache-control: private, max-age=60, s-maxage=60
+vary: Accept, Authorization, Cookie, X-GitHub-OTP,Accept-Encoding, Accept, X-Requested-With
+etag: "fdd842de9df9e3699747daeefe235cd0b623b017a5e98d1763b1df79c3816b1a"
+location: https://api.github.com/repos/acme/widget/git/trees/897ae1b1583d5f1cc470790218bd3b8753f57c91
+x-github-media-type: github.v3; format=json
+x-accepted-github-permissions: contents=write
+x-github-api-version-selected: 2022-11-28
+access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+access-control-allow-origin: *
+strict-transport-security: max-age=31536000; includeSubdomains; preload
+x-frame-options: deny
+x-content-type-options: nosniff
+x-xss-protection: 0
+referrer-policy: origin-when-cross-origin, strict-origin-when-cross-origin
+content-security-policy: default-src 'none'
+server: github.com
+x-ratelimit-limit: 5000
+x-ratelimit-remaining: 4828
+x-ratelimit-reset: 1797951231
+x-ratelimit-used: 172
+x-ratelimit-resource: core
+x-github-request-id: D87A:225358:894E287:CF7E14C:6B2A887B
+x-github-edge-region: fra
+connection: close
+
+{"sha":"897ae1b1583d5f1cc470790218bd3b8753f57c91","url":"https://api.github.com/repos/acme/widget/git/trees/897ae1b1583d5f1cc470790218bd3b8753f57c91","tree":[{"path":".github","mode":"040000","type":"tree","sha":"301ed22f881bc0ff1330caeefe3c37ee1e2e4769","url":"https://api.github.com/repos/acme/widget/git/trees/301ed22f881bc0ff1330caeefe3c37ee1e2e4769"},{"path":"README.md","mode":"100644","type":"blob","sha":"a2fddc8e2f02cfe09c6c560d7e764e5b2378e5ce","size":54,"url":"https://api.github.com/repos/acme/widget/git/blobs/a2fddc8e2f02cfe09c6c560d7e764e5b2378e5ce"},{"path":"VERSION","mode":"100644","type":"blob","sha":"227cea215648b1af34a87c9acf5b707fe02d2072","size":6,"url":"https://api.github.com/repos/acme/widget/git/blobs/227cea215648b1af34a87c9acf5b707fe02d2072"},{"path":"src","mode":"040000","type":"tree","sha":"d0a024a83ecaf46503dbd54e6b5817ff2bcfc21a","url":"https://api.github.com/repos/acme/widget/git/trees/d0a024a83ecaf46503dbd54e6b5817ff2bcfc21a"}],"truncated":false}
