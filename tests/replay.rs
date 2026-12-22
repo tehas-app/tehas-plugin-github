@@ -115,6 +115,7 @@ fn every_recorded_exchange_replays_through_the_transport() {
             x.operation.as_str(),
             "repos.get"
                 | "issues.get"
+                | "issues.parent"
                 | "code_host.release"
                 | "code_host.latest_release"
                 | "pulls.get"
@@ -122,6 +123,7 @@ fn every_recorded_exchange_replays_through_the_transport() {
                 | "identity.permission"
                 | "commits.check_runs"
                 | "commits.statuses"
+                | "actions.workflow_runs"
                 | "AccountById"
                 | "AccountByLogin"
         ) {
