@@ -1,6 +1,6 @@
 # The repository's gate, the jobs repository conventions std4 section 3
-# names, on every pull request, on pushes to main and v22_riphub, and as
-# the gate of every release (release.yml calls it):
+# names, on every pull request, on pushes to main, v2.1 and v22_riphub,
+# and as the gate of every release (release.yml calls it):
 #   architecture  the canonical script's own tests, then the script, with
 #                 --base on a pull request and on a push;
 #   types         mypy --strict on the repository's own Python (tests/
@@ -44,7 +44,7 @@ name: check
 on:
   pull_request:
   push:
-    branches: [main, v22_riphub]
+    branches: [main, v2.1, v22_riphub]
   # The release's gate: release.yml runs these jobs on the tagged commit
   # before it builds, an alpha and a beta included.
   workflow_call:
