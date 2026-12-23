@@ -153,8 +153,8 @@ jobs:
           # the branch where its minor is made, named vX.Y after it; 2.0 alone
           # is made on a branch of another name, v22_riphub. A branch that is
           # not there refuses its own tags alone. Each branch is named in full.
-          line=
-          line=
+          line=${TAG%%-*}
+          line=${line%.*}
           [ "$line" != v2.0 ] || line=v22_riphub
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             [ "$PRE" = true ] &&
