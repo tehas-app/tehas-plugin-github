@@ -13,7 +13,8 @@ holds no copy of the code any more (tehas-factory#3327). `wit/` carries
 the world as byte copies of the factory's `adapter.wit`,
 `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
 `http` import of tehas-factory#4335; the operations the world added
-since answer `Refused(Unsupported)` until tehas-factory#3325. The
+since answer `Refused(Unsupported)` until
+tehas-app/tehas-plugin-github#372. The
 component is built here from `src/` by the one build command,
 `bin/build`, to the recipe in `BUILD.md`. `dist/` is
 built, never tracked: the release workflow runs `bin/build` on the
@@ -95,8 +96,8 @@ cargo kani -Z stubbing      # every proof of the #[cfg(kani)] modules (BUILD.md,
 
 The `check` workflow runs the same steps in its `architecture`, `types`
 and `plugin` jobs, and its `package` job runs `bin/build` and the tests
-over the `dist/` it wrote. Its `proofs` job runs `cargo kani` last, on a
-push to main only, and the release workflow runs it again before a
+over the `dist/` it wrote. Its `proofs` job runs `cargo kani` last, only
+on a push to a branch the workflow names, and the release workflow runs it again before a
 final and before a release candidate; only an alpha or a beta goes
 without it (repository conventions std4 section 7), and a tag that is
 not clearly one of those needs it. Run `bin/verify` before you say a
