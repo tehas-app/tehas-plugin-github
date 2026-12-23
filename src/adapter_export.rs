@@ -367,26 +367,22 @@ pub(crate) const LINE: u64 = 33_554_432;
 /// goes to a reader that parses it, so the measure guards it; a sink
 /// row fetches raw bytes (an asset, an archive, an image) that no
 /// reader opens as a tree, and a text of theirs full of braces stands
-/// unrefused as itself. A request whose rows the table names not is
+/// unrefused as itself. A path both kinds of row name is guarded: the
+/// host alone sends a sink's request, so one this component sends there
+/// is the parsed read (a change's read and its diff share one path). A
+/// request whose rows the table names not is
 /// refused by the host before any answer and guards as no JSON all the
 /// same: the table, never an answer header, decides what opens.
 fn reads_as_json(request: &Outbound) -> bool {
     let Some(mapping) = mapping() else {
         return false;
     };
-    let mut json = false;
-    for route in &mapping.routes {
-        if route.origin == request.origin
+    mapping.routes.iter().any(|route| {
+        route.kind != routes::Kind::Sink
+            && route.origin == request.origin
             && route.method.as_deref() == Some(request.method.as_str())
             && route.path.as_deref() == Some(request.path.as_str())
-        {
-            if route.kind == routes::Kind::Sink {
-                return false;
-            }
-            json = true;
-        }
-    }
-    json
+    })
 }
 
 /// The one measure of an answer's body: one pass over the bytes that
@@ -1287,6 +1283,20 @@ const SERVED_READS: &[ServedRead] = &[
         method: "find-marked-standing",
         operation: "identity.permission",
     },
+    // The diff of a change, a sink on the path of the pull request's
+    // own read: the row's `accept` is what asks for the diff.
+    ServedRead {
+        port: "code_host",
+        method: "diff",
+        operation: "code_host.diff",
+    },
+    // The ways the project's settings let a change merge, three words
+    // of the repository's own read.
+    ServedRead {
+        port: "code_host",
+        method: "merge-ways",
+        operation: "repos.get",
+    },
     // @registry:end served-reads
 ];
 
@@ -1446,6 +1456,19 @@ fn sink_limit(mapping: &routes::Mapping, operation: &str, limit: &str) -> Result
         }
     }
     Ok(())
+}
+
+/// The caller's word of a diff's limit: a decimal above 0 that the port's
+/// 64 bits hold. One past the route's own byte limit is no bad word, as
+/// it is for [`sink_limit`]: the port's law asks a whole diff under the
+/// largest limit there is, and the host holds the stream to the smaller
+/// of the two, so a longer diff is its `Unread(TooLarge)`.
+fn diff_limit(limit: &str) -> Result<(), Refusal> {
+    let digits = limit.bytes().all(|b| b.is_ascii_digit());
+    match limit.parse::<u64>() {
+        Ok(asked) if digits && asked > 0 => Ok(()),
+        _ => Err(Refusal::Invalid),
+    }
 }
 
 /// The whole word of a commit for the sink: forty or sixty four

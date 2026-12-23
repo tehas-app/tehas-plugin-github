@@ -928,15 +928,52 @@ impl wit_site::GuestCodeHost for CodeHost {
             .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
     }
 
-    /// Not served yet: refused as unsupported before any request
-    /// (tehas-app/tehas-plugin-github#372).
-    fn diff(&self, _no: wit_site::ChangeNo, _limit: String) -> Answer<wit_site::Outbound> {
-        Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)))
+    /// A sink, like [`archive`](wit_site::GuestCodeHost::archive): the
+    /// change's number and the limit ([`diff_limit`]) are checked before
+    /// any request, the ports' `Refused(Invalid)`, and nothing is asked
+    /// of the site. The answer is the request of the pull request's own
+    /// path, on the diff's row: the host sends it with that row's
+    /// `accept`, under the factory's credential, and streams a 200 alone,
+    /// so GitHub's 406 for a diff past its own bounds writes nothing and
+    /// is never a short diff.
+    fn diff(&self, no: wit_site::ChangeNo, limit: String) -> Answer<wit_site::Outbound> {
+        let _call = in_call("code-host.diff");
+        let Serving::Ask { mapping, operation } = serving("code_host", "diff") else {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let number = self.asked_number("code_host", Some(no.as_str()))?;
+        let check = if number == 0 {
+            Err(Refusal::Invalid)
+        } else {
+            diff_limit(&limit)
+        };
+        checked_on(self, "code_host", check)?;
+        let call = Call {
+            arguments: vec![("number".to_string(), number.to_string())],
+            query: Vec::new(),
+            variables: Vec::new(),
+            body: None,
+            trigger: None,
+        };
+        routes::request(mapping, &operation, &call)
+            .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
     }
 
-    /// Not served yet, as [`diff`](wit_site::GuestCodeHost::diff).
+    /// The ways the project's settings let a change merge, off the
+    /// repository's rest read (`reads_rest::issue::merge_ways`), held to
+    /// the project the host named. With no naming the read answers the
+    /// ports' `Refused(Unsupported)` before any ask, as the delta does.
     fn merge_ways(&self) -> Answer<wit_site::MergeWays> {
-        Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)))
+        let _call = in_call("code-host.merge_ways");
+        let Some(project) = instance() else {
+            return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
+        };
+        let mut host = IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        };
+        crate::reads_rest::issue::merge_ways(&mut host, &project)
+            .map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// The https clone link the repository's rest read gives

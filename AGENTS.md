@@ -12,8 +12,8 @@ repository owns the component, its build and its docs, and the factory
 holds no copy of the code any more (tehas-factory#3327). `wit/` carries
 the world as byte copies of the factory's `adapter.wit`,
 `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
-`http` import of tehas-factory#4335; the operations the world added
-since answer `Refused(Unsupported)` until
+`http` import of tehas-factory#4335; of the operations the world added
+since, those not served yet answer `Refused(Unsupported)`, until
 tehas-app/tehas-plugin-github#372 and, for the runs,
 tehas-app/tehas-plugin-github#373. The
 component is built here from `src/` by the one build command,

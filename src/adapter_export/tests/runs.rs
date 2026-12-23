@@ -1,4 +1,4 @@
-use super::super::wit_site::{GuestCodeHost, GuestCodeHostWrites, GuestRuns};
+use super::super::wit_site::{GuestCodeHostWrites, GuestRuns};
 use super::*;
 
 /// Whether the tally holds one row alone, the ports'
@@ -15,12 +15,6 @@ fn the_methods_world_3_1_0_added_are_refused_with_nothing_sent() {
     name_the_instance();
     let no = || "7".to_string();
     let head = || "e1".repeat(20);
-
-    let host = CodeHost::default();
-    assert!(refused_unasked(|| host.diff(no(), "1048576".to_string())));
-    assert!(refused_unasked(|| host.merge_ways()));
-    let rows = GuestCodeHost::take_reports(&host);
-    assert!(refusals(&rows, 2), "{rows:?}");
 
     let writes = CodeHostWrites {
         by: by(),

@@ -26,16 +26,27 @@ the clone's, byte for byte: one that differs, is missing or is more than
 the factory has stops the check, each named, and so does a link on
 either side. --copies-only ends there and compiles nothing. In that
 throwaway clone alone it copies the plugin's tehas-plugin.json,
-src/routes.json and src/operations.json, through no link, beside the adapter host, and adds one test module to the host (HOST_TEST
-below). The test reads the manifest with the factory's manifest reader,
+src/routes.json and src/operations.json, through no link, beside the
+adapter host, and adds one test module to the host (HOST_TEST below). The test reads the manifest with the factory's manifest reader,
 makes the vetted entry's words of it as the vetting tool copies them
 (the reach byte for byte, the origins, each document by the sha256 of
 its text), and loads the table with the host's `Table::load`, which
 refuses a table its load checks refuse. It then compares the query keys
 of each credential row with the host's plan of that row,
 `Table::credential_call`, which builds credential routes with an empty
-query: a key the row lists and the plan lacks fails the check. It does
-not run the request gate of http.rs; it holds the rows to the plan only.
+query: a key the row lists and the plan lacks fails the check. That
+test does not run the request gate of http.rs; it holds the rows to the
+plan only.
+
+Two tests more hold a change's diff, whose row shares its origin, method
+and path with the change's own read (`pulls.get`). The host's
+`Table::download` finds the diff's row for `code-host.diff` alone, and
+its `Data` refuses a parsed request of the diff's call and a stream of
+every other call that reads a change, and neither the other way round.
+Then the host's request gate, over a scripted wire and a made-up token,
+streams a 200 whole and writes nothing of a 406, and the token goes to
+the api origin alone: a redirect to any other place is refused, never
+followed.
 
 Then it runs `cargo test --locked -p tehas-adapter --lib
 host::plugin_host_check` in the clone's console/ workspace, with cargo's
@@ -50,15 +61,15 @@ else, and a folder that stands may hold an older clone or other work.
 the folder, so the cargo step can run elsewhere; the clone is then the
 caller's, and so is the build folder of that run, to remove (or, on an
 error, the check removes the clone itself). The check reaches the
-network for the branches, the clone and for the crates cargo fetches; it is no step
-of bin/verify, which reaches only the two pinned descriptions.
+network for the branches, the clone and the crates cargo fetches; it is
+no step of bin/verify, which reaches only the two pinned descriptions.
 
-Exit status: 0 when the host loads the table and plans its credential
-rows, with --stage-only when the files are staged, and with --copies-only
-when the copies are the factory's; cargo's status when the test fails; 2 when the
-flags do not go together, --factory stands, the commit is on no branch of
-the factory's own, or the clone, its commit, the copies, the staging or
-the start of cargo fails.
+Exit status: 0 when the host loads the table, plans its credential rows
+and holds the diff, with --stage-only when the files are staged, and with
+--copies-only when the copies are the factory's; cargo's status when a
+test fails; 2 when the flags do not go together, --factory stands, the
+commit is on no branch of the factory's own, or the clone, its commit,
+the copies, the staging or the start of cargo fails.
 """
 
 from __future__ import annotations
@@ -110,14 +121,24 @@ HOST_TEST = r"""//! Added by tehas-plugin-github's tools/host_check.py, in a thr
 //! `Table::load` against the entry's words the vetting tool copies from
 //! the plugin's manifest, and each credential row's query keys compared
 //! with the host's own plan of that row, `Table::credential_call`, which
-//! builds credential routes with an empty query. The request gate of
-//! http.rs is not run here.
+//! builds credential routes with an empty query. Then a change's diff,
+//! a download on the path of the change's own read: through the host's
+//! table and data, and through its request gate over a scripted wire.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use tehas_adapter_api::bindings::tehas::adapter::http as wh;
+use tehas_adapter_api::http::grant::{Credential, Grant};
+use tehas_adapter_api::http::wire::{Fault, Incoming, Keys, Outgoing, Wire};
+use tehas_adapter_api::http::Gate;
+use tehas_adapter_api::shim::Sinks;
 use tehas_core::plugin::{manifest, vetted};
+use tehas_ports::{At, Secret, Token};
 
-use super::{FromEntry, Table};
+use super::table_tests::given;
+use super::{limits, now_secs, Data, FromEntry, Table};
 
 const MANIFEST: &[u8] = include_bytes!("../../tests/plugin-host-check/tehas-plugin.json");
 const ROUTES: &[u8] = include_bytes!("../../tests/plugin-host-check/routes.json");
@@ -126,8 +147,9 @@ const OPERATIONS: &[u8] = include_bytes!("../../tests/plugin-host-check/operatio
 /// Any repository the instance names: the host fills the instance's words.
 const REPOSITORY: &str = "acme/widget";
 
-#[test]
-fn the_plugin_route_table_loads_through_the_host() {
+/// The plugin's table, loaded by the host against the words of the
+/// plugin's own manifest, and the reach it was loaded with.
+fn loaded() -> (Table, tehas_ports::Reach) {
     let m = manifest::read(MANIFEST, "github")
         .unwrap_or_else(|why| panic!("host-check: the manifest is refused: {}", why.join("; ")));
     let reach = m
@@ -163,7 +185,12 @@ fn the_plugin_route_table_loads_through_the_host() {
     };
     let table = Table::load(ROUTES, Some(OPERATIONS), &entry, Some(REPOSITORY))
         .unwrap_or_else(|why| panic!("host-check: the host refuses the route table: {why}"));
+    (table, reach)
+}
 
+#[test]
+fn the_plugin_route_table_loads_through_the_host() {
+    let (table, reach) = loaded();
     let routes: serde_json::Value =
         serde_json::from_slice(ROUTES).expect("host-check: routes.json is JSON");
     let mut refused = Vec::new();
@@ -222,6 +249,225 @@ fn the_plugin_route_table_loads_through_the_host() {
         refused.join("; ")
     );
     println!("host-check: the host loads the route table and plans its credential rows' query keys");
+}
+
+/// The path a change's read and its diff share.
+const PULL: &str = "/repos/{owner}/{repo}/pulls/{number}";
+
+/// The media type GitHub answers a diff to.
+const DIFF: &str = "application/vnd.github.diff";
+
+/// The made-up token the gate is lent.
+const TOKEN: &str = "host-check-token";
+
+/// The request the component builds for change 7, its read's and its
+/// diff's alike.
+fn change_seven() -> wh::Outbound {
+    wh::Outbound {
+        origin: "api".to_string(),
+        method: "GET".to_string(),
+        path: PULL.to_string(),
+        args: vec![("number".to_string(), "7".to_string())],
+        query: Vec::new(),
+        headers: Vec::new(),
+        body: None,
+    }
+}
+
+/// One request a scripted wire was handed: its address, its accepts, its
+/// token and the class it went under.
+type Saw = (String, Vec<String>, Option<String>, Credential);
+
+/// A wire that answers from a script and keeps what it was handed.
+struct Scripted {
+    answers: Mutex<VecDeque<(u16, Vec<(String, String)>, Vec<u8>)>>,
+    seen: Mutex<Vec<Saw>>,
+}
+
+struct Shared(Arc<Scripted>);
+
+impl Wire for Shared {
+    fn send(&mut self, out: &Outgoing<'_>) -> Result<Incoming, Fault> {
+        self.0.seen.lock().expect("one lock").push((
+            out.url.to_string(),
+            out.headers
+                .iter()
+                .filter(|(k, _)| k.eq_ignore_ascii_case("accept"))
+                .map(|(_, v)| v.clone())
+                .collect(),
+            out.credential.map(|t| t.secret.expose().to_string()),
+            out.class,
+        ));
+        let (status, headers, body) = self
+            .0
+            .answers
+            .lock()
+            .expect("one lock")
+            .pop_front()
+            .expect("host-check: a request past the script");
+        Ok(Incoming { status, headers, body, peer: None })
+    }
+    fn upstream(&self) -> bool {
+        false
+    }
+}
+
+struct Lent;
+
+impl Keys for Lent {
+    fn factory(&mut self, _: &str, _: Instant) -> Option<Token> {
+        Some(Token::new(Secret::new(TOKEN), At::new(now_secs() + 3600)))
+    }
+    fn secret_in(&self, bytes: &[u8]) -> bool {
+        bytes.windows(TOKEN.len()).any(|w| w == TOKEN.as_bytes())
+    }
+    fn longest_secret(&self) -> usize {
+        TOKEN.len()
+    }
+}
+
+#[test]
+fn the_diffs_row_makes_no_other_read_of_a_change_a_download() {
+    let (table, _) = loaded();
+    let routes: serde_json::Value =
+        serde_json::from_slice(ROUTES).expect("host-check: routes.json is JSON");
+    let methods = routes["methods"].as_object().expect("host-check: a methods map");
+    let mut reading = Vec::new();
+    for (name, entry) in methods {
+        let row = table.download(name, "api", "GET", PULL);
+        if name == "code-host.diff" {
+            assert_eq!(row.expect("host-check: the diff is a download").0, DIFF);
+        } else {
+            assert!(row.is_none(), "host-check: {name} takes the diff's row");
+        }
+        let operations = entry["operations"].as_array().expect("host-check: operations");
+        if operations.iter().any(|o| o == "pulls.get") {
+            reading.push(name.clone());
+        }
+    }
+    assert!(reading.iter().any(|n| n == "code-host.change"), "{reading:?}");
+
+    let table = Arc::new(table);
+    let wire = Arc::new(Scripted {
+        answers: Mutex::new(VecDeque::new()),
+        seen: Mutex::new(Vec::new()),
+    });
+    let route = |answer: &Result<wh::Answer, wh::Error>| {
+        matches!(answer, Err(wh::Error::Refused(wh::Rule::Route)))
+    };
+    // The data of no holder has no token, so a request its call's routes
+    // take is held before the wire, and one they do not is refused as
+    // off them.
+    for name in reading.iter().map(String::as_str).chain(["code-host.diff"]) {
+        let mut data = Data::with_wire(
+            "p",
+            "i",
+            Vec::new(),
+            Some(table.clone()),
+            Box::new(Shared(wire.clone())),
+            &[],
+            tehas_adapter_api::lend::Desk::new(limits().renew),
+        )
+        .expect("host-check: the data starts");
+        let args = given(&[("number", &["7"]), ("no", &["7"]), ("limit", &["1048576"])]);
+        data.enter(Some((name, &args)), At::new(now_secs() + 30));
+        let parsed = wh::Host::request(&mut data, change_seven());
+        let mut into = Vec::new();
+        let streamed = Sinks::request_sink(&mut data, change_seven(), 4096, &mut into);
+        let diff = name == "code-host.diff";
+        assert_eq!(route(&parsed), diff, "host-check: {name} parsed: {parsed:?}");
+        assert_eq!(route(&streamed), !diff, "host-check: {name} streamed: {streamed:?}");
+        assert!(into.is_empty());
+    }
+    assert!(wire.seen.lock().expect("one lock").is_empty());
+}
+
+/// The diff of change 7 asked through the host's gate, the wire
+/// answering `answers`: the gate's answer, what reached the caller's
+/// writer, and what the wire was handed.
+fn diffed(
+    limit: u64,
+    answers: Vec<(u16, Vec<(String, String)>, Vec<u8>)>,
+) -> (Result<wh::Answer, wh::Error>, Vec<u8>, Vec<Saw>) {
+    let (table, reach) = loaded();
+    let wire = Arc::new(Scripted {
+        answers: Mutex::new(answers.into()),
+        seen: Mutex::new(Vec::new()),
+    });
+    let grant = Grant::with_reach(table.origins.clone(), &[], &[], reach)
+        .expect("host-check: the grant is made");
+    let mut gate = Gate::new(
+        "p",
+        "i",
+        Some(REPOSITORY),
+        grant,
+        limits(),
+        Shared(wire.clone()),
+        Lent,
+    );
+    let args = given(&[("no", &["7"]), ("limit", &["1048576"])]);
+    let call = table
+        .call("code-host.diff", &args)
+        .expect("host-check: the diff is routed");
+    gate.begin(call, Instant::now() + Duration::from_secs(30), None)
+        .expect("host-check: the call begins");
+    let mut request = change_seven();
+    let (accept, size) = table
+        .download("code-host.diff", "api", "GET", PULL)
+        .expect("host-check: the diff is a download");
+    request.headers.push(("accept".to_string(), accept));
+    let mut into = Vec::new();
+    let got = gate.request_sink(request, limit.min(size), &mut into);
+    let seen = wire.seen.lock().expect("one lock").clone();
+    (got, into, seen)
+}
+
+#[test]
+fn the_diff_streams_and_its_token_follows_no_redirect() {
+    let bytes = b"diff --git a/a b/a\n".to_vec();
+    let first: Saw = (
+        "https://api.github.com/repos/acme/widget/pulls/7".to_string(),
+        vec![DIFF.to_string()],
+        Some(TOKEN.to_string()),
+        Credential::Factory,
+    );
+
+    let (got, into, seen) = diffed(u64::MAX, vec![(200, Vec::new(), bytes.clone())]);
+    assert_eq!(got.expect("host-check: the diff streams").status, 200);
+    assert_eq!(into, bytes);
+    assert_eq!(seen, [first.clone()]);
+
+    let (got, into, _) = diffed(4, vec![(200, Vec::new(), bytes.clone())]);
+    assert!(matches!(got, Err(wh::Error::TooLarge)), "host-check: {got:?}");
+    assert!(into.len() <= 4);
+
+    // GitHub's refusal of a diff past its own bounds: no byte of it is
+    // the caller's, and the shim reads the status as no answer.
+    let (got, into, seen) = diffed(u64::MAX, vec![(406, Vec::new(), b"{}".to_vec())]);
+    assert_eq!(got.expect("host-check: the status comes back").status, 406);
+    assert!(into.is_empty());
+    assert_eq!(seen.len(), 1);
+
+    for to in [
+        "https://patch-diff.githubusercontent.com/raw/acme/widget/pull/7.diff",
+        "https://codeload.github.com/repos/acme/widget/pulls/7",
+        "https://api.github.com/repositories/7001/pulls/7",
+        "https://api.github.com/repos/acme/gadget/pulls/7",
+        "https://example.invalid/repos/acme/widget/pulls/7",
+    ] {
+        let hop = vec![("location".to_string(), to.to_string())];
+        let (got, into, seen) = diffed(
+            u64::MAX,
+            vec![(302, hop, Vec::new()), (200, Vec::new(), bytes.clone())],
+        );
+        assert!(
+            matches!(got, Err(wh::Error::RefusedAfterSend(wh::Rule::Redirect))),
+            "host-check: {to}: {got:?}"
+        );
+        assert!(into.is_empty());
+        assert_eq!(seen, [first.clone()], "host-check: {to} was followed");
+    }
+    println!("host-check: the diff streams, and its token goes to the api origin alone");
 }
 """
 

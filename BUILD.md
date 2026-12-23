@@ -91,9 +91,10 @@ reads the released copy by its vetted hash alone.
    factory at the commit `crates/PROVENANCE` names, compiles nothing, and
    stops at a commit that is on neither the factory's `main` nor a `vX.Y`
    branch of it, at a link, and at a copy, the schema's too, that is not
-   byte for byte the factory's. Without the flag it goes on to load the route table through
-   the factory's host, which it builds. No workflow runs either, so run
-   them by hand on every commit that moves the copies.
+   byte for byte the factory's. Without the flag it goes on to load the
+   route table and the diff through the factory's host, which it builds.
+   No workflow runs either, so run them by hand on every commit that
+   moves the copies.
 
    The release profile aborts on a panic (`panic = "immediate-abort"`,
    which is why the manifest opens with its cargo-features line) and
@@ -301,11 +302,17 @@ the code host writes, open and serve the writes the methods map lists, except th
 `tests/replay/NOT_SERVED.md` names, each call held to its method's
 count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
-request; `tests/replay/NOT_SERVED.md` names each one. So do the methods
-world 3.1.0 added, until they are served: the code host's `diff` and
-`merge-ways`, its writes' `set-draft` and `merge-as`
-(tehas-app/tehas-plugin-github#372), and the opening of a `runs` handle
-(tehas-app/tehas-plugin-github#373). The site's
+request; `tests/replay/NOT_SERVED.md` names each one. So do these
+methods world 3.1.0 added, until they are served: the code host writes'
+`set-draft` and `merge-as` (tehas-app/tehas-plugin-github#372), and the
+opening of a `runs` handle (tehas-app/tehas-plugin-github#373). The
+two reads that world added to the code host answer. `diff` is a sink on the path of the
+pull request's own read, told apart from it by the call in flight and
+the row's `accept`; GitHub's 406 for a diff past its own bounds is no
+diff, and the host reads it as `Unread(Malformed)`. `merge-ways` reads
+three settings off the repository's read, and an answer that lacks any
+of them is `Refused(Unsupported)`: GitHub leaves them out for an account
+that may not see them. The site's
 `meter` has no row; `mark_name` answers the closed set from the
 committed word table (`src/table.rs`), and `marker_text` answers the
 words the component writes for a marker, the empty word only for one
