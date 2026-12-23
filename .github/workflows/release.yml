@@ -1,6 +1,6 @@
 # The release workflow (plugin standard std4 section 3a): on a v* tag on
 # the protected main, or an alpha or a beta on v22_riphub, where 2.0 is
-# made, it runs the gate of check.yml on the tagged commit, then the one build
+# made, or on v2.1, where 2.1 is made, it runs the gate of check.yml on the tagged commit, then the one build
 # command bin/build offline with the pinned toolchain, attests the
 # package, and attaches it as the release's one asset,
 # <name>-<tag>.plugin.tgz. A tag with a hyphen (v1.0.0-rc.1) makes a
@@ -140,18 +140,22 @@ jobs:
           persist-credentials: false
           # The tag's commit is checked against main's history.
           fetch-depth: 0
-      - name: the tag names this commit, on main, or an alpha or a beta on v22_riphub
+      - name: the tag names this commit, on main, or an alpha or a beta on v2.1 or v22_riphub
         env:
           TAG: ${{ github.ref_name }}
           PRE: ${{ needs.kind.outputs.skip-proofs }}
         run: |
-          git fetch --no-tags origin main v22_riphub
+          git fetch --no-tags origin main v2.1 v22_riphub
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
-          # An rc and a final stand on main. An alpha or a beta of 2.0 may
-          # stand on v22_riphub, the branch it is made on.
+          # An rc and a final stand on main. An alpha or a beta may
+          # stand on the branch it is made on too: v2.1 for 2.1, v22_riphub
+          # for 2.0.
           if ! git merge-base --is-ancestor HEAD origin/main; then
-            [ "$PRE" = true ] && git merge-base --is-ancestor HEAD origin/v22_riphub || {
-              echo "$TAG is not on main, nor an alpha or a beta on v22_riphub" >&2
+            [ "$PRE" = true ] && {
+              git merge-base --is-ancestor HEAD origin/v2.1 ||
+                git merge-base --is-ancestor HEAD origin/v22_riphub
+            } || {
+              echo "$TAG is not on main, nor an alpha or a beta on v2.1 or v22_riphub" >&2
               exit 1
             }
           fi
