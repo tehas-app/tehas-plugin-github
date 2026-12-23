@@ -193,7 +193,7 @@ pub struct Board {
 }
 
 /// The runs of the code host's automation, read only. The site does not
-/// serve them yet (tehas-app/tehas-plugin-github#372): the opening is
+/// serve them yet (tehas-app/tehas-plugin-github#373): the opening is
 /// refused, so the host holds no handle, and every read refuses too.
 #[derive(Default)]
 pub struct Runs {

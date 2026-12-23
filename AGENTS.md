@@ -14,7 +14,8 @@ the world as byte copies of the factory's `adapter.wit`,
 `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
 `http` import of tehas-factory#4335; the operations the world added
 since answer `Refused(Unsupported)` until
-tehas-app/tehas-plugin-github#372. The
+tehas-app/tehas-plugin-github#372 and, for the runs,
+tehas-app/tehas-plugin-github#373. The
 component is built here from `src/` by the one build command,
 `bin/build`, to the recipe in `BUILD.md`. `dist/` is
 built, never tracked: the release workflow runs `bin/build` on the
@@ -69,7 +70,8 @@ The departures this repository takes (their reasons are in
   `proofs` jobs install the pinned Kani, its bundle checked by sha256,
   and fetch the locked crates, and the proofs run offline. Past its
   checkout, the release workflow makes four calls of its own: it
-  fetches `main` from GitHub to check the tag is on it, asks GitHub
+  fetches every branch from GitHub to check the tag is on `main`, or an
+  alpha or a beta on the branch of its version, asks GitHub
   whether a release of the tag exists, signs the build provenance with
   Sigstore's public instance and stores it with GitHub, and creates the
   release on GitHub with its one asset. The `package` job also
