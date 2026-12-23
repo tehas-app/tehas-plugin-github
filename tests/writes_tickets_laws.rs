@@ -3469,6 +3469,31 @@ fn waiting_more(numbers: &[u64]) -> Result<Answer, Error> {
     })
 }
 
+/// One page of a waiting list of a hundred to a page, the Link
+/// promising page `next` where one follows, as GitHub pages it.
+fn waiting_paged(numbers: &[u64], next: Option<u32>) -> Result<Answer, Error> {
+    let list: Vec<Value> = numbers
+        .iter()
+        .map(|n| serde_json::json!({ "id": 3_001_230_000u64 + n, "number": n }))
+        .collect();
+    let headers = next
+        .map(|n| {
+            vec![(
+                "link".to_string(),
+                format!(
+                    "<https://api.github.com/repositories/7001/issues/7/dependencies/blocked_by?per_page=100&page={n}>; rel=\"next\", \
+                     <https://api.github.com/repositories/7001/issues/7/dependencies/blocked_by?per_page=100&page={n}>; rel=\"last\""
+                ),
+            )]
+        })
+        .unwrap_or_default();
+    Ok(Answer {
+        status: 200,
+        headers,
+        body: Value::Array(list).to_string().into_bytes(),
+    })
+}
+
 /// The item the laws ask: a ticket by its number.
 fn ticket_on(n: &str) -> wit::Item {
     wit::Item::Ticket(key(n))
@@ -3557,11 +3582,12 @@ fn a_wait_begun_reads_both_issues_and_posts_the_figure_the_other_answered() {
     }
 }
 
-/// What a ticket waits on is answered thirty to a page: a Link that
-/// promises another page says the site holds more waits than this
-/// answer gives, and the read is the ports' `Unread(Cut)`, past the
-/// cap — a wait beyond the cap is never told as gone, and nothing is
-/// sent on a half-read list.
+/// What a ticket waits on is read a page at a time while a Link
+/// promises another page: a list that still promises more past the ten
+/// pages one read walks says the site holds more waits than the read
+/// took, and the read is the ports' `Unread(Cut)`, past the cap — a
+/// wait beyond the cap is never told as gone, and nothing is sent on a
+/// half-read list.
 #[test]
 fn a_waiting_list_the_site_promises_more_of_is_cut_and_never_told_gone() {
     let m = mapping();
@@ -3576,10 +3602,81 @@ fn a_waiting_list_the_site_promises_more_of_is_cut_and_never_told_gone() {
         Err(Outcome::Unread(Unread::Cut)),
         "the empty page of a promised longer list says nothing of the waits past it"
     );
+    let mut walked = vec![GET, GET];
+    walked.extend([BLOCKED_BY; 10]);
     assert_eq!(
         fake.operations(),
-        [GET, GET, BLOCKED_BY],
-        "the walk stops at the cut list, nothing posts"
+        walked,
+        "the walk stops at the cut list past its ten pages, nothing posts"
+    );
+}
+
+/// What a ticket waits on is read past its first page
+/// (tehas-app/tehas-plugin-github#314): each page asks a hundred by
+/// `per_page` and `page`, and while the Link promises a next page the
+/// read walks on, so a wait that stands on the second page is a wait
+/// already there, and nothing is sent. The other issue's list is read
+/// from its first page.
+#[test]
+fn a_waiting_list_past_its_first_page_is_read_whole() {
+    let m = mapping();
+    let first: Vec<u64> = (100..200).collect();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, WAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting_paged(&first, Some(2)))
+        .on(BLOCKED_BY, waiting(&[12]))
+        .on(BLOCKED_BY, waiting(&[]));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::wait_on(&mut w, &key("7"), &ticket_on("12")),
+        Ok(()),
+        "the wait on the second page is already there"
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, BLOCKED_BY],
+        "two pages of the ticket's list, one of the other's, nothing posts"
+    );
+    let pages: Vec<Vec<(String, String)>> = fake
+        .of(BLOCKED_BY)
+        .iter()
+        .map(|r| r.query.clone())
+        .collect();
+    let page = |n: &str| {
+        vec![
+            ("per_page".to_string(), "100".to_string()),
+            ("page".to_string(), n.to_string()),
+        ]
+    };
+    assert_eq!(pages, [page("1"), page("2"), page("1")]);
+}
+
+/// A list read past its first page keeps its waits whole: the stop of
+/// a wait that stands on the second page takes it off, by the figure
+/// of the other issue's read.
+#[test]
+fn a_wait_on_the_second_page_is_taken_off() {
+    let m = mapping();
+    let first: Vec<u64> = (100..200).collect();
+    let mut fake = Fake::new(&m)
+        .under(&[GET, BLOCKED_BY, UNWAIT])
+        .on(GET, answer(200, "issue-7.json"))
+        .on(GET, answer(200, "issue-12.json"))
+        .on(BLOCKED_BY, waiting_paged(&first, Some(2)))
+        .on(BLOCKED_BY, waiting(&[12]))
+        .on(BLOCKED_BY, waiting(&[]))
+        .on(UNWAIT, answer(200, "issue-7.json"));
+    let mut w = Writer::new(&mut fake, Some(&m), None, wait_words("7", "12"));
+    assert_eq!(
+        writes_tickets::stop_waiting(&mut w, &key("7"), &ticket_on("12")),
+        Ok(())
+    );
+    assert_eq!(
+        fake.operations(),
+        [GET, GET, BLOCKED_BY, BLOCKED_BY, BLOCKED_BY, UNWAIT],
+        "the wait found on the second page is taken off"
     );
 }
 

@@ -134,6 +134,10 @@ const UNWAIT: &str = "issues.unwait";
 const NOTES: &str = "tickets.notes";
 /// The notes the settle of a note reads on one page.
 const PAGE: u64 = 100;
+/// What an issue waits on, asked a page at a time: GitHub's most.
+const WAIT_PAGE: u64 = 100;
+/// The most pages of one issue's waits one read walks.
+const WAIT_PAGES_MAX: usize = 10;
 /// How many issues the walk past a wait's removes goes: the waits of
 /// more issues than this are `Unread(Cut)` (the industry walks one
 /// page at a time and cuts past it, link_writes.rs:438).
@@ -988,16 +992,8 @@ pub fn wait_on<T: Transport>(
     let theirs = w
         .read(ISSUE, &issue_call(&on_no), |_, _, b| item_id_of(b, &on_no))
         .map_err(unsent)?;
-    let mine_waits = w
-        .read(BLOCKED_BY, &issue_call(&no), |_, h, b| {
-            blocked_by_of(h, b, &home)
-        })
-        .map_err(unsent)?;
-    let theirs_waits = w
-        .read(BLOCKED_BY, &issue_call(&on_no), |_, h, b| {
-            blocked_by_of(h, b, &home)
-        })
-        .map_err(unsent)?;
+    let mine_waits = waits_of(w, &no, &home).map_err(unsent)?;
+    let theirs_waits = waits_of(w, &on_no, &home).map_err(unsent)?;
     // The decimals `ticket_number` holds, never 0: the figures of the
     // two issues, held against the lists whole. The walk looks for the
     // waiting issue among what the other waits on: reaching it would
@@ -1069,16 +1065,8 @@ pub fn stop_waiting<T: Transport>(
     let theirs = w
         .read(ISSUE, &issue_call(&on_no), |_, _, b| item_id_of(b, &on_no))
         .map_err(unsent)?;
-    let mine_waits = w
-        .read(BLOCKED_BY, &issue_call(&no), |_, h, b| {
-            blocked_by_of(h, b, &home)
-        })
-        .map_err(unsent)?;
-    let _ = w
-        .read(BLOCKED_BY, &issue_call(&on_no), |_, h, b| {
-            blocked_by_of(h, b, &home)
-        })
-        .map_err(unsent)?;
+    let mine_waits = waits_of(w, &no, &home).map_err(unsent)?;
+    let _ = waits_of(w, &on_no, &home).map_err(unsent)?;
     // The decimals `ticket_number` holds, never 0: the wait is there
     // only when the other issue stands in the ticket's own list.
     let blocking = on_no.parse::<u64>().map_err(|_| invalid())?;
@@ -1136,8 +1124,7 @@ fn no_loop_of_waits<T: Transport>(
         }
         let mut next = Vec::new();
         for number in frontier {
-            let call = issue_call(&number.to_string());
-            match w.read(BLOCKED_BY, &call, |_, h, b| blocked_by_of(h, b, home)) {
+            match waits_of(w, &number.to_string(), home) {
                 Ok(list) => next.extend(list),
                 Err(Outcome::NotFound) => {}
                 Err(o) => return Err(unsent(o)),
@@ -1147,22 +1134,40 @@ fn no_loop_of_waits<T: Transport>(
     }
 }
 
-/// The issues an answer lists as what an issue waits on, by their
+/// What the issue `number` waits on, by number, read whole: a page of
+/// [`WAIT_PAGE`] at a time by `per_page` and `page`, walking on while
+/// the Link promises a next page, up to [`WAIT_PAGES_MAX`] pages; a
+/// list still promising more past them is the ports' `Unread(Cut)`,
+/// never the pages read told as all its waits. Each page is read by
+/// [`blocked_by_of`], and every failure of a page is its outcome.
+fn waits_of<T: Transport>(w: &mut Writer<'_, T>, number: &str, home: &str) -> Did<Vec<u64>> {
+    let mut numbers = Vec::new();
+    for page in 1..=WAIT_PAGES_MAX {
+        let mut call = issue_call(number);
+        call.query = vec![
+            ("per_page".to_string(), WAIT_PAGE.to_string()),
+            ("page".to_string(), page.to_string()),
+        ];
+        let (listed, more) = w.read(BLOCKED_BY, &call, |_, h, b| {
+            Ok((blocked_by_of(b, home)?, promises_more(h)))
+        })?;
+        numbers.extend(listed);
+        if !more {
+            return Ok(numbers);
+        }
+    }
+    Err(Outcome::Unread(Unread::Cut))
+}
+
+/// The issues one page lists as what an issue waits on, by their
 /// numbers: a member of another repository (its `repository` object or
 /// its `repository_url` says so, [`named_home`]) is no wait of this
 /// project's ticket and is left out — numbers are only unique within
 /// one repository, and a wait is held by owner, name and number
 /// together; a member whose repository is of no shape GitHub gives is
-/// left out alone, never the list. The route answers the first
-/// thirty by default: a Link that promises a next page says the site
-/// holds more waits than this answer gives, which the port tells as
-/// `Unread(Cut)`, past the cap, never as a wait gone. An answer that
-/// is no list, or holds a member whose number does not read, is
-/// `Unread(Malformed)`.
-fn blocked_by_of(headers: &[(String, String)], body: &[u8], home: &str) -> Did<Vec<u64>> {
-    if promises_more(headers) {
-        return Err(Outcome::Unread(Unread::Cut));
-    }
+/// left out alone, never the list. An answer that is no list, or holds
+/// a member whose number does not read, is `Unread(Malformed)`.
+fn blocked_by_of(body: &[u8], home: &str) -> Did<Vec<u64>> {
     let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
     let list = v.as_array().ok_or_else(malformed)?;
     let mut numbers = Vec::with_capacity(list.len());
