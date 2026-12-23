@@ -982,18 +982,36 @@ pub(crate) fn read_markers(body: &str) -> (String, Vec<wit_site::Marker>) {
 /// [`read_markers`] reads them.
 pub fn read_markers_of(body: &str, item: Option<u64>) -> (String, Vec<wit_site::Marker>) {
     let lines = lines(body);
-    let dead = dead(body, &lines);
-    let mut found = wrapped(body, &lines, &dead, item);
-    found.extend(bare(body, &lines, &dead, &found, item));
+    let (spans, markers) = found_of(body, &lines, item);
+    (without(body, &lines, &spans), markers)
+}
+
+/// Where each marker [`read_markers_of`] takes out of the text of
+/// `body` stands, in order: the one reading, so an edit that keeps the
+/// markers where they stood takes the same bytes out as the read did.
+pub(crate) fn spans_of(body: &str, item: Option<u64>) -> Vec<(usize, usize)> {
+    found_of(body, &lines(body), item).0
+}
+
+/// The spans [`read_markers_of`] takes out of the text and the markers
+/// it reads, both in the order they stand.
+fn found_of(
+    body: &str,
+    lines: &[Line],
+    item: Option<u64>,
+) -> (Vec<(usize, usize)>, Vec<wit_site::Marker>) {
+    let dead = dead(body, lines);
+    let mut found = wrapped(body, lines, &dead, item);
+    found.extend(bare(body, lines, &dead, &found, item));
     // Industry's own markers, read beside the factory's rows and ordered
     // with them by position (v2.1.3 marker_text.rs, `placed`).
-    found.extend(hold(body, &lines));
-    found.extend(fingerprints(body, &lines, &dead));
+    found.extend(hold(body, lines));
+    found.extend(fingerprints(body, lines, &dead));
     found.sort_by_key(|f| f.at);
     let spans: Vec<(usize, usize)> = found.iter().filter_map(|f| f.span).collect();
     let mut markers: Vec<wit_site::Marker> = found.into_iter().filter_map(|f| f.marker).collect();
     twice(&mut markers);
-    (without(body, &lines, &spans), markers)
+    (spans, markers)
 }
 
 /// Where each other item's marker stands in `body` read as a text of

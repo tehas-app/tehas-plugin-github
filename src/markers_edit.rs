@@ -419,15 +419,20 @@ pub fn written_field(text: &str, markers: &[wit_site::Marker], item: u64) -> Did
 /// as the read trims it (tehas-app/tehas-plugin-github#328). An
 /// unreadable marker of the item, alone on its line, is kept as the
 /// site's bytes where it stood, as no call names it
-/// (tehas-app/tehas-plugin-github#344).
+/// (tehas-app/tehas-plugin-github#344). Where markers of the item stand
+/// amid the text, the text the read gave does not stand in the body in
+/// one piece: each marker stays where it stood and the new text goes
+/// around it in slices cut at its line ends ([`amid`];
+/// tehas-app/tehas-plugin-github#353), a departure from the factory's
+/// `markers::edit`, which refuses that body.
 /// `Refused(Invalid)`: a body that does not parse
 /// (a marker sharing its line with text, a marker of no kind the table
 /// has or of another item, marker syntax in the text outside code), what
 /// [`guard_edit`] refuses, and a result with more of our wrappers than its
 /// markers; `Refused(Unsupported)`: a marker set of another item, a
-/// second marker that would be the first line, a text to replace that
-/// does not stand in the body in one piece, a result that does not read
-/// back as asked.
+/// second marker that would be the first line, a marker set in place
+/// amid a text that goes in slices, a result that does not read back as
+/// asked.
 pub fn edited(
     body: &str,
     text: Option<&str>,
@@ -517,7 +522,10 @@ pub fn guard_text_of(text: &str, item: u64) -> Did<()> {
 /// - Where other items' markers stand, each one `text` holds is one the
 ///   stored body holds, as often, or the text forges it:
 ///   `Refused(Invalid)`. The text the read gave is replaced where it
-///   stands once in the body, the rest kept as the site's bytes; the
+///   stands once in the body, the rest kept as the site's bytes; where
+///   the item's own markers stand amid it, each stays where it stood and
+///   the new text goes around them in slices cut at its line ends
+///   ([`amid`], tehas-app/tehas-plugin-github#353); the
 ///   whole must read back as `text`, trimmed as the read trims it, and
 ///   the same markers, or it is `Refused(Unsupported)`.
 pub fn edit_text(body: &str, text: &str, item: u64) -> Did<Option<(String, Field)>> {
@@ -557,13 +565,29 @@ pub fn edit_text(body: &str, text: &str, item: u64) -> Did<Option<(String, Field
     if kept(text) == stored {
         return Ok(None);
     }
-    let s = once(body, &stored).ok_or_else(unsupported)?;
-    let e = s + stored.len();
-    let out = Composed(vec![
-        Part::Site(body[..s].to_string()),
-        Part::Call(text.to_string()),
-        Part::Site(body[e..].to_string()),
-    ]);
+    let (s, e, middle) = match once(body, &stored) {
+        Some(s) => (s, s + stored.len(), vec![Part::Call(text.to_string())]),
+        None => {
+            // The item's own markers stand amid the text: each stays
+            // where it stood, the new text around them ([`amid`]).
+            let units = own_units(body, item).ok_or_else(unsupported)?;
+            let lines: Vec<(usize, usize)> = units.iter().map(|(s, _, n, _)| (*s, *n)).collect();
+            let (s, e, laid) = amid(body, &stored, &lines, text).ok_or_else(unsupported)?;
+            let unit = |k: usize| match units.get(k) {
+                Some((start, end, _, eol)) => {
+                    let mut parts = vec![Part::Site(body[*start..*end].to_string())];
+                    parts.extend(eol.map(|e| Part::Word(e.word())));
+                    parts
+                }
+                None => Vec::new(),
+            };
+            (s, e, lay(text, &laid, unit)?)
+        }
+    };
+    let mut parts = vec![Part::Site(body[..s].to_string())];
+    parts.extend(middle);
+    parts.push(Part::Site(body[e..].to_string()));
+    let out = Composed(parts);
     let bytes = out.bytes();
     if bytes == body {
         return Ok(None);
@@ -597,6 +621,10 @@ pub(crate) fn guard_edit(text: Option<&str>, edit: &wit_site::MarkerEdit) -> Did
 #[derive(Clone, Debug)]
 enum Part {
     Call(String),
+    /// A slice of the call's text, cut at a line end, that goes with
+    /// the other slices of that text around kept bytes
+    /// (`writes_rest::Piece::Cut`).
+    Cut(String),
     Site(String),
     Word(&'static str),
 }
@@ -604,7 +632,7 @@ enum Part {
 impl Part {
     fn text(&self) -> &str {
         match self {
-            Part::Call(s) | Part::Site(s) => s,
+            Part::Call(s) | Part::Cut(s) | Part::Site(s) => s,
             Part::Word(w) => w,
         }
     }
@@ -613,6 +641,7 @@ impl Part {
     fn cut(&self, a: usize, b: usize) -> Part {
         match self {
             Part::Call(s) => Part::Call(s[a..b].to_string()),
+            Part::Cut(s) => Part::Cut(s[a..b].to_string()),
             Part::Site(s) => Part::Site(s[a..b].to_string()),
             Part::Word(w) => {
                 let w: &'static str = w;
@@ -627,6 +656,7 @@ impl Part {
     fn piece(&self) -> Piece {
         match self {
             Part::Call(s) => Piece::Given(s.clone()),
+            Part::Cut(s) => Piece::Cut(s.clone()),
             Part::Site(s) => Piece::Kept(s.clone()),
             Part::Word(w) => Piece::Word(w),
         }
@@ -842,8 +872,16 @@ fn words_on(m: &wit_site::Marker, inner: Option<(Eol, Eol)>) -> Option<String> {
 struct Parsed {
     stored: String,
     slots: Vec<Slot>,
+    /// For each slot, the lines it stands on: from where its first line
+    /// starts to where the line after its last starts, and the line end
+    /// of its last line.
+    units: Vec<Unit>,
     rope: Composed,
 }
+
+/// The lines a marker stands on in a body: where the first starts,
+/// where the line after the last starts, and the last one's line end.
+type Unit = (usize, usize, Option<Eol>);
 
 /// A marker of a body being edited: the marker, the bytes it stands on,
 /// and whether it is still there (markers.rs:484).
@@ -865,6 +903,7 @@ fn parse(body: &str, item: u64) -> Did<Parsed> {
     let live = live_starts(body);
     let mut marks = read.into_iter();
     let mut slots = Vec::new();
+    let mut units = Vec::new();
     let mut parts = Vec::new();
     let mut i = 0;
     while let Some(&(start, end, eol)) = lines.get(i) {
@@ -890,6 +929,7 @@ fn parse(body: &str, item: u64) -> Did<Parsed> {
             parts.push(Part::Site(words.to_string()));
             parts.extend(eol.map(|e| Part::Word(e.word())));
             slots.push((m, Part::Site(words.to_string()), (start, end), true));
+            units.push((start, end + eol.map_or(0, |e| e.word().len()), eol));
             i += 1;
             continue;
         }
@@ -922,6 +962,7 @@ fn parse(body: &str, item: u64) -> Did<Parsed> {
         parts.push(Part::Site(words.clone()));
         parts.extend(after.map(|e| Part::Word(e.word())));
         slots.push((m, Part::Site(words), span, true));
+        units.push((start, next, after));
         i = last + 1;
     }
     let rope = Composed(parts);
@@ -931,6 +972,7 @@ fn parse(body: &str, item: u64) -> Did<Parsed> {
     Ok(Parsed {
         stored,
         slots,
+        units,
         rope,
     })
 }
@@ -943,7 +985,13 @@ fn parse(body: &str, item: u64) -> Did<Parsed> {
 /// line ends read kept and the line ends added a LF, as in-tree adds
 /// them. The parts it leaves are the call's words, the code's words,
 /// the item's own text and markers rendered from their typed values;
-/// None when the body would not change.
+/// None when the body would not change. One departure, counted: where
+/// the item's markers stand amid the text, which `markers::edit`
+/// refuses, each stays where it stood and the new text goes around them
+/// in slices cut at its line ends ([`amid`];
+/// tehas-app/tehas-plugin-github#353); a marker dropped there goes with
+/// its own lines alone, and the result is held to read back as asked
+/// like any other.
 fn edit_parts(
     body: &str,
     text: Option<&str>,
@@ -954,9 +1002,14 @@ fn edit_parts(
     let Parsed {
         stored,
         mut slots,
+        units,
         rope,
     } = parse(body, item)?;
     let mut cuts: Vec<(usize, usize, Vec<Part>)> = Vec::new();
+    // Where the text the read gave does not stand whole in the body, the
+    // markers amid it stay and the new text goes around them
+    // ([`amid`]): the bytes it takes, and how it lays them out.
+    let mut around: Option<(usize, usize, Vec<Amid>)> = None;
     let mut lead: Option<Placed> = None;
     let mut tail: Vec<Placed> = Vec::new();
     match text {
@@ -980,19 +1033,35 @@ fn edit_parts(
             }
         }
         Some(t) => {
-            let s = once(body, &stored).ok_or_else(unsupported)?;
-            let e = s + stored.len();
-            if slots.iter().any(|(_, _, (a, b), _)| s < *b && *a < e) {
-                return Err(unsupported());
+            let whole = once(body, &stored)
+                .map(|s| (s, s + stored.len()))
+                .filter(|(s, e)| !slots.iter().any(|(_, _, (a, b), _)| s < b && a < e));
+            match whole {
+                Some((s, e)) => cuts.push((s, e, vec![Part::Call(t.to_string())])),
+                None => {
+                    let lines: Vec<(usize, usize)> =
+                        units.iter().map(|(s, n, _)| (*s, *n)).collect();
+                    around = Some(amid(body, &stored, &lines, t).ok_or_else(unsupported)?);
+                }
             }
-            cuts.push((s, e, vec![Part::Call(t.to_string())]));
         }
         None => {}
     }
+    // The slots that stand amid the text the new text goes around: they
+    // are laid out with it, not cut on their own.
+    let inner: Vec<bool> = (0..slots.len())
+        .map(|k| {
+            around.as_ref().is_some_and(|(_, _, laid)| {
+                laid.iter().any(|a| matches!(a, Amid::Unit(u) if *u == k))
+            })
+        })
+        .collect();
     for (kind, key) in &edit.drop {
-        for (m, _, span, live) in slots.iter_mut() {
+        for (k, (m, _, span, live)) in slots.iter_mut().enumerate() {
             if *live && same_kind(m, kind) && key_of(m) == *key {
-                cuts.push(take_out(body, *span));
+                if !inner[k] {
+                    cuts.push(take_out(body, *span));
+                }
                 *live = false;
             }
         }
@@ -1002,19 +1071,23 @@ fn edit_parts(
         if of_another(set, item) {
             return Err(unsupported());
         }
-        let old = slots.iter_mut().find(|(m, _, _, live)| {
+        let old = slots.iter_mut().enumerate().find(|(_, (m, _, _, live))| {
             *live && kind_of(m) == kind_of(set) && key_of(m) == key_of(set)
         });
         match old {
-            Some((m, _, _, _)) if words_of_marker(m) == words_of_marker(set) => {}
-            Some((m, w, (s, e), _)) if !matches!(set, wit_site::Marker::LastAttempt(_)) => {
-                cuts.push((*s, *e, vec![words.clone()]));
+            Some((_, (m, _, _, _))) if words_of_marker(m) == words_of_marker(set) => {}
+            Some((k, (m, w, (s, e), _))) if !matches!(set, wit_site::Marker::LastAttempt(_)) => {
+                if !inner[k] {
+                    cuts.push((*s, *e, vec![words.clone()]));
+                }
                 *m = set.clone();
                 *w = words;
             }
             old => {
-                if let Some((_, _, span, live)) = old {
-                    cuts.push(take_out(body, *span));
+                if let Some((k, (_, _, span, live))) = old {
+                    if !inner[k] {
+                        cuts.push(take_out(body, *span));
+                    }
                     *live = false;
                 }
                 if leads(set) {
@@ -1028,6 +1101,17 @@ fn edit_parts(
                 }
             }
         }
+    }
+    if let Some((s, e, laid)) = around {
+        let unit = |k: usize| match (slots.get(k), units.get(k)) {
+            (Some((_, words, _, true)), Some((_, _, eol))) => {
+                let mut parts = vec![words.clone()];
+                parts.extend(eol.map(|e| Part::Word(e.word())));
+                parts
+            }
+            _ => Vec::new(),
+        };
+        cuts.push((s, e, lay(text.unwrap_or_default(), &laid, unit)?));
     }
     // The cuts from the end of the body back, none over another.
     cuts.sort_by_key(|c| std::cmp::Reverse(c.0));
@@ -1109,6 +1193,177 @@ fn edit_parts(
         return Err(invalid());
     }
     Ok(Some(out))
+}
+
+/// One step of a new text laid out around the markers that stood amid
+/// the old one: a slice of the new text, its bytes `a..b`, a marker's
+/// lines, by its index, or a line end of the code's own where a marker
+/// follows a last line that has none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Amid {
+    Text(usize, usize),
+    Unit(usize),
+    End,
+}
+
+/// The new text `t` laid out around the markers that stand amid the
+/// text `stored` the read of `body` gave (tehas-app/tehas-plugin-github#353):
+/// the bytes `s..e` of the body it takes, and its steps.
+///
+/// `units` are the lines each marker of the item stands on, in order,
+/// from where its first line starts to where the line after its last
+/// starts; the read drops them and keeps every other byte, so the body
+/// without them, trimmed as the read trims, is `stored`. Each marker is
+/// anchored at the line of `stored` it was dropped before. The lines of
+/// `stored` and of `t` are compared by their words, the line end aside:
+/// a marker anchored in the unchanged leading lines stays at its line, one
+/// in the unchanged trailing lines moves with them, and the markers
+/// anchored inside the changed lines go, in their order, to the start of
+/// the change. The markers before the text and after it are not taken.
+/// So `t` goes in slices cut only at its line ends, each marker exactly
+/// once, in the order it stood. None where the units do not give
+/// `stored` back, or an anchor stands on no line start of it: the caller
+/// refuses.
+fn amid(
+    body: &str,
+    stored: &str,
+    units: &[(usize, usize)],
+    t: &str,
+) -> Option<(usize, usize, Vec<Amid>)> {
+    // The text of the body: every byte outside the units, each with
+    // where it stands in the body, and where each unit stood in it.
+    let mut text = String::new();
+    let mut at: Vec<usize> = Vec::new();
+    let mut anchors = Vec::new();
+    let mut from = 0;
+    for &(s, e) in units {
+        if s < from || e < s || e > body.len() {
+            return None;
+        }
+        text.push_str(body.get(from..s)?);
+        at.extend(from..s);
+        anchors.push(text.len());
+        from = e;
+    }
+    text.push_str(body.get(from..)?);
+    at.extend(from..body.len());
+    if kept(&text) != stored {
+        return None;
+    }
+    let (a, b) = kept_range(&text);
+    let (s, e) = (*at.get(a)?, at.get(b.checked_sub(1)?)? + 1);
+    let old = lines_of(stored);
+    let new = lines_of(t);
+    let (n, m) = (old.len(), new.len());
+    let same = |i: usize, j: usize| stored[old[i].0..old[i].1] == t[new[j].0..new[j].1];
+    let mut p = 0;
+    while p < n.min(m) && same(p, p) {
+        p += 1;
+    }
+    let mut q = 0;
+    while q < n.min(m) - p && same(n - 1 - q, m - 1 - q) {
+        q += 1;
+    }
+    let next = |j: usize| match j {
+        0 => 0,
+        j => new[j - 1].1 + new[j - 1].2.map_or(0, |e| e.word().len()),
+    };
+    let mut laid = Vec::new();
+    let mut run = 0;
+    let mut ended = false;
+    for (k, x) in anchors.into_iter().enumerate() {
+        if x <= a || x >= b {
+            continue;
+        }
+        let g = old.iter().position(|l| a + l.0 == x)?;
+        let to = match g {
+            g if g <= p => g,
+            g if g >= n - q => g + m - n,
+            _ => p,
+        };
+        let cut = next(to);
+        if cut > run {
+            laid.push(Amid::Text(run, cut));
+            run = cut;
+        }
+        if cut > 0 && cut == t.len() && !t.ends_with(['\n', '\r']) && !ended {
+            laid.push(Amid::End);
+            ended = true;
+        }
+        laid.push(Amid::Unit(k));
+    }
+    if run < t.len() {
+        laid.push(Amid::Text(run, t.len()));
+    }
+    Some((s, e, laid))
+}
+
+/// The parts of the steps `laid` of the new text `t` ([`amid`]): the
+/// text whole where it goes in one slice, else each slice a cut of it;
+/// each marker's parts as `unit` gives them, none for one dropped; a
+/// line end of the code's own. A word of the call between two cuts, a
+/// marker set in place amid the text, is `Refused(Unsupported)`: the
+/// writer takes only kept bytes and the code's words between the cuts.
+fn lay(t: &str, laid: &[Amid], unit: impl Fn(usize) -> Vec<Part>) -> Did<Vec<Part>> {
+    let slices = laid.iter().filter(|a| matches!(a, Amid::Text(..))).count();
+    let mut parts = Vec::new();
+    for step in laid {
+        match step {
+            Amid::Text(a, b) if slices == 1 && (*a, *b) == (0, t.len()) => {
+                parts.push(Part::Call(t.to_string()))
+            }
+            Amid::Text(a, b) => parts.push(Part::Cut(t[*a..*b].to_string())),
+            Amid::Unit(k) => parts.extend(unit(*k)),
+            Amid::End => parts.push(Part::Word("\n")),
+        }
+    }
+    let cuts: Vec<usize> = (0..parts.len())
+        .filter(|i| matches!(parts[*i], Part::Cut(_)))
+        .collect();
+    if let (Some(&first), Some(&last)) = (cuts.first(), cuts.last()) {
+        if parts[first..last]
+            .iter()
+            .any(|p| matches!(p, Part::Call(_)))
+        {
+            return Err(Outcome::Refused(Refusal::Unsupported));
+        }
+    }
+    Ok(parts)
+}
+
+/// The lines a marker the read drops stands on: where its first line
+/// starts, where its words end on its last, where the line after starts,
+/// and its last line's line end.
+type OwnUnit = (usize, usize, usize, Option<Eol>);
+
+/// The lines each marker of the item `item` stands on in `body`, as the
+/// read takes it out of the text ([`crate::reads_rest::spans_of`]): where
+/// its first line starts, where its words end on its last, where the line
+/// after starts, and its last line's line end. None where a marker shares
+/// a line with text, which the read keeps, not drops.
+fn own_units(body: &str, item: u64) -> Option<Vec<OwnUnit>> {
+    let lines = lines_of(body);
+    let next = |(_, end, eol): (usize, usize, Option<Eol>)| end + eol.map_or(0, |e| e.word().len());
+    let mut units: Vec<OwnUnit> = Vec::new();
+    for (s, e) in crate::reads_rest::spans_of(body, Some(item)) {
+        let first = *lines.iter().find(|l| l.0 <= s && s < next(**l))?;
+        let last = *lines
+            .iter()
+            .find(|l| l.0 < e.max(s + 1) && e.max(s + 1) <= next(**l))?;
+        let before = body.get(first.0..s)?;
+        let after = body.get(e.min(last.1)..last.1)?;
+        if !before.trim().is_empty() || !after.trim().is_empty() {
+            return None;
+        }
+        match units.last_mut() {
+            Some(u) if u.0 == first.0 => {
+                (u.1, u.2, u.3) = (last.1, next(last), last.2);
+            }
+            Some(u) if u.2 > first.0 => return None,
+            _ => units.push((first.0, last.1, next(last), last.2)),
+        }
+    }
+    Some(units)
 }
 
 /// Whether a marker is one the reader found and could not read: its

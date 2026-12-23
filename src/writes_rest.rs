@@ -24,6 +24,15 @@
 //!   [`Field::Flag`], [`Field::Null`]). A value that is no word of the call, or a key
 //!   named twice, is `Refused(Invalid)` before the send: no byte read
 //!   from the site, or made up, reaches a body.
+//! - One word of the call may go in slices, each a [`Piece::Cut`], so
+//!   that an item's own kept bytes stand in place between them
+//!   (tehas-app/tehas-plugin-github#353). The cut rule: a field's cuts,
+//!   joined in order, are exactly one word of the call, whole, each byte
+//!   once; every cut but the last ends in a line end, and none ends
+//!   inside a CRLF; no cut is empty; and only kept pieces or the code's
+//!   own words stand between the first cut and the last. A field that
+//!   breaks it is `Refused(Invalid)` before the send. So every byte sent
+//!   is still the call's, the code's, or the item's own read body.
 //! - A path value ([`Write::arguments`]) is held the same way: each is
 //!   one of the call's words, whole, or the write is `Refused(Invalid)`
 //!   before the send. The one admitted exception is the figure of the
@@ -87,6 +96,14 @@ pub enum Piece {
     /// same item by the pair's argument of each, and that read's `body`
     /// holds it whole.
     Kept(String),
+    /// A slice of one word the call gave, cut at a line end so that kept
+    /// bytes or the code's words can stand between the slices. It passes
+    /// only by the cut rule ([`cuts_hold`]): the field's cuts join, in
+    /// order, to exactly one word of the call, whole, each byte once;
+    /// every cut but the last ends in a line end and none inside a CRLF;
+    /// none is empty; and nothing but [`Piece::Kept`] and [`Piece::Word`]
+    /// stands between them.
+    Cut(String),
 }
 
 /// The reads whose stored body a write may keep a piece of, each with
@@ -653,6 +670,9 @@ fn body_of(
                 serde_json::Value::from(words.clone())
             }
             Field::Text(pieces) => {
+                if !cuts_hold(pieces, given) {
+                    return None;
+                }
                 let mut text = String::new();
                 for piece in pieces {
                     match piece {
@@ -661,6 +681,7 @@ fn body_of(
                         Piece::Kept(bytes) if stored.iter().any(|b| b.contains(bytes.as_str())) => {
                             text.push_str(bytes)
                         }
+                        Piece::Cut(slice) => text.push_str(slice),
                         Piece::Given(_) | Piece::Kept(_) => return None,
                     }
                 }
@@ -691,6 +712,42 @@ fn body_of(
         }
     }
     Some(serde_json::Value::Object(object).to_string().into_bytes())
+}
+
+/// Whether the cuts of a text field keep the cut rule ([`Piece::Cut`]):
+/// none, or their join in order is exactly one word of `given`, every
+/// cut but the last ends in a line end and none between the CR and the LF
+/// of a CRLF, none is empty, and only kept pieces and the code's words
+/// stand between the first cut and the last. A kept piece is held to its
+/// read by [`body_of`] as everywhere.
+fn cuts_hold(pieces: &[Piece], given: &[String]) -> bool {
+    let cuts: Vec<usize> = pieces
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| matches!(p, Piece::Cut(_)))
+        .map(|(i, _)| i)
+        .collect();
+    let (Some(&first), Some(&last)) = (cuts.first(), cuts.last()) else {
+        return true;
+    };
+    let mut word = String::new();
+    for (i, piece) in pieces.iter().enumerate().take(last + 1).skip(first) {
+        match piece {
+            Piece::Cut(slice) => {
+                let at_line_end = slice.ends_with('\n') || slice.ends_with('\r');
+                if slice.is_empty() || (i != last && !at_line_end) {
+                    return false;
+                }
+                if word.ends_with('\r') && slice.starts_with('\n') {
+                    return false;
+                }
+                word.push_str(slice);
+            }
+            Piece::Kept(_) | Piece::Word(_) => {}
+            Piece::Given(_) => return false,
+        }
+    }
+    given.contains(&word)
 }
 
 /// One read of a rest `GET` route of the mapping, asked of `host` once;
@@ -1110,6 +1167,15 @@ mod tests {
     /// A body value that is no word of the call is refused,
     /// `Refused(Invalid)`, before the send: whole or as a piece of a
     /// text, alone or in a list; so is a body that names a key twice.
+    ///
+    /// A word may go as cuts ([`Piece::Cut`]) only by the cut rule: the
+    /// cuts of a field, joined in order, are exactly one word of the
+    /// call, whole, each byte once; every cut but the last ends in a line
+    /// end, and none splits a CRLF; no cut is empty; and only kept bytes
+    /// or the code's own words stand between the cuts. A skipped byte, a
+    /// repeated byte, cuts out of order, a cut mid-line, cuts from two
+    /// words, and a word of the call between the cuts are each refused;
+    /// a word cut at its line ends around kept bytes is sent.
     #[test]
     fn a_body_byte_not_from_the_call_is_refused_before_the_send() {
         let foreign = |body: Vec<(&'static str, Field)>| Write {
@@ -1154,6 +1220,107 @@ mod tests {
             assert_eq!(w.asked(), 0, "{write:?}");
             assert!(fake.asked.is_empty(), "{write:?}: sent");
         }
+
+        // The cuts, over issue 7 as read in this call: its stored body
+        // holds the marker kept between the cuts.
+        let word = "One.\nTwo.\nThree.";
+        let crlf = "Six.\r\nSeven.";
+        let words = || {
+            let mut words = given();
+            words.extend([word.to_string(), "Four.\nFive.".to_string()]);
+            words.extend([crlf.to_string(), "7".to_string()]);
+            words
+        };
+        let marker = "<!-- tehas:hold-cleared -->";
+        let stored = serde_json::json!({
+            "number": 7,
+            "body": format!("One.\n{marker}\nTwo.\nThree."),
+        })
+        .to_string();
+        let cut = |s: &str| Piece::Cut(s.to_string());
+        let kept = || Piece::Kept(marker.to_string());
+        let end = || Piece::Word("\n");
+        let update = |pieces: Vec<Piece>| Write {
+            operation: "issues.update",
+            arguments: vec![("no".to_string(), "7".to_string())],
+            body: Some(vec![("body", Field::Text(pieces))]),
+            trigger: None,
+            taken: None,
+        };
+        let refused = [
+            (
+                "a skipped byte",
+                vec![cut("One.\n"), kept(), end(), cut("wo.\nThree.")],
+            ),
+            (
+                "a repeated byte",
+                vec![cut("One.\n"), kept(), end(), cut("\nTwo.\nThree.")],
+            ),
+            (
+                "cuts out of order",
+                vec![cut("Two.\n"), kept(), end(), cut("One.\n"), cut("Three.")],
+            ),
+            (
+                "a cut mid-line",
+                vec![cut("One.\nTw"), kept(), end(), cut("o.\nThree.")],
+            ),
+            (
+                "cuts from two words",
+                vec![cut("One.\nTwo.\n"), kept(), end(), cut("Five.")],
+            ),
+            (
+                "a word of the call between the cuts",
+                vec![
+                    cut("One.\n"),
+                    Piece::Given("needs-work".to_string()),
+                    cut("Two.\nThree."),
+                ],
+            ),
+            ("an empty cut", vec![cut(""), kept(), end(), cut(word)]),
+            (
+                "a cut inside a CRLF",
+                vec![cut("Six.\r"), kept(), cut("\nSeven.")],
+            ),
+            (
+                "bytes no read holds between the cuts",
+                vec![
+                    cut("One.\n"),
+                    Piece::Kept("Not stored.".to_string()),
+                    cut("Two.\nThree."),
+                ],
+            ),
+        ];
+        // Every case is tried before the law fails, so a failure names
+        // each one.
+        let mut wrong = Vec::new();
+        for (case, pieces) in refused {
+            let mut fake = host(vec![status(200, &stored), status(200, "{}")]);
+            let m = mapping();
+            let mut w = Writer::new(&mut fake, Some(&m), None, words());
+            assert!(w.read("issues.get", &notes(), landed).is_ok(), "{case}");
+            let got = w.send(&update(pieces), landed);
+            if got != Err(Outcome::Refused(Refusal::Invalid)) || fake.asked.len() != 1 {
+                wrong.push((case, got));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        let mut fake = host(vec![status(200, &stored), status(200, "{}")]);
+        let m = mapping();
+        let mut w = Writer::new(&mut fake, Some(&m), None, words());
+        assert!(w.read("issues.get", &notes(), landed).is_ok());
+        let pieces = vec![cut("One.\n"), kept(), end(), cut("Two.\nThree.")];
+        assert!(
+            w.send(&update(pieces), landed).is_ok(),
+            "a word cut at its line ends"
+        );
+        assert_eq!(fake.asked.len(), 2);
+        let body: serde_json::Value =
+            serde_json::from_slice(fake.asked[1].body.as_deref().unwrap_or_default())
+                .expect("a JSON body");
+        assert_eq!(
+            body,
+            serde_json::json!({ "body": format!("One.\n{marker}\nTwo.\nThree.") })
+        );
     }
 
     /// The code's own words and the call's join into a text, and the

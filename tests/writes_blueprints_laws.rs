@@ -977,19 +977,125 @@ fn a_read_back_body_with_a_line_end_or_a_blank_line_around_it_goes() {
     assert_eq!(methods(&fake), ["GET"]);
 }
 
-/// tehas-app/tehas-plugin-github#325: where another item's marker
-/// stands, the text the read gave must stand once, whole, in the stored
-/// body; a stored body with a marker of the item amid its text is
-/// `Unsupported` after the read, with no PATCH.
+/// tehas-app/tehas-plugin-github#325, changed on purpose by
+/// tehas-app/tehas-plugin-github#353: where another item's marker
+/// stands, a stored body with a marker of the item amid its text is no
+/// longer refused. The marker's anchor is the first line the edit
+/// changes, so it stays at the start of the change, before the new
+/// text, and the edit goes in one PATCH.
 #[test]
-fn a_read_text_that_does_not_stand_whole_in_the_body_is_unsupported() {
+fn a_marker_of_the_item_amid_a_text_beside_another_items_marker_is_kept_in_place() {
     let stored = "<!-- tehas:finish issue=8 result=opened -->\n\n\
                   <!-- tehas:blocked by=3 -->\n\nDo it.";
     let (got, fake) = edit_over(
         stored,
         "<!-- tehas:finish issue=8 result=opened -->\n\nNew.",
     );
-    assert_eq!(got, unsupported());
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(
+        sent(&fake, 1),
+        serde_json::json!({
+            "body": "<!-- tehas:finish issue=8 result=opened -->\n\n\
+                     <!-- tehas:blocked by=3 -->\nNew."
+        })
+    );
+}
+
+/// tehas-app/tehas-plugin-github#353: a text edit of a body whose
+/// markers of the item stand amid its text keeps each marker's bytes
+/// and puts the new text around them, cut only at line ends. A marker
+/// in the unchanged leading lines stays at its line, one in the
+/// unchanged trailing lines moves with them, and the markers inside the
+/// changed lines go, in their order, to the start of the change. So a
+/// marker inside a rewritten paragraph goes before it, a run of blank
+/// lines an editor collapsed takes the markers that stood in it to its
+/// start, a CRLF body edited with LF or CRLF lines keeps the marker at
+/// its line, and a text cut short before a marker leaves the marker
+/// after it on its own line. Each goes in one PATCH. A new text that
+/// would change how a kept marker reads, here a fence opened ahead of
+/// it, is still `Unsupported` after the read, with no PATCH. Every case
+/// is tried before the law fails, so a failure names each one.
+#[test]
+fn a_text_edit_keeps_the_markers_amid_the_text_where_they_stood() {
+    let seeded = {
+        let v: Value = serde_json::from_str(&seeded_7()).expect("json");
+        v["body"].as_str().expect("a body").to_string()
+    };
+    let (read, _) = github_adapter::reads_rest::read_markers_of(&seeded, Some(7));
+    let collapsed = read.replace("\n\n\n\n\n\n", "\n\n");
+    assert_ne!(collapsed, read, "the seeded text holds the blank run");
+    let seeded_markers = [
+        "<!-- tehas:blocked by=x -->",
+        "<!-- tehas:blocked by=1 -->",
+        "<!-- tehas:blocked by=01 -->",
+        "<!-- tehas:hold-cleared -->",
+    ]
+    .join("\n");
+    let collapsed_want = seeded.replacen(
+        &seeded
+            [seeded.find("<!--").unwrap_or_default()..seeded.find("The plan:").unwrap_or_default()],
+        &format!("{seeded_markers}\n"),
+        1,
+    );
+    let blocked = "<!-- tehas:blocked by=3 -->";
+    let finish = "<!-- tehas:finish issue=8 result=opened -->";
+    let mut wrong = Vec::new();
+    for (case, stored, text, want) in [
+        (
+            "a marker inside a rewritten paragraph",
+            format!("First line.\n{blocked}\nSecond line.\n\nKept."),
+            "A new paragraph.\n\nKept.".to_string(),
+            format!("{blocked}\nA new paragraph.\n\nKept."),
+        ),
+        (
+            "a marker inside a rewritten paragraph beside another item's marker",
+            format!("{finish}\nFirst.\n{blocked}\nSecond."),
+            format!("{finish}\nRewritten."),
+            format!("{finish}\n{blocked}\nRewritten."),
+        ),
+        (
+            "a collapsed blank run",
+            seeded.clone(),
+            collapsed.clone(),
+            collapsed_want.clone(),
+        ),
+        (
+            "CRLF edited with LF lines",
+            format!("One.\r\n{blocked}\r\nTwo.\r\n\r\nThree."),
+            "One.\nTwo.\n\nThree.\n\nFour.".to_string(),
+            format!("One.\n{blocked}\r\nTwo.\n\nThree.\n\nFour."),
+        ),
+        (
+            "CRLF edited with CRLF lines",
+            format!("One.\r\n{blocked}\r\nTwo.\r\n\r\nThree."),
+            "One.\r\nTwo.\r\n\r\nThree.\r\n\r\nFour.".to_string(),
+            format!("One.\r\n{blocked}\r\nTwo.\r\n\r\nThree.\r\n\r\nFour."),
+        ),
+        (
+            "a text cut short before a marker",
+            format!("One.\nTwo.\n{blocked}\nThree."),
+            "One.\nTwo.".to_string(),
+            format!("One.\nTwo.\n{blocked}\n"),
+        ),
+    ] {
+        let (got, fake) = edit_over(&stored, &text);
+        let patched = (methods(&fake) == ["GET", "PATCH"]).then(|| sent(&fake, 1));
+        if got.is_err() || patched != Some(serde_json::json!({ "body": want })) {
+            wrong.push((case, got, patched));
+            continue;
+        }
+        let (again, _) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
+        let (_, before) = github_adapter::reads_rest::read_markers_of(&stored, Some(7));
+        let (_, after) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
+        let shapes = |ms: &[wo::Marker]| ms.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>();
+        if shapes(&before) != shapes(&after) || again.trim_end() != text.trim_end() {
+            wrong.push((case, Ok(again), None));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let (got, fake) = edit_over(&format!("One.\n{blocked}\nTwo."), "```\nOne.\nTwo.");
+    assert_eq!(got, unsupported(), "a fence opened ahead of the marker");
     assert_eq!(methods(&fake), ["GET"]);
 }
 
@@ -1121,13 +1227,12 @@ fn read_seeded_7(body: &str) -> (String, wit_site::Blueprint) {
 /// read back the body gives the new text and the same four markers in
 /// the same order.
 ///
-/// The seeded blueprint 7 itself holds those markers amid its text. Its
-/// text cannot go whole with the markers kept where they stood, and the
-/// writer takes a call's text only whole
-/// (`writes_rest::Piece::Given`), so that edit is `Unsupported` after
-/// the read, with no PATCH, as a body with a readable marker amid its
-/// text is (tehas-app/tehas-plugin-github#325); it is no longer
-/// `Invalid`.
+/// The seeded blueprint 7 itself holds those markers amid its text. That
+/// edit goes too, in one PATCH, since tehas-app/tehas-plugin-github#353:
+/// the text goes in cuts at its line ends (`writes_rest::Piece::Cut`)
+/// around the markers kept where they stood, so the body sent is the
+/// seeded body with the line added, and read back it gives the new text
+/// and the same four markers in the same order.
 #[test]
 fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
     let v: Value = serde_json::from_str(&seeded_7()).expect("json");
@@ -1186,11 +1291,85 @@ fn a_text_edit_keeps_an_unreadable_marker_byte_for_byte() {
         &before.revision,
     );
     assert_eq!(
-        got,
-        unsupported(),
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7"),
         "the seeded blueprint 7, its markers amid its text"
     );
-    assert_eq!(methods(&fake), ["GET"]);
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    let want = format!("{seeded}\n\nA line added.");
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+    let (text, markers) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
+    assert_eq!(text, body, "the new text read back");
+    assert_eq!(
+        shapes(&markers),
+        shapes(&before.markers),
+        "the same markers"
+    );
+}
+
+/// tehas-app/tehas-plugin-github#353, the comment's twin: our comment
+/// whose body is the seeded blueprint 7's, its four markers amid its
+/// text, two of them unreadable, edited with the text its read gives and
+/// a line added, no marker named, is one PATCH of the seeded body with
+/// the line added: every marker byte for byte where it stood. An
+/// unreadable marker set by the call is still refused, with nothing
+/// sent.
+#[test]
+fn a_comment_text_edit_keeps_the_markers_amid_its_text_where_they_stood() {
+    let v: Value = serde_json::from_str(&seeded_7()).expect("json");
+    let seeded = v["body"].as_str().expect("a body").to_string();
+    let (read, before) = github_adapter::reads_rest::read_markers_of(&seeded, Some(7));
+    assert_eq!(before.len(), 4);
+    let text = format!("{read}\n\nA line added.");
+    let want = format!("{seeded}\n\nA line added.");
+    let m = mapping();
+    let by = ours();
+    let stored = with(
+        "comment-7-question.json",
+        &[("body", seeded.clone().into())],
+    );
+    let landed = with("comment-7-question.json", &[("body", want.clone().into())]);
+    let mut fake = host(vec![ok(200, &stored), ok(200, &landed)]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, &text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        &text,
+        &none(),
+        &sum_of(&seeded),
+    );
+    assert_eq!(
+        got.as_deref(),
+        Ok("https://github.com/acme/widget/issues/7#issuecomment-2501230002"),
+        "asked {:?}",
+        methods(&fake)
+    );
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
+    let (again, after) = github_adapter::reads_rest::read_markers_of(&want, Some(7));
+    let shapes = |ms: &[wo::Marker]| ms.iter().map(|m| format!("{m:?}")).collect::<Vec<_>>();
+    assert_eq!(again, text, "the new text read back");
+    assert_eq!(shapes(&after), shapes(&before), "the same markers");
+
+    let set = wo::MarkerEdit {
+        set: vec![wo::Marker::Unreadable(wo::MarkerUnreadable {
+            kind: wo::MarkerKind::Blocked,
+        })],
+        drop: Vec::new(),
+    };
+    let mut fake = host(vec![ok(200, &stored)]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, &text);
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        &text,
+        &set,
+        &sum_of(&seeded),
+    );
+    assert!(got.is_err(), "an unreadable marker set is refused");
+    assert!(!methods(&fake).contains(&"PATCH".to_string()));
 }
 
 /// tehas-app/tehas-plugin-github#339: a cite of a marker, the marker's
@@ -2445,11 +2624,12 @@ fn the_marker_text_is_the_words_the_component_writes() {
 /// the item's text and line ends (a marker that shares a line, one of no
 /// kind the table has, another item's marker) is `Refused(Invalid)`,
 /// with no PATCH. A text split by a marker parses under the one layout
-/// but does not stand in the body in one piece:
-/// `Refused(Unsupported)`, as in-tree (markers.rs:363-364), with no
-/// PATCH. A marker that does not read, alone on its line, parses since
-/// tehas-app/tehas-plugin-github#344: it is kept as the site's bytes,
-/// and the comment's text edit is one PATCH.
+/// and, since tehas-app/tehas-plugin-github#353, is no longer refused
+/// though it does not stand in the body in one piece: the marker, its
+/// anchor inside the changed lines, goes before the new text, and the
+/// comment's text edit is one PATCH. A marker that does not read, alone
+/// on its line, parses since tehas-app/tehas-plugin-github#344: it is
+/// kept as the site's bytes, and the comment's text edit is one PATCH.
 #[test]
 fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
     let m = mapping();
@@ -2460,10 +2640,6 @@ fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
         (
             "Split.\n\n<!-- tehas:millwright issue=8 action=retry -->",
             Refusal::Invalid,
-        ),
-        (
-            "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.",
-            Refusal::Unsupported,
         ),
     ] {
         let got = markers_edit::edited(body, Some("x"), &none(), 7);
@@ -2482,6 +2658,39 @@ fn a_site_body_that_does_not_parse_is_refused_with_nothing_sent() {
         assert_eq!(got, Err(Outcome::Refused(refusal)), "{body:?}");
         assert_eq!(methods(&fake), ["GET"], "{body:?}");
     }
+
+    for (body, want) in [
+        (
+            "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.",
+            "<!-- tehas:blocked by=3 -->\nx",
+        ),
+        (
+            "Text.\n\n<!-- tehas:blocked by=03 -->",
+            "x\n\n<!-- tehas:blocked by=03 -->",
+        ),
+    ] {
+        assert_eq!(
+            markers_edit::edited(body, Some("x"), &none(), 7),
+            Ok(Some(want.to_string())),
+            "{body:?}"
+        );
+    }
+    let body = "Do it.\n\n<!-- tehas:blocked by=3 -->\nMore text.";
+    let want = "<!-- tehas:blocked by=3 -->\nx";
+    let read = with("comment-7-question.json", &[("body", body.into())]);
+    let mut fake = host(vec![ok(200, &read), ok(200, &read)]);
+    let mut w = comment_edit_writer(&mut fake, &m, &by, "x");
+    let got = wb::edit_comment_as(
+        &mut w,
+        Some(BOT),
+        &QUESTION_ID.to_string(),
+        "x",
+        &none(),
+        &sum_of(body),
+    );
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(methods(&fake), ["GET", "PATCH"]);
+    assert_eq!(sent(&fake, 1), serde_json::json!({ "body": want }));
 
     let body = "Text.\n\n<!-- tehas:blocked by=03 -->";
     let want = "x\n\n<!-- tehas:blocked by=03 -->";
@@ -2532,6 +2741,7 @@ fn the_items_own_text_reaches_no_body() {
                 Piece::Given(t) => assert!(!t.contains(old), "{t:?}"),
                 Piece::Word(w) => assert!(!w.contains(old), "{w:?}"),
                 Piece::Kept(k) => assert!(!k.contains(old), "{k:?}"),
+                Piece::Cut(c) => assert!(!c.contains(old), "{c:?}"),
             }
         }
         assert!(!bytes.contains(old), "{text:?}");
