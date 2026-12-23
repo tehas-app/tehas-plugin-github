@@ -1,0 +1,30 @@
+{
+  "name": "runs.list_runs",
+  "order": 2000,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "actions.workflow_runs",
+      "git.matching_refs"
+    ]
+  },
+  "served": [
+    {
+      "port": "runs",
+      "method": "list-runs",
+      "operation": "actions.workflow_runs",
+      "order": 2000,
+      "comment": [
+        "The runs of GitHub Actions: a list and one run, each beside the",
+        "refs that tell a branch's run from a tag's."
+      ]
+    },
+    {
+      "port": "runs",
+      "method": "list-runs-refs",
+      "operation": "git.matching_refs",
+      "order": 2001
+    }
+  ]
+}

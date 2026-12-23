@@ -555,6 +555,25 @@ fn merge_ways_of_another_project_are_inconsistent() {
     ));
 }
 
+/// An answer whose `full_name` is the project's, and whose page, owner or
+/// name is another's, tells no merge ways.
+#[test]
+fn merge_ways_of_an_answer_that_contradicts_itself_are_inconsistent() {
+    let live = project("tehas-app", "tehas-rec-releases");
+    for (field, value) in [
+        ("html_url", "https://github.com/tehas-app/tehas".into()),
+        ("owner", serde_json::json!({ "login": "acme" })),
+        ("name", "tehas".into()),
+    ] {
+        let mut v = json("repos-get-live.json");
+        v[field] = value;
+        inconsistent(reads_issue::read_merge_ways(
+            v.to_string().as_bytes(),
+            &live,
+        ));
+    }
+}
+
 #[test]
 fn facts_pass_the_sites_outcome_on() {
     let mut host = Fake::default();

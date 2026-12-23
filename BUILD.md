@@ -297,18 +297,44 @@ reserved link (`https://adapter.invalid/`, RFC 6761) that keeps the web
 link rule and opens nothing, answered because the component knows no
 owner or name to build the site's page from.
 
+The `runs` handle opens and answers its two reads
+(`src/reads_runs.rs`): the newest runs a filter takes, and one run by
+its number. GitHub narrows a list by commit and branch; the component
+narrows it by the workflow's name, over at most ten pages of a hundred
+runs. `more` is told by GitHub's count and by one match more than was
+asked, and what those pages do not settle is `Unread(Inconsistent)`; a
+list by branch or commit that has read a thousand runs is never told as
+whole. A run's answer gives the bare name of its ref. Where its event
+does not say whether that is a branch or a tag, the project's refs are
+asked by that name, for twenty names at most: a tag's run is of no
+branch, and a name both a branch and a tag have is
+`Unread(Inconsistent)`. A run of a tag deleted since reads as a run of a
+branch of that name: GitHub gives nothing that tells it. A run of a
+fork's pull request, and one that names a pull request's own ref
+(`refs/pull/N/head`), is of no branch of this project, and the filter by
+branch does not take it.
+
+The newest run of a branch is not a verdict on the branch. A comment or
+an issue by an outsider can start a run of the default branch. Who may
+push can tag a commit with the branch's name and delete the tag once it
+has run. The name of a workflow is text its author chose, an outsider
+for a fork's run. Who decides by a run names the workflow and compares
+the run's commit with the branch's tip; a merge goes by the checks of
+the head.
+
 The three write realms, the tickets writes, the blueprint writes and
 the code host writes, open and serve the writes the methods map lists, except those
 `tests/replay/NOT_SERVED.md` names, each call held to its method's
 count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
-request; `tests/replay/NOT_SERVED.md` names each one. So do these
-methods world 3.1.0 added, until they are served: the code host writes'
-`set-draft` (tehas-app/tehas-plugin-github#372), and the opening of a
-`runs` handle (tehas-app/tehas-plugin-github#373). The two reads that world added to the code host answer. `diff` is a sink on the path of the
-pull request's own read, told apart from it by the call in flight and
-the row's `accept`; GitHub's 406 for a diff past its own bounds is no
-diff, and the host reads it as `Unread(Malformed)`. `merge-ways` reads
+request; `tests/replay/NOT_SERVED.md` names each one. So does the one
+method world 3.1.0 added that is not served yet
+(tehas-app/tehas-plugin-github#372): the code host writes' `set-draft`.
+The two reads that world added to the code host answer. `diff` is a sink
+on the path of the pull request's own read, told apart from it by the
+call in flight and the row's `accept`; GitHub's 406 for a diff past its
+own bounds is no diff, and the host reads it as `Unread(Malformed)`.
+`merge-ways` reads
 three settings off the repository's read, and an answer that lacks any
 of them is `Refused(Unsupported)`: GitHub leaves them out for an account
 that may not see them. The writes' `merge-as` is served, but it deletes no

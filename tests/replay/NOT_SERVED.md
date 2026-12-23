@@ -40,7 +40,6 @@ the issue named in full by its repository and number.
 | code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | blueprints.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| runs.open, runs.list-runs and runs.run | not served yet: the opening of a handle is `Refused(Unsupported)` with no request, and so is each read | tehas-app/tehas-plugin-github#373 |
 
 ## Filters and asks of served reads the component refuses
 
@@ -64,6 +63,48 @@ cannot read whole. Each widens when a document carries what it refuses.
 | blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment the edits walk holds not, or one whose newest version is deleted or names no text | who edited a comment is a word of the edits walk alone, and these two shapes answer `Refused(Unsupported)`; an edit whose editor deleted the account is served since tehas-app/tehas-plugin-github#293, told as made by the site's account for nobody; a comment read by id answers it alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
 | code_host.change with a conversation comment the edits walk holds not, or one whose newest version is deleted or names no text | the same words of the edits walk: each of these two shapes on a conversation comment refuses the read whole, as the blueprints' comments are; an edit whose editor deleted the account is served since tehas-app/tehas-plugin-github#293, told as made by the site's account for nobody | tehas-app/tehas-plugin-github#57 |
 | code_host.change and code_host.changed-files of a change of 3000 files or more | GitHub lists at most 3000 files of a pull request, so a list that long may hide the rest of it | tehas-app/tehas-plugin-github#316 |
+
+## The runs, where GitHub does not settle the answer
+
+Each row is an answer of a served read, `Unread(Inconsistent)`: GitHub
+does not say what the read must, and the component does not guess. An
+error is never "no runs".
+
+| subject | reason | issue |
+| --- | --- | --- |
+| runs.list-runs that ten pages of a hundred do not settle: a `first` past a thousand of a longer list, or a workflow's name with too few matches in the newest thousand | the plugin reads ten pages at most, and GitHub has no key for a workflow's name | tehas-app/tehas-plugin-github#373 |
+| runs.list-runs by a branch or a commit that has read a thousand runs and found no more than `first` | GitHub's documentation ends such a list at a thousand results, so its count is not taken for the end | tehas-app/tehas-plugin-github#373 |
+| runs.list-runs by a branch whose name the forks' branches have too | GitHub's list by branch holds the runs of forks, which the plugin leaves out after reading them: about a thousand of them, newer than the project's own, use up the ten pages | tehas-app/tehas-plugin-github#373 |
+| runs.list-runs of more than one page while runs are added | a count that moves, or a run that comes twice, is no one list; there is no second try | tehas-app/tehas-plugin-github#373 |
+| runs.list-runs of a page that names a next one though its count is read | the two contradict each other | tehas-app/tehas-plugin-github#373 |
+| runs.list-runs and runs.run of a run whose event does not say branch or tag, where the project holds a branch and a tag of its name | the answer gives the bare name of the ref and never its kind; so one tag named `main` stops every list by `main` that holds a run of a push, until the tag is deleted | tehas-app/tehas-plugin-github#373 |
+| runs.list-runs and runs.run of such a run whose ref's name holds a percent sign | the host puts no such name in a path, so the refs cannot be asked; a run whose event says what it is of, or of a fork, is answered | tehas-app/tehas-plugin-github#373 |
+| runs.list-runs of runs that name more than twenty different refs the project must be asked about | each name costs a request, two where a tag has it | tehas-app/tehas-plugin-github#373 |
+| runs.list-runs and runs.run of a project renamed on GitHub, asked by its old name | the answer names another project than the one asked | tehas-app/tehas-plugin-github#373 |
+
+Two more answers of these reads are errors of another word. A commit
+that is not forty lowercase hex digits is `Refused(Invalid)`, as it is
+for the checks, though the world takes a shorter one. A page too large
+to parse is `Unread(TooLarge)`.
+
+A branch of the project whose name begins with `-` is no branch name in
+the world. A list without a branch that answers a run of it is
+unreadable, and so is that run by its number. It takes the right to push
+to make one.
+
+A list costs at most fifty requests: ten pages, and two looks at the
+refs for each of twenty names. A list by branch costs at most twelve,
+and one run three.
+
+What these reads answer and do not prove: the newest run of a branch is
+not a verdict on the branch. A comment or an issue by an outsider can
+start a run of the default branch. A run of a tag that was deleted since
+reads as a run of a branch of that name, so who may push can tag a
+commit with the branch's name and delete the tag once it has run. The
+name of a workflow is an outsider's text for a fork's run. Who decides
+by a run names the workflow and compares the run's commit with the
+branch's tip, and a merge goes by the checks of the head. A tag ruleset
+on GitHub can keep the names of branches from tags.
 
 ## Samples
 

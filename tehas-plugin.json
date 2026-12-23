@@ -62,7 +62,8 @@
       "code-host",
       "code-host-writes",
       "identity",
-      "board"
+      "board",
+      "runs"
     ],
     "credential": "github",
     "reach": {

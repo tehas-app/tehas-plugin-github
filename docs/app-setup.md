@@ -212,6 +212,13 @@ The address in the line is the factory's own page, which says the same as
 this section. The check is then unreadable, never passed: the poll also says
 `the check <name> on main could not be read: cycles start`.
 
+The runs a cycle asks for, a branch's newest run and one run by its
+number, need **Actions** "Read-only" too, and **Contents**, which tells a
+branch from a tag. Without them the read is refused, never an empty list.
+A branch's newest run is not a verdict on the branch: an outsider's
+comment can start a run of the default branch. A decision names the
+workflow and compares the run's commit with the branch's tip.
+
 To add the permission to an App made before:
 
 1. On GitHub, open the App's settings: **Settings**, **Developer

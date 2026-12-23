@@ -62,6 +62,7 @@ RESOURCES = {
     "GuestCodeHost": "code-host",
     "GuestBlueprints": "blueprints",
     "GuestBoard": "board",
+    "GuestRuns": "runs",
     "GuestTicketWrites": "ticket-writes",
     "GuestBlueprintWrites": "blueprint-writes",
     "GuestCodeHostWrites": "code-host-writes",

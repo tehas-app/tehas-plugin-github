@@ -53,6 +53,7 @@ pub mod reads_identity;
 pub mod reads_lists;
 pub mod reads_open_work;
 pub mod reads_rest;
+pub mod reads_runs;
 pub mod reads_windows;
 pub mod routes;
 pub mod site_words;

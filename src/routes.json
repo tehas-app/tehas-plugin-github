@@ -5074,6 +5074,14 @@
           "sha"
         ],
         [
+          "branch",
+          "ref"
+        ],
+        [
+          "exclude_pull_requests",
+          "text(4)"
+        ],
+        [
           "per_page",
           "number"
         ],
@@ -5870,6 +5878,68 @@
         {
           "name": "number",
           "ty": "number",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "actions.run",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/actions/runs/{run_id}",
+      "origin": "api",
+      "keys": [
+        [
+          "exclude_pull_requests",
+          "text(4)"
+        ]
+      ],
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "run_id",
+          "ty": "bigid",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "git.matching_refs",
+      "kind": "rest",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/git/matching-refs/{ref}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "ref",
+          "ty": "text(1024)",
           "source": "adapter"
         }
       ]
@@ -6806,6 +6876,22 @@
       "writes": 0,
       "operations": [
         "repos.get"
+      ]
+    },
+    "runs.list_runs": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "actions.workflow_runs",
+        "git.matching_refs"
+      ]
+    },
+    "runs.run": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "actions.run",
+        "git.matching_refs"
       ]
     }
   }

@@ -45,6 +45,7 @@ PORTS = [
     "code-host-writes",
     "identity",
     "board",
+    "runs",
 ]
 # The four origins of part 10.1's manifest, which the built-in adapter
 # reaches today; the host's credential goes to the API origin and to no
@@ -145,7 +146,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "79ccbd8f42eb3866034f245890e4ee4407449144852b4c37cd560fdce46a7a5d"
+ROUTES_SHA256 = "1dcc7af0173614e6be2a05c6fd75d5d9f9dc31664416929f2f4d96ea36662221"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
