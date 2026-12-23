@@ -1,7 +1,7 @@
 # The release workflow (plugin standard std4 section 3a): on a v* tag on
 # the protected main, or an alpha or a beta on v22_riphub, where 2.0 is
-# made, or on v2.1, where 2.1 is made, it runs the gate of check.yml on the tagged commit, then the one build
-# command bin/build offline with the pinned toolchain, attests the
+# made, or on v2.1, where 2.1 is made, it runs the gate of check.yml on
+# the tagged commit, then the one build command bin/build offline with the pinned toolchain, attests the
 # package, and attaches it as the release's one asset,
 # <name>-<tag>.plugin.tgz. A tag with a hyphen (v1.0.0-rc.1) makes a
 # pre-release. It never replaces a release that exists. A final and a
