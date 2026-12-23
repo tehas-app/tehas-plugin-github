@@ -89,6 +89,8 @@ mod guard_tests;
 #[cfg(test)]
 mod identity_tests;
 #[cfg(test)]
+mod runs_tests;
+#[cfg(test)]
 mod ticket_writes_tests;
 #[cfg(test)]
 mod tickets_tests;
@@ -192,9 +194,8 @@ pub struct Board {
     caller: Option<wit_site::Caller>,
 }
 
-/// The runs of the code host's automation, read only. The site does not
-/// serve them yet (tehas-app/tehas-plugin-github#373): the opening is
-/// refused, so the host holds no handle, and every read refuses too.
+/// The runs of the code host's automation, read only. The handle opens;
+/// each read answers through the funnel ([`crate::reads_runs`]).
 #[derive(Default)]
 pub struct Runs {
     reports: RefCell<Reports>,
@@ -1296,6 +1297,28 @@ const SERVED_READS: &[ServedRead] = &[
         port: "code_host",
         method: "merge-ways",
         operation: "repos.get",
+    },
+    // The runs of GitHub Actions: a list and one run, each beside the
+    // refs that tell a branch's run from a tag's.
+    ServedRead {
+        port: "runs",
+        method: "list-runs",
+        operation: "actions.workflow_runs",
+    },
+    ServedRead {
+        port: "runs",
+        method: "list-runs-refs",
+        operation: "git.matching_refs",
+    },
+    ServedRead {
+        port: "runs",
+        method: "run",
+        operation: "actions.run",
+    },
+    ServedRead {
+        port: "runs",
+        method: "run-refs",
+        operation: "git.matching_refs",
     },
     // @registry:end served-reads
 ];

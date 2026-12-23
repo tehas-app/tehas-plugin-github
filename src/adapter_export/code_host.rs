@@ -933,9 +933,10 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// any request, the ports' `Refused(Invalid)`, and nothing is asked
     /// of the site. The answer is the request of the pull request's own
     /// path, on the diff's row: the host sends it with that row's
-    /// `accept`, under the factory's credential, and streams a 200 alone,
-    /// so GitHub's 406 for a diff past its own bounds writes nothing and
-    /// is never a short diff.
+    /// `accept`, under the credential of the call (the factory's, or a
+    /// person's own token where the call is that person's), and streams a
+    /// 200 alone, so GitHub's 406 for a diff past its own bounds writes
+    /// nothing and is never a short diff.
     fn diff(&self, no: wit_site::ChangeNo, limit: String) -> Answer<wit_site::Outbound> {
         let _call = in_call("code-host.diff");
         let Serving::Ask { mapping, operation } = serving("code_host", "diff") else {

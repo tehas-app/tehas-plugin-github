@@ -858,11 +858,14 @@ class GateWords(unittest.TestCase):
                     if (op, name) in (
                         ("contents.get", "path"),
                         ("git.ref.get", "ref"),
+                        ("git.matching_refs", "ref"),
                         ("git.compare", "range"),
                     ):
                         # The whole-tail exceptions: these are the
                         # reads' tails: the file read's path, the
                         # branch the ref read takes (`heads/branch`),
+                        # the ref whose standing the runs ask
+                        # (`tags/name`, `heads/name`),
                         # and the compare's range (`base...head`),
                         # each a value the component read or composed
                         # first, the whole tail under the root held to
