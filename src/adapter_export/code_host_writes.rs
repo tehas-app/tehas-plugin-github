@@ -132,22 +132,30 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         )
     }
 
-    /// Not served yet: refused as unsupported before any request
+    /// Not served yet: refused as unsupported before any request. Its
+    /// two GraphQL mutations take the change's node id, which the
+    /// factory's host cannot carry yet
     /// (tehas-app/tehas-plugin-github#372).
     fn set_draft(&self, _no: wit_site::ChangeNo, _draft: bool) -> Answer<()> {
         Err(self.recorded(Self::PORT, Outcome::Refused(Refusal::Unsupported)))
     }
 
-    /// Not served yet, as [`set_draft`](wit_site::GuestCodeHostWrites::set_draft).
+    /// The merge with its subject; asked to drop the head, it answers the
+    /// branch that still stands, or may still stand.
     fn merge_as(
         &self,
-        _no: wit_site::ChangeNo,
-        _head: wit_site::CommitId,
-        _how: wit_site::MergeHow,
-        _subject: Option<String>,
-        _drop_head: bool,
-    ) -> Answer<()> {
-        Err(self.recorded(Self::PORT, Outcome::Refused(Refusal::Unsupported)))
+        no: wit_site::ChangeNo,
+        head: wit_site::CommitId,
+        how: wit_site::MergeHow,
+        subject: Option<String>,
+        drop_head: bool,
+    ) -> Answer<Option<wit_site::Branch>> {
+        let _call = in_call("code-host-writes.merge_as");
+        let mut given = vec![no.clone(), head.clone()];
+        given.extend(subject.clone());
+        self.wrote(routes::write_methods::CODE_HOST_MERGE_AS, given, |w| {
+            writes_change::merge_as(w, &no, &head, how, subject.as_deref(), drop_head)
+        })
     }
 
     /// `code_host_writes.propose`: the proposal `p` made whole by the

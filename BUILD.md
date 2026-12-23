@@ -304,15 +304,29 @@ count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
 request; `tests/replay/NOT_SERVED.md` names each one. So do these
 methods world 3.1.0 added, until they are served: the code host writes'
-`set-draft` and `merge-as` (tehas-app/tehas-plugin-github#372), and the
-opening of a `runs` handle (tehas-app/tehas-plugin-github#373). The
-two reads that world added to the code host answer. `diff` is a sink on the path of the
+`set-draft` (tehas-app/tehas-plugin-github#372), and the opening of a
+`runs` handle (tehas-app/tehas-plugin-github#373). The two reads that world added to the code host answer. `diff` is a sink on the path of the
 pull request's own read, told apart from it by the call in flight and
 the row's `accept`; GitHub's 406 for a diff past its own bounds is no
 diff, and the host reads it as `Unread(Malformed)`. `merge-ways` reads
 three settings off the repository's read, and an answer that lacks any
 of them is `Refused(Unsupported)`: GitHub leaves them out for an account
-that may not see them. The site's
+that may not see them. The writes' `merge-as` is served, but it deletes no
+branch: asked to drop the head, it merges and names the branch as still
+there. Its subject goes as the `commit_title` of `merge`'s one `PUT`.
+GitHub's description of that route calls `commit_title` the title for
+the automatic commit message and `commit_message` extra detail to append
+to it; it does not say what the commit's body is when a title comes with
+no message. The component sends no `commit_message`, so the body stays
+GitHub's own: of a squash it may hold the messages of the commits
+squashed, whoever wrote them, and the subject does not take their place.
+A subject is sent as given, an outer space with it; one that is empty or
+only spaces, or holds a line end, another control character or a mark
+that turns the direction of the text, is `Refused(Invalid)` with no
+request. The words of a subject are not judged: GitHub closes the issues
+its words name (`closes #5`) once the commit is on the default branch,
+so a caller does not pass on a title an outsider wrote without reading
+it. The site's
 `meter` has no row; `mark_name` answers the closed set from the
 committed word table (`src/table.rs`), and `marker_text` answers the
 words the component writes for a marker, the empty word only for one
