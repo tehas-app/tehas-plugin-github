@@ -1,6 +1,7 @@
 # Vendored bytes: what each crate under crates/ was copied from, and at
 # which exact revision of the factory. Machine-read by
-# tests/test_manifest.py and named by BUILD.md; bin/build copies it to
+# tests/test_manifest.py and tools/factory_copies.py, which reads the one
+# revision for tools/host_check.py, and named by BUILD.md; bin/build copies it to
 # dist/PROVENANCE, where the package index holds it. A vendoring change
 # rewrites these rows and rebuilds (BUILD.md) before it ships. The
 # rules' owner stays the factory: a copy moves whole or not at all.

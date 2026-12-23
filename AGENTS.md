@@ -75,8 +75,8 @@ The departures this repository takes (their reasons are in
   whether a release of the tag exists, signs the build provenance with
   Sigstore's public instance and stores it with GitHub, and creates the
   release on GitHub with its one asset. The `package` job also
-  installs the pinned wasm-tools by version from its lockfile, before
-  the offline build, to read the component's imports back. On a pull
+  downloads the pinned wasm-tools from its own release on GitHub, the
+  archive checked by sha256, before the offline build, to read the component's imports back. On a pull
   request and on a push the `package` job also hands the package it
   built, with its sum, to the run's artifact service, where it is kept
   seven days under a name that says it is no release; the release's own
