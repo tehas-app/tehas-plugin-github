@@ -70,6 +70,7 @@ mod board;
 mod code_host;
 mod code_host_writes;
 mod identity;
+mod runs;
 mod ticket_writes;
 mod tickets;
 
@@ -185,6 +186,17 @@ pub struct CodeHostWrites {
 /// funnel, refused while the mapping holds no route for it.
 #[derive(Default)]
 pub struct Board {
+    reports: RefCell<Reports>,
+    /// The caller name the handle was opened by: the name its
+    /// calls are metered under.
+    caller: Option<wit_site::Caller>,
+}
+
+/// The runs of the code host's automation, read only. The site does not
+/// serve them yet (tehas-app/tehas-plugin-github#372): the opening is
+/// refused, so the host holds no handle, and every read refuses too.
+#[derive(Default)]
+pub struct Runs {
     reports: RefCell<Reports>,
     /// The caller name the handle was opened by: the name its
     /// calls are metered under.
@@ -1954,7 +1966,9 @@ impl Reports {
 
 /// The world's port word of a funnel port name. The five ports of the
 /// world name themselves, and each write resource names the port of the
-/// realm it writes; no other word is one the host holds as known.
+/// realm it writes; no other word is one the host holds as known. The
+/// world has no word for the runs: a host reads the unknown word on a
+/// runs handle as the runs' own.
 fn port_word(port: &str) -> world::PortName {
     match port {
         "tickets" => world::PortName::Tickets,
@@ -2327,6 +2341,7 @@ handles!(
     BlueprintWrites,
     CodeHostWrites,
     Board,
+    Runs,
 );
 
 /// A write resource: a [`Handle`] that knows the actor it was opened by
@@ -2543,6 +2558,7 @@ impl wit_site::Guest for Site {
     type Blueprints = Blueprints;
     type BlueprintWrites = BlueprintWrites;
     type CodeHostWrites = CodeHostWrites;
+    type Runs = Runs;
     type Board = Board;
 
     /// The three realms, in the order the manifest names them: the code

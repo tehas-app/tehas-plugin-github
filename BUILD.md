@@ -1,12 +1,12 @@
 # Building the component
 
 The component builds here, reproducibly, and nowhere else (plugin
-specification 10.10). `wit/` holds the `tehas:adapter@3.0.0` world as
-the factory's adapter world freeze (tehas-factory#4527, on its `main`)
-has it: five byte copies of the factory's `api/adapter/`,
+specification 10.10). `wit/` holds the `tehas:adapter@3.1.0` world as
+the factory's `v2.3` line has it (tehas-app/tehas-factory#5666), which
+only adds to 3.0.0: five byte copies of the factory's `api/adapter/`,
 `adapter.wit`, `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`.
-The factory's `shapes-3.0.0.txt` beside them is its own
-drift list and is not copied. The world imports `outcome`, `http`, `log`
+The factory's `shapes-3.0.0.txt` and `shapes-3.1.0.txt` beside them are
+its own drift lists and are not copied. The world imports `outcome`, `http`, `log`
 and `blobs`, and its `http` is the request of tehas-factory#4335: the
 adapter names an origin id, a method, a route's path template with its
 values, the query pairs, the headers and the body, and the host builds
@@ -55,10 +55,9 @@ reads the released copy by its vetted hash alone.
    adapter's core names are the factory's workspace crates and are not
    published, so they are vendored under `crates/`: `tehas-ports` whole
    and byte for byte from tehas-factory `console/ports` (its `src/` and
-   `Cargo.toml`), and `tehas-core` as the one helper this crate calls
-   (the sum). Both come from the factory: the crates at the revision
-   `crates/PROVENANCE` names, the world at its adapter world freeze
-   (tehas-factory#4527). The
+   `Cargo.toml`), and `tehas-core` as the one file this crate calls
+   (the sum). Both come from the factory, and the world with them, at
+   the revision `crates/PROVENANCE` names. The
    exact factory revision each crate was copied at is data, not prose:
    it lives in `crates/PROVENANCE`, beside the crates, the file that
    names each vendored crate's source and rev, read by the manifest
@@ -92,8 +91,8 @@ reads the released copy by its vetted hash alone.
    wasm-tools component wit dist/wasm/adapter.wasm
    ```
 
-   The world it prints is `import tehas:adapter/outcome@3.0.0`,
-   `import tehas:adapter/http@3.0.0` and `export tehas:adapter/site@3.0.0`:
+   The world it prints is `import tehas:adapter/outcome@3.1.0`,
+   `import tehas:adapter/http@3.1.0` and `export tehas:adapter/site@3.1.0`:
    two of the world's four imports and no wasi import at all. The world
    allows `log` and `blobs` and never owes them, and nothing here logs
    or reads a blob yet, so the component imports neither.
@@ -267,7 +266,11 @@ the code host writes, open and serve the writes the methods map lists, except th
 `tests/replay/NOT_SERVED.md` names, each call held to its method's
 count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
-request; `tests/replay/NOT_SERVED.md` names each one. The site's
+request; `tests/replay/NOT_SERVED.md` names each one. So do the methods
+world 3.1.0 added, until they are served
+(tehas-app/tehas-plugin-github#372): the code host's `diff` and
+`merge-ways`, its writes' `set-draft` and `merge-as`, and the opening
+of a `runs` handle. The site's
 `meter` has no row; `mark_name` answers the closed set from the
 committed word table (`src/table.rs`), and `marker_text` answers the
 words the component writes for a marker, the empty word only for one
