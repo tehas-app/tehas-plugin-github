@@ -34,6 +34,13 @@ wit-bindgen = "0.64"
 # proofs).
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(kani_reader_heap_free)"] }
 
+# No debug info: a build with its tests takes about 1.2 GB in place of
+# 4.3. A panic still names its file and line, and a backtrace its
+# functions. For lines in backtraces set
+# CARGO_PROFILE_DEV_DEBUG=line-tables-only, or =full for a debugger.
+[profile.dev]
+debug = false
+
 [profile.release]
 # The component imports no WASI (spec 10.2), so a panic has nowhere to
 # print: it ends as a trap, which the host reads as the call failing. This
