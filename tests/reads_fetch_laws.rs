@@ -560,18 +560,85 @@ fn the_stores_files_are_fetched_by_their_real_names() {
     }
 }
 
-/// The named cost of the ruling: a project whose name begins with a
-/// dot gets a refusal in plain words for the attachments of its own
-/// folder — the asset and the file forms both.
+/// A project whose name begins with a dot or ends in `.lock` has its
+/// own folder fetched: the project word of the own-folder forms is held
+/// to the rule the route types it with, the filename rule of
+/// [`github_adapter::routes::check_value`], as the host holds it, and
+/// no longer to the tag rule. The asset and the file forms both plan
+/// their read with the caller's words alone, and the fetch of a project
+/// the host named `.github` builds the request of its own folder
+/// (tehas-app/tehas-plugin-github#351).
 #[test]
-fn the_dot_project_refuses_its_own_folder_whole() {
-    for link in [
-        "https://github.com/acme/.hidden/files/3/log.txt",
-        "https://github.com/acme/.hidden/assets/7/deadbeef",
+fn the_dot_project_fetches_its_own_folder() {
+    for repo in [".github", "x.lock", ".dotfiles.lock"] {
+        let files = format!("https://github.com/acme/{repo}/files/3/log.txt");
+        let got = reads_fetch::plan(&files, "acme", repo)
+            .unwrap_or_else(|| panic!("{files}: the own folder of {repo} is fetched"));
+        assert_eq!(got.method, "fetch-repo-files", "{files}");
+        assert_eq!(
+            got.arguments,
+            [
+                ("no".to_string(), "3".to_string()),
+                ("file".to_string(), "log.txt".to_string()),
+            ],
+            "{files}: the caller's words alone"
+        );
+        let assets = format!("https://github.com/acme/{repo}/assets/7/deadbeef");
+        let got = reads_fetch::plan(&assets, "acme", repo)
+            .unwrap_or_else(|| panic!("{assets}: the own folder of {repo} is fetched"));
+        assert_eq!(got.method, "fetch-repo-assets", "{assets}");
+        assert_eq!(
+            got.arguments,
+            [
+                ("no".to_string(), "7".to_string()),
+                ("id".to_string(), "deadbeef".to_string()),
+            ],
+            "{assets}: the caller's words alone"
+        );
+    }
+    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
+        owner: "acme".to_string(),
+        name: ".github".to_string(),
+    });
+    let got = Blueprints::default()
+        .fetch(
+            "https://github.com/acme/.github/files/3/log.txt".to_string(),
+            "1048576".to_string(),
+        )
+        .expect("the own folder of .github builds its request");
+    assert_eq!(got.path, "/{owner}/{name}/files/{no}/{file}");
+    assert_eq!(
+        got.args,
+        [
+            ("no".to_string(), "3".to_string()),
+            ("file".to_string(), "log.txt".to_string()),
+        ]
+    );
+}
+
+/// The project words the filename rule refuses stay refused: the lone
+/// dot, its double, a word with a slash and a word with a percent
+/// answer nothing, whether the host named them or not, in the asset
+/// and the file forms both.
+#[test]
+fn the_own_folder_of_a_project_no_filename_names_is_refused() {
+    for (link, repo) in [
+        ("https://github.com/acme/./files/3/log.txt", "."),
+        ("https://github.com/acme/./assets/7/deadbeef", "."),
+        ("https://github.com/acme/../files/3/log.txt", ".."),
+        ("https://github.com/acme/../assets/7/deadbeef", ".."),
+        ("https://github.com/acme/a/b/files/3/log.txt", "a/b"),
+        ("https://github.com/acme/a%2Fb/files/3/log.txt", "a/b"),
+        ("https://github.com/acme/a%2Fb/files/3/log.txt", "a%2Fb"),
+        ("https://github.com/acme/a%2Fb/assets/7/deadbeef", "a%2Fb"),
+        // A whole escape of a plain letter passes the walk's own text
+        // check, so this row is refused by the filename rule alone: a
+        // percent is no part of a filename.
+        ("https://github.com/acme/a%41b/files/3/log.txt", "a%41b"),
     ] {
         assert!(
-            reads_fetch::plan(link, "acme", ".hidden").is_none(),
-            "{link} stands on a project whose name begins with a dot"
+            reads_fetch::plan(link, "acme", repo).is_none(),
+            "{link} names no project of the filename rule"
         );
     }
 }
@@ -780,6 +847,74 @@ fn a_name_written_with_an_escape_of_the_plus_goes_out_with_a_plus() {
         "the path sent carries the plus: {:?}",
         got.args
     );
+}
+
+/// A plus-named file is planned under its decoded name at each of the
+/// three stores, and the name of the plan is one the filename rule
+/// takes (tehas-app/tehas-plugin-github#295).
+#[test]
+fn a_plus_named_file_is_planned_under_its_decoded_name_at_each_store() {
+    for (link, method, plain) in [
+        (
+            "https://github.com/user-attachments/files/7/c%2Bplus.md",
+            "fetch-files",
+            "c+plus.md",
+        ),
+        (
+            "https://github.com/acme/widget/files/7/Dism%2B%2B.log",
+            "fetch-repo-files",
+            "Dism++.log",
+        ),
+        (
+            "https://user-images.githubusercontent.com/123/C%2B%2B.log",
+            "fetch-images",
+            "C++.log",
+        ),
+    ] {
+        let got = plan(link).unwrap_or_else(|| panic!("{link}: a plus-named file"));
+        assert_eq!(got.method, method, "{link}");
+        assert_eq!(
+            got.arguments.last().map(|(_, v)| v.as_str()),
+            Some(plain),
+            "{link}: the decoded name"
+        );
+        assert!(
+            github_adapter::routes::check_value("filename", plain).is_ok(),
+            "{plain} is a name of the filename rule"
+        );
+    }
+}
+
+/// A name the filename rule refuses is refused by that rule: a
+/// percent, a space, a question mark, a hash, a backslash and a letter
+/// outside plain ASCII each fail [`github_adapter::routes::check_value`]
+/// in its own words, as a name that is not a filename, and the link
+/// that decodes to that name is refused whole at each of the three
+/// stores (tehas-app/tehas-plugin-github#295).
+#[test]
+fn a_name_the_filename_rule_refuses_is_refused_by_that_rule() {
+    for (plain, written) in [
+        ("100%.md", "100%25.md"),
+        ("a b.md", "a%20b.md"),
+        ("a?b.md", "a%3Fb.md"),
+        ("a#b.md", "a%23b.md"),
+        ("a\\b.md", "a%5Cb.md"),
+        ("gr\u{fc}n.md", "gr%C3%BCn.md"),
+    ] {
+        let why = github_adapter::routes::check_value("filename", plain)
+            .expect_err("the filename rule refuses the name");
+        assert!(
+            why.contains("is not a filename"),
+            "{plain:?}: the refusal names the rule: {why}"
+        );
+        for link in [
+            format!("https://github.com/user-attachments/files/7/{written}"),
+            format!("https://github.com/acme/widget/files/7/{written}"),
+            format!("https://user-images.githubusercontent.com/123/{written}"),
+        ] {
+            assert!(plan(&link).is_none(), "{link} decodes to {plain:?}");
+        }
+    }
 }
 
 /// A name that decodes to a slash, a percent, a space or a byte
