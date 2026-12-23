@@ -14,10 +14,10 @@ impl wit_site::GuestRuns for Runs {
     }
 
     fn list_runs(&self, _filter: wit_site::RunFilter, _first: u32) -> Answer<wit_site::TookRun> {
-        Err(self.answered("runs", "list-runs"))
+        Err(self.recorded("runs", Outcome::Refused(Refusal::Unsupported)))
     }
 
     fn run(&self, _id: wit_site::RunId) -> Answer<wit_site::Run> {
-        Err(self.answered("runs", "run"))
+        Err(self.recorded("runs", Outcome::Refused(Refusal::Unsupported)))
     }
 }

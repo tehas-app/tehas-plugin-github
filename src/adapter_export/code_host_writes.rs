@@ -135,7 +135,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
     /// Not served yet: refused as unsupported before any request
     /// (tehas-app/tehas-plugin-github#372).
     fn set_draft(&self, _no: wit_site::ChangeNo, _draft: bool) -> Answer<()> {
-        Err(self.answered(Self::PORT, "set-draft"))
+        Err(self.recorded(Self::PORT, Outcome::Refused(Refusal::Unsupported)))
     }
 
     /// Not served yet, as [`set_draft`](wit_site::GuestCodeHostWrites::set_draft).
@@ -147,7 +147,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         _subject: Option<String>,
         _drop_head: bool,
     ) -> Answer<()> {
-        Err(self.answered(Self::PORT, "merge-as"))
+        Err(self.recorded(Self::PORT, Outcome::Refused(Refusal::Unsupported)))
     }
 
     /// `code_host_writes.propose`: the proposal `p` made whole by the

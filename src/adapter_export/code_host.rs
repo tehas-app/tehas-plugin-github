@@ -931,12 +931,12 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// Not served yet: refused as unsupported before any request
     /// (tehas-app/tehas-plugin-github#372).
     fn diff(&self, _no: wit_site::ChangeNo, _limit: String) -> Answer<wit_site::Outbound> {
-        Err(self.answered("code_host", "diff"))
+        Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)))
     }
 
     /// Not served yet, as [`diff`](wit_site::GuestCodeHost::diff).
     fn merge_ways(&self) -> Answer<wit_site::MergeWays> {
-        Err(self.answered("code_host", "merge-ways"))
+        Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)))
     }
 
     /// The https clone link the repository's rest read gives
