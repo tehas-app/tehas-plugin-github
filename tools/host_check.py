@@ -3,6 +3,7 @@
 (added after v2.0.2's first try).
 
     python3 -I tools/host_check.py [--plugin DIR] [--factory DIR [--stage-only]]
+    python3 -I tools/host_check.py --copies-only [--plugin DIR]
 
 The plugin's laws drive a fake host, so a route the real host refuses
 passes them: v2.0.2's first try added a route whose adapter variable the
@@ -17,7 +18,8 @@ the commit crates/PROVENANCE names into it (or into --factory), shallow,
 over https, and holds the clone to that commit. It then holds the
 plugin's copies of the factory's files, in wit/, crates/ and schema/, to
 the clone's, byte for byte: one that differs, is missing or is more than
-the factory has stops the check, each named. In that throwaway clone
+the factory has stops the check, each named. --copies-only ends there
+and compiles nothing. In that throwaway clone
 alone it copies the plugin's tehas-plugin.json, src/routes.json and src/operations.json
 beside the adapter host, and adds one test module to the host (HOST_TEST
 below). The test reads the manifest with the factory's manifest reader,
@@ -267,6 +269,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument(
         "--stage-only", action="store_true", help="stage into --factory, print it and keep it"
     )
+    ap.add_argument(
+        "--copies-only", action="store_true", help="compare the copies with the factory's files, and no more"
+    )
     args = ap.parse_args(argv)
     if args.stage_only and args.factory is None:
         print(
@@ -291,6 +296,9 @@ def main(argv: list[str]) -> int:
             clone(factory, commit)
             held(factory, commit)
             copied(factory, plugin)
+            if args.copies_only:
+                print(f"host_check: the copies are the factory's at {commit}")
+                return 0
             stage(factory, plugin)
         except (OSError, ValueError, subprocess.CalledProcessError) as why:
             print(f"host_check: {why}", file=sys.stderr)

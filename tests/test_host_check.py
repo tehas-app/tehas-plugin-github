@@ -189,6 +189,16 @@ class Folders(unittest.TestCase):
         self.assertEqual(self.run_main(["--plugin", str(plugin)]), 0)
         self.assertEqual(self.commits, [other])
 
+    def test_copies_only_compares_and_builds_nothing(self) -> None:
+        # cargo would fail, and it is never started.
+        self.assertEqual(self.run_main(["--copies-only"], cargo_rc=101), 0)
+        self.assertFalse((self.base / "target-was").exists())
+        self.assertFalse(self.work.exists())
+        plugin = self.plugin()
+        (plugin / "wit" / "log.wit").unlink()
+        self.assertEqual(self.run_main(["--copies-only", "--plugin", str(plugin)]), 2)
+        self.assertFalse(self.work.exists())
+
     def test_a_copy_that_is_not_the_factorys_stops_the_check(self) -> None:
         plugin = self.plugin()
         with (plugin / "wit" / "adapter.wit").open("a", encoding="utf-8") as world:

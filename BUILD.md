@@ -79,10 +79,12 @@ reads the released copy by its vetted hash alone.
    ```
 
    The list does not say where a file came from.
-   `python3 -I tools/host_check.py` does: it fetches the factory at the
-   commit `crates/PROVENANCE` names and stops at a copy, the schema's too,
-   that is not byte for byte the factory's. No workflow runs it, so run
-   it by hand on every commit that moves the copies.
+   `python3 -I tools/host_check.py --copies-only` does: it fetches the
+   factory at the commit `crates/PROVENANCE` names, compiles nothing, and
+   stops at a copy, the schema's too, that is not byte for byte the
+   factory's. Without the flag it goes on to load the route table through
+   the factory's host, which it builds. No workflow runs either, so run
+   them by hand on every commit that moves the copies.
 
    The release profile aborts on a panic (`panic = "immediate-abort"`,
    which is why the manifest opens with its cargo-features line) and
