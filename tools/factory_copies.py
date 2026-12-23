@@ -46,7 +46,7 @@ def commit(root: Path) -> str:
     """The factory's commit the copies come from: the one revision the
     rows of PROVENANCE name."""
     text = (root / PROVENANCE).read_text(encoding="utf-8")
-    named = re.findall(r"^(\S+)\.rev = (.*)$", text, re.MULTILINE)
+    named: list[tuple[str, str]] = re.findall(r"^(\S+)\.rev = (.*)$", text, re.MULTILINE)
     revisions = {revision for _, revision in named}
     if [crate for crate, _ in named] != ["tehas-ports", "tehas-core"] or len(revisions) != 1:
         raise ValueError(f"{PROVENANCE}: not one revision for tehas-ports and tehas-core")
