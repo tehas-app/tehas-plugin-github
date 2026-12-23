@@ -9,12 +9,12 @@ passes them: v2.0.2's first try added a route whose adapter variable the
 host's table refuses (every route then fails to load) and query keys on
 a credential row the host plans with no query. This check runs the
 host's own loading and planning code on this repository's files, at the
-factory release the plugin is pinned against, and passes only when the
+factory revision the plugin's copies come from, and passes only when the
 host takes them.
 
 It makes a new folder under TMPDIR, clones tehas-app/tehas-factory at
-FACTORY_TAG into it (or into --factory), shallow, over https, and holds
-the clone to FACTORY_COMMIT. In that throwaway clone alone it copies the
+FACTORY_COMMIT into it (or into --factory), shallow, over https, and
+holds the clone to that commit. In that throwaway clone alone it copies the
 plugin's tehas-plugin.json, src/routes.json and src/operations.json
 beside the adapter host, and adds one test module to the host (HOST_TEST
 below). The test reads the manifest with the factory's manifest reader,
@@ -60,12 +60,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The factory release the plugin is pinned against: the newest published
-# release of tehas v2.2.0 (no final tag stands yet), and the commit the
-# tag names, which the clone is held to.
+# The factory the plugin is built for: a commit of its v2.3 line, the one
+# crates/PROVENANCE names. No release holds the grant cycle-lend yet, and
+# an older host refuses a manifest that names it.
 FACTORY = "https://github.com/tehas-app/tehas-factory"
-FACTORY_TAG = "v2.2.0-rc.2"
-FACTORY_COMMIT = "d28f1d650ccf83f86aeb7eec57c4ea4874c7da62"
+FACTORY_COMMIT = "0438114ae1538295cf34d30b92a1266866ec6909"
 
 # Where the plugin's files go in the clone, beside the adapter host, and
 # the host test module the check adds.
@@ -212,23 +211,11 @@ fn the_plugin_route_table_loads_through_the_host() {
 
 
 def clone(into: Path) -> None:
-    """The factory at FACTORY_TAG, shallow."""
-    subprocess.run(
-        [
-            "git",
-            "clone",
-            "--quiet",
-            "--depth",
-            "1",
-            "--branch",
-            FACTORY_TAG,
-            "-c",
-            "advice.detachedHead=false",
-            FACTORY,
-            str(into),
-        ],
-        check=True,
-    )
+    """The factory at FACTORY_COMMIT, shallow."""
+    subprocess.run(["git", "init", "--quiet", str(into)], check=True)
+    git = ["git", "-C", str(into)]
+    subprocess.run([*git, "fetch", "--quiet", "--depth", "1", FACTORY, FACTORY_COMMIT], check=True)
+    subprocess.run([*git, "checkout", "--quiet", "--detach", FACTORY_COMMIT], check=True)
 
 
 def held(factory: Path) -> None:
@@ -240,7 +227,7 @@ def held(factory: Path) -> None:
         text=True,
     ).stdout.strip()
     if head != FACTORY_COMMIT:
-        raise ValueError(f"{FACTORY_TAG} names {head}, not {FACTORY_COMMIT}")
+        raise ValueError(f"the clone stands at {head}, not {FACTORY_COMMIT}")
 
 
 def stage(factory: Path, plugin: Path) -> None:
@@ -293,7 +280,7 @@ def main(argv: list[str]) -> int:
         except (OSError, ValueError, subprocess.CalledProcessError) as why:
             print(f"host_check: {why}", file=sys.stderr)
             return 2
-        print(f"host_check: {FACTORY_TAG} ({FACTORY_COMMIT}) staged at {factory}")
+        print(f"host_check: {FACTORY_COMMIT} staged at {factory}")
         if args.stage_only:
             kept = True
             print(f"host_check: run in {factory / 'console'}: {' '.join(CARGO)}")

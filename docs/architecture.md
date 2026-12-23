@@ -51,7 +51,7 @@ Container level (C4). Today the repository holds:
 | The schema copy | the host's manifest schema, pinned by sha256 | `schema/` |
 | The manifest test | that the manifest fits the schema and the adapter rules | `tests/test_manifest.py` |
 | The adapter's source | GitHub's routes, fields, headers and statuses; the pure decisions and, in one shell module, the effects | `src/` (R11 to R14 count here) |
-| The world's copy | the `tehas:adapter@3.0.0` world, byte copies of the factory's `adapter.wit`, `credential.wit`, `http.wit`, `log.wit` and `blobs.wit` | `wit/` |
+| The world's copy | the `tehas:adapter@3.1.0` world, byte copies of the factory's `adapter.wit`, `credential.wit`, `http.wit`, `log.wit` and `blobs.wit` | `wit/` |
 | The routes table | this repository's own method-and-shape mapping: it began as the factory's bytes and names its methods, the `methods` map and the rest routes they send; the factory's copy moves with it | `src/routes.json`, copied to `dist/routes.json` by `bin/build` |
 | The vendoring rows | what each crate under `crates/` was copied from, and at which revision | `crates/PROVENANCE`, copied to `dist/PROVENANCE` by `bin/build` |
 | The build command and the packer | the one build, offline, and the release package with its index and digest | `bin/build`, `tools/pack.py`, held by `tests/test_package.py` |

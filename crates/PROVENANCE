@@ -4,14 +4,14 @@
 # dist/PROVENANCE, where the package index holds it. A vendoring change
 # rewrites these rows and rebuilds (BUILD.md) before it ships. The
 # rules' owner stays the factory: a copy moves whole or not at all.
-# Both rows below name one revision of the factory, on its v22_riphub
+# Both rows below name one revision of the factory, on its v2.3
 # line, and the bytes of both copies were taken from it whole. The core copy
-# holds the one pure rule of the factory's core at the revision named
-# below, so the core moves no file beyond the row. The manifest and
+# holds one file of the factory's core, its sum, at the revision named
+# below, so the core moves no file beyond it. The manifest and
 # the header of the copy are vendored glue: the factory crate of the
 # named revision is a workspace member no build outside the factory
 # can take.
 tehas-ports.source = tehas-factory console/ports
-tehas-ports.rev = cafae6653acc7a8563c844ec8b10a1a6a962bb72
+tehas-ports.rev = 0438114ae1538295cf34d30b92a1266866ec6909
 tehas-core.source = tehas-factory console/core
-tehas-core.rev = cafae6653acc7a8563c844ec8b10a1a6a962bb72
+tehas-core.rev = 0438114ae1538295cf34d30b92a1266866ec6909
