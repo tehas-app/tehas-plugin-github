@@ -12,9 +12,10 @@ repository owns the component, its build and its docs, and the factory
 holds no copy of the code any more (tehas-factory#3327). `wit/` carries
 the world as byte copies of the factory's `adapter.wit`,
 `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
-`http` import of tehas-factory#4335; the operations the world added
-since answer `Refused(Unsupported)` until
-tehas-app/tehas-plugin-github#372. The
+`http` import of tehas-factory#4335; of the operations the world added
+since, those not served yet answer `Refused(Unsupported)`, until
+tehas-app/tehas-plugin-github#372 and, for the runs,
+tehas-app/tehas-plugin-github#373. The
 component is built here from `src/` by the one build command,
 `bin/build`, to the recipe in `BUILD.md`. `dist/` is
 built, never tracked: the release workflow runs `bin/build` on the
@@ -69,12 +70,13 @@ The departures this repository takes (their reasons are in
   `proofs` jobs install the pinned Kani, its bundle checked by sha256,
   and fetch the locked crates, and the proofs run offline. Past its
   checkout, the release workflow makes four calls of its own: it
-  fetches `main` from GitHub to check the tag is on it, asks GitHub
+  fetches every branch from GitHub to check the tag is on `main`, or an
+  alpha or a beta on the branch of its version, asks GitHub
   whether a release of the tag exists, signs the build provenance with
   Sigstore's public instance and stores it with GitHub, and creates the
   release on GitHub with its one asset. The `package` job also
-  installs the pinned wasm-tools by version from its lockfile, before
-  the offline build, to read the component's imports back. On a pull
+  downloads the pinned wasm-tools from its own release on GitHub, the
+  archive checked by sha256, before the offline build, to read the component's imports back. On a pull
   request and on a push the `package` job also hands the package it
   built, with its sum, to the run's artifact service, where it is kept
   seven days under a name that says it is no release; the release's own

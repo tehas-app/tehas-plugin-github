@@ -40,7 +40,7 @@ the issue named in full by its repository and number.
 | code_host.compare | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | code_host.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | blueprints.changed | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
-| runs.open, runs.list-runs and runs.run | not served yet: the opening of a handle is `Refused(Unsupported)` with no request, and so is each read | tehas-app/tehas-plugin-github#372 |
+| runs.open, runs.list-runs and runs.run | not served yet: the opening of a handle is `Refused(Unsupported)` with no request, and so is each read | tehas-app/tehas-plugin-github#373 |
 
 ## Filters and asks of served reads the component refuses
 

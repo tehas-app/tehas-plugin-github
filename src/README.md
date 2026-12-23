@@ -42,9 +42,10 @@ registrations in all, each answering whole or refusing, nothing made
 up. The edits of a note or a comment, the checks at a commit, the
 facts and the recent tags answer `Refused(Unsupported)` until the
 factory's documents can answer them whole. The component built from
-here, `dist/wasm/adapter.wasm`, has the world's `outcome` and `http`
-imports, its `site` export, and no wasi, as `wasm-tools component wit`
-reads them back.
+here, `dist/wasm/adapter.wasm`, has the world's four
+imports, `outcome`, `http`, `log` and `blobs`, its two exports, `site`
+and `credential`, and no wasi, as `wasm-tools component wit` reads them
+back.
 
 `routes.json` here is this repository's own route table
 (`tests/test_manifest.py` pins its sha256). It began as the factory's

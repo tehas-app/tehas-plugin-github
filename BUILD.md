@@ -46,12 +46,13 @@ reads the released copy by its vetted hash alone.
 2. `src/` builds as one crate, of one shape, against the world in `wit/`:
    the crate declares no feature, and `tehas-core` depends on nothing it
    does not use. The pure core links nothing; `wit_shell` is the one
-   module that names the world's `tehas:adapter/http` import and the one
-   answerer of `transport::Transport`, whose request and answer are the
-   world's own types; `adapter_export` exports the
-   world's `site`, and answers every port method through one funnel that
-   reads only the committed mapping (10.2: an operation not served
-   answers as the trait says, `Refused(Unsupported)`). Two crates the
+   module that calls the world's `http`, `log` and `blobs` imports and the
+   one answerer of `transport::Transport`, whose request and answer are
+   the world's own types; `adapter_export` exports the
+   world's `site` and `credential`, and answers every port method
+   through one funnel that reads only the committed mapping (10.2: an
+   operation not served answers as the trait says,
+   `Refused(Unsupported)`). Two crates the
    adapter's core names are the factory's workspace crates and are not
    published, so they are vendored under `crates/`: `tehas-ports` whole
    and byte for byte from tehas-factory `console/ports` (its `src/` and
@@ -64,6 +65,37 @@ reads the released copy by its vetted hash alone.
    test. `bin/build` copies it to `dist/PROVENANCE`, where the package
    index holds it. It lives beside the crates because it describes them,
    and a vendoring change touches both in one commit.
+
+   `crates/factory.sha256` lists the sha256 of every copied file, of
+   `wit/` and of the two crates, and `tests/test_factory_copies.py`
+   refuses a copy that changed, was added or is missing. The two glue
+   files of `tehas-core`, its manifest and its header, are ours and not
+   listed. A commit that moves the copies takes each file, the schema
+   too, from one commit on the factory's `main` or a `vX.Y` branch and
+   names that commit in both rows of `crates/PROVENANCE`. The schema's own
+   step is in `schema/README.md`, and `schema/` is one of the gates, so a
+   change of it needs its approval. Then one command writes the list
+   again:
+
+   ```
+   python3 -I tools/factory_copies.py
+   ```
+
+   Some tests carry the world or the names of its files by hand, and move
+   with them: `WORLD` in `tests/test_manifest.py`, the versions written
+   out in `tests/test_package.py`, and the names of the `wit/` files in
+   `tests/test_factory_copies.py`.
+
+   The list does not say where a file came from.
+   `python3 -I tools/host_check.py --copies-only` does: it fetches the
+   factory at the commit `crates/PROVENANCE` names, compiles nothing, and
+   stops at a commit that is on neither the factory's `main` nor a `vX.Y`
+   branch of it, at a link, and at a copy, the schema's too, that is not
+   byte for byte the factory's. Without the flag it goes on to load the
+   route table and the diff through the factory's host, which it builds.
+   No workflow runs either, so run them by hand on every commit that
+   moves the copies.
+
    The release profile aborts on a panic (`panic = "immediate-abort"`,
    which is why the manifest opens with its cargo-features line) and
    links without `lto`: the call edge from the funnel to the shell must
@@ -92,10 +124,12 @@ reads the released copy by its vetted hash alone.
    ```
 
    The world it prints is `import tehas:adapter/outcome@3.1.0`,
-   `import tehas:adapter/http@3.1.0` and `export tehas:adapter/site@3.1.0`:
-   two of the world's four imports and no wasi import at all. The world
-   allows `log` and `blobs` and never owes them, and nothing here logs
-   or reads a blob yet, so the component imports neither.
+   `import tehas:adapter/http@3.1.0`, `import tehas:adapter/log@3.1.0`,
+   `import tehas:adapter/blobs@3.1.0`, `export tehas:adapter/site@3.1.0`
+   and `export tehas:adapter/credential@3.1.0`: the world's four imports
+   and its two exports, and no wasi import at all.
+   `tests/test_package.py` holds these names to the component `bin/build`
+   wrote.
 
 5. The mapping is not built: it is the plugin's own table, tracked in
    `src/routes.json`, where the component compiles it in, and the
@@ -117,13 +151,15 @@ reads the released copy by its vetted hash alone.
    missing or mismatched export when it is not. The factory's own task,
    `cargo xtask adapter-component --root <factory> --component
    dist/wasm/adapter.wasm`, runs the loader's import check
-   (tehas-app/tehas-factory#4352) and holds the export names: it allows
-   exactly `outcome`, `http`, `log` and `blobs`, needs `http`, refuses
-   any wasi import and asks the one export, `site`. It reads names
-   only, so a component of an older world passes it too. What is proven
+   (tehas-app/tehas-factory#4352): it allows `outcome`, `http`, `log`
+   and `blobs` alone, needs `http` and refuses any wasi import. It asks
+   exactly the world's exports, `site` and `credential`, and holds the
+   functions and types of each import and export to the world's. A
+   component of the world's older minor, 3.0.0, is held to the world as
+   3.0.0 gave it, and passes. What is proven
    here as well: two clean builds of the same pin compare byte for
    byte, give the same archive and the same package digest, and the
-   read back of step 4 shows `outcome` and `http` and the export and no
+   read back of step 4 shows the four imports, the two exports and no
    wasi. The `check` workflow's `package` job holds the lot: it runs
    `bin/build` twice offline and compares the two out-dirs with `diff -r`,
    and reads the imports back with the pinned reader, failing on any
@@ -267,10 +303,10 @@ the code host writes, open and serve the writes the methods map lists, except th
 count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
 request; `tests/replay/NOT_SERVED.md` names each one. So do these
-methods world 3.1.0 added, until they are served
-(tehas-app/tehas-plugin-github#372): the code host writes' `set-draft`
-and `merge-as`, and the opening of a `runs` handle. The two reads that
-world added to the code host answer. `diff` is a sink on the path of the
+methods world 3.1.0 added, until they are served: the code host writes'
+`set-draft` and `merge-as` (tehas-app/tehas-plugin-github#372), and the
+opening of a `runs` handle (tehas-app/tehas-plugin-github#373). The
+two reads that world added to the code host answer. `diff` is a sink on the path of the
 pull request's own read, told apart from it by the call in flight and
 the row's `accept`; GitHub's 406 for a diff past its own bounds is no
 diff, and the host reads it as `Unread(Malformed)`. `merge-ways` reads
@@ -280,7 +316,8 @@ that may not see them. The site's
 `meter` has no row; `mark_name` answers the closed set from the
 committed word table (`src/table.rs`), and `marker_text` answers the
 words the component writes for a marker, the empty word only for one
-the table cannot write. The `blobs` import is not used.
+the table cannot write. The `blobs` import is asked for the
+files of a proposed change alone.
 
 ## The proofs
 
