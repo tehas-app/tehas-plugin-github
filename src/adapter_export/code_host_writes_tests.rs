@@ -8,7 +8,7 @@ use wit_site::GuestCodeHostWrites;
 /// answers with the realm's outcome; a failure of the write answers
 /// its named outcome and writes one row on the handle's tally.
 #[test]
-fn the_four_served_change_writes_ask_and_answer_through_the_handle() {
+fn the_five_served_change_writes_ask_and_answer_through_the_handle() {
     let handle = CodeHostWrites {
         reports: RefCell::default(),
         by: by(),
@@ -70,6 +70,36 @@ fn the_four_served_change_writes_ask_and_answer_through_the_handle() {
         body_of(&asked[1]),
         serde_json::json!({ "sha": at, "merge_method": "rebase" })
     );
+
+    // The merge with a subject carries the call's own words, the subject
+    // among them. The branch it was asked to drop reaches the caller, and
+    // no call that names one is counted as stopped.
+    let whole = {
+        let mut v: serde_json::Value = serde_json::from_str(pull).expect("json");
+        v["base"]["repo"]["default_branch"] = "main".into();
+        v.to_string()
+    };
+    for (drop_head, want) in [(false, None), (true, Some("tehas/issue-7".to_string()))] {
+        let (got, asked) = through(vec![json(200, &whole), json(200, merged)], || {
+            handle.merge_as(
+                "8".to_string(),
+                at.to_string(),
+                wit_site::MergeHow::Squash,
+                Some("Land the work".to_string()),
+                drop_head,
+            )
+        });
+        assert_eq!(got.expect("merged"), want);
+        assert_eq!(asked.len(), 2, "{asked:?}");
+        assert_eq!(asked[1].method, "PUT");
+        assert_eq!(asked[1].path, "/repos/{owner}/{repo}/pulls/{no}/merge");
+        assert_eq!(
+            body_of(&asked[1]),
+            serde_json::json!({
+                "sha": at, "merge_method": "squash", "commit_title": "Land the work"
+            })
+        );
+    }
 
     let (got, asked) = through(vec![json(404, "{}"), json(201, made)], || {
         handle.tag("v1".to_string(), at.to_string())

@@ -13,6 +13,6 @@
 # named revision is a workspace member no build outside the factory
 # can take.
 tehas-ports.source = tehas-factory console/ports
-tehas-ports.rev = 0438114ae1538295cf34d30b92a1266866ec6909
+tehas-ports.rev = 22bcf6aa4367186be7571fcf8858b857f84929bb
 tehas-core.source = tehas-factory console/core
-tehas-core.rev = 0438114ae1538295cf34d30b92a1266866ec6909
+tehas-core.rev = 22bcf6aa4367186be7571fcf8858b857f84929bb

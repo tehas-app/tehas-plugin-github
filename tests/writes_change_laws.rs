@@ -44,13 +44,15 @@ fn mapping() -> Mapping {
 /// `repos.get`, `pulls.by_head` and `pulls.create`; comment_change's
 /// `pulls.get`, `issues.comment` and its settle's `tickets.notes`; the
 /// edit and the close, whose read is `pulls.get` and whose write is
-/// `pulls.update`; the merge's `pulls.merge`; and the tag's
+/// `pulls.update`; the merge's `pulls.merge`, and `git.ref.get`, the
+/// branch of a change merged before; and the tag's
 /// `git.get_ref` and `git.create_ref`; and `issues.update`, the edit's
 /// and the close's write when GitHub refuses `pulls.update` to a token
 /// with issues write alone (tehas-app/tehas-factory#5661).
-const OPERATIONS: [&str; 11] = [
+const OPERATIONS: [&str; 12] = [
     "git.create_ref",
     "git.get_ref",
+    "git.ref.get",
     "issues.comment",
     "issues.update",
     "pulls.by_head",
@@ -110,6 +112,9 @@ fn timeout() -> Result<Answer, Error> {
 
 /// One request the fake was asked: the operation it is, and the request.
 type Asked = (String, Outbound);
+
+/// One change made to a recorded pull request.
+type OnPull = fn(&mut Value);
 
 /// The fake transport keyed by operation name. A request is named by the
 /// route of the mapping whose method and path template it carries; each
@@ -333,6 +338,42 @@ fn merge(
 ) -> Result<(), Outcome> {
     let mut w = Writer::new(fake, Some(m), None, vec![no.to_string(), head.to_string()]);
     writes_change::merge(&mut w, &no.to_string(), &head.to_string(), how)
+}
+
+/// `merge_as` of change 8 at `head` by `how` over `fake`, with the words
+/// the export gives.
+fn merge_as(
+    m: &Mapping,
+    fake: &mut Fake,
+    head: &str,
+    how: wit::MergeHow,
+    subject: Option<&str>,
+    drop_head: bool,
+) -> Result<Option<String>, Outcome> {
+    let mut given = vec!["8".to_string(), head.to_string()];
+    given.extend(subject.map(str::to_string));
+    let mut w = Writer::new(fake, Some(m), None, given);
+    writes_change::merge_as(
+        &mut w,
+        &"8".to_string(),
+        &head.to_string(),
+        how,
+        subject,
+        drop_head,
+    )
+}
+
+/// The branch of pull request 8's head.
+const BRANCH: &str = "tehas/issue-7";
+
+/// The recording `name` of pull request 8 with its project's default
+/// branch, `main`, and then `change` made to it. Built here: GitHub's
+/// answer names the default branch, and the samples left it out.
+fn pull_with(name: &str, change: impl Fn(&mut Value)) -> Vec<u8> {
+    let mut pull: Value = serde_json::from_slice(&recorded(name)).expect("JSON");
+    pull["base"]["repo"]["default_branch"] = "main".into();
+    change(&mut pull);
+    pull.to_string().into_bytes()
 }
 
 /// `tag` of `name` at `at` over `fake`, with the words the export gives.
@@ -2629,13 +2670,663 @@ fn a_merge_409_is_the_race_and_a_maybe_settles_by_one_read() {
     }
 }
 
+/// A merge that may have landed is done only where the settle read says
+/// the change merged at the head asked: merged at another head is not the
+/// merge asked, and stays `sent: Maybe` with nothing sent again and no
+/// branch named. Both merges settle by the one body.
+#[test]
+fn a_merge_settled_at_another_head_is_not_the_merge_asked() {
+    let m = mapping();
+    let elsewhere = || {
+        pull_with("pull-8-merged.json", |p| {
+            p["head"]["sha"] = "b".repeat(40).into();
+        })
+    };
+    let after = |found: Result<Answer, Error>| {
+        Fake::new(&m)
+            .on(
+                "pulls.get",
+                bytes(200, pull_with("pull-8-open.json", |_| {})),
+            )
+            .on("pulls.get", found)
+            .on("pulls.merge", timeout())
+    };
+    let asked = ["pulls.get", "pulls.merge", "pulls.get"];
+    let lost = Err(maybe(Passing::Timeout));
+    let mut fake = after(bytes(200, elsewhere()));
+    assert_eq!(
+        merge(&m, &mut fake, "8", AT, wit::MergeHow::Squash),
+        Err(maybe(Passing::Timeout))
+    );
+    assert_eq!(fake.operations(), asked);
+    for drop_head in [false, true] {
+        let named = drop_head.then(|| BRANCH.to_string());
+        for (found, want) in [
+            (bytes(200, elsewhere()), lost.clone()),
+            (answer(200, "pull-8-open.json"), lost.clone()),
+            (raw(200, "{}"), lost.clone()),
+            // The settle read that fails itself tells nothing, and its own
+            // failure is not the merge's answer.
+            (raw(403, "{}"), lost.clone()),
+            (raw(404, "{}"), lost.clone()),
+            (raw(500, ""), lost.clone()),
+            (Err(Error::Timeout(WorldSent::No)), lost.clone()),
+            (answer(200, "pull-8-merged.json"), Ok(named)),
+        ] {
+            let mut fake = after(found);
+            assert_eq!(
+                merge_as(
+                    &m,
+                    &mut fake,
+                    AT,
+                    wit::MergeHow::Squash,
+                    Some("S"),
+                    drop_head
+                ),
+                want
+            );
+            assert_eq!(fake.operations(), asked);
+        }
+    }
+}
+
+/// Pull request 7 merged at the head asked of 8: another change's merge.
+fn seven_merged() -> Result<Answer, Error> {
+    bytes(
+        200,
+        pull_with("pull-7-open.json", |p| {
+            p["state"] = "closed".into();
+            p["merged"] = true.into();
+        }),
+    )
+}
+
+/// GitHub's 405 and 409 to the merge may answer a change that another call
+/// merged at the head asked after the read before: one more read tells.
+/// Merged at that head is done, its branch named or gone as when a merged
+/// change is asked again; anything else leaves the refusal as GitHub gave
+/// it. The `PUT` is never sent again.
+#[test]
+fn a_refused_merge_of_a_change_merged_meanwhile_is_done() {
+    let m = mapping();
+    let elsewhere = pull_with("pull-8-merged.json", |p| {
+        p["head"]["sha"] = "b".repeat(40).into();
+    });
+    let stands = || {
+        let object = serde_json::json!({ "type": "commit", "sha": "b".repeat(40) });
+        raw(200, &serde_json::json!({ "object": object }).to_string())
+    };
+    for (put, refused) in [
+        (
+            answer(405, "merge-8-not-mergeable.json"),
+            Outcome::Refused(Refusal::NotMergeable),
+        ),
+        (
+            answer(409, "merge-8-head-moved.json"),
+            Outcome::Conflict(Lost::HeadMoved),
+        ),
+    ] {
+        let fake = |found: &Result<Answer, Error>, branch: Result<Answer, Error>| {
+            Fake::new(&m)
+                .on(
+                    "pulls.get",
+                    bytes(200, pull_with("pull-8-open.json", |_| {})),
+                )
+                .on("pulls.get", found.clone())
+                .on("pulls.merge", put.clone())
+                .on("git.ref.get", branch)
+        };
+        let squash = wit::MergeHow::Squash;
+        let asked = ["pulls.get", "pulls.merge", "pulls.get"];
+        let merged = answer(200, "pull-8-merged.json");
+
+        let mut plain = fake(&merged, stands());
+        assert_eq!(merge(&m, &mut plain, "8", AT, squash), Ok(()), "{put:?}");
+        assert_eq!(plain.operations(), asked);
+        let mut kept = fake(&merged, stands());
+        assert_eq!(
+            merge_as(&m, &mut kept, AT, squash, Some("S"), false),
+            Ok(None),
+            "{put:?}"
+        );
+        assert_eq!(kept.operations(), asked);
+        for (branch, want) in [
+            (stands(), Some(BRANCH.to_string())),
+            (raw(500, ""), Some(BRANCH.to_string())),
+            (raw(404, "{}"), None),
+        ] {
+            let mut fake = fake(&merged, branch.clone());
+            assert_eq!(
+                merge_as(&m, &mut fake, AT, squash, Some("S"), true),
+                Ok(want),
+                "{put:?} {branch:?}"
+            );
+            assert_eq!(
+                fake.operations(),
+                ["pulls.get", "pulls.merge", "pulls.get", "git.ref.get"]
+            );
+            only_the_instances_routes(&m, &fake);
+        }
+
+        for found in [
+            answer(200, "pull-8-open.json"),
+            answer(200, "pull-8-head-moved.json"),
+            answer(200, "pull-8-closed.json"),
+            bytes(200, elsewhere.clone()),
+            seven_merged(),
+            raw(200, "{}"),
+            raw(403, "{}"),
+            raw(404, "{}"),
+            raw(500, ""),
+            timeout(),
+        ] {
+            let mut plain = fake(&found, stands());
+            assert_eq!(
+                merge(&m, &mut plain, "8", AT, squash),
+                Err(refused.clone()),
+                "merge: {put:?} {found:?}"
+            );
+            assert_eq!(plain.operations(), asked);
+            for drop_head in [false, true] {
+                let mut fake = fake(&found, stands());
+                assert_eq!(
+                    merge_as(&m, &mut fake, AT, squash, None, drop_head),
+                    Err(refused.clone()),
+                    "merge-as: {drop_head} {put:?} {found:?}"
+                );
+                assert_eq!(fake.operations(), asked);
+            }
+        }
+    }
+}
+
+/// An answer to the merge that does not read does not say whether it was
+/// made: one read of the change tells. Merged at the head asked is
+/// done, its branch named where the drop was asked; anything else leaves
+/// the merge as unread as it was. The `PUT` is never sent again. An answer
+/// that reads, and says the change is not merged, asks no such read.
+#[test]
+fn a_merge_whose_answer_does_not_read_is_settled_by_one_read() {
+    let m = mapping();
+    let elsewhere = pull_with("pull-8-merged.json", |p| {
+        p["head"]["sha"] = "b".repeat(40).into();
+    });
+    for (put, unread) in [
+        (raw(200, ""), MALFORMED),
+        (raw(200, "no JSON"), MALFORMED),
+        (raw(200, "{}"), MALFORMED),
+        (raw(200, r#"{"merged":"true"}"#), MALFORMED),
+        (raw(200, r#"{"merged":null}"#), MALFORMED),
+        (raw(204, ""), MALFORMED),
+        (Err(Error::TooLarge), Outcome::Unread(Unread::TooLarge)),
+    ] {
+        for (found, landed) in [
+            (answer(200, "pull-8-merged.json"), true),
+            (bytes(200, elsewhere.clone()), false),
+            (answer(200, "pull-8-open.json"), false),
+            (answer(200, "pull-8-closed.json"), false),
+            (seven_merged(), false),
+            (raw(200, "{}"), false),
+            (raw(404, "{}"), false),
+            (raw(500, ""), false),
+            (timeout(), false),
+        ] {
+            let case = format!("{put:?} {found:?}");
+            let fake = || {
+                Fake::new(&m)
+                    .on(
+                        "pulls.get",
+                        bytes(200, pull_with("pull-8-open.json", |_| {})),
+                    )
+                    .on("pulls.get", found.clone())
+                    .on("pulls.merge", put.clone())
+            };
+            let asked = ["pulls.get", "pulls.merge", "pulls.get"];
+            let mut plain = fake();
+            assert_eq!(
+                merge(&m, &mut plain, "8", AT, wit::MergeHow::Squash),
+                if landed { Ok(()) } else { Err(unread.clone()) },
+                "merge: {case}"
+            );
+            assert_eq!(plain.operations(), asked, "merge: {case}");
+            for drop_head in [false, true] {
+                let mut fake = fake();
+                let named = drop_head.then(|| BRANCH.to_string());
+                assert_eq!(
+                    merge_as(
+                        &m,
+                        &mut fake,
+                        AT,
+                        wit::MergeHow::Squash,
+                        Some("S"),
+                        drop_head
+                    ),
+                    if landed {
+                        Ok(named)
+                    } else {
+                        Err(unread.clone())
+                    },
+                    "merge-as: {drop_head} {case}"
+                );
+                assert_eq!(fake.operations(), asked, "merge-as: {drop_head} {case}");
+                only_the_instances_routes(&m, &fake);
+            }
+        }
+    }
+}
+
+/// A merge with a subject is `merge`'s one `PUT` at the head, the subject
+/// its `commit_title` byte for byte and no `commit_message`; with none it
+/// is `merge`'s very request. It names no branch.
+#[test]
+fn a_merge_with_a_subject_puts_it_as_the_commits_title() {
+    let m = mapping();
+    let ready = || {
+        Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.merge", answer(200, "merge-8-done.json"))
+    };
+    for subject in [
+        "Land the \"work\" (#8), \u{e4}\u{4e16}",
+        // An outer space is the caller's own: sent, never cut in silence.
+        " Land the work",
+        "Land the work  ",
+        "\u{a0}Land the work\u{3000}",
+        // Beside the marks that are refused, and none of them.
+        "a\u{200d}b\u{2010}c\u{202f}d\u{2065}e\u{206a}f~\u{a0}",
+        // Right to left letters turn no direction by a mark.
+        "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
+    ] {
+        for (how, word) in [
+            (wit::MergeHow::Merge, "merge"),
+            (wit::MergeHow::Squash, "squash"),
+        ] {
+            let mut fake = ready();
+            assert_eq!(
+                merge_as(&m, &mut fake, AT, how, Some(subject), false),
+                Ok(None),
+                "{subject:?}"
+            );
+            assert_eq!(fake.operations(), ["pulls.get", "pulls.merge"]);
+            let put = fake.of("pulls.merge")[0];
+            assert_eq!(put.args, pairs(&[("no", "8")]));
+            assert_eq!(
+                json(put),
+                serde_json::json!({ "sha": AT, "merge_method": word, "commit_title": subject })
+            );
+            only_the_instances_routes(&m, &fake);
+        }
+    }
+    for how in [
+        wit::MergeHow::Merge,
+        wit::MergeHow::Squash,
+        wit::MergeHow::Rebase,
+    ] {
+        let (mut plain, mut none) = (ready(), ready());
+        assert_eq!(merge(&m, &mut plain, "8", AT, how), Ok(()));
+        assert_eq!(merge_as(&m, &mut none, AT, how, None, false), Ok(None));
+        assert_eq!(format!("{:?}", none.asked), format!("{:?}", plain.asked));
+    }
+}
+
+/// What a merge-as refuses of its words reaches no request, and the first
+/// refusal of its order wins where a call has more than one fault: the
+/// unknown way, the rebase with a subject, the subject that is no line,
+/// and then `merge`'s own. The drop of the head changes none of them.
+#[test]
+fn what_a_merge_as_refuses_of_its_words_is_refused_unasked_and_in_order() {
+    let m = mapping();
+    let unsupported = Outcome::Refused(Refusal::Unsupported);
+    let (merge_way, squash, rebase, site, unknown) = (
+        wit::MergeHow::Merge,
+        wit::MergeHow::Squash,
+        wit::MergeHow::Rebase,
+        wit::MergeHow::Site,
+        wit::MergeHow::Unknown,
+    );
+    let mut cases = vec![
+        // One fault alone.
+        (AT, unknown, None, INVALID),
+        (AT, rebase, Some("S"), unsupported.clone()),
+        (AT, site, None, unsupported.clone()),
+        (AT, site, Some("S"), unsupported.clone()),
+        ("short", squash, Some("S"), INVALID),
+        // The unknown way before every other fault.
+        (AT, unknown, Some(""), INVALID),
+        // A subject on a rebase before the subject's own fault.
+        (AT, rebase, Some(""), unsupported.clone()),
+        (AT, rebase, Some("a\nb"), unsupported.clone()),
+        // The subject's fault before the site's way.
+        (AT, site, Some(""), INVALID),
+        // The site's way before the head's word, as `merge` has it.
+        ("short", site, None, unsupported),
+    ];
+    for bad in [
+        "",
+        " ",
+        "\t",
+        "a\nb",
+        "a\n",
+        "\na",
+        "a\rb",
+        "a\r\nb",
+        "a\u{b}b",
+        "a\u{c}b",
+        "a\u{85}b",
+        "a\u{2028}b",
+        "a\u{2029}b",
+    ] {
+        cases.push((AT, merge_way, Some(bad), INVALID));
+        cases.push((AT, squash, Some(bad), INVALID));
+    }
+    // Every control character, and every mark that turns the direction,
+    // at the start, inside and at the end.
+    let marked: Vec<String> = ('\0'..='\u{1f}')
+        .chain('\u{7f}'..='\u{9f}')
+        .chain(['\u{61c}'])
+        .chain('\u{200e}'..='\u{200f}')
+        .chain('\u{202a}'..='\u{202e}')
+        .chain('\u{2066}'..='\u{2069}')
+        .flat_map(|c| [format!("{c}ab"), format!("a{c}b"), format!("ab{c}")])
+        .collect();
+    for bad in &marked {
+        cases.push((AT, squash, Some(bad), INVALID));
+    }
+    for pull in ["pull-8-open.json", "pull-8-merged.json"] {
+        for drop_head in [false, true] {
+            for (head, how, subject, want) in &cases {
+                let mut fake = Fake::new(&m)
+                    .on("pulls.get", bytes(200, pull_with(pull, |_| {})))
+                    .on("pulls.merge", answer(200, "merge-8-done.json"));
+                let case = format!("{pull} {head} {how:?} {subject:?} {drop_head}");
+                assert_eq!(
+                    merge_as(&m, &mut fake, head, *how, *subject, drop_head),
+                    Err(want.clone()),
+                    "{case}"
+                );
+                assert!(fake.asked.is_empty(), "{case}: a request went out");
+            }
+        }
+    }
+}
+
+/// `merge-as` keeps every refusal of `merge`: the read before the `PUT`
+/// and the `PUT`'s own refusals give both the same outcome and the same
+/// requests, with a subject or none, and with the drop of the head or
+/// not. No refusal names a branch, and nothing is ever deleted.
+#[test]
+fn a_merge_as_answers_as_the_merge_does() {
+    let m = mapping();
+    let not_mergeable = Outcome::Refused(Refusal::NotMergeable);
+    let moved = Outcome::Conflict(Lost::HeadMoved);
+    let read = |name: &str| bytes(200, pull_with(name, |_| {}));
+    let done = || answer(200, "merge-8-done.json");
+    let open = || read("pull-8-open.json");
+    for (pull, put, requests, want) in [
+        (read("pull-8-closed.json"), done(), 1, not_mergeable.clone()),
+        (read("pull-8-head-moved.json"), done(), 1, moved.clone()),
+        (read("pull-8-draft.json"), done(), 1, not_mergeable.clone()),
+        (
+            read("pull-8-mergeable-false.json"),
+            done(),
+            1,
+            not_mergeable.clone(),
+        ),
+        (
+            bytes(
+                200,
+                pull_with("pull-8-merged.json", |p| {
+                    p["head"]["sha"] = "b".repeat(40).into();
+                }),
+            ),
+            done(),
+            1,
+            not_mergeable.clone(),
+        ),
+        (raw(404, "{}"), done(), 1, Outcome::NotFound),
+        (raw(200, "{}"), done(), 1, MALFORMED),
+        // Pull request 7 answered for 8.
+        (
+            read("pull-7-open.json"),
+            done(),
+            1,
+            Outcome::Unread(Unread::Inconsistent),
+        ),
+        (
+            open(),
+            answer(200, "merge-8-refused.json"),
+            2,
+            not_mergeable.clone(),
+        ),
+        (open(), raw(403, "{}"), 2, Outcome::Forbidden),
+        (open(), raw(404, "{}"), 2, Outcome::NotFound),
+        (open(), raw(422, "{}"), 2, INVALID),
+        // Each of these leaves one read of the change, which finds it
+        // open still.
+        (open(), answer(409, "merge-8-head-moved.json"), 3, moved),
+        (
+            open(),
+            answer(405, "merge-8-not-mergeable.json"),
+            3,
+            not_mergeable,
+        ),
+        (open(), raw(500, ""), 3, maybe(Passing::Server)),
+        (open(), raw(503, "{}"), 3, maybe(Passing::Server)),
+        (open(), raw(200, "{}"), 3, MALFORMED),
+    ] {
+        let fake = || {
+            Fake::new(&m)
+                .on("pulls.get", pull.clone())
+                .on("pulls.merge", put.clone())
+        };
+        let mut plain = fake();
+        assert_eq!(
+            merge(&m, &mut plain, "8", AT, wit::MergeHow::Squash),
+            Err(want.clone()),
+            "merge: {pull:?} {put:?}"
+        );
+        assert_eq!(plain.asked.len(), requests, "{pull:?} {put:?}");
+        for subject in [None, Some("Land the work")] {
+            for drop_head in [false, true] {
+                let mut fake = fake();
+                assert_eq!(
+                    merge_as(&m, &mut fake, AT, wit::MergeHow::Squash, subject, drop_head),
+                    Err(want.clone()),
+                    "merge-as: {subject:?} {drop_head} {pull:?} {put:?}"
+                );
+                assert_eq!(fake.operations(), plain.operations());
+            }
+        }
+    }
+}
+
+/// Asked to drop the head, a merge merges, deletes nothing and names the
+/// change's branch, with no request after the `PUT`: whatever would fail
+/// there cannot turn the merge into an error.
+#[test]
+fn a_merge_that_drops_the_head_deletes_nothing_and_names_the_branch() {
+    let m = mapping();
+    for (how, subject) in [
+        (wit::MergeHow::Merge, None),
+        (wit::MergeHow::Squash, Some("Land the work")),
+        (wit::MergeHow::Rebase, None),
+    ] {
+        let mut fake = Fake::new(&m)
+            .on(
+                "pulls.get",
+                bytes(200, pull_with("pull-8-open.json", |_| {})),
+            )
+            .on("pulls.merge", answer(200, "merge-8-done.json"));
+        assert_eq!(
+            merge_as(&m, &mut fake, AT, how, subject, true),
+            Ok(Some(BRANCH.to_string()))
+        );
+        assert_eq!(fake.operations(), ["pulls.get", "pulls.merge"]);
+        assert!(fake.asked.iter().all(|(_, r)| r.method != "DELETE"));
+        only_the_instances_routes(&m, &fake);
+    }
+}
+
+/// A second call on a change merged at the head merges nothing and is
+/// done. Asked to drop the head it reads the branch once: none only where
+/// GitHub says it holds no such ref, and the branch by name on every
+/// other answer, a failure of the read among them. Not asked, it reads
+/// nothing more and names none.
+#[test]
+fn a_second_call_names_the_branch_unless_it_is_gone() {
+    let m = mapping();
+    let again = |found: Result<Answer, Error>| {
+        Fake::new(&m)
+            .on(
+                "pulls.get",
+                bytes(200, pull_with("pull-8-merged.json", |_| {})),
+            )
+            .on("git.ref.get", found)
+            .on("pulls.merge", answer(200, "merge-8-done.json"))
+    };
+    let stands = |sha: &str| {
+        let body = serde_json::json!({
+            "ref": format!("refs/heads/{BRANCH}"),
+            "object": { "type": "commit", "sha": sha }
+        });
+        raw(200, &body.to_string())
+    };
+    let named = Some(BRANCH.to_string());
+    for (found, want) in [
+        (raw(404, r#"{"message":"Not Found"}"#), None),
+        (stands(AT), named.clone()),
+        // Moved past the head: it still stands.
+        (stands(&"b".repeat(40)), named.clone()),
+        (raw(200, "{}"), named.clone()),
+        (raw(200, "no JSON"), named.clone()),
+        (raw(301, "{}"), named.clone()),
+        (raw(401, "{}"), named.clone()),
+        (raw(403, "{}"), named.clone()),
+        (raw(409, "{}"), named.clone()),
+        (raw(429, "{}"), named.clone()),
+        (raw(500, ""), named.clone()),
+        (timeout(), named.clone()),
+        (
+            Err(Error::Refused(github_adapter::transport::Rule::Route)),
+            named,
+        ),
+    ] {
+        for subject in [None, Some("Land the work")] {
+            let mut fake = again(found.clone());
+            assert_eq!(
+                merge_as(&m, &mut fake, AT, wit::MergeHow::Squash, subject, true),
+                Ok(want.clone()),
+                "{found:?}"
+            );
+            assert_eq!(fake.operations(), ["pulls.get", "git.ref.get"]);
+            assert_eq!(
+                fake.of("git.ref.get")[0].args,
+                pairs(&[("ref", "heads/tehas/issue-7")])
+            );
+            only_the_instances_routes(&m, &fake);
+        }
+        let mut fake = again(found);
+        assert_eq!(
+            merge_as(&m, &mut fake, AT, wit::MergeHow::Squash, None, false),
+            Ok(None)
+        );
+        assert_eq!(fake.operations(), ["pulls.get"]);
+    }
+}
+
+/// A branch that may not be dropped refuses the merge after the one read,
+/// with nothing merged, whether the change is open, merged, closed or
+/// moved: a
+/// head in another project, a fork's branch of our branch's name and a
+/// repository that is gone among them, and the project's default branch,
+/// are `Refused(Invalid)`. An answer that does not say is
+/// `Unread(Malformed)`. The same changes merge where no drop is asked.
+#[test]
+fn a_branch_that_may_not_be_dropped_refuses_the_merge() {
+    let m = mapping();
+    let cases: [(OnPull, Outcome); 8] = [
+        (
+            |p| p["head"]["repo"]["full_name"] = "someone/widget".into(),
+            INVALID,
+        ),
+        (
+            |p| p["head"]["repo"]["full_name"] = "acme/widget2".into(),
+            INVALID,
+        ),
+        (|p| p["head"]["repo"] = Value::Null, INVALID),
+        (|p| p["head"]["ref"] = "main".into(), INVALID),
+        (
+            |p| p["base"]["repo"]["default_branch"] = Value::Null,
+            MALFORMED,
+        ),
+        (
+            |p| p["base"]["repo"]["default_branch"] = "".into(),
+            MALFORMED,
+        ),
+        (|p| p["head"]["repo"] = serde_json::json!({}), MALFORMED),
+        (|p| p["head"]["ref"] = Value::Null, MALFORMED),
+    ];
+    for (change, want) in cases {
+        for pull in [
+            "pull-8-open.json",
+            "pull-8-merged.json",
+            "pull-8-closed.json",
+            "pull-8-head-moved.json",
+        ] {
+            let mut fake = Fake::new(&m)
+                .on("pulls.get", bytes(200, pull_with(pull, change)))
+                .on("pulls.merge", answer(200, "merge-8-done.json"));
+            assert_eq!(
+                merge_as(&m, &mut fake, AT, wit::MergeHow::Squash, None, true),
+                Err(want.clone()),
+                "{pull}"
+            );
+            assert_eq!(fake.operations(), ["pulls.get"], "{pull}");
+        }
+        let mut fake = Fake::new(&m)
+            .on(
+                "pulls.get",
+                bytes(200, pull_with("pull-8-open.json", change)),
+            )
+            .on("pulls.merge", answer(200, "merge-8-done.json"));
+        assert_eq!(
+            merge_as(&m, &mut fake, AT, wit::MergeHow::Squash, None, false),
+            Ok(None)
+        );
+        assert_eq!(fake.operations(), ["pulls.get", "pulls.merge"]);
+    }
+    // The project's own name in another case is the project; a branch's
+    // name in another case is another branch, so `Main` beside the default
+    // branch `main` may be dropped.
+    let own: [(OnPull, &str); 2] = [
+        (
+            |p| p["head"]["repo"]["full_name"] = "Acme/Widget".into(),
+            BRANCH,
+        ),
+        (|p| p["head"]["ref"] = "Main".into(), "Main"),
+    ];
+    for (change, branch) in own {
+        let mut fake = Fake::new(&m)
+            .on(
+                "pulls.get",
+                bytes(200, pull_with("pull-8-open.json", change)),
+            )
+            .on("pulls.merge", answer(200, "merge-8-done.json"));
+        assert_eq!(
+            merge_as(&m, &mut fake, AT, wit::MergeHow::Squash, None, true),
+            Ok(Some(branch.to_string()))
+        );
+    }
+}
+
 /// The `PUT`'s 405 is the site's own refusal to merge the change: the
 /// answer the read before the send gives for a change it says it
-/// cannot merge, `Refused(NotMergeable)`, with the one `PUT` asked, no
-/// second send and no settle read (merge_of:782-805, the 405 arm: the
-/// status the source answers beside the 409 race).
+/// cannot merge, `Refused(NotMergeable)`, with the one `PUT` asked and no
+/// second send (merge_of:782-805, the 405 arm: the status the source
+/// answers beside the 409 race). The one read after it finds the change
+/// open still.
 #[test]
-fn a_merge_405_is_refused_not_mergeable_with_no_settle_read() {
+fn a_merge_405_is_refused_not_mergeable_where_the_change_is_open_still() {
     let m = mapping();
     let mut fake = Fake::new(&m)
         .on("pulls.get", answer(200, "pull-8-open.json"))
@@ -2646,8 +3337,8 @@ fn a_merge_405_is_refused_not_mergeable_with_no_settle_read() {
     );
     assert_eq!(
         fake.operations(),
-        ["pulls.get", "pulls.merge"],
-        "the send is answered as refused, with no settle read"
+        ["pulls.get", "pulls.merge", "pulls.get"],
+        "the refusal is looked up once"
     );
     assert_eq!(fake.writes(), 1, "the merge is not sent again");
     only_the_instances_routes(&m, &fake);
@@ -2889,6 +3580,14 @@ fn every_request_goes_only_to_the_instances_routes() {
         .on("pulls.get", answer(200, "pull-8-open.json"))
         .on("pulls.merge", answer(200, "merge-8-done.json"));
     let _ = merge(&m, &mut fake, "8", AT, wit::MergeHow::Rebase);
+    fakes.push(fake);
+    let mut fake = Fake::new(&m)
+        .on(
+            "pulls.get",
+            bytes(200, pull_with("pull-8-merged.json", |_| {})),
+        )
+        .on("git.ref.get", raw(404, "{}"));
+    let _ = merge_as(&m, &mut fake, AT, wit::MergeHow::Merge, Some("S"), true);
     fakes.push(fake);
     let mut fake = Fake::new(&m)
         .on("git.get_ref", raw(404, "{}"))

@@ -14,7 +14,6 @@ fn refusals(rows: &[wit_site::Report], calls: u32) -> bool {
 fn the_methods_world_3_1_0_added_are_refused_with_nothing_sent() {
     name_the_instance();
     let no = || "7".to_string();
-    let head = || "e1".repeat(20);
 
     let writes = CodeHostWrites {
         by: by(),
@@ -23,22 +22,8 @@ fn the_methods_world_3_1_0_added_are_refused_with_nothing_sent() {
     for draft in [true, false] {
         assert!(refused_unasked(|| writes.set_draft(no(), draft)));
     }
-    for how in [
-        wit_site::MergeHow::Merge,
-        wit_site::MergeHow::Squash,
-        wit_site::MergeHow::Rebase,
-        wit_site::MergeHow::Site,
-    ] {
-        for subject in [None, Some("a subject".to_string())] {
-            for drop_head in [false, true] {
-                assert!(refused_unasked(|| {
-                    writes.merge_as(no(), head(), how, subject.clone(), drop_head)
-                }));
-            }
-        }
-    }
     let rows = GuestCodeHostWrites::take_reports(&writes);
-    assert!(refusals(&rows, 18), "{rows:?}");
+    assert!(refusals(&rows, 2), "{rows:?}");
 
     assert!(refused_unasked(|| {
         Runs::open(by().expect("an actor"), "cycle.report".to_string())

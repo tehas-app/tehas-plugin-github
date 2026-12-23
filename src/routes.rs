@@ -995,6 +995,8 @@ pub mod write_methods {
     pub const CODE_HOST_CLOSE_CHANGE: &str = "code-host-writes.close_change";
     /// `code_host_writes.merge`.
     pub const CODE_HOST_MERGE: &str = "code-host-writes.merge";
+    /// `code_host_writes.merge-as`.
+    pub const CODE_HOST_MERGE_AS: &str = "code-host-writes.merge_as";
     /// `code_host_writes.tag`.
     pub const CODE_HOST_TAG: &str = "code-host-writes.tag";
 }
@@ -1002,7 +1004,7 @@ pub mod write_methods {
 /// The one list of [`write_methods`]: the write methods the export
 /// calls, each name once. The law `the_write_methods_are_the_entries_of_writes`
 /// in `tests/methods_laws.rs` holds it to the `methods` map both ways.
-pub const WRITE_METHODS: [&str; 32] = [
+pub const WRITE_METHODS: [&str; 33] = [
     write_methods::TICKET_APPLY,
     write_methods::TICKET_MARK,
     write_methods::TICKET_UNMARK,
@@ -1034,6 +1036,7 @@ pub const WRITE_METHODS: [&str; 32] = [
     write_methods::CODE_HOST_EDIT_CHANGE,
     write_methods::CODE_HOST_CLOSE_CHANGE,
     write_methods::CODE_HOST_MERGE,
+    write_methods::CODE_HOST_MERGE_AS,
     write_methods::CODE_HOST_TAG,
 ];
 

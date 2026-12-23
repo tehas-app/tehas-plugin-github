@@ -790,6 +790,33 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
                 writes_change::merge(w, &"8".to_string(), &at.to_string(), wit::MergeHow::Squash);
         }),
     );
+    // The merge with a subject, and the drop of the branch of a change
+    // merged before, which reads the branch.
+    let merge_as = |w: &mut Writer<'_, Fake>, drop_head| {
+        let _ = writes_change::merge_as(
+            w,
+            &"8".to_string(),
+            &at.to_string(),
+            wit::MergeHow::Squash,
+            Some("Land the work"),
+            drop_head,
+        );
+    };
+    let words = || strings(&["8", at, "Land the work"]);
+    add(
+        "code-host-writes.merge_as",
+        asked(&m, writing(), None, words(), |w| merge_as(w, false)),
+    );
+    let mut merged: serde_json::Value =
+        serde_json::from_slice(&recorded("writes_change", "pull-8-merged.json")).expect("JSON");
+    merged["base"]["repo"]["default_branch"] = "main".into();
+    let before = Fake::new(&m)
+        .on("pulls.get", ok(200, merged.to_string().into_bytes()))
+        .on("git.ref.get", timeout());
+    add(
+        "code-host-writes.merge_as",
+        asked(&m, before, None, words(), |w| merge_as(w, true)),
+    );
     add(
         "code-host-writes.tag",
         asked(&m, writing(), None, strings(&["v1", at]), |w| {

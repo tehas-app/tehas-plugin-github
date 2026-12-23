@@ -15,7 +15,8 @@ the world as byte copies of the factory's `adapter.wit`,
 `http` import of tehas-factory#4335; of the operations the world added
 since, those not served yet answer `Refused(Unsupported)`, until
 tehas-app/tehas-plugin-github#372 and, for the runs,
-tehas-app/tehas-plugin-github#373. The
+tehas-app/tehas-plugin-github#373; `merge-as` is served and deletes no
+branch yet. The
 component is built here from `src/` by the one build command,
 `bin/build`, to the recipe in `BUILD.md`. `dist/` is
 built, never tracked: the release workflow runs `bin/build` on the

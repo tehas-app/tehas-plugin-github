@@ -150,7 +150,10 @@ WRITES: dict[str, tuple[int, tuple[str, ...]]] = {
 # fills a route's intent variable from (shim.rs, `Entry::of` of each
 # write). A ticket names its `key`, and beside it its issue's number as
 # `no` (`Entry::issue`, tehas-app/tehas-factory#4684); a blueprint and
-# a change name theirs `no`, and a comment its id `id`.
+# a change name theirs `no`, and a comment its id `id`. The shim gives
+# `merge_as` one value more where the head is to be dropped, the branch's
+# `ref`: its entry leaves it out, since no write here takes it until the
+# delete is served (tehas-app/tehas-plugin-github#372).
 SHIM_VALUES: dict[str, tuple[str, ...]] = {
     f["name"]: tuple(f["shim_values"]) for f in EXPECTED if "shim_values" in f
 }

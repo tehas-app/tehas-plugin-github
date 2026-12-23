@@ -6766,6 +6766,18 @@
         "no": "number"
       }
     },
+    "code-host-writes.merge_as": {
+      "credential": "factory",
+      "writes": 1,
+      "operations": [
+        "pulls.get",
+        "pulls.merge",
+        "git.ref.get"
+      ],
+      "intent": {
+        "no": "number"
+      }
+    },
     "code-host-writes.tag": {
       "credential": "factory",
       "writes": 1,

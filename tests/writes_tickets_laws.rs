@@ -2356,6 +2356,7 @@ const WRITE_METHODS: &[&str] = &[
     "code-host-writes.edit_change",
     "code-host-writes.mark_change",
     "code-host-writes.merge",
+    "code-host-writes.merge_as",
     "code-host-writes.open_change",
     "code-host-writes.propose",
     "code-host-writes.tag",
