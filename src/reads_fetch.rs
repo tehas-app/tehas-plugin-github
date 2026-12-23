@@ -5,7 +5,9 @@
 //! folder; this walk knows no truncated link: such a part refuses the
 //! whole address, before any request. A value is one segment held to
 //! the factory's plain rule: no slash, no whole-dot part, no escaped
-//! slash, backslash or dot, every escape a whole one. A value of the
+//! slash, backslash or dot, every escape a whole one. The underscore is
+//! a plain byte: the host's filename kind takes it, and GitHub writes
+//! it unescaped (tehas-app/tehas-plugin-github#361). A value of the
 //! segment's kind is held to what the kind itself refuses, on its
 //! DECODED value, which is what the host sends: the host encodes what
 //! it is given, so the walk hands the host the word plain with no
@@ -228,7 +230,10 @@ fn digits(word: &str) -> bool {
     !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The plain bytes of the factory's walk.
+/// The plain bytes of the factory's walk. The underscore is one: the
+/// host's filename kind takes it, and GitHub writes it unescaped in a
+/// project name like `my_repo` and a file name like `my_log.txt`
+/// (tehas-app/tehas-plugin-github#361).
 fn plain(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"._~&=+-".contains(&b)
 }

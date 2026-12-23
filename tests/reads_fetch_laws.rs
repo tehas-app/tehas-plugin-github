@@ -994,3 +994,78 @@ fn the_upload_figure_passes_twenty_digits_and_refuses_twenty_one() {
         "the twenty first digit was let into the figure"
     );
 }
+
+/// The underscore is a plain byte of the walk: the own folder of a
+/// project named like `my_repo` is planned in its asset and file forms
+/// with the caller's words alone, and a file named like `my_log.txt` is
+/// handed on as it is written at each of the three stores. GitHub
+/// writes the underscore unescaped, and the filename rule of
+/// [`github_adapter::routes::check_value`] takes it
+/// (tehas-app/tehas-plugin-github#361).
+#[test]
+fn the_underscore_names_a_project_and_a_file() {
+    let files = "https://github.com/acme/my_repo/files/3/log.txt";
+    let got = reads_fetch::plan(files, "acme", "my_repo")
+        .unwrap_or_else(|| panic!("{files}: the own folder of my_repo is fetched"));
+    assert_eq!(got.method, "fetch-repo-files", "{files}");
+    assert_eq!(
+        got.arguments,
+        [
+            ("no".to_string(), "3".to_string()),
+            ("file".to_string(), "log.txt".to_string()),
+        ],
+        "{files}: the caller's words alone"
+    );
+    let assets = "https://github.com/acme/my_repo/assets/7/deadbeef";
+    let got = reads_fetch::plan(assets, "acme", "my_repo")
+        .unwrap_or_else(|| panic!("{assets}: the own folder of my_repo is fetched"));
+    assert_eq!(got.method, "fetch-repo-assets", "{assets}");
+    assert_eq!(
+        got.arguments,
+        [
+            ("no".to_string(), "7".to_string()),
+            ("id".to_string(), "deadbeef".to_string()),
+        ],
+        "{assets}: the caller's words alone"
+    );
+    for (link, method) in [
+        (
+            "https://github.com/user-attachments/files/21/my_log.txt",
+            "fetch-files",
+        ),
+        (
+            "https://github.com/acme/widget/files/3/my_log.txt",
+            "fetch-repo-files",
+        ),
+        (
+            "https://github.com/acme/my_repo/files/3/my_log.txt",
+            "fetch-repo-files",
+        ),
+        (
+            "https://user-images.githubusercontent.com/123/my_log.txt",
+            "fetch-images",
+        ),
+    ] {
+        let repo = if link.contains("/my_repo/") {
+            "my_repo"
+        } else {
+            REPO
+        };
+        let got = reads_fetch::plan(link, OWNER, repo)
+            .unwrap_or_else(|| panic!("{link}: a file named with an underscore"));
+        assert_eq!(got.method, method, "{link}");
+        assert_eq!(
+            got.arguments.last().map(|(_, v)| v.as_str()),
+            Some("my_log.txt"),
+            "{link}: the name as it is written"
+        );
+    }
+    assert!(
+        github_adapter::routes::check_value("filename", "my_log.txt").is_ok(),
+        "my_log.txt is a name of the filename rule"
+    );
+    assert!(
+        github_adapter::routes::check_value("filename", "my_repo").is_ok(),
+        "my_repo is a name of the filename rule"
+    );
+}
