@@ -266,11 +266,17 @@ the code host writes, open and serve the writes the methods map lists, except th
 `tests/replay/NOT_SERVED.md` names, each call held to its method's
 count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
-request; `tests/replay/NOT_SERVED.md` names each one. So do the methods
-world 3.1.0 added, until they are served
-(tehas-app/tehas-plugin-github#372): the code host's `diff` and
-`merge-ways`, its writes' `set-draft` and `merge-as`, and the opening
-of a `runs` handle. The site's
+request; `tests/replay/NOT_SERVED.md` names each one. So do these
+methods world 3.1.0 added, until they are served
+(tehas-app/tehas-plugin-github#372): the code host writes' `set-draft`
+and `merge-as`, and the opening of a `runs` handle. The two reads that
+world added to the code host answer. `diff` is a sink on the path of the
+pull request's own read, told apart from it by the call in flight and
+the row's `accept`; GitHub's 406 for a diff past its own bounds is no
+diff, and the host reads it as `Unread(Malformed)`. `merge-ways` reads
+three settings off the repository's read, and an answer that lacks any
+of them is `Refused(Unsupported)`: GitHub leaves them out for an account
+that may not see them. The site's
 `meter` has no row; `mark_name` answers the closed set from the
 committed word table (`src/table.rs`), and `marker_text` answers the
 words the component writes for a marker, the empty word only for one

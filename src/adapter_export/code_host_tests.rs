@@ -689,6 +689,10 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // repository, over the collaborator permission route the
         // identity realm registered.
         ("code_host", "may-write", "identity.permission"),
+        // The diff of a change, a sink on the path of the change's own
+        // read, and the ways of merging, off the repository's read.
+        ("code_host", "diff", "code_host.diff"),
+        ("code_host", "merge-ways", "repos.get"),
     ];
     let got = served_of("code_host");
     assert_eq!(got, want);
