@@ -139,7 +139,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The tag's commit is checked against main's history.
+          # The tag's commit is checked against the history of main, or of
+          # the branch where an alpha's or a beta's minor is made.
           fetch-depth: 0
       - name: the tag names this commit, on main, or an alpha or a beta on its minor's branch
         env:
@@ -152,12 +153,15 @@ jobs:
           # An rc and a final stand on main. An alpha or a beta may stand on
           # the branch where its minor is made, named vX.Y after it; 2.0 alone
           # is made on a branch of another name, v22_riphub. A branch that is
-          # not there refuses its own tags alone. Each branch is named in full.
+          # not there refuses its own tags alone. Each branch is named in full,
+          # and asked for by show-ref first: without the branch, merge-base
+          # would take a tag of that whole name in its place.
           line=${TAG%%-*}
           line=${line%.*}
           [ "$line" != v2.0 ] || line=v22_riphub
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             [ "$PRE" = true ] &&
+              git show-ref --verify --quiet "refs/remotes/origin/$line" &&
               git merge-base --is-ancestor HEAD "refs/remotes/origin/$line" || {
               echo "$TAG is not on main, nor an alpha or a beta on $line" >&2
               exit 1
