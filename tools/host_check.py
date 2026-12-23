@@ -2,40 +2,50 @@
 """Load this plugin's route table through the real tehas host's own code
 (added after v2.0.2's first try).
 
-    python3 -I tools/host_check.py [--plugin DIR] [--factory DIR] [--stage-only]
+    python3 -I tools/host_check.py [--plugin DIR] [--factory DIR [--stage-only]]
 
 The plugin's laws drive a fake host, so a route the real host refuses
 passes them: v2.0.2's first try added a route whose adapter variable the
-host's table refuses (every route then fails to load) and a query on a
-credential row the host's gate refuses (every read of the App's facts
-then fails). This check runs the host's own loading code on this
-repository's files, at the factory release the plugin is pinned
-against, and passes only when the host takes them.
+host's table refuses (every route then fails to load) and query keys on
+a credential row the host plans with no query. This check runs the
+host's own loading and planning code on this repository's files, at the
+factory release the plugin is pinned against, and passes only when the
+host takes them.
 
-It clones tehas-app/tehas-factory at FACTORY_TAG, shallow, over https,
-into a new folder under TMPDIR (or into --factory, when that folder does
-not stand yet), and holds the clone to FACTORY_COMMIT. In that throwaway
-clone alone it copies the plugin's tehas-plugin.json, src/routes.json and
-src/operations.json beside the adapter host, and adds one test module to
-the host (HOST_TEST below). The test reads the manifest with the
-factory's manifest reader, makes the vetted entry's words of it as the
-vetting tool copies them (the reach byte for byte, the origins, each
-document by the sha256 of its text), and loads the table with the host's
-`Table::load`, which runs every route check of the host and its gate at
-load. It then holds every credential row the table lists keys on to the
-host's own plan of that row (`Table::credential_call`): the host plans a
-credential row with no query, and its gate refuses any query on a
-credential call, so a key listed there is a call the host refuses.
+It makes a new folder under TMPDIR, clones tehas-app/tehas-factory at
+FACTORY_TAG into it (or into --factory), shallow, over https, and holds
+the clone to FACTORY_COMMIT. In that throwaway clone alone it copies the
+plugin's tehas-plugin.json, src/routes.json and src/operations.json
+beside the adapter host, and adds one test module to the host (HOST_TEST
+below). The test reads the manifest with the factory's manifest reader,
+makes the vetted entry's words of it as the vetting tool copies them
+(the reach byte for byte, the origins, each document by the sha256 of
+its text), and loads the table with the host's `Table::load`, which
+refuses a table its load checks refuse. It then compares the query keys
+of each credential row with the host's plan of that row,
+`Table::credential_call`, which builds credential routes with an empty
+query: a key the row lists and the plan lacks fails the check. It does
+not run the request gate of http.rs; it holds the rows to the plan only.
 
 Then it runs `cargo test --locked -p tehas-adapter --lib
-host::plugin_host_check` in the clone's console/ workspace, and its exit
-code is the check's. --stage-only stops after the staging and prints the
-folder, so the cargo step can run elsewhere. The check reaches the
+host::plugin_host_check` in the clone's console/ workspace, with cargo's
+build folder (CARGO_TARGET_DIR) in the new folder, and its exit code is
+the check's. When it ends, on a pass, a fail or an error, it removes the
+new folder and the clone with it, the build folder too.
+
+--factory names the clone's folder. The folder must not stand yet: the
+check refuses one that does, since it removes what it makes and nothing
+else, and a folder that stands may hold an older clone or other work.
+--stage-only, with --factory alone, stops after the staging and prints
+the folder, so the cargo step can run elsewhere; the clone is then the
+caller's, and so is the build folder of that run, to remove (or, on an
+error, the check removes the clone itself). The check reaches the
 network for the clone and for the crates cargo fetches; it is no step
 of bin/verify, which reaches only the two pinned descriptions.
 
-Exit status: 0 when the host loads the table; cargo's status when the
-test fails; 2 when the clone, its commit or the staging fails.
+Exit status: 0 when the host loads the table and plans its credential
+rows; cargo's status when the test fails; 2 when --factory stands, or
+the clone, its commit, the staging or the start of cargo fails.
 """
 
 from __future__ import annotations
@@ -83,8 +93,10 @@ CARGO = [
 HOST_TEST = r"""//! Added by tehas-plugin-github's tools/host_check.py, in a throwaway
 //! clone alone: the plugin's route table, loaded through this host's own
 //! `Table::load` against the entry's words the vetting tool copies from
-//! the plugin's manifest, and each credential row's keys held to the
-//! host's own plan of that row.
+//! the plugin's manifest, and each credential row's query keys compared
+//! with the host's own plan of that row, `Table::credential_call`, which
+//! builds credential routes with an empty query. The request gate of
+//! http.rs is not run here.
 
 use std::collections::BTreeMap;
 
@@ -181,7 +193,7 @@ fn the_plugin_route_table_loads_through_the_host() {
                     for k in &keys {
                         if !p.query.iter().any(|(q, _)| q == k) {
                             refused.push(format!(
-                                "{operation}: {call}: the host's gate refuses the query key {k} on a credential call"
+                                "{operation}: {call}: the host's plan of the row has no query key {k}"
                             ));
                         }
                     }
@@ -191,10 +203,10 @@ fn the_plugin_route_table_loads_through_the_host() {
     }
     assert!(
         refused.is_empty(),
-        "host-check: the host refuses: {}",
+        "host-check: the host refuses or does not plan: {}",
         refused.join("; ")
     );
-    println!("host-check: the host loads the route table");
+    println!("host-check: the host loads the route table and plans its credential rows' query keys");
 }
 """
 
@@ -244,29 +256,61 @@ def stage(factory: Path, plugin: Path) -> None:
         host.write_text(text + MOUNT, encoding="utf-8")
 
 
+def workspace() -> Path:
+    """A new folder under TMPDIR, for the clone and cargo's build folder."""
+    return Path(tempfile.mkdtemp(prefix="host-check-"))
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--plugin", type=Path, default=ROOT, help="the plugin's tree")
-    ap.add_argument("--factory", type=Path, help="the clone's folder, made when it does not stand")
-    ap.add_argument("--stage-only", action="store_true", help="stage and print the folder")
+    ap.add_argument("--factory", type=Path, help="the clone's folder, which must not stand yet")
+    ap.add_argument(
+        "--stage-only", action="store_true", help="stage into --factory, print it and keep it"
+    )
     args = ap.parse_args(argv)
-    factory: Path = args.factory or Path(tempfile.mkdtemp(prefix="host-check-")) / "factory"
-    try:
-        if not factory.exists():
-            clone(factory)
-        held(factory)
-        stage(factory, args.plugin.resolve())
-    except (OSError, ValueError, subprocess.CalledProcessError) as why:
-        print(f"host_check: {why}", file=sys.stderr)
+    if args.stage_only and args.factory is None:
+        print(
+            "host_check: --stage-only keeps the clone, so name its folder with --factory",
+            file=sys.stderr,
+        )
         return 2
-    print(f"host_check: {FACTORY_TAG} ({FACTORY_COMMIT}) staged at {factory}")
-    if args.stage_only:
-        print(f"host_check: run in {factory / 'console'}: {' '.join(CARGO)}")
-        return 0
-    rc = subprocess.run(CARGO, cwd=factory / "console", env=dict(os.environ)).returncode
-    print(f"host_check: {'ok' if rc == 0 else 'refused'} rc={rc}")
-    return rc
-
+    if args.factory is not None and (args.factory.exists() or args.factory.is_symlink()):
+        print(
+            f"host_check: {args.factory} stands already; name a folder that does not,"
+            " the check makes it and removes it",
+            file=sys.stderr,
+        )
+        return 2
+    work = workspace()
+    factory: Path = args.factory or work / "factory"
+    kept = False
+    try:
+        try:
+            clone(factory)
+            held(factory)
+            stage(factory, args.plugin.resolve())
+        except (OSError, ValueError, subprocess.CalledProcessError) as why:
+            print(f"host_check: {why}", file=sys.stderr)
+            return 2
+        print(f"host_check: {FACTORY_TAG} ({FACTORY_COMMIT}) staged at {factory}")
+        if args.stage_only:
+            kept = True
+            print(f"host_check: run in {factory / 'console'}: {' '.join(CARGO)}")
+            print(f"host_check: {factory} and that run's build folder are yours to remove")
+            return 0
+        env = dict(os.environ, CARGO_TARGET_DIR=str(work / "target"))
+        try:
+            rc = subprocess.run(CARGO, cwd=factory / "console", env=env).returncode
+        except OSError as why:
+            print(f"host_check: {why}", file=sys.stderr)
+            return 2
+        print(f"host_check: {'ok' if rc == 0 else 'refused'} rc={rc}")
+        return rc
+    finally:
+        if not kept:
+            shutil.rmtree(factory, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
