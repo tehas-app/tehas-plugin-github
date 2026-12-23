@@ -27,6 +27,7 @@ use crate::bindings::tehas::adapter::outcome as wit_out;
 use crate::reads_graphql;
 use crate::reads_rest;
 use crate::routes::{self, Call};
+use crate::web_words::Instance;
 
 /// The repository's rest read.
 pub const REPOS_GET: &str = "repos.get";
@@ -266,6 +267,55 @@ pub fn read_remote(body: &[u8]) -> Result<String, Outcome> {
         return Err(unread(Unread::Inconsistent));
     }
     Ok(link.to_string())
+}
+
+/// The merge ways read: the repository's rest read, and the three
+/// settings of it that say how a change may merge. See
+/// [`read_merge_ways`].
+pub fn merge_ways<A: Ask>(
+    host: &mut A,
+    project: &Instance,
+) -> Result<wit_site::MergeWays, Outcome> {
+    let answer = host.ask(REPOS_GET, question())?;
+    read_merge_ways(&answer.body, project)
+}
+
+/// The ways the settings of `project` let a change merge, from the
+/// repository's rest read. GitHub leaves `allow_merge_commit`,
+/// `allow_squash_merge` and `allow_rebase_merge` out for an account that
+/// may not see them, so an answer without all three cannot tell, the
+/// ports' `Refused(Unsupported)`, and no missing word is read as a way
+/// turned off. One that stands and is no bool is `Unread(Malformed)`. An
+/// answer whose facts do not read reads as [`read_facts`] says, and one
+/// of another repository than `project` is `Unread(Inconsistent)`.
+pub fn read_merge_ways(body: &[u8], project: &Instance) -> Result<wit_site::MergeWays, Outcome> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| unread(Unread::Malformed))?;
+    let read = repository_of(&v).ok_or(unread(Unread::Malformed))?;
+    let (owner, name) = project.words();
+    if !read.whole
+        || !read
+            .full_name
+            .eq_ignore_ascii_case(&format!("{owner}/{name}"))
+    {
+        return Err(unread(Unread::Inconsistent));
+    }
+    let way = |key: &str| match v.get(key) {
+        None => Ok(None),
+        Some(Value::Bool(on)) => Ok(Some(*on)),
+        Some(_) => Err(unread(Unread::Malformed)),
+    };
+    match (
+        way("allow_merge_commit")?,
+        way("allow_squash_merge")?,
+        way("allow_rebase_merge")?,
+    ) {
+        (Some(merge), Some(squash), Some(rebase)) => Ok(wit_site::MergeWays {
+            merge,
+            squash,
+            rebase,
+        }),
+        _ => Err(Outcome::Refused(Refusal::Unsupported)),
+    }
 }
 
 /// `text` after `prefix`, the prefix's ASCII case folded.

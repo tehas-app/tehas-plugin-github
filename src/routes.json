@@ -5842,6 +5842,37 @@
           "source": "taken"
         }
       ]
+    },
+    {
+      "operation": "code_host.diff",
+      "kind": "sink",
+      "method": "GET",
+      "path": "/repos/{owner}/{repo}/pulls/{number}",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "accept": "application/vnd.github.diff",
+      "expect_size": "1073741824",
+      "limit": "1073741824",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "repo",
+          "ty": "text(100)",
+          "source": "instance"
+        },
+        {
+          "name": "number",
+          "ty": "number",
+          "source": "adapter"
+        }
+      ]
     }
   ],
   "methods": {
@@ -6749,6 +6780,20 @@
       "writes": 0,
       "operations": [
         "identity.permission"
+      ]
+    },
+    "code-host.diff": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "code_host.diff"
+      ]
+    },
+    "code-host.merge_ways": {
+      "credential": "factory",
+      "writes": 0,
+      "operations": [
+        "repos.get"
       ]
     }
   }

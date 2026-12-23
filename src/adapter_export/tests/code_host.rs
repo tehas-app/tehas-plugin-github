@@ -767,6 +767,181 @@ fn the_archive_asks_with_the_media_type_github_gives_the_tarball() {
     );
 }
 
+/// The diff of a change, a sink like the archive: the answer is the
+/// request of the pull request's own path, its number the one word, and
+/// the component asks nothing. The host finds the diff's row by that
+/// request and sends the row's own `accept`, GitHub's media type of a
+/// diff. The limit is a word of the port's 64 bits: one past the row's
+/// size is a good word, for the port's law asks a whole diff under the
+/// largest there is, and the host holds the stream to the smaller.
+#[test]
+fn the_diff_answers_the_request_of_the_change_under_the_diffs_media_type() {
+    use super::recorded_transport::{mapping, sink_headers};
+    for limit in ["1", "1048576", "1073741825", "18446744073709551615"] {
+        let (got, asked) = through(Vec::new(), || {
+            CodeHost::default().diff("7".to_string(), limit.to_string())
+        });
+        let got = got.expect("the diff's request");
+        assert_eq!(got.origin, "api");
+        assert_eq!(got.method, "GET");
+        assert_eq!(got.path, "/repos/{owner}/{repo}/pulls/{number}");
+        assert_eq!(got.args, vec![("number".to_string(), "7".to_string())]);
+        assert!(got.query.is_empty() && got.headers.is_empty() && got.body.is_none());
+        assert!(asked.is_empty(), "the component asks nothing for the sink");
+        assert_eq!(
+            sink_headers(&mapping(), &got).expect("a sink row names the diff's request"),
+            vec![(
+                "accept".to_string(),
+                "application/vnd.github.diff".to_string()
+            )],
+        );
+    }
+}
+
+/// A number that is no change's and a limit that is no size are the
+/// ports' `Refused(Invalid)`, recorded, with nothing asked.
+#[test]
+fn the_diff_checks_its_number_and_its_limit_before_any_request() {
+    let invalid = |no: &str, limit: &str| {
+        let host = CodeHost::default();
+        let (got, asked) = through(Vec::new(), || host.diff(no.to_string(), limit.to_string()));
+        assert_eq!(
+            word(&got.expect_err("no word of a diff")),
+            word(&crate::bindings::outcome_to_world(Outcome::Refused(
+                Refusal::Invalid
+            ))),
+            "{no:?} under {limit:?}"
+        );
+        assert!(asked.is_empty(), "{no:?} under {limit:?} was asked");
+        assert_eq!(GuestCodeHost::take_reports(&host).len(), 1);
+    };
+    for no in [
+        "",
+        "0",
+        "00",
+        "-7",
+        "+7",
+        "7/files",
+        "seven",
+        &"9".repeat(20),
+    ] {
+        invalid(no, "1048576");
+    }
+    for limit in [
+        "",
+        "0",
+        "00",
+        "-1",
+        "+1",
+        "1 024",
+        "one",
+        "18446744073709551616",
+    ] {
+        invalid("7", limit);
+    }
+}
+
+/// The diff and the change's own read share an origin, a method and a
+/// path, and the host tells them apart by the call in flight alone. So
+/// the diff's row stands under the diff's entry and under no other, and
+/// no entry names both: every other call that asks a pull request still
+/// asks a parsed answer.
+#[test]
+fn no_call_that_reads_a_change_names_the_diffs_row() {
+    let entries = super::recorded_transport::method_entries();
+    let naming = |operation: &str| -> Vec<&str> {
+        entries
+            .iter()
+            .filter(|(_, ops)| ops.iter().any(|op| op == operation))
+            .map(|(name, _)| name.as_str())
+            .collect()
+    };
+    assert_eq!(naming("code_host.diff"), ["code-host.diff"]);
+    let reading = naming("pulls.get");
+    assert!(reading.contains(&"code-host.change"), "{reading:?}");
+    assert!(!reading.contains(&"code-host.diff"), "{reading:?}");
+}
+
+/// The recorded repository read of acme/widget, whose settings allow
+/// every way of merging.
+fn a_repository() -> serde_json::Value {
+    serde_json::from_slice(&recording("rec-widget/repo.json")).expect("the recording is JSON")
+}
+
+/// The ways of merging, off one repository read: the recorded project
+/// allows all three, and each word is its own setting's (built from the
+/// recording, one way on at a time).
+#[test]
+fn the_merge_ways_are_the_projects_settings() {
+    name_the_instance();
+    let read = |body: &serde_json::Value| {
+        let (got, asked) = through(
+            vec![answered(200, &[], body.to_string().as_bytes())],
+            || CodeHost::default().merge_ways(),
+        );
+        assert_eq!(asked.len(), 1, "one read answers the ways");
+        assert_eq!(asked[0].path, "/repos/{owner}/{repo}");
+        let ways = got.expect("the ways");
+        (ways.merge, ways.squash, ways.rebase)
+    };
+    assert_eq!(read(&a_repository()), (true, true, true));
+    for want in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut body = a_repository();
+        body["allow_merge_commit"] = want.0.into();
+        body["allow_squash_merge"] = want.1.into();
+        body["allow_rebase_merge"] = want.2.into();
+        assert_eq!(read(&body), want);
+    }
+}
+
+/// An answer that leaves out any of the three settings, as GitHub's does
+/// for an account that may not see them, cannot tell the ways: the ports'
+/// `Refused(Unsupported)` after the one read, never a way turned off. A
+/// project the host has not named is refused the same with nothing asked,
+/// and an answer of another project is `Unread(Inconsistent)`.
+#[test]
+fn the_merge_ways_are_never_guessed() {
+    let unnamed = CodeHost::default();
+    assert!(refused_unasked(|| unnamed.merge_ways()));
+    assert_eq!(GuestCodeHost::take_reports(&unnamed).len(), 1);
+
+    name_the_instance();
+    let refusal = |body: &serde_json::Value| {
+        let host = CodeHost::default();
+        let (got, asked) = through(
+            vec![answered(200, &[], body.to_string().as_bytes())],
+            || host.merge_ways(),
+        );
+        assert_eq!(asked.len(), 1, "one read and no second");
+        assert_eq!(GuestCodeHost::take_reports(&host).len(), 1);
+        got.expect_err("no ways to tell")
+    };
+    let ways = [
+        "allow_merge_commit",
+        "allow_squash_merge",
+        "allow_rebase_merge",
+    ];
+    for left_out in [&ways[..], &ways[..1], &ways[1..2], &ways[2..]] {
+        let mut body = a_repository();
+        for way in left_out {
+            body.as_object_mut().expect("an object").remove(*way);
+        }
+        assert!(
+            unsupported(&Err::<(), _>(refusal(&body))),
+            "without {left_out:?}"
+        );
+    }
+    let mut other = a_repository();
+    other["full_name"] = "acme/gadget".into();
+    other["name"] = "gadget".into();
+    other["html_url"] = "https://github.com/acme/gadget".into();
+    assert!(unread_as(&refusal(&other), Unread::Inconsistent));
+}
+
 // The recent tags over the time-ordered document, five laws over
 // recorded answers: the timed tags in the document's order, the
 // untimed after them, the cut to the first asked with `more` the page

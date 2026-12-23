@@ -16,6 +16,7 @@ use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome as wit_out;
 use github_adapter::reads_rest::issue::{self as reads_issue, Answered, Ask};
 use github_adapter::routes::{self, Call};
+use github_adapter::web_words::Instance;
 use serde_json::Value;
 use tehas_ports::{Outcome, Refusal, Unread};
 
@@ -494,6 +495,64 @@ fn facts_lacking_a_field_every_repository_has_are_malformed() {
         reads_issue::read_facts(b"[]").err(),
         Some(Unread::Malformed)
     );
+}
+
+// The ways of merging.
+
+/// The project `owner/name`, as the host names it.
+fn project(owner: &str, name: &str) -> Instance {
+    Instance::held(&wit::InstanceWords {
+        owner: owner.to_string(),
+        name: name.to_string(),
+    })
+    .expect("a held instance")
+}
+
+/// The three ways of the live recording, asked once; the restated
+/// recording of acme/widget holds none of the three words, and cannot
+/// tell.
+#[test]
+fn merge_ways_are_read_whole_or_not_told() {
+    let live = project("Tehas-App", "tehas-rec-releases");
+    let mut host = Fake::default().with("repos.get", recorded("repos-get-live.json"));
+    let ways = reads_issue::merge_ways(&mut host, &live).expect("the ways read");
+    assert!(ways.merge && ways.squash && ways.rebase);
+    assert_eq!(host.asked, vec![("repos.get".to_string(), vec![], vec![])]);
+
+    let widget = project("acme", "widget");
+    assert_eq!(
+        reads_issue::read_merge_ways(&recorded("repos-get-widget.json"), &widget).err(),
+        Some(Outcome::Refused(Refusal::Unsupported))
+    );
+}
+
+#[test]
+fn merge_ways_that_do_not_read_are_malformed() {
+    let live = project("tehas-app", "tehas-rec-releases");
+    for (way, value) in [
+        ("allow_merge_commit", Value::Null),
+        ("allow_squash_merge", "true".into()),
+        ("allow_rebase_merge", 1.into()),
+    ] {
+        let mut v = json("repos-get-live.json");
+        v[way] = value;
+        malformed(reads_issue::read_merge_ways(
+            v.to_string().as_bytes(),
+            &live,
+        ));
+    }
+    for body in [&b"not json"[..], b"[]", b"{}"] {
+        malformed(reads_issue::read_merge_ways(body, &live));
+    }
+}
+
+#[test]
+fn merge_ways_of_another_project_are_inconsistent() {
+    let body = recorded("repos-get-live.json");
+    inconsistent(reads_issue::read_merge_ways(
+        &body,
+        &project("tehas-app", "tehas"),
+    ));
 }
 
 #[test]
