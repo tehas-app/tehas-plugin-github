@@ -5,13 +5,15 @@ it fetches the factory and builds the host).
 The staging puts the plugin's three files and the host test module in a
 clone of the factory, and mounts the module once in the host; staging a
 second time changes nothing but the files. A clone at another commit
-than the pinned one stops the check. A --factory folder that stands
+than the one crates/PROVENANCE names stops the check, and so does a copy
+of a factory's file that is not the clone's. A --factory folder that stands
 already is refused and left as it is, and the check removes the clone
 and cargo's build folder it made when it ends, on a pass, a fail and an
 error (the clone and cargo stand in for the real ones: no network).
 """
 
 import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -82,7 +84,7 @@ class Staging(unittest.TestCase):
             check=True,
         )
         with self.assertRaises(ValueError):
-            self.hc.held(self.factory)
+            self.hc.held(self.factory, "0123456789" * 4)
 
 
 class Folders(unittest.TestCase):
@@ -94,9 +96,19 @@ class Folders(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.base, True)
         self.work = self.base / "work"
         self.cloned: list[Path] = []
+        self.commits: list[str] = []
 
-    def fake_clone(self, into: Path) -> None:
+    def fake_clone(self, into: Path, commit: str) -> None:
         self.cloned.append(into)
+        self.commits.append(commit)
+        # The factory's own files the plugin copies, each at its place there.
+        for here, there in (
+            ("wit", "api/adapter"),
+            ("crates/tehas-ports", "console/ports"),
+            ("crates/tehas-core", "console/core"),
+        ):
+            shutil.copytree(ROOT / here, into / there)
+        shutil.copy(ROOT / "schema" / "plugin-manifest.schema.json", into / "api")
         (into / self.hc.MODULE).parent.mkdir(parents=True)
         (into / self.hc.HOST).write_text("mod table_tests;\n", encoding="utf-8")
 
@@ -105,7 +117,7 @@ class Folders(unittest.TestCase):
             self.work.mkdir()
             return self.work
 
-        def held(factory: Path) -> None:
+        def held(factory: Path, commit: str) -> None:
             if not held_ok:
                 raise ValueError("another commit")
 
@@ -157,6 +169,33 @@ class Folders(unittest.TestCase):
     def test_the_clone_goes_on_an_error(self) -> None:
         self.assertEqual(self.run_main([], held_ok=False), 2)
         self.assertEqual(len(self.cloned), 1)
+        self.assertFalse(self.work.exists())
+
+    def plugin(self) -> Path:
+        """A plugin's tree of its own: the copies and the staged files."""
+        root = self.base / "plugin"
+        for folder in ("wit", "crates", "schema"):
+            shutil.copytree(ROOT / folder, root / folder)
+        for source in self.hc.FILES.values():
+            (root / source).parent.mkdir(exist_ok=True)
+            shutil.copyfile(ROOT / source, root / source)
+        return root
+
+    def test_the_clone_is_of_the_commit_the_plugins_rows_name(self) -> None:
+        plugin = self.plugin()
+        rows = plugin / "crates" / "PROVENANCE"
+        other = "0123456789" * 4
+        rows.write_text(re.sub(r"(?m)rev = .*$", f"rev = {other}", rows.read_text(encoding="utf-8")), encoding="utf-8")
+        self.assertEqual(self.run_main(["--plugin", str(plugin)]), 0)
+        self.assertEqual(self.commits, [other])
+
+    def test_a_copy_that_is_not_the_factorys_stops_the_check(self) -> None:
+        plugin = self.plugin()
+        with (plugin / "wit" / "adapter.wit").open("a", encoding="utf-8") as world:
+            world.write("// a comment\n")
+        # cargo would pass, and it is never started.
+        self.assertEqual(self.run_main(["--plugin", str(plugin)], cargo_rc=0), 2)
+        self.assertFalse((self.base / "target-was").exists())
         self.assertFalse(self.work.exists())
 
     def test_a_named_clone_goes_when_the_check_ends(self) -> None:

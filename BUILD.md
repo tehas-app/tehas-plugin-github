@@ -64,6 +64,25 @@ reads the released copy by its vetted hash alone.
    test. `bin/build` copies it to `dist/PROVENANCE`, where the package
    index holds it. It lives beside the crates because it describes them,
    and a vendoring change touches both in one commit.
+
+   `crates/factory.sha256` lists the sha256 of every copied file, of
+   `wit/` and of the two crates, and `tests/test_factory_copies.py`
+   refuses a copy that changed, was added or is missing. The two glue
+   files of `tehas-core`, its manifest and its header, are ours and not
+   listed. A commit that moves the copies takes each file from one commit
+   of the factory, names that commit in both rows of `crates/PROVENANCE`,
+   and writes the list again with one command:
+
+   ```
+   python3 -I tools/factory_copies.py
+   ```
+
+   The list does not say where a file came from.
+   `python3 -I tools/host_check.py` does: it fetches the factory at the
+   commit `crates/PROVENANCE` names and stops at a copy, the schema's too,
+   that is not byte for byte the factory's. No workflow runs it, so run
+   it by hand on every commit that moves the copies.
+
    The release profile aborts on a panic (`panic = "immediate-abort"`,
    which is why the manifest opens with its cargo-features line) and
    links without `lto`: the call edge from the funnel to the shell must
