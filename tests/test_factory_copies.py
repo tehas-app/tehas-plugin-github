@@ -103,6 +103,33 @@ class TheList(Fixture):
         path.symlink_to(ROOT / name)
         self.assertEqual(fc.unlisted(self.root), [f"{name}: a link, not a copy"])
 
+    def test_a_folder_that_is_a_link_is_refused(self) -> None:
+        for name in ("wit", "crates/tehas-ports/src"):
+            with self.subTest(name):
+                shutil.move(self.root / name, self.base / "elsewhere")
+                (self.root / name).symlink_to(self.base / "elsewhere")
+                self.assertIn(f"{name}: a link, not a copy", fc.unlisted(self.root))
+                (self.root / name).unlink()
+                shutil.move(self.base / "elsewhere", self.root / name)
+
+    def test_the_command_writes_nothing_where_a_link_stands(self) -> None:
+        outside = self.base / "outside"
+        outside.write_bytes(b"mine\n")
+        for name in (fc.SUMS, "wit/log.wit"):
+            with self.subTest(name):
+                path = self.root / name
+                was = path.read_bytes()
+                listed = (self.root / fc.SUMS).read_bytes()
+                path.unlink()
+                path.symlink_to(outside)
+                ran = subprocess.run([sys.executable, "-I", str(self.root / TOOL)], capture_output=True, text=True)
+                self.assertEqual(ran.returncode, 2)
+                self.assertIn(f"{name}: a link", ran.stderr)
+                self.assertEqual(outside.read_bytes(), b"mine\n")
+                path.unlink()
+                path.write_bytes(was)
+                self.assertEqual((self.root / fc.SUMS).read_bytes(), listed)
+
     def test_the_one_command_writes_the_list(self) -> None:
         (self.root / "wit" / "log.wit").write_bytes(b"package tehas:adapter@9.9.9;\n")
         self.assertNotEqual(fc.unlisted(self.root), [])
@@ -182,6 +209,31 @@ class TheFactory(Fixture):
             fc.apart(self.root, self.factory),
             ["crates/tehas-ports/src/newer.rs: not copied", "wit/newer.wit: not copied"],
         )
+
+    def test_a_link_in_the_plugins_tree_is_named(self) -> None:
+        # Each link leads to the factory's own bytes, which are equal.
+        for name, there in (
+            ("wit/log.wit", "api/adapter/log.wit"),
+            ("wit", "api/adapter"),
+            ("crates/tehas-ports/src", "console/ports/src"),
+            (fc.SCHEMA, "api/plugin-manifest.schema.json"),
+        ):
+            with self.subTest(name):
+                shutil.move(self.root / name, self.base / "aside")
+                (self.root / name).symlink_to(self.factory / there)
+                self.assertIn(f"{name}: a link, not a copy", fc.apart(self.root, self.factory))
+                (self.root / name).unlink()
+                shutil.move(self.base / "aside", self.root / name)
+                self.assertEqual(fc.apart(self.root, self.factory), [])
+
+    def test_a_link_in_the_factorys_tree_is_named(self) -> None:
+        for name in ("api/adapter/log.wit", "api/adapter", "console/ports/src", "console/ports/src/fake", "console"):
+            with self.subTest(name):
+                shutil.move(self.factory / name, self.base / "aside")
+                (self.factory / name).symlink_to(self.base / "aside")
+                self.assertIn(f"the factory's {name}: a link", fc.apart(self.root, self.factory))
+                (self.factory / name).unlink()
+                shutil.move(self.base / "aside", self.factory / name)
 
     def test_a_copy_the_factory_does_not_have_is_named(self) -> None:
         (self.factory / "console" / "ports" / "src" / "runs.rs").unlink()

@@ -9,12 +9,14 @@ under wit/ and crates/ but the glue GLUE names. The tests hold each to
 its row, offline. A sum made afresh says nothing of where a file came
 from, so `tools/host_check.py` compares the copies, and the schema's,
 with the factory's files at the commit `crates/PROVENANCE` names
-(`apart`).
+(`apart`). Neither follows a link: one in the place of a file or of a
+folder on its way is refused by name.
 
 The schema is not in this list: `schema/` is one of the gates, and its
 pin stays inside it, in `schema/factory.sha256`.
 
-Exit status: 0 when the list is written.
+Exit status: 0 when the list is written; 2 when a link stands where it
+or a copy belongs, and nothing is written.
 """
 
 from __future__ import annotations
@@ -56,6 +58,16 @@ def commit(root: Path) -> str:
     return revision
 
 
+def link(root: Path, name: str) -> str | None:
+    """The link on the way from `root` to `name`, itself included."""
+    here = Path()
+    for part in Path(name).parts:
+        here /= part
+        if (root / here).is_symlink():
+            return here.as_posix()
+    return None
+
+
 def copies(root: Path) -> list[str]:
     """Every file under wit/ and crates/ but the glue, by its name."""
     found = [p for top in ("wit", "crates") for p in (root / top).rglob("*") if p.is_symlink() or not p.is_dir()]
@@ -74,13 +86,13 @@ def unlisted(root: Path) -> list[str]:
     here = copies(root)
     wrong = [f"{name}: missing" for name in listed if name not in here]
     for name in here:
-        if name not in listed:
+        if (linked := link(root, name)) is not None:
+            wrong.append(f"{linked}: a link, not a copy")
+        elif name not in listed:
             wrong.append(f"{name}: not listed")
-        elif (root / name).is_symlink():
-            wrong.append(f"{name}: a link, not a copy")
         elif hashlib.sha256((root / name).read_bytes()).hexdigest() != listed[name]:
             wrong.append(f"{name}: changed")
-    return sorted(wrong)
+    return sorted(set(wrong))
 
 
 def apart(root: Path, factory: Path) -> list[str]:
@@ -90,9 +102,14 @@ def apart(root: Path, factory: Path) -> list[str]:
         f"{here}/{path.relative_to(factory / folder).as_posix()}": path
         for folder, pattern, here in SOURCES
         for path in (factory / folder).glob(pattern)
-        if path.is_file()
+        if path.is_symlink() or path.is_file()
     }
+    there = [*(folder for folder, _, _ in SOURCES), *(p.relative_to(factory).as_posix() for p in originals.values())]
+    linked = {f"the factory's {at}: a link" for name in there if (at := link(factory, name)) is not None}
     mine = [*copies(root), SCHEMA]
+    linked |= {f"{at}: a link, not a copy" for name in mine if (at := link(root, name)) is not None}
+    if linked:
+        return sorted(linked)
     wrong = [f"{name}: not copied" for name in originals if name not in mine]
     for name in mine:
         if name not in originals:
@@ -103,6 +120,10 @@ def apart(root: Path, factory: Path) -> list[str]:
 
 
 def main() -> int:
+    linked = {at for name in (SUMS, *copies(ROOT)) if (at := link(ROOT, name)) is not None}
+    if linked:
+        print("\n".join(f"factory_copies: {at}: a link, nothing is written" for at in sorted(linked)), file=sys.stderr)
+        return 2
     (ROOT / SUMS).write_text(listing(ROOT), encoding="utf-8")
     print(f"factory_copies: {SUMS} lists {len(copies(ROOT))} files")
     return 0

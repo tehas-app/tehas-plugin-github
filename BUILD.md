@@ -70,19 +70,28 @@ reads the released copy by its vetted hash alone.
    `wit/` and of the two crates, and `tests/test_factory_copies.py`
    refuses a copy that changed, was added or is missing. The two glue
    files of `tehas-core`, its manifest and its header, are ours and not
-   listed. A commit that moves the copies takes each file from one commit
-   of the factory, names that commit in both rows of `crates/PROVENANCE`,
-   and writes the list again with one command:
+   listed. A commit that moves the copies takes each file, the schema
+   too, from one commit on the factory's `main` or a `vX.Y` branch and
+   names that commit in both rows of `crates/PROVENANCE`. The schema's own
+   step is in `schema/README.md`, and `schema/` is one of the gates, so a
+   change of it needs its approval. Then one command writes the list
+   again:
 
    ```
    python3 -I tools/factory_copies.py
    ```
 
+   Some tests carry the world or the names of its files by hand, and move
+   with them: `WORLD` in `tests/test_manifest.py`, the versions written
+   out in `tests/test_package.py`, and the names of the `wit/` files in
+   `tests/test_factory_copies.py`.
+
    The list does not say where a file came from.
    `python3 -I tools/host_check.py --copies-only` does: it fetches the
    factory at the commit `crates/PROVENANCE` names, compiles nothing, and
-   stops at a copy, the schema's too, that is not byte for byte the
-   factory's. Without the flag it goes on to load the route table through
+   stops at a commit that is on neither the factory's `main` nor a `vX.Y`
+   branch of it, at a link, and at a copy, the schema's too, that is not
+   byte for byte the factory's. Without the flag it goes on to load the route table through
    the factory's host, which it builds. No workflow runs either, so run
    them by hand on every commit that moves the copies.
 

@@ -13,15 +13,20 @@ host's own loading and planning code on this repository's files, at the
 factory revision the plugin's copies come from, and passes only when the
 host takes them.
 
-It makes a new folder under TMPDIR, clones tehas-app/tehas-factory at
+It first asks the factory for its own branches, main and each vX.Y, and
+stops unless the commit crates/PROVENANCE names is on one of them: a
+commit can be fetched by its id though nobody merged it. This holds in
+every mode, --factory's too.
+
+It then makes a new folder under TMPDIR, clones tehas-app/tehas-factory at
 the commit crates/PROVENANCE names into it (or into --factory), shallow,
 over https, and holds the clone to that commit. It then holds the
 plugin's copies of the factory's files, in wit/, crates/ and schema/, to
 the clone's, byte for byte: one that differs, is missing or is more than
-the factory has stops the check, each named. --copies-only ends there
-and compiles nothing. In that throwaway clone
-alone it copies the plugin's tehas-plugin.json, src/routes.json and src/operations.json
-beside the adapter host, and adds one test module to the host (HOST_TEST
+the factory has stops the check, each named, and so does a link on
+either side. --copies-only ends there and compiles nothing. In that
+throwaway clone alone it copies the plugin's tehas-plugin.json,
+src/routes.json and src/operations.json, through no link, beside the adapter host, and adds one test module to the host (HOST_TEST
 below). The test reads the manifest with the factory's manifest reader,
 makes the vetted entry's words of it as the vetting tool copies them
 (the reach byte for byte, the origins, each document by the sha256 of
@@ -45,18 +50,22 @@ else, and a folder that stands may hold an older clone or other work.
 the folder, so the cargo step can run elsewhere; the clone is then the
 caller's, and so is the build folder of that run, to remove (or, on an
 error, the check removes the clone itself). The check reaches the
-network for the clone and for the crates cargo fetches; it is no step
+network for the branches, the clone and for the crates cargo fetches; it is no step
 of bin/verify, which reaches only the two pinned descriptions.
 
 Exit status: 0 when the host loads the table and plans its credential
-rows; cargo's status when the test fails; 2 when --factory stands, or
-the clone, its commit, the copies, the staging or the start of cargo fails.
+rows, with --stage-only when the files are staged, and with --copies-only
+when the copies are the factory's; cargo's status when the test fails; 2 when the
+flags do not go together, --factory stands, the commit is on no branch of
+the factory's own, or the clone, its commit, the copies, the staging or
+the start of cargo fails.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -217,6 +226,28 @@ fn the_plugin_route_table_loads_through_the_host() {
 """
 
 
+def merged(into: Path, commit: str) -> str:
+    """The branch of the factory's own that holds `commit`, main or a
+    vX.Y, or the check stops. `into` takes the branches' commits alone."""
+    asked = subprocess.run(
+        ["git", "ls-remote", "--heads", FACTORY], check=True, capture_output=True, text=True
+    ).stdout
+    # Each by its full name, so that no tag stands in for a branch.
+    refs = re.findall(r"^\S+\t(refs/heads/(?:main|v[0-9]+\.[0-9]+))$", asked, re.MULTILINE)
+    if refs:
+        subprocess.run(["git", "init", "--quiet", "--bare", str(into)], check=True)
+        git = ["git", "-C", str(into)]
+        fetch = ["fetch", "--quiet", "--no-tags", "--filter=tree:0", FACTORY]
+        subprocess.run([*git, *fetch, *(f"+{ref}:{ref}" for ref in refs)], check=True)
+        # A commit of no branch is not here, and is not to be fetched now.
+        env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
+        for ref in refs:
+            ask = [*git, "merge-base", "--is-ancestor", commit, ref]
+            if subprocess.run(ask, env=env, stderr=subprocess.DEVNULL).returncode == 0:
+                return str(ref).removeprefix("refs/heads/")
+    raise ValueError(f"{commit} is on no branch of the factory's own, main or vX.Y")
+
+
 def clone(into: Path, commit: str) -> None:
     """The factory at `commit`, shallow."""
     subprocess.run(["git", "init", "--quiet", str(into)], check=True)
@@ -246,6 +277,10 @@ def copied(factory: Path, plugin: Path) -> None:
 
 def stage(factory: Path, plugin: Path) -> None:
     """The plugin's three files and the host test module, in the clone."""
+    for path in (HOST, MODULE, *(STAGED / name for name in FILES)):
+        linked = factory_copies.link(factory, path.as_posix())
+        if linked is not None:
+            raise ValueError(f"the factory's {linked}: a link, nothing is staged")
     folder = factory / STAGED
     folder.mkdir(parents=True, exist_ok=True)
     for name, source in FILES.items():
@@ -273,6 +308,9 @@ def main(argv: list[str]) -> int:
         "--copies-only", action="store_true", help="compare the copies with the factory's files, and no more"
     )
     args = ap.parse_args(argv)
+    if args.copies_only and args.stage_only:
+        print("host_check: --copies-only stages nothing, so it goes without --stage-only", file=sys.stderr)
+        return 2
     if args.stage_only and args.factory is None:
         print(
             "host_check: --stage-only keeps the clone, so name its folder with --factory",
@@ -293,11 +331,12 @@ def main(argv: list[str]) -> int:
         try:
             plugin = args.plugin.resolve()
             commit = factory_copies.commit(plugin)
+            branch = merged(work / "branches", commit)
             clone(factory, commit)
             held(factory, commit)
             copied(factory, plugin)
             if args.copies_only:
-                print(f"host_check: the copies are the factory's at {commit}")
+                print(f"host_check: the copies are the factory's at {commit}, on its branch {branch}")
                 return 0
             stage(factory, plugin)
         except (OSError, ValueError, subprocess.CalledProcessError) as why:

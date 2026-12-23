@@ -64,6 +64,33 @@ class Staging(unittest.TestCase):
         self.assertEqual(host.count("mod plugin_host_check;"), 1)
         self.assertTrue(host.startswith("mod table_tests;\n"))
 
+    def test_a_link_where_the_staging_writes_stops_it(self) -> None:
+        # The clone's files are of a commit the plugin names: a link among
+        # them must not carry a write out of the clone.
+        outside = self.factory / "outside"
+        outside.mkdir()
+        (outside / "mine").write_text("kept", encoding="utf-8")
+        host = self.hc.HOST.as_posix()
+        for name, to in (
+            (host, outside / "mine"),
+            (self.hc.MODULE.as_posix(), outside / "mine"),
+            (self.hc.STAGED.as_posix(), outside),
+            (f"{self.hc.STAGED.as_posix()}/routes.json", outside / "mine"),
+            ("console/adapter/tests", outside),
+        ):
+            with self.subTest(name):
+                shutil.rmtree(self.factory / "console")
+                (self.factory / self.hc.MODULE).parent.mkdir(parents=True)
+                (self.factory / host).write_text("mod table_tests;\n", encoding="utf-8")
+                path = self.factory / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.unlink(missing_ok=True)
+                path.symlink_to(to)
+                with self.assertRaisesRegex(ValueError, f"{re.escape(name)}: a link"):
+                    self.hc.stage(self.factory, ROOT)
+                self.assertEqual([p.name for p in outside.iterdir()], ["mine"])
+                self.assertEqual((outside / "mine").read_text(encoding="utf-8"), "kept")
+
     def test_a_clone_at_another_commit_stops_the_check(self) -> None:
         subprocess.run(["git", "init", "-q", str(self.factory)], check=True)
         subprocess.run(
@@ -85,6 +112,84 @@ class Staging(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             self.hc.held(self.factory, "0123456789" * 4)
+
+
+class Merged(unittest.TestCase):
+    """The commit stands on a branch of the factory's own, asked of a
+    repository made here in the factory's place."""
+
+    def setUp(self) -> None:
+        self.hc = tool()
+        self.base = Path(tempfile.mkdtemp(prefix="host-check-merged-"))
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.upstream = self.base / "upstream"
+        self.made = 0
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.upstream)], check=True)
+        # A commit of no branch can still be fetched by its id, as on GitHub.
+        self.git("config", "uploadpack.allowAnySHA1InWant", "true")
+        self.first = self.commit()
+        self.git("branch", "v2.3")
+        self.on_main = self.commit()
+        self.git("switch", "-q", "v2.3")
+        self.on_line = self.commit()
+        self.commit()
+
+    def git(self, *args: str) -> str:
+        who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        ran = subprocess.run(
+            ["git", "-C", str(self.upstream), *who, *args], check=True, capture_output=True, text=True
+        )
+        return ran.stdout.strip()
+
+    def commit(self) -> str:
+        # Two commits of one second and one text would be the same commit.
+        self.made += 1
+        self.git("commit", "-q", "--allow-empty", "-m", f"t{self.made}")
+        return self.git("rev-parse", "HEAD")
+
+    def ask(self, commit: str) -> str:
+        with mock.patch.object(self.hc, "FACTORY", str(self.upstream)):
+            branch: str = self.hc.merged(self.base / "branches", commit)
+        shutil.rmtree(self.base / "branches")
+        return branch
+
+    def test_a_commit_of_main_or_of_a_line_is_taken(self) -> None:
+        self.assertEqual(self.ask(self.first), "main")
+        self.assertEqual(self.ask(self.on_main), "main")
+        self.assertEqual(self.ask(self.on_line), "v2.3")
+
+    def test_a_commit_of_no_such_branch_is_refused(self) -> None:
+        for name in ("topic", "v2.3-try", "v2", "x/v2.4", "v2.4.1"):
+            with self.subTest(name):
+                self.git("switch", "-q", "-c", name, "main")
+                other = self.commit()
+                with self.assertRaisesRegex(ValueError, f"{other} is on no branch of the factory's own"):
+                    self.ask(other)
+                shutil.rmtree(self.base / "branches")
+
+    def test_a_tag_or_a_commit_alone_is_no_branch(self) -> None:
+        self.git("switch", "-q", "--detach", "main")
+        other = self.commit()
+        # Tags named as the branch, by its short name and by its whole one.
+        for tag in ("v2.4", "refs/heads/v2.4", "main"):
+            self.git("tag", tag, other)
+        with self.assertRaisesRegex(ValueError, "is on no branch"):
+            self.ask(other)
+
+    def test_main_stops_before_anything_is_cloned(self) -> None:
+        self.git("switch", "-q", "--detach", "main")
+        other = self.commit()
+        plugin = self.base / "plugin"
+        (plugin / "crates").mkdir(parents=True)
+        rows = "".join(f"{crate}.rev = {other}\n" for crate in ("tehas-ports", "tehas-core"))
+        (plugin / "crates" / "PROVENANCE").write_text(rows, encoding="utf-8")
+        factory = self.base / "factory"
+        for mode in ([], ["--copies-only"], ["--stage-only", "--factory", str(factory)]):
+            with self.subTest(mode), mock.patch.object(self.hc, "FACTORY", str(self.upstream)):
+                with mock.patch.object(self.hc, "clone") as clone:
+                    self.assertEqual(self.hc.main(["--plugin", str(plugin), *mode]), 2)
+                clone.assert_not_called()
+        self.assertFalse(factory.exists())
 
 
 class Folders(unittest.TestCase):
@@ -134,6 +239,7 @@ class Folders(unittest.TestCase):
         ]
         with (
             mock.patch.object(self.hc, "workspace", workspace),
+            mock.patch.object(self.hc, "merged", lambda into, commit: "main"),
             mock.patch.object(self.hc, "clone", self.fake_clone),
             mock.patch.object(self.hc, "held", held),
             mock.patch.object(self.hc, "CARGO", cargo),
@@ -188,6 +294,11 @@ class Folders(unittest.TestCase):
         rows.write_text(re.sub(r"(?m)rev = .*$", f"rev = {other}", rows.read_text(encoding="utf-8")), encoding="utf-8")
         self.assertEqual(self.run_main(["--plugin", str(plugin)]), 0)
         self.assertEqual(self.commits, [other])
+
+    def test_copies_only_and_stage_only_are_not_one_run(self) -> None:
+        argv = ["--copies-only", "--stage-only", "--factory", str(self.base / "factory")]
+        self.assertEqual(self.run_main(argv), 2)
+        self.assertEqual(self.cloned, [])
 
     def test_copies_only_compares_and_builds_nothing(self) -> None:
         # cargo would fail, and it is never started.
