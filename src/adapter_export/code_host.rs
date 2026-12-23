@@ -928,6 +928,17 @@ impl wit_site::GuestCodeHost for CodeHost {
             .map_err(|_| self.recorded("code_host", Outcome::Refused(Refusal::Invalid)))
     }
 
+    /// Not served yet: refused as unsupported before any request
+    /// (tehas-app/tehas-plugin-github#372).
+    fn diff(&self, _no: wit_site::ChangeNo, _limit: String) -> Answer<wit_site::Outbound> {
+        Err(self.answered("code_host", "diff"))
+    }
+
+    /// Not served yet, as [`diff`](wit_site::GuestCodeHost::diff).
+    fn merge_ways(&self) -> Answer<wit_site::MergeWays> {
+        Err(self.answered("code_host", "merge-ways"))
+    }
+
     /// The https clone link the repository's rest read gives
     /// (`reads_rest::issue::remote`), with no credential in it or beside
     /// it.

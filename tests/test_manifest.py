@@ -25,10 +25,11 @@ SCHEMA_DIR = ROOT / "schema"
 SCHEMA = SCHEMA_DIR / "plugin-manifest.schema.json"
 PINS = SCHEMA_DIR / "factory.sha256"
 
-# The adapter world the manifest names, at the factory's interface pass A
-# (tehas-factory#5093), which took the world to 3.0.0; the manifest's
+# The adapter world the manifest names: the factory's 3.1.0
+# (tehas-app/tehas-factory#5666), which only adds to 3.0.0; the manifest's
 # "plugin" number stays 2.
-WORLD = "tehas:adapter@3."
+WORLD = "tehas:adapter@3.1.0"
+WORLD_WIT = ROOT / "wit" / "adapter.wit"
 
 # The values the plugin specification's part 10.1 writes for this adapter,
 # at the revision its status line names. Each is pinned whole: a changed,
@@ -268,10 +269,9 @@ class Manifest(unittest.TestCase):
         self.assertEqual(self.manifest.get("runtime"), "component")
 
     def test_it_implements_the_adapter_world(self) -> None:
-        world = adapter_section(self.manifest).get("world")
-        self.assertIsInstance(world, str)
-        assert isinstance(world, str)
-        self.assertTrue(world.startswith(WORLD), f"world {world!r} is not {WORLD}x.y")
+        self.assertEqual(adapter_section(self.manifest).get("world"), WORLD)
+        # The component is built from wit/, so the manifest names its version.
+        self.assertIn(f"\npackage {WORLD};\n", "\n" + WORLD_WIT.read_text(encoding="utf-8"))
 
     def test_it_names_the_spec_revision(self) -> None:
         self.assertEqual(self.manifest.get("spec"), SPEC)

@@ -12,6 +12,7 @@ mod code_host;
 mod code_host_writes;
 mod handle;
 mod identity;
+mod runs;
 mod ticket_writes;
 mod tickets;
 
@@ -162,6 +163,7 @@ fn every_port_method_of_an_entry_opens_its_call_first() {
         include_str!("code_host.rs"),
         include_str!("code_host_writes.rs"),
         include_str!("identity.rs"),
+        include_str!("runs.rs"),
         include_str!("ticket_writes.rs"),
         include_str!("tickets.rs"),
     ];

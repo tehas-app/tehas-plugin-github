@@ -132,6 +132,24 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         )
     }
 
+    /// Not served yet: refused as unsupported before any request
+    /// (tehas-app/tehas-plugin-github#372).
+    fn set_draft(&self, _no: wit_site::ChangeNo, _draft: bool) -> Answer<()> {
+        Err(self.answered(Self::PORT, "set-draft"))
+    }
+
+    /// Not served yet, as [`set_draft`](wit_site::GuestCodeHostWrites::set_draft).
+    fn merge_as(
+        &self,
+        _no: wit_site::ChangeNo,
+        _head: wit_site::CommitId,
+        _how: wit_site::MergeHow,
+        _subject: Option<String>,
+        _drop_head: bool,
+    ) -> Answer<()> {
+        Err(self.answered(Self::PORT, "merge-as"))
+    }
+
     /// `code_host_writes.propose`: the proposal `p` made whole by the
     /// realm module, on the write-capped path the module's other writes
     /// take: the words of the call, the proposal itself, the shell's
