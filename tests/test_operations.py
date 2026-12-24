@@ -32,12 +32,14 @@ import json
 import re
 import unittest
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "src" / "operations.json"
 DIST = ROOT / "dist" / "operations.json"
 ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "tests" / "operations" / "PROVENANCE"
+RELEASED = ROOT / "tests" / "operations" / "released.json"
 CORPUS_MODULE = ROOT / "src" / "corpus.rs"
 MANIFEST = ROOT / "tehas-plugin.json"
 EXCHANGES = ROOT / "tests" / "replay" / "exchanges.json"
@@ -86,6 +88,118 @@ class Provenance(unittest.TestCase):
             rows["operations.sha256"],
             "src/operations.json is not the recorded copy of the factory's corpus",
         )
+
+
+class Released(unittest.TestCase):
+    """A document keeps its name only with its text. What takes the stored
+    queries of another release, an industry or a factory of an older one,
+    knows each by its name and its sha256, so a text that changes under a
+    name it knows is refused there; a new name is one it does not know."""
+
+    def test_a_document_of_the_last_release_keeps_its_text(self) -> None:
+        released = json.loads(RELEASED.read_text(encoding="utf-8"))
+        self.assertEqual(set(released), {"release", "operations"})
+        self.assertGreater(len(released["operations"]), 60)
+        now = {op["name"]: op["sha256"] for op in json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]}
+        changed = sorted(
+            name for name, sha256 in released["operations"].items() if now.get(name, sha256) != sha256
+        )
+        self.assertEqual(changed, [], f"changed since {released['release']} under the same name: {changed}")
+
+
+# The most bytes the factory's host sends as the body of a stored
+# document, its text, its variables and the JSON around them:
+# `PERSISTED_BODY` of the factory's console/adapter/src/host/table.rs. The
+# host holds a document to it twice: when it loads the route table, with no
+# variables, and at each send, with them.
+PERSISTED_BODY = 20480
+
+# The longest a value of each type of a route may be, as it stands in the
+# body: the factory's console/ports/src/reach.rs bounds each. A text's bound
+# is in bytes, and the worst of them, a quote, takes two in JSON. The host
+# gives an owner and a project no bound but their route's type, 255; they are
+# counted at that, though GitHub's are shorter (39 and 100 characters).
+LONGEST = {
+    "bool": False,
+    "number": 9_999_999_999,
+    "cursor": '"' * 256,
+    "datetime": "2026-12-31T23:59:59Z",
+    "label": "x" * 50,
+}
+TEXT = re.compile(r"text\(([0-9]+)\)\Z")
+LIST = re.compile(r"list\((.+)\)\Z")
+
+# The words of a list whose route names no rows for them: the states GitHub
+# has for a pull request, the longer of its two lists of states.
+STATES = ["OPEN", "CLOSED", "MERGED"]
+
+# Nothing bounds how many labels a list of pull requests is asked for: the
+# caller's filter names them. This many of the longest are counted. The
+# host always sends `labels`, null where the filter names none.
+LABELS = 20
+
+
+def longest(variable: dict[str, Any]) -> object:
+    """The longest value the route lets `variable` have. An optional one
+    is given: left out or null it is shorter."""
+    ty = variable["ty"].removesuffix("?")
+    if ty in LONGEST:
+        return LONGEST[ty]
+    text = TEXT.match(ty)
+    if text is not None:
+        return '"' * int(text[1])
+    each = LIST.match(ty)
+    assert each is not None, f"{variable}: a type of no known length"
+    if "words" in variable:
+        return [row["word"] for row in variable["words"]]
+    if variable["name"] == "states":
+        return STATES
+    assert variable["name"] == "labels", f"{variable}: a list of no known length"
+    return [longest({"ty": each[1]})] * LABELS
+
+
+def body_of(operation: dict[str, str], variables: dict[str, object]) -> int:
+    """The bytes of the request the host sends for `operation`."""
+    sent = {
+        "operationName": operation["name"],
+        "query": operation["text"],
+        "variables": variables,
+    }
+    return len(json.dumps(sent, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
+def bodies() -> list[tuple[str, int, int]]:
+    """Each document with the bytes of its text and of the greatest body
+    it is sent in, the greatest first."""
+    routes = {
+        route["operation"]: {v["name"]: longest(v) for v in route.get("variables", [])}
+        for route in json.loads(ROUTES.read_text(encoding="utf-8"))["routes"]
+        if route["kind"] == "graphql"
+    }
+    documents = json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]
+    rows = [
+        (op["name"], len(op["text"].encode("utf-8")), body_of(op, routes[op["name"]]))
+        for op in documents
+    ]
+    return sorted(rows, key=lambda row: -row[2])
+
+
+class Size(unittest.TestCase):
+    """The host sends every document, whatever is asked with it."""
+
+    def test_the_greatest_body_of_each_document_is_under_the_hosts_cap(self) -> None:
+        over = [
+            f"{name}: a text of {text} bytes is sent in {body}, {body - PERSISTED_BODY} too many"
+            for name, text, body in bodies()
+            if body > PERSISTED_BODY
+        ]
+        self.assertEqual(over, [])
+
+    def test_a_body_is_counted_as_it_is_sent(self) -> None:
+        # The quotes of a text and of a value take two bytes each.
+        operation = {"name": "One", "text": 'query One { a(b: "c") }'}
+        sent = r'{"operationName":"One","query":"query One { a(b: \"c\") }","variables":{"n":1,"q":"\""}}'
+        self.assertEqual(body_of(operation, {"n": 1, "q": '"'}), len(sent))
 
 
 class Shape(unittest.TestCase):
@@ -145,6 +259,11 @@ class Standing(unittest.TestCase):
         "OpenWorkChangesNotes",
         "OpenWorkEventsNotes",
         "OpenWorkEventsChangesNotes",
+        "OpenWorkEventsMoved",
+        "OpenWorkEventsChangesMoved",
+        "OpenWorkEventsNotesMoved",
+        "OpenWorkEventsChangesNotesMoved",
+        "WorkItems",
         "BoardClosed",
         "BoardClosedClosers",
         "BoardTarget",

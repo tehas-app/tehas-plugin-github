@@ -841,9 +841,14 @@ fn reads_open_work_the_walked_page_gives_its_mark_and_its_items_each_alone() {
         ),
         &nothing(),
     );
-    let page =
-        reads_open_work::work_page(&work_body(&[plain, busy], 2, true), true, false, &[], false)
-            .expect("a page that says more follows is the walk's own shape");
+    let page = reads_open_work::work_page(
+        &work_body(&[plain, busy], 2, true),
+        reads_open_work::Events::Every,
+        false,
+        &[],
+        false,
+    )
+    .expect("a page that says more follows is the walk's own shape");
     assert_eq!(page.total, 2, "the site's count of the whole list");
     assert!(page.more, "the page says a further page follows");
     assert_eq!(page.cursor.as_deref(), Some("NA"), "and names the mark");
@@ -889,7 +894,9 @@ fn reads_open_work_a_carried_mark_named_in_marks_not_read_keeps_the_item_whole()
         &nothing(),
     );
     let body = work_body(&[node], 1, false);
-    let alone = reads_open_work::work_page(&body, true, false, &[], false).expect("the page reads");
+    let alone =
+        reads_open_work::work_page(&body, reads_open_work::Events::Every, false, &[], false)
+            .expect("the page reads");
     assert!(
         matches!(
             alone.items[0].answer,
@@ -902,8 +909,14 @@ fn reads_open_work_a_carried_mark_named_in_marks_not_read_keeps_the_item_whole()
         alone.items[0].apart.is_some(),
         "the unvouched marks stand outside the page: the ticket is busy"
     );
-    let stood_aside = reads_open_work::work_page(&body, true, false, &[label.to_string()], false)
-        .expect("the page reads");
+    let stood_aside = reads_open_work::work_page(
+        &body,
+        reads_open_work::Events::Every,
+        false,
+        &[label.to_string()],
+        false,
+    )
+    .expect("the page reads");
     assert!(
         matches!(
             stood_aside.items[0].answer,

@@ -602,6 +602,18 @@ const SERVED_READS: &[ServedRead] = &[
         method: "history-last",
         operation: "IssueEventsLast",
     },
+    // The two of a history asked for the unknown kind too: beside the
+    // other item types they select a ticket's move into this project.
+    ServedRead {
+        port: "tickets",
+        method: "history-moved",
+        operation: "IssueEventsMoved",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "history-last-moved",
+        operation: "IssueEventsLastMoved",
+    },
     ServedRead {
         port: "tickets",
         method: "blockers",
@@ -651,6 +663,18 @@ const SERVED_READS: &[ServedRead] = &[
         port: "tickets",
         method: "marks",
         operation: "LabelsWithIds",
+    },
+    // The names of the labels: the document of the marks, every name kept.
+    ServedRead {
+        port: "tickets",
+        method: "label-names",
+        operation: "LabelsWithIds",
+    },
+    // Since when each of ten tickets is a part of the parent it has.
+    ServedRead {
+        port: "tickets",
+        method: "parts-since",
+        operation: "PartsSince",
     },
     ServedRead {
         port: "tickets",
@@ -748,6 +772,17 @@ const SERVED_READS: &[ServedRead] = &[
         port: "board",
         method: "open-work-events-changes",
         operation: "OpenWorkEventsChanges",
+    },
+    // The events pages of an ask for the unknown kind too.
+    ServedRead {
+        port: "board",
+        method: "open-work-events-moved",
+        operation: "OpenWorkEventsMoved",
+    },
+    ServedRead {
+        port: "board",
+        method: "open-work-events-changes-moved",
+        operation: "OpenWorkEventsChangesMoved",
     },
     ServedRead {
         port: "board",
@@ -1240,6 +1275,11 @@ const SERVED_READS: &[ServedRead] = &[
     },
     ServedRead {
         port: "board",
+        method: "work-item-events-moved",
+        operation: "IssueEventsLastMoved",
+    },
+    ServedRead {
+        port: "board",
         method: "work-item-closers",
         operation: "IssuesWithClosers",
     },
@@ -1252,6 +1292,13 @@ const SERVED_READS: &[ServedRead] = &[
         port: "board",
         method: "work-item-every-closer",
         operation: "OneTicketClosers",
+    },
+    // Several tickets in one question; what one needs beside it is asked
+    // by its own documents, as the work item asks them.
+    ServedRead {
+        port: "board",
+        method: "work-items",
+        operation: "WorkItems",
     },
     ServedRead {
         port: "tickets",
@@ -1655,9 +1702,34 @@ fn ask_answered<T: Transport>(
                     }),
                 },
             },
-            Err(error) => Err(transport::failure(error).outcome),
+            Err(error) => Err(not_carried(operation, error)),
         },
         Err(_) => Err(Outcome::Refused(Refusal::Invalid)),
+    }
+}
+
+/// The documents added since 2.0, which a host whose table lacks them
+/// refuses by its rule of routes.
+const ADDED: [&str; 8] = [
+    "IssueEventsMoved",
+    "IssueEventsLastMoved",
+    "OpenWorkEventsMoved",
+    "OpenWorkEventsChangesMoved",
+    "OpenWorkEventsNotesMoved",
+    "OpenWorkEventsChangesNotesMoved",
+    "PartsSince",
+    "WorkItems",
+];
+
+/// The outcome of a request the host did not carry
+/// ([`transport::failure`]). A document of [`ADDED`] the host has no route
+/// for is not served there, `Refused(Unsupported)`.
+fn not_carried(operation: &str, error: transport::Error) -> Outcome {
+    match error {
+        transport::Error::Refused(transport::Rule::Route) if ADDED.contains(&operation) => {
+            Outcome::Refused(Refusal::Unsupported)
+        }
+        error => transport::failure(error).outcome,
     }
 }
 
@@ -1975,7 +2047,7 @@ fn ask_value<T: Transport, V>(
                     None => read(&answer.headers, &answer.body).map_err(Outcome::Unread),
                 },
             },
-            Err(error) => Err(transport::failure(error).outcome),
+            Err(error) => Err(not_carried(operation, error)),
         },
         Err(_) => Err(Outcome::Refused(Refusal::Invalid)),
     }
@@ -2282,15 +2354,16 @@ trait Handle {
         Ok(())
     }
 
-    /// The answer of a batch read that is not served: every key
-    /// `Refused(Unsupported)`, recorded once, with no request; no key asks
-    /// nothing and records nothing.
-    fn each_unserved<K: Clone, V>(&self, port: &str, keys: Vec<K>) -> Vec<(K, Answer<V>)> {
-        if keys.is_empty() {
-            return Vec::new();
+    /// The numbers of the ten keys at most a call takes, before any
+    /// request: more keys, and a word that is no number, are
+    /// `Refused(Invalid)`, a key that is no number `Refused(Unsupported)`.
+    fn asked_numbers(&self, port: &str, keys: &[wit_site::TicketKey]) -> Answer<Vec<u64>> {
+        if keys.len() > ALIASES {
+            return Err(self.recorded(port, Outcome::Refused(Refusal::Invalid)));
         }
-        let refused = self.recorded(port, Outcome::Refused(Refusal::Unsupported));
-        each_key(&keys, Err(refused))
+        keys.iter()
+            .map(|key| self.asked_number(port, ticket_number(key)))
+            .collect()
     }
 
     /// One batch read of an aliased document, paired with the keys asked:

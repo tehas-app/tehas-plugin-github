@@ -202,6 +202,35 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("PullEventsLast", "number", "number")
                             | ("Tags", "after", "cursor")
                             | ("TagsByTime", "after", "cursor")
+                            // The twins that select a ticket's move
+                            // beside the other events speak the words
+                            // of the documents they are twins of.
+                            | ("IssueEventsMoved", "cursor", "cursor")
+                            | ("IssueEventsLastMoved", "number", "number")
+                            | ("IssueEventsLastMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsChangesMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsNotesMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsNotesMoved", "first", "number")
+                            | ("OpenWorkEventsNotesMoved", "notes", "number")
+                            | ("OpenWorkEventsChangesNotesMoved", "cursor", "cursor")
+                            | ("OpenWorkEventsChangesNotesMoved", "first", "number")
+                            | ("OpenWorkEventsChangesNotesMoved", "notes", "number")
+                            // The tickets one question of several
+                            // asks, for a call asks more than one;
+                            // what it takes of each: its lists, and
+                            // how many of its newest notes.
+                            | ("WorkItems", "n0", "number")
+                            | ("WorkItems", "use0", "bool")
+                            | ("WorkItems", "n1", "number")
+                            | ("WorkItems", "use1", "bool")
+                            | ("WorkItems", "n2", "number")
+                            | ("WorkItems", "use2", "bool")
+                            | ("WorkItems", "events", "bool")
+                            | ("WorkItems", "changes", "bool")
+                            | ("WorkItems", "every", "bool")
+                            | ("WorkItems", "noted", "bool")
+                            | ("WorkItems", "notes", "number")
                     ),
                     "{}: the variable {} is no ruled adapter word",
                     route.operation,
@@ -448,10 +477,12 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
 /// comment edits walk carries between pages, the walks of the last
 /// window carry on the two last-page documents, and the walks of the
 /// whole window on the two forward ones.
-const MARK_EXCEPTIONS: [(&str, &str); 11] = [
+const MARK_EXCEPTIONS: [(&str, &str); 13] = [
     ("IssueCommentEdits", "cursor"),
     ("IssueEvents", "cursor"),
     ("IssueEventsLast", "cursor"),
+    ("IssueEventsMoved", "cursor"),
+    ("IssueEventsLastMoved", "cursor"),
     ("PullEvents", "cursor"),
     ("PullEventsLast", "cursor"),
     ("IssueList", "cursor"),
@@ -483,7 +514,7 @@ const MARK_EXCEPTIONS: [(&str, &str); 11] = [
 /// and the page mark the tags walk carries on the tags document and
 /// its time-ordered twin, and the one the labels walk carries on its
 /// two documents.
-const CURSOR_EXCEPTIONS: [(&str, &str); 26] = [
+const CURSOR_EXCEPTIONS: [(&str, &str); 30] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
@@ -505,6 +536,10 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 26] = [
     ("OpenWorkChangesNotes", "cursor"),
     ("OpenWorkEventsNotes", "cursor"),
     ("OpenWorkEventsChangesNotes", "cursor"),
+    ("OpenWorkEventsMoved", "cursor"),
+    ("OpenWorkEventsChangesMoved", "cursor"),
+    ("OpenWorkEventsNotesMoved", "cursor"),
+    ("OpenWorkEventsChangesNotesMoved", "cursor"),
     ("OneTicketNotes", "before"),
     ("Tags", "after"),
     ("TagsByTime", "after"),
@@ -799,6 +834,22 @@ const HISTORY_READS: [&str; 8] = [
     "OpenWorkEventsChangesNotes",
 ];
 
+/// The reads that select a ticket's move into the project beside the
+/// fourteen kinds: the twins of the history reads an ask for the unknown
+/// kind takes, and the question of several tickets.
+const MOVE_READS: [&str; 7] = [
+    "IssueEventsMoved",
+    "IssueEventsLastMoved",
+    "OpenWorkEventsMoved",
+    "OpenWorkEventsChangesMoved",
+    "OpenWorkEventsNotesMoved",
+    "OpenWorkEventsChangesNotesMoved",
+    "WorkItems",
+];
+
+/// The row of a ticket's move, the last of the reads of [`MOVE_READS`].
+const MOVE_ROW: (&str, &str) = ("unknown", "TRANSFERRED_EVENT");
+
 /// The fourteen kinds of the history with the site's word for each, in
 /// the table's order: the kinds the caller's own kebab words, the
 /// words the site's upper form. The rows are closed.
@@ -821,15 +872,22 @@ const HISTORY_ROWS: [(&str, &str); 14] = [
 
 /// The law of the history's item type rows: each of the eight history
 /// reads carries the fourteen kinds as `words` rows of its `types`
-/// variable, the same rows in the same order, and no other variable of
-/// the table carries rows. The host turns the caller's words by them
+/// variable, the same rows in the same order, each of the reads that
+/// select a move the row of it after them, and no other variable of the
+/// table carries rows. Each of a read's rows is an item type its document
+/// selects by name. The host turns the caller's words by them
 /// once both halves stand: a named kind the rows do not carry leaves
 /// that route out of the call (tehas-app/tehas-plugin-github#230).
 #[test]
 fn the_history_reads_carry_the_fourteen_rows() {
     let m = committed();
     let mut carried = 0;
-    for name in HISTORY_READS {
+    let moved: Vec<(&str, &str)> = HISTORY_ROWS.into_iter().chain([MOVE_ROW]).collect();
+    let reads = HISTORY_READS
+        .into_iter()
+        .map(|name| (name, HISTORY_ROWS.to_vec()))
+        .chain(MOVE_READS.into_iter().map(|name| (name, moved.clone())));
+    for (name, want) in reads {
         let route = m
             .routes
             .iter()
@@ -850,7 +908,15 @@ fn the_history_reads_carry_the_fourteen_rows() {
             .iter()
             .map(|row| (row.kind.as_str(), row.word.as_str()))
             .collect();
-        assert_eq!(rows, HISTORY_ROWS.to_vec(), "{name}: its types rows differ");
+        assert_eq!(rows, want, "{name}: its types rows differ");
+        let text = &corpus::document(name).expect("its document").text;
+        for (_, item) in rows {
+            let typename = github_adapter::reads_graphql::typename_of(item);
+            assert!(
+                text.contains(&format!("... on {typename} {{ createdAt")),
+                "{name}: {item} is not selected with its time"
+            );
+        }
         carried += 1;
     }
     let holding = m
@@ -861,7 +927,7 @@ fn the_history_reads_carry_the_fourteen_rows() {
         .count();
     assert_eq!(
         holding, carried,
-        "a variable beside the eight history reads carries rows"
+        "a variable beside the history reads carries rows"
     );
 }
 

@@ -14,7 +14,12 @@
       "OpenWorkEventsNotes",
       "OpenWorkEventsChangesNotes",
       "IssueEventsLast",
-      "OneTicketNotes"
+      "OneTicketNotes",
+      "OpenWorkEventsMoved",
+      "OpenWorkEventsChangesMoved",
+      "OpenWorkEventsNotesMoved",
+      "OpenWorkEventsChangesNotesMoved",
+      "IssueEventsLastMoved"
     ]
   },
   "served": [
@@ -46,6 +51,21 @@
       "method": "open-work-events-changes",
       "operation": "OpenWorkEventsChanges",
       "order": 273
+    },
+    {
+      "port": "board",
+      "method": "open-work-events-moved",
+      "operation": "OpenWorkEventsMoved",
+      "order": 274,
+      "comment": [
+        "The events pages of an ask for the unknown kind too."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "open-work-events-changes-moved",
+      "operation": "OpenWorkEventsChangesMoved",
+      "order": 275
     }
   ]
 }

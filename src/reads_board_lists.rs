@@ -204,8 +204,15 @@ fn pages<A: Ask>(
                 // A row this component cannot vouch is the ports' word
                 // for that row alone; the list goes on with the rest.
                 Standing::Alone(word) => Err(word),
-                Standing::Item => match reads_graphql::work_item_in(node, given.here, ask, closers)
-                {
+                Standing::Item => match reads_graphql::work_item_in(
+                    node,
+                    given.here,
+                    ask,
+                    reads_graphql::Selects {
+                        closers,
+                        mentions: true,
+                    },
+                ) {
                     None => Err(Unread::Malformed),
                     Some(got) => got,
                 },

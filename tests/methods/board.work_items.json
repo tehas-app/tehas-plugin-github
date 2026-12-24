@@ -1,0 +1,19 @@
+{
+  "name": "board.work_items",
+  "reads": [
+    "WorkItems",
+    "IssueEventsLast",
+    "IssueEventsLastMoved",
+    "OneTicketNotes"
+  ],
+  "entry_rows": [
+    "board.work-items",
+    "board.work-item-events",
+    "board.work-item-events-moved"
+  ],
+  "row_reads": [
+    "WorkItems",
+    "IssueEventsLast",
+    "IssueEventsLastMoved"
+  ]
+}

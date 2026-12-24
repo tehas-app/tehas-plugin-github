@@ -3082,7 +3082,6 @@ fn every_filter_or_ask_a_served_read_refuses_is_a_row() {
                 "tehas-app/tehas-plugin-github#57",
                 [
                     vec![wit_site::HappenedKind::Priority],
-                    vec![wit_site::HappenedKind::Unknown],
                     Vec::new(),
                 ]
                 .into_iter()

@@ -1,8 +1,11 @@
 use super::tickets::{filter_carried, Carries};
 use super::*;
 use crate::reads_graphql::{ticket_comments, FilesPage};
+use crate::reads_open_work::Events;
 use crate::reads_rest::issue::{Answered, Ask};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod work_items;
 
 /// The requests one port call may issue in all: the host's own limit of
 /// a call (its `limits().call`, tehas-factory#2508), held here so the
@@ -58,11 +61,13 @@ impl WorkHost {
 /// the entry that carries them. The queue twins stand under the queue
 /// read's own row, the one-ticket twin under the work item's; both reads
 /// ask that one, and the entry of each lists it.
-const NOTES_DOCUMENTS: [(&str, &str); 5] = [
+const NOTES_DOCUMENTS: [(&str, &str); 7] = [
     ("OpenWorkNotes", "open-work"),
     ("OpenWorkChangesNotes", "open-work"),
     ("OpenWorkEventsNotes", "open-work"),
     ("OpenWorkEventsChangesNotes", "open-work"),
+    ("OpenWorkEventsNotesMoved", "open-work"),
+    ("OpenWorkEventsChangesNotesMoved", "open-work"),
     ("OneTicketNotes", "work-item"),
 ];
 
@@ -431,6 +436,23 @@ fn history_asked(ask: &wit_site::BoardAsk) -> bool {
     ask.history.is_some() || !ask.history_by_kind.is_empty()
 }
 
+/// The events the ask reads of each ticket.
+fn events_of(ask: &wit_site::BoardAsk) -> Events {
+    if !ask.history_by_kind.is_empty() {
+        Events::Named
+    } else if ask.history.is_some() {
+        Events::Every
+    } else {
+        Events::NotAsked
+    }
+}
+
+/// Whether the ask names the kind a ticket's move is told as: its events
+/// come from the documents that select one.
+fn moves_asked(ask: &wit_site::BoardAsk) -> bool {
+    crate::reads_graphql::asks_moves(ask.history_by_kind.iter().map(|(kind, _)| *kind))
+}
+
 /// What the ask takes of each ticket's notes: none, the newest window
 /// the depth names (cut text and all at depth cut), or every note,
 /// walked back under the twin's marks.
@@ -461,33 +483,40 @@ fn notes_of(ask: &wit_site::BoardAsk) -> NotesAsk {
 }
 
 /// The standing document the ask reads and what it carries: the plain
-/// queue page, its events twin, its closers twin and their four.
-fn open_work_base(ask: &wit_site::BoardAsk) -> (&'static str, bool, bool) {
-    match (history_asked(ask), ask.changes.is_some()) {
-        (false, false) => ("OpenWork", false, false),
-        (true, false) => ("OpenWorkEvents", true, false),
-        (false, true) => ("OpenWorkChanges", false, true),
-        (true, true) => ("OpenWorkEventsChanges", true, true),
-    }
+/// queue page, its events twin, its closers twin and their four, and the
+/// events twins that select a ticket's move where the ask names it.
+fn open_work_base(ask: &wit_site::BoardAsk) -> (&'static str, bool) {
+    let changes = ask.changes.is_some();
+    let document = match (history_asked(ask), changes, moves_asked(ask)) {
+        (false, false, _) => "OpenWork",
+        (true, false, false) => "OpenWorkEvents",
+        (true, false, true) => "OpenWorkEventsMoved",
+        (false, true, _) => "OpenWorkChanges",
+        (true, true, false) => "OpenWorkEventsChanges",
+        (true, true, true) => "OpenWorkEventsChangesMoved",
+    };
+    (document, changes)
 }
 
 /// The document the walk asks: the notes twin of the standing shape
 /// where the ask takes a window of notes, the standing document itself
 /// where it takes none or walks them all apart (the twins carry the
 /// page and its newest note bodies in one request).
-fn open_work_shape(ask: &wit_site::BoardAsk) -> (&'static str, &'static str, bool, bool, NotesAsk) {
-    let (plain, events, changes) = open_work_base(ask);
+fn open_work_shape(ask: &wit_site::BoardAsk) -> (&'static str, &'static str, bool, NotesAsk) {
+    let (plain, changes) = open_work_base(ask);
     let notes = notes_of(ask);
     let operation = match notes {
-        NotesAsk::Window { .. } => match (events, changes) {
-            (false, false) => "OpenWorkNotes",
-            (true, false) => "OpenWorkEventsNotes",
-            (false, true) => "OpenWorkChangesNotes",
-            (true, true) => "OpenWorkEventsChangesNotes",
+        NotesAsk::Window { .. } => match plain {
+            "OpenWork" => "OpenWorkNotes",
+            "OpenWorkEvents" => "OpenWorkEventsNotes",
+            "OpenWorkEventsMoved" => "OpenWorkEventsNotesMoved",
+            "OpenWorkChanges" => "OpenWorkChangesNotes",
+            "OpenWorkEventsChanges" => "OpenWorkEventsChangesNotes",
+            _ => "OpenWorkEventsChangesNotesMoved",
         },
         NotesAsk::None | NotesAsk::All => plain,
     };
-    (operation, plain, events, changes, notes)
+    (operation, plain, changes, notes)
 }
 
 /// One item as the queue's own pages left it, before any apart read.
@@ -533,7 +562,7 @@ struct QueueShape<'a> {
     /// page is refused for size at the floor: the page stands for the
     /// rest, and each ticket's notes go apart to the one-ticket twin.
     plain: &'static str,
-    events: bool,
+    events: Events,
     changes: bool,
     not_read: &'a [String],
     narrow: bool,
@@ -688,6 +717,11 @@ fn apart_walk(
     // stands the walk to the last page, last windows alone may stop
     // at a vouch.
     let whole = whole_asked(ask);
+    let document = if moves_asked(ask) {
+        "IssueEventsLastMoved"
+    } else {
+        "IssueEventsLast"
+    };
     let mut turned = 0usize;
     let mut nodes: Vec<serde_json::Value> = Vec::new();
     let mut events: Vec<wit_site::TicketEvent> = Vec::new();
@@ -697,10 +731,10 @@ fn apart_walk(
             Some(mark) => vec![("number", number), ("cursor", mark)],
             None => vec![("number", number)],
         };
-        let answer = host.ask("IssueEventsLast", changes_call(&words))?;
+        let answer = host.ask(document, changes_call(&words))?;
         turned += 1;
-        let page =
-            crate::reads_open_work::apart_page(&answer.body, asked).map_err(Outcome::Unread)?;
+        let page = crate::reads_open_work::apart_page(&answer.body, asked, events_of(ask))
+            .map_err(Outcome::Unread)?;
         // The walk goes from the newest page back, so each further
         // page stands BEFORE what is gathered: the whole reads oldest
         // first as one document would, and two events of one second
@@ -1383,7 +1417,8 @@ impl Board {
         ask: &wit_site::BoardAsk,
         bound: wit_site::Bound,
     ) -> Result<Vec<(String, QueueEntry)>, Outcome> {
-        let (operation, plain, events, changes, notes) = open_work_shape(ask);
+        let (operation, plain, changes, notes) = open_work_shape(ask);
+        let events = events_of(ask);
         let narrow = asked_narrow(&ask.filter);
         let not_read: Vec<String> = ask
             .marks_not_read
@@ -1661,13 +1696,18 @@ impl wit_site::GuestBoard for Board {
         })
     }
 
-    /// Not served yet: each key refused as unsupported, with no request.
+    /// Several tickets in one question ([`Board::items_together`]). No
+    /// key asks nothing.
     fn work_items(
         &self,
         keys: Vec<wit_site::TicketKey>,
-        _ask: wit_site::BoardAsk,
+        ask: wit_site::BoardAsk,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::WorkItem>)> {
-        self.each_unserved("board", keys)
+        let _call = in_call("board.work_items");
+        if keys.is_empty() {
+            return Vec::new();
+        }
+        each_key(&keys, self.items_together(&keys, &ask))
     }
 
     /// The ticket read's own ([`crate::reads_rest::issue::work_item`]),

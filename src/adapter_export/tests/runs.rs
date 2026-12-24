@@ -27,43 +27,6 @@ fn set_draft_is_refused_with_nothing_sent() {
     assert!(refusals(&rows, 2), "{rows:?}");
 }
 
-/// The reads the world adds that this component does not serve yet, the
-/// names of the labels, since when a ticket is a part, and several work
-/// items: each answers the ports' `Refused(Unsupported)`, a read of keys
-/// for every key in the order asked and recorded once, and nothing is
-/// sent. No key asks nothing and records nothing. A read once served
-/// leaves this law.
-#[test]
-fn the_reads_not_served_yet_are_refused_with_nothing_sent() {
-    name_the_instance();
-    let keys: Vec<_> = ["9", "7", "9"]
-        .map(|n| wit_site::TicketKey::Number(n.to_string()))
-        .into();
-    let asked = format!("{keys:?}");
-    let ask = || board_ask(any_filter());
-
-    let tickets = Tickets::default();
-    assert!(refused_unasked(|| tickets.label_names(5)));
-    let (got, sent) = through(Vec::new(), || tickets.parts_since(keys.clone()));
-    assert!(sent.is_empty(), "{sent:?}");
-    assert!(got.iter().all(|(_, answer)| unsupported(answer)));
-    let answered: Vec<_> = got.into_iter().map(|(key, _)| key).collect();
-    assert_eq!(format!("{answered:?}"), asked);
-    assert!(tickets.parts_since(Vec::new()).is_empty());
-    let rows = GuestTickets::take_reports(&tickets);
-    assert!(refusals(&rows, 2), "{rows:?}");
-
-    let board = Board::default();
-    let (got, sent) = through(Vec::new(), || board.work_items(keys.clone(), ask()));
-    assert!(sent.is_empty(), "{sent:?}");
-    assert!(got.iter().all(|(_, answer)| unsupported(answer)));
-    let answered: Vec<_> = got.into_iter().map(|(key, _)| key).collect();
-    assert_eq!(format!("{answered:?}"), asked);
-    assert!(board.work_items(Vec::new(), ask()).is_empty());
-    let rows = GuestBoard::take_reports(&board);
-    assert!(refusals(&rows, 1), "{rows:?}");
-}
-
 /// What the reads of a handle do not tell goes by the actor it was opened
 /// by, on both ports, with no request: nothing is named for the factory's
 /// own account, by its own token or a given one, and both words for a

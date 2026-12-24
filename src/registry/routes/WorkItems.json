@@ -1,0 +1,146 @@
+{
+  "operation": "WorkItems",
+  "kind": "graphql",
+  "method": "POST",
+  "path": "/graphql",
+  "origin": "api",
+  "pools": [
+    "calls"
+  ],
+  "credential": "factory",
+  "variables": [
+    {
+      "name": "owner",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "name",
+      "ty": "text(255)",
+      "source": "instance"
+    },
+    {
+      "name": "types",
+      "ty": "list(text(32))?",
+      "source": "argument",
+      "words": [
+        {
+          "kind": "marked",
+          "word": "LABELED_EVENT"
+        },
+        {
+          "kind": "unmarked",
+          "word": "UNLABELED_EVENT"
+        },
+        {
+          "kind": "assigned",
+          "word": "ASSIGNED_EVENT"
+        },
+        {
+          "kind": "unassigned",
+          "word": "UNASSIGNED_EVENT"
+        },
+        {
+          "kind": "targeted",
+          "word": "MILESTONED_EVENT"
+        },
+        {
+          "kind": "targeted",
+          "word": "DEMILESTONED_EVENT"
+        },
+        {
+          "kind": "retitled",
+          "word": "RENAMED_TITLE_EVENT"
+        },
+        {
+          "kind": "closed",
+          "word": "CLOSED_EVENT"
+        },
+        {
+          "kind": "reopened",
+          "word": "REOPENED_EVENT"
+        },
+        {
+          "kind": "kind",
+          "word": "ISSUE_TYPE_ADDED_EVENT"
+        },
+        {
+          "kind": "kind",
+          "word": "ISSUE_TYPE_CHANGED_EVENT"
+        },
+        {
+          "kind": "kind",
+          "word": "ISSUE_TYPE_REMOVED_EVENT"
+        },
+        {
+          "kind": "blocker-added",
+          "word": "BLOCKED_BY_ADDED_EVENT"
+        },
+        {
+          "kind": "blocker-removed",
+          "word": "BLOCKED_BY_REMOVED_EVENT"
+        },
+        {
+          "kind": "unknown",
+          "word": "TRANSFERRED_EVENT"
+        }
+      ]
+    },
+    {
+      "name": "n0",
+      "ty": "number",
+      "source": "adapter"
+    },
+    {
+      "name": "use0",
+      "ty": "bool",
+      "source": "adapter"
+    },
+    {
+      "name": "n1",
+      "ty": "number",
+      "source": "adapter"
+    },
+    {
+      "name": "use1",
+      "ty": "bool",
+      "source": "adapter"
+    },
+    {
+      "name": "n2",
+      "ty": "number",
+      "source": "adapter"
+    },
+    {
+      "name": "use2",
+      "ty": "bool",
+      "source": "adapter"
+    },
+    {
+      "name": "events",
+      "ty": "bool",
+      "source": "adapter"
+    },
+    {
+      "name": "changes",
+      "ty": "bool",
+      "source": "adapter"
+    },
+    {
+      "name": "every",
+      "ty": "bool",
+      "source": "adapter"
+    },
+    {
+      "name": "noted",
+      "ty": "bool",
+      "source": "adapter"
+    },
+    {
+      "name": "notes",
+      "ty": "number",
+      "source": "adapter"
+    }
+  ],
+  "order": 619
+}

@@ -53,6 +53,13 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "open-work-events", "OpenWorkEvents"),
         ("board", "open-work-changes", "OpenWorkChanges"),
         ("board", "open-work-events-changes", "OpenWorkEventsChanges"),
+        // The events pages that select a ticket's move too.
+        ("board", "open-work-events-moved", "OpenWorkEventsMoved"),
+        (
+            "board",
+            "open-work-events-changes-moved",
+            "OpenWorkEventsChangesMoved",
+        ),
         ("board", "as-blockers", "ItemsWithState"),
         ("board", "open-changes", "BoardPulls"),
         ("board", "open-changes-files", "BoardPullsFiles"),
@@ -73,8 +80,11 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "work-item-edit", "BodyEdit"),
         ("board", "work-item-seen", "repos.get"),
         ("board", "work-item-events", "IssueEventsLast"),
+        ("board", "work-item-events-moved", "IssueEventsLastMoved"),
         ("board", "work-item-closers", "IssuesWithClosers"),
         ("board", "work-item-every-closer", "OneTicketClosers"),
+        // Several tickets in one question.
+        ("board", "work-items", "WorkItems"),
     ];
     let got = served_of("board");
     assert_eq!(got, want);
