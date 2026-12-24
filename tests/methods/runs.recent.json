@@ -1,11 +1,11 @@
 {
-  "name": "runs.list_runs",
+  "name": "runs.recent",
   "reads": [
     "actions.workflow_runs",
     "git.matching_refs"
   ],
   "entry_rows": [
-    "runs.list-runs",
-    "runs.list-runs-refs"
+    "runs.recent",
+    "runs.recent-refs"
   ]
 }

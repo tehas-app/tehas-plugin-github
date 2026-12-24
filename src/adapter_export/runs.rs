@@ -36,8 +36,8 @@ impl wit_site::GuestRuns for Runs {
     /// ([`crate::reads_runs::list`]): the filter's words and a `first` of
     /// none are held before any request, `Refused(Invalid)`, and every
     /// failure is recorded.
-    fn list_runs(&self, filter: wit_site::RunFilter, first: u32) -> Answer<wit_site::TookRun> {
-        let _call = in_call("runs.list_runs");
+    fn recent(&self, filter: wit_site::RunFilter, first: u32) -> Answer<wit_site::TookRun> {
+        let _call = in_call("runs.recent");
         checked_on(self, "runs", crate::reads_runs::askable(&filter, first))?;
         let ours = self.project()?;
         crate::reads_runs::list(&mut self.asker(), &ours, &filter, first)

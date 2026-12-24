@@ -1661,6 +1661,15 @@ impl wit_site::GuestBoard for Board {
         })
     }
 
+    /// Not served yet: each key refused as unsupported, with no request.
+    fn work_items(
+        &self,
+        keys: Vec<wit_site::TicketKey>,
+        _ask: wit_site::BoardAsk,
+    ) -> Vec<(wit_site::TicketKey, Answer<wit_site::WorkItem>)> {
+        self.each_unserved("board", keys)
+    }
+
     /// The ticket read's own ([`crate::reads_rest::issue::work_item`]),
     /// under the queue page's guard ([`work_item_carried`]). A history
     /// and the closing changes answer from the ticket's own documents

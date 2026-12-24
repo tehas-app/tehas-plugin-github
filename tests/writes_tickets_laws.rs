@@ -1358,19 +1358,14 @@ fn an_answer_for_another_number_is_inconsistent() {
 }
 
 /// A close that may have landed is settled by one read and never sent
-/// again: closed is done with its closed_at, still open is sent No.
+/// again: closed is done with its closed_at, still open stays `sent:
+/// Maybe`, since the close may land yet.
 #[test]
 fn a_close_that_may_have_landed_is_settled_by_one_read() {
     let m = mapping();
     for (settle, want) in [
         (answer(200, "issue-7-closed.json"), Ok(Some(1_795_428_000))),
-        (
-            answer(200, "issue-7.json"),
-            Err(Outcome::Unavailable {
-                why: Passing::Timeout,
-                sent: Sent::No,
-            }),
-        ),
+        (answer(200, "issue-7.json"), Err(maybe(Passing::Timeout))),
         (raw(500, ""), Err(maybe(Passing::Timeout))),
     ] {
         let mut fake = Fake::new(&m)
@@ -1511,20 +1506,14 @@ fn an_edit_sends_one_patch_of_what_changes() {
 }
 
 /// An edit that may have landed is settled by one read, never sent
-/// again: at the revision of what was sent it is done, still at since
-/// it was not sent, else it stays Maybe (writes.rs:254-272).
+/// again: at the revision of what was sent it is done, else it stays
+/// `sent: Maybe`, still at `since` too.
 #[test]
 fn an_edit_that_may_have_landed_is_settled_by_one_read() {
     let m = mapping();
     for (settle, want) in [
         (issue_7(TITLE_7, "New."), Ok(LINK_7.to_string())),
-        (
-            answer(200, "issue-7.json"),
-            Err(Outcome::Unavailable {
-                why: Passing::Timeout,
-                sent: Sent::No,
-            }),
-        ),
+        (answer(200, "issue-7.json"), Err(maybe(Passing::Timeout))),
         (
             issue_7("Another title", "Another body."),
             Err(maybe(Passing::Timeout)),
@@ -1744,10 +1733,7 @@ fn a_lone_cr_edit_is_sent_and_settled_by_its_bytes() {
     let got = writes_tickets::edit(&mut w, &key("7"), None, Some(&lone), &no_edit(), &since_7());
     assert_eq!(
         got,
-        Err(Outcome::Unavailable {
-            why: Passing::Timeout,
-            sent: Sent::No,
-        }),
+        Err(maybe(Passing::Timeout)),
         "an issue still without the lone return was taken for the edit landed"
     );
     assert_eq!(fake.operations(), [GET, UPDATE, GET]);

@@ -85,8 +85,6 @@ struct Issue {
     title: Option<String>,
     body: String,
     link: String,
-    updated: Option<String>,
-    comments: Option<u64>,
 }
 
 impl Issue {
@@ -138,11 +136,6 @@ fn read_issue(body: &[u8]) -> Did<Issue> {
         title,
         body: text,
         link: url.to_string(),
-        updated: v
-            .get("updated_at")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        comments: v.get("comments").and_then(Value::as_u64),
     })
 }
 
@@ -336,10 +329,8 @@ pub fn open_blueprint<T: Transport>(
 /// `blueprint_writes.comment`: a comment of `body` on the blueprint
 /// `no` (bw.rs:120-135): the issue read first, then one POST of the
 /// body. Markers are `Refused(Unsupported)` and a marked body
-/// `Refused(Invalid)`, with nothing sent. One that may have landed is
-/// settled by one read of the issue: still as the first read found it,
-/// its update time and its count of comments, it was not sent; else it
-/// stays `sent: Maybe`.
+/// `Refused(Invalid)`, with nothing sent. One that may have landed stays
+/// `sent: Maybe`, with no read after it: none could tell it.
 pub fn comment<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::BlueprintNo,
@@ -360,29 +351,7 @@ pub fn comment<T: Transport>(
         taken: None,
     };
     let link = now.link.clone();
-    let stood = (now.updated.clone(), now.comments);
-    let (id, link) = w.send_settled(
-        &write,
-        |_, _, b: &[u8]| read_comment(b, &link),
-        |s| {
-            let again = s.read(
-                "issues.get",
-                &call(vec![("number".into(), n.to_string())]),
-                |_, _, b: &[u8]| read_issue(b),
-            );
-            match again {
-                Ok(i)
-                    if i.no == n
-                        && stood.0.is_some()
-                        && i.updated == stood.0
-                        && i.comments == stood.1 =>
-                {
-                    Settled::NotSent
-                }
-                _ => Settled::Unknown,
-            }
-        },
-    )?;
+    let (id, link) = w.send(&write, |_, _, b: &[u8]| read_comment(b, &link))?;
     Ok(wit_site::PostedCommentId {
         id: id.to_string(),
         link,
@@ -410,7 +379,7 @@ pub fn comment<T: Transport>(
 /// revision decides it alone; and as done, where the two revisions are
 /// equal (the lone carriage return), a read-back body of the sent bytes
 /// the site kept its own line ends with (turned into a line feed, or
-/// shed); still at `since` it was not sent, else `sent: Maybe`.
+/// shed); else `sent: Maybe`, still at `since` too.
 pub fn edit<T: Transport>(
     w: &mut Writer<'_, T>,
     no: &wit_site::BlueprintNo,
@@ -512,7 +481,6 @@ pub fn edit<T: Transport>(
                 {
                     Settled::Done(i.link)
                 }
-                Ok(i) if i.no == n && i.revision().as_ref() == Some(&at) => Settled::NotSent,
                 _ => Settled::Unknown,
             }
         },
@@ -582,8 +550,8 @@ pub fn edit_comment_switched<T: Transport>(
 ///   with no PATCH;
 /// - one PATCH of the body [`edit_body`] makes; a comment gone by then is
 ///   `Conflict(Gone)`; one that may have landed is settled by one read:
-///   the body sent read back is done, the comment still at `since` was
-///   not sent, else `sent: Maybe`.
+///   the body sent read back is done, else `sent: Maybe`, the comment
+///   still at `since` too.
 pub fn edit_comment_as<T: Transport>(
     w: &mut Writer<'_, T>,
     ours: Option<u64>,
@@ -650,7 +618,6 @@ fn edit_comment_by<T: Transport>(
         },
         |s| match s.read("comments.get", &ask(), |_, _, b: &[u8]| held(b, n)) {
             Ok(again) if again.body == sent => Settled::Done(again.link),
-            Ok(again) if again.revision == *since => Settled::NotSent,
             _ => Settled::Unknown,
         },
     );

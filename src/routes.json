@@ -6878,7 +6878,7 @@
         "repos.get"
       ]
     },
-    "runs.list_runs": {
+    "runs.recent": {
       "credential": "factory",
       "writes": 0,
       "operations": [
