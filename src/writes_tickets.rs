@@ -195,7 +195,6 @@ pub fn close_at<T: Transport>(
         .read(ISSUE, &issue_call(&number), |_, _, b| issue_of(b, &number))
     {
         Ok(again) if again.state == Some("closed") => Settled::Done(again.closed_at),
-        Ok(again) if again.state == Some("open") => Settled::NotSent,
         _ => Settled::Unknown,
     };
     w.send_settled(&write, read, settle)
@@ -280,8 +279,8 @@ pub fn note<T: Transport>(
 /// body, so the moved revision decides it alone; and as done, where the
 /// two revisions are equal (the lone carriage return), a read-back body
 /// of the sent bytes the site kept its own line ends with (turned into
-/// a line feed, or shed); still at `since` it was not sent, else it
-/// stays `sent: Maybe`.
+/// a line feed, or shed); else it stays `sent: Maybe`, still at `since`
+/// too.
 pub fn edit<T: Transport>(
     w: &mut Writer<'_, T>,
     key: &wit_site::TicketKey,
@@ -358,7 +357,6 @@ pub fn edit<T: Transport>(
         Ok(again) if markers_edit::kept_as_sent(&again.body, &final_body, &now.body) => {
             Settled::Done(again.link)
         }
-        Ok(again) if again.revision.as_ref() == Some(since) => Settled::NotSent,
         _ => Settled::Unknown,
     };
     w.send_settled(&write, read, settle)

@@ -35,6 +35,8 @@ struct Pull {
     head: String,
     /// The project its head is in.
     from: &'static str,
+    /// The branch it merges into.
+    into: String,
     at: String,
     open: bool,
     merged: bool,
@@ -87,6 +89,7 @@ impl GitHub {
         v["head"]["sha"] = pull.at.clone().into();
         v["head"]["ref"] = pull.head.clone().into();
         v["head"]["repo"]["full_name"] = pull.from.into();
+        v["base"]["ref"] = pull.into.clone().into();
         v["base"]["repo"]["full_name"] = PROJECT.into();
         v["base"]["repo"]["default_branch"] = "main".into();
         Some(v)
@@ -244,7 +247,7 @@ impl CodeHost for Site {
             state,
             Branch::new(pull.head.clone()).expect("a branch"),
             commit.clone(),
-            Branch::new("main").expect("a branch"),
+            Branch::new(pull.into.clone()).expect("a branch"),
             commit,
             at,
             at,
@@ -319,15 +322,17 @@ impl CodeHostWrites for Site {
         &mut self,
         no: ChangeNo,
         head: &CommitId,
+        base: &Branch,
         how: MergeHow,
         subject: Option<&str>,
         drop_head: bool,
     ) -> Got<Option<Branch>> {
+        let base = base.as_str().to_string();
         let (no, head) = (no.get().to_string(), head.as_str().to_string());
         let mut given = vec![no.clone(), head.clone()];
         given.extend(subject.map(str::to_string));
         let left = self.write(given, |w| {
-            writes_change::merge_as(w, &no, &head, way(how), subject, drop_head)
+            writes_change::merge_as(w, &no, &head, &base, way(how), subject, drop_head)
         })?;
         Ok(left.map(|name| Branch::new(name).expect("a branch")))
     }
@@ -385,6 +390,7 @@ fn site(pulls: &[(&str, &'static str)]) -> Site {
             Pull {
                 head: head.to_string(),
                 from,
+                into: "main".to_string(),
                 at,
                 open: true,
                 merged: false,
@@ -425,6 +431,73 @@ fn a_merge_at_a_moved_head_is_a_conflict() {
     pushed(code_host::merge_as_at_a_moved_head_is_a_conflict);
 }
 
+/// A site of one pull request from `work` into `main`, beside a branch it
+/// does not merge into.
+fn into_main() -> (Site, Branch) {
+    let site = site(&[("work", PROJECT)]);
+    site.github.borrow_mut().push("develop");
+    (site, Branch::new("develop").expect("a branch"))
+}
+
+/// The merges GitHub was asked for.
+fn merges(site: &Site) -> usize {
+    let github = site.github.borrow();
+    github
+        .asked
+        .iter()
+        .filter(|op| *op == "pulls.merge")
+        .count()
+}
+
+#[test]
+fn a_merge_into_another_base_is_a_conflict() {
+    let (mut site, other) = into_main();
+    holds(code_host::merge_as_into_another_base_is_a_conflict(
+        &mut site,
+        no(1),
+        &other,
+    ));
+    assert_eq!(merges(&site), 1, "the merge into its own base alone");
+}
+
+#[test]
+fn a_merge_after_the_base_changed_is_a_conflict() {
+    let (mut site, other) = into_main();
+    let github = site.github.clone();
+    holds(code_host::merge_as_after_the_base_changed_is_a_conflict(
+        &mut site,
+        no(1),
+        &mut |no| {
+            let mut github = github.borrow_mut();
+            let pull = github.pulls.get_mut(&no.get()).expect("the change");
+            pull.into = other.as_str().to_string();
+        },
+    ));
+    assert_eq!(merges(&site), 1, "the merge into the new base alone");
+}
+
+#[test]
+fn one_merged_into_another_base_is_a_conflict() {
+    let (mut site, other) = into_main();
+    holds(
+        code_host::merge_as_of_one_merged_into_another_base_is_a_conflict(&mut site, no(1), &other),
+    );
+    assert_eq!(merges(&site), 1);
+}
+
+#[test]
+fn the_head_is_compared_before_the_base() {
+    let (mut site, other) = into_main();
+    let github = site.github.clone();
+    holds(code_host::merge_as_compares_the_head_before_the_base(
+        &mut site,
+        no(1),
+        &other,
+        &mut |branch: &Branch| github.borrow_mut().push(branch.as_str()),
+    ));
+    assert_eq!(merges(&site), 1);
+}
+
 #[test]
 fn the_head_is_dropped_or_named_only_after_the_merge() {
     let mut site = site(&[("drop", PROJECT), ("keep", PROJECT)]);
@@ -461,13 +534,14 @@ fn a_merge_asked_again_is_done_again() {
 fn a_merge_asked_again_names_no_branch_that_is_gone() {
     let mut site = site(&[("drop", PROJECT)]);
     let head = site.change(no(1), ALL_MAX).expect("it").digest.head_commit;
-    let mut merge = || site.merge_as(no(1), &head, MergeHow::Squash, None, true);
+    let main = Branch::new("main").expect("a branch");
+    let mut merge = || site.merge_as(no(1), &head, &main, MergeHow::Squash, None, true);
     let named = Ok(Some(Branch::new("drop").expect("a branch")));
     assert_eq!(merge(), named);
     assert_eq!(merge(), named);
     site.github.borrow_mut().branches.remove("drop");
     assert_eq!(
-        site.merge_as(no(1), &head, MergeHow::Squash, None, true),
+        site.merge_as(no(1), &head, &main, MergeHow::Squash, None, true),
         Ok(None)
     );
 }

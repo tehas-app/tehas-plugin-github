@@ -800,6 +800,19 @@ impl wit_site::GuestTickets for Tickets {
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
+    /// Not served yet: refused as unsupported before any request.
+    fn label_names(&self, _bound: wit_site::Bound) -> Answer<wit_site::LabelNames> {
+        Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)))
+    }
+
+    /// Not served yet: each key refused as unsupported, with no request.
+    fn parts_since(
+        &self,
+        keys: Vec<wit_site::TicketKey>,
+    ) -> Vec<(wit_site::TicketKey, Answer<wit_site::PartSince>)> {
+        self.each_unserved("tickets", keys)
+    }
+
     /// A served read, walked page by page ([`crate::reads_lists::targets`]):
     /// every page asks the size of the list under the route's listed
     /// keys beside the state word that takes open and closed milestones

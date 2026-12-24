@@ -14,7 +14,7 @@ use super::wit_site::{GuestRuns, RunFilter};
 use super::*;
 use crate::transport::{Answer as Given, Error, Rule};
 
-const LIST: &str = "runs.list_runs";
+const LIST: &str = "runs.recent";
 const ONE: &str = "runs.run";
 
 fn name_the_project() {
@@ -162,7 +162,7 @@ impl Project {
         let (got, asked) = answering(
             LIST,
             move |r| site.answer(r),
-            || handle.list_runs(filter, first),
+            || handle.recent(filter, first),
         );
         (got, asked, handle)
     }
@@ -239,7 +239,7 @@ fn looks(asked: &[Outbound]) -> Vec<&str> {
 /// The answer of the list where the site gives `replies` in turn.
 fn told(replies: Vec<Result<Given, Error>>, filter: RunFilter) -> (String, usize) {
     name_the_project();
-    let (got, asked) = super::tests::behind(LIST, replies, || Runs::default().list_runs(filter, 5));
+    let (got, asked) = super::tests::behind(LIST, replies, || Runs::default().recent(filter, 5));
     (failed(got), asked.len())
 }
 
@@ -286,7 +286,7 @@ fn port_run(run: wit_site::Run) -> p::Run {
     );
     out.branch = run.branch.map(|b| p::Branch::new(b).expect("a branch"));
     out.workflow = run.workflow;
-    out.url = run.url.map(|l| p::WebLink::new(l).expect("a link"));
+    out.link = run.link.map(|l| p::WebLink::new(l).expect("a link"));
     out
 }
 
@@ -297,13 +297,13 @@ impl p::Reports for Port {
 }
 
 impl p::Runs for Port {
-    fn runs(&mut self, filter: &p::RunFilter, first: NonZeroU32) -> p::Got<p::Took<p::Run>> {
+    fn recent(&mut self, filter: &p::RunFilter, first: NonZeroU32) -> p::Got<p::Took<p::Run>> {
         let filter = RunFilter {
             head_commit: filter.head_commit.as_ref().map(|c| c.as_str().to_string()),
             branch: filter.branch.as_ref().map(|b| b.as_str().to_string()),
             workflow: filter.workflow.clone(),
         };
-        let took = self.through(LIST, |h| h.list_runs(filter, first.get()))?;
+        let took = self.through(LIST, |h| h.recent(filter, first.get()))?;
         let mut out = p::Took::default();
         out.items = took.items.into_iter().map(port_run).collect();
         out.more = took.more;
@@ -397,8 +397,8 @@ fn the_served_reads_of_the_runs() {
     assert_eq!(
         served_of("runs"),
         [
-            ("runs", "list-runs", "actions.workflow_runs"),
-            ("runs", "list-runs-refs", "git.matching_refs"),
+            ("runs", "recent", "actions.workflow_runs"),
+            ("runs", "recent-refs", "git.matching_refs"),
             ("runs", "run", "actions.run"),
             ("runs", "run-refs", "git.matching_refs"),
         ]
@@ -420,7 +420,7 @@ fn the_newest_run_of_a_branch_is_two_requests() {
         ("2", Some("main"))
     );
     assert_eq!(
-        newest.url.as_deref(),
+        newest.link.as_deref(),
         Some("https://github.com/acme/widget/actions/runs/2")
     );
     assert_eq!(
@@ -520,7 +520,7 @@ fn words_that_break_their_rule_are_refused_unasked() {
 #[test]
 fn with_no_project_named_the_runs_are_refused_unasked() {
     let unsupported = said(Outcome::Refused(Refusal::Unsupported));
-    let (got, asked) = through(Vec::new(), || Runs::default().list_runs(every(), 1));
+    let (got, asked) = through(Vec::new(), || Runs::default().recent(every(), 1));
     assert_eq!((failed(got), asked.len()), (unsupported.clone(), 0));
     let (got, asked) = through(Vec::new(), || Runs::default().run("7".to_string()));
     assert_eq!((failed(got), asked.len()), (unsupported, 0));
@@ -646,7 +646,7 @@ fn runs_of_one_second_stand_by_their_id() {
     let page = json!({"total_count": 4, "workflow_runs": [run(1), at(5), at(9), at(7)]});
     name_the_project();
     let (got, _) = super::tests::behind(LIST, vec![body(&page), body(&json!([]))], || {
-        Runs::default().list_runs(every(), 3)
+        Runs::default().recent(every(), 3)
     });
     let took = got.expect("the list answers");
     let ids: Vec<&str> = took.items.iter().map(|r| r.id.as_str()).collect();
@@ -1061,7 +1061,7 @@ fn a_recorded_list_of_a_commit_answers_its_runs() {
         ..every()
     };
     let replies = vec![answered(200, &[], recorded), body(&json!([]))];
-    let (got, asked) = super::tests::behind(LIST, replies, || Runs::default().list_runs(filter, 5));
+    let (got, asked) = super::tests::behind(LIST, replies, || Runs::default().recent(filter, 5));
     let took = got.expect("the list answers");
     let seen: Vec<_> = (took.items.iter())
         .map(|r| {

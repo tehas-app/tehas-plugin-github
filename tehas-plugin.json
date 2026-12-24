@@ -5,6 +5,7 @@
   "label": "GitHub",
   "kind": "adapter",
   "runtime": "component",
+  "requires": { "tehas": "2.3" },
   "asks": ["http"],
   "origins": {
     "api": {
@@ -66,6 +67,7 @@
       "runs"
     ],
     "credential": "github",
+    "settle_seconds": 60,
     "reach": {
       "roots": [
         {

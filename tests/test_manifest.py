@@ -36,6 +36,10 @@ WORLD_WIT = ROOT / "wit" / "adapter.wit"
 # added or removed value fails here, not first at the host's vetting.
 SPEC = "2.0.0-r13"
 REALMS = ["code-host", "issues", "tickets"]
+# How long a write of GitHub's whose answer was lost may still land or stay
+# out of its reads, in seconds. GitHub promises no such time: the number is
+# this plugin's own, with a margin (BUILD.md, What the component answers).
+SETTLE_SECONDS = 60
 PORTS = [
     "tickets",
     "ticket-writes",
@@ -146,7 +150,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "1dcc7af0173614e6be2a05c6fd75d5d9f9dc31664416929f2f4d96ea36662221"
+ROUTES_SHA256 = "9f0d6e86159faf7e1d2d07ee420bee3880e775fb166f386d2af5e2a94d2aaf14"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -288,6 +292,16 @@ class Manifest(unittest.TestCase):
 
     def test_it_reaches_the_four_origins_and_no_other(self) -> None:
         self.assertEqual(self.manifest.get("origins"), ORIGINS)
+
+    def test_it_states_the_settle_time(self) -> None:
+        # Without it the host waits ten minutes before it takes a lost
+        # write as not made.
+        self.assertEqual(adapter_section(self.manifest).get("settle_seconds"), SETTLE_SECONDS)
+
+    def test_it_needs_the_tehas_that_reads_the_settle_time(self) -> None:
+        # A tehas before 2.3 refuses a manifest with `settle_seconds`, a
+        # field it does not know.
+        self.assertEqual(self.manifest.get("requires"), {"tehas": "2.3"})
 
     def test_it_serves_the_realms_of_part_10_1(self) -> None:
         self.assertEqual(adapter_section(self.manifest).get("realms"), REALMS)

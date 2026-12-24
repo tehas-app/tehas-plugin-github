@@ -263,8 +263,9 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// site (10.2). The reads on it answer through the funnel, and the
     /// gates keep the ports' `Refused(Unsupported)` over what is not
     /// served.
-    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::CodeHost> {
+    fn open(by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::CodeHost> {
         Ok(wit_site::CodeHost::new(CodeHost {
+            by: Some(by),
             caller: Some(caller),
             ..Default::default()
         }))
@@ -285,6 +286,11 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// The item's page, as the tickets resource's `link` answers it.
     fn link(&self, what: wit_site::Cite) -> Option<wit_site::WebLink> {
         instance().and_then(|words| crate::web_words::link(&words, &what))
+    }
+
+    /// What this handle's reads do not tell ([`untold`]), with no request.
+    fn untold(&self) -> Vec<wit_site::Untold> {
+        untold(self.by.as_ref())
     }
 
     /// The repository's rest read, its six words whole

@@ -9,8 +9,10 @@ kinds gained the file name, for tehas-app/tehas-factory#5239 when a
 token's shape gained the mark of a person, for
 tehas-app/tehas-plugin-github#312 when the kinds of a row gained the
 commit, for tehas-app/tehas-plugin-github#371 when the grants of a
-row gained `cycle-lend`, and for tehas-app/tehas-factory#5841 when its
-descriptions named the manifest reader's new place. The manifest test
+row gained `cycle-lend`, for tehas-app/tehas-factory#5841 when its
+descriptions named the manifest reader's new place, and for
+tehas-app/tehas-factory#5844 when an adapter's part gained
+`settle_seconds`. The manifest test
 (`tests/test_manifest.py`) reads the manifest against it, as coding
 standard std4 R14 asks of a plugin's own tests.
 

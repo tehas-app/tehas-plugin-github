@@ -295,13 +295,13 @@ fn read_run(v: &Value, ours: &str) -> Result<Read, Outcome> {
         .ok_or_else(malformed)?;
     let number = |r: &Value| r.get("id").and_then(Value::as_u64).ok_or_else(malformed);
     let ours_id = number(repository)?;
-    let url = text("html_url")?;
+    let link = text("html_url")?;
     if !project.eq_ignore_ascii_case(ours)
-        || !url.eq_ignore_ascii_case(&format!("{SITE}{project}/actions/runs/{id}"))
+        || !link.eq_ignore_ascii_case(&format!("{SITE}{project}/actions/runs/{id}"))
     {
         return Err(inconsistent());
     }
-    if !web_link(url) {
+    if !web_link(link) {
         return Err(malformed());
     }
     let commit = text("head_sha")?;
@@ -349,7 +349,7 @@ fn read_run(v: &Value, ours: &str) -> Result<Read, Outcome> {
             head_commit: commit.to_string(),
             branch: None,
             workflow,
-            url: Some(url.to_string()),
+            link: Some(link.to_string()),
         },
     })
 }

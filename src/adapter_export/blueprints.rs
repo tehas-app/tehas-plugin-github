@@ -7,8 +7,9 @@ impl wit_site::GuestBlueprints for Blueprints {
     /// nothing of the site (10.2). The reads on it answer through the
     /// funnel, and the gates keep the ports' `Refused(Unsupported)`
     /// over what is not served.
-    fn open(_by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Blueprints> {
+    fn open(by: wit_site::Actor, caller: wit_site::Caller) -> Answer<wit_site::Blueprints> {
         Ok(wit_site::Blueprints::new(Blueprints {
+            by: Some(by),
             caller: Some(caller),
             ..Default::default()
         }))
@@ -29,6 +30,11 @@ impl wit_site::GuestBlueprints for Blueprints {
     /// The item's page, as the tickets resource's `link` answers it.
     fn link(&self, what: wit_site::Cite) -> Option<wit_site::WebLink> {
         instance().and_then(|words| crate::web_words::link(&words, &what))
+    }
+
+    /// What this handle's reads do not tell ([`untold`]), with no request.
+    fn untold(&self) -> Vec<wit_site::Untold> {
+        untold(self.by.as_ref())
     }
 
     /// The issue's rest read, its last edit where it changed, and the

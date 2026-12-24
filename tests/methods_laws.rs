@@ -797,6 +797,7 @@ fn sent() -> BTreeMap<&'static str, BTreeSet<String>> {
             w,
             &"8".to_string(),
             &at.to_string(),
+            &"main".to_string(),
             wit::MergeHow::Squash,
             Some("Land the work"),
             drop_head,

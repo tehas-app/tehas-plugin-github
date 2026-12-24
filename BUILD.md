@@ -327,9 +327,13 @@ the code host writes, open and serve the writes the methods map lists, except th
 `tests/replay/NOT_SERVED.md` names, each call held to its method's
 count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
-request; `tests/replay/NOT_SERVED.md` names each one. So does the one
-method world 3.1.0 added that is not served yet
-(tehas-app/tehas-plugin-github#372): the code host writes' `set-draft`.
+request; `tests/replay/NOT_SERVED.md` names each one. So do the
+methods world 3.1.0 added that are not served yet
+(tehas-app/tehas-plugin-github#372): the code host writes' `set-draft`,
+the tickets' `label-names` and `parts-since`, and the board's
+`work-items`. The `untold` of a blueprints and of a code host handle
+names nothing for the factory's own account, by its own token or a given
+one, and for every other actor both words the world has.
 The two reads that world added to the code host answer. `diff` is a sink
 on the path of the pull request's own read, told apart from it by the
 call in flight and the row's `accept`; GitHub's 406 for a diff past its
@@ -339,7 +343,14 @@ three settings off the repository's read, and an answer that lacks any
 of them is `Refused(Unsupported)`: GitHub leaves them out for an account
 that may not see them. The writes' `merge-as` is served, but it deletes no
 branch: asked to drop the head, it merges and names the branch as still
-there. Its subject goes as the `commit_title` of `merge`'s one `PUT`.
+there. It is held to the branch the caller names as the base: the read
+before the merge compares the head, then the base, and a change that
+merges, or was merged, into another branch is `Conflict(Changed)` with
+nothing merged. GitHub's merge can be held to the head and to no base, so
+a base changed between that read and the merge is not excluded. A merge
+whose answer was lost, and whose pull request is then found merged into
+another branch, is a write that may be made, never a conflict. Its
+subject goes as the `commit_title` of `merge`'s one `PUT`.
 GitHub's description of that route calls `commit_title` the title for
 the automatic commit message and `commit_message` extra detail to append
 to it; it does not say what the commit's body is when a title comes with
@@ -358,6 +369,26 @@ committed word table (`src/table.rs`), and `marker_text` answers the
 words the component writes for a marker, the empty word only for one
 the table cannot write. The `blobs` import is asked for the
 files of a proposed change alone.
+
+A write whose answer was lost may be made, or may still land. The
+component sends it once. Where one read can find it, the component reads
+once, right after: found, the write is done; not found, it stays
+`Unavailable` with `sent: Maybe`, and never becomes `sent: No`. GitHub may
+make such a write a little later, or show it a little later, and it
+promises no time for either. The manifest states the time this plugin
+gives it, `adapter.settle_seconds`, 60: the number is ours, with a margin,
+and measured by nobody. The host takes a write as not made only after a
+whole read that began later than that. Past a write that stays unsettled
+the component sends nothing more on the call, and a proposal names the
+parts made before it. What GitHub refused is refused, never a write that
+may be made.
+
+`since`, on the edit of a ticket, of a blueprint and of its comment, is
+held by a read just before the write. GitHub has no conditional write of
+an issue or a comment. A change made before that read is
+`Conflict(Changed)`, and nothing is sent. A change made between the read
+and the `PATCH` is not seen: the `PATCH` replaces the title, the body or
+both, whichever it sends, and the answer says that the edit was made.
 
 ## The proofs
 

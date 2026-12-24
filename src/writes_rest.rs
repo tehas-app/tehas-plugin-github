@@ -12,7 +12,10 @@
 //!   and it is never sent again. A caller that can tell it apart settles
 //!   it by exactly one read through the settle function it gives
 //!   ([`Writer::send_settled`]); a caller that cannot leaves it
-//!   `sent: Maybe` ([`Writer::send`]). Past a write that stays
+//!   `sent: Maybe` ([`Writer::send`]). A read that finds the write made
+//!   settles it; one that does not find it leaves it `sent: Maybe`, since
+//!   it comes inside the site's settle time. The host
+//!   asks again once that time is over. Past a write that stays
 //!   unsettled, the writer sends nothing more on its call and answers
 //!   that same `Maybe`.
 //! - A body is built here, and only from the call's own words: the
@@ -322,14 +325,18 @@ pub struct Write {
     pub taken: Option<u16>,
 }
 
-/// What one settle read found of a write that may have landed.
+/// What one settle read found of a write that may have landed. There is no
+/// word for a write that was not made: the read comes right after the lost
+/// answer, and for a time after that the site may still make the write, or
+/// have made it and not show it. So a thing not found says nothing yet. How
+/// long that is stands in the manifest, `adapter.settle_seconds`, and the
+/// host reads again once it is over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Settled<V> {
     /// The write landed: its value.
     Done(V),
-    /// The write did not land: the thing is still as it was before.
-    NotSent,
-    /// The read cannot tell, or failed: the write stays `sent: Maybe`.
+    /// The read does not show it, cannot tell, or failed: the write stays
+    /// `sent: Maybe`.
     Unknown,
 }
 
@@ -479,9 +486,8 @@ impl<'a, T: Transport> Writer<'a, T> {
     /// `write`, sent once, its 2xx (or the status it takes) read by
     /// `read`. A write that may have landed (`Unavailable { sent: Maybe }`)
     /// is never sent again: `settle` settles it, and may make exactly one
-    /// read. Done is the value; not sent is `Unavailable { sent: No }`
-    /// with the passing failure the write met; anything else stays
-    /// `sent: Maybe`. Every other failure is the write's answer as it is.
+    /// read. Done is the value; anything else stays `sent: Maybe`, a thing
+    /// still as it was before too ([`Settled`]). Every other failure is the write's answer as it is.
     /// A write past the writer's cap reaches no sender, by the one rule
     /// of the cap, `routes::writes_over`: `Refused(Unsupported)` where
     /// this call has sent no write yet, and a write that may have landed
@@ -544,13 +550,9 @@ impl<'a, T: Transport> Writer<'a, T> {
             }
             Err(error) => transport::failure(error).outcome,
         };
-        let Outcome::Unavailable {
-            why,
-            sent: Sent::Maybe,
-        } = met
-        else {
+        if !may_have_landed(&met) {
             return Err(met);
-        };
+        }
         let settled = settle(&mut Settler {
             host: &mut *self.host,
             mapping,
@@ -558,10 +560,6 @@ impl<'a, T: Transport> Writer<'a, T> {
         });
         match settled {
             Settled::Done(value) => Ok(value),
-            Settled::NotSent => Err(Outcome::Unavailable {
-                why,
-                sent: Sent::No,
-            }),
             Settled::Unknown => {
                 self.unsettled = Some(met.clone());
                 Err(met)
@@ -572,7 +570,7 @@ impl<'a, T: Transport> Writer<'a, T> {
 
 /// Whether `outcome` is a write that may have landed, which only a
 /// settle can tell.
-fn may_have_landed(outcome: &Outcome) -> bool {
+pub fn may_have_landed(outcome: &Outcome) -> bool {
     matches!(
         outcome,
         Outcome::Unavailable {
@@ -1112,28 +1110,6 @@ mod tests {
         assert_eq!(fake.asked.len(), 1);
     }
 
-    /// A settle read that finds the thing as it was before the write
-    /// answers that nothing was sent, with the passing failure the write
-    /// met, and the write is not sent again.
-    #[test]
-    fn a_settle_that_finds_nothing_landed_answers_sent_no() {
-        let m = mapping();
-        let mut fake = host(vec![
-            Err(Error::Timeout(WorldSent::Maybe)),
-            status(200, "[]"),
-        ]);
-        let mut w = Writer::new(&mut fake, Some(&m), None, given());
-        let got = w.send_settled(&create("needs-work"), landed, |_| Settled::NotSent);
-        assert_eq!(
-            got,
-            Err(Outcome::Unavailable {
-                why: Passing::Timeout,
-                sent: Sent::No,
-            })
-        );
-        assert_eq!(fake.asked.len(), 1);
-    }
-
     /// A failure that says nothing left, or a refusal of the site, is
     /// the write's answer as it is: no settle runs.
     #[test]
@@ -1152,6 +1128,8 @@ mod tests {
             ),
             (status(404, ""), Outcome::NotFound),
             (status(401, ""), Outcome::SignedOut),
+            (status(403, "{}"), Outcome::Forbidden),
+            (status(422, "{}"), Outcome::Refused(Refusal::Invalid)),
         ] {
             let m = mapping();
             let mut fake = host(vec![met.clone()]);

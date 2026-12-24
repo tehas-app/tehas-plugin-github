@@ -83,7 +83,7 @@
 //!   whole, with its own reads, its closes lines and its settle.
 
 use serde_json::{json, Value};
-use tehas_ports::{Lost, Outcome, Refusal, Sent, Unread};
+use tehas_ports::{Lost, Outcome, Refusal, Unread};
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::outcome_to_world;
@@ -93,7 +93,7 @@ use crate::routes::{self, Call, Kind, Mapping};
 use crate::status;
 use crate::transport::{self, Transport};
 use crate::writes_change::{self, head_call, here_of, read_pull, Here};
-use crate::writes_rest::{unsent, Did, Reader, Settled, Writer};
+use crate::writes_rest::{may_have_landed, unsent, Did, Reader, Settled, Writer};
 
 /// The read of the repository, before any write.
 const REPOSITORY: &str = "repos.get";
@@ -404,7 +404,6 @@ pub fn propose<T: Transport, F: Files>(
                         |_, _, b| ref_of(b, &settle_branch, &settle_want),
                     ) {
                         Ok(()) => Settled::Done(()),
-                        Err(Outcome::NotFound) => Settled::NotSent,
                         Err(_) => Settled::Unknown,
                     },
                 );
@@ -621,19 +620,11 @@ impl<'a, T: Transport> Bump<'a, T> {
             }
             Err(error) => transport::failure(error).outcome,
         };
-        let Outcome::Unavailable {
-            why,
-            sent: Sent::Maybe,
-        } = met
-        else {
+        if !may_have_landed(&met) {
             return Err(met);
-        };
+        }
         match settle(self) {
             Settled::Done(value) => Ok(value),
-            Settled::NotSent => Err(Outcome::Unavailable {
-                why,
-                sent: Sent::No,
-            }),
             Settled::Unknown => {
                 self.unsettled = Some(met.clone());
                 Err(met)

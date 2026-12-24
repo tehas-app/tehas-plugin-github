@@ -23,6 +23,7 @@ the issue named in full by its repository and number.
 | code_host_writes.propose, the handle's arm of no loaded mapping | the handle answers `Refused(Unsupported)` at the branch with no request, fail closed, and no law drives it: the laws of tests/writes_propose_laws.rs pass the realm its mapping whole, and that harness holds no seam to take the loaded mapping away from the handle without a change of product code | tehas-app/tehas-plugin-github#180 |
 | ticket_writes.note and code_host_writes.comment-change, the settle of a comment that may have landed | the one read of the issue's comments at the place the read before counted takes the comment there as landed only where it holds the bytes sent and an App account wrote it (an account id of the type `Bot`); the component knows no account id of the factory's own, so it cannot tell the factory's comment from another App's, and a comment by any other author, or none found, leaves the comment `sent: Maybe`, never sent again | tehas-app/tehas-plugin-github#56 |
 | ticket_writes.unmark, code_host_writes.unmark-change, ticket_writes.ensure-mark and a put back of a project mark whose name leads or trails a slash, holds two slashes together, or holds a part that is `.` or `..` | a name of letters, digits, `:`, `-`, `_`, `.`, `/` and the space, fifty bytes at most, is served since v2.0.0: the label path type takes it, and the host sends its slash and space percent encoded inside the one segment (`a_dotted_spaced_slashed_mark_goes_on_and_off_over_the_shipped_table`); a name whose slash leaves an empty part or a dot folder is no segment to the host, so the plugin's mark rule answers `Refused(Invalid)` before any request (`the_name_check_and_the_removal_refuse_the_same_bad_names`) | tehas-app/tehas-plugin-github#56 |
+| ticket_writes.edit, blueprint_writes.edit and blueprint_writes.edit-comment, a hold to `since` in the write itself | GitHub has no conditional write of an issue or a comment. The plugin reads the item, compares it with `since` and then sends its `PATCH`: a change made before the read is `Conflict(Changed)` with nothing sent, and one made between the read and the `PATCH` is not seen. The `PATCH` replaces what it sends, the title, the body or both, and the answer says that the edit was made | tehas-app/tehas-plugin-github#377 |
 | ticket_writes.edit and blueprint_writes.edit-comment over a stored body with a marker on a line of text, a marker of no kind the table has, or another item's marker | the body does not parse into the one layout, so it is `Refused(Invalid)` after the one read and never rewritten | tehas-app/tehas-plugin-github#56 |
 | code_host_writes.open-change, a change that may have landed | the component knows no user id of the factory's bot, so the one settle read finds no change of its own and the open stays `sent: Maybe`, never sent again | tehas-app/tehas-plugin-github#56 |
 
@@ -33,6 +34,9 @@ the issue named in full by its repository and number.
 | code_host.branch-checks with no check name | `BranchChecks` requires a check name, so every check of a branch cannot be asked | tehas-app/tehas-factory#4602 |
 | blueprints.comment-edits | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | blueprints.comment-edits-of | as tickets.note-edits | tehas-app/tehas-factory#4604 |
+| tickets.label-names | not served yet: the handle answers `Refused(Unsupported)` with no request | tehas-app/tehas-plugin-github#372 |
+| tickets.parts-since | not served yet: the handle answers `Refused(Unsupported)` for each key with no request | tehas-app/tehas-plugin-github#372 |
+| board.work-items | not served yet: the handle answers `Refused(Unsupported)` for each key with no request | tehas-app/tehas-plugin-github#372 |
 | identity.account | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | identity.is-organisation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.members | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
@@ -72,15 +76,15 @@ error is never "no runs".
 
 | subject | reason | issue |
 | --- | --- | --- |
-| runs.list-runs that ten pages of a hundred do not settle: a `first` past a thousand of a longer list, or a workflow's name with too few matches in the newest thousand | the plugin reads ten pages at most, and GitHub has no key for a workflow's name | tehas-app/tehas-plugin-github#373 |
-| runs.list-runs by a branch or a commit that has read a thousand runs and found no more than `first` | GitHub's documentation ends such a list at a thousand results, so its count is not taken for the end | tehas-app/tehas-plugin-github#373 |
-| runs.list-runs by a branch whose name the forks' branches have too | GitHub's list by branch holds the runs of forks, which the plugin leaves out after reading them: about a thousand of them, newer than the project's own, use up the ten pages | tehas-app/tehas-plugin-github#373 |
-| runs.list-runs of more than one page while runs are added | a count that moves, or a run that comes twice, is no one list; there is no second try | tehas-app/tehas-plugin-github#373 |
-| runs.list-runs of a page that names a next one though its count is read | the two contradict each other | tehas-app/tehas-plugin-github#373 |
-| runs.list-runs and runs.run of a run whose event does not say branch or tag, where the project holds a branch and a tag of its name | the answer gives the bare name of the ref and never its kind; so one tag named `main` stops every list by `main` that holds a run of a push, until the tag is deleted | tehas-app/tehas-plugin-github#373 |
-| runs.list-runs and runs.run of such a run whose ref's name holds a percent sign | the host puts no such name in a path, so the refs cannot be asked; a run whose event says what it is of, or of a fork, is answered | tehas-app/tehas-plugin-github#373 |
-| runs.list-runs of runs that name more than twenty different refs the project must be asked about | each name costs a request, two where a tag has it | tehas-app/tehas-plugin-github#373 |
-| runs.list-runs and runs.run of a project renamed on GitHub, asked by its old name | the answer names another project than the one asked | tehas-app/tehas-plugin-github#373 |
+| runs.recent that ten pages of a hundred do not settle: a `first` past a thousand of a longer list, or a workflow's name with too few matches in the newest thousand | the plugin reads ten pages at most, and GitHub has no key for a workflow's name | tehas-app/tehas-plugin-github#373 |
+| runs.recent by a branch or a commit that has read a thousand runs and found no more than `first` | GitHub's documentation ends such a list at a thousand results, so its count is not taken for the end | tehas-app/tehas-plugin-github#373 |
+| runs.recent by a branch whose name the forks' branches have too | GitHub's list by branch holds the runs of forks, which the plugin leaves out after reading them: about a thousand of them, newer than the project's own, use up the ten pages | tehas-app/tehas-plugin-github#373 |
+| runs.recent of more than one page while runs are added | a count that moves, or a run that comes twice, is no one list; there is no second try | tehas-app/tehas-plugin-github#373 |
+| runs.recent of a page that names a next one though its count is read | the two contradict each other | tehas-app/tehas-plugin-github#373 |
+| runs.recent and runs.run of a run whose event does not say branch or tag, where the project holds a branch and a tag of its name | the answer gives the bare name of the ref and never its kind; so one tag named `main` stops every list by `main` that holds a run of a push, until the tag is deleted | tehas-app/tehas-plugin-github#373 |
+| runs.recent and runs.run of such a run whose ref's name holds a percent sign | the host puts no such name in a path, so the refs cannot be asked; a run whose event says what it is of, or of a fork, is answered | tehas-app/tehas-plugin-github#373 |
+| runs.recent of runs that name more than twenty different refs the project must be asked about | each name costs a request, two where a tag has it | tehas-app/tehas-plugin-github#373 |
+| runs.recent and runs.run of a project renamed on GitHub, asked by its old name | the answer names another project than the one asked | tehas-app/tehas-plugin-github#373 |
 
 Two more answers of these reads are errors of another word. A commit
 that is not forty lowercase hex digits is `Refused(Invalid)`, as it is

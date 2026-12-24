@@ -1,5 +1,5 @@
 {
-  "name": "runs.list_runs",
+  "name": "runs.recent",
   "order": 2000,
   "entry": {
     "credential": "factory",
@@ -12,7 +12,7 @@
   "served": [
     {
       "port": "runs",
-      "method": "list-runs",
+      "method": "recent",
       "operation": "actions.workflow_runs",
       "order": 2000,
       "comment": [
@@ -22,7 +22,7 @@
     },
     {
       "port": "runs",
-      "method": "list-runs-refs",
+      "method": "recent-refs",
       "operation": "git.matching_refs",
       "order": 2001
     }

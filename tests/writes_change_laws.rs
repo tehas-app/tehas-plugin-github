@@ -340,12 +340,28 @@ fn merge(
     writes_change::merge(&mut w, &no.to_string(), &head.to_string(), how)
 }
 
-/// `merge_as` of change 8 at `head` by `how` over `fake`, with the words
-/// the export gives.
+/// The branch pull request 8 merges into.
+const BASE: &str = "main";
+
+/// [`merge_into`] of the branch change 8 merges into.
 fn merge_as(
     m: &Mapping,
     fake: &mut Fake,
     head: &str,
+    how: wit::MergeHow,
+    subject: Option<&str>,
+    drop_head: bool,
+) -> Result<Option<String>, Outcome> {
+    merge_into(m, fake, head, BASE, how, subject, drop_head)
+}
+
+/// `merge_as` of change 8 at `head` into `base` by `how` over `fake`, with
+/// the words the export gives.
+fn merge_into(
+    m: &Mapping,
+    fake: &mut Fake,
+    head: &str,
+    base: &str,
     how: wit::MergeHow,
     subject: Option<&str>,
     drop_head: bool,
@@ -357,6 +373,7 @@ fn merge_as(
         &mut w,
         &"8".to_string(),
         &head.to_string(),
+        &base.to_string(),
         how,
         subject,
         drop_head,
@@ -1616,8 +1633,8 @@ fn a_marker_edit_rewrites_the_held_markers_by_kind_and_key() {
 
 /// A `PATCH` whose answer did not apply what was sent is `Forbidden`;
 /// one that may have landed is settled by exactly one read and never
-/// sent again: the change as sent is done, the change still as it was
-/// is `sent: No`, anything else stays `sent: Maybe` (edit_of:676-697).
+/// sent again: the change as sent is done, and anything else stays `sent:
+/// Maybe`, the change still as it was too, since the write may land yet.
 #[test]
 fn an_edit_answer_that_did_not_apply_is_forbidden_and_a_maybe_settles_once() {
     let m = mapping();
@@ -1636,7 +1653,7 @@ fn an_edit_answer_that_did_not_apply_is_forbidden_and_a_maybe_settles_once() {
         ),
         (
             answer(200, "pull-8-open.json"),
-            Err(not_sent(Passing::Timeout)),
+            Err(maybe(Passing::Timeout)),
         ),
         (raw(500, ""), Err(maybe(Passing::Timeout))),
     ] {
@@ -1690,8 +1707,7 @@ fn a_close_reads_the_change_then_patches_the_state_closed() {
 
 /// A close whose answer is not closed is `Forbidden`; one that may have
 /// landed is settled by exactly one read and never sent again: closed
-/// is done, still open is `sent: No`, anything else stays `sent: Maybe`
-/// (close_of:544-556).
+/// is done, and anything else stays `sent: Maybe`, still open too.
 #[test]
 fn a_close_answer_not_closed_is_forbidden_and_a_maybe_settles_once() {
     let m = mapping();
@@ -1703,7 +1719,7 @@ fn a_close_answer_not_closed_is_forbidden_and_a_maybe_settles_once() {
         (answer(200, "pull-8-closed.json"), Ok(())),
         (
             answer(200, "pull-8-open.json"),
-            Err(not_sent(Passing::Timeout)),
+            Err(maybe(Passing::Timeout)),
         ),
         (raw(500, ""), Err(maybe(Passing::Timeout))),
     ] {
@@ -1900,8 +1916,8 @@ fn an_edit_with_issues_write_alone_goes_once_by_the_issues_route() {
 /// that does not parse is `Unread(Malformed)`; its own refusal is its
 /// outcome. A write by it that may have landed is settled by exactly one
 /// read of the change (`pulls.get`) and never sent again: the change as
-/// sent is done, the change as it was is `sent: No`, anything else stays
-/// `sent: Maybe`. Neither route is ever sent twice.
+/// sent is done, and anything else stays `sent: Maybe`, the change as it
+/// was too. Neither route is ever sent twice.
 #[test]
 fn the_issues_routes_answer_is_held_and_a_maybe_settles_by_one_read_of_the_change() {
     let m = mapping();
@@ -1948,7 +1964,7 @@ fn the_issues_routes_answer_is_held_and_a_maybe_settles_by_one_read_of_the_chang
         ),
         (
             answer(200, "pull-8-open.json"),
-            Err(not_sent(Passing::Timeout)),
+            Err(maybe(Passing::Timeout)),
         ),
         (raw(500, ""), Err(maybe(Passing::Timeout))),
     ] {
@@ -2009,7 +2025,7 @@ fn a_close_with_issues_write_alone_goes_once_by_the_issues_route() {
         (answer(200, "pull-8-closed.json"), Ok(())),
         (
             answer(200, "pull-8-open.json"),
-            Err(not_sent(Passing::Timeout)),
+            Err(maybe(Passing::Timeout)),
         ),
         (raw(500, ""), Err(maybe(Passing::Timeout))),
     ] {
@@ -2131,7 +2147,7 @@ fn another_refusal_of_the_pull_route_takes_no_other_route() {
         .on("pulls.update", unknown.clone());
     assert_eq!(
         edit(&m, &mut fake, "8", Some(NEW_TITLE), None, &no_markers()),
-        Err(not_sent(Passing::Server))
+        Err(maybe(Passing::Server))
     );
     assert_eq!(
         fake.operations(),
@@ -2140,7 +2156,7 @@ fn another_refusal_of_the_pull_route_takes_no_other_route() {
     let mut fake = Fake::new(&m)
         .on("pulls.get", answer(200, "pull-8-open.json"))
         .on("pulls.update", unknown);
-    assert_eq!(close(&m, &mut fake, "8"), Err(not_sent(Passing::Server)));
+    assert_eq!(close(&m, &mut fake, "8"), Err(maybe(Passing::Server)));
     assert_eq!(
         fake.operations(),
         ["pulls.get", "pulls.update", "pulls.get"]
@@ -2355,7 +2371,7 @@ fn the_words_of_no_permission_beside_a_limit_are_the_limit_and_take_no_other_rou
         ),
         (
             vec![("x-ratelimit-remaining", "0")],
-            Err(not_sent(Passing::Server)),
+            Err(maybe(Passing::Server)),
             true,
         ),
         (
@@ -2364,7 +2380,7 @@ fn the_words_of_no_permission_beside_a_limit_are_the_limit_and_take_no_other_rou
                 ("x-ratelimit-reset", "1797500000"),
                 ("retry-after", "60"),
             ],
-            Err(not_sent(Passing::Server)),
+            Err(maybe(Passing::Server)),
             true,
         ),
     ] {
@@ -2840,6 +2856,125 @@ fn a_refused_merge_of_a_change_merged_meanwhile_is_done() {
     }
 }
 
+/// A merge that was sent, and its answer lost or not readable, may be the
+/// one that merged the change, into another branch than the caller named
+/// too: the base may change between the read and the merge. Found merged
+/// at the head into another base it is a write that may be made, `sent:
+/// Maybe`, never a `Conflict`, which says that nothing was merged, and
+/// never done. Merged into the base named, it is done. The `PUT` is sent
+/// once and the change read once after it.
+#[test]
+fn a_merge_sent_and_found_in_another_base_may_be_made() {
+    let m = mapping();
+    let into = |name: &str, base: &'static str| {
+        bytes(200, pull_with(name, |p| p["base"]["ref"] = base.into()))
+    };
+    let squash = wit::MergeHow::Squash;
+    for (put, why) in [
+        (timeout(), Passing::Timeout),
+        (raw(500, ""), Passing::Server),
+        (raw(502, "{}"), Passing::Server),
+        // GitHub answered, and nobody can read what: it may say merged.
+        (raw(200, "{}"), Passing::Server),
+        (raw(200, "no JSON"), Passing::Server),
+        (Err(Error::TooLarge), Passing::Server),
+    ] {
+        for drop_head in [false, true] {
+            let named = drop_head.then(|| BRANCH.to_string());
+            for (base, want) in [("develop", Err(maybe(why))), (BASE, Ok(named))] {
+                let mut fake = Fake::new(&m)
+                    .on("pulls.get", into("pull-8-open.json", BASE))
+                    .on("pulls.get", into("pull-8-merged.json", base))
+                    .on("pulls.merge", put.clone());
+                assert_eq!(
+                    merge_as(&m, &mut fake, AT, squash, Some("S"), drop_head),
+                    want,
+                    "{put:?} {base} {drop_head}"
+                );
+                assert_eq!(fake.operations(), ["pulls.get", "pulls.merge", "pulls.get"]);
+                assert_eq!(fake.writes(), 1);
+            }
+        }
+        // `merge` names no base: merged at the head is done.
+        let mut plain = Fake::new(&m)
+            .on("pulls.get", answer(200, "pull-8-open.json"))
+            .on("pulls.get", into("pull-8-merged.json", "develop"))
+            .on("pulls.merge", put);
+        assert_eq!(merge(&m, &mut plain, "8", AT, squash), Ok(()));
+    }
+}
+
+/// GitHub's 405 and 409 to the merge say that this merge was not made. The
+/// one read after them tells more where the caller named a base: a change
+/// that merges into another branch now, open, or merged at the head by
+/// another call, is `Conflict(Changed)`, and so is an open one whose head
+/// moved as well. A head that moved alone, and a change closed or merged
+/// at another head, stay as GitHub's own answer says it. What GitHub
+/// refused is never a write that may be made.
+#[test]
+fn a_refused_merge_of_a_change_with_another_base_is_a_conflict() {
+    let m = mapping();
+    let not_mergeable = Outcome::Refused(Refusal::NotMergeable);
+    let moved = Outcome::Conflict(Lost::HeadMoved);
+    let changed = Outcome::Conflict(Lost::Changed);
+    let squash = wit::MergeHow::Squash;
+    let kept: OnPull = |_| {};
+    let away: OnPull = |p| p["head"]["sha"] = "b".repeat(40).into();
+    for (put, refused) in [
+        (answer(405, "merge-8-not-mergeable.json"), &not_mergeable),
+        (answer(409, "merge-8-head-moved.json"), &moved),
+    ] {
+        for (name, change, base, want) in [
+            ("pull-8-open.json", kept, "develop", &changed),
+            ("pull-8-merged.json", kept, "develop", &changed),
+            ("pull-8-open.json", away, "develop", &changed),
+            ("pull-8-open.json", away, BASE, refused),
+            ("pull-8-open.json", kept, BASE, refused),
+            ("pull-8-closed.json", kept, "develop", refused),
+            ("pull-8-merged.json", away, "develop", refused),
+            // An answer that names no base tells of none.
+            ("pull-8-open.json", kept, "", refused),
+            ("pull-8-merged.json", kept, "", refused),
+        ] {
+            let found = pull_with(name, |p| {
+                change(p);
+                p["base"]["ref"] = base.into();
+            });
+            let fake = || {
+                Fake::new(&m)
+                    .on(
+                        "pulls.get",
+                        bytes(200, pull_with("pull-8-open.json", |_| {})),
+                    )
+                    .on("pulls.get", bytes(200, found.clone()))
+                    .on("pulls.merge", put.clone())
+            };
+            for drop_head in [false, true] {
+                let mut fake = fake();
+                assert_eq!(
+                    merge_as(&m, &mut fake, AT, squash, None, drop_head),
+                    Err(want.clone()),
+                    "{put:?} {name} {base:?} {drop_head}"
+                );
+                assert_eq!(fake.operations(), ["pulls.get", "pulls.merge", "pulls.get"]);
+            }
+            // `merge` names no base, so nothing but a merge at the head
+            // takes the place of the refusal.
+            let landed = name == "pull-8-merged.json" && found_at_head(&found);
+            assert_eq!(
+                merge(&m, &mut fake(), "8", AT, squash),
+                if landed { Ok(()) } else { Err(refused.clone()) }
+            );
+        }
+    }
+}
+
+/// Whether the pull request of `answer` stands at the head asked.
+fn found_at_head(answer: &[u8]) -> bool {
+    let pull: Value = serde_json::from_slice(answer).expect("JSON");
+    pull["head"]["sha"] == AT
+}
+
 /// An answer to the merge that does not read does not say whether it was
 /// made: one read of the change tells. Merged at the head asked is
 /// done, its branch named where the drop was asked; anything else leaves
@@ -3138,6 +3273,80 @@ fn a_merge_as_answers_as_the_merge_does() {
             }
         }
     }
+}
+
+/// `merge-as` into another branch than the change merges into, open or
+/// merged at the head, is `Conflict(Changed)` after the one read: nothing
+/// is merged and nothing looked up, with the drop of the head and without.
+/// The head is compared first, and the base before the draft and the
+/// site's word that it cannot merge. A branch's name in another case is
+/// another branch. An answer that names no base cannot be held to one.
+/// `merge` names no base and is held to none.
+#[test]
+fn a_merge_as_into_another_base_is_a_conflict() {
+    let m = mapping();
+    let changed = Outcome::Conflict(Lost::Changed);
+    let not_mergeable = Outcome::Refused(Refusal::NotMergeable);
+    let other = |p: &mut Value| p["base"]["ref"] = "develop".into();
+    let away = |p: &mut Value| {
+        p["base"]["ref"] = "develop".into();
+        p["head"]["sha"] = "b".repeat(40).into();
+    };
+    let unnamed = |p: &mut Value| p["base"]["ref"] = Value::Null;
+    let empty = |p: &mut Value| p["base"]["ref"] = "".into();
+    let shout = |p: &mut Value| p["base"]["ref"] = "Main".into();
+    let cases: [(&str, OnPull, Outcome); 12] = [
+        ("pull-8-open.json", other, changed.clone()),
+        ("pull-8-merged.json", other, changed.clone()),
+        ("pull-8-open.json", shout, changed.clone()),
+        ("pull-8-draft.json", other, changed.clone()),
+        ("pull-8-mergeable-false.json", other, changed),
+        ("pull-8-open.json", away, Outcome::Conflict(Lost::HeadMoved)),
+        ("pull-8-merged.json", away, not_mergeable.clone()),
+        ("pull-8-closed.json", other, not_mergeable),
+        ("pull-8-open.json", unnamed, MALFORMED),
+        ("pull-8-merged.json", unnamed, MALFORMED),
+        ("pull-8-open.json", empty, MALFORMED),
+        ("pull-8-merged.json", empty, MALFORMED),
+    ];
+    for (pull, change, want) in cases {
+        for drop_head in [false, true] {
+            let mut fake = Fake::new(&m)
+                .on("pulls.get", bytes(200, pull_with(pull, change)))
+                .on("pulls.merge", answer(200, "merge-8-done.json"));
+            assert_eq!(
+                merge_as(&m, &mut fake, AT, wit::MergeHow::Squash, None, drop_head),
+                Err(want.clone()),
+                "{pull} {drop_head}"
+            );
+            assert_eq!(fake.operations(), ["pulls.get"], "{pull} {drop_head}");
+        }
+    }
+    for change in [other as OnPull, unnamed] {
+        let mut fake = Fake::new(&m)
+            .on(
+                "pulls.get",
+                bytes(200, pull_with("pull-8-open.json", change)),
+            )
+            .on("pulls.merge", answer(200, "merge-8-done.json"));
+        let merged = merge(&m, &mut fake, "8", AT, wit::MergeHow::Squash);
+        assert_eq!(merged, Ok(()));
+    }
+    // Named the branch it does merge into, it merges, and no request
+    // carries the name.
+    let mut fake = Fake::new(&m)
+        .on(
+            "pulls.get",
+            bytes(200, pull_with("pull-8-open.json", other)),
+        )
+        .on("pulls.merge", answer(200, "merge-8-done.json"));
+    let squash = wit::MergeHow::Squash;
+    let merged = merge_into(&m, &mut fake, AT, "develop", squash, None, false);
+    assert_eq!(merged, Ok(None));
+    assert_eq!(
+        json(fake.of("pulls.merge")[0]),
+        serde_json::json!({ "sha": AT, "merge_method": "squash" })
+    );
 }
 
 /// Asked to drop the head, a merge merges, deletes nothing and names the

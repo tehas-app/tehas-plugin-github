@@ -84,6 +84,7 @@ fn the_five_served_change_writes_ask_and_answer_through_the_handle() {
             handle.merge_as(
                 "8".to_string(),
                 at.to_string(),
+                "main".to_string(),
                 wit_site::MergeHow::Squash,
                 Some("Land the work".to_string()),
                 drop_head,

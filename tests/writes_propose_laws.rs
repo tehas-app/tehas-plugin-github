@@ -483,16 +483,6 @@ fn is_maybe_timeout(outcome: &wit_out::Outcome) -> bool {
     )
 }
 
-fn is_not_sent_timeout(outcome: &wit_out::Outcome) -> bool {
-    matches!(
-        outcome,
-        wit_out::Outcome::Unavailable(wit_out::OutcomeUnavailable {
-            why: wit_out::Passing::Timeout,
-            sent: wit_out::Sent::No,
-        })
-    )
-}
-
 /// The JSON body a request sent.
 fn body(request: &Outbound) -> Value {
     serde_json::from_slice(request.body.as_deref().unwrap_or_default()).expect("a JSON body")
@@ -1028,9 +1018,76 @@ fn a_write_that_may_have_landed_stops_the_call_and_is_never_sent_again() {
     );
 }
 
+/// What the site refused is refused, and what lost its answer may be made:
+/// the two are never told as each other, at any write of the proposal. In
+/// both the answer names the parts made before, so a person sees what
+/// stands, and nothing is asked past the write but its one read.
+#[test]
+fn a_refused_write_and_a_lost_one_are_told_apart_and_both_name_what_stands() {
+    use wit_out::ProposalPart::{Branch, Change, Commit};
+    let m = mapping();
+    let mut moving = proposal();
+    same_shape(&mut moving);
+    for (write, moves, made, at) in [
+        ("git.tree", false, vec![], Commit),
+        ("git.commit", false, vec![], Commit),
+        ("git.ref", false, vec![Commit], Branch),
+        ("git.ref.update", true, vec![Commit], Branch),
+        ("pulls.create", false, vec![Commit, Branch], Change),
+        ("pulls.create", true, vec![Commit, Branch], Change),
+    ] {
+        for (reply, refused) in [
+            (raw(403, "{}"), true),
+            (raw(404, "{}"), true),
+            (raw(422, "{}"), true),
+            (raw(502, "{}"), false),
+            (timeout(), false),
+        ] {
+            let site = if moves { standing(&m) } else { builds(&m) };
+            let mut fake = site.instead(write, reply.clone());
+            if moves {
+                fake = fake.instead(
+                    "git.ref.update",
+                    match write {
+                        "git.ref.update" => reply.clone(),
+                        _ => answer(200, "ref-at-commit.json"),
+                    },
+                );
+            }
+            let p = if moves { moving.clone() } else { proposal() };
+            let mut files = FakeFiles::one();
+            let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+            let case = format!("{write} {reply:?}: {outcome:?}");
+            assert_eq!(done, made, "{case}");
+            assert_eq!(part, at, "{case}");
+            let maybe = matches!(
+                outcome,
+                wit_out::Outcome::Unavailable(wit_out::OutcomeUnavailable {
+                    sent: wit_out::Sent::Maybe,
+                    ..
+                })
+            );
+            let passing = matches!(outcome, wit_out::Outcome::Unavailable(_));
+            assert_eq!((maybe, passing), (!refused, !refused), "{case}");
+            let asked = fake.operations();
+            let sent = asked
+                .iter()
+                .rposition(|op| *op == write)
+                .expect("the write");
+            let past = &asked[sent + 1..];
+            assert!(past.len() <= 1, "{case}: {past:?}");
+            assert!(
+                past.iter()
+                    .all(|op| ["git.ref.get", "pulls.by_head"].contains(op)),
+                "{case}: {past:?}"
+            );
+        }
+    }
+}
+
 /// A move that may have landed is settled by exactly one read of the
 /// ref: found at the new commit it is done and the change opens; found
-/// unmoved it stays `Maybe`; a ref gone says nothing was sent.
+/// unmoved, or not found at all, it stays `Maybe`.
 #[test]
 fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
     let m = mapping();
@@ -1074,7 +1131,7 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
         "the settle read is the last ask"
     );
     assert_eq!(fake.of("git.ref.get").len(), 2, "exactly one settle read");
-    // A ref that is gone says nothing was sent.
+    // Nor does a ref that is gone say that nothing was sent.
     let mut fake = standing(&m)
         .on("git.ref.get", raw(404, NO_SUCH))
         .instead("git.ref.update", timeout());
@@ -1082,11 +1139,11 @@ fn a_move_that_may_have_landed_is_settled_by_one_read_of_the_ref() {
     let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
     assert_eq!(done, [wit_site::ProposalPart::Commit]);
     assert_eq!(part, wit_site::ProposalPart::Branch);
-    assert!(is_not_sent_timeout(&outcome), "{outcome:?}");
+    assert!(is_maybe_timeout(&outcome), "{outcome:?}");
     assert_eq!(
         fake.of("pulls.create").len(),
         0,
-        "no change follows a move that did not land"
+        "no change follows a move that may not have landed"
     );
 }
 

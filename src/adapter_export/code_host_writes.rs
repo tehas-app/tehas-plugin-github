@@ -140,12 +140,15 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         Err(self.recorded(Self::PORT, Outcome::Refused(Refusal::Unsupported)))
     }
 
-    /// The merge with its subject; asked to drop the head, it answers the
+    /// The merge into the base named, with its subject. The base is held
+    /// by the read before it and goes in no request, so it is none of the
+    /// words a body may carry. Asked to drop the head, it answers the
     /// branch that still stands, or may still stand.
     fn merge_as(
         &self,
         no: wit_site::ChangeNo,
         head: wit_site::CommitId,
+        base: wit_site::Branch,
         how: wit_site::MergeHow,
         subject: Option<String>,
         drop_head: bool,
@@ -154,7 +157,7 @@ impl wit_site::GuestCodeHostWrites for CodeHostWrites {
         let mut given = vec![no.clone(), head.clone()];
         given.extend(subject.clone());
         self.wrote(routes::write_methods::CODE_HOST_MERGE_AS, given, |w| {
-            writes_change::merge_as(w, &no, &head, how, subject.as_deref(), drop_head)
+            writes_change::merge_as(w, &no, &head, &base, how, subject.as_deref(), drop_head)
         })
     }
 

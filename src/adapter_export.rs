@@ -134,6 +134,8 @@ pub struct Tickets {
 #[derive(Default)]
 pub struct CodeHost {
     reports: RefCell<Reports>,
+    /// Whom the handle was opened by: what its reads do not tell goes by it.
+    by: Option<wit_site::Actor>,
     /// The caller name the handle was opened by: the name its
     /// calls are metered under.
     caller: Option<wit_site::Caller>,
@@ -159,6 +161,8 @@ pub struct TicketWrites {
 #[derive(Default)]
 pub struct Blueprints {
     reports: RefCell<Reports>,
+    /// Whom the handle was opened by: what its reads do not tell goes by it.
+    by: Option<wit_site::Actor>,
     /// The caller name the handle was opened by: the name its
     /// calls are metered under.
     caller: Option<wit_site::Caller>,
@@ -1302,12 +1306,12 @@ const SERVED_READS: &[ServedRead] = &[
     // refs that tell a branch's run from a tag's.
     ServedRead {
         port: "runs",
-        method: "list-runs",
+        method: "recent",
         operation: "actions.workflow_runs",
     },
     ServedRead {
         port: "runs",
-        method: "list-runs-refs",
+        method: "recent-refs",
         operation: "git.matching_refs",
     },
     ServedRead {
@@ -1891,6 +1895,16 @@ fn each_key<K: Clone, V>(
     answers.unwrap_or_else(|outcome| keys.iter().map(|key| (key.clone(), Err(outcome))).collect())
 }
 
+/// What the reads of a handle opened by `by` do not tell: nothing for the
+/// factory's own account, by its own token or a given one, and for every
+/// other, a person among them, all that this world has a word for.
+fn untold(by: Option<&wit_site::Actor>) -> Vec<wit_site::Untold> {
+    match by {
+        Some(wit_site::Actor::Ours(_) | wit_site::Actor::Given(_)) => Vec::new(),
+        _ => vec![wit_site::Untold::TextEdits, wit_site::Untold::Closes],
+    }
+}
+
 /// One entry of a batch read: the value the answer vouched for it, or the
 /// ports' unread word for the one entry it could not vouch (never
 /// recorded: the item's failure is the value's, not a call the handle
@@ -2266,6 +2280,17 @@ trait Handle {
             return Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
         }
         Ok(())
+    }
+
+    /// The answer of a batch read that is not served: every key
+    /// `Refused(Unsupported)`, recorded once, with no request; no key asks
+    /// nothing and records nothing.
+    fn each_unserved<K: Clone, V>(&self, port: &str, keys: Vec<K>) -> Vec<(K, Answer<V>)> {
+        if keys.is_empty() {
+            return Vec::new();
+        }
+        let refused = self.recorded(port, Outcome::Refused(Refusal::Unsupported));
+        each_key(&keys, Err(refused))
     }
 
     /// One batch read of an aliased document, paired with the keys asked:
