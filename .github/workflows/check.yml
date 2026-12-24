@@ -88,6 +88,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the pinned toolchain
+        # Before pip: pip asks `rustc --version` for its User-Agent and
+        # kills it after half a second. With the pinned toolchain not
+        # there yet, that call starts rustup's own install of it, and the
+        # kill can leave half a toolchain, on which this step may fail.
+        run: rustup toolchain install
       - name: the pinned tools
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
@@ -106,8 +112,6 @@ jobs:
         # pinned sum, and holds every rest route and every document
         # against them.
         run: '"$RUNNER_TEMP/venv/bin/python" -I tools/api_check.py'
-      - name: the pinned toolchain
-        run: rustup toolchain install
       - name: the locked crates, fetched before the offline clippy
         run: |
           cargo fetch --locked
