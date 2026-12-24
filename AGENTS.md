@@ -13,9 +13,10 @@ holds no copy of the code any more (tehas-factory#3327). `wit/` carries
 the world as byte copies of the factory's `adapter.wit`,
 `credential.wit`, `http.wit`, `log.wit` and `blobs.wit`, with the frozen
 `http` import of tehas-factory#4335. Of the operations the world added
-since, `diff`, `merge-ways`, `merge-as` and the `runs` port are served;
-`merge-as` deletes no branch yet, and `set-draft` answers
-`Refused(Unsupported)` until tehas-app/tehas-plugin-github#372. The
+since, `diff`, `merge-ways`, `merge-as`, `untold`, `label-names`,
+`parts-since`, `work-items` and the `runs` port are served; `merge-as`
+deletes no branch yet, and `set-draft` answers `Refused(Unsupported)`
+until tehas-app/tehas-plugin-github#372. The
 component is built here from `src/` by the one build command,
 `bin/build`, to the recipe in `BUILD.md`. `dist/` is
 built, never tracked: the release workflow runs `bin/build` on the

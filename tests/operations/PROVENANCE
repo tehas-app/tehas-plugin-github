@@ -14,7 +14,8 @@
 # these bytes, the copy follows the ruled corpus with the time-ordered
 # tags document holding its page size in its text, which the plugin's own
 # laws decide, and the source and revision rows above stay as the lineage
-# of where the texts came from.
+# of where the texts came from. The documents behind OneTicketClosers
+# (ticket moves, PartsSince, WorkItems) are the plugin's own.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = 24196484ded890625ce7344ff8f1de225e3ab86b2d91a81af5e4a980021143b6
+operations.sha256 = 0404fd3b51893fa4819fb0c2542343cd4efd7386cdeee130b7393ee0a06f671d

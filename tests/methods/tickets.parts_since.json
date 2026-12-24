@@ -1,0 +1,9 @@
+{
+  "name": "tickets.parts_since",
+  "reads": [
+    "PartsSince"
+  ],
+  "entry_rows": [
+    "tickets.parts-since"
+  ]
+}

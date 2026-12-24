@@ -10,20 +10,31 @@
     "OpenWorkEventsNotes",
     "OpenWorkEventsChangesNotes",
     "IssueEventsLast",
-    "OneTicketNotes"
+    "OneTicketNotes",
+    "OpenWorkEventsMoved",
+    "OpenWorkEventsChangesMoved",
+    "OpenWorkEventsNotesMoved",
+    "OpenWorkEventsChangesNotesMoved",
+    "IssueEventsLastMoved"
   ],
   "entry_rows": [
     "board.open-work",
     "board.open-work-events",
     "board.open-work-changes",
     "board.open-work-events-changes",
-    "board.work-item-events"
+    "board.work-item-events",
+    "board.open-work-events-moved",
+    "board.open-work-events-changes-moved",
+    "board.work-item-events-moved"
   ],
   "row_reads": [
     "OpenWork",
     "OpenWorkEvents",
     "OpenWorkChanges",
     "OpenWorkEventsChanges",
-    "IssueEventsLast"
+    "IssueEventsLast",
+    "OpenWorkEventsMoved",
+    "OpenWorkEventsChangesMoved",
+    "IssueEventsLastMoved"
   ]
 }

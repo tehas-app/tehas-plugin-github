@@ -380,6 +380,11 @@ pub fn check_value(ty: &str, value: &str) -> Result<(), String> {
             }
             Ok(())
         }
+        // The host reads the two words, lower case, and sends the truth.
+        "bool" => match value {
+            "true" | "false" => Ok(()),
+            _ => bad("a bool is true or false"),
+        },
         "head" => bad("head is the host's to build"),
         "search" => bad("the search composite with its closed qualifiers is the host's"),
         other => {
@@ -2614,6 +2619,16 @@ mod tests {
         assert!(load(&text("q", "sha")).is_err(), "a sha is no plain value");
     }
 
+    /// A bool is one of its two words, spelled as the host reads them.
+    #[test]
+    fn a_bool_is_one_of_two_words() {
+        assert!(check_value("bool", "true").is_ok());
+        assert!(check_value("bool", "false").is_ok());
+        for word in ["", "TRUE", "yes", "1", " true", "null"] {
+            assert!(check_value("bool", word).is_err(), "{word:?} is no bool");
+        }
+    }
+
     /// A cursor is one to two hundred fifty-six of the page mark's
     /// characters, and nothing else.
     #[test]
@@ -2719,11 +2734,7 @@ mod tests {
         // reason: the host fills these words at the last trusted hop
         // and no sink ever asks them, so no arm is owed and none is
         // silently admitted by this law.
-        const EXCEPTIONS: [(&str, &str); 8] = [
-            (
-                "bool",
-                "the host fills the use words of a persisted operation",
-            ),
+        const EXCEPTIONS: [(&str, &str); 7] = [
             ("client", "the host fills the credential's client words"),
             ("code", "the host fills the sign-in code at the callback"),
             ("link", "the host fills the callback address"),

@@ -34,9 +34,6 @@ the issue named in full by its repository and number.
 | code_host.branch-checks with no check name | `BranchChecks` requires a check name, so every check of a branch cannot be asked | tehas-app/tehas-factory#4602 |
 | blueprints.comment-edits | as tickets.note-edits | tehas-app/tehas-factory#4604 |
 | blueprints.comment-edits-of | as tickets.note-edits | tehas-app/tehas-factory#4604 |
-| tickets.label-names | not served yet: the handle answers `Refused(Unsupported)` with no request | tehas-app/tehas-plugin-github#372 |
-| tickets.parts-since | not served yet: the handle answers `Refused(Unsupported)` for each key with no request | tehas-app/tehas-plugin-github#372 |
-| board.work-items | not served yet: the handle answers `Refused(Unsupported)` for each key with no request | tehas-app/tehas-plugin-github#372 |
 | identity.account | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | identity.is-organisation | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
 | tickets.members | no reader is registered at rc.6 | tehas-app/tehas-plugin-github#57 |
@@ -62,11 +59,16 @@ cannot read whole. Each widens when a document carries what it refuses.
 | board.open-changes with the asking account as author | no program asks it | tehas-app/tehas-plugin-github#145 |
 | board.open-changes of every state and no numbers | no program asks it | tehas-app/tehas-plugin-github#145 |
 | board.open-changes with siblings beside numbers | no program asks it | tehas-app/tehas-plugin-github#145 |
-| tickets.history with an `only` of a kind no item type gives, or of no kind | `IssueEvents` asks item types, and no item type gives the priority or the unknown; an empty `$types` cannot be told apart from every type | tehas-app/tehas-plugin-github#57 |
+| tickets.history with an `only` of a kind no item type gives, or of no kind | `IssueEvents` asks item types, and no item type gives the priority; an empty `$types` cannot be told apart from every type | tehas-app/tehas-plugin-github#57 |
 | tickets.history, tickets.blockers, tickets.parts, tickets.several and tickets.several-with-closers by a key that is no number | the documents ask an issue by its number alone | tehas-app/tehas-plugin-github#57 |
 | blueprints.comments, blueprints.blueprint and blueprints.comments-by-id with a comment the edits walk holds not, or one whose newest version is deleted or names no text | who edited a comment is a word of the edits walk alone, and these two shapes answer `Refused(Unsupported)`; an edit whose editor deleted the account is served since tehas-app/tehas-plugin-github#293, told as made by the site's account for nobody; a comment read by id answers it alone, the others of the call answered each on its own | tehas-app/tehas-plugin-github#57 |
 | code_host.change with a conversation comment the edits walk holds not, or one whose newest version is deleted or names no text | the same words of the edits walk: each of these two shapes on a conversation comment refuses the read whole, as the blueprints' comments are; an edit whose editor deleted the account is served since tehas-app/tehas-plugin-github#293, told as made by the site's account for nobody | tehas-app/tehas-plugin-github#57 |
 | code_host.change and code_host.changed-files of a change of 3000 files or more | GitHub lists at most 3000 files of a pull request, so a list that long may hide the rest of it | tehas-app/tehas-plugin-github#316 |
+
+A ticket's move into the project is the kind `unknown`, and it is
+answered where `only` or `history-by-kind` names that kind, by the
+documents whose names end in `Moved`. A history asked for with no kinds
+asks the fourteen item types of the other documents, and shows no move.
 
 ## The runs, where GitHub does not settle the answer
 
@@ -139,6 +141,21 @@ another shape (other aliases, a rest search) is not pointed at.
 | `ClosedSince`, `since` `1970-01-01T00:00:00Z` (tickets::recently_closed_is_newest_updated_first, tickets::several_lists_merged_as_closed_since, tickets::every_digest_answers_parent_or_refuses) | no recording of the closed tickets since that time | tehas-app/tehas-factory#4606 |
 | `BodiesHistory`, blueprints 7, 8 and 9999 alone and 7, 8, 9999, 7 together (blueprints::several_edits_are_each_ones) | the edits recordings hold one issue's node, not the document's aliased answer | tehas-app/tehas-factory#4606 |
 | `PullsList`, `labels` `["tehas:refreshing"]`, every state (code_host::carrying_takes_changes_with_every_mark) | no recording of the changes of that mark at acme/widget | tehas-app/tehas-factory#4606 |
+
+## Documents no recording holds
+
+A document of the list whose answer is composed in the laws that ask it,
+for no recording of it stands: the request, what the project must hold
+when it is recorded, and what the recording settles.
+
+| subject | reason | issue |
+| --- | --- | --- |
+| `PartsSince` of a ticket linked to a parent, one linked again after a removal, one with no parent and one moved into the project after its link | no recording: it settles the shape of the two newest events beside the parent, and that GitHub keeps the link's event of a ticket that moved | tehas-app/tehas-plugin-github#372 |
+| `PartsSince` and `WorkItems` of the number of an issue that moved to another project | no recording: GitHub answers that number as not found, or answers the issue at its new place. The read takes both: the first is `NotFound`, the second `Conflict(Elsewhere)`, each for that key alone | tehas-app/tehas-plugin-github#372 |
+| `WorkItems` of three tickets, among them one with a closed change, one with more events than a page and one with more notes, asked with every list | no recording: it settles that `includeClosedPrs` takes its word from a variable, that the count of the changes is of those shown, and what the question costs | tehas-app/tehas-plugin-github#372 |
+| `WorkItems` beside `tickets.ticket` of one ticket whose author's account is deleted, and of one with three labels | no recording: REST names the account `ghost` where GraphQL names nobody, and the order of the labels may differ between the two | tehas-app/tehas-plugin-github#372 |
+| `IssueEventsMoved`, `IssueEventsLastMoved` and the four `OpenWork` documents whose names end in `Moved`, of a ticket moved into the project | no recording: it settles that the project a ticket came to shows the move to the App's token, with its time | tehas-app/tehas-plugin-github#372 |
+| `LabelsWithIds` of a project with a label of a comma, one longer than fifty characters and more than a hundred labels | no recording of a second page: it settles the marks of the pages for the walk of `tickets.label-names` | tehas-app/tehas-plugin-github#372 |
 
 ## Port laws left not run
 

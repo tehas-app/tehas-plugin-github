@@ -111,7 +111,7 @@ use crate::bindings::tehas::adapter::outcome as wit;
 /// Items a page: the `first` of most connections the documents ask. A
 /// list this long may hold more than it gives, and an answer that gives
 /// more than its connection's `first` is none its document can give.
-const ONE_PAGE: usize = 100;
+pub(crate) const ONE_PAGE: usize = 100;
 
 /// The `first` of the open work page (`OpenWork`'s issues).
 const WORK_PAGE: usize = 25;
@@ -1127,7 +1127,7 @@ pub(crate) fn ghost() -> wit_site::Account {
 
 /// Who made an event: the actor's account, None where the site names
 /// nobody (a null actor, a deleted account, a node that names nobody).
-fn actor_of(node: &Value) -> Option<wit_site::Account> {
+pub(crate) fn actor_of(node: &Value) -> Option<wit_site::Account> {
     node.get("actor")
         .filter(|a| a.is_object())
         .and_then(account_of)
@@ -1351,7 +1351,7 @@ fn digest_of(node: &Value, here: Option<u64>) -> Read<wit_site::TicketDigest> {
 
 /// The ticket key a node names: here when the answered project holds it,
 /// elsewhere as the site names it there.
-fn ref_ticket_of(node: &Value, here: Option<u64>) -> Option<wit::RefTicketKey> {
+pub(crate) fn ref_ticket_of(node: &Value, here: Option<u64>) -> Option<wit::RefTicketKey> {
     let number = number_of(node)?;
     let (id, name) = repo_of(node)?;
     Some(if here.is_some() && id == here {
@@ -1990,11 +1990,12 @@ pub(crate) fn is_removal(what: &wit::Happened) -> bool {
 /// lists them. The host fills `$types` from the call's `only` with the
 /// same table; this copy refuses what no item type gives and keeps the
 /// events of the kinds asked. The priority has no item type on GitHub,
-/// and the unknown is no type of its own: an item of a listed type the
-/// site leaves part of out (an account that is no user or bot, no
-/// blocker, a milestone not the issue's now) reads as unknown, which is
-/// no kind asked, so a read with `only` does not answer it.
-const HISTORY_TYPES: [(wit_site::HappenedKind, &str); 14] = [
+/// and the unknown is one alone, a ticket's move into this project, which
+/// the documents of a bare history do not select. An item of a listed type
+/// the site leaves part of out (an account that is no user or bot, no
+/// blocker, a milestone not the issue's now) reads as unknown too, and is
+/// none of that kind ([`of_the_kinds`]).
+const HISTORY_TYPES: [(wit_site::HappenedKind, &str); 15] = [
     (wit_site::HappenedKind::Marked, "LABELED_EVENT"),
     (wit_site::HappenedKind::Unmarked, "UNLABELED_EVENT"),
     (wit_site::HappenedKind::Assigned, "ASSIGNED_EVENT"),
@@ -2015,15 +2016,38 @@ const HISTORY_TYPES: [(wit_site::HappenedKind, &str); 14] = [
         wit_site::HappenedKind::BlockerRemoved,
         "BLOCKED_BY_REMOVED_EVENT",
     ),
+    (wit_site::HappenedKind::Unknown, "TRANSFERRED_EVENT"),
 ];
 
-/// The item types a history of the kinds in `only` asks, every type for
-/// None. None where the document cannot ask what `only` names: a kind
-/// no item type gives (the priority, the unknown), or no kind at all,
-/// which `$types` cannot say apart from every type.
+/// The `__typename` of a ticket's move into this project.
+const MOVED: &str = "TransferredEvent";
+
+/// Whether the kinds asked name a ticket's move, which the documents
+/// whose names end in `Moved` select beside the other item types.
+pub fn asks_moves(mut kinds: impl Iterator<Item = wit_site::HappenedKind>) -> bool {
+    kinds.any(|kind| kind == wit_site::HappenedKind::Unknown)
+}
+
+/// Whether an event of item type `typename` can be of a kind asked by
+/// name: one read as unknown is, only where it is a ticket's move.
+pub(crate) fn of_the_kinds(typename: &str, what: &wit::Happened) -> bool {
+    typename == MOVED || !matches!(what, wit::Happened::Unknown)
+}
+
+/// The item types a history of the kinds in `only` asks, for None every
+/// type a bare history selects, which a move is not. None where the
+/// document cannot ask what `only` names: a kind no item type gives (the
+/// priority), or no kind at all, which `$types` cannot say apart from
+/// every type.
 pub fn history_item_types(only: Option<&[wit_site::HappenedKind]>) -> Option<Vec<&'static str>> {
     let Some(only) = only else {
-        return Some(HISTORY_TYPES.iter().map(|(_, item)| *item).collect());
+        return Some(
+            HISTORY_TYPES
+                .iter()
+                .filter(|(kind, _)| *kind != wit_site::HappenedKind::Unknown)
+                .map(|(_, item)| *item)
+                .collect(),
+        );
     };
     if only.is_empty()
         || !only
@@ -2995,7 +3019,7 @@ pub struct PageWord {
 /// page info whole, and its end cursor. A page info that is no page
 /// info, a count that is no number, and a node that is no object are
 /// no answer the document gives.
-fn page_words(conn: &Value) -> Option<PageWord> {
+pub(crate) fn page_words(conn: &Value) -> Option<PageWord> {
     let total = match conn.get("totalCount") {
         None | Some(Value::Null) => None,
         Some(count) => Some(count.as_u64()?),
@@ -3509,6 +3533,17 @@ pub(crate) enum ItemState {
     Every,
 }
 
+/// What a whole-work-item document selects of the changes beside each
+/// ticket.
+#[derive(Clone, Copy)]
+pub(crate) struct Selects {
+    /// The changes that closed it, under `closers`.
+    pub closers: bool,
+    /// The changes that name it, under `mentions`; where it selects none
+    /// the list stands empty.
+    pub mentions: bool,
+}
+
 impl ItemState {
     /// Whether an answered state of a row stands in this ask: open rows
     /// for the open ask, closed rows for the closed ask, both alike for
@@ -3543,7 +3578,11 @@ pub(crate) fn ticket_comments(work: &mut wit_site::WorkItem) -> &mut wit_site::T
 /// The board's closed and target lists ask [`work_item_in`] directly,
 /// with the state they ask and the closers their documents select.
 pub(crate) fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::WorkItem> {
-    work_item_in(node, here, ItemState::Open, false)
+    let selects = Selects {
+        closers: false,
+        mentions: true,
+    };
+    work_item_in(node, here, ItemState::Open, selects)
 }
 
 /// A work item of a whole-work-item document, read whole for the state
@@ -3551,7 +3590,7 @@ pub(crate) fn work_item_of(node: &Value, here: Option<u64>) -> Read<wit_site::Wo
 /// word for it belonging to the reader that asked. A closed row answers
 /// with the time the site gave it under `closedAt`, and a row that says
 /// it closed at a time that does not read is no answer either; the open
-/// ask gives no closed time, the site giving none. `closers` says the
+/// ask gives no closed time, the site giving none. `selects.closers` says the
 /// document selects the changes that closed the ticket, of every state:
 /// they are read from the document's own `closers` connection, this
 /// project's alone, and stand in the item's changes; a document that
@@ -3560,8 +3599,9 @@ pub(crate) fn work_item_in(
     node: &Value,
     here: Option<u64>,
     ask: ItemState,
-    closers: bool,
+    selects: Selects,
 ) -> Read<wit_site::WorkItem> {
+    let Selects { closers, mentions } = selects;
     let digest = take!(digest_of(node, here));
     if !ask.admits(&digest.state) {
         return None;
@@ -3590,10 +3630,13 @@ pub(crate) fn work_item_in(
     for who in nodes {
         assigned.push(account_of(who)?);
     }
-    let mentioned_by = take!(mentions_of(
-        node.get("mentions").filter(|m| !m.is_null())?,
-        here
-    ));
+    let mentioned_by = match mentions {
+        false => Vec::new(),
+        true => take!(mentions_of(
+            node.get("mentions").filter(|m| !m.is_null())?,
+            here
+        )),
+    };
     // The changes that closed the ticket, of every state, where the
     // document selected them; a document that did not leaves the list
     // not read, empty with the word for more.
@@ -3677,7 +3720,7 @@ pub(crate) fn work_item_in(
 }
 
 /// The cut of a queue page's own text, the factory's `CUT_TEXT`.
-const CUT_TEXT: usize = 200;
+pub(crate) const CUT_TEXT: usize = 200;
 
 /// The open work read (`OpenWork`): the open issues of the one page, each
 /// its own answer, in the site's order. The page must be the list: no
@@ -4285,6 +4328,23 @@ fn issue_first_answer(body: &[u8]) -> Option<(u64, Got<Beside>)> {
     Some((number, worded(beside_of(issue, here))))
 }
 
+/// What closed an issue, by the newest of its closing events, which the
+/// document asks alone under `closes`; None where it shows none.
+pub(crate) fn closed_by(issue: &Value, here: Option<u64>) -> Option<Option<wit::Closer>> {
+    let closes = issue.get("closes").filter(|c| !c.is_null())?;
+    let nodes = closes.get("nodes").and_then(Value::as_array)?;
+    match nodes.as_slice() {
+        [] => Some(None),
+        [event] if event.is_object() => {
+            if text(event, "__typename")? != "ClosedEvent" {
+                return None;
+            }
+            closer_of(event, actor_of(event), here)
+        }
+        _ => None,
+    }
+}
+
 /// What stands beside the one issue of an `IssueFirst` answer.
 fn beside_of(issue: &Value, here: Option<u64>) -> Read<Beside> {
     let parent = match issue.get("parent") {
@@ -4292,21 +4352,7 @@ fn beside_of(issue: &Value, here: Option<u64>) -> Read<Beside> {
         Some(Value::Null) => None,
         Some(p) => Some(ref_ticket_of(p, here)?),
     };
-    let closes = issue.get("closes").filter(|c| !c.is_null())?;
-    let nodes = closes.get("nodes").and_then(Value::as_array)?;
-    if nodes.len() > 1 {
-        return None;
-    }
-    let closer = match nodes.last() {
-        None => None,
-        Some(event) if event.is_object() => {
-            if text(event, "__typename")? != "ClosedEvent" {
-                return None;
-            }
-            closer_of(event, actor_of(event), here)?
-        }
-        Some(_) => return None,
-    };
+    let closer = closed_by(issue, here)?;
     let blockers = take!(blocked_by_of(issue, here));
     let parts = take!(parts_of(
         issue.get("subIssues").filter(|s| !s.is_null())?,

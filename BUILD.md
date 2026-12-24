@@ -216,7 +216,12 @@ and the batch digests); the four blueprint reads, the search on
 reads `OpenWork` (the queue page), `ItemsWithState` (the aliased
 blockers), `BoardPulls` (the open changes, and their siblings from a
 whole list alone) and `BoardPullsFiles` (the open changes with each
-one's files). Six reads that registered before answer
+one's files). World 3.1.0 added three: `PartsSince` (since when each of
+ten tickets is a part of its parent), `WorkItems` (three tickets whole
+in one question) and the names of the labels, on `LabelsWithIds`. A ticket's
+move into the project is a kind of its history too, on documents of their
+own (`IssueEventsMoved`, `IssueEventsLastMoved` and four of the open
+work), asked only where the caller names that kind. Six reads that registered before answer
 `Refused(Unsupported)` until the factory's documents can answer them
 whole: the edits of a note and of a comment, one and several (the
 documents that asked these edits by the comments' global node ids have
@@ -327,11 +332,10 @@ the code host writes, open and serve the writes the methods map lists, except th
 `tests/replay/NOT_SERVED.md` names, each call held to its method's
 count of writes. A write the component
 does not serve in this release answers `Refused(Unsupported)` with no
-request; `tests/replay/NOT_SERVED.md` names each one. So do the
-methods world 3.1.0 added that are not served yet
-(tehas-app/tehas-plugin-github#372): the code host writes' `set-draft`,
-the tickets' `label-names` and `parts-since`, and the board's
-`work-items`. The `untold` of a blueprints and of a code host handle
+request; `tests/replay/NOT_SERVED.md` names each one. So does the
+one method world 3.1.0 added that is not served yet
+(tehas-app/tehas-plugin-github#372): the code host writes' `set-draft`.
+The `untold` of a blueprints and of a code host handle
 names nothing for the factory's own account, by its own token or a given
 one, and for every other actor both words the world has.
 The two reads that world added to the code host answer. `diff` is a sink
@@ -341,7 +345,29 @@ own bounds is no diff, and the host reads it as `Unread(Malformed)`.
 `merge-ways` reads
 three settings off the repository's read, and an answer that lacks any
 of them is `Refused(Unsupported)`: GitHub leaves them out for an account
-that may not see them. The writes' `merge-as` is served, but it deletes no
+that may not see them. The tickets' `label-names` is for display: it
+names every label that keeps the rule of a label's name and counts the
+others by their reason, whole or not at all. `parts-since` and
+`work-items` take up to ten tickets in one call and give each key its own
+answer, in the order asked: what GitHub refuses of one ticket is that
+key's alone. `parts-since` asks them in one question, and what fails it
+is every key's. It asks for the newest link and the newest move of each,
+with their counts: one GitHub counts and does not show makes that ticket
+`Unread(Cut)`. A link or a move that GitHub neither shows nor counts is not
+seen, and the time is then that of the link before it. `work-items` asks
+three to a question, for tehas sends a stored question of 20480 bytes at
+most, its variables included. An answer
+too large, or one that does not read, is the word of its question's keys;
+any other failure of a question ends the call, and is the word of every
+key not read whole yet. `work-items` reads a ticket on from its own documents where the one answer does not hold its history
+or its notes whole, and applies neither the filter nor the control of the
+ask.
+A document keeps its name only with its text: `tests/operations/released.json`
+holds the names and the sums of the last release, and a changed text
+takes a new name, for a gateway knows a document by both. A host that has
+no route for one of the documents added since answers it
+`Refused(Unsupported)`, never an empty list.
+The writes' `merge-as` is served, but it deletes no
 branch: asked to drop the head, it merges and names the branch as still
 there. It is held to the branch the caller names as the base: the read
 before the merge compares the head, then the base, and a change that

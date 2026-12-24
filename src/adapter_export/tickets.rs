@@ -414,10 +414,10 @@ impl wit_site::GuestTickets for Tickets {
     /// kept on both arms: the host fills the document's `$types` from
     /// the call's `only` with the factory port's kind table, and the
     /// read keeps the events of the kinds asked alone: an event of an
-    /// item type `only` names that reads as no kind asked (the unknown
-    /// among them) is not answered. A kind no item type gives (the
-    /// priority, the unknown) and an empty `only` are refused before any
-    /// request
+    /// item type `only` names that reads as no kind asked is not
+    /// answered. The unknown is a ticket's move into this project, asked
+    /// of the documents that select one. A kind no item type gives (the
+    /// priority) and an empty `only` are refused before any request
     /// ([`history_item_types`](crate::reads_graphql::history_item_types)).
     /// With no `only` every event is answered, of any type. The key is
     /// checked before any request and the issue every page answers held
@@ -441,8 +441,20 @@ impl wit_site::GuestTickets for Tickets {
             None => true,
             Some(kinds) => {
                 typenames.contains(typename)
+                    && crate::reads_graphql::of_the_kinds(typename, &event.what)
                     && kinds.contains(&crate::reads_graphql::kind_of_happening(&event.what))
             }
+        };
+        // A move is selected by documents of their own, asked where `only`
+        // names its kind.
+        let moves = crate::reads_graphql::asks_moves(only.iter().flatten().copied());
+        let (forward, back) = if moves {
+            ("IssueEventsMoved", "IssueEventsLastMoved")
+        } else {
+            (
+                crate::reads_windows::ISSUE_EVENTS,
+                crate::reads_windows::ISSUE_EVENTS_LAST,
+            )
         };
         let mut host = IssueAsk {
             port: "tickets",
@@ -451,7 +463,7 @@ impl wit_site::GuestTickets for Tickets {
         if let wit_site::Window::Last(wanted) = window {
             let (events, more) = crate::reads_windows::events_back(
                 &mut host,
-                crate::reads_windows::ISSUE_EVENTS_LAST,
+                back,
                 number,
                 wanted as usize,
                 None,
@@ -465,7 +477,7 @@ impl wit_site::GuestTickets for Tickets {
         let bound = self.whole_window("tickets", &window)?;
         let items = crate::reads_windows::events_whole(
             &mut host,
-            crate::reads_windows::ISSUE_EVENTS,
+            forward,
             number,
             bound as usize,
             None,
@@ -800,17 +812,46 @@ impl wit_site::GuestTickets for Tickets {
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
-    /// Not served yet: refused as unsupported before any request.
-    fn label_names(&self, _bound: wit_site::Bound) -> Answer<wit_site::LabelNames> {
-        Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)))
+    /// A served read, walked page by page
+    /// ([`crate::reads_label_names::label_names`]).
+    fn label_names(&self, bound: wit_site::Bound) -> Answer<wit_site::LabelNames> {
+        let _call = in_call("tickets.label_names");
+        let mut host = IssueAsk {
+            port: "tickets",
+            caller: self.caller.clone(),
+        };
+        crate::reads_label_names::label_names(&mut host, bound)
+            .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
-    /// Not served yet: each key refused as unsupported, with no request.
+    /// A served persisted read of ten aliases, the host filling the
+    /// numbers ([`crate::reads_parts_since`]): each key its own answer,
+    /// the failure of the whole question every key's. No key asks nothing.
     fn parts_since(
         &self,
         keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::PartSince>)> {
-        self.each_unserved("tickets", keys)
+        let _call = in_call("tickets.parts_since");
+        if keys.is_empty() {
+            return Vec::new();
+        }
+        let together = || {
+            let numbers = self.asked_numbers("tickets", &keys)?;
+            let aliases = self.read_asked(
+                "tickets",
+                "parts-since",
+                no_words(),
+                Some(NO_PROJECT),
+                |_, body| crate::reads_parts_since::parts_since(body),
+            )?;
+            let answers = crate::reads_aliases::held(aliases, &numbers)
+                .map_err(|word| self.recorded("tickets", Outcome::Unread(word)))?;
+            let answers = answers
+                .into_iter()
+                .map(|answer| answer.map_err(crate::bindings::outcome_to_world));
+            Ok(keys.iter().cloned().zip(answers).collect())
+        };
+        each_key(&keys, together())
     }
 
     /// A served read, walked page by page ([`crate::reads_lists::targets`]):

@@ -1,0 +1,22 @@
+{
+  "name": "tickets.label_names",
+  "order": 161,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "LabelsWithIds"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "label-names",
+      "operation": "LabelsWithIds",
+      "order": 151,
+      "comment": [
+        "The names of the labels: the document of the marks, every name kept."
+      ]
+    }
+  ]
+}

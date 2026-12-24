@@ -379,8 +379,7 @@ fn a_closed_work_filter_the_queue_cannot_carry_is_refused_before_any_request() {
 /// `board.open_work` keeps the rest of its ask: the page reads each
 /// ticket cut with no note, its twins answer the notes the depths ask,
 /// and the read vouches no control ticket, keeps no window of a state
-/// but the open, and no item type of the site gives the priority or the
-/// unknown. A control ticket, a history by kind of a kind no item type
+/// but the open, and no item type of the site gives the priority. A control ticket, a history by kind of a kind no item type
 /// gives and closing changes of a state but the open each answer the
 /// ports' `Refused(Unsupported)`, recorded on the handle's tally,
 /// before any request. The marks not read narrow nothing the page
@@ -402,16 +401,6 @@ fn an_open_work_ask_no_reader_vouches_is_refused_before_any_request() {
             wit_site::BoardAsk {
                 history_by_kind: vec![(
                     wit_site::HappenedKind::Priority,
-                    wit_site::Window::Whole(50),
-                )],
-                ..ask()
-            },
-        ),
-        (
-            "a history by kind of the unknown",
-            wit_site::BoardAsk {
-                history_by_kind: vec![(
-                    wit_site::HappenedKind::Unknown,
                     wit_site::Window::Whole(50),
                 )],
                 ..ask()

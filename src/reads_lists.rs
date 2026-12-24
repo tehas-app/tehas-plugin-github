@@ -138,7 +138,7 @@ const NARROWED_PAGES: usize = 50;
 
 /// The word each walked document takes the component's page cursor
 /// under.
-const CURSOR: &str = "cursor";
+pub(crate) const CURSOR: &str = "cursor";
 
 /// The word the search documents take the component's search string
 /// under.
@@ -431,7 +431,7 @@ fn sendable(c: char) -> bool {
 
 /// The words of one call of the component alone: the arguments, query
 /// and body stand empty for a persisted read, as [`Call`] holds them.
-fn call(variables: Vec<(String, String)>) -> Call {
+pub(crate) fn call(variables: Vec<(String, String)>) -> Call {
     Call {
         arguments: Vec::new(),
         query: Vec::new(),
@@ -444,7 +444,7 @@ fn call(variables: Vec<(String, String)>) -> Call {
 /// The cursor the page before answered, held to the mapping's rule for
 /// the word before any ask carries it: a text this component never
 /// wrote is the ports' `Refused(Invalid)` with no further request.
-fn held_cursor(word: &str) -> Result<(), Outcome> {
+pub(crate) fn held_cursor(word: &str) -> Result<(), Outcome> {
     routes::check_value(CURSOR, word).map_err(|_| Outcome::Refused(Refusal::Invalid))
 }
 

@@ -12,7 +12,8 @@
       "IssueEventsLast",
       "IssuesWithClosers",
       "OneTicketClosers",
-      "OneTicketNotes"
+      "OneTicketNotes",
+      "IssueEventsLastMoved"
     ]
   },
   "served": [
@@ -61,6 +62,12 @@
       "method": "work-item-every-closer",
       "operation": "OneTicketClosers",
       "order": 721
+    },
+    {
+      "port": "board",
+      "method": "work-item-events-moved",
+      "operation": "IssueEventsLastMoved",
+      "order": 711
     }
   ]
 }

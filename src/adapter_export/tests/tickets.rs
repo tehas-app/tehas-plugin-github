@@ -206,7 +206,7 @@ fn history_of_three() -> Vec<u8> {
 /// onto the item types of the IssueEvents document's `$types`, which
 /// the host fills from the call's `only`, and the read keeps the
 /// events of the kinds asked alone. A kind no item type gives (the
-/// priority, the unknown) and an empty `only` are the ports'
+/// priority) and an empty `only` are the ports'
 /// `Refused(Unsupported)`, recorded on the handle's tally, before any
 /// request. None reads every kind, as before.
 #[test]
@@ -238,7 +238,7 @@ fn a_history_keeps_its_only_and_refuses_a_kind_no_item_type_gives() {
     // A kind no item type gives, and an empty only, are refused.
     for only in [
         vec![K::Priority],
-        vec![K::Unknown],
+        vec![K::Unknown, K::Priority],
         vec![K::Closed, K::Priority],
         vec![],
     ] {

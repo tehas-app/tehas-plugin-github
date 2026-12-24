@@ -39,7 +39,9 @@ closed since, kinds, marks, list, count, the aliased closers and the
 batch digests), the blueprint realm's search and its body edits, and
 the board's queue page, aliased blockers and open changes: twenty nine
 registrations in all, each answering whole or refusing, nothing made
-up. The edits of a note or a comment, the checks at a commit, the
+up. World 3.1.0 added three: the names of the labels, since when a
+ticket is a part of its parent, and several tickets in one call. The
+edits of a note or a comment, the checks at a commit, the
 facts and the recent tags answer `Refused(Unsupported)` until the
 factory's documents can answer them whole. The component built from
 here, `dist/wasm/adapter.wasm`, has the world's four

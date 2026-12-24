@@ -1,0 +1,22 @@
+{
+  "name": "tickets.parts_since",
+  "order": 162,
+  "entry": {
+    "credential": "factory",
+    "writes": 0,
+    "operations": [
+      "PartsSince"
+    ]
+  },
+  "served": [
+    {
+      "port": "tickets",
+      "method": "parts-since",
+      "operation": "PartsSince",
+      "order": 152,
+      "comment": [
+        "Since when each of ten tickets is a part of the parent it has."
+      ]
+    }
+  ]
+}

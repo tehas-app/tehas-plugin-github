@@ -13,8 +13,10 @@ mod code_host_writes;
 mod handle;
 mod identity;
 mod runs;
+mod ticket_reads;
 mod ticket_writes;
 mod tickets;
+mod work_items;
 
 /// The fake host of one thread's law: the requests it was asked, and
 /// the replies it gives in turn, the last one again for every ask
@@ -598,6 +600,30 @@ const COMPOSING_LAWS: &[&str] = &[
     // page with a person's blocked marker in an issue's note window, which
     // no recording gives, as for the notes family above.
     "an_open_issues_notes_are_its_blueprints_comments_and_carry_a_persons_blocked_marker",
+    // Several tickets in one question, the parts' times, the label names
+    // and a ticket's move: no recording of their documents exists
+    // (tests/replay/NOT_SERVED.md names each).
+    "each_of_several_tickets_is_its_own_work_item",
+    "several_tickets_are_asked_in_one_question",
+    "ten_tickets_end_honestly_at_the_requests_of_a_call",
+    "a_question_that_fails_among_others_keeps_every_key_in_its_place",
+    "an_error_of_one_ticket_is_its_own",
+    "a_fault_of_the_whole_question_is_every_tickets",
+    "a_fault_beside_the_question_leaves_the_tickets_read",
+    "a_ticket_the_requests_do_not_reach_is_cut_alone",
+    "an_ask_not_served_is_refused_for_every_ticket_with_nothing_sent",
+    "a_move_is_told_where_the_ask_names_the_unknown_kind",
+    "the_queue_asks_the_documents_of_a_move_for_the_unknown_kind_alone",
+    "the_ports_laws_of_a_parts_time_hold",
+    "a_link_or_a_move_not_shown_is_cut_and_one_without_a_time_gives_none",
+    "a_move_counted_and_left_out_is_no_older_time",
+    "a_count_above_the_newest_event_leaves_its_time",
+    "a_move_into_the_project_is_the_unknown_kind_of_a_history",
+    "a_part_that_fails_fails_alone",
+    "a_fault_of_the_whole_question_is_every_parts",
+    "a_part_that_cannot_be_asked_sends_nothing",
+    "the_ports_laws_of_the_label_names_hold",
+    "the_label_names_walk_the_marks_pages",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
@@ -700,6 +726,29 @@ fn let_through(method: &str, request: &Outbound) -> bool {
                 && (route["kind"] != "graphql" || body["operation"] == operation.as_str())
         })
         .any(|operation| real_table::judge(&table, method, operation, &send).is_ok())
+}
+
+/// Every document the last release does not hold is one of [`ADDED`]: a
+/// host that lacks its route answers it `Refused(Unsupported)`, by the
+/// document's own name.
+#[test]
+fn a_document_added_since_the_release_is_named_as_one() {
+    let released: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/operations/released.json")).expect("JSON");
+    for operation in crate::corpus::persisted().expect("the list") {
+        let operation = operation.name.as_str();
+        let old = released["operations"].get(operation).is_some();
+        assert!(
+            old || ADDED.contains(&operation),
+            "{operation} is not named"
+        );
+        let refused = not_carried(operation, Error::Refused(Rule::Route));
+        assert_eq!(
+            refused == Outcome::Refused(Refusal::Unsupported),
+            !old,
+            "{operation}: {refused:?}"
+        );
+    }
 }
 
 /// A filter that narrows nothing.

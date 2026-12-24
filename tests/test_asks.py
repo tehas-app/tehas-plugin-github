@@ -79,7 +79,7 @@ HOLDERS = ("routes.rs", "corpus.rs")
 
 # The tables that say which rows stand or which bytes a write keeps. An
 # asker looks a name up in them; none of them is asked.
-TABLES = ("SERVED_READS", "NOTES_DOCUMENTS", "CHANGES_SERVED", "KEPT")
+TABLES = ("SERVED_READS", "NOTES_DOCUMENTS", "CHANGES_SERVED", "ADDED", "KEPT")
 
 # The functions that look a name up in a table: the only ones that may
 # name one, so that no name is taken out of a table and asked unseen.
@@ -87,6 +87,7 @@ LOOKUPS = {
     "SERVED_READS": {"adapter_export.rs:readable", "adapter_export.rs:serving", "adapter_export.rs:ask"},
     "NOTES_DOCUMENTS": {"adapter_export/board.rs:ask"},
     "CHANGES_SERVED": {"adapter_export/board.rs:ask"},
+    "ADDED": {"adapter_export.rs:not_carried"},
     "KEPT": {"writes_rest.rs:same_item"},
 }
 
@@ -656,7 +657,7 @@ class Planted(unittest.TestCase):
             self.found("adapter_export/board.rs", "fn twin_page(", line),
             [
                 f"board.{name}: PullEventsLast, named in adapter_export/board.rs:twin_page"
-                for name in ("open_work", "work_item")
+                for name in ("open_work", "work_item", "work_items")
             ],
         )
 
@@ -680,7 +681,7 @@ class Planted(unittest.TestCase):
             self.found("adapter_export/board.rs", "fn apart_walk(", line),
             [
                 f"board.{name}: code_host.latest_release, named in adapter_export/board.rs:apart_walk"
-                for name in ("open_work", "work_item")
+                for name in ("open_work", "work_item", "work_items")
             ],
         )
 

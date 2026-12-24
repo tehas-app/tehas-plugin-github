@@ -125,8 +125,8 @@ CREDENTIALED = ["api"]
 # writes one call may make and every route it may send, and a write its
 # intent (tests/test_methods.py holds the map to the host's schema and
 # rules). The rest routes it adds read and write the instance's
-# repository alone, under /repos/{owner}/{repo}; no graphql route is
-# added, and src/operations.json stays the factory's corpus. On every
+# repository alone, under /repos/{owner}/{repo}. A graphql route it adds
+# asks a document of src/operations.json, the plugin's own list. On every
 # persisted graphql route the variable `name`, the repository's name,
 # is an instance word beside `owner`, so the host fills both from the
 # instance (the ruling of 2026-12-09 on tehas-factory#3326); every
@@ -150,7 +150,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "9f0d6e86159faf7e1d2d07ee420bee3880e775fb166f386d2af5e2a94d2aaf14"
+ROUTES_SHA256 = "59b6962c068c38a856ccad395887cffd9d14df3ea5162bb74eff29efcfab4af5"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -458,6 +458,23 @@ class Data(unittest.TestCase):
                     )
                     and name in ("cursor", "first", "notes")
                 ) or (
+                    # The twins that select a ticket's move beside the
+                    # other events: the words of their documents.
+                    str(route.get("operation")).endswith("Moved")
+                    and name in ("cursor", "first", "notes")
+                ) or (
+                    route.get("operation") == "IssueEventsLastMoved"
+                    and name == "number"
+                ) or (
+                    # The tickets one question of several asks, for a call
+                    # asks more than one; what it takes of each: its lists,
+                    # and how many of its newest notes.
+                    route.get("operation") == "WorkItems"
+                    and name in (
+                        "n0", "use0", "n1", "use1", "n2", "use2",
+                        "events", "changes", "every", "noted", "notes",
+                    )
+                ) or (
                     # The one-ticket twin: the number no open-work port
                     # call names, the window it holds and the mark it
                     # walks back under, as the apart history read's own
@@ -600,6 +617,30 @@ class Data(unittest.TestCase):
         ("PullEventsLast", "number", "number"),
         ("Tags", "after", "cursor"),
         ("TagsByTime", "after", "cursor"),
+        # The twins that select a ticket's move, and what the question of
+        # several tickets takes of each.
+        ("IssueEventsMoved", "cursor", "cursor"),
+        ("IssueEventsLastMoved", "number", "number"),
+        ("IssueEventsLastMoved", "cursor", "cursor"),
+        ("OpenWorkEventsMoved", "cursor", "cursor"),
+        ("OpenWorkEventsChangesMoved", "cursor", "cursor"),
+        ("OpenWorkEventsNotesMoved", "cursor", "cursor"),
+        ("OpenWorkEventsNotesMoved", "first", "number"),
+        ("OpenWorkEventsNotesMoved", "notes", "number"),
+        ("OpenWorkEventsChangesNotesMoved", "cursor", "cursor"),
+        ("OpenWorkEventsChangesNotesMoved", "first", "number"),
+        ("OpenWorkEventsChangesNotesMoved", "notes", "number"),
+        ("WorkItems", "n0", "number"),
+        ("WorkItems", "use0", "bool"),
+        ("WorkItems", "n1", "number"),
+        ("WorkItems", "use1", "bool"),
+        ("WorkItems", "n2", "number"),
+        ("WorkItems", "use2", "bool"),
+        ("WorkItems", "events", "bool"),
+        ("WorkItems", "changes", "bool"),
+        ("WorkItems", "every", "bool"),
+        ("WorkItems", "noted", "bool"),
+        ("WorkItems", "notes", "number"),
                         ),
                         f"{route.get('operation')}: {name} is no ruled adapter word",
                     )
