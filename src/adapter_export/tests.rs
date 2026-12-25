@@ -867,6 +867,8 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_change_from_a_fork_holds_no_list_where_its_links_have_no_answer",
     "a_large_project_is_read_from_no_cursor_and_every_call_keeps_its_place",
     "a_poll_with_a_change_of_many_links_ends_in_time",
+    "a_change_of_many_links_waits_where_the_call_has_no_time_for_them",
+    "the_links_of_the_first_change_come_before_the_pages_behind_it",
     "what_is_touched_in_the_second_of_a_read_comes_with_the_next_ones",
     "a_list_of_one_second_is_read_to_its_end",
     "an_answer_without_its_time_is_a_doubt_and_no_loss",

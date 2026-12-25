@@ -2276,21 +2276,24 @@ fn a_change_of_many_links_comes_whole_in_its_place() {
     }
 }
 
-/// So does one with more comments behind it than one call reads.
+/// So does one with more comments behind it than one call reads, those of an
+/// issue before its own.
 #[test]
 fn a_change_of_many_links_comes_whole_before_any_count_of_comments() {
-    for count in [550, 600, 2600] {
+    for count in [550, 600, 1200, 2600] {
         let mut held = pile(10, "a text", false);
         held.pace = (1, 1);
-        let on = |n: usize| change_comment(9000 + n, 10, "c", 10 + n);
-        held.comments = held_as((1..=count).map(on).collect());
-        beside(&mut held, count);
         many(&mut held, 5, 68, 0, false);
-        let had = to_its_end(held, None, 3 + count / 100);
+        let row = |n: usize| match n > count {
+            false => comment(50_000 + n, 5000, "c", 10 + n),
+            true => change_comment(9000 + n - count, 10, "c", 10 + n),
+        };
+        held.comments = held_as((1..=count + 30).map(row).collect());
+        let had = to_its_end(held, None, 2 + count / 1000);
         let links = |no: u64| if no == 5 { 68 } else { 0 };
         let changes: Vec<_> = (1..=10).map(|no| (no, links(no))).collect();
         assert_eq!(had.changes, changes, "{count}");
-        let comments: Vec<_> = (1..=count as u64).map(|n| (10, 9000 + n)).collect();
+        let comments: Vec<_> = (1..=30).map(|n| (10, 9000 + n)).collect();
         assert_eq!(had.comments, comments, "{count}");
     }
 }
@@ -2490,6 +2493,44 @@ fn a_large_project_is_read_from_no_cursor_and_every_call_keeps_its_place() {
     let want: Vec<_> = (1..=2600).filter(|no| *no != 900).collect();
     assert_eq!(changes, want);
     assert_eq!(had.comments.len(), 2600);
+}
+
+/// Behind other changes one waits where the call has no time left for its
+/// links, and is the first of the next call.
+#[test]
+fn a_change_of_many_links_waits_where_the_call_has_no_time_for_them() {
+    let mut held = commented(8);
+    held.instead = Rc::new(|_, size| (size > 1).then(|| answered(502, &[], b"")));
+    many(&mut held, 4, 500, 0, false);
+    let held = Rc::new(held);
+    let mut had = Through::default();
+    assert!(one_call(&held, &mut had).expect("those before it"));
+    assert_eq!(had.changes, [(1, 0), (2, 0), (3, 0)]);
+    assert!(had.spent[0].seconds <= 14, "{:?}", had.spent);
+    while one_call(&held, &mut had).expect("a delta") {}
+    let whole = (4, 500);
+    all_of(&had, 0, 8, whole, None);
+}
+
+/// Where the first change needs the time that is left of a poll, no page is
+/// read behind it before its links are.
+#[test]
+fn the_links_of_the_first_change_come_before_the_pages_behind_it() {
+    let mut held = pile(250, "a text", false);
+    let old = |n: usize| comment(900 + n, n, "c", 1000 + n);
+    held.comments = held_as((1..=240).map(old).collect());
+    held.pace = (1, 1);
+    many(&mut held, 1, 500, 0, false);
+    let held = Rc::new(held);
+    let from = format!("v1 changes i={}:250 c=- p=c250", 1_767_225_600 + 250);
+    LEARNT.set(Default::default());
+    for _ in 0..2 {
+        let (got, ..) = on_one_connection(&held, CHANGES, Some(&from));
+        assert!(got.is_ok());
+    }
+    let (got, _, spent) = on_one_connection(&held, CHANGES, None);
+    assert_eq!(got.expect("a delta").items[0], 1);
+    assert_eq!(spent.requests, 6, "one page and five questions");
 }
 
 /// A poll with such a change in it ends in time: the change first or behind
