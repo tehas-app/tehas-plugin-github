@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+## v2.1.0-alpha.2 (2026-12-25)
+
+The second alpha of the plugin line for tehas 2.3. It takes in v2.0.3 of the 2.0 line whole and reads several tickets in one call in smaller parts where they are large. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No released tehas uses it or can load it. For test hosts only.
+
+### Changes
+
+- It holds everything v2.0.3 changed. Those changes stand under v2.0.3 below.
+- Several tickets read in one call: where GitHub's answer for three of them is too large, each is asked for alone, and a ticket that is too large alone is told so for itself. Where the tickets together are more than one answer to tehas can carry, or need more requests than one call may send, the ones that do not fit are told as cut, each for itself (tehas-app/tehas-plugin-github#372).
+- A pull request that closes more than fifty issues is read in parts there too, as in v2.0.3, where the call has made eight requests at most before. After more than eight, a ticket with such a pull request from the repository is told as cut, for itself (tehas-app/tehas-plugin-github#372).
+
+### Adopter action
+
+- There is nothing to install. The tehas that takes up this line pins its version itself.
+- It needs a tehas of the 2.3 line newer than v2.3.0-alpha.3. That alpha and tehas 2.2 and earlier refuse this version's manifest: stay on the v2.0 line there.
+
+### Known issues
+
+- The known issues of v2.0.3 stand here too, and those of v2.1.0-alpha.1 but for its first two lines, which name the version of the 2.0 line it held.
+
 ## v2.1.0-alpha.1 (2026-12-24)
 
 The first alpha of the plugin line for tehas 2.3. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No released tehas uses it or can load it. For test hosts only.
