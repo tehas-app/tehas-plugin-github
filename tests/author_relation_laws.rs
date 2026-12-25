@@ -112,7 +112,7 @@ fn every_read_reads_the_authors_relation_word_alike() {
         let (read, _) = reads_rest::pull_read(21, &saying(pull.clone(), said))
             .unwrap_or_else(|e| panic!("{said:?}: the pull reads: {e:?}"));
         assert_eq!(
-            word(read.digest.author_relation.as_ref()),
+            word(read.digest(false).author_relation.as_ref()),
             want,
             "pull read, {said:?}"
         );
@@ -149,7 +149,7 @@ fn one_author_of_the_recorded_repository_reads_one_relation() {
     let (change, _) = reads_rest::pull_read(21, &pull).expect("pull 21 reads");
     assert_eq!(word(blueprint.relation.as_ref()), "outside", "blueprint 7");
     assert_eq!(
-        word(change.digest.author_relation.as_ref()),
+        word(change.digest(false).author_relation.as_ref()),
         "outside",
         "change 21"
     );

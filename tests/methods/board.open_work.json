@@ -10,20 +10,23 @@
     "OpenWorkEventsNotes",
     "OpenWorkEventsChangesNotes",
     "IssueEventsLast",
-    "OneTicketNotes"
+    "OneTicketNotes",
+    "ChangeCloses"
   ],
   "entry_rows": [
     "board.open-work",
     "board.open-work-events",
     "board.open-work-changes",
     "board.open-work-events-changes",
-    "board.work-item-events"
+    "board.work-item-events",
+    "board.change-links"
   ],
   "row_reads": [
     "OpenWork",
     "OpenWorkEvents",
     "OpenWorkChanges",
     "OpenWorkEventsChanges",
-    "IssueEventsLast"
+    "IssueEventsLast",
+    "ChangeCloses"
   ]
 }

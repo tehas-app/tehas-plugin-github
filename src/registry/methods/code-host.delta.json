@@ -7,7 +7,8 @@
     "operations": [
       "DeltaPullsOldest",
       "deltas.comments",
-      "pulls.get"
+      "pulls.get",
+      "ChangeCloses"
     ]
   },
   "served": [

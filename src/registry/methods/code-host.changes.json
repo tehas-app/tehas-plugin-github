@@ -6,13 +6,19 @@
     "writes": 0,
     "operations": [
       "PullsList",
+      "PullsListPage",
       "PullsListViewer",
+      "PullsListViewerPage",
       "PullsByNumber",
       "PullsByNumberViewer",
       "PullsListBodies",
+      "PullsListBodiesPage",
       "PullsListViewerBodies",
+      "PullsListViewerBodiesPage",
       "PullsByNumberBodies",
-      "PullsByNumberViewerBodies"
+      "PullsByNumberViewerBodies",
+      "PullByNumber",
+      "ChangeCloses"
     ]
   },
   "served": [
@@ -31,9 +37,25 @@
     },
     {
       "port": "code_host",
+      "method": "changes-page",
+      "operation": "PullsListPage",
+      "comment": [
+        "The same two lists, each at the page size the walk names, without the",
+        "merge state and the counts of files and lines."
+      ],
+      "order": 311
+    },
+    {
+      "port": "code_host",
       "method": "changes-viewer",
       "operation": "PullsListViewer",
       "order": 320
+    },
+    {
+      "port": "code_host",
+      "method": "changes-viewer-page",
+      "operation": "PullsListViewerPage",
+      "order": 321
     },
     {
       "port": "code_host",
@@ -59,9 +81,24 @@
     },
     {
       "port": "code_host",
+      "method": "changes-bodies-page",
+      "operation": "PullsListBodiesPage",
+      "comment": [
+        "The same two lists, each at the page size the walk names."
+      ],
+      "order": 361
+    },
+    {
+      "port": "code_host",
       "method": "changes-viewer-bodies",
       "operation": "PullsListViewerBodies",
       "order": 370
+    },
+    {
+      "port": "code_host",
+      "method": "changes-viewer-bodies-page",
+      "operation": "PullsListViewerBodiesPage",
+      "order": 371
     },
     {
       "port": "code_host",
@@ -74,6 +111,26 @@
       "method": "changes-numbers-viewer-bodies",
       "operation": "PullsByNumberViewerBodies",
       "order": 390
+    },
+    {
+      "port": "code_host",
+      "method": "changes-number-alone",
+      "operation": "PullByNumber",
+      "comment": [
+        "One change of several asked by number, where one answer for them all",
+        "was refused."
+      ],
+      "order": 391
+    },
+    {
+      "port": "code_host",
+      "method": "change-links",
+      "operation": "ChangeCloses",
+      "order": 392,
+      "comment": [
+        "The links of a change that its list did not give, asked after",
+        "every other request of a read."
+      ]
     }
   ]
 }

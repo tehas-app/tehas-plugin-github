@@ -2112,13 +2112,27 @@ pub struct Stamp {
 /// none of what only the question gives, its label names, and its body
 /// as GitHub keeps it, our markers in.
 pub struct Pull {
-    /// The digest, whole but for the marks, the blueprints it says it
-    /// closes, and what the question beside the read gives.
-    pub digest: wit_site::ChangeDigest,
+    /// What [`Pull::digest`] gives, but for whether the head is in another
+    /// project: the rest read has no word of that, and what stands there is
+    /// none.
+    unplaced: wit_site::ChangeDigest,
     /// Its label names, as the site spells them.
     pub labels: Vec<String>,
     /// The body as GitHub keeps it.
     pub raw: String,
+}
+
+impl Pull {
+    /// The digest, whole but for the marks, the blueprints it says it closes,
+    /// and what the question beside the read gives. `from_fork` is that
+    /// question's word on whether the head is in another project: no digest
+    /// is had without it.
+    pub fn digest(self, from_fork: bool) -> wit_site::ChangeDigest {
+        wit_site::ChangeDigest {
+            from_fork,
+            ..self.unplaced
+        }
+    }
 }
 
 /// The pull request `no` of its rest read (`pulls.get`), as the factory
@@ -2262,7 +2276,7 @@ fn pull_of(no: u64, v: &Value, link: &str) -> Option<(Pull, Stamp)> {
     };
     Some((
         Pull {
-            digest,
+            unplaced: digest,
             labels,
             raw: text(v.get("body")).unwrap_or_default().to_owned(),
         },

@@ -683,7 +683,9 @@ fn pull_json(over: &[(&str, serde_json::Value)]) -> serde_json::Value {
 fn reads_rest_pull_read_decodes_the_pull_and_its_stamp() {
     let (pull, stamp) = reads_rest::pull_read(7, &serde_json::to_vec(&pull_json(&[])).unwrap())
         .expect("the pull decodes");
-    let d = &pull.digest;
+    assert_eq!(pull.labels, ["tehas:running", "docs"]);
+    let d = pull.digest(true);
+    assert!(d.from_fork, "the word given is the digest's");
     assert_eq!(d.no, "7");
     assert_eq!(d.title, "Add the settings page");
     assert!(
@@ -695,7 +697,6 @@ fn reads_rest_pull_read_decodes_the_pull_and_its_stamp() {
     assert_eq!(d.base, "main");
     assert_eq!(d.base_commit, "89abcdef0123456789abcdef0123456789abcdef");
     assert!(!d.draft);
-    assert!(!d.from_fork);
     assert_eq!(d.author.as_ref().expect("the author").login, "robin");
     assert_eq!(d.author_relation, Some(wit_out::Relation::Member));
     let size = d.size.expect("the answer gives the size");
@@ -703,7 +704,6 @@ fn reads_rest_pull_read_decodes_the_pull_and_its_stamp() {
     assert_eq!(d.created, 1_793_613_600);
     assert_eq!(d.updated, 1_793_703_600);
     assert_eq!(d.link, "https://github.com/acme/widget/pull/7");
-    assert_eq!(pull.labels, ["tehas:running", "docs"]);
     assert_eq!(stamp.comments, 2);
     assert_eq!(stamp.notes, 1);
     assert_eq!(stamp.files, 2);
@@ -725,7 +725,7 @@ fn reads_rest_pull_read_decodes_the_pull_and_its_stamp() {
     ]);
     let (pull, _) = reads_rest::pull_read(7, &serde_json::to_vec(&merged).unwrap())
         .expect("the merged pull decodes");
-    match pull.digest.state {
+    match pull.digest(false).state {
         wit_out::ChangeState::Merged(m) => {
             assert_eq!(m.at, 1_793_793_600);
             assert_eq!(m.by.as_ref().expect("the merger").login, "lee");
@@ -735,6 +735,28 @@ fn reads_rest_pull_read_decodes_the_pull_and_its_stamp() {
             );
         }
         _ => panic!("a merged pull is no other state"),
+    }
+}
+
+/// A pull whose fork is gone names no head repository, and at times neither
+/// the owner of one nor a label of its head: it reads as any other.
+#[test]
+fn reads_rest_pull_read_takes_a_pull_whose_fork_is_gone() {
+    for (user, label) in [
+        (
+            serde_json::json!({"login": "robin"}),
+            serde_json::json!("robin:patch"),
+        ),
+        (serde_json::Value::Null, serde_json::Value::Null),
+    ] {
+        let gone = pull_json(&[(
+            "head",
+            serde_json::json!({"ref": "patch", "repo": null, "user": user, "label": label,
+                "sha": "0123456789abcdef0123456789abcdef01234567"}),
+        )]);
+        let (pull, _) = reads_rest::pull_read(7, &serde_json::to_vec(&gone).unwrap())
+            .expect("the pull decodes");
+        assert_eq!(pull.digest(true).head, "patch");
     }
 }
 

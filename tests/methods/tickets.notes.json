@@ -5,7 +5,8 @@
     "tickets.notes"
   ],
   "followed": [
-    "IssueCommentEdits"
+    "IssueCommentEdits",
+    "IssueCommentEditsPage"
   ],
   "entry_rows": [
     "tickets.notes",

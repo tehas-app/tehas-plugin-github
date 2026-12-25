@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "IssuesWithClosers"
+      "IssuesWithClosers",
+      "ChangeCloses"
     ]
   },
   "served": [
@@ -14,6 +15,16 @@
       "method": "several-with-closers",
       "operation": "IssuesWithClosers",
       "order": 180
+    },
+    {
+      "port": "tickets",
+      "method": "change-links",
+      "operation": "ChangeCloses",
+      "order": 181,
+      "comment": [
+        "The links of a change that its list did not give, asked after",
+        "every other request of a read."
+      ]
     }
   ]
 }

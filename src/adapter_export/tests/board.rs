@@ -1143,7 +1143,7 @@ fn links_as_asked(operation: &str, links: &[serde_json::Value]) -> serde_json::V
 }
 
 /// One link of ticket 7, of this project and in the state named.
-fn closing_link(number: u64, state: &str) -> serde_json::Value {
+pub(crate) fn closing_link(number: u64, state: &str) -> serde_json::Value {
     let mut node = closer(number, state, 7);
     node["baseRepository"] =
         serde_json::json!({"databaseId": 7001, "nameWithOwner": "acme/widget"});
@@ -2601,7 +2601,9 @@ fn node_of(number: u64) -> serde_json::Value {
 
 /// A change of the given author.
 fn node_by(number: u64, author: u64) -> serde_json::Value {
-    node_shape(number, author, Some(1_000 + number))
+    let mut node = node_shape(number, author, Some(1_000 + number));
+    node["isCrossRepository"] = (author == OTHER).into();
+    node
 }
 
 /// A change closing the given blueprint.
@@ -6055,4 +6057,2474 @@ fn a_window_the_newest_page_fills_reads_a_long_history_whole() {
     let got = got.expect("the queue answers");
     assert_eq!(whole_and_cut(&got), (vec!["1", "2"], vec![]));
     assert_eq!(aparts(&asked), 1);
+}
+
+/// An open issue with full texts and lists, as a page can give it: a long
+/// body and title, a hundred labels,
+/// parts, blockers, mentions and events, and ten closing changes of a
+/// hundred labels and fifty closing issues each. The events are the
+/// additions of its labels, or `renamed` changes of its title, which
+/// leave the labels to the ticket's own document.
+fn full_issue(number: u64, renamed: bool) -> serde_json::Value {
+    let title = "\u{10348}".repeat(256);
+    let here = serde_json::json!({"databaseId": 7001, "nameWithOwner": "acme/widget"});
+    let whole = serde_json::json!({"hasNextPage": false, "endCursor": null});
+    let hundred = |node: &dyn Fn(u64) -> serde_json::Value| (1..=100).map(node).collect::<Vec<_>>();
+    let label = |n: u64| {
+        serde_json::json!({"id": format!("LA_kwDOlabel{n}"),
+            "name": format!("{}{n}", "\u{10348}".repeat(47))})
+    };
+    let events = hundred(&|n| {
+        let (at, mark) = ("2026-01-02T03:04:05Z", label(n));
+        match renamed {
+            true => retitled(&title, &title, at),
+            false => marked(
+                mark["name"].as_str().unwrap(),
+                mark["id"].as_str().unwrap(),
+                at,
+                false,
+            ),
+        }
+    });
+    let closers = (1..=10)
+        .map(|n| {
+            let mut change = closer(5000 + n, "OPEN", number);
+            change["title"] = title.clone().into();
+            change["labels"] = serde_json::json!({"totalCount": 100, "nodes": hundred(&label)});
+            change["closingIssuesReferences"] = serde_json::json!({"totalCount": 50,
+                "nodes": (0..50).map(|n| serde_json::json!({"number": number + n,
+                    "repository": here})).collect::<Vec<_>>()});
+            change
+        })
+        .collect();
+    let mut node = queue_node(
+        number,
+        serde_json::json!({"totalCount": 100, "nodes": hundred(&label)}),
+        events_of(events),
+        closers_of(closers),
+        None,
+        None,
+    );
+    node["title"] = title.clone().into();
+    node["body"] = full_text().into();
+    node["comments"]["totalCount"] = 1.into();
+    node["blockedBy"] = serde_json::json!({"totalCount": 100, "nodes": hundred(&|n|
+        serde_json::json!({"number": 6000 + n, "state": "OPEN", "repository": here}))});
+    node["subIssues"] = serde_json::json!({"totalCount": 100, "pageInfo": whole,
+        "nodes": hundred(&|n| serde_json::json!({"number": 7000 + n, "title": title,
+            "url": format!("https://github.com/acme/widget/issues/{}", 7000 + n),
+            "state": "OPEN", "repository": here}))});
+    node["mentions"] = serde_json::json!({"totalCount": 100, "pageInfo": whole,
+        "nodes": hundred(&|n| serde_json::json!({"__typename": "CrossReferencedEvent",
+            "source": {"__typename": "PullRequest", "number": 8000 + n, "repository": here}}))});
+    node
+}
+
+/// The site of the open work over `all`: each page as its question asks
+/// it, and under a notes twin the newest comment of each issue with a
+/// long text.
+fn work_site(all: Vec<serde_json::Value>) -> impl FnMut(&Outbound) -> Result<Answer, Error> {
+    move |request| {
+        let (operation, words) = question(request);
+        let (mut nodes, more, next) = part(&all, &words, "cursor", 25);
+        if operation.ends_with("Notes") {
+            assert_eq!(words["notes"], "1", "the fewest notes a twin is asked");
+            for node in &mut nodes {
+                let count = node["comments"]["totalCount"].as_u64().unwrap_or_default();
+                let note = serde_json::json!({"databaseId": 1, "body": full_text(),
+                    "author": null, "createdAt": "2026-01-02T03:04:05Z",
+                    "lastEditedAt": null, "editor": null});
+                node["comments"] = serde_json::json!({"totalCount": count,
+                    "pageInfo": {"hasPreviousPage": false, "startCursor": null},
+                    "nodes": vec![note; count.min(1) as usize]});
+            }
+        }
+        sent(queue_marked(
+            &nodes,
+            all.len() as u64,
+            more,
+            next.as_deref(),
+        ))
+    }
+}
+
+/// The page sizes the open work was asked at, in order.
+fn work_sizes(asked: &[Outbound]) -> Vec<u64> {
+    let size = |words: &serde_json::Value| words["first"].as_str().map(|n| n.parse().unwrap());
+    asked
+        .iter()
+        .map(|request| size(&question(request).1).unwrap_or(25))
+        .collect()
+}
+
+/// The ask of the open work with its history and its changes beside it.
+fn listed_ask() -> wit_site::BoardAsk {
+    open_work_asks().swap_remove(0).2
+}
+
+/// Full open issues: where the standing page is too large, the smaller
+/// pages after it name them all, in order, none twice and none lost. The
+/// smallest page holds any five issues, by the component's own measure.
+#[test]
+fn full_open_issues_come_back_by_smaller_pages() {
+    let five: Vec<_> = (1..=5)
+        .map(|n| {
+            let mut node = full_issue(n, true);
+            let person =
+                serde_json::json!({"__typename": "User", "login": "u".repeat(39), "databaseId": 1});
+            node["comments"] = serde_json::json!({"totalCount": 1,
+                "pageInfo": {"hasPreviousPage": false, "startCursor": null},
+                "nodes": [{"databaseId": 1, "body": full_text(), "author": person,
+                    "createdAt": "2026-01-02T03:04:05Z", "lastEditedAt": null, "editor": person}]});
+            node
+        })
+        .collect();
+    let page = queue_marked(&five, 5, false, None);
+    assert!(too_large(&page).is_none(), "five fit the smallest page");
+    let all: Vec<_> = (1..=12).map(|n| full_issue(n, false)).collect();
+    let (got, asked) = answering("board.open_work", work_site(all), || {
+        Board::default().open_work(listed_ask(), 1000)
+    });
+    let got = got.expect("the whole queue");
+    let want: Vec<_> = (1..=12).map(|n: u64| n.to_string()).collect();
+    assert_eq!(keys_of(&got.items), want);
+    for (key, item) in &got.items {
+        assert!(item.is_ok() || unread_of(item, Unread::Cut), "{key:?}");
+    }
+    // Each page after a small one opens one size above it.
+    assert_eq!(work_sizes(&asked), [25, 12, 6, 12]);
+}
+
+/// The page after one that answered small opens one size above it, and is
+/// the standing document again at the 25.
+#[test]
+fn the_open_work_returns_to_the_larger_page_after_a_smaller_one() {
+    let plain = |n| queue_node(n, no_labels(), no_events(), no_closers(), None, None);
+    let all: Vec<_> = (1..=20)
+        .map(|n| full_issue(n, false))
+        .chain((21..=90).map(plain))
+        .collect();
+    let (got, asked) = answering("board.open_work", work_site(all), || {
+        Board::default().open_work(listed_ask(), 1000)
+    });
+    let got = got.expect("the whole queue");
+    let want: Vec<_> = (1..=90).map(|n: u64| n.to_string()).collect();
+    assert_eq!(keys_of(&got.items), want);
+    assert_eq!(
+        work_sizes(&asked),
+        [25, 12, 6, 12, 6, 12, 6, 12, 25, 25, 25]
+    );
+    let last = asked.last().map(|request| question(request).0);
+    assert_eq!(last.as_deref(), Some("OpenWorkEventsChanges"));
+}
+
+/// An answer too large at the smallest page is the error of the read,
+/// recorded once, and each size is asked once.
+#[test]
+fn open_work_too_large_at_the_smallest_page_is_an_error() {
+    let handle = Board::default();
+    let (got, asked) = answering(
+        "board.open_work",
+        |_| Err(Error::TooLarge),
+        || handle.open_work(listed_ask(), 1000),
+    );
+    assert!(unread_of(&got, Unread::TooLarge), "{got:?}");
+    assert_eq!(work_sizes(&asked), [25, 12, 6, 5]);
+    assert_eq!(Board::take_reports(&handle).len(), 1);
+}
+
+/// A plain open issue with a body of `size` bytes, its labels those named.
+fn sized_issue(number: u64, size: usize, labels: &[(&str, &str)]) -> serde_json::Value {
+    let mut node = queue_node(
+        number,
+        labels_of(labels),
+        events_of(
+            labels
+                .iter()
+                .map(|(name, id)| marked(name, id, "2026-01-02T03:04:05Z", false))
+                .collect(),
+        ),
+        no_closers(),
+        None,
+        None,
+    );
+    node["title"] = "A title of an ordinary length, some fifty letters".into();
+    node["body"] = "b".repeat(size).into();
+    node
+}
+
+/// The open work over `all` under a bound of so many: the numbers answered
+/// whole and those cut, in the order of the answer, which names every issue
+/// once, and the room of it. The answer is under both of the host's bounds:
+/// the whole answer it takes, and what it lifts of one.
+fn work_told(all: Vec<serde_json::Value>, bound: u32) -> (Vec<u64>, Vec<u64>, usize) {
+    use crate::answer_size::{held, Room, CUT_ROOM, LIST_ROOM};
+    let want: Vec<_> = (1..=all.len()).map(|n| n.to_string()).collect();
+    let (got, _) = answering("board.open_work", work_site(all), || {
+        Board::default().open_work(listed_ask(), bound)
+    });
+    let got = got.expect("the queue answers");
+    assert_eq!(keys_of(&got.items), want, "the order of the pages");
+    let place = std::mem::size_of_val(&got.items[0]) + 8;
+    let (mut whole, mut cut) = (Vec::new(), Vec::new());
+    let (mut room, mut lifted) = (0, 0);
+    for (at, (key, item)) in got.items.iter().enumerate() {
+        room += CUT_ROOM;
+        lifted += place;
+        match item {
+            Ok(work) => {
+                room += held(work);
+                lifted += work.lifted();
+                whole.push(at as u64 + 1);
+            }
+            Err(_) => {
+                assert!(unread_of(item, Unread::Cut), "{key:?}");
+                cut.push(at as u64 + 1);
+            }
+        }
+    }
+    eprintln!(
+        "{} issues: {} whole, {} cut, room {room}, lifted {lifted}",
+        want.len(),
+        whole.len(),
+        cut.len()
+    );
+    assert!(room <= LIST_ROOM, "{room}");
+    assert!(lifted < 22_369_621, "{lifted}");
+    (whole, cut, room)
+}
+
+/// The label of the factory's own that approves an issue.
+fn own_label() -> String {
+    crate::table::mark_name(&wit_site::Mark::Act(world::Act::Approve))
+}
+
+/// Full open issues that fill the room of one answer are all whole. One
+/// byte more of text, and the greatest of them with no mark of the
+/// factory's own is its own cut, the later of two alike; the greatest of
+/// all, which has such a mark, and every short one stay.
+#[test]
+fn open_issues_past_the_room_of_one_answer_are_each_cut_alone() {
+    use crate::answer_size::LIST_ROOM;
+    let own = own_label();
+    let full = |n: u64| {
+        let mut node = full_issue(n, false);
+        if n == 5 {
+            for list in ["labels", "events"] {
+                let label = match list {
+                    "labels" => &mut node[list]["nodes"][0],
+                    _ => &mut node[list]["nodes"][0]["label"],
+                };
+                label["name"] = own.as_str().into();
+            }
+        } else {
+            node["body"] = "\u{10348}".repeat(65_000).into();
+        }
+        node
+    };
+    let (_, _, one) = work_told(vec![full_issue(1, false)], 1000);
+    let count = (LIST_ROOM / one - 1) as u64;
+    let left = LIST_ROOM - count as usize * one;
+    let pads = left / 393_216 + 1;
+    let list = |bytes: usize| {
+        let mut all: Vec<_> = (1..=count).map(full).collect();
+        for at in 0..pads {
+            let own = bytes / pads + usize::from(at == 0) * (bytes % pads);
+            let mut node = sized_issue(all.len() as u64 + 1, 0, &[]);
+            assert!((0x1_0000..=4 * 65_536).contains(&own), "{own}");
+            node["body"] = ("\u{10348}".repeat(own / 4) + &"b".repeat(own % 4)).into();
+            all.push(node);
+        }
+        for _ in 0..5 {
+            all.push(sized_issue(all.len() as u64 + 1, 10, &[]));
+        }
+        all
+    };
+    let least = pads * 0x1_0000;
+    let (_, cut, short) = work_told(list(least), 1000);
+    assert!(cut.is_empty());
+    // The answer gives each byte of a text twice.
+    let most = least + (LIST_ROOM - short) / 2;
+    let (whole, cut, room) = work_told(list(most), 1000);
+    assert_eq!((whole.len(), cut.len()), (count as usize + pads + 5, 0));
+    assert!(LIST_ROOM - room < 2, "{room}: the room is filled");
+    assert!(room < 16_777_216, "the whole answer the host takes");
+    let (_, cut, _) = work_told(list(most + 1), 1000);
+    assert_eq!(cut, [count]);
+}
+
+/// An issue with a mark of the factory's own keeps its room before the
+/// others, though its text is longer than theirs.
+#[test]
+fn the_factorys_own_issues_are_answered_before_the_others() {
+    let own = own_label();
+    let all: Vec<_> = (1..=1000)
+        .map(|n| match n {
+            950 => sized_issue(n, 60_000, &[(own.as_str(), "L1")]),
+            _ => sized_issue(n, 10_000, &[("of the project", "L2")]),
+        })
+        .collect();
+    let (whole, cut, _) = work_told(all, 1000);
+    assert!(whole.contains(&950));
+    assert!(!cut.is_empty());
+}
+
+/// Ordinary issues are all whole, a thousand of them too.
+#[test]
+fn a_thousand_ordinary_open_issues_are_all_whole() {
+    for count in [150, 300, 1000] {
+        let all: Vec<_> = (1..=count)
+            .map(|n| sized_issue(n, 2048, &[("bug", "L1")]))
+            .collect();
+        let (whole, cut, _) = work_told(all, 1000);
+        assert_eq!((whole.len() as u64, cut), (count, vec![]));
+    }
+}
+
+/// A thousand issues whose texts are past the room, read under a bound of a
+/// thousand: the list is read to its end and names them all in their order,
+/// every short one stays, the room is filled, and the others are each cut
+/// alone.
+#[test]
+fn open_issues_with_longer_texts_fill_the_room_with_the_short_ones() {
+    use crate::answer_size::LIST_ROOM;
+    let all: Vec<_> = (1..=1000)
+        .map(|n| sized_issue(n, if n % 10 == 0 { 200 } else { 10_000 }, &[("bug", "L1")]))
+        .collect();
+    let (whole, cut, room) = work_told(all, 1000);
+    assert_eq!(whole.len() + cut.len(), 1000);
+    assert!(
+        !cut.is_empty() && cut.iter().all(|n| n % 10 != 0),
+        "{cut:?}"
+    );
+    assert!(LIST_ROOM - room < 30_000, "{room}: one more has no room");
+}
+
+/// Notes read apart from the page take their room as they are read: the
+/// issues whose notes have none beside the ones before them are each cut
+/// alone.
+#[test]
+fn open_issues_whose_notes_have_no_room_are_each_cut_alone() {
+    let project = Project::of(20, []);
+    let site = move |request: &Outbound| {
+        let (operation, words) = question_of(request);
+        if operation != "OneTicketNotes" {
+            return project.answer(request);
+        }
+        let no = words["number"].as_str().unwrap().parse().unwrap();
+        let notes = (0..10)
+            .map(|n| a_note(no * 100 + n, &full_text()))
+            .collect();
+        reply(twin_answer(no, notes_conn(notes, 10, false, None)))
+    };
+    let (got, asked) = answering("board.open_work", site, || {
+        Board::default().open_work(every_note(), 1000)
+    });
+    let got = got.expect("the queue answers");
+    assert_eq!(aparts(&asked), 20);
+    assert_eq!(keys_of(&got.items), numbers(1..=20));
+    let (whole, cut) = whole_and_cut(&got);
+    assert_eq!(whole, numbers(1..=3), "a note gives its text twice");
+    assert_eq!(cut.len(), 17);
+}
+
+/// Issues of many short parts take more of what the host lifts than of what
+/// it writes, and are held to that.
+#[test]
+fn open_issues_of_many_short_parts_are_held_to_what_the_host_lifts() {
+    let names: Vec<_> = (1..=100)
+        .map(|n| (format!("l{n}"), format!("L{n}")))
+        .collect();
+    let labels: Vec<_> = names
+        .iter()
+        .map(|(n, id)| (n.as_str(), id.as_str()))
+        .collect();
+    let all: Vec<_> = (1..=1500).map(|n| sized_issue(n, 10, &labels)).collect();
+    let (whole, cut, _) = work_told(all, u32::MAX);
+    assert!(!whole.is_empty() && !cut.is_empty());
+}
+
+/// The open work gives the text of an issue whole, its markers in it, as
+/// its blueprint's; the ticket beside it names no such text, whether its
+/// history came with the page or from its own document.
+#[test]
+fn open_work_gives_an_issues_text_once_whole_with_its_markers() {
+    let text = "Wait.\n\n<!-- tehas:blocked by=3 -->";
+    let mut all = vec![sized_issue(1, 1, &[("bug", "L1")])];
+    all[0]["body"] = text.into();
+    let (got, _) = answering("board.open_work", work_site(all), || {
+        Board::default().open_work(listed_ask(), 10)
+    });
+    let got = got.expect("the queue answers");
+    let work = got.items[0].1.as_ref().expect("whole");
+    assert_eq!(work.ticket.raw, None);
+    assert_eq!(work.blueprints[0].raw.as_deref(), Some(text));
+    let (got, asked) = Project::of(1, [(1, 2)]).read(&Board::default(), poll_ask());
+    let got = got.expect("the queue answers");
+    let work = got.items[0].1.as_ref().expect("whole");
+    assert_eq!(aparts(&asked), 2, "its history came apart");
+    assert_eq!(work.ticket.raw, None);
+    assert!(work.blueprints[0].raw.is_some());
+}
+
+/// The bytes the host writes a value in: a head before each text, list and
+/// record, longer for a longer one, and each field after its name.
+fn written(value: &serde_json::Value) -> usize {
+    use serde_json::Value;
+    let head = |n: u64| match n {
+        0..=23 => 1,
+        24..=0xff => 2,
+        0x100..=0xffff => 3,
+        0x1_0000..=0xffff_ffff => 5,
+        _ => 9,
+    };
+    let text = |t: &str| head(t.len() as u64) + t.len();
+    match value {
+        Value::Null | Value::Bool(_) => 1,
+        Value::Number(n) => head(n.as_i64().expect("a whole number").unsigned_abs()),
+        Value::String(t) => text(t),
+        Value::Array(all) => head(all.len() as u64) + all.iter().map(written).sum::<usize>(),
+        Value::Object(all) => {
+            let fields = all.iter().map(|(name, value)| text(name) + written(value));
+            head(all.len() as u64) + fields.sum::<usize>()
+        }
+    }
+}
+
+/// The room counted for an item is never under the answer that is written
+/// of it: the ports' own value of the same issue, as its fields by name,
+/// is no longer, and the count is no great way over it.
+#[test]
+fn the_room_counted_is_never_under_the_answer_written() {
+    use crate::answer_size::Room;
+    let label = crate::table::mark_name(&wit_site::Mark::Act(world::Act::Approve));
+    let node = sized_issue(
+        7,
+        300,
+        &[(label.as_str(), "LA_1"), ("of the project", "LA_2")],
+    );
+    let title = node["title"].as_str().unwrap().to_string();
+    let (got, _) = answering("board.open_work", work_site(vec![node]), || {
+        Board::default().open_work(listed_ask(), 10)
+    });
+    let got = got.expect("the queue answers");
+    let item = got.items[0].1.as_ref().expect("whole");
+    let at = tehas_ports::At::new(1_767_323_045);
+    let link = tehas_ports::WebLink::new(item.ticket.digest.link.clone()).unwrap();
+    let revision = tehas_ports::Revision::new(item.ticket.digest.revision.clone());
+    let number = std::num::NonZeroU64::new(7).unwrap();
+    let mut digest = tehas_ports::TicketDigest::new(
+        tehas_ports::TicketKey::Number(number),
+        tehas_ports::TicketState::Open,
+        at,
+        at,
+        revision.clone(),
+        link.clone(),
+    );
+    let marks = [
+        tehas_ports::Mark::Act(tehas_ports::Act::Approve),
+        tehas_ports::Mark::Project(tehas_ports::MarkName::new("of the project").unwrap()),
+    ];
+    let ids = ["LA_1", "LA_2"].map(tehas_ports::MarkId::new);
+    digest.title = title.clone();
+    digest.marks = marks.to_vec();
+    digest.labels = item.ticket.digest.labels.clone();
+    let stable = item.ticket.digest.stable_id.clone();
+    digest.stable_id = stable.map(|id| tehas_ports::StableId::new(id).unwrap());
+    digest.url = item.ticket.digest.url.as_ref().map(|_| link.clone());
+    let mut dave = tehas_ports::Account::new(
+        tehas_ports::Realm::CodeHost,
+        tehas_ports::Login::new("dave"),
+        tehas_ports::AccountKind::Unknown,
+    );
+    dave.id = Some(tehas_ports::AccountId::new("104"));
+    let mut ticket = tehas_ports::Ticket::new(digest);
+    ticket.text = item.ticket.text.clone();
+    ticket.raw = item.ticket.raw.clone();
+    ticket.history.items = marks
+        .iter()
+        .zip(ids)
+        .map(|(mark, id)| {
+            let mut event =
+                tehas_ports::TicketEvent::new(tehas_ports::Happened::Marked(mark.clone()));
+            (event.by, event.at) = (Some(dave.clone()), Some(at));
+            event.mark_id = Some(id);
+            event
+        })
+        .collect();
+    assert_eq!(item.ticket.history.items.len(), 2);
+    let mut blueprint = tehas_ports::Blueprint::new(
+        tehas_ports::BlueprintNo::new(7).unwrap(),
+        at,
+        revision,
+        link,
+    );
+    blueprint.title = title;
+    blueprint.body = item.blueprints[0].body.clone();
+    blueprint.raw = item.blueprints[0].raw.clone();
+    let mut work = tehas_ports::WorkItem::new(ticket);
+    work.blueprints = vec![blueprint];
+    let written = written(&serde_json::to_value(&work).unwrap());
+    let counted = item.room();
+    eprintln!("{counted} counted, {written} written");
+    assert!(counted >= written, "{counted} under {written}");
+    assert!(counted < written * 5 / 4, "{counted} far over {written}");
+}
+
+// ------------------------------- the board beside a change of many links
+//
+// Change 2 is another account's, with more links or labels than the
+// document asks a page of; 1 and 3 are whole. A question other than the one
+// the law answers is refused, as a host that does not know it refuses it.
+
+/// A site that answers `operation` with `body` and refuses the rest.
+fn only(operation: &'static str, body: Vec<u8>) -> impl FnMut(&Outbound) -> Result<Answer, Error> {
+    move |request| match question(request).0 == operation {
+        true => sent(body.clone()),
+        false => links_site(request, 7001, &[]),
+    }
+}
+
+/// The three open changes of the list, change 2 made `many`.
+fn three_open(many: Many) -> Vec<serde_json::Value> {
+    (1..=3)
+        .map(|n| match n {
+            2 => many(node_by(n, OTHER), 7001),
+            _ => node_by(n, OWN),
+        })
+        .collect()
+}
+
+/// The changes `ask` answers over the three of the list.
+fn open_beside_many(
+    many: Many,
+    ask: wit_site::ChangeAsk,
+) -> Result<wit_site::WholeChangeItem, wit_site::Outcome> {
+    let mut nodes = three_open(many);
+    let operation = match ask.files {
+        Some(_) => "BoardPullsFiles",
+        None => "BoardPulls",
+    };
+    for node in nodes.iter_mut().filter(|_| ask.files.is_some()) {
+        node["files"] = files_page(1, false, None, 1);
+    }
+    let site = only(operation, pulls_body(nodes, 3, false, None));
+    answering("board.open_changes", site, || {
+        Board::default().open_changes(ask, 50)
+    })
+    .0
+}
+
+/// The numbers of the items, but for number 2.
+fn items_listed(items: &[wit_site::ChangeItem]) -> Vec<&str> {
+    beside_the_second(items.iter().map(|item| item.change.no.as_str()))
+}
+
+/// The closing changes of one ticket: 1 and 3 whole, and between them 2
+/// of another account made `many`, each in the state named.
+fn three_closing(many: Many, state: &str) -> serde_json::Value {
+    let nodes = (1..=3)
+        .map(|n| match n {
+            2 => many(change_by(closing_link(n, state), OTHER), 7001),
+            _ => change_by(closing_link(n, state), OWN),
+        })
+        .collect();
+    closers_of(nodes)
+}
+
+/// The numbers of the closing changes of a ticket, but for number 2, in
+/// their own order.
+fn closing_listed(work: &wit_site::WorkItem) -> Vec<&str> {
+    let mut numbers = listed(&work.changes.items);
+    numbers.sort_unstable();
+    numbers
+}
+
+/// Two open tickets with their closing changes: 11 with the three, 12
+/// with one whole change alone.
+fn open_work_beside_many(many: Many) -> wit_site::OpenWork {
+    let ticket =
+        |number, closers| queue_node(number, no_labels(), no_events(), closers, None, None);
+    let nodes = [
+        ticket(11, three_closing(many, "OPEN")),
+        ticket(12, closers_of(vec![closer(4, "OPEN", 12)])),
+    ];
+    let site = only("OpenWorkChanges", queue_body(&nodes, 2, false));
+    let ask = closers_board_ask(world::ChangeStates::Open, true, 10);
+    answering("board.open_work", site, || {
+        Board::default().open_work(ask, 50)
+    })
+    .0
+    .expect("the queue")
+}
+
+/// Two tickets of the closed list (`closed`) or of a target with their
+/// closing changes, 11 with the three and 12 with one whole change alone.
+fn twins_beside_many(
+    many: Many,
+    closed: bool,
+) -> wit_site::WholeTupleTicketKeyResultWorkItemOutcome {
+    let state = if closed { "CLOSED" } else { "OPEN" };
+    let mut first = twin_row(11, state, &[]);
+    first["closers"] = three_closing(many, "MERGED");
+    let rows = [first, twin_row(12, state, &[(4, "MERGED", None)])];
+    let body = queue_body(&rows, 2, false);
+    let ask = closers_board_ask(world::ChangeStates::Merged, false, 5);
+    let got = match closed {
+        true => answering(
+            "board.closed_work",
+            only("BoardClosedClosers", body),
+            || Board::default().closed_work(ask, 1_796_083_200, 5),
+        ),
+        false => answering(
+            "board.target_work",
+            only("BoardTargetClosers", body),
+            || Board::default().target_work(ask, "3".to_string(), 5),
+        ),
+    };
+    got.0.expect("the list")
+}
+
+/// Ticket 7 with its open closing changes, change 2 made `many`.
+fn ticket_beside_many(many: Many) -> Result<wit_site::WorkItem, wit_site::Outcome> {
+    let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+    let closers = serde_json::json!({"data": {"repository": {"databaseId": 7001, "s0": {
+        "number": 7, "closedByPullRequestsReferences": three_closing(many, "OPEN")}}}});
+    let mut turn = 0;
+    let site = move |request: &Outbound| {
+        turn += 1;
+        match turn {
+            1 => reply(issue.clone()),
+            2 => reply(beside_of(7)),
+            _ if question(request).0 == "IssuesWithClosers" => reply(closers.to_string().into()),
+            _ => links_site(request, 7001, &[]),
+        }
+    };
+    let ask = closers_board_ask(world::ChangeStates::Open, false, 5);
+    answering("board.work_item", site, || {
+        Board::default().work_item(wit_site::TicketKey::Number("7".to_string()), ask)
+    })
+    .0
+}
+
+/// The tickets of one question with their merged changes, each answered.
+type Several = Vec<(
+    wit_site::TicketKey,
+    Result<wit_site::WithCloser, wit_site::Outcome>,
+)>;
+
+/// Tickets 7 and 8 read together with the merged changes that closed
+/// them: 7 with the three, 8 with one whole change alone.
+fn several_beside_many(many: Many) -> Several {
+    let ticket = |number: u64, merged: serde_json::Value| {
+        serde_json::json!({
+            "number": number, "title": "Plan", "body": "", "state": "OPEN", "stateReason": null,
+            "url": format!("https://github.com/acme/widget/issues/{number}"),
+            "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-06T00:00:00Z",
+            "author": null, "issueType": null, "milestone": null,
+            "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closes": {"nodes": []},
+            "closedByPullRequestsReferences": merged,
+        })
+    };
+    let batch = serde_json::json!({"data": {"repository": {"databaseId": 7001,
+        "s0": ticket(7, three_closing(many, "MERGED")),
+        "s1": ticket(8, closers_of(vec![closing_link(4, "MERGED")]))}}});
+    let keys = ["7", "8"].map(|n| wit_site::TicketKey::Number(n.to_string()));
+    let site = only("IssuesWithClosers", batch.to_string().into());
+    answering("tickets.several_with_closers", site, || {
+        Tickets::default().several_with_closers(keys.to_vec())
+    })
+    .0
+}
+
+/// Fifty links and a hundred labels are whole on their pages: every read
+/// of the board below answers the three changes.
+#[test]
+fn a_change_of_full_pages_reads_whole_in_every_board_read() {
+    let items = open_beside_many(full_pages, changes_ask(None, None)).expect("the three changes");
+    let numbers: Vec<_> = items.iter().map(|item| item.change.no.as_str()).collect();
+    assert_eq!(numbers, ["1", "2", "3"]);
+    let three = |work: &wit_site::WorkItem| {
+        let mut numbers = closer_no(work);
+        numbers.sort_unstable();
+        assert_eq!(numbers, ["1", "2", "3"]);
+    };
+    let open = open_work_beside_many(full_pages);
+    three(open.items[0].1.as_ref().expect("the ticket"));
+    for closed in [true, false] {
+        let list = twins_beside_many(full_pages, closed);
+        three(list[0].1.as_ref().expect("the ticket"));
+    }
+    three(&ticket_beside_many(full_pages).expect("the ticket"));
+    let several = several_beside_many(full_pages);
+    let first = several[0].1.as_ref().expect("the ticket");
+    assert_eq!(numbers_of(&first.merged), ["1", "2", "3"]);
+}
+
+/// The open changes of the board stand beside one of fifty one links.
+#[test]
+fn the_boards_open_changes_stand_beside_one_of_many_links() {
+    let got = open_beside_many(many_links, changes_ask(None, None)).expect("the changes beside it");
+    assert_eq!(items_listed(&got), ["1", "3"]);
+}
+
+/// The open changes of the board stand beside one of a hundred and one labels.
+#[test]
+fn the_boards_open_changes_stand_beside_one_of_many_labels() {
+    let got =
+        open_beside_many(many_labels, changes_ask(None, None)).expect("the changes beside it");
+    assert_eq!(items_listed(&got), ["1", "3"]);
+}
+
+/// The open changes of the board with their files stand beside one of
+/// fifty one links.
+#[test]
+fn the_boards_open_changes_with_files_stand_beside_one_of_many_links() {
+    let got =
+        open_beside_many(many_links, changes_ask(Some(5), None)).expect("the changes beside it");
+    assert_eq!(items_listed(&got), ["1", "3"]);
+}
+
+/// The open changes of the board with their files stand beside one of
+/// a hundred and one labels.
+#[test]
+fn the_boards_open_changes_with_files_stand_beside_one_of_many_labels() {
+    let got =
+        open_beside_many(many_labels, changes_ask(Some(5), None)).expect("the changes beside it");
+    assert_eq!(items_listed(&got), ["1", "3"]);
+}
+
+/// The open changes of a named account are read from the board beside
+/// another account's of fifty one links, which the ask leaves out.
+#[test]
+fn the_boards_changes_of_an_account_stand_beside_anothers_of_many_links() {
+    let ask = change_ask(wit_site::ChangeFilter {
+        author: Some(world::Author::Account(OWN.to_string())),
+        ..change_filter(world::ChangeStates::Open)
+    });
+    let got = open_beside_many(many_links, ask).expect("the changes beside it");
+    let numbers: Vec<_> = got.iter().map(|item| item.change.no.as_str()).collect();
+    assert_eq!(numbers, ["1", "3"]);
+}
+
+/// The open changes of a named account are read from the board beside
+/// another account's of a hundred and one labels, which the ask leaves out.
+#[test]
+fn the_boards_changes_of_an_account_stand_beside_anothers_of_many_labels() {
+    let ask = change_ask(wit_site::ChangeFilter {
+        author: Some(world::Author::Account(OWN.to_string())),
+        ..change_filter(world::ChangeStates::Open)
+    });
+    let got = open_beside_many(many_labels, ask).expect("the changes beside it");
+    let numbers: Vec<_> = got.iter().map(|item| item.change.no.as_str()).collect();
+    assert_eq!(numbers, ["1", "3"]);
+}
+
+/// The changes the board reads by their numbers are cut with one of
+/// fifty one links.
+#[test]
+fn the_boards_numbered_changes_are_cut_with_one_of_many_links() {
+    let site = |request: &Outbound| {
+        let (name, words) = question(request);
+        let at = words["number"]
+            .as_str()
+            .and_then(|n| n.parse::<usize>().ok());
+        match (name.as_str(), at) {
+            ("BoardOnePull", Some(n)) => {
+                reply(one_change_body(three_open(many_links)[n - 1].clone()))
+            }
+            _ => Err(Error::Refused(Rule::Route)),
+        }
+    };
+    let ask = change_ask(wit_site::ChangeFilter {
+        numbers: vec!["1".to_string(), "2".to_string(), "3".to_string()],
+        ..change_filter(world::ChangeStates::All)
+    });
+    let (got, _) = answering("board.open_changes", site, || {
+        Board::default().open_changes(ask, 50)
+    });
+    assert!(matches!(
+        got,
+        Err(wit_site::Outcome::Unread(world::Unread::Cut))
+    ));
+}
+
+/// The changes the board reads by their numbers are cut with one of
+/// a hundred and one labels.
+#[test]
+fn the_boards_numbered_changes_are_cut_with_one_of_many_labels() {
+    let site = |request: &Outbound| {
+        let (name, words) = question(request);
+        let at = words["number"]
+            .as_str()
+            .and_then(|n| n.parse::<usize>().ok());
+        match (name.as_str(), at) {
+            ("BoardOnePull", Some(n)) => {
+                reply(one_change_body(three_open(many_labels)[n - 1].clone()))
+            }
+            _ => Err(Error::Refused(Rule::Route)),
+        }
+    };
+    let ask = change_ask(wit_site::ChangeFilter {
+        numbers: vec!["1".to_string(), "2".to_string(), "3".to_string()],
+        ..change_filter(world::ChangeStates::All)
+    });
+    let (got, _) = answering("board.open_changes", site, || {
+        Board::default().open_changes(ask, 50)
+    });
+    assert!(matches!(
+        got,
+        Err(wit_site::Outcome::Unread(world::Unread::Cut))
+    ));
+}
+
+/// An open ticket answers with its closing changes, one of them of
+/// fifty one links.
+#[test]
+fn an_open_ticket_stands_with_its_changes_beside_one_of_many_links() {
+    let got = open_work_beside_many(many_links);
+    let work = got.items[0].1.as_ref().expect("the ticket");
+    assert_eq!(closing_listed(work), ["1", "3"]);
+}
+
+/// An open ticket answers with its closing changes, one of them of
+/// a hundred and one labels.
+#[test]
+fn an_open_ticket_stands_with_its_changes_beside_one_of_many_labels() {
+    let got = open_work_beside_many(many_labels);
+    let work = got.items[0].1.as_ref().expect("the ticket");
+    assert_eq!(closing_listed(work), ["1", "3"]);
+}
+
+/// An open ticket answers beside one with a closing change of
+/// fifty one links.
+#[test]
+fn an_open_ticket_stands_beside_a_ticket_with_a_change_of_many_links() {
+    let got = open_work_beside_many(many_links);
+    let work = got.items[1].1.as_ref().expect("the ticket beside it");
+    assert_eq!(closing_listed(work), ["4"]);
+}
+
+/// An open ticket answers beside one with a closing change of
+/// a hundred and one labels.
+#[test]
+fn an_open_ticket_stands_beside_a_ticket_with_a_change_of_many_labels() {
+    let got = open_work_beside_many(many_labels);
+    let work = got.items[1].1.as_ref().expect("the ticket beside it");
+    assert_eq!(closing_listed(work), ["4"]);
+}
+
+/// A ticket of the closed list answers with its closing changes, one of
+/// them of fifty one links.
+#[test]
+fn a_closed_ticket_stands_with_its_changes_beside_one_of_many_links() {
+    let got = twins_beside_many(many_links, true);
+    let work = got[0].1.as_ref().expect("the ticket");
+    assert_eq!(closing_listed(work), ["1", "3"]);
+}
+
+/// A ticket of the closed list answers with its closing changes, one of
+/// them of a hundred and one labels.
+#[test]
+fn a_closed_ticket_stands_with_its_changes_beside_one_of_many_labels() {
+    let got = twins_beside_many(many_labels, true);
+    let work = got[0].1.as_ref().expect("the ticket");
+    assert_eq!(closing_listed(work), ["1", "3"]);
+}
+
+/// A ticket of the closed list answers beside one with a closing change
+/// of fifty one links.
+#[test]
+fn a_closed_ticket_stands_beside_a_ticket_with_a_change_of_many_links() {
+    let got = twins_beside_many(many_links, true);
+    let work = got[1].1.as_ref().expect("the ticket beside it");
+    assert_eq!(closing_listed(work), ["4"]);
+}
+
+/// A ticket of the closed list answers beside one with a closing change
+/// of a hundred and one labels.
+#[test]
+fn a_closed_ticket_stands_beside_a_ticket_with_a_change_of_many_labels() {
+    let got = twins_beside_many(many_labels, true);
+    let work = got[1].1.as_ref().expect("the ticket beside it");
+    assert_eq!(closing_listed(work), ["4"]);
+}
+
+/// A ticket of a target answers with its closing changes, one of them of
+/// fifty one links.
+#[test]
+fn a_targets_ticket_stands_with_its_changes_beside_one_of_many_links() {
+    let got = twins_beside_many(many_links, false);
+    let work = got[0].1.as_ref().expect("the ticket");
+    assert_eq!(closing_listed(work), ["1", "3"]);
+}
+
+/// A ticket of a target answers with its closing changes, one of them of
+/// a hundred and one labels.
+#[test]
+fn a_targets_ticket_stands_with_its_changes_beside_one_of_many_labels() {
+    let got = twins_beside_many(many_labels, false);
+    let work = got[0].1.as_ref().expect("the ticket");
+    assert_eq!(closing_listed(work), ["1", "3"]);
+}
+
+/// A ticket of a target answers beside one with a closing change of
+/// fifty one links.
+#[test]
+fn a_targets_ticket_stands_beside_a_ticket_with_a_change_of_many_links() {
+    let got = twins_beside_many(many_links, false);
+    let work = got[1].1.as_ref().expect("the ticket beside it");
+    assert_eq!(closing_listed(work), ["4"]);
+}
+
+/// A ticket of a target answers beside one with a closing change of
+/// a hundred and one labels.
+#[test]
+fn a_targets_ticket_stands_beside_a_ticket_with_a_change_of_many_labels() {
+    let got = twins_beside_many(many_labels, false);
+    let work = got[1].1.as_ref().expect("the ticket beside it");
+    assert_eq!(closing_listed(work), ["4"]);
+}
+
+/// A ticket of several answers with the merged changes that closed it,
+/// one of them of fifty one links.
+#[test]
+fn a_ticket_of_several_stands_with_its_changes_beside_one_of_many_links() {
+    let got = several_beside_many(many_links);
+    let work = got[0].1.as_ref().expect("the ticket");
+    assert_eq!(beside_the_second(numbers_of(&work.merged)), ["1", "3"]);
+}
+
+/// A ticket of several answers with the merged changes that closed it,
+/// one of them of a hundred and one labels.
+#[test]
+fn a_ticket_of_several_stands_with_its_changes_beside_one_of_many_labels() {
+    let got = several_beside_many(many_labels);
+    let work = got[0].1.as_ref().expect("the ticket");
+    assert_eq!(beside_the_second(numbers_of(&work.merged)), ["1", "3"]);
+}
+
+/// A ticket of several answers beside one with a merged change of
+/// fifty one links.
+#[test]
+fn a_ticket_of_several_stands_beside_a_ticket_with_a_change_of_many_links() {
+    let got = several_beside_many(many_links);
+    let work = got[1].1.as_ref().expect("the ticket beside it");
+    assert_eq!(beside_the_second(numbers_of(&work.merged)), ["4"]);
+}
+
+/// A ticket of several answers beside one with a merged change of
+/// a hundred and one labels.
+#[test]
+fn a_ticket_of_several_stands_beside_a_ticket_with_a_change_of_many_labels() {
+    let got = several_beside_many(many_labels);
+    let work = got[1].1.as_ref().expect("the ticket beside it");
+    assert_eq!(beside_the_second(numbers_of(&work.merged)), ["4"]);
+}
+
+/// One ticket answers with its closing changes, one of them of
+/// fifty one links.
+#[test]
+fn one_ticket_stands_with_its_changes_beside_one_of_many_links() {
+    let work = ticket_beside_many(many_links).expect("the ticket");
+    assert_eq!(closing_listed(&work), ["1", "3"]);
+}
+
+/// One ticket answers with its closing changes, one of them of
+/// a hundred and one labels.
+#[test]
+fn one_ticket_stands_with_its_changes_beside_one_of_many_labels() {
+    let work = ticket_beside_many(many_labels).expect("the ticket");
+    assert_eq!(closing_listed(&work), ["1", "3"]);
+}
+
+// ------------------------------- the links of a change past its first page
+
+/// The board's open changes `nodes` under `ask`, the links of `held` given
+/// where they are asked, and whose links were asked.
+fn board_linked(
+    nodes: Vec<serde_json::Value>,
+    held: Vec<(u64, u64)>,
+    ask: wit_site::ChangeAsk,
+) -> (
+    Result<wit_site::WholeChangeItem, wit_site::Outcome>,
+    Vec<u64>,
+) {
+    board_bound(nodes, held, ask, 50)
+}
+
+/// [`board_linked`] with the bound of the ask.
+fn board_bound(
+    nodes: Vec<serde_json::Value>,
+    held: Vec<(u64, u64)>,
+    ask: wit_site::ChangeAsk,
+    bound: u32,
+) -> (
+    Result<wit_site::WholeChangeItem, wit_site::Outcome>,
+    Vec<u64>,
+) {
+    let site = move |request: &Outbound| {
+        let (name, words) = question(request);
+        match name.as_str() {
+            "BoardPulls" => sent(pulls_body(nodes.clone(), nodes.len() as u64, false, None)),
+            "BoardOnePull" => {
+                let at: usize = words["number"].as_str().unwrap().parse().unwrap();
+                sent(one_change_body(nodes[at - 1].clone()))
+            }
+            _ => links_site(request, 7001, &held),
+        }
+    };
+    let (got, asked) = answering("board.open_changes", site, || {
+        Board::default().open_changes(ask, bound)
+    });
+    (got, links_asked(&asked))
+}
+
+/// The three open changes of the board, change 2 another account's of
+/// `links` links, the first of them the ones changes 1 and 3 close.
+fn board_three(links: u64) -> Vec<serde_json::Value> {
+    (1..=3)
+        .map(|n| match n {
+            2 => closing(node_by(n, OTHER), 7001, links),
+            _ => node_by(n, OWN),
+        })
+        .collect()
+}
+
+/// A change of many links stands among the siblings of the changes that
+/// close a blueprint it closes, with the links that were read.
+#[test]
+fn a_change_of_many_links_stands_among_the_siblings_of_the_others() {
+    let of = |each| {
+        let ask = changes_ask(None, Some(each));
+        board_linked(board_three(51), vec![(2, 51)], ask)
+    };
+    let (got, asked) = of(5);
+    let got = got.expect("the changes");
+    let numbers: Vec<_> = got.iter().map(|item| item.change.no.as_str()).collect();
+    assert_eq!((numbers, asked), (vec!["1", "2", "3"], vec![2]));
+    for item in got.iter().filter(|item| item.change.no != "2") {
+        assert_eq!(numbers_of(&item.siblings), ["2"]);
+        assert_eq!(item.siblings[0].closes.len(), 51);
+    }
+    // It counts for the bound of the siblings too.
+    assert!(unread_of(&of(1).0, Unread::Cut));
+}
+
+/// A change the board reads by its number is whole where its links are
+/// given.
+#[test]
+fn a_numbered_change_of_the_board_is_read_with_all_its_links() {
+    let ask = change_ask(wit_site::ChangeFilter {
+        numbers: vec!["2".to_string()],
+        ..change_filter(world::ChangeStates::All)
+    });
+    let (got, asked) = board_linked(board_three(51), vec![(2, 51)], ask);
+    let got = got.expect("the change");
+    assert_eq!((got[0].change.closes.len(), asked), (51, vec![2]));
+}
+
+/// Two open tickets that one change of `links` links closes, each with that
+/// change alone, and whose links were asked.
+fn two_tickets_of_one_change(links: u64) -> (wit_site::OpenWork, Vec<u64>) {
+    let change = || closing(change_by(closing_link(2, "OPEN"), OTHER), 7001, links);
+    let nodes = [11, 12].map(|number| {
+        let closers = closers_of(vec![change()]);
+        queue_node(number, no_labels(), no_events(), closers, None, None)
+    });
+    let body = queue_body(&nodes, 2, false);
+    let site = move |request: &Outbound| match question(request).0.as_str() {
+        "OpenWorkChanges" => sent(body.clone()),
+        _ => links_site(request, 7001, &[(2, links)]),
+    };
+    let ask = closers_board_ask(world::ChangeStates::Open, true, 10);
+    let (got, asked) = answering("board.open_work", site, || {
+        Board::default().open_work(ask, 50)
+    });
+    (got.expect("the queue"), links_asked(&asked))
+}
+
+/// A change that closes two tickets of one read is asked for its links
+/// once, and both tickets have it whole.
+#[test]
+fn a_change_under_two_tickets_is_asked_for_its_links_once() {
+    let (got, asked) = two_tickets_of_one_change(51);
+    for (_, item) in &got.items {
+        let changes = &item.as_ref().expect("the ticket").changes;
+        assert_eq!(numbers_of(&changes.items), ["2"]);
+        assert_eq!((changes.items[0].closes.len(), changes.more), (51, false));
+    }
+    assert_eq!(asked, [2]);
+}
+
+/// A change left out of two tickets of the queue, which has open changes
+/// alone, is no word of either that there are more.
+#[test]
+fn two_open_tickets_stand_without_a_change_that_was_left_out() {
+    let (got, asked) = two_tickets_of_one_change(501);
+    for (_, item) in &got.items {
+        let changes = &item.as_ref().expect("the ticket").changes;
+        assert!(changes.items.is_empty() && !changes.more, "{changes:?}");
+    }
+    assert!(asked.is_empty(), "{asked:?}");
+}
+
+/// The questions for links take what the board's own requests leave of the
+/// call: past eight of those no change of many links is asked, and the
+/// others stand, to the last request of the call.
+#[test]
+fn the_questions_for_links_take_what_the_boards_own_pages_leave() {
+    // One page of the list, and the pages of files past the first of each.
+    for (pages, whole) in [([5, 4], 4), ([5, 5], 0), ([49, 50], 0), ([50, 50], 0)] {
+        let pages: [usize; 2] = pages;
+        let nodes: Vec<_> = (1..=6)
+            .map(|n| {
+                let mut node = match n {
+                    1 | 2 => node_by(n, OWN),
+                    _ => closing(node_by(n, OTHER), 7001, 51),
+                };
+                node["files"] = match n {
+                    1 | 2 => {
+                        let total = 100 * pages[n as usize - 1] as u64;
+                        files_page(total, true, Some("f1"), 100)
+                    }
+                    _ => files_page(1, false, None, 1),
+                };
+                node
+            })
+            .collect();
+        let site = move |request: &Outbound| {
+            let (name, words) = question(request);
+            match name.as_str() {
+                "BoardPullsFiles" => sent(pulls_body(nodes.clone(), 6, false, None)),
+                "BoardMoreFiles" => {
+                    let change: usize = words["number"].as_str().unwrap().parse().unwrap();
+                    let page: usize = words["files"].as_str().unwrap()[1..].parse().unwrap();
+                    let last = page + 1 == pages[change - 1];
+                    let next = format!("f{}", page + 1);
+                    let files = files_page(100 * pages[change - 1] as u64, !last, Some(&next), 100);
+                    let body = serde_json::json!({"data": {"repository": {"databaseId": 7001,
+                        "pullRequest": {"files": files}}}});
+                    sent(body.to_string().into_bytes())
+                }
+                _ => links_site(request, 7001, &[(3, 51), (4, 51), (5, 51), (6, 51)]),
+            }
+        };
+        let (got, asked) = answering("board.open_changes", site, || {
+            Board::default().open_changes(changes_ask(Some(5000), None), 50)
+        });
+        let own = pages[0] + pages[1] - 1;
+        let got = got.expect("the changes");
+        let numbers: Vec<_> = got.iter().map(|item| item.change.no.as_str()).collect();
+        assert_eq!(numbers, ["1", "2", "3", "4", "5", "6"][..2 + whole]);
+        assert_eq!(asked.len(), own + whole);
+        assert_eq!(links_asked(&asked).len(), whole);
+    }
+}
+
+/// The board's changes of a list ask everything else before the links of
+/// any: the files past the first page and the events of each change.
+#[test]
+fn the_board_asks_for_links_after_everything_else_of_its_changes() {
+    let mut nodes = board_three(51);
+    for node in &mut nodes {
+        node["files"] = files_page(200, true, Some("f1"), 100);
+    }
+    let site = move |request: &Outbound| {
+        let (name, words) = question(request);
+        match name.as_str() {
+            "BoardPullsFiles" => sent(pulls_body(nodes.clone(), 3, false, None)),
+            "BoardMoreFiles" => {
+                let body = serde_json::json!({"data": {"repository": {"databaseId": 7001,
+                    "pullRequest": {"files": files_page(200, false, None, 100)}}}});
+                sent(body.to_string().into_bytes())
+            }
+            "PullEventsLast" => {
+                let number = words["number"].as_str().unwrap().parse().unwrap();
+                sent(events_back(number, 1, false, None))
+            }
+            _ => links_site(request, 7001, &[(2, 51)]),
+        }
+    };
+    let ask = wit_site::ChangeAsk {
+        activity: Some(wit_site::Window::Last(5)),
+        ..changes_ask(Some(5000), None)
+    };
+    let (got, asked) = answering("board.open_changes", site, || {
+        Board::default().open_changes(ask, 50)
+    });
+    let got = got.expect("the changes");
+    assert_eq!((got.len(), got[1].change.closes.len()), (3, 51));
+    assert_eq!((links_asked(&asked), asked.len()), (vec![2], 8));
+}
+
+/// The open tickets ask for the notes of each before the links of any
+/// change.
+#[test]
+fn the_board_asks_for_links_after_the_notes_of_its_tickets() {
+    let nodes = [11, 12].map(|number| {
+        let change = closing(change_by(closing_link(2, "OPEN"), OTHER), 7001, 51);
+        let closers = closers_of(vec![change]);
+        queue_node(number, no_labels(), no_events(), closers, None, None)
+    });
+    let body = queue_body(&nodes, 2, false);
+    let site = move |request: &Outbound| {
+        let (name, words) = question(request);
+        match name.as_str() {
+            "OpenWorkChanges" => sent(body.clone()),
+            "OneTicketNotes" => {
+                let number = words["number"].as_str().unwrap().parse().unwrap();
+                sent(twin_answer(number, notes_conn(Vec::new(), 0, false, None)))
+            }
+            _ => links_site(request, 7001, &[(2, 51)]),
+        }
+    };
+    let ask = wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..closers_board_ask(world::ChangeStates::Open, true, 10)
+    };
+    let (got, asked) = answering("board.open_work", site, || {
+        Board::default().open_work(ask, 50)
+    });
+    let got = got.expect("the queue");
+    assert!(got.items.iter().all(|(_, item)| item.is_ok()));
+    assert_eq!((links_asked(&asked), asked.len()), (vec![2], 4));
+}
+
+/// A read that asks for every blueprint its changes close asks no more of
+/// them than a list gives: a change of more links is left out and asked
+/// nothing, and one whose branch is in the repository cuts the read.
+#[test]
+fn the_board_with_its_blueprints_leaves_a_change_of_many_links_out() {
+    for (by, whole) in [(OTHER, true), (OWN, false), (MEMBER, false)] {
+        let mut nodes = vec![node_closing(1, 500), node_by(2, by)];
+        nodes[1] = closing(nodes[1].clone(), 7001, 51);
+        let site = move |request: &Outbound| {
+            if request.path != "/graphql" {
+                return sent(issue_body(500, true));
+            }
+            match question(request).0.as_str() {
+                "BoardPulls" => sent(pulls_body(nodes.clone(), 2, false, None)),
+                _ => links_site(request, 7001, &[(2, 51)]),
+            }
+        };
+        let ask = wit_site::ChangeAsk {
+            closing: true,
+            ..changes_ask(None, None)
+        };
+        let (got, asked) = answering("board.open_changes", site, || {
+            Board::default().open_changes(ask, 50)
+        });
+        assert_eq!((links_asked(&asked), asked.len()), (vec![], 2));
+        match got {
+            Ok(got) => assert!(whole && got.len() == 1 && got[0].closing.len() == 1),
+            Err(word) => {
+                assert!(!whole && matches!(word, wit_site::Outcome::Unread(world::Unread::Cut)))
+            }
+        }
+    }
+}
+
+/// Every read of tickets gives a change of many links whole, and after
+/// more than eight requests asks nothing for it: the change is left out.
+#[test]
+fn the_reads_of_tickets_ask_for_links_after_eight_requests_at_most() {
+    let short = || closing(change_by(closing_link(2, "MERGED"), OTHER), 7001, 51);
+    let pages = |rows: Vec<serde_json::Value>, request: &Outbound| {
+        let (_, words) = question(request);
+        let at: usize = words["after"]
+            .as_str()
+            .map_or(0, |at| at[1..].parse().unwrap());
+        let last = at + 1 == rows.len();
+        let next = format!("c{}", at + 1);
+        let body = serde_json::json!({"data": {"repository": {"databaseId": 7001, "issues": {
+            "totalCount": rows.len(), "nodes": [rows[at].clone()],
+            "pageInfo": {"hasNextPage": !last, "endCursor": next}}}}});
+        sent(body.to_string().into_bytes())
+    };
+    for (count, whole) in [(8, true), (9, false)] {
+        let rows = |state: &str| -> Vec<_> {
+            let mut rows: Vec<_> = (0..count).map(|n| twin_row(11 + n, state, &[])).collect();
+            rows[0]["closers"] = closers_of(vec![short()]);
+            rows
+        };
+        let (closed, open) = (rows("CLOSED"), rows("OPEN"));
+        let site = |rows: Vec<serde_json::Value>| {
+            move |request: &Outbound| match question(request).0.as_str() {
+                "BoardClosedClosers" | "BoardTargetClosers" => pages(rows.clone(), request),
+                _ => links_site(request, 7001, &[(2, 51)]),
+            }
+        };
+        let ask = || closers_board_ask(world::ChangeStates::Merged, false, 5);
+        let lists = [
+            answering("board.closed_work", site(closed), || {
+                Board::default().closed_work(ask(), 1_796_083_200, 50)
+            }),
+            answering("board.target_work", site(open), || {
+                Board::default().target_work(ask(), "3".to_string(), 50)
+            }),
+        ];
+        for (got, asked) in lists {
+            let got = got.expect("the list");
+            let changes = &got[0].1.as_ref().expect("the ticket").changes;
+            let links: Vec<_> = changes.items.iter().map(|c| c.closes.len()).collect();
+            assert_eq!(links, if whole { vec![51] } else { vec![] });
+            assert_eq!(changes.more, !whole);
+            assert_eq!(links_asked(&asked).len(), usize::from(whole));
+        }
+        // The open tickets, and the notes of each after their one page.
+        let nodes: Vec<_> = (1..count)
+            .map(|n| {
+                let closers = closers_of(vec![closing(
+                    change_by(closing_link(2, "OPEN"), OTHER),
+                    7001,
+                    51,
+                )]);
+                queue_node(10 + n, no_labels(), no_events(), closers, None, None)
+            })
+            .collect();
+        let body = queue_body(&nodes, count - 1, false);
+        let site = move |request: &Outbound| {
+            let (name, words) = question(request);
+            match name.as_str() {
+                "OpenWorkChanges" => sent(body.clone()),
+                "OneTicketNotes" => {
+                    let number = words["number"].as_str().unwrap().parse().unwrap();
+                    sent(twin_answer(number, notes_conn(Vec::new(), 0, false, None)))
+                }
+                _ => links_site(request, 7001, &[(2, 51)]),
+            }
+        };
+        let ask = wit_site::BoardAsk {
+            depth: world::Depth::All,
+            ..closers_board_ask(world::ChangeStates::Open, true, 10)
+        };
+        let (got, asked) = answering("board.open_work", site, || {
+            Board::default().open_work(ask, 50)
+        });
+        assert_eq!(links_asked(&asked).len(), usize::from(whole));
+        for (_, item) in got.expect("the queue").items {
+            let changes = item.expect("the ticket").changes;
+            assert_eq!(
+                (changes.items.len(), changes.more),
+                (usize::from(whole), false)
+            );
+        }
+    }
+}
+
+/// One ticket gives its change of many links whole, and after more than
+/// eight requests leaves it out.
+#[test]
+fn one_ticket_asks_for_links_after_eight_requests_at_most() {
+    // The issue, what stands beside it, its closers, and so many of notes.
+    for (pages, whole) in [(5, true), (6, false)] {
+        let issue =
+            include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
+        let change = closing(change_by(closing_link(2, "OPEN"), OTHER), 7001, 51);
+        let closers = closers_doc(7, vec![change]);
+        let (mut turn, mut turned) = (0, 0);
+        let site = move |request: &Outbound| {
+            turn += 1;
+            match turn {
+                1 => reply(issue.clone()),
+                2 => reply(beside_of(7)),
+                3 => reply(closers.clone()),
+                _ if question(request).0 == "OneTicketNotes" => {
+                    turned += 1;
+                    let note = a_note(900 - turned, "a note");
+                    let mark = format!("n{turned}");
+                    let window = notes_conn(vec![note], 100 * pages, turned < pages, Some(&mark));
+                    reply(twin_answer(7, window))
+                }
+                _ => links_site(request, 7001, &[(2, 51)]),
+            }
+        };
+        let ask = wit_site::BoardAsk {
+            depth: world::Depth::All,
+            ..closers_board_ask(world::ChangeStates::Open, false, 5)
+        };
+        let (got, asked) = answering("board.work_item", site, || {
+            Board::default().work_item(wit_site::TicketKey::Number("7".to_string()), ask)
+        });
+        let changes = got.expect("the ticket").changes;
+        assert_eq!(
+            (changes.items.len(), changes.more),
+            (usize::from(whole), false)
+        );
+        assert_eq!(links_asked(&asked).len(), usize::from(whole));
+    }
+}
+
+/// A sibling is found by a link past the page the list gave.
+#[test]
+fn a_sibling_is_found_by_a_link_past_the_lists_page() {
+    let nodes = vec![node_closing(1, 1051), closing(node_by(2, OTHER), 7001, 51)];
+    let (got, _) = board_linked(nodes, vec![(2, 51)], changes_ask(None, Some(5)));
+    let got = got.expect("the changes");
+    assert_eq!(numbers_of(&got[0].siblings), ["2"]);
+    assert_eq!(numbers_of(&got[1].siblings), ["1"]);
+}
+
+/// Where siblings are asked and a change of the list is not whole, the read
+/// is cut: one from a fork, and one of any account that the filter leaves
+/// out, whatever link it shares.
+#[test]
+fn siblings_beside_a_change_not_whole_are_cut() {
+    let cut = |by: u64, links: u64, link: u64, of: Option<u64>| {
+        let nodes = vec![
+            closing(node_by(1, by), 7001, links),
+            change_by(node_closing(2, link), OTHER),
+        ];
+        let mut ask = changes_ask(None, Some(5));
+        ask.filter.author = of.map(|of| world::Author::Account(of.to_string()));
+        let (got, _) = board_linked(nodes, vec![(1, links)], ask);
+        match got {
+            Ok(_) => false,
+            Err(word) => unread_as(&word, Unread::Cut),
+        }
+    };
+    for link in [1001, 1055] {
+        assert!(!cut(OTHER, 60, link, None));
+        assert!(cut(OTHER, 501, link, None));
+        for by in [OWN, MEMBER] {
+            assert!(cut(by, 60, link, Some(OTHER)), "{by}, {link}");
+            assert!(!cut(by, 50, link, Some(OTHER)), "{by}, {link}");
+        }
+    }
+}
+
+// --------------- the reads that list changes, and a change not whole of them
+
+/// What a read answers of the changes: one entry for its list, or one for
+/// each of its tickets, by the numbers of the changes and of their links.
+type Entries = Vec<Result<Vec<(String, usize)>, wit_site::Outcome>>;
+
+/// The entry of these changes.
+fn entry(changes: &[wit_site::ChangeDigest]) -> Vec<(String, usize)> {
+    let of = |change: &wit_site::ChangeDigest| (change.no.clone(), change.closes.len());
+    changes.iter().map(of).collect()
+}
+
+/// The board's tickets of a list, each answered.
+type Works = Vec<(
+    wit_site::TicketKey,
+    Result<wit_site::WorkItem, wit_site::Outcome>,
+)>;
+
+/// The entries of the board's tickets.
+fn work_entries(got: Result<Works, wit_site::Outcome>) -> Entries {
+    match got {
+        Err(word) => vec![Err(word)],
+        Ok(items) => items
+            .into_iter()
+            .map(|(_, item)| item.map(|work| entry(&work.changes.items)))
+            .collect(),
+    }
+}
+
+/// A read that lists changes, by its method, with a call of it.
+type ListsChanges = (&'static str, fn() -> Entries);
+
+/// Every read that lists changes.
+const LISTS_CHANGES: [ListsChanges; 9] = [
+    ("board.closed_work", || {
+        let ask = closers_board_ask(world::ChangeStates::Merged, false, 5);
+        work_entries(Board::default().closed_work(ask, 1_796_083_200, 5))
+    }),
+    ("board.open_changes", || {
+        let got = Board::default().open_changes(changes_ask(None, None), 50);
+        vec![got.map(|items| {
+            let changes: Vec<_> = items.into_iter().map(|item| item.change).collect();
+            entry(&changes)
+        })]
+    }),
+    ("board.open_work", || {
+        let ask = closers_board_ask(world::ChangeStates::Open, true, 10);
+        work_entries(Board::default().open_work(ask, 50).map(|open| open.items))
+    }),
+    ("board.target_work", || {
+        let ask = closers_board_ask(world::ChangeStates::Merged, false, 5);
+        work_entries(Board::default().target_work(ask, "3".to_string(), 5))
+    }),
+    ("board.work_item", || {
+        let ask = closers_board_ask(world::ChangeStates::Open, false, 5);
+        let key = wit_site::TicketKey::Number("7".to_string());
+        let got = Board::default().work_item(key, ask);
+        vec![got.map(|work| entry(&work.changes.items))]
+    }),
+    ("code-host.changes", || {
+        let got = CodeHost::default().changes(change_filter(world::ChangeStates::Open), 100);
+        vec![got.map(|changes| entry(&changes))]
+    }),
+    ("code-host.delta", || {
+        let got = CodeHost::default().delta(None, 100);
+        vec![got.map(|delta| entry(&delta.changes))]
+    }),
+    ("tickets.closed_since", || {
+        let closed = filter_of(Some(false), Vec::new(), Vec::new(), None, None);
+        match Tickets::default().closed_since(closed, 1_796_083_200, 10) {
+            Err(word) => vec![Err(word)],
+            Ok(tickets) => tickets
+                .iter()
+                .map(|ticket| Ok(entry(&ticket.merged)))
+                .collect(),
+        }
+    }),
+    ("tickets.several_with_closers", || {
+        let keys = ["7", "8"].map(|no| wit_site::TicketKey::Number(no.to_string()));
+        let got = Tickets::default().several_with_closers(keys.to_vec());
+        got.into_iter()
+            .map(|(_, ticket)| ticket.map(|ticket| entry(&ticket.merged)))
+            .collect()
+    }),
+];
+
+/// What the question for links is told; None is the links.
+type Told = fn() -> Option<Result<Answer, Error>>;
+
+/// The site of every read of [`LISTS_CHANGES`]: change 2 of account `by`,
+/// of `links` links, in every list and on ticket 7, change 4 of one link on
+/// ticket 8. Read together the tickets have merged changes. The question for
+/// links is told as `told` says.
+fn lists_site(by: u64, links: u64, told: Told) -> impl FnMut(&Outbound) -> Result<Answer, Error> {
+    let closers = move |state: &str| {
+        closers_of(vec![closing(
+            change_by(closing_link(2, state), by),
+            7001,
+            links,
+        )])
+    };
+    let list = move |open: bool| {
+        let (state, changes) = if open {
+            ("OPEN", "OPEN")
+        } else {
+            ("CLOSED", "MERGED")
+        };
+        let mut rows = [twin_row(7, state, &[]), twin_row(8, state, &[])];
+        for row in &mut rows {
+            row["closes"] = serde_json::json!({"nodes": []});
+        }
+        rows[0]["closedByPullRequestsReferences"] = closers(changes);
+        rows[0]["closers"] = closers("MERGED");
+        rows[1]["closedByPullRequestsReferences"] = closers_of(vec![closing_link(4, changes)]);
+        rows[1]["closers"] = closers_of(vec![closing_link(4, "MERGED")]);
+        queue_body(&rows, 2, false)
+    };
+    let mut change = closing(change_by(node_by(2, by), by), 7001, links);
+    // The words of the other documents of a list.
+    for (word, value) in closing_link(2, "OPEN").as_object().expect("a change") {
+        if change.get(word).is_none() {
+            change[word] = value.clone();
+        }
+    }
+    change["body"] = "b".into();
+    move |request: &Outbound| {
+        if request.path != "/graphql" {
+            return match request.path.contains("comments") {
+                true => reply(b"[]".to_vec()),
+                false => reply(
+                    include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json")
+                        .to_vec(),
+                ),
+            };
+        }
+        match question(request).0.as_str() {
+            "ChangeCloses" => told().unwrap_or_else(|| links_site(request, 7001, &[(2, links)])),
+            "BoardPulls" | "PullsList" | "DeltaPullsOldest" => {
+                sent(pulls_body(vec![change.clone()], 1, false, None))
+            }
+            "BoardOnePull" => sent(one_change_body(change.clone())),
+            "PullsByNumber" => {
+                let project = serde_json::json!({"databaseId": 7001, "s0": change.clone()});
+                let body = serde_json::json!({"data": {"viewer": {"databaseId": OWN},
+                    "repository": project}});
+                sent(body.to_string().into_bytes())
+            }
+            "OneTicketClosers" => sent(closers_doc(
+                7,
+                vec![closing(change_by(closing_link(2, "OPEN"), by), 7001, links)],
+            )),
+            "IssueEventsLast" => {
+                let events = vec![
+                    marked("tehas:ready", "LA_7", "2026-01-03T00:00:00Z", false),
+                    retitled("a", "b", "2026-01-04T00:00:00Z"),
+                ];
+                sent(events_last(7, events, false, None))
+            }
+            "OneTicketNotes" => {
+                let window = notes_conn(vec![a_note(900, "a note")], 1, false, None);
+                sent(twin_answer(7, window))
+            }
+            "OpenWorkChanges" => sent(list(true)),
+            "BoardTargetClosers" => sent(list(true)),
+            "BoardClosedClosers" | "ClosedSince" => sent(list(false)),
+            "IssuesWithClosers" => {
+                let mut rows = [7, 8].map(|no| twin_row(no, "OPEN", &[]));
+                rows[0]["closes"] = serde_json::json!({"nodes": []});
+                rows[1]["closes"] = serde_json::json!({"nodes": []});
+                let state = match GATE.with(|gate| *gate.borrow()) {
+                    Some("tickets.several_with_closers") => "MERGED",
+                    _ => "OPEN",
+                };
+                rows[0]["closedByPullRequestsReferences"] = closers(state);
+                rows[1]["closedByPullRequestsReferences"] =
+                    closers_of(vec![closing_link(4, state)]);
+                let [first, second] = rows;
+                let project = serde_json::json!({"databaseId": 7001, "s0": first, "s1": second});
+                let body = serde_json::json!({"data": {"repository": project}});
+                sent(body.to_string().into_bytes())
+            }
+            _ => sent(beside_of(7)),
+        }
+    }
+}
+
+/// Answers without links: the question refused, timed out, and malformed.
+const UNANSWERED: [Told; 3] = [
+    || Some(Err(Error::Refused(Rule::Route))),
+    || Some(Err(Error::Timeout(world::Sent::Maybe))),
+    || Some(sent(br#"{"data": {"repository": null}}"#.to_vec())),
+];
+
+/// The entries, where no answer comes without change 2: the list, or its
+/// one ticket, says it is cut, and any other ticket stands.
+fn cut_or_beside(got: &Entries) -> bool {
+    let (first, rest) = got.split_first().expect("an answer");
+    matches!(first, Err(wit_site::Outcome::Unread(world::Unread::Cut)))
+        && rest
+            .iter()
+            .all(|ticket| matches!(ticket, Ok(changes) if changes[0].0 == "4"))
+}
+
+/// Every method that lists changes stands in [`LISTS_CHANGES`]: those that
+/// ask for the links of a change, and every one that asks a document with
+/// links in it. Two such give no list of them: the read of one change, and
+/// the tickets read without their changes.
+#[test]
+fn every_read_that_lists_changes_has_its_row() {
+    let table = real_table::table();
+    let corpus: serde_json::Value =
+        serde_json::from_str(include_str!("../../operations.json")).expect("the documents");
+    let links: BTreeSet<&str> = corpus["operations"]
+        .as_array()
+        .expect("the documents")
+        .iter()
+        .filter(|one| {
+            one["text"]
+                .as_str()
+                .unwrap()
+                .contains("closingIssuesReferences")
+        })
+        .map(|one| one["name"].as_str().unwrap())
+        .collect();
+    let (mut gives, mut asks) = (BTreeSet::new(), BTreeSet::new());
+    for method in table["methods"].as_object().expect("the methods").keys() {
+        let operations = real_table::entry_operations_of(&table, method);
+        if operations.iter().any(|name| links.contains(name.as_str())) {
+            gives.insert(method.as_str());
+        }
+        if operations.contains("ChangeCloses") {
+            asks.insert(method.as_str());
+        }
+    }
+    let rows: BTreeSet<&str> = LISTS_CHANGES.iter().map(|(method, _)| *method).collect();
+    assert_eq!(asks, rows);
+    for apart in ["code-host.change", "tickets.several"] {
+        assert!(gives.remove(apart), "{apart}");
+    }
+    assert_eq!(gives, rows);
+}
+
+/// Names the project of [`lists_site`].
+fn name_the_widget() {
+    <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
+        owner: "acme".to_string(),
+        name: "widget".to_string(),
+    });
+}
+
+/// Every read that lists changes gives one whose branch is in the repository
+/// whole, whoever opened it. Where it has more links than are read, or its
+/// question has no answer, the list is cut, or the ticket that holds the
+/// change says so: no answer comes without it.
+#[test]
+fn no_read_that_lists_changes_answers_without_one_of_the_repository() {
+    for (method, call) in LISTS_CHANGES {
+        name_the_widget();
+        for by in [OWN, MEMBER] {
+            for (links, whole) in [(50, true), (51, true), (501, false)] {
+                let (got, _) = answering(method, lists_site(by, links, || None), call);
+                match whole {
+                    true => {
+                        let changes = got[0].as_ref().expect(method);
+                        assert_eq!(changes, &[("2".to_string(), links as usize)], "{method}");
+                    }
+                    false => assert!(cut_or_beside(&got), "{method}: {got:?}"),
+                }
+            }
+            for told in UNANSWERED {
+                let (got, asked) = answering(method, lists_site(by, 51, told), call);
+                assert!(cut_or_beside(&got), "{method}: {got:?}");
+                assert_eq!(links_asked(&asked), [2], "{method}");
+            }
+        }
+    }
+}
+
+/// No read that lists changes fails for one from a fork, open or merged: it
+/// is left out, the rest stands, and one line in the log names it by its
+/// number and says why.
+#[test]
+fn no_read_that_lists_changes_fails_for_one_from_a_fork() {
+    for (method, call) in LISTS_CHANGES {
+        name_the_widget();
+        let cases = [(501, (|| None) as Told, "more than 500 links")]
+            .into_iter()
+            .chain([
+                (51, UNANSWERED[0], "refused"),
+                (51, UNANSWERED[1], "no time left"),
+                (51, UNANSWERED[2], "could not be read this time"),
+            ]);
+        for (links, told, why) in cases {
+            crate::wit_shell::told_lines();
+            let (got, _) = answering(method, lists_site(OTHER, links, told), call);
+            assert_eq!(got[0].as_ref().expect(method), &[], "{method}, {why}");
+            assert!(got.iter().all(Result::is_ok), "{method}: {got:?}");
+            let mut lines = crate::wit_shell::told_lines();
+            lines.retain(|line| line.contains("changes left out: 1 ("));
+            assert_eq!(lines.len(), 1, "{method}: {lines:?}");
+            assert!(
+                lines[0].contains(why) && lines[0].contains("#2)"),
+                "{lines:?}"
+            );
+        }
+    }
+}
+
+/// Where the branch of a change is decides alone, in every read that lists
+/// changes and for labels as for links: neither who opened it nor that
+/// nobody is named for it keeps a change from a fork or leaves one of the
+/// repository out.
+#[test]
+fn where_the_branch_is_decides_alone_in_every_read_that_lists_changes() {
+    let cases = [
+        (OWN_FORK, 501),
+        (OWN_FORK_LABELS, 1),
+        (NOBODY, 501),
+        (OWN_LABELS, 1),
+    ];
+    for (method, call) in LISTS_CHANGES {
+        name_the_widget();
+        for (by, links) in cases {
+            crate::wit_shell::told_lines();
+            let (got, _) = answering(method, lists_site(by, links, || None), call);
+            let lines = crate::wit_shell::told_lines().join("|");
+            if by_fork(by) {
+                assert_eq!(got[0].as_ref().expect(method), &[], "{method}, {by}");
+                assert!(got.iter().all(Result::is_ok), "{method}, {by}: {got:?}");
+                assert!(lines.contains("changes left out: 1 ("), "{method}: {lines}");
+            } else {
+                assert!(unread_of(&got[0], Unread::Cut), "{method}, {by}: {got:?}");
+                assert!(!lines.contains("changes left out"), "{method}: {lines}");
+            }
+        }
+    }
+}
+
+/// A ticket whose changes are asked for beyond the open ones says that it
+/// has more wherever one was left out of it, and not else.
+#[test]
+fn every_ticket_of_the_board_says_that_a_change_of_it_was_left_out() {
+    let more = |items: Result<Works, wit_site::Outcome>| -> Vec<bool> {
+        let items = items.expect("the tickets").into_iter();
+        items
+            .map(|(_, item)| item.expect("the ticket").changes.more)
+            .collect()
+    };
+    let ask = |states| {
+        let whole = matches!(states, world::ChangeStates::All);
+        closers_board_ask(states, whole, 5)
+    };
+    for (links, left_out) in [(50, false), (51, false), (501, true)] {
+        name_the_widget();
+        let site = || lists_site(OTHER, links, || None);
+        for states in [world::ChangeStates::Merged, world::ChangeStates::All] {
+            let closed = answering("board.closed_work", site(), || {
+                Board::default().closed_work(ask(states), 1_796_083_200, 5)
+            });
+            let target = answering("board.target_work", site(), || {
+                Board::default().target_work(ask(states), "3".to_string(), 5)
+            });
+            for (got, _) in [closed, target] {
+                assert_eq!(more(got), [left_out, false], "{links}");
+            }
+        }
+        let one = answering("board.work_item", site(), || {
+            ticket_seven(ask(world::ChangeStates::All))
+        });
+        assert_eq!(one.0.expect("the ticket").changes.more, left_out);
+    }
+}
+
+/// The first ticket of a read.
+fn first_of(items: Result<Works, wit_site::Outcome>) -> TicketSeven {
+    items.expect("the tickets").into_iter().next().expect("7").1
+}
+
+/// Ticket 7 as a read answers it.
+type TicketSeven = Result<wit_site::WorkItem, wit_site::Outcome>;
+
+/// A read of the board that gives ticket 7 with the changes asked, by its
+/// method.
+type ReadsSeven = (&'static str, fn(wit_site::BoardAsk) -> TicketSeven);
+
+/// Every such read: first those that take any ask of changes.
+const READS_SEVEN: [ReadsSeven; 4] = [
+    ("board.work_item", ticket_seven),
+    ("board.closed_work", |ask| {
+        first_of(Board::default().closed_work(ask, 1_796_083_200, 5))
+    }),
+    ("board.target_work", |ask| {
+        first_of(Board::default().target_work(ask, "3".to_string(), 5))
+    }),
+    ("board.open_work", |ask| {
+        first_of(Board::default().open_work(ask, 50).map(|open| open.items))
+    }),
+];
+
+/// The site of [`lists_site`] whose ticket 7 has these changes.
+fn seven_site(changes: Vec<serde_json::Value>) -> impl FnMut(&Outbound) -> Result<Answer, Error> {
+    let mut lists = lists_site(OTHER, 50, || None);
+    let held: Vec<(u64, u64)> = changes
+        .iter()
+        .map(|change| {
+            let links = &change["closingIssuesReferences"]["totalCount"];
+            (
+                change["number"].as_u64().expect("a number"),
+                links.as_u64().expect("a count"),
+            )
+        })
+        .collect();
+    move |request: &Outbound| {
+        let name = match request.path == "/graphql" {
+            true => question(request).0,
+            false => String::new(),
+        };
+        match name.as_str() {
+            "ChangeCloses" => links_site(request, 7001, &held),
+            "OpenWorkChanges" | "BoardTargetClosers" | "BoardClosedClosers" => {
+                let state = match name.as_str() {
+                    "BoardClosedClosers" => "CLOSED",
+                    _ => "OPEN",
+                };
+                let mut rows = [twin_row(7, state, &[]), twin_row(8, state, &[])];
+                for row in &mut rows {
+                    row["closes"] = serde_json::json!({"nodes": []});
+                    row["closers"] = closers_of(Vec::new());
+                    row["closedByPullRequestsReferences"] = closers_of(Vec::new());
+                }
+                rows[0]["closers"] = closers_of(changes.clone());
+                rows[0]["closedByPullRequestsReferences"] = closers_of(changes.clone());
+                sent(queue_body(&rows, 2, false))
+            }
+            "IssuesWithClosers" | "OneTicketClosers" => sent(closers_doc(7, changes.clone())),
+            _ => lists(request),
+        }
+    }
+}
+
+/// Change `no` of ticket 7, open or merged on day `no` of a month.
+fn change_of_seven(no: u64, state: &str, by: u64, links: u64) -> serde_json::Value {
+    let mut change = closing(change_by(closing_link(no, state), by), 7001, links);
+    if state == "MERGED" {
+        let at = format!("2026-01-{no:02}T00:00:00Z");
+        change["mergedAt"] = at.as_str().into();
+        change["closedAt"] = at.into();
+    }
+    change
+}
+
+/// The numbers of the changes of ticket 7 with the counts of their links,
+/// and whether there are more; None where the ticket is cut.
+fn seven_gives(got: &TicketSeven) -> Option<(Vec<(String, usize)>, bool)> {
+    match got {
+        Ok(work) => Some((entry(&work.changes.items), work.changes.more)),
+        Err(_) => {
+            assert!(unread_of(got, Unread::Cut), "{got:?}");
+            None
+        }
+    }
+}
+
+/// Where a ticket is asked for its open changes alone, one from a fork that
+/// is left out is no word that there are more: the log alone names it. The
+/// changes of the repository beside it stand, and one of those that is not
+/// whole cuts the ticket.
+#[test]
+fn a_ticket_with_its_open_changes_alone_stands_without_one_from_a_fork() {
+    let change = |no, by, links| change_of_seven(no, "OPEN", by, links);
+    for (method, call) in READS_SEVEN {
+        name_the_widget();
+        let read = |changes: Vec<serde_json::Value>| {
+            crate::wit_shell::told_lines();
+            let ask = closers_board_ask(world::ChangeStates::Open, false, 5);
+            let got = answering(method, seven_site(changes), || call(ask)).0;
+            let lines = crate::wit_shell::told_lines();
+            (got, lines.iter().any(|line| line.contains("#2")))
+        };
+        for own in [None, Some(OWN), Some(MEMBER)] {
+            let mut changes = vec![change(2, OTHER, 501)];
+            changes.extend(own.map(|by| change(4, by, 50)));
+            let (got, named) = read(changes);
+            let whole: Vec<_> = own.map(|_| ("4".to_string(), 50)).into_iter().collect();
+            assert_eq!(seven_gives(&got), Some((whole, false)), "{method}");
+            assert!(named, "{method}");
+        }
+        for by in [OWN, MEMBER] {
+            let (got, named) = read(vec![change(2, OTHER, 501), change(4, by, 501)]);
+            assert_eq!(seven_gives(&got), None, "{method}");
+            assert!(named, "{method}");
+        }
+    }
+}
+
+/// A change from a fork that is not whole takes no place among the open
+/// changes a ticket is asked for, however many there are. One that is
+/// whole, or is made whole, does, as one of the repository does.
+#[test]
+fn a_change_that_is_left_out_takes_no_place_among_the_open_ones() {
+    // Changes from a fork and of the repository, and whose links those have.
+    let cases = [
+        ((5, 501), (1, 1), Some(1)),
+        ((5, 501), (5, 1), Some(5)),
+        ((5, 501), (6, 1), None),
+        ((5, 501), (1, 501), None),
+        ((4, 50), (1, 1), Some(5)),
+        ((5, 50), (1, 1), None),
+        ((5, 51), (1, 1), None),
+        ((4, 51), (1, 51), Some(5)),
+        ((0, 0), (6, 501), None),
+    ];
+    for (method, call) in READS_SEVEN {
+        name_the_widget();
+        for ((forks, fork_links), (own, own_links), given) in cases {
+            let of = |from: u64, count: u64, by, links| {
+                (from..from + count).map(move |no| change_of_seven(no, "OPEN", by, links))
+            };
+            // Ten at most, which is a page of a list.
+            let changes: Vec<_> = of(11, forks, OTHER, fork_links)
+                .chain(of(21, own, OWN, own_links))
+                .take(10)
+                .collect();
+            if changes.len() < (forks + own) as usize && given.is_none() {
+                continue;
+            }
+            let ask = closers_board_ask(world::ChangeStates::Open, false, 5);
+            let (got, _) = answering(method, seven_site(changes), || call(ask));
+            let got = seven_gives(&got);
+            let case = format!("{method}: {forks} of {fork_links}, {own} of {own_links}");
+            assert_eq!(got.as_ref().map(|(items, _)| items.len()), given, "{case}");
+            assert!(
+                got.is_none_or(|(items, more)| { !more && items.iter().any(|(no, _)| no == "21") })
+            );
+        }
+    }
+}
+
+/// The window of a ticket's ended changes is of those it gives: one from a
+/// fork that is not whole pushes none of the repository out. A change past
+/// the window costs no question and does not cut the ticket, and one of the
+/// repository within it that is not whole does.
+#[test]
+fn a_change_that_is_left_out_takes_no_place_in_the_window() {
+    let newer_fork = |links| vec![(2, OWN, 1), (4, OTHER, links)];
+    type Ended = (Vec<(u64, u64, u64)>, u32, Option<Vec<u64>>, bool, usize);
+    let cases: Vec<Ended> = vec![
+        (newer_fork(501), 1, Some(vec![2]), true, 0),
+        (newer_fork(501), 2, Some(vec![2]), true, 0),
+        (newer_fork(50), 1, Some(vec![4]), true, 0),
+        (newer_fork(51), 1, Some(vec![4]), true, 1),
+        (newer_fork(51), 2, Some(vec![4, 2]), false, 1),
+        // The older one of the repository is past the window.
+        (vec![(2, OWN, 51), (4, OWN, 1)], 1, Some(vec![4]), true, 0),
+        (vec![(2, OWN, 501), (4, OWN, 1)], 1, Some(vec![4]), true, 0),
+        (vec![(2, OWN, 51), (4, OWN, 51)], 1, Some(vec![4]), true, 1),
+        (
+            vec![(2, OWN, 501), (4, OTHER, 51)],
+            1,
+            Some(vec![4]),
+            true,
+            1,
+        ),
+        (vec![(2, OWN, 1), (4, OWN, 501)], 1, None, false, 0),
+        (vec![(2, OWN, 501), (4, OTHER, 501)], 1, None, false, 0),
+        (vec![(2, OTHER, 51), (4, OWN, 1)], 1, Some(vec![4]), true, 0),
+    ];
+    // The queue's own page has open changes alone.
+    for (method, call) in &READS_SEVEN[..READS_SEVEN.len() - 1] {
+        name_the_widget();
+        let states = match *method {
+            "board.closed_work" | "board.target_work" => world::ChangeStates::Merged,
+            _ => world::ChangeStates::All,
+        };
+        for (changes, last, given, more, questions) in &cases {
+            let case = format!("{method}: {changes:?}, the last {last}");
+            let changes = changes
+                .iter()
+                .map(|(no, by, links)| change_of_seven(*no, "MERGED", *by, *links));
+            let site = seven_site(changes.collect());
+            let ask = closers_board_ask(states, false, *last);
+            let (got, asked) = answering(method, site, || call(ask));
+            let got = seven_gives(&got).map(|(items, more)| {
+                let numbers = items.iter().map(|(no, _)| no.parse().expect("a number"));
+                (numbers.collect::<Vec<u64>>(), more)
+            });
+            assert_eq!(got, given.clone().map(|given| (given, *more)), "{case}");
+            assert_eq!(links_asked(&asked).len(), *questions, "{case}");
+        }
+    }
+}
+
+/// The bound of the board's changes is of those the list gives: one from a
+/// fork that is not whole takes no place in it, one that is whole does.
+#[test]
+fn a_change_of_the_board_that_is_left_out_takes_no_place_in_the_bound() {
+    let own = |links| closing(node_by(2, OWN), 7001, links);
+    for (fork, links, bound, given) in [
+        (501, 1, 1, Some(1)),
+        (501, 60, 1, Some(1)),
+        (50, 1, 1, None),
+        (51, 1, 1, None),
+        (51, 1, 2, Some(2)),
+        (501, 501, 1, None),
+    ] {
+        let nodes = vec![closing(node_by(1, OTHER), 7001, fork), own(links)];
+        let held = vec![(1, fork), (2, links)];
+        let (got, _) = board_bound(nodes, held, changes_ask(None, None), bound);
+        let got: Result<Vec<String>, _> =
+            got.map(|items| items.iter().map(|item| item.change.no.clone()).collect());
+        match given {
+            Some(1) => assert_eq!(got.expect("the list"), ["2".to_string()], "{fork}, {links}"),
+            Some(_) => assert_eq!(got.expect("the list").len(), 2),
+            None => assert!(unread_of(&got, Unread::Cut)),
+        }
+    }
+}
+
+/// What the page itself tells of more changes stands, whether one was left
+/// out or not and whatever changes were asked for.
+#[test]
+fn a_ticket_keeps_the_word_of_its_page_that_there_are_more() {
+    let states = [
+        world::ChangeStates::Open,
+        world::ChangeStates::Merged,
+        world::ChangeStates::All,
+    ];
+    for links in [50, 501] {
+        for (at, states) in states.into_iter().enumerate() {
+            for told in [false, true] {
+                name_the_widget();
+                let site = lists_site(OTHER, 50, || None);
+                let open = closers_board_ask(world::ChangeStates::Open, false, 5);
+                let work = answering("board.work_item", site, || ticket_seven(open)).0;
+                let mut work = work.expect("the ticket");
+                let change = closing(change_by(closing_link(2, "OPEN"), OTHER), 7001, links);
+                let took = crate::reads_open_work::apart_closers(
+                    &closers_doc(7, vec![change]),
+                    "7",
+                    false,
+                );
+                work.changes = took.expect("the answer").expect("the changes");
+                work.changes.more = told;
+                let mut none =
+                    |_: &str, _: crate::routes::Call| -> Result<_, tehas_ports::Outcome> {
+                        Err(tehas_ports::Outcome::NotFound)
+                    };
+                let ask = closers_board_ask(states, false, 5);
+                let cut = super::super::board::works_settled(&mut none, 0, &ask, vec![&mut work]);
+                assert_eq!(cut.expect("settled"), [false]);
+                let left_out = links == 501;
+                assert_eq!(work.changes.items.is_empty(), left_out);
+                assert_eq!(work.changes.more, told || (left_out && at > 0));
+            }
+        }
+    }
+}
+
+/// Every read that lists changes asks five requests more at most for a
+/// change its list does not give whole, and none where none are asked for.
+#[test]
+fn every_read_that_lists_changes_asks_five_requests_more_at_most() {
+    for (method, call) in LISTS_CHANGES {
+        name_the_widget();
+        let asked = |links| {
+            answering(method, lists_site(OTHER, links, || None), call)
+                .1
+                .len()
+        };
+        let own = asked(50);
+        assert!(own <= 8, "{method}: {own}");
+        assert_eq!((asked(500), asked(501)), (own + 5, own), "{method}");
+    }
+}
+
+/// The asks of one ticket, whose changes are the open ones or those of
+/// every state, and with its history and its notes beside them.
+fn ticket_asks() -> [wit_site::BoardAsk; 3] {
+    let open = || closers_board_ask(world::ChangeStates::Open, false, 5);
+    [
+        open(),
+        closers_board_ask(world::ChangeStates::All, false, 5),
+        wit_site::BoardAsk {
+            depth: world::Depth::All,
+            history: Some(wit_site::Window::Whole(10)),
+            ..open()
+        },
+    ]
+}
+
+/// Ticket 7 read by itself.
+fn ticket_seven(ask: wit_site::BoardAsk) -> Result<wit_site::WorkItem, wit_site::Outcome> {
+    let key = wit_site::TicketKey::Number("7".to_string());
+    Board::default().work_item(key, ask)
+}
+
+/// Every read of a ticket or a change by its number that gives the changes
+/// of one that a list said is cut, by its method.
+const ONE_BY_NUMBER: [ListsChanges; 6] = [
+    ("board.work_item", || {
+        let [open, _, _] = ticket_asks();
+        vec![ticket_seven(open).map(|work| entry(&work.changes.items))]
+    }),
+    ("board.work_item", || {
+        let [_, every, _] = ticket_asks();
+        vec![ticket_seven(every).map(|work| entry(&work.changes.items))]
+    }),
+    ("board.work_item", || {
+        let [_, _, deep] = ticket_asks();
+        vec![ticket_seven(deep).map(|work| entry(&work.changes.items))]
+    }),
+    ("tickets.several_with_closers", || {
+        let keys = ["7", "8"].map(|no| wit_site::TicketKey::Number(no.to_string()));
+        let got = Tickets::default().several_with_closers(keys.to_vec());
+        got.into_iter()
+            .map(|(_, ticket)| ticket.map(|ticket| entry(&ticket.merged)))
+            .collect()
+    }),
+    ("board.open_changes", || {
+        let ask = change_ask(wit_site::ChangeFilter {
+            numbers: vec!["2".to_string()],
+            ..change_filter(world::ChangeStates::All)
+        });
+        let got = Board::default().open_changes(ask, 50);
+        vec![got.map(|items| {
+            let changes: Vec<_> = items.into_iter().map(|item| item.change).collect();
+            entry(&changes)
+        })]
+    }),
+    ("code-host.changes", || {
+        let filter = wit_site::ChangeFilter {
+            numbers: vec!["2".to_string()],
+            ..change_filter(world::ChangeStates::All)
+        };
+        let got = CodeHost::default().changes(filter, 100);
+        vec![got.map(|changes| entry(&changes))]
+    }),
+];
+
+/// Answers without links, the site's limit among them, which says its own
+/// word where it names its time.
+const UNANSWERED_OR_LIMITED: [Told; 5] = [
+    UNANSWERED[0],
+    UNANSWERED[1],
+    UNANSWERED[2],
+    || Some(answered(429, &[], b"{}")),
+    || Some(answered(429, &[("x-ratelimit-reset", "1800000000")], b"{}")),
+];
+
+/// The board's read of one ticket never answers without a change whose branch
+/// is in the repository: where it is not whole the ticket is cut, whatever
+/// the question for its links is told and whichever documents the ask takes.
+#[test]
+fn one_ticket_never_answers_without_a_change_of_the_repository() {
+    for (at, ask) in ticket_asks().into_iter().enumerate() {
+        let read = |by, links, told| {
+            let ask = ask.clone();
+            answering("board.work_item", lists_site(by, links, told), || {
+                ticket_seven(ask)
+            })
+            .0
+        };
+        for by in [OWN, MEMBER] {
+            for (n, told) in UNANSWERED_OR_LIMITED.into_iter().enumerate() {
+                let word = read(by, 51, told).expect_err("no answer without it");
+                match n {
+                    4 => assert!(matches!(word, wit_site::Outcome::Spent(_)), "{word:?}"),
+                    _ => assert!(unread_as(&word, Unread::Cut), "ask {at}, {n}: {word:?}"),
+                }
+            }
+            assert!(unread_of(&read(by, 501, || None), Unread::Cut), "ask {at}");
+            let whole = read(by, 51, || None).expect("the ticket");
+            assert_eq!(entry(&whole.changes.items), [("2".to_string(), 51)]);
+            assert!(!whole.changes.more);
+        }
+    }
+}
+
+/// A list that says a ticket or the whole of it is cut, and then a read of
+/// the same one by its number, by a new handle that knows nothing of the
+/// first: no answer comes without a change whose branch is in the
+/// repository, whether its links are given in the second or not.
+#[test]
+fn a_read_by_number_after_a_cut_list_never_answers_without_the_change() {
+    name_the_widget();
+    let mut turn = 0;
+    let mut pairs = BTreeSet::new();
+    for told in UNANSWERED_OR_LIMITED {
+        for (by, links) in [(OWN, 51), (OWN, 501), (MEMBER, 51), (MEMBER, 501)] {
+            for (nth, (list, call)) in LISTS_CHANGES.into_iter().enumerate() {
+                let (first, _) = answering(list, lists_site(by, links, told), call);
+                assert!(first[0].is_err(), "{list}: {first:?}");
+                // Each list stands before every read by number in turn.
+                let at = (nth + turn) % ONE_BY_NUMBER.len();
+                pairs.insert((nth, at));
+                let (method, by_number) = ONE_BY_NUMBER[at];
+                for (told, given) in [(told, false), ((|| None) as Told, true)] {
+                    let (got, _) = answering(method, lists_site(by, links, told), by_number);
+                    match &got[0] {
+                        Ok(changes) => {
+                            assert_eq!(changes, &[("2".to_string(), 51)], "{list}, {method}");
+                            assert!(given && links == 51, "{list}, {method}");
+                        }
+                        Err(_) => assert!(!given || links == 501, "{list}, {method}"),
+                    }
+                }
+            }
+            turn += 1;
+        }
+    }
+    assert_eq!(pairs.len(), LISTS_CHANGES.len() * ONE_BY_NUMBER.len());
+}
+
+/// Where a change from a fork is left out of one ticket, its changes say
+/// that there are more, but not where open ones alone are asked for, and the
+/// rest of the ticket is what it is beside the whole change.
+#[test]
+fn one_ticket_says_that_a_change_of_it_was_left_out() {
+    for (at, ask) in ticket_asks().into_iter().enumerate() {
+        let read = |links| {
+            let ask = ask.clone();
+            let site = lists_site(OTHER, links, || None);
+            answering("board.work_item", site, || ticket_seven(ask)).0
+        };
+        let (whole, short) = (
+            read(50).expect("the ticket"),
+            read(501).expect("the ticket"),
+        );
+        assert_eq!((whole.changes.items.len(), whole.changes.more), (1, false));
+        assert_eq!(
+            (short.changes.items.len(), short.changes.more),
+            (0, at == 1),
+            "ask {at}"
+        );
+        assert_eq!(format!("{:?}", whole.ticket), format!("{:?}", short.ticket));
+        assert_eq!(
+            format!("{:?}", whole.blueprints),
+            format!("{:?}", short.blueprints)
+        );
+    }
+}
+
+/// The read of one change gives the links of its own page of a hundred, or
+/// it is cut.
+#[test]
+fn one_change_of_more_links_than_its_page_is_cut() {
+    let read = |total: u64, given: u64| {
+        let links: Vec<_> = (1..=given)
+            .map(|n| {
+                serde_json::json!({"number": 1000 + n,
+                    "repository": {"databaseId": 7001, "nameWithOwner": "acme/widget"}})
+            })
+            .collect();
+        let mut change = closing_link(2, "OPEN");
+        change["editor"] = serde_json::Value::Null;
+        change["closingIssuesReferences"] = serde_json::json!({"totalCount": total,
+            "pageInfo": {"hasNextPage": total > given, "endCursor": "c"}, "nodes": links});
+        crate::reads_graphql::change_edits(&one_change_body(change)).map(|gives| gives.closes.len())
+    };
+    assert_eq!(read(100, 100).expect("the change"), 100);
+    assert!(matches!(read(101, 100), Err(Unread::Cut)));
+}
+
+/// After few requests of its own and after many, one ticket is cut where a
+/// change of the repository is not whole; after more than eight no links are
+/// asked for.
+#[test]
+fn one_ticket_with_a_change_of_the_repository_not_whole_is_cut() {
+    let read = |by: u64, links: u64, pages: u64, told: Told| {
+        let mut lists = lists_site(by, links, told);
+        let mut turned = 0;
+        let site = move |request: &Outbound| {
+            if request.path == "/graphql" && question(request).0 == "OneTicketNotes" {
+                turned += 1;
+                let note = a_note(900 - turned, "a note");
+                let mark = format!("n{turned}");
+                let window = notes_conn(vec![note], 100 * pages, turned < pages, Some(&mark));
+                return reply(twin_answer(7, window));
+            }
+            lists(request)
+        };
+        let ask = wit_site::BoardAsk {
+            depth: world::Depth::All,
+            ..closers_board_ask(world::ChangeStates::Open, false, 5)
+        };
+        answering("board.work_item", site, || ticket_seven(ask)).0
+    };
+    for pages in [1, 6] {
+        let other = read(OTHER, 501, pages, || None).expect("the ticket");
+        assert!(other.changes.items.is_empty() && !other.changes.more);
+        for by in [OWN, MEMBER] {
+            for told in UNANSWERED {
+                assert!(unread_of(&read(by, 51, pages, told), Unread::Cut));
+            }
+            assert!(unread_of(&read(by, 501, pages, || None), Unread::Cut));
+        }
+    }
+    for by in [OWN, MEMBER] {
+        let few = read(by, 51, 1, || None).expect("the ticket");
+        assert_eq!(entry(&few.changes.items), [("2".to_string(), 51)]);
+        assert!(unread_of(&read(by, 51, 6, || None), Unread::Cut));
+    }
+}
+
+/// A ticket with a change of the repository that is not whole is cut alone: by its count, by a
+/// question that has no time, and after the five of a call.
+#[test]
+fn a_ticket_with_a_change_of_the_repository_not_whole_is_cut_alone() {
+    let ended = |_: usize| Some(Err(Error::Timeout(world::Sent::Maybe)));
+    let given = |_: usize| None;
+    type Ends = fn(usize) -> Option<Result<Answer, Error>>;
+    let cases: [(u64, Ends, Vec<usize>); 3] = [
+        (501, given, vec![0, 1]),
+        (51, ended, vec![0, 1]),
+        (300, given, vec![1]),
+    ];
+    for (links, told, are_cut) in cases {
+        let nodes = [11, 12, 13].map(|number| {
+            let change = match number {
+                13 => closing_link(4, "OPEN"),
+                11 => closing(change_by(closing_link(11, "OPEN"), OWN), 7001, links),
+                _ => closing(change_by(closing_link(12, "OPEN"), MEMBER), 7001, links),
+            };
+            queue_node(
+                number,
+                no_labels(),
+                no_events(),
+                closers_of(vec![change]),
+                None,
+                None,
+            )
+        });
+        let body = queue_body(&nodes, 3, false);
+        let site = move |request: &Outbound| match question(request).0.as_str() {
+            "OpenWorkChanges" => sent(body.clone()),
+            "ChangeCloses" => {
+                told(0).unwrap_or_else(|| links_site(request, 7001, &[(11, links), (12, links)]))
+            }
+            _ => links_site(request, 7001, &[]),
+        };
+        let ask = closers_board_ask(world::ChangeStates::Open, true, 10);
+        let (got, _) = answering("board.open_work", site, || {
+            Board::default().open_work(ask, 50)
+        });
+        for (at, (_, item)) in got.expect("the queue").items.iter().enumerate() {
+            match are_cut.contains(&at) {
+                true => assert!(
+                    matches!(item, Err(wit_site::Outcome::Unread(world::Unread::Cut))),
+                    "{links}, ticket {at}: {item:?}"
+                ),
+                false => assert_eq!(item.as_ref().expect("the ticket").changes.items.len(), 1),
+            }
+        }
+    }
+}
+
+/// The siblings of four hundred changes of fifty links each are found by
+/// the blueprints they close: the links of each change are gone through
+/// twice at most, and not once for every other change.
+#[test]
+fn the_siblings_of_a_long_list_are_found_by_what_they_close() {
+    use super::super::board::{closes_here, siblings_of};
+    // Change n closes fifty blueprints of its own, and the last two share
+    // one with the first.
+    let nodes: Vec<_> = (1..=400u64)
+        .map(|n| {
+            let mut node = closing(node_by(n, OTHER), 7001, 50);
+            let links = node["closingIssuesReferences"]["nodes"].as_array_mut();
+            for (at, link) in (0..).zip(links.unwrap()) {
+                link["number"] = (1000 * n + at).into();
+            }
+            if n > 398 {
+                node["closingIssuesReferences"]["nodes"][7]["number"] = 1003.into();
+            }
+            node
+        })
+        .collect();
+    let site = move |request: &Outbound| {
+        let (page, more, next) = part(&nodes, &question(request).1, "cursor", 50);
+        sent(pulls_body(page, 400, more, next.as_deref()))
+    };
+    let (got, _) = answering("board.open_changes", site, || {
+        Board::default().open_changes(changes_ask(None, Some(5)), 400)
+    });
+    let got = got.expect("the changes");
+    let gone_through = std::cell::Cell::new(0);
+    let all: Vec<_> = got.iter().map(|item| item.change.clone()).collect();
+    let found = siblings_of(&all.iter().collect::<Vec<_>>(), &all, 5, |change| {
+        gone_through.set(gone_through.get() + 1);
+        closes_here(change)
+    });
+    let found = found.expect("the siblings");
+    assert_eq!((found.len(), gone_through.get()), (400, 800));
+    for (item, found) in got.iter().zip(&found) {
+        let want = match item.change.no.as_str() {
+            "1" => vec!["399", "400"],
+            "399" => vec!["1", "400"],
+            "400" => vec!["1", "399"],
+            _ => vec![],
+        };
+        assert_eq!(numbers_of(&item.siblings), want);
+        assert_eq!(numbers_of(found), want);
+    }
+}
+
+/// Siblings are open, and those that one answer has no room for are cut.
+#[test]
+fn siblings_are_open_and_held_to_the_room_of_one_answer() {
+    use super::super::board::{closes_here, siblings_of};
+    let (got, _) = board_linked(board_three(1), vec![], changes_ask(None, None));
+    let mut all: Vec<_> = got
+        .expect("the changes")
+        .into_iter()
+        .map(|item| item.change)
+        .collect();
+    for change in &mut all {
+        change.closes = vec![world::RefBlueprintNo::Here("9".to_string())];
+    }
+    let of = |all: &[wit_site::ChangeDigest]| {
+        siblings_of(&all.iter().collect::<Vec<_>>(), all, 5, closes_here)
+    };
+    assert_eq!(numbers_of(&of(&all).expect("the siblings")[0]), ["2", "3"]);
+    // Three changes of three each: nine times the text.
+    for (text, room) in [(1_600_000, true), (1_800_000, false)] {
+        for change in &mut all {
+            change.title = "t".repeat(text);
+        }
+        let got = of(&all);
+        assert_eq!(got.is_ok(), room, "{text}");
+        assert!(room || matches!(got, Err(Unread::Cut)));
+    }
+    all[2].state = world::ChangeState::Closed(world::ChangeStateClosed { at: 1 });
+    assert_eq!(numbers_of(&of(&all).expect("the siblings")[0]), ["2"]);
 }

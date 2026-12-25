@@ -6,7 +6,8 @@
     "writes": 0,
     "operations": [
       "BoardTarget",
-      "BoardTargetClosers"
+      "BoardTargetClosers",
+      "ChangeCloses"
     ]
   },
   "served": [

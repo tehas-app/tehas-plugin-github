@@ -467,7 +467,7 @@ fn a_keyed_read_holds_the_item_asked_before_the_word_of_its_nodes() {
     let suites = vec!["{}"; 100].join(",");
     let branch_checks = |n: &str| {
         format!(
-                r#"{{"data":{{"repository":{{"ref":{{"name":"{n}","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"{oid}","checkSuites":{{"totalCount":150,"nodes":[{suites}]}},"status":{{"contexts":[]}}}}}}}}}}}}"#
+                r#"{{"data":{{"repository":{{"ref":{{"name":"{n}","prefix":"refs/heads/","target":{{"__typename":"Commit","oid":"{oid}","checkSuites":{{"totalCount":1001,"nodes":[{suites}]}},"status":{{"contexts":[]}}}}}}}}}}}}"#
             )
             .into_bytes()
     };

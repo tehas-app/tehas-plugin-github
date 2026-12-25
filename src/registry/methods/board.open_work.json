@@ -14,7 +14,8 @@
       "OpenWorkEventsNotes",
       "OpenWorkEventsChangesNotes",
       "IssueEventsLast",
-      "OneTicketNotes"
+      "OneTicketNotes",
+      "ChangeCloses"
     ]
   },
   "served": [

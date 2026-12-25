@@ -144,7 +144,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "9d85c5ca1803683d592021723a262f61527a7d850ad8eca794c7f63b2fb4b76e"
+ROUTES_SHA256 = "57bfbfb13942643f9d4ee3b3120a987d43a39de16775fae78ce9ddf654749104"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -368,6 +368,26 @@ class Data(unittest.TestCase):
                     route.get("operation") == "IssueCommentEdits"
                     and name in ("number", "cursor")
                 ) or (
+                    # The smaller pages of a list that carries texts: the
+                    # page size, and the versions of a history, are the
+                    # walk's own words beside its number and page mark.
+                    route.get("operation") == "IssueCommentEditsPage"
+                    and name in ("number", "cursor", "first", "versions")
+                ) or (
+                    route.get("operation")
+                    in (
+                        "PullsListPage",
+                        "PullsListViewerPage",
+                        "PullsListBodiesPage",
+                        "PullsListViewerBodiesPage",
+                    )
+                    and name in ("after", "first")
+                ) or (
+                    # One history or one change of several, asked alone by
+                    # its number.
+                    route.get("operation") in ("BodyHistory", "PullByNumber")
+                    and name == "number"
+                ) or (
                     # The body edit beside a marked marker: the number
                     # of the issue whose marker was edited is the
                     # component's own word, as on the comment walk.
@@ -421,6 +441,9 @@ class Data(unittest.TestCase):
                 ) or (
                     route.get("operation") == "BoardMoreFiles"
                     and name in ("number", "files")
+                ) or (
+                    route.get("operation") == "ChangeCloses"
+                    and name in ("number", "after")
                 ) or (
                     route.get("operation")
                     in ("BoardOnePull", "PullEvents")
@@ -498,7 +521,7 @@ class Data(unittest.TestCase):
                 ) or (
                     # The tags walk: the page mark it carries on the
                     # tags document and its time-ordered twin.
-                    route.get("operation") in ("Tags", "TagsByTime")
+                    route.get("operation") in ("Tags", "TagsByTime", "BranchChecksPage")
                     and name == "after"
                 )
                 if variable.get("source") == "adapter":
@@ -507,6 +530,12 @@ class Data(unittest.TestCase):
                         (
                             ("IssueCommentEdits", "number", "number"),
                             ("IssueCommentEdits", "cursor", "cursor"),
+                            ("IssueCommentEditsPage", "number", "number"),
+                            ("IssueCommentEditsPage", "cursor", "cursor"),
+                            ("IssueCommentEditsPage", "first", "number"),
+                            ("IssueCommentEditsPage", "versions", "number"),
+                            ("BodyHistory", "number", "number"),
+                            ("PullByNumber", "number", "number"),
                             ("BodyEdit", "number", "number"),
                             ("IssueEvents", "cursor", "cursor"),
                             ("IssueEventsLast", "cursor", "cursor"),
@@ -550,6 +579,14 @@ class Data(unittest.TestCase):
         ("PullsListBodies", "after", "cursor"),
         ("PullsListViewer", "after", "cursor"),
         ("PullsListViewerBodies", "after", "cursor"),
+        ("PullsListPage", "after", "cursor"),
+        ("PullsListPage", "first", "number"),
+        ("PullsListViewerPage", "after", "cursor"),
+        ("PullsListViewerPage", "first", "number"),
+        ("PullsListBodiesPage", "after", "cursor"),
+        ("PullsListBodiesPage", "first", "number"),
+        ("PullsListViewerBodiesPage", "after", "cursor"),
+        ("PullsListViewerBodiesPage", "first", "number"),
         ("BoardPulls", "cursor", "cursor"),
         ("BoardPullsFiles", "cursor", "cursor"),
         ("OpenWork", "cursor", "cursor"),
@@ -577,6 +614,8 @@ class Data(unittest.TestCase):
         ("OneTicketNotes", "number", "number"),
         ("OneTicketNotes", "notes", "number"),
         ("OneTicketNotes", "before", "cursor"),
+        ("ChangeCloses", "number", "number"),
+        ("ChangeCloses", "after", "cursor"),
         ("BoardMoreFiles", "number", "number"),
         ("BoardMoreFiles", "files", "cursor"),
         ("BoardOnePull", "number", "number"),
@@ -584,6 +623,7 @@ class Data(unittest.TestCase):
         ("PullEvents", "cursor", "cursor"),
         ("PullEventsLast", "number", "number"),
         ("Tags", "after", "cursor"),
+        ("BranchChecksPage", "after", "cursor"),
         ("TagsByTime", "after", "cursor"),
                         ),
                         f"{route.get('operation')}: {name} is no ruled adapter word",

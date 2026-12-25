@@ -387,19 +387,39 @@ impl wit_site::GuestTickets for Tickets {
     }
 
     /// As [`several`](wit_site::GuestTickets::several), each digest with
-    /// its closer and its merged changes.
+    /// its closer and its merged changes. A merged change of more links than
+    /// its page gave is asked for the rest ([`links_settled`]).
     fn several_with_closers(
         &self,
         keys: Vec<wit_site::TicketKey>,
     ) -> Vec<(wit_site::TicketKey, Answer<wit_site::WithCloser>)> {
         let _call = in_call("tickets.several_with_closers");
-        let answers = self.batch(
-            "tickets",
-            "several-with-closers",
-            &keys,
-            ticket_number,
-            read_several_with_closers,
-        );
+        let answers = self
+            .batch(
+                "tickets",
+                "several-with-closers",
+                &keys,
+                ticket_number,
+                read_several_with_closers,
+            )
+            .and_then(|mut answers| {
+                let merged: Vec<_> = answers
+                    .iter_mut()
+                    .filter_map(|(_, answer)| answer.as_mut().ok())
+                    .map(|ticket| &mut ticket.merged)
+                    .collect();
+                let mut host = IssueAsk {
+                    port: "tickets",
+                    caller: self.caller.clone(),
+                };
+                let cut = merged_settled(&mut host, 1, merged)
+                    .map_err(|outcome| self.recorded("tickets", outcome))?;
+                let whole = answers.iter_mut().filter(|(_, answer)| answer.is_ok());
+                for ((_, answer), _) in whole.zip(cut).filter(|(_, cut)| *cut) {
+                    *answer = Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
+                }
+                Ok(answers)
+            });
         each_key(&keys, answers)
     }
 
@@ -524,7 +544,8 @@ impl wit_site::GuestTickets for Tickets {
                 wanted as usize,
             )
             .map_err(|outcome| self.recorded("tickets", outcome))?;
-            fill_editors(&mut host, number, &mut items);
+            fill_editors(&mut host, number, &mut items)
+                .map_err(|outcome| self.recorded("tickets", outcome))?;
             return Ok(wit_site::TookComment { items, more });
         }
         let bound = self.whole_window("tickets", &window)?;
@@ -545,7 +566,8 @@ impl wit_site::GuestTickets for Tickets {
                     port: "tickets",
                     caller: self.caller.clone(),
                 };
-                fill_editors(&mut host, number, &mut items);
+                fill_editors(&mut host, number, &mut items)
+                    .map_err(|outcome| self.recorded("tickets", outcome))?;
             }
         }
         Ok(wit_site::TookComment { items, more: false })
@@ -565,6 +587,9 @@ impl wit_site::GuestTickets for Tickets {
     /// failing read is the answer, never a short list. The touched
     /// refusal of the single comment read lifts where the by-number
     /// question has answered the comment, and stands where it has not.
+    /// Where a page is too large an answer the comment is asked alone
+    /// ([`issue::comment_alone`]), and its own history too large is the
+    /// cut.
     fn note_edits(
         &self,
         id: wit_site::CommentId,
@@ -585,12 +610,20 @@ impl wit_site::GuestTickets for Tickets {
             .map_err(|outcome| self.recorded("tickets", outcome))?;
         let mut cursor: Option<String> = None;
         for _page in 1..=EDITS_PAGES {
-            let page = self.read_words(
+            let whole = self.read_met(
                 "tickets",
                 "note-edits",
                 edits_call(number, cursor.as_deref()),
+                None,
                 read_note_edits,
-            )?;
+            );
+            let page = match whole {
+                Err(Outcome::Unread(Unread::TooLarge)) => {
+                    issue::comment_alone(&mut host, number, asked, cursor.clone())
+                }
+                whole => whole,
+            }
+            .map_err(|outcome| self.recorded("tickets", outcome))?;
             let Some(page) = page else {
                 return Err(self.recorded("tickets", Outcome::NotFound));
             };
@@ -657,7 +690,9 @@ impl wit_site::GuestTickets for Tickets {
     /// them; so the read compares each ticket's own closing time with
     /// `since` and keeps those closed at or after it, and only then holds
     /// the list to the bound. A page that says more follows stays
-    /// `Unread(Cut)`: a later page may hold a ticket closed since.
+    /// `Unread(Cut)`: a later page may hold a ticket closed since. A merged
+    /// change of more links than its page gave is asked for the rest
+    /// ([`links_settled`]).
     fn closed_since(
         &self,
         filter: wit_site::Filter,
@@ -670,8 +705,18 @@ impl wit_site::GuestTickets for Tickets {
             port: "tickets",
             caller: self.caller.clone(),
         };
-        crate::reads_lists::closed_since(&mut host, &filter, since, bound as usize)
-            .map_err(|outcome| self.recorded("tickets", outcome))
+        let mut host = change_links::Counting::of(&mut host);
+        let mut closed =
+            crate::reads_lists::closed_since(&mut host, &filter, since, bound as usize)
+                .map_err(|outcome| self.recorded("tickets", outcome))?;
+        let merged = closed.iter_mut().map(|ticket| &mut ticket.merged).collect();
+        let before = host.asked;
+        let cut = merged_settled(&mut host, before, merged)
+            .map_err(|outcome| self.recorded("tickets", outcome))?;
+        if cut.contains(&true) {
+            return Err(self.recorded("tickets", Outcome::Unread(Unread::Cut)));
+        }
+        Ok(closed)
     }
 
     /// The site's own search: the one-page document asked with the
@@ -875,6 +920,27 @@ impl wit_site::GuestTickets for Tickets {
 
 // ------------------------------------------------------------ the deltas
 
+/// The changes that closed each of several tickets, settled together after
+/// `before` requests ([`links_settled`]): one that is not whole then is
+/// left out of every ticket. What it gives is of each ticket whether it is
+/// cut: it holds one that must not be left out.
+fn merged_settled<A: Ask>(
+    host: &mut A,
+    before: usize,
+    mut tickets: Vec<&mut Vec<wit_site::ChangeDigest>>,
+) -> Result<Vec<bool>, Outcome> {
+    let holds: usize = tickets.iter().map(|merged| held(*merged)).sum();
+    let read = of_list(before, LIST_ROOM.saturating_sub(holds));
+    let changes = tickets.iter_mut().flat_map(|merged| merged.iter_mut());
+    let kept = links_settled(host, changes.collect(), read)?;
+    let settled = tickets.into_iter().map(|merged| {
+        let cut = merged.iter().any(|change| kept.contains(&change.no));
+        merged.retain(|change| !change_links::marked(change));
+        cut
+    });
+    Ok(settled.collect())
+}
+
 /// What of a delta question reaches the builder, and as what: the two
 /// connections of the persisted documents take their paging words as
 /// the component's own variables of the document, the `after` of the
@@ -1069,43 +1135,58 @@ fn notes_count_call(number: u64) -> Call {
     }
 }
 
-/// The notes page answers its edited items their editors: each note the
-/// page says was edited (its `updated_at` moved from its `created_at`)
-/// asks the by-number document once, the component carrying the cursor
-/// until its database id answers the note — one such question an item,
-/// not one a comment. An unedited note asks nothing and answers
-/// unedited; a question that fails, or pages that end without answering
-/// the note, leave it as the page itself answered it.
-fn fill_editors(host: &mut IssueAsk, number: u64, items: &mut [wit_site::Comment]) {
-    for item in items.iter_mut() {
-        if item.editor.is_some() || item.edited.is_none_or(|at| at == item.created) {
-            continue;
+/// The notes page answers its edited items their editors: the notes the
+/// page says were edited (their `updated_at` moved from their
+/// `created_at`) are looked up in one walk of the by-number document, the
+/// component carrying the cursor until the database id of each has
+/// answered. An unedited note asks nothing and answers unedited. A
+/// question that fails, and pages past [`EDITS_PAGES`], leave the notes
+/// still waiting as the page itself answered them, edited at their time
+/// with no editor named; once the walk asks for smaller pages
+/// ([`issue::ask_comment_edits`]) these two are the read's failure
+/// instead. A note that the walk to the end of the list does not meet, and
+/// every note of an issue that is gone, keeps its edit time with no editor
+/// named at any size.
+fn fill_editors(
+    host: &mut IssueAsk,
+    number: u64,
+    items: &mut [wit_site::Comment],
+) -> Result<(), Outcome> {
+    let mut waiting: std::collections::BTreeMap<u64, usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            item.editor.is_none() && item.edited.is_some_and(|at| at != item.created)
+        })
+        .filter(|(_, item)| crate::markers_edit::number(&item.id, BIGID_DIGITS))
+        .filter_map(|(at, item)| Some((item.id.parse::<u64>().ok()?, at)))
+        .collect();
+    let mut cursor: Option<String> = None;
+    let mut rung = 0usize;
+    for _page in 1..=EDITS_PAGES {
+        if waiting.is_empty() {
+            return Ok(());
         }
-        let asked = match item.id.parse::<u64>() {
-            Ok(asked) if crate::markers_edit::number(&item.id, BIGID_DIGITS) => asked,
-            _ => continue,
+        let page = issue::ask_comment_edits(host, number, cursor.as_deref(), &mut rung)
+            .and_then(|a| crate::reads_graphql::edits_page(&a.body).map_err(Outcome::Unread));
+        let page = match page {
+            Ok(Some(page)) => page,
+            Err(outcome) if rung > 0 => return Err(outcome),
+            Ok(None) | Err(_) => return Ok(()),
         };
-        let mut cursor: Option<String> = None;
-        for _page in 1..=EDITS_PAGES {
-            let Ok(answer) = host.ask("IssueCommentEdits", edits_call(number, cursor.as_deref()))
-            else {
-                break;
-            };
-            let Ok(Some(page)) = crate::reads_graphql::edits_page(&answer.body) else {
-                break;
-            };
-            if let Some(node) = page.nodes.iter().find(|n| n.id == asked) {
-                item.editor = node.editor.clone();
-                break;
+        for node in &page.nodes {
+            if let Some(at) = waiting.remove(&node.id) {
+                items[at].editor = node.editor.clone();
             }
-            if !page.more {
-                break;
-            }
-            let Some(next) = page.next else {
-                break;
-            };
-            cursor = Some(next);
         }
+        match page.next.filter(|_| page.more) {
+            Some(next) => cursor = Some(next),
+            None => return Ok(()),
+        }
+    }
+    match rung > 0 && !waiting.is_empty() {
+        true => Err(Outcome::Unread(Unread::Cut)),
+        false => Ok(()),
     }
 }
 
@@ -1391,9 +1472,9 @@ fn note_editor(
         _ => return Err(Outcome::Refused(Refusal::Unsupported)),
     };
     let mut cursor: Option<String> = None;
+    let mut rung = 0usize;
     for _page in 1..=EDITS_PAGES {
-        let answer = host
-            .ask("IssueCommentEdits", edits_call(number, cursor.as_deref()))
+        let answer = issue::ask_comment_edits(host, number, cursor.as_deref(), &mut rung)
             .map_err(no_answer_refused)?;
         // Only this note's own node is held to its words: an edit
         // with no editor on any other node, a deleted account's note

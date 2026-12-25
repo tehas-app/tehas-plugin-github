@@ -12,7 +12,8 @@
       "IssueEventsLast",
       "IssuesWithClosers",
       "OneTicketClosers",
-      "OneTicketNotes"
+      "OneTicketNotes",
+      "ChangeCloses"
     ]
   },
   "served": [
