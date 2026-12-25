@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## v2.1.0-alpha.3 (2026-12-25)
+
+The third alpha of the plugin line for tehas 2.3. It reads a ticket with all of its pull requests, also where GitHub's first page does not hold them, and tells a used-up limit of GitHub as a limit in the questions about the App too. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No released tehas uses it or can load it. For test hosts only.
+
+### Changes
+
+- A ticket that many pull requests are linked to is read past GitHub's first page. Where the list beside a ticket does not give all of them, the plugin reads the open pull requests of the repository once for the whole read, a hundred to a page, with their numbers, their origins and the issues they close. From that it knows every open pull request of the repository that closes the ticket, and asks for one that the list did not give by its number. Where merged ones are asked for and the count does not add up, it reads the ticket's own pull requests page by page. This holds for the open work, for one ticket, for several tickets in one call and for the lists of closed tickets (tehas-app/tehas-plugin-github#319).
+- A ticket gives ten open pull requests at most: those whose branch is in the repository first, and those from forks in the places that are left, by their number. An open pull request from a fork that finds no place there, or that GitHub's list beside the ticket does not give, as behind many merged ones, is not told; the log then names the ticket, but not where that pull request closes more than fifty issues and the ticket is not among the first fifty that GitHub gives. Merged and closed pull requests take no place from the open ones (tehas-app/tehas-plugin-github#319).
+- A ticket whose pull requests cannot all be read is told as cut, and the log says why. The others stand, but one with a pull request of the repository that closes more than fifty issues can be cut as well, where the call has no question left for those (tehas-app/tehas-plugin-github#319).
+- A read whose lists give every linked pull request costs no request more. One that needs the open pull requests costs up to ten requests for them, and up to ten more for single pull requests, their links and the pages of single tickets. Two stored queries are new, `OpenPulls` and `TicketClosers`; your GitHub App needs no new permission (tehas-app/tehas-plugin-github#319).
+- When GitHub takes no more questions for a while, the plugin now tells tehas so, with the time from which GitHub answers again, also for the questions about the App itself, its token and its making. Before, it reported many of these answers as something the App may not do, though the App's permissions were right. It is met most easily in `tehas setup`: three of its questions go to GitHub without a sign-in, the one for the App's own account, the one whether an owner is an organisation and the one that makes a new App, and GitHub allows 60 such questions in an hour from one internet address. Where GitHub names no time, the plugin reports that GitHub failed for now. A sign-in that meets the limit while its code is exchanged still reports that the code may be spent.
+
+### Adopter action
+
+- There is nothing to install. The tehas that takes up this line pins its version itself.
+- It needs a tehas of the 2.3 line newer than v2.3.0-alpha.3. That alpha and tehas 2.2 and earlier refuse this version's manifest: stay on the v2.0 line there.
+- Two stored queries are new since v2.1.0-alpha.2: `OpenPulls` and `TicketClosers`. No stored query of that version changes.
+
+### Known issues
+
+- The known issues of v2.1.0-alpha.2 stand here too, but for the one of v2.0.3 on tickets that more than 20 pull requests are linked to.
+- Where GitHub names a used-up limit by its words alone, in no header of its answer, a refused request for the App's token is still told as something the App may not do. tehas shows the plugin no words of that answer.
+- In a repository with more than a thousand open pull requests, a ticket that more are linked to than its list gives is told as cut. The pages of the tickets themselves count too: behind a queue of two hundred issues it is six hundred open pull requests, and a hundred where ten tickets read in one call are so large that GitHub is asked for each alone (tehas-app/tehas-plugin-github#319).
+- A ticket with more than ten open pull requests whose branch is in the repository is told as cut. The known issue of v2.0.3 on tickets that more than 20 pull requests are linked to, and that of the versions before it, does not hold for this version: these lines take its place (tehas-app/tehas-plugin-github#319).
+
 ## v2.1.0-alpha.2 (2026-12-25)
 
 The second alpha of the plugin line for tehas 2.3. It takes in v2.0.3 of the 2.0 line whole and reads several tickets in one call in smaller parts where they are large. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No released tehas uses it or can load it. For test hosts only.
