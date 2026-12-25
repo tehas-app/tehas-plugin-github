@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "BranchChecks"
+      "BranchChecks",
+      "BranchChecksPage"
     ]
   },
   "served": [
@@ -14,6 +15,18 @@
       "method": "branch-checks",
       "operation": "BranchChecks",
       "order": 70
+    },
+    {
+      "port": "code_host",
+      "method": "branch-checks-page",
+      "operation": "BranchChecksPage",
+      "comment": [
+        "The check suites past the first hundred, page by page. The name",
+        "is asked of the runs inside each suite. The suites themselves",
+        "take no filter by a check's name: asked so, GitHub lists no",
+        "suite of GitHub Actions."
+      ],
+      "order": 71
     }
   ]
 }

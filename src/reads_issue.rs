@@ -75,6 +75,15 @@ pub struct Answered {
 pub trait Ask {
     /// Ask `operation` once with `call`.
     fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome>;
+
+    /// [`Ask::ask`] beside the word whether the site may answer a smaller
+    /// question: an asker that sees the outcome alone knows it of an answer
+    /// too large, one that sees the status of more.
+    fn ask_told(&mut self, operation: &str, call: Call) -> (Result<Answered, Outcome>, bool) {
+        let told = self.ask(operation, call);
+        let large = matches!(told, Err(Outcome::Unread(Unread::TooLarge)));
+        (told, large)
+    }
 }
 
 impl<F: FnMut(&str, Call) -> Result<Answered, Outcome>> Ask for F {
@@ -781,6 +790,27 @@ fn comment_get_call(id: &str) -> Call {
 /// its pages run over the comments' connection from the start.
 const COMMENT_EDITS: &str = "IssueCommentEdits";
 
+/// The same question with the comments of a page and the versions of each
+/// comment words of the component, asked where the document's own hundred
+/// comments of a hundred versions are too large an answer.
+pub(crate) const COMMENT_EDITS_PAGE: &str = "IssueCommentEditsPage";
+
+/// The comments a page of [`COMMENT_EDITS_PAGE`] asks for, in order: an
+/// answer that is too large is asked again from the same cursor at the
+/// next size.
+const EDITS_LADDER: [usize; 3] = [100, 25, 12];
+
+/// The newest versions of each comment a walk of small pages asks for.
+/// What a walk reads of a history is its version at the last edit; three
+/// hold two edits of one second and the version before them, and where
+/// all three are of that second the hold is no answer
+/// ([`reads_graphql::newest_holds`]).
+const NEWEST_VERSIONS: usize = 3;
+
+/// The versions a document holds of one comment, the history as a read
+/// gives it whole.
+const WHOLE_HISTORY: usize = 100;
+
 /// The requests one port call may issue in all: the host's own limit of
 /// a call (its `limits().call`, tehas-app/tehas-factory#2508), held here
 /// so the component stops itself one request before the host cuts it
@@ -822,6 +852,99 @@ fn edits_call(number: u64, cursor: Option<&str>) -> Call {
         body: None,
         trigger: None,
     }
+}
+
+/// The words of the by-number edits ask of `first` comments and the
+/// newest `versions` of each.
+fn edits_page_call(number: u64, cursor: Option<&str>, first: usize, versions: usize) -> Call {
+    let mut call = edits_call(number, cursor);
+    call.variables
+        .push(("first".to_string(), first.to_string()));
+    call.variables
+        .push(("versions".to_string(), versions.to_string()));
+    call
+}
+
+/// One page of a walk that reads the last editor of comments, or the
+/// version at their last edit: the whole document, and past a too large
+/// answer the smaller pages of [`EDITS_LADDER`], from the same cursor and
+/// with the newest versions alone. `rung` is what the walk holds between
+/// its pages, nought the whole document. Too large at the smallest page
+/// is the answer.
+pub(crate) fn ask_comment_edits<A: Ask>(
+    host: &mut A,
+    number: u64,
+    cursor: Option<&str>,
+    rung: &mut usize,
+) -> Result<Answered, Outcome> {
+    loop {
+        let met = match rung.checked_sub(1) {
+            None => host.ask(COMMENT_EDITS, edits_call(number, cursor)),
+            Some(at) => host.ask(
+                COMMENT_EDITS_PAGE,
+                edits_page_call(number, cursor, EDITS_LADDER[at], NEWEST_VERSIONS),
+            ),
+        };
+        match met {
+            Err(Outcome::Unread(Unread::TooLarge)) if *rung < EDITS_LADDER.len() => *rung += 1,
+            met => return met,
+        }
+    }
+}
+
+/// The page of the by-number document that holds comment `asked` alone
+/// with its whole history, for a read whose page after `cursor` was too
+/// large: the comment is found on the small pages, and then asked by
+/// itself after the mark of the comment before it. Its history too large
+/// even alone is `Unread(Cut)`. A list that ends without the comment
+/// gives its last page, and an issue the site holds not gives None, as
+/// the whole document does.
+pub(crate) fn comment_alone<A: Ask>(
+    host: &mut A,
+    number: u64,
+    asked: u64,
+    cursor: Option<String>,
+) -> Result<Option<reads_graphql::EditsPage>, Outcome> {
+    let mut before = cursor;
+    let mut rung = 1usize;
+    for _page in 1..=CALLS_MAX {
+        let answer = ask_comment_edits(host, number, before.as_deref(), &mut rung)?;
+        let Some(page) = reads_graphql::edits_page(&answer.body).map_err(unread)? else {
+            return Ok(None);
+        };
+        let Some(at) = page.nodes.iter().position(|node| node.id == asked) else {
+            if !page.more {
+                return Ok(Some(page));
+            }
+            before = Some(page.next.ok_or_else(|| unread(Unread::Cut))?);
+            continue;
+        };
+        if at > 0 {
+            // The mark of the comment before it: a page of the `at` first
+            // ones ends there.
+            let call = edits_page_call(number, before.as_deref(), at, NEWEST_VERSIONS);
+            let answer = host.ask(COMMENT_EDITS_PAGE, call)?;
+            before = reads_graphql::edits_page(&answer.body)
+                .map_err(unread)?
+                .and_then(|page| page.next);
+            if before.is_none() {
+                return Err(unread(Unread::Inconsistent));
+            }
+        }
+        let call = edits_page_call(number, before.as_deref(), 1, WHOLE_HISTORY);
+        let page = match host.ask(COMMENT_EDITS_PAGE, call) {
+            Err(Outcome::Unread(Unread::TooLarge)) => return Err(unread(Unread::Cut)),
+            met => reads_graphql::edits_page(&met?.body).map_err(unread)?,
+        };
+        return match page {
+            // Another comment stands there now: the list moved.
+            Some(page) if page.nodes.iter().all(|node| node.id != asked) => {
+                Err(unread(Unread::Inconsistent))
+            }
+            page => Ok(page),
+        };
+    }
+    Err(unread(Unread::Cut))
 }
 
 /// What one walk of the by-number document owed the comments it walked
@@ -877,12 +1000,13 @@ fn comment_edits_fill<A: Ask>(
 ) -> Result<(), Outcome> {
     let mut waiting: Vec<(u64, i64)> = owed.to_vec();
     let mut cursor: Option<String> = None;
+    let mut rung = 0usize;
     loop {
         if waiting.is_empty() {
             return Ok(());
         }
         let asked: Vec<u64> = waiting.iter().map(|(id, _)| *id).collect();
-        let answer = host.ask(COMMENT_EDITS, edits_call(number, cursor.as_deref()))?;
+        let answer = ask_comment_edits(host, number, cursor.as_deref(), &mut rung)?;
         let Some(page) = reads_graphql::edits_page_walk(&answer.body, &asked).map_err(unread)?
         else {
             break; // the site holds no issue of that number: all not held
@@ -1551,14 +1675,13 @@ fn change_once<A: Ask>(
         .collect();
     let digest = wit_site::ChangeDigest {
         marks,
-        from_fork: gives.from_fork,
         merge_state: gives.merge_state,
         closes: gives.closes,
         says_closes,
         body: Some(body.clone()),
         edited: gives.edited,
         editor: gives.editor,
-        ..pull.digest
+        ..pull.digest(gives.from_fork)
     };
     Ok(wit_site::Change {
         digest,

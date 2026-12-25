@@ -26,6 +26,27 @@ of it any more.
   [`docs/app-setup.md`](docs/app-setup.md): its permissions, where its
   key goes, and how a factory behind an industry gets its credential.
 
+## Limits
+
+In a list, the plugin reads up to five hundred of the issues one pull
+request closes, and up to a hundred of its labels. A very long list, a
+ticket with a very long history or very many comments, and a read that
+asks for each closed issue too, take no more than fifty of the issues.
+The read of a single pull request takes up to a hundred.
+
+A pull request from a fork whose list of closed issues or of labels
+cannot be read whole is left out of the lists. The log names it by its
+number and says why, each time a list is read: the first five numbers
+for each reason, and the rest as a count. A pull request whose branch
+is in the repository is never left out: the list, or the ticket it
+belongs to, then says that it is incomplete, and does not pass for a
+whole one.
+
+An issue closed by a pull request that is left out may miss its shipped
+label, where GitHub does not name that pull request as what closed the
+issue. Where the issue still carried one of the factory's state labels,
+the factory's log says that the label was not added.
+
 ## Layout
 
 | Path | What |

@@ -660,3 +660,118 @@ fn the_list_read_replays_its_recorded_exchange() {
 fn the_kinds_read_replays_its_recorded_exchange() {
     assert_eq!(replay_kinds().len(), 1);
 }
+
+/// Tickets 11 and 12 closed since, 11 closed by the merged changes 1 and
+/// 3 and by 2 of another account made `many`.
+fn closed_beside_many(many: Many) -> Result<wit_site::WholeClosedTicket, wit_site::Outcome> {
+    let at = "2026-12-03T00:00:00Z";
+    let node = |number| {
+        let node: serde_json::Value =
+            serde_json::from_str(&closed_node(number, at, at)).expect("the node reads");
+        node
+    };
+    let mut first = node(11);
+    let merged: Vec<_> = (1..=3)
+        .map(|n| match n {
+            2 => many(change_by(board::closing_link(n, "MERGED"), OTHER), 7001),
+            _ => change_by(board::closing_link(n, "MERGED"), OWN),
+        })
+        .collect();
+    first["closedByPullRequestsReferences"] = serde_json::json!({"totalCount": 3, "nodes": merged});
+    let body = serde_json::json!({"data": {"repository": {"databaseId": 7001, "issues": {
+        "totalCount": 2, "pageInfo": {"hasNextPage": false, "endCursor": null},
+        "nodes": [first, node(12)]}}}});
+    let site = move |request: &Outbound| match question(request).0.as_str() {
+        "ClosedSince" => answered(200, &[], body.to_string().as_bytes()),
+        _ => links_site(request, 7001, &[]),
+    };
+    let closed = filter_of(Some(false), Vec::new(), Vec::new(), None, None);
+    answering("tickets.closed_since", site, || {
+        Tickets::default().closed_since(closed, 1_796_083_200, 10)
+    })
+    .0
+}
+
+/// Fifty links and a hundred labels are whole on their pages: the closed
+/// tickets answer with the three changes.
+#[test]
+fn a_change_of_full_pages_reads_whole_in_the_tickets_closed_since() {
+    let got = closed_beside_many(full_pages).expect("the two tickets");
+    assert_eq!(got.len(), 2);
+    assert_eq!(numbers_of(&got[0].merged), ["1", "2", "3"]);
+}
+
+/// The tickets closed since a time answer with the merged changes that
+/// closed them, one of them of fifty one links.
+#[test]
+fn the_tickets_closed_since_stand_beside_a_change_of_many_links() {
+    let got = closed_beside_many(many_links).expect("the two tickets");
+    assert_eq!(got.len(), 2);
+    assert_eq!(listed(&got[0].merged), ["1", "3"]);
+}
+
+/// The tickets closed since a time answer with the merged changes that
+/// closed them, one of them of a hundred and one labels.
+#[test]
+fn the_tickets_closed_since_stand_beside_a_change_of_many_labels() {
+    let got = closed_beside_many(many_labels).expect("the two tickets");
+    assert_eq!(got.len(), 2);
+    assert_eq!(listed(&got[0].merged), ["1", "3"]);
+}
+
+/// The tickets closed since a time, and several tickets read together, give
+/// a merged change of many links whole. After more than eight pages it is
+/// left out.
+#[test]
+fn a_merged_change_of_many_links_is_whole_after_eight_pages_at_most() {
+    let at = "2026-12-03T00:00:00Z";
+    let merged = || {
+        let change = change_by(board::closing_link(2, "MERGED"), OTHER);
+        serde_json::json!({"totalCount": 1, "nodes": [closing(change, 7001, 51)]})
+    };
+    let links = |changes: &[wit_site::ChangeDigest]| -> Vec<usize> {
+        changes.iter().map(|change| change.closes.len()).collect()
+    };
+    for (pages, want) in [(8, vec![51]), (9, vec![])] {
+        let site = move |request: &Outbound| {
+            let (name, words) = question(request);
+            if name != "ClosedSince" {
+                return links_site(request, 7001, &[(2, 51)]);
+            }
+            let page: u64 = words["cursor"]
+                .as_str()
+                .map_or(0, |at| at[1..].parse().unwrap());
+            let mut node: serde_json::Value =
+                serde_json::from_str(&closed_node(11 + page, at, at)).expect("the node reads");
+            if page == 0 {
+                node["closedByPullRequestsReferences"] = merged();
+            }
+            let body = serde_json::json!({"data": {"repository": {"databaseId": 7001, "issues": {
+                "totalCount": pages, "nodes": [node], "pageInfo": {
+                    "hasNextPage": page + 1 < pages, "endCursor": format!("c{}", page + 1)}}}}});
+            sent(body.to_string().into_bytes())
+        };
+        let closed = filter_of(Some(false), Vec::new(), Vec::new(), None, None);
+        let (got, asked) = answering("tickets.closed_since", site, || {
+            Tickets::default().closed_since(closed, 1_796_083_200, 50)
+        });
+        assert_eq!(links(&got.expect("the tickets")[0].merged), want);
+        assert_eq!(links_asked(&asked).len(), want.len());
+    }
+    let mut node: serde_json::Value =
+        serde_json::from_str(&closed_node(7, at, at)).expect("the node reads");
+    node["closedByPullRequestsReferences"] = merged();
+    let body = serde_json::json!({"data": {"repository": {"databaseId": 7001, "s0": node}}});
+    let site = move |request: &Outbound| match question(request).0.as_str() {
+        "IssuesWithClosers" => sent(body.to_string().into_bytes()),
+        _ => links_site(request, 7001, &[(2, 51)]),
+    };
+    let (got, asked) = answering("tickets.several_with_closers", site, || {
+        Tickets::default().several_with_closers(vec![wit_site::TicketKey::Number("7".to_string())])
+    });
+    let ticket = got[0].1.as_ref().expect("the ticket");
+    assert_eq!(
+        (links(&ticket.merged), links_asked(&asked)),
+        (vec![51], vec![2])
+    );
+}

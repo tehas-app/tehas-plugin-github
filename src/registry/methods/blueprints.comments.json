@@ -7,7 +7,8 @@
     "operations": [
       "issues.get",
       "tickets.notes",
-      "IssueCommentEdits"
+      "IssueCommentEdits",
+      "IssueCommentEditsPage"
     ]
   },
   "served": [
@@ -22,6 +23,12 @@
       "method": "comments-edits",
       "operation": "IssueCommentEdits",
       "order": 455
+    },
+    {
+      "port": "blueprints",
+      "method": "comments-edits-page",
+      "operation": "IssueCommentEditsPage",
+      "order": 456
     }
   ]
 }

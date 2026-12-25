@@ -152,14 +152,19 @@ class Standing(unittest.TestCase):
     }
     # The pull documents: the only others that ask the standing word.
     PULLS = {
+        "PullByNumber",
         "PullsByNumber",
         "PullsByNumberBodies",
         "PullsByNumberViewer",
         "PullsByNumberViewerBodies",
         "PullsList",
         "PullsListBodies",
+        "PullsListBodiesPage",
+        "PullsListPage",
         "PullsListViewer",
         "PullsListViewerBodies",
+        "PullsListViewerBodiesPage",
+        "PullsListViewerPage",
         "DeltaPullsOldest",
     }
 

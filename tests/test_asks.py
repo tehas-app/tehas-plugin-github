@@ -83,7 +83,7 @@ TABLES = ("SERVED_READS", "NOTES_DOCUMENTS", "CHANGES_SERVED", "KEPT")
 # The functions that look a name up in a table: the only ones that may
 # name one, so that no name is taken out of a table and asked unseen.
 LOOKUPS = {
-    "SERVED_READS": {"adapter_export.rs:readable", "adapter_export.rs:serving", "adapter_export.rs:ask"},
+    "SERVED_READS": {"adapter_export.rs:readable", "adapter_export.rs:serving", "adapter_export.rs:ask_told"},
     "NOTES_DOCUMENTS": {"adapter_export/board.rs:ask"},
     "CHANGES_SERVED": {"adapter_export/board.rs:ask"},
     "KEPT": {"writes_rest.rs:same_item"},
@@ -103,7 +103,8 @@ NOT_ASKED: dict[tuple[str, str, str], str] = {
         ("blueprints.attachments", place, operation): "the depth is of no notes, so no page of them is asked"
         for place, operation in (
             ("reads_issue.rs:notes_page_once", "tickets.notes"),
-            ("reads_issue.rs:comment_edits_fill", "IssueCommentEdits"),
+            ("reads_issue.rs:ask_comment_edits", "IssueCommentEdits"),
+            ("reads_issue.rs:ask_comment_edits", "IssueCommentEditsPage"),
         )
     },
     ("blueprints.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldest"): _OWN_HALF,

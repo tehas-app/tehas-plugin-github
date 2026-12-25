@@ -6,7 +6,8 @@
     "writes": 0,
     "operations": [
       "tickets.notes",
-      "IssueCommentEdits"
+      "IssueCommentEdits",
+      "IssueCommentEditsPage"
     ]
   },
   "served": [

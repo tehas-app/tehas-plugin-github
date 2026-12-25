@@ -2,10 +2,12 @@
   "name": "blueprints.comments_by_id",
   "reads": [
     "comments.get",
-    "IssueCommentEdits"
+    "IssueCommentEdits",
+    "IssueCommentEditsPage"
   ],
   "entry_rows": [
     "blueprints.comments-by-id",
-    "blueprints.comments-by-id-edits"
+    "blueprints.comments-by-id-edits",
+    "blueprints.comments-edits-page"
   ]
 }

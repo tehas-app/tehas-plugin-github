@@ -6,7 +6,8 @@
     "writes": 0,
     "operations": [
       "BoardClosed",
-      "BoardClosedClosers"
+      "BoardClosedClosers",
+      "ChangeCloses"
     ]
   },
   "served": [

@@ -147,6 +147,14 @@ impl Ask for Fake {
                 "the walk carries the number and, past the first page, the cursor: {:?}",
                 call.variables
             );
+        } else if operation == "IssueCommentEditsPage" {
+            // The smaller page names its size and the versions besides.
+            let words: Vec<_> = call.variables.iter().map(|(k, _)| k.as_str()).collect();
+            assert!(
+                words == ["number", "first", "versions"]
+                    || words == ["number", "cursor", "first", "versions"],
+                "the smaller page carries its size and the versions: {words:?}"
+            );
         } else {
             assert!(
                 call.variables.is_empty(),
@@ -1056,6 +1064,55 @@ fn a_blueprint_with_a_touched_comment_is_served_whole_and_newest() {
     );
 }
 
+/// Where the whole document is too large an answer the touched comment is
+/// held to the newest versions of a smaller page: its editor is told where
+/// one of them is the version of the last edit, and where every version
+/// the page gives is of that one second, with more behind them unseen, the
+/// answer is inconsistent, never an editor.
+#[test]
+fn a_touched_comment_is_held_to_the_newest_versions_of_a_smaller_page() {
+    let body = json("comments-7-touched.json")[0]["body"]
+        .as_str()
+        .expect("the touched comment names its body")
+        .to_string();
+    let lee = || Some(walk_editor("Lee"));
+    for (behind, held) in [(WALK_BEFORE, true), (MOVED, false)] {
+        let mut node = walk_node_vers(
+            2501240001,
+            Some(MOVED),
+            lee(),
+            vec![
+                walk_version(Some(&body), MOVED, lee(), false),
+                walk_version(Some("Older."), behind, lee(), false),
+                walk_version(Some("Oldest."), behind, lee(), false),
+            ],
+        );
+        node["userContentEdits"]["totalCount"] = 40.into();
+        let mut host = Fake::default()
+            .with("issues.get", recorded("issues-get-7.json"))
+            .with("tickets.notes", recorded("comments-7-touched.json"))
+            .with("IssueCommentEditsPage", walk_page(vec![node], false, None));
+        host.answer("IssueCommentEdits", Err(Outcome::Unread(Unread::TooLarge)));
+        let got = reads_issue::comments(&mut host, "7", 100);
+        match held {
+            true => {
+                let got = got.expect("the newest versions hold the comment");
+                assert_eq!(got[0].editor.as_ref().expect("the editor").login, "lee");
+            }
+            false => assert_eq!(got.err(), Some(Outcome::Unread(Unread::Inconsistent))),
+        }
+        assert_eq!(
+            host.operations()[..4],
+            [
+                "issues.get",
+                "tickets.notes",
+                "IssueCommentEdits",
+                "IssueCommentEditsPage"
+            ]
+        );
+    }
+}
+
 /// Whole-read refusal: a touched comment the walk
 /// holds not is the read's refusal — never served with `None`, which
 /// in the port means unedited.
@@ -1104,6 +1161,10 @@ fn a_ticket_at_depth_cut_is_the_issue_and_what_stands_beside_it() {
     let t = reads_issue::ticket(&mut host, &key, &depth, None).expect("the ticket");
     assert_eq!(host.operations(), vec!["issues.get", "IssueFirst"]);
     assert_eq!(host.asked[0].1, number("20"));
+    // A read of one ticket gives its text whole at the cut depth too.
+    let site: serde_json::Value = serde_json::from_slice(&recorded("issues-get-20.json")).unwrap();
+    assert_eq!(t.raw.as_deref(), site["body"].as_str());
+    assert!(t.raw.is_some());
     let d = &t.digest;
     assert_eq!(d.title, "Ship the importer");
     assert_eq!(

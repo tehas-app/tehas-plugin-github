@@ -120,7 +120,7 @@ const WORK_PAGE: usize = 25;
 const CLOSED_PAGE: usize = 50;
 
 /// The `first` of a change's closing references, in every document.
-const CLOSING_PAGE: usize = 50;
+pub const CLOSING_PAGE: usize = 50;
 
 /// The `first` of a ticket's closing changes, in every document.
 const CLOSED_BY_PAGE: usize = 20;
@@ -255,8 +255,28 @@ pub fn spent_budget(headers: &[(String, String)], body: &[u8]) -> Option<Outcome
 const PAST_LIMITS: [&str; 3] = [
     "EXCESSIVE_PAGINATION",
     "MAX_NODE_LIMIT_EXCEEDED",
-    "RESOURCE_LIMITS_EXCEEDED",
+    PAST_RESOURCES,
 ];
+
+/// The error type of a question past the site's resource limits, which it
+/// gives with a part of the data or with none.
+const PAST_RESOURCES: &str = "RESOURCE_LIMITS_EXCEEDED";
+
+/// Whether an answer says its question passed the site's resource limits:
+/// one of its errors is of that type. A body that does not name the type is
+/// not read.
+pub fn past_resources(body: &[u8]) -> bool {
+    let word = PAST_RESOURCES.as_bytes();
+    if !body.windows(word.len()).any(|at| at == word) {
+        return false;
+    }
+    let answer: Value = serde_json::from_slice(body).unwrap_or_default();
+    let errors = answer.get("errors").and_then(Value::as_array);
+    errors
+        .into_iter()
+        .flatten()
+        .any(|error| text(error, "type") == Some(PAST_RESOURCES))
+}
 
 /// The longest error type told on the log: a plain word longer than
 /// this is told as no named type.
@@ -743,21 +763,52 @@ fn newest_of_each(
     Some(kept.into_iter().map(|(_, c)| c).collect())
 }
 
-/// The BranchChecks answer read: the name of the branch answered beside
-/// its head and its checks, or the honest answer that the site holds no
-/// such branch; None where no ref's name reads.
-fn read_branch_checks(body: &[u8]) -> Option<HeldRef<HeadChecks>> {
+/// The check suites of one head a read takes at most: a head the site
+/// counts more of is `Unread(Cut)`, by the count alone.
+pub const SUITES_MAX: u64 = 1000;
+
+/// One page of the check suites of a branch's head, as BranchChecks and
+/// BranchChecksPage give it: the site's count of all the suites, the
+/// suites of the page and their runs of the name asked, and the head's
+/// status contexts, which every page gives whole. No word on the checks
+/// is read from one page of several: the pages are put together first
+/// ([`head_checks`]).
+pub struct HeadPage {
+    /// The commit the branch names.
+    pub head: wit_site::CommitId,
+    /// The site's count of the head's check suites.
+    pub total: u64,
+    /// The ids of the page's suites.
+    pub suites: Vec<u64>,
+    /// Whether the site says a further page follows, where the document
+    /// asks it.
+    pub more: Option<bool>,
+    /// The mark the page names to read on from.
+    pub next: Option<String>,
+    workflows: BTreeMap<u64, (u64, String)>,
+    runs: Vec<(Run, wit::Check)>,
+    statuses: Vec<wit::Check>,
+}
+
+/// One page of a branch's checks beside the name of the branch answered,
+/// or None where the site holds no such branch.
+pub fn head_page(body: &[u8]) -> Got<HeldRef<HeadPage>> {
+    read_head_page(body).ok_or(Unread::Malformed)
+}
+
+/// The answer of [`head_page`], None where no ref's name reads.
+fn read_head_page(body: &[u8]) -> Option<HeldRef<HeadPage>> {
     let answer = data(body)?;
     let at = match ref_of(&answer)? {
         None => return Some(None),
         Some(at) => at,
     };
     let name = text(at, "name").filter(|n| !n.is_empty())?.to_string();
-    Some(Some((name, worded(head_checks_of(at)))))
+    Some(Some((name, worded(head_page_of(at)))))
 }
 
-/// The head and the checks of the one ref a BranchChecks answer names.
-fn head_checks_of(at: &Value) -> Read<HeadChecks> {
+/// The page of the one ref a BranchChecks answer names.
+fn head_page_of(at: &Value) -> Read<HeadPage> {
     if text(at, "prefix")? != HEADS {
         return None;
     }
@@ -766,14 +817,18 @@ fn head_checks_of(at: &Value) -> Read<HeadChecks> {
         return None;
     }
     let head = text(target, "oid").filter(|o| commit_ok(o))?.to_string();
-    let suites = take!(whole_nodes(
-        target.get("checkSuites").filter(|c| !c.is_null())?,
-        ONE_PAGE
-    ));
+    let conn = target.get("checkSuites").filter(|c| !c.is_null())?;
+    let total = conn.get("totalCount").and_then(Value::as_u64)?;
+    if total > SUITES_MAX {
+        return Some(Err(Unread::Cut));
+    }
+    let info = conn.get("pageInfo");
+    let mut suites: Vec<u64> = Vec::new();
     let mut workflows: BTreeMap<u64, (u64, String)> = BTreeMap::new();
     let mut runs: Vec<(Run, wit::Check)> = Vec::new();
-    for suite in suites {
+    for suite in nodes_of(conn, ONE_PAGE)? {
         let suite_id = suite.get("databaseId").and_then(Value::as_u64)?;
+        suites.push(suite_id);
         // A suite whose App no longer exists answers `"app": null`, as a
         // run of the REST list does (`reads_checks::read_runs`): it is no
         // suite of GitHub Actions, and its runs fold by suite under App
@@ -841,13 +896,42 @@ fn head_checks_of(at: &Value) -> Read<HeadChecks> {
             });
         }
     }
-    if runs.len() + statuses.len() > all_max() {
-        return Some(Err(Unread::Cut));
+    Some(Ok(HeadPage {
+        head,
+        total,
+        suites,
+        more: info.and_then(|i| i.get("hasNextPage")?.as_bool()),
+        next: info
+            .and_then(|i| i.get("endCursor")?.as_str())
+            .map(str::to_string),
+        workflows,
+        runs,
+        statuses,
+    }))
+}
+
+/// The head and its checks from `first` and the pages after it, together
+/// every suite the site counts: the runs of all the pages are folded as
+/// one list, since a newer run of a workflow can stand on another page
+/// than the older one, and the status contexts are the first page's. The
+/// count is the last page's: suites can come while the pages are read.
+/// Fewer suites than the count are a list cut past the page.
+pub fn head_checks(first: HeadPage, rest: Vec<HeadPage>) -> Got<HeadChecks> {
+    let given = first.suites.len() + rest.iter().map(|page| page.suites.len()).sum::<usize>();
+    let total = rest.last().map_or(first.total, |last| last.total);
+    counted(total, given, Some(ONE_PAGE))?;
+    let (mut runs, mut workflows) = (first.runs, first.workflows);
+    for page in rest {
+        runs.extend(page.runs);
+        workflows.extend(page.workflows);
     }
-    let mut runs = newest_of_each(runs, &workflows)?;
-    runs.extend(statuses);
+    if runs.len() + first.statuses.len() > all_max() {
+        return Err(Unread::Cut);
+    }
+    let mut runs = newest_of_each(runs, &workflows).ok_or(Unread::Malformed)?;
+    runs.extend(first.statuses);
     let overall = overall(&runs);
-    Some(Ok((head, wit_site::Checks { runs, overall })))
+    Ok((first.head, wit_site::Checks { runs, overall }))
 }
 
 /// The viewer read (`Viewer`): the port's account of the credential's
@@ -1053,7 +1137,8 @@ pub fn branch_checks(body: &[u8]) -> Got<Option<(wit_site::CommitId, wit_site::C
 /// its head and checks or its own word, so the read can hold the name
 /// to the branch asked first.
 pub fn branch_checks_named(body: &[u8]) -> Got<HeldRef<HeadChecks>> {
-    read_branch_checks(body).ok_or(Unread::Malformed)
+    let page = head_page(body)?;
+    Ok(page.map(|(name, page)| (name, page.and_then(|page| head_checks(page, Vec::new())))))
 }
 
 /// The facts read (`Repository`): what the site says of the project.
@@ -1237,10 +1322,19 @@ fn target_of(milestone: &Value) -> Option<wit::TargetName> {
     })
 }
 
-/// The labels a connection gives, whole: its count its nodes, each node
-/// a name and, where the document selects one, an id. An empty id names
-/// nothing and reads as none.
+/// The labels a connection gives, whole: its count its nodes.
 fn labels_of(conn: &Value) -> Read<Vec<(&str, Option<&str>)>> {
+    let (out, whole) = labels_given(conn)?;
+    Some(whole.map(|()| out))
+}
+
+/// Labels, each by its name and its id.
+type Labels<'a> = Vec<(&'a str, Option<&'a str>)>;
+
+/// The labels the page of a connection gives, each node a name and, where
+/// the document selects one, an id, beside whether they are all. An empty
+/// id names nothing and reads as none.
+fn labels_given(conn: &Value) -> Option<(Labels<'_>, Got<()>)> {
     let total = conn.get("totalCount").and_then(Value::as_u64)?;
     let nodes = nodes_of(conn, ONE_PAGE)?;
     let mut out = Vec::with_capacity(nodes.len());
@@ -1255,7 +1349,8 @@ fn labels_of(conn: &Value) -> Read<Vec<(&str, Option<&str>)>> {
         };
         out.push((name, id));
     }
-    Some(counted(total, out.len(), Some(ONE_PAGE)).map(|()| out))
+    let whole = counted(total, out.len(), Some(ONE_PAGE));
+    Some((out, whole))
 }
 
 /// The revision of a title and a body: the two sums joined by a colon,
@@ -1550,8 +1645,35 @@ pub(crate) fn pull_with_body(node: &Value, here: Option<u64>) -> Read<wit_site::
     pull_with(node, here, true)
 }
 
+/// An issue a change closes, as its blueprint: of the answered project by
+/// its number, of another one by that project's name beside it.
+pub(crate) fn closes_of(reference: &Value, here: Option<u64>) -> Option<wit::RefBlueprintNo> {
+    let number = number_of(reference)?;
+    let (id, name) = repo_of(reference)?;
+    Some(if here.is_some() && id == here {
+        wit::RefBlueprintNo::Here(number)
+    } else {
+        wit::RefBlueprintNo::Elsewhere(wit::RefBlueprintNoElsewhere {
+            project: name.to_string(),
+            item: number,
+        })
+    })
+}
+
+/// Whether a page is all of its list: a list cut past its page is not,
+/// and a count that disagrees is no answer.
+fn all_of(whole: Got<()>) -> Got<bool> {
+    match whole {
+        Ok(()) => Ok(true),
+        Err(Unread::Cut) => Ok(false),
+        Err(word) => Err(word),
+    }
+}
+
 /// [`pull_of`] and [`pull_with_body`]: `bodies` says the document selects
-/// the body.
+/// the body. A change of links its page does not give, or of more labels
+/// than the page holds, is read with those of the page and noted as not whole
+/// ([`crate::change_links::noted`]).
 fn pull_with(node: &Value, here: Option<u64>, bodies: bool) -> Read<wit_site::ChangeDigest> {
     let no = number_of(node)?;
     let title = text(node, "title")?.to_string();
@@ -1580,27 +1702,36 @@ fn pull_with(node: &Value, here: Option<u64>, bodies: bool) -> Read<wit_site::Ch
         Some(a) => Some(account_of(a)?),
     };
     let author_relation = text(node, "authorAssociation").map(relation_of);
-    let marks = take!(labels_of(node.get("labels").filter(|l| !l.is_null())?))
+    let (labels, whole) = labels_given(node.get("labels").filter(|l| !l.is_null())?)?;
+    let all_labels = take!(Some(all_of(whole)));
+    let marks = labels
         .into_iter()
         .filter_map(|(name, _)| mark_of(name))
         .collect();
+    let links = node
+        .get("closingIssuesReferences")
+        .filter(|c| !c.is_null())?;
+    let total = links.get("totalCount").and_then(Value::as_u64)?;
     let mut closes = Vec::new();
-    for reference in take!(whole_nodes(
-        node.get("closingIssuesReferences")
-            .filter(|c| !c.is_null())?,
-        CLOSING_PAGE,
-    )) {
-        let number = number_of(reference)?;
-        let (id, name) = repo_of(reference)?;
-        closes.push(if here.is_some() && id == here {
-            wit::RefBlueprintNo::Here(number)
-        } else {
-            wit::RefBlueprintNo::Elsewhere(wit::RefBlueprintNoElsewhere {
-                project: name.to_string(),
-                item: number,
-            })
-        });
+    let nodes = links.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > CLOSING_PAGE {
+        return None;
     }
+    // More links than the site counts is no answer. One it gives as null, or
+    // counts and does not give, is one this page is short of.
+    if nodes.len() as u64 > total {
+        return Some(Err(Unread::Inconsistent));
+    }
+    for reference in nodes.iter().filter(|node| !node.is_null()) {
+        closes.push(closes_of(reference, here)?);
+    }
+    let all_links = closes.len() as u64 == total;
+    crate::change_links::noted(
+        &mut closes,
+        (!all_links).then_some(total),
+        !all_labels,
+        here,
+    );
     let size = match (
         u32_of(node, "changedFiles"),
         u32_of(node, "additions"),
@@ -2489,7 +2620,8 @@ pub(crate) fn versions_holds_none(conn: &Value) -> bool {
 /// stamped there, as two edits of one second leave: the editor counts
 /// only where all that stand name the account the comment's edit names,
 /// and the page's words are the words of one of them; else the answer
-/// is suspect.
+/// is suspect. So is a connection that holds more versions than it gives
+/// where every one it gives is of the last second.
 pub(crate) fn newest_holds(
     conn: &Value,
     last: i64,
@@ -2526,6 +2658,12 @@ pub(crate) fn newest_holds(
     }
     if stamped.is_empty() {
         return Hold::Refuse;
+    }
+    // An answer that holds the newest versions alone, all of the last
+    // second: an older one of that second may stand past them, unseen.
+    let total = conn.get("totalCount").and_then(Value::as_u64);
+    if stamped.len() == nodes.len() && total.is_some_and(|total| total > nodes.len() as u64) {
+        return Hold::Suspect;
     }
     let live: Vec<&StampVer<'_>> = stamped
         .iter()

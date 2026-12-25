@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "BodiesHistory"
+      "BodiesHistory",
+      "BodyHistory"
     ]
   },
   "served": [

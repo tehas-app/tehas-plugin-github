@@ -1,4 +1,6 @@
-use super::tests::{answered, behind, refused, served_of, through};
+use super::tests::{
+    answered, answering, behind, full_text, part, question, refused, sent, served_of, through,
+};
 use super::*;
 use crate::transport::{Answer, Error};
 use serde_json::json;
@@ -44,6 +46,8 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "list-marked", "IssueListMarked"),
         ("tickets", "count", "SearchCount"),
         ("tickets", "several-with-closers", "IssuesWithClosers"),
+        // The links of a change past the page its list gave.
+        ("tickets", "change-links", "ChangeCloses"),
         ("tickets", "several", "IssuesWithClosers"),
         // What a number names, and what each of several numbers
         // names, the one aliased question of the shared number space.
@@ -82,6 +86,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // rides, and the by-number document the walk turns page by
         // page until the comment's database id answers it.
         ("tickets", "note-edits", "IssueCommentEdits"),
+        ("tickets", "note-edits-page", "IssueCommentEditsPage"),
         ("tickets", "find-marked-note-edits", "IssueCommentEdits"),
         ("tickets", "note-edits-comment", "comments.get"),
         ("tickets", "find-marked-standing", "identity.permission"),
@@ -2543,6 +2548,8 @@ fn the_ticket_with_a_window_of_history_stands_behind_its_own_gate() {
     );
     let ticket = got.expect("the gate takes the walk on from the first page");
     assert_eq!(ticket.history.items.len(), 2, "both pages are read");
+    let raw = ticket.raw.expect("the text whole beside the cut one");
+    assert!(raw.contains("Text of 20"), "{raw}");
     assert_eq!(
         asked.len(),
         3,
@@ -3271,9 +3278,10 @@ fn a_part_has_its_title_and_a_held_mark_its_time() {
 /// With no naming the delta answers the ports' `Refused(Unsupported)`
 /// before any ask: a pass reads for the named project, and the copy
 /// asks nothing of a site whose project it does not know. The realm
-/// keeps the thirty seven served reads its table names, the delta read
+/// keeps the thirty nine served reads its table names, the delta read
 /// among them since the three deltas landed, the account read the filed
-/// read joins, and the two marked twins the walked reads ride.
+/// read joins, the two marked twins the walked reads ride, the
+/// smaller page of the note edits, and the links of a change.
 #[test]
 fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     let (got, asked) = through(Vec::new(), || Tickets::default().delta(None, 100));
@@ -3281,7 +3289,7 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     assert!(asked.is_empty(), "a refused read asks no host");
     assert_eq!(
         served_of("tickets").len(),
-        37,
+        39,
         "the reads the realm keeps, the delta joined, the account joined and none left"
     );
 }
@@ -3794,4 +3802,172 @@ fn the_parts_walk_asks_a_moved_count_once_more_and_holds_the_walk_to_its_words()
         "{outcome:?}"
     );
     assert_eq!(asked.len(), 11, "the page that crossed the bound was asked");
+}
+
+/// The comments of the by-number document with histories: `count`
+/// versions of a long text each, the newest at the comment's change.
+/// The page and its versions are what the question asks for, and an answer
+/// of more texts than the host takes is too large without being written.
+fn histories_site(
+    ids: Vec<u64>,
+    versions: fn(u64) -> usize,
+) -> impl FnMut(&crate::transport::Outbound) -> Result<Answer, Error> {
+    move |request| {
+        if request.path != "/graphql" {
+            let notes: Vec<_> = ids
+                .iter()
+                .map(|id| note_answer(*id, "2026-11-20T10:00:00Z", "2026-11-20T23:59:00Z"))
+                .collect();
+            let one = request.args.iter().find(|(name, _)| name == "id");
+            return match one {
+                Some((_, id)) => answered(
+                    200,
+                    &[],
+                    note_answer(
+                        id.parse().unwrap(),
+                        "2026-11-20T10:00:00Z",
+                        "2026-11-20T23:59:00Z",
+                    )
+                    .to_string()
+                    .as_bytes(),
+                ),
+                None => answered(200, &[], json!(notes).to_string().as_bytes()),
+            };
+        }
+        let (operation, words) = question(request);
+        assert_eq!(
+            operation == "IssueCommentEdits",
+            words["first"].is_null(),
+            "the size is a word of the smaller pages alone"
+        );
+        let (page, more, next) = part(&ids, &words, "cursor", 100);
+        let held = words["versions"]
+            .as_str()
+            .map_or(100, |n| n.parse().unwrap());
+        let texts: usize = page.iter().map(|id| versions(*id).min(held)).sum();
+        if texts > 63 {
+            return Err(Error::TooLarge);
+        }
+        let nodes = page
+            .iter()
+            .map(|id| {
+                let whole = versions(*id);
+                let kept = (0..whole.min(held))
+                    .map(|n| {
+                        let at = format!("2026-11-20T{:02}:{:02}:00Z", 23 - n / 60, 59 - n % 60);
+                        let mut version = note_version(&at, "octo-dev");
+                        version["diff"] = full_text().into();
+                        version
+                    })
+                    .collect();
+                let mut node =
+                    note_node(*id, Some("2026-11-20T23:59:00Z"), Some(note_editor()), kept);
+                node["userContentEdits"]["totalCount"] = whole.into();
+                node
+            })
+            .collect();
+        sent(edits_body(nodes, more, next.as_deref()))
+    }
+}
+
+/// The page sizes the by-number document was asked at, the whole
+/// document's own hundred where a question names none.
+fn edits_sizes(asked: &[crate::transport::Outbound]) -> Vec<(String, String)> {
+    let word =
+        |words: &serde_json::Value, name: &str| words[name].as_str().unwrap_or("whole").to_string();
+    asked
+        .iter()
+        .filter(|request| request.path == "/graphql")
+        .map(|request| question(request).1)
+        .map(|words| (word(&words, "first"), word(&words, "versions")))
+        .collect()
+}
+
+/// Edited notes with long histories: every one answers with its editor, read on the smaller pages of the by-number
+/// document, and none is told as unedited.
+#[test]
+fn the_editors_of_notes_with_long_histories_are_all_named() {
+    let ids: Vec<u64> = (1..=40).collect();
+    let handle = Tickets::default();
+    let (got, asked) = answering("tickets.notes", histories_site(ids, |_| 100), || {
+        handle.notes(
+            wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+            wit_site::Window::Whole(100),
+        )
+    });
+    let got = got.expect("the notes with their editors");
+    let ids: Vec<_> = got.items.iter().map(|item| item.id.clone()).collect();
+    assert_eq!(
+        ids,
+        (1..=40).map(|n: u64| n.to_string()).collect::<Vec<_>>()
+    );
+    for item in &got.items {
+        let editor = item
+            .editor
+            .as_ref()
+            .expect("the edited note names its editor");
+        assert_eq!(editor.login, "tehas-bot", "{}", item.id);
+    }
+    let sizes = [("whole", "whole"), ("100", "3"), ("25", "3"), ("12", "3")];
+    let mut want: Vec<_> = sizes.map(|(a, b)| (a.to_string(), b.to_string())).to_vec();
+    want.extend(vec![want[3].clone(); 3]);
+    assert_eq!(edits_sizes(&asked), want, "the size that answered holds");
+    assert!(Tickets::take_reports(&handle).is_empty());
+}
+
+/// Where the smallest page is too large as well the read is the error,
+/// recorded once: no note is handed over as never edited.
+#[test]
+fn editors_too_large_at_the_smallest_page_are_an_error() {
+    let mut pages = histories_site(vec![1, 2], |_| 0);
+    let site = move |request: &crate::transport::Outbound| match request.path.as_str() {
+        "/graphql" => Err(Error::TooLarge),
+        _ => pages(request),
+    };
+    let handle = Tickets::default();
+    let (got, asked) = answering("tickets.notes", site, || {
+        handle.notes(
+            wit_site::TicketKey::Number(NOTE_ISSUE.to_string()),
+            wit_site::Window::Whole(100),
+        )
+    });
+    let failed = got.map(|took| took.items.len()).expect_err("no part of it");
+    let want = crate::bindings::outcome_to_world(Outcome::Unread(Unread::TooLarge));
+    assert_eq!(format!("{failed:?}"), format!("{want:?}"));
+    assert_eq!(edits_sizes(&asked).len(), 4);
+    assert_eq!(Tickets::take_reports(&handle).len(), 1);
+}
+
+/// The history of one note, asked by itself after a page that is too
+/// large: a history that fits
+/// an answer comes back with every version, and one that does not is the
+/// cut of that note alone, never an empty or a shortened history.
+#[test]
+fn a_note_with_too_long_a_history_is_cut_and_the_note_beside_it_answers() {
+    let versions = |id: u64| if id == 17 { 30 } else { 100 };
+    for (id, held) in [(17u64, Some(30usize)), (13, None), (18, None), (1, None)] {
+        let handle = Tickets::default();
+        let site = histories_site((1..=30).collect(), versions);
+        let (got, asked) = answering("tickets.note_edits", site, || {
+            handle.note_edits(id.to_string(), 100)
+        });
+        match held {
+            Some(held) => {
+                let got = got.expect("the whole history");
+                assert_eq!(got.len(), held);
+                let text = full_text();
+                assert!(got.iter().all(|edit| edit.after == text));
+                assert!(got.windows(2).all(|pair| pair[0].at < pair[1].at));
+                assert!(Tickets::take_reports(&handle).is_empty());
+            }
+            None => {
+                let cut = crate::bindings::outcome_to_world(Outcome::Unread(Unread::Cut));
+                let failed = got.map(|edits| edits.len()).expect_err("cut");
+                assert_eq!(format!("{failed:?}"), format!("{cut:?}"));
+                assert_eq!(Tickets::take_reports(&handle).len(), 1);
+            }
+        }
+        let last = edits_sizes(&asked).pop();
+        assert_eq!(last, Some(("1".to_string(), "100".to_string())));
+    }
 }
