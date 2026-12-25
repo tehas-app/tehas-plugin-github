@@ -3,6 +3,7 @@ use super::tests::{served_of, through};
 use super::*;
 use crate::bindings::exports::tehas::adapter::credential as wit_credential;
 use crate::transport::{Answer, Error};
+use tehas_ports::At;
 use wit_site::GuestIdentity;
 
 /// The recorded answer `name` of `tests/recorded/reads_identity`, as the
@@ -442,6 +443,33 @@ fn the_mint_export_asks_the_installation_then_the_token() {
         1,
         "the refusal stopped the export before the token row"
     );
+}
+
+/// A used-up limit at the App's own account, on a made answer
+/// (`tests/made`), crosses the export in the world's words, as the limit
+/// and its end, and nothing is asked after it.
+#[test]
+fn the_facts_export_tells_a_used_up_limit_with_its_end_on_a_made_answer() {
+    for (status, headers, body) in super::made::answers("limit-until-the-reset") {
+        let used_up = Ok(Answer {
+            status,
+            headers,
+            body,
+        });
+        let (got, asked) = through(
+            vec![whole(r#"{"slug":"tehas-bot","permissions":{}}"#), used_up],
+            <Site as wit_credential::Guest>::app,
+        );
+        assert_eq!(
+            word(&got.unwrap_err()),
+            worlds(Outcome::Spent {
+                pool: Pool::Calls,
+                until: At::new(1_797_786_000),
+            }),
+            "{status}"
+        );
+        assert_eq!(asked.len(), 2, "{status}: nothing is asked after the limit");
+    }
 }
 
 /// The facts export drives its four rows through the shell, in order,

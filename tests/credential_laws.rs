@@ -19,7 +19,9 @@ use std::collections::{BTreeMap, VecDeque};
 use github_adapter::credential;
 use github_adapter::routes::Call;
 use github_adapter::transport::{Answer, Error};
-use tehas_ports::{Outcome, Passing, Refusal, Sent, Unread};
+use tehas_ports::{At, Outcome, Passing, Pool, Refusal, Sent, Unread};
+
+mod made;
 
 /// One row asked of the fake: its operation, and the words of the call.
 type Asked = (String, Vec<(String, String)>, Vec<(String, String)>);
@@ -555,5 +557,177 @@ fn an_unread_conversion_may_have_landed() {
         let got = credential::app_made(&mut host).expect_err("the conversion passed");
         assert_eq!(got, passing(Sent::Maybe), "{status}");
         assert_eq!(host.operations(), vec![credential::CONVERSION]);
+    }
+}
+
+/// Every question of the realm but the exchange, each as the call that
+/// asks it, the row it asks, the pool of that row, and what the row's
+/// failure says of what was sent. A row two calls ask stands twice.
+const QUESTIONS: [(&str, &str, Pool, Sent); 9] = [
+    ("mint", credential::INSTALLATION, Pool::Calls, Sent::No),
+    ("mint", credential::TOKEN, Pool::Writes, Sent::Maybe),
+    ("app", credential::APP, Pool::Calls, Sent::No),
+    ("app", credential::BOT, Pool::Calls, Sent::No),
+    ("app", credential::INSTALLATIONS, Pool::Calls, Sent::No),
+    ("app", credential::INSTALLATION, Pool::Calls, Sent::No),
+    ("is_group", credential::ACCOUNT, Pool::Calls, Sent::No),
+    ("signed_in", credential::PERSON, Pool::Calls, Sent::No),
+    (
+        "app_made",
+        credential::CONVERSION,
+        Pool::Writes,
+        Sent::Maybe,
+    ),
+];
+
+/// The end of `call` where `row` answers `reply` and every other row
+/// answers whole, held to have stopped at that row.
+fn end_of(call: &str, row: &str, reply: &Result<Answer, Error>) -> Option<Outcome> {
+    let mut host = host_of_the_facts()
+        .giving(credential::TOKEN, whole())
+        .giving(credential::EXCHANGE, whole())
+        .giving(credential::PERSON, whole())
+        .only(row, reply.clone());
+    let end = match call {
+        "mint" => credential::mint(&mut host).err(),
+        "app" => credential::app(&mut host).err(),
+        "is_group" => credential::is_group(&mut host).err(),
+        "signed_in" => credential::signed_in(&mut host).err(),
+        "app_made" => credential::app_made(&mut host).err(),
+        other => panic!("{other}: no call of the realm"),
+    };
+    assert_eq!(
+        host.operations().last(),
+        Some(&row),
+        "{call}: a row was asked after {row} failed"
+    );
+    end
+}
+
+/// The made answers of `name` (`tests/made`), as the site's.
+fn made(name: &str) -> Vec<Result<Answer, Error>> {
+    made::answers(name)
+        .into_iter()
+        .map(|(status, headers, body)| {
+            Ok(Answer {
+                status,
+                headers,
+                body,
+            })
+        })
+        .collect()
+}
+
+/// The hour's questions used up, on a made answer, a 403 and a 429 with
+/// the time they come back: every question is told as that limit, on the
+/// row's own pool and until that very time, never as a right the App
+/// lacks.
+#[test]
+fn a_used_up_limit_is_told_with_the_time_it_ends_on_a_made_answer() {
+    for reply in made("limit-until-the-reset") {
+        for (call, row, pool, _) in QUESTIONS {
+            assert_eq!(
+                end_of(call, row, &reply),
+                Some(Outcome::Spent {
+                    pool,
+                    until: At::new(1_797_786_000),
+                }),
+                "{call}, {row}: {reply:?}"
+            );
+        }
+    }
+}
+
+/// A wait GitHub names while questions are left, on a made answer, ends
+/// that many seconds after the answer's own date, not at the reset of
+/// the hour, for every question.
+#[test]
+fn a_limit_that_names_a_wait_is_told_until_it_ends_on_a_made_answer() {
+    // The made date, Sun, 20 Dec 2026 16:08:19 GMT, and its 60 seconds.
+    let until = At::new(1_797_782_899 + 60);
+    for reply in made("limit-until-the-wait-ends") {
+        for (call, row, pool, _) in QUESTIONS {
+            assert_eq!(
+                end_of(call, row, &reply),
+                Some(Outcome::Spent { pool, until }),
+                "{call}, {row}: {reply:?}"
+            );
+        }
+    }
+}
+
+/// A limit that names no time, on made answers, is the site passing,
+/// with the row's own word of what was sent: no time is made up, and it
+/// is still no right the App lacks. So reads a zero with no reset, a wait
+/// with no date to count from, GitHub's words of a limit alone, and a
+/// bare 429.
+#[test]
+fn a_limit_that_names_no_time_is_the_site_passing_on_a_made_answer() {
+    let mut replies = vec![answer(429, "{}")];
+    for name in [
+        "limit-without-a-reset",
+        "limit-wait-without-a-date",
+        "limit-by-its-words-alone",
+    ] {
+        replies.extend(made(name));
+    }
+    for reply in &replies {
+        for (call, row, _, sent) in QUESTIONS {
+            assert_eq!(
+                end_of(call, row, reply),
+                Some(passing(sent)),
+                "{call}, {row}: {reply:?}"
+            );
+        }
+    }
+}
+
+/// A 403 of no limit is the denial it was, and a 422 is what it was
+/// whatever its headers count: both `Forbidden`, but for the person
+/// read, whose failure is the site passing, and the conversion, whose
+/// 403 may have landed.
+#[test]
+fn a_403_of_no_limit_and_a_422_read_as_before() {
+    let counted = |status, left: &str| {
+        Ok(Answer {
+            status,
+            headers: vec![
+                ("x-ratelimit-remaining".to_string(), left.to_string()),
+                ("x-ratelimit-reset".to_string(), "1797786000".to_string()),
+            ],
+            body: b"{}".to_vec(),
+        })
+    };
+    let plain = counted(403, "57");
+    let content = counted(422, "0");
+    for (call, row, _, sent) in QUESTIONS {
+        let (denied, refused) = match row {
+            credential::PERSON => (passing(sent), passing(sent)),
+            credential::CONVERSION => (passing(sent), Outcome::Forbidden),
+            _ => (Outcome::Forbidden, Outcome::Forbidden),
+        };
+        assert_eq!(end_of(call, row, &plain), Some(denied), "{call}, {row}");
+        assert_eq!(end_of(call, row, &content), Some(refused), "{call}, {row}");
+    }
+}
+
+/// The exchange keeps its own rule under a limit too, on made answers:
+/// whatever the answer counts or names, the code may be spent, and the
+/// end says so.
+#[test]
+fn a_limit_at_the_exchange_still_says_the_code_may_be_spent_on_a_made_answer() {
+    for name in [
+        "limit-until-the-reset",
+        "limit-until-the-wait-ends",
+        "limit-without-a-reset",
+        "limit-by-its-words-alone",
+    ] {
+        for reply in made(name) {
+            assert_eq!(
+                end_of("signed_in", credential::EXCHANGE, &reply),
+                Some(passing(Sent::Maybe)),
+                "{name}: {reply:?}"
+            );
+        }
     }
 }

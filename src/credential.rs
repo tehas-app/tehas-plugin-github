@@ -21,6 +21,13 @@
 //! exchange was answered a failure of the person read says nothing of
 //! the call left this side.
 //!
+//! A 403 or a 429 that says a limit is used up is no denial: it reads
+//! by the one status table ([`crate::status::decode`]) as `Spent`, with
+//! the time GitHub names. With no time in the answer it is the site
+//! passing, since `Spent` has no word for an end that is not known. The
+//! exchange alone does not read so: `Spent` cannot say that the code
+//! may be gone, and that is what its caller must hear.
+//!
 //! The rows, and what each answers:
 //!
 //! - the mint asks the installation of this instance's project, then
@@ -28,7 +35,7 @@
 //!   site will not take is `SignedOut`, a denial is `Forbidden`, and
 //!   every other failure of the first row is the site passing with
 //!   nothing sent; of the second, the same arms, and every other
-//!   failure says the token may have been minted.
+//!   failure but a limit says the token may have been minted.
 //! - the facts ask the App, its bot account, the list of installations
 //!   and the installation: a 404 of the App is `NotFound`, a 404 of
 //!   the installation answers the facts without this project, and a
@@ -43,10 +50,10 @@
 //!   names is the ports' `Refused(Unsupported)` while the code stands
 //!   unspent, an answer that is no 200 says the code may have been
 //!   spent, and a person read that fails after a whole exchange is
-//!   the site passing with nothing sent.
+//!   the site passing with nothing sent, or a limit that is used up.
 //! - the making asks the conversion alone: 201 is the made App, a 404
 //!   or a 422 is a code never taken or spent already, `Forbidden`,
-//!   and every other answer says the conversion may have landed.
+//!   and every other answer but a limit says the conversion may have landed.
 //!
 //! The five exports of the world's credential interface call this
 //! module (`src/adapter_export/identity.rs`): each export drives its
@@ -58,11 +65,12 @@
 //! they send and the ends they give.
 
 use serde_json::Value;
-use tehas_ports::{Outcome, Passing, Refusal, Sent, Unread};
+use tehas_ports::{Outcome, Passing, Pool, Refusal, Sent, Unread};
 
 use crate::bindings::exports::tehas::adapter::credential as wit_credential;
 use crate::reads_rest;
 use crate::routes::Call;
+use crate::status;
 use crate::transport::{self, Answer, Error};
 
 /// The installation of this instance's project, the row that says the
@@ -86,13 +94,18 @@ pub const INSTALLATIONS: &str = "credentials.installations";
 /// The account behind the name the group question asks.
 pub const ACCOUNT: &str = "credentials.is_group";
 
-/// The exchange of a finished sign-in's code for a token.
+/// The exchange of a finished sign-in's code for a token. It goes
+/// without a credential because the App's client id and secret, which
+/// the host puts into its body, are what GitHub knows the asker by, and
+/// the person has no token before it is answered.
 pub const EXCHANGE: &str = "credentials.exchange";
 
 /// The account the exchanged token belongs to.
 pub const PERSON: &str = "credentials.person";
 
-/// The conversion of a setup code into a new App.
+/// The conversion of a setup code into a new App. It goes without a
+/// credential because the App whose key could sign it does not exist
+/// before it is answered: the code is the whole proof.
 pub const CONVERSION: &str = "credentials.manifest";
 
 /// The word the exchange gives an answer whose code was never taken,
@@ -140,13 +153,17 @@ fn asked<A: Ask>(host: &mut A, operation: &str) -> Result<Answer, Outcome> {
 
 /// The arms every read of the realm shares: None when the row answered
 /// with its 2xx and the export walks on, the ports' outcome when it
-/// failed. A 401 is the credential the row asked with, refused; a 403
-/// and a 422 are the denial, `Forbidden`, never an empty answer; a
+/// failed. A limit that is used up is told as that ([`limit`]). A 401
+/// is the credential the row asked with, refused; any other 403 and a
+/// 422 are the denial, `Forbidden`, never an empty answer; a
 /// 404 is the site knowing nothing there, where the row's own arm
 /// makes an absence an answer; every other status is a site passing,
 /// and `sent` says whether the row's effect may have happened.
-fn failed(status: u16, absent: bool, sent: Sent) -> Option<Outcome> {
-    match status {
+fn failed(row: &Answer, pool: Pool, absent: bool, sent: Sent) -> Option<Outcome> {
+    if let Some(limit) = limit(row, pool, sent) {
+        return Some(limit);
+    }
+    match row.status {
         200..=299 => None,
         401 => Some(Outcome::SignedOut),
         403 | 422 => Some(Outcome::Forbidden),
@@ -155,6 +172,21 @@ fn failed(status: u16, absent: bool, sent: Sent) -> Option<Outcome> {
             why: Passing::Server,
             sent,
         }),
+    }
+}
+
+/// A 403 or a 429 that says a limit is used up, as the one status table
+/// reads it: `Spent` until the time GitHub names, on the row's `pool`,
+/// or the site passing where the answer names no time, with the row's
+/// own `sent`. None for every other answer, a plain 403 among them.
+fn limit(row: &Answer, pool: Pool, sent: Sent) -> Option<Outcome> {
+    if !matches!(row.status, 403 | 429) {
+        return None;
+    }
+    match status::decode(row.status, &row.headers, &row.body, pool)? {
+        Outcome::Unavailable { why, .. } => Some(Outcome::Unavailable { why, sent }),
+        spent @ Outcome::Spent { .. } => Some(spent),
+        _ => None,
     }
 }
 
@@ -192,11 +224,11 @@ fn text(value: &Value) -> Option<String> {
 /// says a token may have been minted as the row was asked.
 pub fn mint<A: Ask>(host: &mut A) -> Result<(), Outcome> {
     let row = asked(host, INSTALLATION)?;
-    if let Some(outcome) = failed(row.status, true, Sent::No) {
+    if let Some(outcome) = failed(&row, Pool::Calls, true, Sent::No) {
         return Err(outcome);
     }
     let row = asked(host, TOKEN)?;
-    if let Some(outcome) = failed(row.status, true, Sent::Maybe) {
+    if let Some(outcome) = failed(&row, Pool::Writes, true, Sent::Maybe) {
         return Err(outcome);
     }
     Ok(())
@@ -216,7 +248,7 @@ pub fn mint<A: Ask>(host: &mut A) -> Result<(), Outcome> {
 /// `Unread(Cut)`, never the first thirty told as all of them.
 pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
     let row = asked(host, APP)?;
-    if let Some(outcome) = failed(row.status, true, Sent::No) {
+    if let Some(outcome) = failed(&row, Pool::Calls, true, Sent::No) {
         return Err(outcome);
     }
     let body = read(&row.body)?;
@@ -233,7 +265,7 @@ pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
         ));
     }
     let row = asked(host, BOT)?;
-    if let Some(outcome) = failed(row.status, false, Sent::No) {
+    if let Some(outcome) = failed(&row, Pool::Calls, false, Sent::No) {
         return Err(outcome);
     }
     let bot = word(&read(&row.body)?, "login")?;
@@ -241,7 +273,7 @@ pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
         return Err(Outcome::NotFound);
     }
     let row = asked(host, INSTALLATIONS)?;
-    if let Some(outcome) = failed(row.status, false, Sent::No) {
+    if let Some(outcome) = failed(&row, Pool::Calls, false, Sent::No) {
         return Err(outcome);
     }
     // GitHub answers the App's installations thirty to a page: a Link
@@ -287,7 +319,7 @@ pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
     let here = match row.status {
         404 => false,
         _ => {
-            if let Some(outcome) = failed(row.status, false, Sent::No) {
+            if let Some(outcome) = failed(&row, Pool::Calls, false, Sent::No) {
                 return Err(outcome);
             }
             true
@@ -304,7 +336,7 @@ pub fn app<A: Ask>(host: &mut A) -> Result<wit_credential::AppFacts, Outcome> {
 /// person, or a person a group.
 pub fn is_group<A: Ask>(host: &mut A) -> Result<bool, Outcome> {
     let row = asked(host, ACCOUNT)?;
-    if let Some(outcome) = failed(row.status, true, Sent::No) {
+    if let Some(outcome) = failed(&row, Pool::Calls, true, Sent::No) {
         return Err(outcome);
     }
     let body = read(&row.body)?;
@@ -324,10 +356,12 @@ pub fn is_group<A: Ask>(host: &mut A) -> Result<bool, Outcome> {
 /// the call answers so, `Maybe`. The person read follows only a whole
 /// exchange; whatever stops it then kept the code spent and took
 /// nothing further, and the call answers the site passing with
-/// nothing sent. The token and the account come out of the answers,
+/// nothing sent, or the limit where the answer says one is used up and
+/// until when. The token and the account come out of the answers,
 /// which the host reads; the code itself never crosses this export.
 pub fn signed_in<A: Ask>(host: &mut A) -> Result<(), Outcome> {
     let row = asked(host, EXCHANGE)?;
+    // A used-up limit too: `Spent` would not say the code may be gone.
     if row.status != 200 {
         return Err(Outcome::Unavailable {
             why: Passing::Server,
@@ -345,10 +379,12 @@ pub fn signed_in<A: Ask>(host: &mut A) -> Result<(), Outcome> {
     }
     let row = asked(host, PERSON)?;
     if row.status != 200 {
-        return Err(Outcome::Unavailable {
-            why: Passing::Server,
-            sent: Sent::No,
-        });
+        return Err(
+            limit(&row, Pool::Calls, Sent::No).unwrap_or(Outcome::Unavailable {
+                why: Passing::Server,
+                sent: Sent::No,
+            }),
+        );
     }
     Ok(())
 }
@@ -356,7 +392,8 @@ pub fn signed_in<A: Ask>(host: &mut A) -> Result<(), Outcome> {
 /// The long-lived credentials of a new App, once, for the setup code
 /// that made it: the conversion alone, asked with no words of the
 /// component's own and shown nothing. 201 is the App made; a 404 or a
-/// 422 is a code never taken, or spent already, `Forbidden`; every
+/// 422 is a code never taken, or spent already, `Forbidden`; a limit
+/// that is used up until a time GitHub names is told as that; every
 /// other answer says the conversion may have landed, and the code is
 /// spent whatever the call now says. The key, the client and the
 /// account come out of the answer, which the host reads and empties:
@@ -366,9 +403,11 @@ pub fn app_made<A: Ask>(host: &mut A) -> Result<(), Outcome> {
     match row.status {
         201 => Ok(()),
         404 | 422 => Err(Outcome::Forbidden),
-        _ => Err(Outcome::Unavailable {
-            why: Passing::Server,
-            sent: Sent::Maybe,
-        }),
+        _ => Err(
+            limit(&row, Pool::Writes, Sent::Maybe).unwrap_or(Outcome::Unavailable {
+                why: Passing::Server,
+                sent: Sent::Maybe,
+            }),
+        ),
     }
 }

@@ -3254,6 +3254,9 @@ crate::bindings::export!(Site with_types_in crate::bindings);
 /// the graphql exchanges through: the host of one instance, filling a
 /// persisted operation's variables from the port call in flight.
 #[cfg(test)]
+#[path = "../tests/made/mod.rs"]
+mod made;
+#[cfg(test)]
 #[path = "../tests/recorded_transport/mod.rs"]
 mod recorded_transport;
 

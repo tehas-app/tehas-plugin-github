@@ -1,0 +1,29 @@
+{
+  "made": "by hand, never an answer of GitHub",
+  "follows": "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit",
+  "statuses": [
+    403,
+    429
+  ],
+  "headers": [
+    [
+      "date",
+      "Sun, 20 Dec 2026 16:08:19 GMT"
+    ],
+    [
+      "retry-after",
+      "60"
+    ],
+    [
+      "x-ratelimit-remaining",
+      "12"
+    ],
+    [
+      "x-ratelimit-reset",
+      "1797786000"
+    ]
+  ],
+  "body": {
+    "message": "made up: too many at once"
+  }
+}
