@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v2.1.0-alpha.4 (2026-12-25)
+
+The fourth alpha of the plugin line for tehas 2.3. Its lists of what changed keep the place they have reached and end in time, an App has one login in every read of a comment, and a sign-in that fails after its code went out says so. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No final release of tehas can load it. For test hosts only.
+
+### Changes
+
+- A sign-in that fails after its code went to GitHub always says that the code may be used up, also where only the read of the person failed (tehas-app/tehas-plugin-github#369).
+- The lists of changed pull requests, tickets and blueprints keep the place they have reached, and end in time for tehas. A read that has more to come says so, and the next one goes on from that place (tehas-app/tehas-plugin-github#382).
+- An App that wrote or edited a comment has one login in every read of it, its bare name without `[bot]` (tehas-app/tehas-plugin-github#397).
+
+### Adopter action
+
+- There is nothing to install. The tehas that takes up this line pins its version itself.
+- It needs tehas v2.3.0-alpha.4 or a later one of the 2.3 line. Earlier alphas and tehas 2.2 and earlier refuse this version's manifest: stay on the v2.0 line there.
+- Two stored queries are new since v2.1.0-alpha.3: `DeltaIssuesPage` and `DeltaPullsOldestPage`. No stored query of that version changes. A tehas that does not hold them yet still reads the lists by their full page, and tells a page that is too large as that.
+
+### Known issues
+
+- The known issues of v2.1.0-alpha.3 stand here too, but for the one of v2.1.0-alpha.1 on the list of changed pull requests and the one of changed blueprints where about 90 issues got comments. The line below takes its place.
+- A list of changes keeps its place before a single pull request, ticket or blueprint that GitHub does not deliver, and does not go on past it (tehas-app/tehas-plugin-github#382).
+
 ## v2.1.0-alpha.3 (2026-12-25)
 
 The third alpha of the plugin line for tehas 2.3. It reads a ticket with all of its pull requests, also where GitHub's first page does not hold them, and tells a used-up limit of GitHub as a limit in the questions about the App too. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No released tehas uses it or can load it. For test hosts only.
