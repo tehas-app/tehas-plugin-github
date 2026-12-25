@@ -640,8 +640,15 @@ fn the_change_delta_takes_pull_request_comments_matched_by_the_issue_link() {
             "deltas.comments",
             recorded("comments-on-9-by-issue-link.json"),
         );
-    let delta = reads_delta::changes(&mut host, &mut Learnt::default(), &instance(), None, 5)
-        .expect("the changes read");
+    let delta = reads_delta::changes(
+        &mut host,
+        &mut Learnt::default(),
+        &instance(),
+        None,
+        5,
+        &mut None,
+    )
+    .expect("the changes read");
     assert_eq!(delta.changes.len(), 1);
     assert_eq!(delta.changes[0].no, "9");
     assert_eq!(
@@ -674,8 +681,15 @@ fn the_change_delta_reads_the_body_and_closes_of_this_project() {
     let mut host = Fake::default()
         .with("deltas.changes", body(&changes_page(1, vec![node], None)))
         .with("deltas.comments", body(&json!([])));
-    let delta = reads_delta::changes(&mut host, &mut Learnt::default(), &instance(), None, 5)
-        .expect("the changes read");
+    let delta = reads_delta::changes(
+        &mut host,
+        &mut Learnt::default(),
+        &instance(),
+        None,
+        5,
+        &mut None,
+    )
+    .expect("the changes read");
     assert_eq!(delta.changes.len(), 1);
     let change = &delta.changes[0];
     assert_eq!(change.no, "9");
@@ -718,8 +732,15 @@ fn a_comment_of_an_unknown_absent_number_is_passed_over_by_one_ask() {
             ])),
         )
         .answer("pulls.get", Err(Outcome::NotFound));
-    let delta = reads_delta::changes(&mut host, &mut Learnt::default(), &instance(), None, 5)
-        .expect("the changes read");
+    let delta = reads_delta::changes(
+        &mut host,
+        &mut Learnt::default(),
+        &instance(),
+        None,
+        5,
+        &mut None,
+    )
+    .expect("the changes read");
     assert_eq!(
         delta.comments.len(),
         1,
@@ -742,8 +763,15 @@ fn a_comment_of_another_project_is_passed_over_and_said_once() {
             body(&changes_page(1, vec![pr_node(9, S2)], None)),
         )
         .with("deltas.comments", recorded("comments-foreign.json"));
-    let delta = reads_delta::changes(&mut host, &mut Learnt::default(), &instance(), None, 5)
-        .expect("the changes read");
+    let delta = reads_delta::changes(
+        &mut host,
+        &mut Learnt::default(),
+        &instance(),
+        None,
+        5,
+        &mut None,
+    )
+    .expect("the changes read");
     assert!(
         delta.comments.is_empty(),
         "a comment of another project names no item of this delta"
@@ -764,6 +792,7 @@ fn a_comment_of_another_project_is_passed_over_and_said_once() {
         &instance(),
         Some(&delta.next),
         5,
+        &mut None,
     )
     .expect("the next pass");
     assert!(
@@ -904,8 +933,15 @@ fn the_change_delta_pages_on_by_its_cursor_and_resumes_at_its_page() {
                 body(&changes_page(2, vec![pr_node(9, S2)], None)),
             )),
         );
-    let delta = reads_delta::changes(&mut host, &mut Learnt::default(), &instance(), None, 1)
-        .expect("one of two");
+    let delta = reads_delta::changes(
+        &mut host,
+        &mut Learnt::default(),
+        &instance(),
+        None,
+        1,
+        &mut None,
+    )
+    .expect("one of two");
     assert_eq!(delta.changes.len(), 1);
     assert!(delta.more);
     assert_eq!(
@@ -919,6 +955,7 @@ fn the_change_delta_pages_on_by_its_cursor_and_resumes_at_its_page() {
         &instance(),
         Some(&delta.next),
         5,
+        &mut None,
     )
     .expect("the rest");
     let resumes = host
@@ -992,6 +1029,7 @@ fn a_cursor_not_the_adapters_is_refused_with_nothing_sent() {
                 &instance(),
                 Some(cursor),
                 5,
+                &mut None,
             )
             .map(|_| ()),
         };
@@ -1043,8 +1081,15 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
             )),
         );
 
-    let first = reads_delta::changes(&mut host, &mut Learnt::default(), &instance(), None, 5)
-        .expect("pass one");
+    let first = reads_delta::changes(
+        &mut host,
+        &mut Learnt::default(),
+        &instance(),
+        None,
+        5,
+        &mut None,
+    )
+    .expect("pass one");
     assert_eq!(first.changes.len(), 1, "only the change the read saw");
     assert!(
         first.comments.is_empty(),
@@ -1063,6 +1108,7 @@ fn a_change_made_between_the_reads_with_a_comment_after_it_is_not_skipped() {
         &instance(),
         Some(&first.next),
         5,
+        &mut None,
     )
     .expect("pass two reads the list whole again");
     assert_eq!(
@@ -1105,6 +1151,7 @@ fn a_delta_that_says_more_is_never_empty() {
             &instance(),
             Some(&place),
             5,
+            &mut None,
         )
         .expect("a delta");
         (delta, host.count("deltas.changes"))
@@ -1185,8 +1232,15 @@ fn a_read_from_no_cursor_applies_the_page_cap_before_reading_every_page() {
             )),
         );
     }
-    let delta = reads_delta::changes(&mut host, &mut Learnt::default(), &instance(), None, 5000)
-        .expect("what it has");
+    let delta = reads_delta::changes(
+        &mut host,
+        &mut Learnt::default(),
+        &instance(),
+        None,
+        5000,
+        &mut None,
+    )
+    .expect("what it has");
     assert_eq!(
         host.count("deltas.comments"),
         12,
@@ -1205,6 +1259,7 @@ fn a_read_from_no_cursor_applies_the_page_cap_before_reading_every_page() {
         &instance(),
         Some(&cursor),
         5000,
+        &mut None,
     )
     .expect("on");
     assert_eq!(
@@ -1239,8 +1294,15 @@ fn a_hundred_pages_of_passed_over_comments_do_not_stall_the_change_delta() {
             )),
         );
     }
-    let first = reads_delta::changes(&mut host, &mut Learnt::default(), &instance(), None, 5000)
-        .expect("the first pass");
+    let first = reads_delta::changes(
+        &mut host,
+        &mut Learnt::default(),
+        &instance(),
+        None,
+        5000,
+        &mut None,
+    )
+    .expect("the first pass");
     assert_eq!(host.count("deltas.comments"), 12, "the cap of twelve pages");
     assert_eq!(
         host.count("pulls.get"),
@@ -1254,6 +1316,7 @@ fn a_hundred_pages_of_passed_over_comments_do_not_stall_the_change_delta() {
         &instance(),
         Some(&first.next),
         5000,
+        &mut None,
     )
     .expect("the second pass goes on");
     assert_eq!(
@@ -1267,4 +1330,52 @@ fn a_hundred_pages_of_passed_over_comments_do_not_stall_the_change_delta() {
         "the mark moved over every passed-over comment: {}",
         second.next
     );
+}
+
+/// Where a comment stands and the same read gave something, both lists say
+/// that more waits.
+#[test]
+fn a_standing_comment_beside_what_was_given_is_said_to_wait() {
+    let place = format!("v1 blueprints i={T1}:7 c=- p=-");
+    let nodes = vec![issue_node(7, S1, "a", None), issue_node(8, S2, "b", None)];
+    let mut host = Fake::default()
+        .with("deltas.issues", body(&issues_page(2, nodes, None)))
+        .with(
+            "deltas.comments",
+            body(&json!([comment_row(502, 9, "a word", S3)])),
+        )
+        .with("issues.get", body(&json!({"number": 9, "updated_at": S3})));
+    let from = Some(place.as_str());
+    let delta = reads_delta::blueprints(&mut host, &mut Learnt::default(), &instance(), from, 5)
+        .expect("the delta");
+    assert_eq!((delta.blueprints.len(), delta.comments.len()), (1, 0));
+    assert!(delta.more, "the comment waits");
+}
+
+/// Only the link to the next page says that a page has one: a full page of
+/// one second with a link to another page beside it is the last.
+#[test]
+fn a_page_link_that_is_not_the_next_is_no_next_page() {
+    for (rel, more) in [("prev", false), ("last", false), ("next", true)] {
+        let page = "https://api.github.com/repositories/7/issues/comments?page=2";
+        let link = ("link".to_string(), format!("<{page}>; rel=\"{rel}\""));
+        let rows = json!(comment_rows(1, 100, 9, S1));
+        let mut host = Fake::default()
+            .with(
+                "deltas.changes",
+                body(&changes_page(1, vec![pr_node(9, S1)], None)),
+            )
+            .answer("deltas.comments", Ok(answered(vec![link], body(&rows))));
+        let place = format!("v1 changes i={T0}: c={T1}: p=-");
+        let delta = reads_delta::changes(
+            &mut host,
+            &mut Learnt::default(),
+            &instance(),
+            Some(&place),
+            500,
+            &mut None,
+        )
+        .expect("the delta");
+        assert_eq!((delta.comments.len(), delta.more), (100, more), "{rel}");
+    }
 }

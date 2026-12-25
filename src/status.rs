@@ -207,9 +207,13 @@ fn read_reset(headers: &[(String, String)]) -> Option<i64> {
 /// the reset is, past its `date`.
 fn read_wait(headers: &[(String, String)]) -> Option<i64> {
     let wait = read_seconds(header(headers, b"retry-after")?)?;
-    read_date(header(headers, b"date")?)
-        .filter(|sent| *sent >= 0)?
-        .checked_add(wait)
+    sent_at(headers)?.checked_add(wait)
+}
+
+/// The second an answer was sent in by the site's own clock, None where no
+/// `date` says it.
+pub fn sent_at(headers: &[(String, String)]) -> Option<i64> {
+    read_date(header(headers, b"date")?).filter(|sent| *sent >= 0)
 }
 
 /// The second a `date` header names, in the one shape HTTP writes it in

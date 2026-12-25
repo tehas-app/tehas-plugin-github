@@ -1005,7 +1005,12 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// moves past it (tehas-factory#5006). A cursor this module did not
     /// write is the ports' `Refused(Invalid)`, recorded, before any
     /// request; past the pages one list may read in a pass the read
-    /// answers what it has, with `more`, never the cut. With no naming
+    /// answers what it has, with `more`. A change not whole is made whole
+    /// on the way, and the read ends before one that is not
+    /// ([`change_links::InOrder`]): it is the cut only where such a change
+    /// is the first and nothing else can be given. One too large to be read
+    /// whole is passed by the cursor and given to no one, the comments on it
+    /// are given, and the log names it. With no naming
     /// the read answers the ports' `Refused(Unsupported)` before any
     /// ask: whose items the comments stand on is a word of the named
     /// project.
@@ -1022,24 +1027,15 @@ impl wit_site::GuestCodeHost for CodeHost {
             words: super::tickets::delta_words,
             asker: self.links_asker(),
         };
-        let mut host = change_links::Counting::of(&mut host);
-        let mut delta = learning(|learnt| {
-            crate::reads_delta::changes(&mut host, learnt, &words, from.as_deref(), bound)
-        })
-        .map_err(|outcome| self.recorded("code_host", outcome))?;
-        let comments: usize = delta
-            .comments
-            .iter()
-            .map(|(_, comment)| held(comment))
-            .sum();
-        let room = room_beside(&delta.changes).saturating_sub(comments);
-        let read = of_list(host.asked, room);
-        list_settled(&mut host, delta.changes.iter_mut().collect(), read)
-            .map_err(|outcome| self.recorded("code_host", outcome))?;
-        // A change left out is passed by the cursor and given to no one;
-        // the comments on it are given.
-        delta.changes.retain(|change| !change_links::marked(change));
-        Ok(delta)
+        let mut told = None;
+        let got = learning(|learnt| {
+            let from = from.as_deref();
+            crate::reads_delta::changes(&mut host, learnt, &words, from, bound, &mut told)
+        });
+        if let Some(line) = &told {
+            crate::wit_shell::tell(line);
+        }
+        got.map_err(|outcome| self.recorded("code_host", outcome))
     }
 
     /// A sink: the component answers the request that fetches the

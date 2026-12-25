@@ -94,6 +94,10 @@
     "v2.1.0-alpha.3": {
       "OpenPulls": "7e4e150e0f648d8757af3254b9654e5868c16fd26e1fa03e6527014c147530b4",
       "TicketClosers": "89c487ad694febbb3f6a90ea9dafe851c21da847243082da5395c928d79b93df"
+    },
+    "v2.1.0-alpha.4": {
+      "DeltaIssuesPage": "9fc77a8e81f99e49d204779215e3b56461306c7ff58efce9fdc3a6545d846dc9",
+      "DeltaPullsOldestPage": "3033c3b1d64d20cc8d9f3c02d64eb65a6e51dd991e624b1e0b7da88c4dbf5cc5"
     }
   }
 }
