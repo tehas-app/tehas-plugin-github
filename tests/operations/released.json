@@ -90,6 +90,10 @@
       "OpenWorkEventsNotesMoved": "1e1b7da9bc75083821174c4c0cd11d852c913778efac2e53e0adece8a2214dcd",
       "PartsSince": "755b08a671c92af83435fa8a68ad2f00f4c78b42f0d765911d8deadd6e498133",
       "WorkItems": "250bd8f42a7d5ea4b282269fef429f94d444ca3d09463d710193e39db67331c3"
+    },
+    "v2.1.0-alpha.3": {
+      "OpenPulls": "7e4e150e0f648d8757af3254b9654e5868c16fd26e1fa03e6527014c147530b4",
+      "TicketClosers": "89c487ad694febbb3f6a90ea9dafe851c21da847243082da5395c928d79b93df"
     }
   }
 }
