@@ -151,6 +151,17 @@ TWINS: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "PullsListViewerPage": ("PullsListViewer", _LIST + _LIGHT),
     "PullsListBodiesPage": ("PullsListBodies", _LIST),
     "PullsListViewerBodiesPage": ("PullsListViewerBodies", _LIST),
+    "DeltaIssuesPage": (
+        "DeltaIssues",
+        [("$cursor: String, ", "$cursor: String, $first: Int!, "), ("issues(first: 100, ", "issues(first: $first, ")],
+    ),
+    "DeltaPullsOldestPage": (
+        "DeltaPullsOldest",
+        [
+            ("$cursor: String)", "$cursor: String, $first: Int!)"),
+            ("pullRequests(first: 100, ", "pullRequests(first: $first, "),
+        ],
+    ),
     "BranchChecksPage": (
         "BranchChecks",
         [
@@ -409,6 +420,7 @@ class Standing(unittest.TestCase):
         "PullsListViewerBodiesPage",
         "PullsListViewerPage",
         "DeltaPullsOldest",
+        "DeltaPullsOldestPage",
     }
 
     # The standing ask of the factory's shape: the author with its

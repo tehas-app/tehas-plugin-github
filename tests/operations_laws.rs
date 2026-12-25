@@ -168,6 +168,11 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("DeltaIssues", "cursor", "cursor")
                             | ("DeltaIssues", "since", "datetime")
                             | ("DeltaPullsOldest", "cursor", "cursor")
+                            | ("DeltaIssuesPage", "cursor", "cursor")
+                            | ("DeltaIssuesPage", "since", "datetime")
+                            | ("DeltaIssuesPage", "first", "number")
+                            | ("DeltaPullsOldestPage", "cursor", "cursor")
+                            | ("DeltaPullsOldestPage", "first", "number")
                             // the page mark the marks walk carries on
                             // both labels documents.
                             | ("LabelsHeld", "cursor", "cursor")
@@ -286,7 +291,9 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | "ClosedSince"
                             | "ClosedSinceMarked"
                             | "DeltaIssues"
+                            | "DeltaIssuesPage"
                             | "DeltaPullsOldest"
+                            | "DeltaPullsOldestPage"
                             | "LabelsHeld"
                             | "LabelsWithIds"
                     ) =>
@@ -296,7 +303,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 "since"
                     if matches!(
                         route.operation.as_str(),
-                        "ClosedSince" | "ClosedSinceMarked" | "DeltaIssues"
+                        "ClosedSince" | "ClosedSinceMarked" | "DeltaIssues" | "DeltaIssuesPage"
                     ) =>
                 {
                     "adapter"
@@ -574,7 +581,7 @@ const MARK_EXCEPTIONS: [(&str, &str); 14] = [
 /// the rules of the table for words of its kind; the closed stamp needs
 /// no row, its `DateTime!` and the table's `datetime` agree, and the
 /// milestone of the target stays the port call's word. Beside these the
-/// two documents of the deltas, whose paging cursors are likewise plain
+/// four documents of the deltas, whose paging cursors are likewise plain
 /// `String`s of their documents held to the table's word `cursor`, the
 /// words the component gives itself as it pages the lists over (the
 /// deltas' own passes, tehas-app/tehas-plugin-github#143), and the
@@ -588,13 +595,15 @@ const MARK_EXCEPTIONS: [(&str, &str); 14] = [
 /// and the page mark the tags walk carries on the tags document and
 /// its time-ordered twin, and the one the labels walk carries on its
 /// two documents.
-const CURSOR_EXCEPTIONS: [(&str, &str); 38] = [
+const CURSOR_EXCEPTIONS: [(&str, &str); 40] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
     ("BoardTargetClosers", "after"),
     ("DeltaIssues", "cursor"),
     ("DeltaPullsOldest", "cursor"),
+    ("DeltaIssuesPage", "cursor"),
+    ("DeltaPullsOldestPage", "cursor"),
     ("PullsList", "after"),
     ("PullsListBodies", "after"),
     ("PullsListViewer", "after"),
@@ -634,7 +643,8 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 38] = [
 /// the committed plain word `datetime`, the shape the table's checks
 /// take (the deltas' own passes, tehas-app/tehas-plugin-github#143);
 /// any other stamp disagreement fails here.
-const SINCE_EXCEPTIONS: [(&str, &str); 1] = [("DeltaIssues", "since")];
+const SINCE_EXCEPTIONS: [(&str, &str); 2] =
+    [("DeltaIssues", "since"), ("DeltaIssuesPage", "since")];
 
 /// Whether the word is `text(N)` with N a positive integer, the table's
 /// own text.

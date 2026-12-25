@@ -150,7 +150,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "9913fb873d16ea848e73802e38069063609d3b29dae80b1f9decf4c8f00f87b7"
+ROUTES_SHA256 = "adcc100a5ff04e4ba9cfb72b82e943daa6bb4ca445430be8ab29271878072811"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -398,6 +398,9 @@ class Data(unittest.TestCase):
                     )
                     and name in ("after", "first")
                 ) or (
+                    route.get("operation") in ("DeltaIssuesPage", "DeltaPullsOldestPage")
+                    and name == "first"
+                ) or (
                     # One history or one change of several, asked alone by
                     # its number.
                     route.get("operation") in ("BodyHistory", "PullByNumber")
@@ -531,7 +534,9 @@ class Data(unittest.TestCase):
                         "ClosedSince",
                         "ClosedSinceMarked",
                         "DeltaIssues",
+                        "DeltaIssuesPage",
                         "DeltaPullsOldest",
+                        "DeltaPullsOldestPage",
                         # The walked marks: the page mark the marks
                         # walk carries on both labels documents.
                         "LabelsHeld",
@@ -540,7 +545,7 @@ class Data(unittest.TestCase):
                     and name == "cursor"
                 ) or (
                     route.get("operation")
-                    in ("ClosedSince", "ClosedSinceMarked", "DeltaIssues")
+                    in ("ClosedSince", "ClosedSinceMarked", "DeltaIssues", "DeltaIssuesPage")
                     and name == "since"
                 ) or (
                     # The label of the one mark the marked walks ask: the
@@ -609,6 +614,11 @@ class Data(unittest.TestCase):
                             ("DeltaIssues", "cursor", "cursor"),
                             ("DeltaIssues", "since", "datetime"),
                             ("DeltaPullsOldest", "cursor", "cursor"),
+                            ("DeltaIssuesPage", "cursor", "cursor"),
+                            ("DeltaIssuesPage", "since", "datetime"),
+                            ("DeltaIssuesPage", "first", "number"),
+                            ("DeltaPullsOldestPage", "cursor", "cursor"),
+                            ("DeltaPullsOldestPage", "first", "number"),
                             # the page mark the marks walk carries on
                             # both labels documents.
                             ("LabelsHeld", "cursor", "cursor"),

@@ -665,6 +665,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("code_host", "facts", "repos.get"),
         ("code_host", "remote", "repos.get"),
         ("code_host", "delta-comments", "deltas.comments"),
+        ("code_host", "delta-page", "DeltaPullsOldestPage"),
         ("code_host", "change", "pulls.get"),
         ("code_host", "change-comments", "tickets.notes"),
         ("code_host", "change-files", "BoardMoreFiles"),
@@ -949,8 +950,12 @@ fn delta_comment_row(id: u64, number: u64, text: &str, updated: &str) -> serde_j
 fn the_change_delta_takes_pull_requests_and_their_comments_alone() {
     name_the_project();
     let page = delta_changes_page(1, vec![delta_pr_node(9, DELTA_S0)], None);
+    // A comment on a change the site no longer has: an issue's comment would
+    // say by its page link that it is no change's, and none would be asked.
+    let mut of_gone = delta_comment_row(501, 7, "On a change that is gone.", DELTA_S1);
+    of_gone["html_url"] = "https://github.com/acme/widget/pull/7#issuecomment-501".into();
     let comments = serde_json::Value::Array(vec![
-        delta_comment_row(501, 7, "On an issue, not a change.", DELTA_S1),
+        of_gone,
         delta_comment_row(502, 9, "On the pull request.", DELTA_S1),
     ])
     .to_string()

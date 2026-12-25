@@ -1,10 +1,12 @@
 {
   "name": "tickets.delta",
   "reads": [
-    "DeltaIssues"
+    "DeltaIssues",
+    "DeltaIssuesPage"
   ],
   "entry_rows": [
-    "tickets.delta"
+    "tickets.delta",
+    "tickets.delta-page"
   ],
   "entry_rows_comment": [
     "The tickets delta on the issues document alone: a ticket's notes",

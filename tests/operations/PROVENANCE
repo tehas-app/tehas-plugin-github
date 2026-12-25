@@ -15,7 +15,8 @@
 # tags document holding its page size in its text, which the plugin's own
 # laws decide, and the source and revision rows above stay as the lineage
 # of where the texts came from. The documents behind OneTicketClosers
-# (ticket moves, PartsSince, WorkItems) are the plugin's own.
+# (ticket moves, PartsSince, WorkItems) and the smaller pages of the two
+# deltas are the plugin's own.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = d60a52275a95aa14f7e39467f77910fc461bcefa37f050a5110727760ad4f6a7
+operations.sha256 = 507315ae3f7c13ff9000719711a3d15fe70d62684189f1fe36317441cd79a535

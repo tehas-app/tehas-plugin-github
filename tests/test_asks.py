@@ -110,8 +110,11 @@ NOT_ASKED: dict[tuple[str, str, str], str] = {
         )
     },
     ("blueprints.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldest"): _OWN_HALF,
+    ("blueprints.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldestPage"): _OWN_HALF,
     ("tickets.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldest"): _OWN_HALF,
+    ("tickets.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldestPage"): _OWN_HALF,
     ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssues"): _OWN_HALF,
+    ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssuesPage"): _OWN_HALF,
     ("blueprints.delta", "reads_delta.rs:probe", "pulls.get"): _OWN_HALF,
     ("code-host.delta", "reads_delta.rs:probe", "issues.get"): _OWN_HALF,
     **{

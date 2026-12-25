@@ -2,13 +2,15 @@
   "name": "blueprints.delta",
   "reads": [
     "DeltaIssues",
+    "DeltaIssuesPage",
     "deltas.comments",
     "issues.get"
   ],
   "entry_rows": [
     "blueprints.delta",
     "blueprints.delta-comments",
-    "blueprints.blueprint"
+    "blueprints.blueprint",
+    "blueprints.delta-page"
   ],
   "entry_rows_comment": [
     "The blueprints delta: the issues document, the comments list of",

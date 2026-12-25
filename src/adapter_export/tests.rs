@@ -10,6 +10,7 @@ mod blueprints;
 pub(crate) mod board;
 mod code_host;
 mod code_host_writes;
+mod deltas;
 mod handle;
 mod identity;
 mod runs;
@@ -817,6 +818,44 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_log_line_stays_the_same_while_the_tickets_do",
     "the_changes_past_the_page_take_the_room_the_answer_has_left",
     "a_page_past_its_end_with_a_change_twice_does_not_add_up",
+    "a_delta_of_the_longest_texts_is_read_by_smaller_pages",
+    "a_delta_of_a_hundred_long_texts_is_read_by_smaller_pages",
+    "a_delta_gives_no_more_than_one_answer_carries",
+    "one_longest_text_all_in_escapes_is_read_alone",
+    "every_call_moves_where_only_a_page_of_one_is_finished_in_time",
+    "issues_of_one_second_are_read_by_pages_of_one",
+    "the_comments_beside_a_long_list_are_all_read",
+    "a_comment_on_an_item_still_to_come_does_not_start_the_list_again",
+    "comments_on_many_items_read_before_are_read_by_several_calls",
+    "an_item_that_never_comes_holds_the_list_in_plain_words_on_a_made_answer",
+    "an_ordinary_delta_asks_its_standing_document_alone",
+    "a_host_without_the_smaller_page_is_told_the_page_is_too_large",
+    "a_page_past_the_resource_limits_is_asked_smaller_in_both_forms",
+    "what_stands_before_an_item_past_the_resource_limits_is_given",
+    "a_later_page_that_fails_leaves_what_came_before_it",
+    "a_walk_over_taken_changes_moves_with_every_call",
+    "a_comment_on_a_new_change_keeps_the_place_of_the_list",
+    "comments_of_one_second_are_never_passed_over",
+    "comments_that_never_come_are_no_empty_answer",
+    "the_comments_go_from_a_hundred_to_the_smallest_page",
+    "a_read_asks_no_page_past_the_room_of_an_answer",
+    "the_second_pass_begins_at_the_size_of_the_first",
+    "a_learnt_size_is_kept_on_its_connection_and_grows_again",
+    "the_three_deltas_of_one_poll_end_in_time",
+    "a_poll_that_meets_what_never_comes_ends_in_time",
+    "an_ordinary_project_is_caught_up_with_nothing_lost_or_given_twice",
+    "a_second_pass_that_fails_leaves_the_place_of_the_first",
+    "a_comment_of_the_other_kind_is_not_asked_about",
+    "a_page_link_that_is_not_the_comments_own_is_no_word_on_its_kind",
+    "a_poll_whose_last_list_meets_what_is_not_finished_ends_in_time",
+    "a_refusal_anywhere_on_the_connection_makes_the_calls_short",
+    "three_full_calls_share_one_poll",
+    "a_read_of_taken_issues_alone_is_a_failure_and_no_empty_answer",
+    "a_comment_on_a_change_before_the_place_starts_the_list_again",
+    "a_comment_on_a_change_still_to_come_is_no_second_pass",
+    "a_cut_between_changes_of_one_second_loses_none",
+    "projects_in_motion_lose_nothing_and_give_nothing_twice",
+    "what_is_touched_while_its_list_is_read_comes_once_in_its_last_state",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
