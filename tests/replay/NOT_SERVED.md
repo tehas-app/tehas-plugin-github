@@ -139,7 +139,6 @@ another shape (other aliases, a rest search) is not pointed at.
 | subject | reason | issue |
 | --- | --- | --- |
 | `ClosedSince`, `since` `1970-01-01T00:00:00Z` (tickets::recently_closed_is_newest_updated_first, tickets::several_lists_merged_as_closed_since, tickets::every_digest_answers_parent_or_refuses) | no recording of the closed tickets since that time | tehas-app/tehas-factory#4606 |
-| `BodiesHistory`, blueprints 7, 8 and 9999 alone and 7, 8, 9999, 7 together (blueprints::several_edits_are_each_ones) | the edits recordings hold one issue's node, not the document's aliased answer | tehas-app/tehas-factory#4606 |
 | `PullsList`, `labels` `["tehas:refreshing"]`, every state (code_host::carrying_takes_changes_with_every_mark) | no recording of the changes of that mark at acme/widget | tehas-app/tehas-factory#4606 |
 
 ## Documents no recording holds
@@ -181,7 +180,6 @@ recording can make it pass.
 | `tickets::part_takes_the_parts_of_it` | refused before any request: the host's gate refuses the issue list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
 | `tickets::mention_takes_the_tickets_that_mention_it` | refused before any request: the host's gate refuses the issue list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
 | `code_host::carrying_takes_changes_with_every_mark` | refused before any request: the host's gate refuses the pulls list's route (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
-| `blueprints::several_edits_are_each_ones` | refused before any request: the host's gate refuses the body of `BodiesHistory` (`Rule::Body`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
 | `tickets::blocker_takes_the_tickets_it_blocks` | refused before any request: the host's gate refuses the blocker-filtered issue list (`Rule::Route`), so no recording can answer it | tehas-app/tehas-plugin-github#342 |
 | `anonymous::reads_public_releases_and_writes_nothing` | it needs a public repository read with no token, and the recorded repository is private; making a public one is the owner's call | tehas-app/tehas-plugin-github#343 |
 | `markers::a_cited_marker_is_no_marker` | the plugin now posts the cite of the hold-cleared marker as a comment on blueprint 7, but the recordings hold no answer for that POST of issue 7's comments, so the law stops at a request not recorded; a capture of the post and of its read back, under tehas-app/tehas-plugin-github#347, is what it waits on | tehas-app/tehas-plugin-github#339 |
