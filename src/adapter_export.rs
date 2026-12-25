@@ -63,7 +63,9 @@ use crate::transport::{self, Outbound, Transport};
 use crate::wit_shell::Gate;
 use crate::writes_marks::mark_words;
 use crate::writes_rest::{Did, Writer};
-use crate::{change_links, writes_blueprints, writes_change, writes_marks, writes_tickets};
+use crate::{
+    change_links, ticket_closers, writes_blueprints, writes_change, writes_marks, writes_tickets,
+};
 
 mod blueprint_writes;
 mod blueprints;
@@ -715,6 +717,20 @@ const SERVED_READS: &[ServedRead] = &[
         method: "change-links",
         operation: "ChangeCloses",
     },
+    // The open changes of the project, each with its origin and its links:
+    // for a ticket whose page did not give every change.
+    ServedRead {
+        port: "tickets",
+        method: "open-pulls",
+        operation: "OpenPulls",
+    },
+    // Every change of one ticket, a page after the other, where the open
+    // changes of the project do not say which ones the page left out.
+    ServedRead {
+        port: "tickets",
+        method: "ticket-closers",
+        operation: "TicketClosers",
+    },
     ServedRead {
         port: "tickets",
         method: "several",
@@ -807,6 +823,19 @@ const SERVED_READS: &[ServedRead] = &[
         port: "board",
         method: "open-work-events-changes-moved",
         operation: "OpenWorkEventsChangesMoved",
+    },
+    // The open changes of the project, each with its origin and its links:
+    // for a ticket whose page did not give every change.
+    ServedRead {
+        port: "board",
+        method: "open-pulls",
+        operation: "OpenPulls",
+    },
+    // One change of the repository that the page of its ticket did not give.
+    ServedRead {
+        port: "board",
+        method: "change-alone",
+        operation: "PullByNumber",
     },
     ServedRead {
         port: "board",
@@ -1378,6 +1407,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "work-items",
         operation: "WorkItems",
     },
+    // Every change of one ticket, a page after the other, where the open
+    // changes of the project do not say which ones the page left out.
+    ServedRead {
+        port: "board",
+        method: "ticket-closers",
+        operation: "TicketClosers",
+    },
     ServedRead {
         port: "tickets",
         method: "find-marked-issue",
@@ -1822,14 +1858,16 @@ fn whole(answer: transport::Answer) -> crate::reads_rest::issue::Answered {
 /// The documents the last release does not hold
 /// (`tests/operations/released.json`), which a host whose table lacks them
 /// refuses by its rule of routes.
-const ADDED: [&str; 8] = [
+const ADDED: [&str; 10] = [
     "IssueEventsMoved",
     "IssueEventsLastMoved",
     "OpenWorkEventsMoved",
     "OpenWorkEventsChangesMoved",
     "OpenWorkEventsNotesMoved",
     "OpenWorkEventsChangesNotesMoved",
+    "OpenPulls",
     "PartsSince",
+    "TicketClosers",
     "WorkItems",
 ];
 
@@ -3075,6 +3113,14 @@ fn links_settled<A: crate::reads_rest::issue::Ask>(
     settled.failed.map_or(Ok(settled.cut), Err)
 }
 
+/// Tells the log of the tickets of `forks`, which have more changes from
+/// forks than they give, and of those that `settled` cut.
+fn tell_tickets(forks: &BTreeSet<u64>, settled: &ticket_closers::Settled) {
+    if let Some(line) = ticket_closers::told(forks, settled) {
+        crate::wit_shell::tell(&line);
+    }
+}
+
 /// [`links_settled`] for a list that has one word for all of its changes: a
 /// change that must not be left out cuts it.
 fn list_settled<A: crate::reads_rest::issue::Ask>(
@@ -3102,6 +3148,7 @@ fn of_list(before: usize, room: usize) -> change_links::Read {
         each_asked: false,
         room,
         copies: 1,
+        asks: change_links::ASKS_MAX,
     }
 }
 

@@ -47,6 +47,22 @@ label, where GitHub does not name that pull request as what closed the
 issue. Where the issue still carried one of the factory's state labels,
 the factory's log says that the label was not added.
 
+A ticket gives up to ten open pull requests: those whose branch is in
+the repository first, then those from forks, by their number. An open
+pull request from a fork that finds no place there, or that GitHub's list
+beside the ticket does not give, as behind many merged ones, is not told;
+the log then names the ticket. It does not where that pull request closes
+more than fifty issues and the ticket is not among the first fifty that
+GitHub gives. More than ten of the repository's own are too many, and the
+ticket is told as cut.
+
+Where more pull requests are linked to a ticket than its list gives, the
+plugin reads the open pull requests of the repository, up to a thousand,
+and fewer behind a long queue. A ticket whose pull requests cannot all
+be read is told as cut, and the log says why. The others stand, but one with
+a pull request of the repository that closes more than fifty issues can be
+cut as well, where the call has no question left for those.
+
 ## Layout
 
 | Path | What |

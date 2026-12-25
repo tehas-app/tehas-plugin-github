@@ -110,7 +110,7 @@ pub(super) fn issue(no: u64, events: Vec<Value>, notes: Vec<Value>) -> Value {
 /// GitHub: its issues, the numbers and the item types the host fills in
 /// this call, and the answers that go wrong.
 #[derive(Clone, Default)]
-struct GitHub {
+pub(super) struct GitHub {
     issues: Vec<Value>,
     asked: Vec<u64>,
     types: Vec<String>,
@@ -180,6 +180,46 @@ impl GitHub {
             node.retain(|key, _| !["history", "notes"].contains(&key.as_str()));
         }
         node
+    }
+
+    /// The answer of the one question over the tickets of `closers`, each
+    /// with the page of its changes that this gives, by `every`.
+    pub(super) fn of_closers(
+        request: &Outbound,
+        closers: impl Fn(u64, bool) -> Option<Value>,
+    ) -> Result<Answer, Error> {
+        let body: Value =
+            serde_json::from_slice(request.body.as_deref().expect("a body")).expect("JSON");
+        let every = body["variables"]["every"].to_string().contains("true");
+        let asked = (0..crate::reads_work_items::TICKETS)
+            .filter_map(|at| body["variables"][format!("n{at}")].as_str()?.parse().ok());
+        let site = GitHub {
+            issues: asked
+                .filter(|no| closers(*no, every).is_some())
+                .map(|no| issue(no, Vec::new(), Vec::new()))
+                .collect(),
+            asked: vec![0],
+            ..Default::default()
+        };
+        let answer = site.answer(request, 0)?;
+        // The site of these laws names the project by another number.
+        let text = String::from_utf8(answer.body).expect("text");
+        let mut whole: Value = serde_json::from_str(&text.replace(
+            "\"databaseId\":1,\"nameWithOwner\"",
+            "\"databaseId\":7001,\"nameWithOwner\"",
+        ))
+        .expect("JSON");
+        for node in whole["data"]["repository"]
+            .as_object_mut()
+            .expect("tickets")
+            .values_mut()
+        {
+            if let Some(no) = node["number"].as_u64() {
+                node["closedByPullRequestsReferences"] = closers(no, every).expect("a ticket");
+            }
+        }
+        whole["data"]["repository"]["databaseId"] = 7001.into();
+        answered(200, &[], whole.to_string().as_bytes())
     }
 
     /// The issue as the rest route gives it.

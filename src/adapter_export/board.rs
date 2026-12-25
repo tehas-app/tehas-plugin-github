@@ -1383,8 +1383,11 @@ fn ended(change: &wit_site::ChangeDigest) -> Option<wit_site::At> {
 /// window takes them all, a kept list past its bound being that ticket's
 /// own `Unread(Cut)`, and a last window takes its n and answers `more`
 /// when ended ones fell out of it, more changes than the window being no
-/// fault, while more open ones than the window takes is that ticket's
-/// own `Unread(Cut)`, alone, never a short list handed over as the whole.
+/// fault, while more open ones of the repository than the window takes is
+/// that ticket's own `Unread(Cut)`, alone, never a short list handed over as
+/// the whole. The open ones of the repository stand before those from forks,
+/// which cut no ticket: they fill the places the others leave
+/// ([`forks_fitted`]).
 /// `more` stands beside what the page already told. A change that would be
 /// left out as it stands ([`change_links::left_out`]) takes no place: it is
 /// kept beside the others until the links are read, but not past the last
@@ -1397,27 +1400,33 @@ pub(super) fn take_closers(
 ) -> Got<world::TookChangeDigest> {
     let placed = |change: &wit_site::ChangeDigest| !change_links::left_out(change);
     let places = |changes: &[wit_site::ChangeDigest]| changes.iter().filter(|c| placed(c)).count();
+    let mut items = took.items.clone();
+    let note = items
+        .iter()
+        .position(ticket_closers::is_note)
+        .map(|at| items.remove(at));
+    items.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
+    let (forks, own): (Vec<_>, Vec<_>) = items.into_iter().partition(ticket_closers::open_fork);
     let n = match window {
         wit_site::Window::Whole(bound) => {
-            if places(&took.items) > *bound as usize {
+            if places(&own) > *bound as usize {
                 return Err(Unread::Cut);
             }
             usize::MAX
         }
         wit_site::Window::Last(each) => *each as usize,
     };
-    let (mut open, mut rest): (Vec<_>, Vec<_>) = took
-        .items
-        .iter()
-        .cloned()
-        .partition(|change| ended(change).is_none());
+    let (mut own, mut rest): (Vec<_>, Vec<_>) =
+        own.into_iter().partition(|change| ended(change).is_none());
     rest.sort_by_key(|change| {
         std::cmp::Reverse((ended(change), change.no.parse::<u64>().unwrap_or(u64::MAX)))
     });
-    if places(&open) > n {
+    let open_max = ticket_closers::OPEN_MAX.min(n);
+    if places(&own) > open_max {
         return Err(Unread::Cut);
     }
-    let mut room = n - places(&open);
+    let open = places(&own) + places(&forks);
+    let mut room = n - open.min(open_max);
     let ended = rest.len();
     rest.retain(|change| {
         let stands = room > 0;
@@ -1425,11 +1434,32 @@ pub(super) fn take_closers(
         stands
     });
     let dropped = rest.len() < ended;
-    open.extend(rest);
+    own.extend(forks);
+    own.extend(rest);
+    own.extend(note);
     Ok(world::TookChangeDigest {
-        items: open,
+        items: own,
         more: took.more || dropped,
     })
+}
+
+/// Leaves of the open changes from forks as many in `changes` as have a place
+/// beside the others: of ten open ones, and of the window. The first by
+/// number stay. It gives whether one was left out.
+fn forks_fitted(changes: &mut Vec<wit_site::ChangeDigest>, window: &wit_site::Window) -> bool {
+    let (wit_site::Window::Whole(n) | wit_site::Window::Last(n)) = window;
+    let others = changes.iter().filter(|c| !ticket_closers::open_fork(c));
+    let open = others.clone().filter(|c| ended(c).is_none()).count();
+    let mut room = ticket_closers::OPEN_MAX
+        .saturating_sub(open)
+        .min((*n as usize).saturating_sub(others.count()));
+    let all = changes.len();
+    changes.retain(|change| {
+        let stays = !ticket_closers::open_fork(change) || room > 0;
+        room -= usize::from(stays && ticket_closers::open_fork(change));
+        stays
+    });
+    changes.len() < all
 }
 
 /// The page's history and closers kept to the ask, on one item: what
@@ -1499,8 +1529,9 @@ fn stands(work: &wit_site::WorkItem, filter: &wit_site::Filter) -> bool {
 }
 
 /// The most closers the twins ask for one ticket: the `first` of their
-/// `closedByPullRequestsReferences`, so no answer of theirs can hold
-/// more. A window past it asks what no document can give.
+/// `closedByPullRequestsReferences`, and with it the longest window that is
+/// served. A ticket with more is settled after the read
+/// ([`ticket_closers`]).
 const CLOSERS_ASKED: u32 = 10;
 
 /// The depth both list documents can fill: each ticket cut, with no
@@ -1593,9 +1624,10 @@ impl Board {
         loop {
             match queue_walk(&mut host, &shape) {
                 Ok(QueueWalk::Done(items)) => {
+                    let pages = host.spent;
                     let aparts = Aparts {
                         board: self,
-                        from: host.spent,
+                        from: pages,
                         host: &mut host,
                         ask,
                         refused: false,
@@ -1607,7 +1639,7 @@ impl Board {
                         _ => None,
                     });
                     let before = host.spent;
-                    let cut = works_settled(&mut host, before, ask, works.collect())?;
+                    let cut = works_settled(&mut host, pages, before, ask, works.collect())?;
                     let whole = items
                         .iter_mut()
                         .filter(|(_, entry)| matches!(entry, QueueEntry::Whole(_)));
@@ -1715,8 +1747,9 @@ impl Board {
 /// Which closers of the twin's every-state answer the read keeps, by
 /// the ask's state word: every one, the open alone, or the merged
 /// alone. The change reader has already read each closer's state; a
-/// state the ask leaves out tells `more` nothing, the twin having
-/// vouched its page whole.
+/// state the ask leaves out tells `more` nothing. Where the page of a
+/// ticket did not give every closer, that is settled after the read
+/// ([`ticket_closers`]).
 #[derive(Clone, Copy)]
 enum Kept {
     Every,
@@ -1746,9 +1779,8 @@ impl Kept {
 /// out, never cutting for changes past it, while more open ones than
 /// the window takes and a kept list past a whole window's bound are
 /// that ticket's own `Unread(Cut)`, alone, its neighbours answering;
-/// a ticket the parse had already cut, its count naming closers past
-/// the ten the twin asks, keeps its own word: no window of one state
-/// answers from a cut page.
+/// a ticket whose count names closers past the ten the twin asks keeps the
+/// note of it, for [`works_settled`].
 fn held_to_window(
     items: Vec<(String, Got<wit_site::WorkItem>)>,
     closers: Option<(wit_site::Window, Kept)>,
@@ -1761,7 +1793,8 @@ fn held_to_window(
         .map(|(number, item)| {
             let item = match item {
                 Ok(mut work) => {
-                    work.changes.items.retain(|change| kept.keeps(change));
+                    let stays = |change: &_| ticket_closers::is_note(change) || kept.keeps(change);
+                    work.changes.items.retain(stays);
                     match take_closers(&work.changes, &window) {
                         Ok(took) => {
                             work.changes = took;
@@ -1782,55 +1815,107 @@ fn open_alone(ask: &wit_site::BoardAsk) -> bool {
     matches!(ask.changes, Some((world::ChangeStates::Open, _)))
 }
 
+/// The states of the changes the ask takes.
+fn states_asked(states: world::ChangeStates) -> ticket_closers::States {
+    match states {
+        world::ChangeStates::Open => ticket_closers::States::Open,
+        world::ChangeStates::Merged => ticket_closers::States::Merged,
+        _ => ticket_closers::States::All,
+    }
+}
+
 /// The changes beside each ticket of a read, settled together after
-/// `before` requests ([`links_settled`]). A change that is not whole then is
+/// `before` requests, `pages` of them the tickets' own list. First come the
+/// changes that the page of a ticket did not give
+/// ([`ticket_closers::read_closers`]), then the links ([`links_settled`]). A
+/// change that is not whole then is
 /// left out of every ticket, and each says that there are more, but not where
 /// the ask is of open changes alone ([`open_alone`]): what is left out is
 /// from a fork, and the open changes of the repository are all there. What
 /// the page itself told stands either way. Then the window of the ask is
-/// taken of what is left ([`take_closers`]). What it gives is of each ticket
-/// whether it is cut: its window does not hold them, or holds one that must
-/// not be left out.
+/// taken of what is left ([`take_closers`]), and the open changes from forks
+/// fill it as far as there is room ([`forks_fitted`]); the log names the
+/// tickets with more of those. What it gives is of each ticket whether it is
+/// cut: not all of its changes are known, its window does not hold them, or
+/// holds one that must not be left out.
 pub(super) fn works_settled<A: Ask>(
     host: &mut A,
+    pages: usize,
     before: usize,
     ask: &wit_site::BoardAsk,
     mut works: Vec<&mut wit_site::WorkItem>,
 ) -> Result<Vec<bool>, Outcome> {
-    let holds: usize = works.iter().map(|work| CUT_ROOM + held(*work)).sum();
-    let read = of_list(before, LIST_ROOM.saturating_sub(holds));
-    let changes = works
-        .iter_mut()
-        .flat_map(|work| work.changes.items.iter_mut());
+    let Some((states, window)) = &ask.changes else {
+        return Ok(vec![false; works.len()]);
+    };
+    let room = |works: &[&mut wit_site::WorkItem]| {
+        let holds: usize = works.iter().map(|work| CUT_ROOM + held(&**work)).sum();
+        LIST_ROOM.saturating_sub(holds)
+    };
+    let closers = ticket_closers::Read {
+        states: states_asked(*states),
+        pages,
+        before,
+        every: true,
+        room: room(&works),
+    };
+    let numbers: Vec<u64> = works
+        .iter()
+        .map(|work| crate::reads_lists::number_of(&work.ticket.digest).unwrap_or_default())
+        .collect();
+    let tickets = works.iter_mut().zip(&numbers).map(|(work, number)| {
+        let changes = &mut work.changes.items;
+        ticket_closers::Ticket {
+            number: *number,
+            changes,
+        }
+    });
+    let closers = ticket_closers::read_closers(host, tickets.collect(), &closers)?;
+    let read = change_links::Read {
+        asks: change_links::ASKS_MAX.saturating_sub(closers.asks),
+        ..of_list(before, room(&works))
+    };
+    let stand = works.iter_mut().enumerate();
+    let changes = stand
+        .filter(|(at, _)| !closers.cut.contains(at))
+        .flat_map(|(_, work)| work.changes.items.iter_mut());
     let kept = links_settled(host, changes.collect(), read)?;
-    let settled = works.into_iter().map(|work| {
+    let mut forks = BTreeSet::new();
+    let settled = works.into_iter().zip(numbers).enumerate();
+    let settled = settled.map(|(at, (work, number))| {
+        if closers.cut.contains(&at) {
+            return true;
+        }
         let changes = &mut work.changes;
         let all = changes.items.len();
         changes
             .items
             .retain(|change| !change_links::left_out(change));
         changes.more |= !open_alone(ask) && changes.items.len() < all;
-        if let Some((_, window)) = &ask.changes {
-            match take_closers(changes, window) {
-                Ok(took) => *changes = took,
-                Err(_) => return true,
-            }
+        match take_closers(changes, window) {
+            Ok(took) => *changes = took,
+            Err(_) => return true,
+        }
+        if forks_fitted(&mut changes.items, window) || closers.forks.contains(&at) {
+            forks.insert(number);
         }
         let mut numbers = changes.items.iter().map(|change| &change.no);
         numbers.any(|no| kept.contains(no))
     });
-    Ok(settled.collect())
+    let settled = settled.collect();
+    tell_tickets(&forks, &closers);
+    Ok(settled)
 }
 
 /// [`works_settled`] for a list whose tickets each have a word of their own.
 fn list_works_settled<A: Ask>(
     host: &mut A,
-    before: usize,
+    pages: usize,
     ask: &wit_site::BoardAsk,
     items: &mut [(String, Got<wit_site::WorkItem>)],
 ) -> Result<(), Outcome> {
     let works = items.iter_mut().filter_map(|(_, work)| work.as_mut().ok());
-    let cut = works_settled(host, before, ask, works.collect())?;
+    let cut = works_settled(host, pages, pages, ask, works.collect())?;
     let whole = items.iter_mut().filter(|(_, work)| work.is_ok());
     for ((_, work), _) in whole.zip(cut).filter(|(_, cut)| *cut) {
         *work = Err(Unread::Cut);
@@ -1987,7 +2072,7 @@ impl wit_site::GuestBoard for Board {
             }
         }
         let before = host.spent;
-        let cut = works_settled(&mut host, before, &ask, vec![&mut work])
+        let cut = works_settled(&mut host, before, before, &ask, vec![&mut work])
             .map_err(|outcome| self.recorded("board", outcome))?;
         if cut.contains(&true) {
             return Err(self.recorded("board", Outcome::Unread(Unread::Cut)));

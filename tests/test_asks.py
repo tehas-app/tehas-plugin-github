@@ -123,6 +123,19 @@ NOT_ASKED: dict[tuple[str, str, str], str] = {
         for name in ("mark_change", "unmark_change")
     },
     (
+        "board.open_work",
+        "ticket_closers.rs:ticket_closers",
+        "TicketClosers",
+    ): "the queue is asked for open changes alone, and the list of them settles each ticket",
+    **{
+        (
+            f"tickets.{name}",
+            "ticket_closers.rs:change_alone",
+            "PullByNumber",
+        ): "the merged changes of a ticket are read from its own pages, none by its number"
+        for name in ("closed_since", "several_with_closers")
+    },
+    (
         "ticket-writes.ensure_mark",
         "writes_marks.rs:settle_label",
         "labels.get",

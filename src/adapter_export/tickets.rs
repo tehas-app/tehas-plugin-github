@@ -406,7 +406,7 @@ impl wit_site::GuestTickets for Tickets {
                 let merged: Vec<_> = answers
                     .iter_mut()
                     .filter_map(|(_, answer)| answer.as_mut().ok())
-                    .map(|ticket| &mut ticket.merged)
+                    .map(|ticket| merged_changes(&ticket.digest, &mut ticket.merged))
                     .collect();
                 let mut host = IssueAsk {
                     port: "tickets",
@@ -721,7 +721,10 @@ impl wit_site::GuestTickets for Tickets {
         let mut closed =
             crate::reads_lists::closed_since(&mut host, &filter, since, bound as usize)
                 .map_err(|outcome| self.recorded("tickets", outcome))?;
-        let merged = closed.iter_mut().map(|ticket| &mut ticket.merged).collect();
+        let merged = closed
+            .iter_mut()
+            .map(|ticket| merged_changes(&ticket.digest, &mut ticket.merged))
+            .collect();
         let before = host.asked;
         let cut = merged_settled(&mut host, before, merged)
             .map_err(|outcome| self.recorded("tickets", outcome))?;
@@ -974,23 +977,55 @@ impl wit_site::GuestTickets for Tickets {
 
 // ------------------------------------------------------------ the deltas
 
-/// The changes that closed each of several tickets, settled together after
-/// `before` requests ([`links_settled`]): one that is not whole then is
-/// left out of every ticket. What it gives is of each ticket whether it is
-/// cut: it holds one that must not be left out.
+/// A ticket with the changes that closed it.
+fn merged_changes<'a>(
+    digest: &wit_site::TicketDigest,
+    changes: &'a mut Vec<wit_site::ChangeDigest>,
+) -> ticket_closers::Ticket<'a> {
+    ticket_closers::Ticket {
+        number: crate::reads_lists::number_of(digest).unwrap_or_default(),
+        changes,
+    }
+}
+
+/// The merged changes of each of several tickets, settled together after
+/// `before` requests: first those that the page of a ticket did not give
+/// ([`ticket_closers::read_closers`]), then the links ([`links_settled`]),
+/// where one that is not whole is left out of every ticket. What it gives is of each ticket
+/// whether it is cut: not all of its changes are known, or it holds one that
+/// must not be left out.
 fn merged_settled<A: Ask>(
     host: &mut A,
     before: usize,
-    mut tickets: Vec<&mut Vec<wit_site::ChangeDigest>>,
+    mut tickets: Vec<ticket_closers::Ticket<'_>>,
 ) -> Result<Vec<bool>, Outcome> {
-    let holds: usize = tickets.iter().map(|merged| held(*merged)).sum();
-    let read = of_list(before, LIST_ROOM.saturating_sub(holds));
-    let changes = tickets.iter_mut().flat_map(|merged| merged.iter_mut());
+    let room = |tickets: &[ticket_closers::Ticket<'_>]| {
+        let holds: usize = tickets.iter().map(|ticket| held(ticket.changes)).sum();
+        LIST_ROOM.saturating_sub(holds)
+    };
+    let closers = ticket_closers::Read {
+        states: ticket_closers::States::Merged,
+        pages: before,
+        before,
+        every: false,
+        room: room(&tickets),
+    };
+    let again = tickets.iter_mut().map(|ticket| ticket_closers::Ticket {
+        number: ticket.number,
+        changes: ticket.changes,
+    });
+    let closers = ticket_closers::read_closers(host, again.collect(), &closers)?;
+    tell_tickets(&BTreeSet::new(), &closers);
+    let read = of_list(before, room(&tickets));
+    let changes = tickets
+        .iter_mut()
+        .flat_map(|ticket| ticket.changes.iter_mut());
     let kept = links_settled(host, changes.collect(), read)?;
-    let settled = tickets.into_iter().map(|merged| {
-        let cut = merged.iter().any(|change| kept.contains(&change.no));
-        merged.retain(|change| !change_links::marked(change));
-        cut
+    let settled = tickets.into_iter().enumerate().map(|(at, ticket)| {
+        let changes = ticket.changes;
+        let cut = changes.iter().any(|change| kept.contains(&change.no));
+        changes.retain(|change| !change_links::marked(change));
+        cut || closers.cut.contains(&at)
     });
     Ok(settled.collect())
 }

@@ -3,11 +3,17 @@
   "reads": [
     "BoardClosed",
     "BoardClosedClosers",
+    "OpenPulls",
+    "TicketClosers",
+    "PullByNumber",
     "ChangeCloses"
   ],
   "entry_rows": [
     "board.closed-work",
     "board.closed-work-closers",
+    "board.open-pulls",
+    "board.ticket-closers",
+    "board.change-alone",
     "board.change-links"
   ]
 }

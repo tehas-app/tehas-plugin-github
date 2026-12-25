@@ -60,6 +60,9 @@ fn the_served_reads_are_the_reads_the_component_answers() {
             "open-work-events-changes-moved",
             "OpenWorkEventsChangesMoved",
         ),
+        // The changes of a ticket that its page did not give.
+        ("board", "open-pulls", "OpenPulls"),
+        ("board", "change-alone", "PullByNumber"),
         ("board", "as-blockers", "ItemsWithState"),
         ("board", "open-changes", "BoardPulls"),
         ("board", "open-changes-files", "BoardPullsFiles"),
@@ -87,6 +90,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "work-item-every-closer", "OneTicketClosers"),
         // Several tickets in one question.
         ("board", "work-items", "WorkItems"),
+        ("board", "ticket-closers", "TicketClosers"),
     ];
     let got = served_of("board");
     assert_eq!(got, want);

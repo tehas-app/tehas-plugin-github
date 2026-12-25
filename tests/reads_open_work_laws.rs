@@ -17,6 +17,7 @@ use github_adapter::bindings::tehas::adapter::outcome::{
     Act, Happened, Mergeable, NotMergeable, RefBlueprintNo,
 };
 use github_adapter::reads_open_work;
+use github_adapter::ticket_closers::is_note;
 use serde_json::{json, Value};
 use tehas_ports::Unread;
 
@@ -422,7 +423,7 @@ fn reads_open_work_the_changes_page_reads_the_closing_changes_of_an_item() {
 /// The page with both, read from the recording: the plain issue holds
 /// its one-event history and an empty list of closers that the page
 /// vouches, and the issue whose closers pass the ten the page asked for
-/// fails its entry alone with the word for a list cut past the page.
+/// has those ten and the note that there are more, for its reader to settle.
 #[test]
 fn reads_open_work_the_recording_holds_the_page_with_both() {
     let got =
@@ -440,11 +441,9 @@ fn reads_open_work_the_recording_holds_the_page_with_both() {
         .collect();
     assert_eq!(words, ["marked:act:Approve"]);
     assert!(three.changes.items.is_empty() && !three.changes.more);
-    assert_eq!(
-        got[1].1.as_ref().err(),
-        Some(&Unread::Cut),
-        "eleven closers over the page of ten is a list cut past the one answer"
-    );
+    let seven = got[1].1.as_ref().expect("the ten of the page read whole");
+    let (notes, changes): (Vec<_>, Vec<_>) = seven.changes.items.iter().partition(|c| is_note(c));
+    assert_eq!((notes.len(), changes.len()), (1, 10));
 }
 
 /// An answer with a non-empty errors list is no answer at all: the

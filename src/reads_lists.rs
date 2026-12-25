@@ -464,7 +464,7 @@ fn same_count(seen: &mut Option<u64>, given: Option<u64>) -> Result<(), Outcome>
 
 /// The number of a digested ticket, for the set that holds each number
 /// to once: a digest keys itself by its number.
-fn number_of(digest: &wit_site::TicketDigest) -> Option<u64> {
+pub(crate) fn number_of(digest: &wit_site::TicketDigest) -> Option<u64> {
     match &digest.key {
         wit_site::TicketKey::Number(word) => word.parse::<u64>().ok(),
         wit_site::TicketKey::Key(_) => None,

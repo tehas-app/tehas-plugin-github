@@ -2629,6 +2629,35 @@ mod tests {
         }
     }
 
+    /// Whether a ticket's own changes count those closed without a merge is a
+    /// bool of the adapter's: the document takes no other value for it, and
+    /// a document without the name refuses it. A bool that the host fills is
+    /// no word of the adapter.
+    #[test]
+    fn every_is_a_bool_of_the_changes_of_one_ticket_alone() {
+        let mapping = committed();
+        let build = |operation: &str, value: &str| {
+            let call = Call {
+                variables: pairs(&[("every", value)]),
+                ..call(&[], &[])
+            };
+            request(&mapping, operation, &call)
+        };
+        let filled = Call {
+            variables: pairs(&[("use0", "true")]),
+            ..call(&[], &[])
+        };
+        let why = request(&mapping, "IssuesWithClosers", &filled).expect_err("the host's");
+        assert!(why.contains("the host fills"), "{why}");
+        for word in ["true", "false"] {
+            assert!(build("TicketClosers", word).is_ok());
+            assert!(build("ChangeCloses", word).is_err());
+        }
+        for word in ["", "1", "TRUE", "null", "\"true\""] {
+            assert!(build("TicketClosers", word).is_err(), "{word}");
+        }
+    }
+
     /// A cursor is one to two hundred fifty-six of the page mark's
     /// characters, and nothing else.
     #[test]

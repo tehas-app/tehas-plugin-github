@@ -369,11 +369,21 @@ of one answer to tehas, 16,000,000 bytes: the greatest is `Unread(Cut)`
 first, for its own key. `work-items` applies neither the filter nor the
 control of the ask.
 The links of a change past the fifty its list gives are asked for once
-everything else is read, five questions to a call at most, and none after
-eight requests. A change that is still not whole is left out where it comes
+everything else is read, five questions to a call at most, with those for a
+single change by its number that are named below, and none after eight
+requests. A change that is still not whole is left out where it comes
 from a fork, and its ticket says that there are more, unless open changes
 alone are asked for; one whose branch is in the repository makes the ticket
 `Unread(Cut)`, that ticket alone.
+The changes of a ticket past the page its list gives are read before those
+links (`src/ticket_closers.rs`): from the open changes of the project,
+fourteen pages with the pages of the tickets and ten at most, by number for
+one of the repository that the page left out, or from the ticket's own
+pages, five questions to a call at most, where merged ones are asked for and
+the count does not add up. A ticket that is not certain then is
+`Unread(Cut)`. The five for links are shared: where the open changes and
+those by number took them, a ticket whose own change has more than fifty
+links is `Unread(Cut)` too.
 A document keeps its name only with its text: `tests/operations/released.json`
 holds the names and the sums of the last release, and a changed text
 takes a new name, for a gateway knows a document by both. A host that has

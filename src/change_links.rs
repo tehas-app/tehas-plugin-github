@@ -182,6 +182,8 @@ pub struct Read {
     /// How often the answer may give one change, where that is more than it
     /// stands among the changes settled.
     pub copies: usize,
+    /// The questions the call has left, [`ASKS_MAX`] at most.
+    pub asks: usize,
 }
 
 /// What the settling came to: the line for the log, the failure of the
@@ -195,7 +197,7 @@ pub struct Settled {
 
 /// Why a change was not read whole.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Why {
+pub(crate) enum Why {
     Links,
     Labels,
     EachAsked,
@@ -370,7 +372,7 @@ pub fn read_links<A: Ask>(
     }
     let kept = |one: &One| read.named || kept(&one.change);
     let mut room = read.room;
-    let mut asks = ASKS_MAX;
+    let mut asks = read.asks.min(ASKS_MAX);
     // Why the changes still open at the end were not read.
     let mut ended = Why::Spent;
     while asks > 0 {
@@ -439,7 +441,7 @@ pub fn read_links<A: Ask>(
 /// of the call: the host's count or time at its end, a host that does not
 /// know the question, and a site that is not there or past a limit that
 /// names no time. Every other answer is of the one change alone.
-fn unanswered(outcome: &Outcome) -> (Why, bool) {
+pub(crate) fn unanswered(outcome: &Outcome) -> (Why, bool) {
     match outcome {
         Outcome::Unread(Unread::Cut) => (Why::Spent, true),
         Outcome::Unavailable {
@@ -570,6 +572,7 @@ mod tests {
             each_asked: false,
             room,
             copies,
+            asks: ASKS_MAX,
         };
         read_links(&mut sixty, vec![&mut one], read(LINKS, 1));
         assert_eq!((one.closes.len(), marked(&one)), (60, false));
@@ -619,6 +622,7 @@ mod tests {
                     each_asked: false,
                     room: LINKS,
                     copies: 1,
+                    asks: ASKS_MAX,
                 };
                 let settled = read_links(&mut sixty, vec![&mut one], read);
                 let kept = !from_fork || named;
@@ -647,6 +651,7 @@ mod tests {
                 each_asked: false,
                 room: LINKS,
                 copies: 1,
+                asks: ASKS_MAX,
             };
             read_links(&mut sixty, changes.iter_mut().collect(), read).told
         };

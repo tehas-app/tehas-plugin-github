@@ -191,14 +191,17 @@ fn finished(
 }
 
 /// The changes of every ticket read, settled together ([`works_settled`])
-/// after the last other request: one of more links than the answer gave is
-/// asked for the rest. A ticket with one that is not whole then and must not
-/// be left out is `Unread(Cut)`, that ticket alone. Where nothing further is
-/// asked, `stopped` stands for the answer of every question; what fails the
-/// questions for links is the word of each ticket that holds such a change,
-/// and is given back.
+/// after the last other request: a ticket of more changes than the answer
+/// gave gets the rest, and a change of more links is asked for those. A
+/// ticket whose changes are not all known then, or that has one that is not
+/// whole and must not be left out, is `Unread(Cut)`, that ticket alone.
+/// `pages` is how many questions of several tickets the call asked. Where
+/// nothing further is asked, `stopped` stands for the answer of every
+/// question; what fails the settling is the word of each ticket that it was
+/// for, and is given back.
 fn settled(
     host: &mut WorkHost,
+    pages: usize,
     places: &mut [Place],
     ask: &wit_site::BoardAsk,
     stopped: Option<&Outcome>,
@@ -209,8 +212,13 @@ fn settled(
         None => host.ask(operation, call),
     };
     let works = places.iter_mut().filter_map(Place::read);
-    let works = works.filter_map(|answer| answer.as_mut().ok());
-    let done = works_settled(&mut asker, before, ask, works.collect());
+    let works: Vec<_> = works.filter_map(|answer| answer.as_mut().ok()).collect();
+    let open = |change: &_| ticket_closers::is_note(change) || change_links::marked(change);
+    let short: Vec<bool> = works
+        .iter()
+        .map(|work| work.changes.items.iter().any(open))
+        .collect();
+    let done = works_settled(&mut asker, pages, before, ask, works);
     let read = places.iter_mut().filter_map(Place::read);
     let read = read.filter(|answer| answer.is_ok());
     match done {
@@ -221,11 +229,8 @@ fn settled(
             None
         }
         Err(outcome) => {
-            for answer in read {
-                let mut changes = answer.iter().flat_map(|work| &work.changes.items);
-                if changes.any(change_links::marked) {
-                    *answer = Err(outcome.clone());
-                }
+            for (answer, _) in read.zip(short).filter(|(_, short)| *short) {
+                *answer = Err(outcome.clone());
             }
             Some(outcome)
         }
@@ -272,10 +277,10 @@ impl Board {
     /// no request left for is `Unread(Cut)`. After each read the tickets are
     /// held to the room of one answer ([`fit`]).
     ///
-    /// Last of all the changes that the answers gave not whole are asked for
-    /// the rest of their links ([`settled`]), where the questions, those of
-    /// one ticket among them, and the tickets' own documents left the call
-    /// that. A ticket that is no longer of this project has no work here, and
+    /// Last of all come the changes that the answers did not give, and those
+    /// they gave not whole are asked for the rest of their links
+    /// ([`settled`]), where the questions, those of one ticket among them, and
+    /// the tickets' own documents left the call that. A ticket that is no longer of this project has no work here, and
     /// so no change to ask for.
     pub(super) fn items_together(
         &self,
@@ -333,6 +338,7 @@ impl Board {
             }
             fit(&mut places);
         }
+        let pages = host.spent;
         let mut order: Vec<(usize, usize)> = places
             .iter()
             .enumerate()
@@ -367,7 +373,7 @@ impl Board {
             places[at] = Place::Told(answer);
             fit(&mut places);
         }
-        let failed = settled(&mut host, &mut places, &ask, stopped.as_ref());
+        let failed = settled(&mut host, pages, &mut places, &ask, stopped.as_ref());
         if let (Some(outcome), None) = (failed, &stopped) {
             self.recorded("board", outcome);
         }

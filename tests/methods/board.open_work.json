@@ -16,6 +16,8 @@
     "OpenWorkEventsNotesMoved",
     "OpenWorkEventsChangesNotesMoved",
     "IssueEventsLastMoved",
+    "OpenPulls",
+    "PullByNumber",
     "ChangeCloses"
   ],
   "entry_rows": [
@@ -27,6 +29,8 @@
     "board.open-work-events-moved",
     "board.open-work-events-changes-moved",
     "board.work-item-events-moved",
+    "board.open-pulls",
+    "board.change-alone",
     "board.change-links"
   ],
   "row_reads": [
@@ -38,6 +42,8 @@
     "OpenWorkEventsMoved",
     "OpenWorkEventsChangesMoved",
     "IssueEventsLastMoved",
+    "OpenPulls",
+    "PullByNumber",
     "ChangeCloses"
   ]
 }

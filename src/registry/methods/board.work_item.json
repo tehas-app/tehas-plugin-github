@@ -14,6 +14,9 @@
       "OneTicketClosers",
       "OneTicketNotes",
       "IssueEventsLastMoved",
+      "OpenPulls",
+      "TicketClosers",
+      "PullByNumber",
       "ChangeCloses"
     ]
   },
@@ -69,6 +72,16 @@
       "method": "work-item-events-moved",
       "operation": "IssueEventsLastMoved",
       "order": 711
+    },
+    {
+      "port": "board",
+      "method": "ticket-closers",
+      "operation": "TicketClosers",
+      "order": 725,
+      "comment": [
+        "Every change of one ticket, a page after the other, where the open",
+        "changes of the project do not say which ones the page left out."
+      ]
     }
   ]
 }

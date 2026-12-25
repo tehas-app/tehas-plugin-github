@@ -188,6 +188,10 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("BoardPullsFiles", "cursor", "cursor")
                             | ("ChangeCloses", "number", "number")
                             | ("ChangeCloses", "after", "cursor")
+                            | ("OpenPulls", "after", "cursor")
+                            | ("TicketClosers", "number", "number")
+                            | ("TicketClosers", "after", "cursor")
+                            | ("TicketClosers", "every", "bool")
                             | ("BoardMoreFiles", "number", "number")
                             | ("BoardMoreFiles", "files", "cursor")
                             | ("OpenWork", "cursor", "cursor")
@@ -445,6 +449,7 @@ fn longest(ty: &str) -> String {
     let text = ty.strip_prefix("text(").and_then(|n| n.strip_suffix(')'));
     match (ty, text) {
         ("number", _) => "9".repeat(10),
+        ("bool", _) => "false".to_string(),
         ("cursor", _) => quoted(256),
         (_, Some(max)) => quoted(2 * max.parse::<usize>().expect("a length")),
         _ => panic!("{ty}: no longest value is told here"),
@@ -453,31 +458,36 @@ fn longest(ty: &str) -> String {
 
 /// The host sends a persisted document as one JSON object of its text, its
 /// name and its variables, and takes 20480 bytes of it at most. The
-/// question for the links of a change is inside that with the longest word in
-/// every variable.
+/// questions for what a page did not give of a change or of a ticket are
+/// inside that with the longest word in every variable.
 #[test]
-fn the_question_for_links_fits_the_hosts_body_with_its_longest_words() {
+fn the_questions_past_a_page_fit_the_hosts_body_with_their_longest_words() {
     let m = committed();
     let list = corpus::persisted().expect("the persisted list validates");
-    let (name, most) = ("ChangeCloses", 2_000);
-    let document = list.iter().find(|o| o.name == name).expect(name);
-    let route = m.routes.iter().find(|r| r.operation == name).expect(name);
-    let given: Vec<String> = route
-        .variables
-        .iter()
-        .map(|v| format!("\"{}\":{}", v.name, longest(&v.ty)))
-        .collect();
-    let text = Value::from(document.text.as_str()).to_string();
-    let body = format!(
-        "{{\"operationName\":\"{name}\",\"query\":{text},\"variables\":{{{}}}}}",
-        given.join(",")
-    );
-    assert!(serde_json::from_str::<Value>(&body).is_ok(), "{body}");
-    assert!(
-        body.len() <= most && most <= 20_480,
-        "{name}: {}",
-        body.len()
-    );
+    for (name, most) in [
+        ("ChangeCloses", 2_000),
+        ("OpenPulls", 2_050),
+        ("TicketClosers", 2_900),
+    ] {
+        let document = list.iter().find(|o| o.name == name).expect(name);
+        let route = m.routes.iter().find(|r| r.operation == name).expect(name);
+        let given: Vec<String> = route
+            .variables
+            .iter()
+            .map(|v| format!("\"{}\":{}", v.name, longest(&v.ty)))
+            .collect();
+        let text = Value::from(document.text.as_str()).to_string();
+        let body = format!(
+            "{{\"operationName\":\"{name}\",\"query\":{text},\"variables\":{{{}}}}}",
+            given.join(",")
+        );
+        assert!(serde_json::from_str::<Value>(&body).is_ok(), "{body}");
+        assert!(
+            body.len() <= most && most <= 20_480,
+            "{name}: {}",
+            body.len()
+        );
+    }
 }
 
 /// An operation the corpus does not hold builds nothing: a graphql route
@@ -578,7 +588,7 @@ const MARK_EXCEPTIONS: [(&str, &str); 14] = [
 /// and the page mark the tags walk carries on the tags document and
 /// its time-ordered twin, and the one the labels walk carries on its
 /// two documents.
-const CURSOR_EXCEPTIONS: [(&str, &str); 36] = [
+const CURSOR_EXCEPTIONS: [(&str, &str); 38] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
@@ -597,6 +607,8 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 36] = [
     ("BoardPullsFiles", "cursor"),
     ("BoardMoreFiles", "files"),
     ("ChangeCloses", "after"),
+    ("OpenPulls", "after"),
+    ("TicketClosers", "after"),
     ("OpenWork", "cursor"),
     ("OpenWorkEvents", "cursor"),
     ("OpenWorkChanges", "cursor"),
