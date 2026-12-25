@@ -285,6 +285,19 @@ jobs:
             echo "is there a release of $TAG? gh said: $said" >&2
             exit 1
           }
+      - name: the release notes, from the changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The tag's own section, or for a prerelease without one what is
+          # new since the tag before it; never the whole of Unreleased. The
+          # notes come from scripts/release-notes.sh, and a failure here
+          # attests and publishes nothing.
+          notes=$(scripts/release-notes.sh "$TAG") || {
+            echo "no release notes for $TAG, as said above; nothing was published" >&2
+            exit 1
+          }
+          printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
       - name: the package, from the job that built it
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -302,19 +315,6 @@ jobs:
           cp --no-dereference "$RUNNER_TEMP/taken/$PACKAGE" "$RUNNER_TEMP/package/$PACKAGE"
           cd "$RUNNER_TEMP/package"
           sha256sum -c --strict <<<"$SUM  $PACKAGE"
-      - name: the release notes, from the changelog
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          # The tag's own section, or for a prerelease without one what is
-          # new since the tag before it; never the whole of Unreleased. The
-          # notes come from scripts/release-notes.sh, and a failure here
-          # attests and publishes nothing.
-          notes=$(scripts/release-notes.sh "$TAG") || {
-            echo "no release notes for $TAG, as said above; nothing was published" >&2
-            exit 1
-          }
-          printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/package/github-${{ github.ref_name }}.plugin.tgz

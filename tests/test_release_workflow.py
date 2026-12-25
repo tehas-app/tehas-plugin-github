@@ -8,9 +8,10 @@ that are not the built one.
 A change of the workflows changes this file with it, and a test that fails
 names the table and gives a new sum whole: a step, an action's commit or a
 job of release.yml in STEPS, USES and KEYS, what a step of kind, build or
-release runs in SCRIPTS, the proofs in PROOFS, a job of check.yml in GATE, the
+release holds in SCRIPTS, the proofs in PROOFS, a job of check.yml in GATE, the
 programs behind the release's notes in NOTES, an event that starts a workflow
-in EVENTS, and a job on a runner of the org in OURS.
+in EVENTS, and a job on a runner of the org in OURS. The sums are taken
+over the whole text, so a comment that moves changes them too.
 
     python3 -I -m unittest discover -s tests
 """
@@ -66,9 +67,9 @@ STEPS = {
         THE_RUNS,
         ON_ITS_BRANCH,
         STANDS,
+        "the release notes, from the changelog",
         TAKEN,
         TAKE,
-        "the release notes, from the changelog",
         ATTEST,
         PUBLISH,
     ],
@@ -98,45 +99,51 @@ CHECKOUTS = {
 EVENTS = {"pull_request", "push", "workflow_call"}
 A_TAG = ["push:", 'tags: ["v*", "!v*-alpha.0.*"]']
 ONE_AT_A_TIME = ["group: release-${{ github.ref_name }}", "cancel-in-progress: false"]
-# The sha256 of each step of STEPS that runs something, its env with it, and
-# of each job of check.yml that a release runs, both without comments.
+# The sha256 of each step of STEPS, its env and what it gives an action with it,
+# and of each job of check.yml that a release runs.
 SCRIPTS = {
     "kind": {
         "the tag's kind, by a strict pattern": (
             "c99348fd2646f64fcdf9c96954026530b960f15d147eb3ed4c33de74e3295419"
         ),
-        ON_ITS_BRANCH: "e1b688a91a73430d190a5a95af60000a9e23c881d3d2acf43ffc08dd660f3d85",
+        CHECKOUT: "d9590bfdde0eebaf905a4f9f157dbd11f90e8fd0803dd8f814e4de2f0c5cab33",
+        ON_ITS_BRANCH: "801f52831e971e9a8fe312670e9d9e4534a5fdfb520898319459c89d6d5d7f69",
     },
     "build": {
+        CHECKOUT: "727dc1a93f3b902f5a423811da5bb7941e8556f3031888eaa0f304ec3344448f",
         THE_RUNS: "17a1b3404b2b37457b3700d6db0e540f9bf42cd804c5fc494f2473a3b2b68606",
-        "the pinned toolchain": (
-            "c5a68d7a4f46333fa85f026a483b74496e850b248b7f931e59be8a57348adb24"
-        ),
+        "the pinned toolchain": "8963be62ac92d2033bf1a1bbaf4601cd26810d8bd142e989c82f234d59a10f26",
         "the locked crates, fetched before the offline build": (
-            "94afd9cdc80f2cafa55b97d4920014004c1b64413064a344e28b1947413d5b45"
+            "934cb29e78cab9767d680598be2c049e7af9f895c6ee49ba732aadadb5666de8"
         ),
         "build and pack": "5c6727bd5da80954a87ec82d8dda89b9bbe53c17726b873252970f59e1004493",
-        SUM: "417fe6acfe4c3f0802305b3c6b1740629ac381d194ba2cfc5cf9ce7882369a8a",
+        "the package goes to the job that releases it": (
+            "a296f0dc184726fc0a5199417da4fc79acafb316b50b781614eaf6a0571b3278"
+        ),
+        SUM: "192e0525d50d6aee71be16128fe2e2bf376ea9253f24a159b087ac7b7cbd39eb",
     },
     "release": {
+        CHECKOUT: "d9590bfdde0eebaf905a4f9f157dbd11f90e8fd0803dd8f814e4de2f0c5cab33",
         THE_RUNS: "17a1b3404b2b37457b3700d6db0e540f9bf42cd804c5fc494f2473a3b2b68606",
-        ON_ITS_BRANCH: "98e23c669477e882e8314e9a672e4efbeb0b4673fcfa7ca28085cf459185d283",
-        STANDS: "51a5f90ed77e4cd6b36c735d1ccf100a087e6e5aece5f89c4a052c6af4ef4d72",
-        TAKE: "505043d9d6db4fbb9fdd5527da2855563cd4594df8383910ccb7bc918fc23ce3",
+        ON_ITS_BRANCH: "a8c4532547b69da27df43ec33b2272f6305a612feaf71facc4bb105aa1808fe1",
+        STANDS: "0abfe7d44ec77ae712cc516da4ff7ebc8d5baa3e70695405e0ea693fe75817a9",
         "the release notes, from the changelog": (
-            "89f6409517e4c444fa4cb36ce29697922bb3e65be9cf89b6aba27c868d229292"
+            "49f3799e3203244803463b9beb7e86fc8ddff74abe6c279353ff6e1c60fdfa59"
         ),
-        PUBLISH: "a36c027372c86520baa756379a4cd840e8259f9ab43f8f892654da0928cd75f0",
+        TAKEN: "16016b6bcb110fd1b939988cb66de5e314046f82f5a5af9489e7a8805b896a5e",
+        TAKE: "d08c00e7cba0e82af69b551945e2979e67f4e6d990cc14041141e32a19f9c4bb",
+        ATTEST: "22d3e6c4d841666096cb070c688ef6b0668b75d82719d8dc2249219c973d0e26",
+        PUBLISH: "23b3862d69fcf34aa0aadd8fefab62b5c7be3ff9ec832f7fa6d71b9d64a27d8a",
     },
 }
 GATE = {
-    "architecture": "6376f300d4494fd7ff82a02a23528cdcb240d1837de90a17866f58589e9909aa",
-    "types": "7caf869cde8b67e563b6efe7ea34f10088bfea0bd861fe54004ba94f4a4810ea",
-    "plugin": "185ea3a3e2da330106749543b8f38111b335159776e9bc2f9ef43f647bcd4183",
-    "package": "550953c918b95c55b3f8dc9d99b388e894af5612cd9c34543a0325b8282e0ea3",
+    "architecture": "d905364184d00a34b4a6a3ec932937661e5460990e21d2736f11d5a6ea340ebd",
+    "types": "3ed1060b90e00348ead1885378303effda7cd884286cc7f7b09d17d26f7242a7",
+    "plugin": "6e77a03b6cd5feeeab1fcd4b55eb2ccd7c3a794dd3d3cf52bd25a3a7e2da9fbd",
+    "package": "8e04ec8f3f1214153e9b3b99c341b74752d6ee79fb6826867e2929ccaeb337a5",
 }
-# The sha256 of the job `proofs` of release.yml, without comments.
-PROOFS = {"proofs": "5407c11669a658dc88419b06b818fc6f8cdeff301f71a7dcf6e2e920893a7fe4"}
+# The sha256 of the job `proofs` of release.yml.
+PROOFS = {"proofs": "fb437ebc9c0c754b89cfb602cacd9734d85b196796c7b6b6db83368ab5412a35"}
 # The sha256 of the programs of the repository that `release` runs.
 NOTES = {
     "scripts/release-notes.sh": (
@@ -196,16 +203,16 @@ def under(lines: list[str], key: str) -> list[str]:
     return found
 
 
-def jobs(file: str) -> dict[str, list[str]]:
-    """Each job of a workflow with its lines."""
-    lines = code((WORKFLOWS / file).read_text(encoding="utf-8"))
+def jobs(file: str, read: Callable[[str], list[str]] = code) -> dict[str, list[str]]:
+    """Each job of a workflow with its lines, `str.splitlines` for all of them."""
+    lines = read((WORKFLOWS / file).read_text(encoding="utf-8"))
     found: dict[str, list[str]] = {}
     for line in lines[lines.index("jobs:") + 1 :]:
-        if re.match(r"  \S", line):
+        if re.match(r"  [^\s#]", line):
             name = re.fullmatch(r"  ([a-z0-9_-]+):", line)
             assert name is not None, f"{file}: no job's name: {line}"
             found[name[1]] = []
-        else:
+        elif found:
             found[list(found)[-1]].append(line)
     return found
 
@@ -224,11 +231,12 @@ def steps(job: list[str]) -> dict[str, list[str]]:
     """Each step of a job with its lines, by its name or its action."""
     found: dict[str, list[str]] = {}
     for line in job[job.index("    steps:") + 1 :]:
-        first = re.match(r"      - (?:name|uses): (.*)$", line)
+        first = re.match(r"      - (?:name|uses): (.*?)(?:\s+# .*)?$", line)
         if first is not None:
+            assert first[1] not in found, f"two steps of one name: {first[1]}"
             found[first[1]] = []
         else:
-            assert line.startswith("        "), f"a step has a name or an action: {line}"
+            assert line[:8].strip() in ("", "#"), f"a step has a name or an action: {line}"
             found[list(found)[-1]].append(line)
     return found
 
@@ -317,23 +325,25 @@ class TheFormOfARelease(unittest.TestCase):
                 given = under(steps(job)[CHECKOUT], "        with:")
                 self.assertEqual(given, CHECKOUTS[name], f"CHECKOUTS, {name}")
 
-    def test_each_step_that_runs_something_is_the_one_kept_here(self) -> None:
+    def test_two_steps_of_one_name_are_refused(self) -> None:
+        for one in ("name: a step", f"uses: {CHECKOUT} # v1"):
+            with self.assertRaisesRegex(AssertionError, "two steps of one name"):
+                steps(["    steps:", f"      - {one}", "        run: x", f"      - {one}"])
+
+    def test_each_step_is_the_one_kept_here(self) -> None:
+        release = jobs("release.yml", str.splitlines)
         for name in STEPS:
-            found = {
-                step: digest(lines)
-                for step, lines in steps(self.jobs[name]).items()
-                if any(line.startswith("        run: ") for line in lines)
-            }
+            found = {step: digest(lines) for step, lines in steps(release[name]).items()}
             self.kept(f"SCRIPTS, {name},", found, SCRIPTS[name])
 
     def test_the_proofs_and_the_programs_of_the_notes_are_the_ones_kept_here(self) -> None:
-        self.kept("PROOFS", {"proofs": digest(self.jobs["proofs"])}, PROOFS)
+        self.kept("PROOFS", {"proofs": digest(jobs("release.yml", str.splitlines)["proofs"])}, PROOFS)
         found = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in NOTES}
         self.kept("NOTES", found, NOTES)
 
     def test_the_gate_of_a_release_is_the_one_kept_here(self) -> None:
         self.assertFalse([line for line in head("check.yml") if re.match("env|defaults", line)])
-        found = {name: digest(job) for name, job in jobs("check.yml").items()}
+        found = {name: digest(job) for name, job in jobs("check.yml", str.splitlines).items()}
         found.pop("proofs")  # a release runs its own
         self.kept("GATE", found, GATE)
 
