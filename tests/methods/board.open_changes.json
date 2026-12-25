@@ -8,7 +8,8 @@
     "PullEvents",
     "PullEventsLast",
     "issues.get",
-    "repos.get"
+    "repos.get",
+    "ChangeCloses"
   ],
   "entry_rows": [
     "board.open-changes",
@@ -18,6 +19,7 @@
     "board.open-changes-events",
     "board.open-changes-events-last",
     "board.open-changes-blueprint",
-    "board.open-changes-seen"
+    "board.open-changes-seen",
+    "board.change-links"
   ]
 }

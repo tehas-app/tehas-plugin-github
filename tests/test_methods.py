@@ -47,7 +47,7 @@ MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
 # every write goes over REST.
-OPERATIONS_SHA256 = "0404fd3b51893fa4819fb0c2542343cd4efd7386cdeee130b7393ee0a06f671d"
+OPERATIONS_SHA256 = "735f1cb94174ce66b0710f75b9c37cd32f112cbf5b28a7df0502aa4b312ca6bc"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names

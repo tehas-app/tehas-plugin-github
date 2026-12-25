@@ -36,7 +36,9 @@
 extern crate self as github_adapter;
 
 pub mod adapter_export;
+pub mod answer_size;
 pub mod bindings;
+pub mod change_links;
 pub mod closing;
 pub mod corpus;
 pub mod credential;

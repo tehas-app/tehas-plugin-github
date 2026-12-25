@@ -53,6 +53,7 @@ use std::sync::OnceLock;
 
 use tehas_ports::{Outcome, Pool, Refusal, Unread};
 
+use crate::answer_size::{held, outgrown, Room, ANSWER_ROOM, CUT_ROOM, LIST_ROOM};
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as world;
 use crate::reads_graphql::{Asked, Slot, ALIASES};
@@ -62,7 +63,7 @@ use crate::transport::{self, Outbound, Transport};
 use crate::wit_shell::Gate;
 use crate::writes_marks::mark_words;
 use crate::writes_rest::{Did, Writer};
-use crate::{writes_blueprints, writes_change, writes_marks, writes_tickets};
+use crate::{change_links, writes_blueprints, writes_change, writes_marks, writes_tickets};
 
 mod blueprint_writes;
 mod blueprints;
@@ -580,6 +581,15 @@ const SERVED_READS: &[ServedRead] = &[
         method: "branch-checks",
         operation: "BranchChecks",
     },
+    // The check suites past the first hundred, page by page. The name
+    // is asked of the runs inside each suite. The suites themselves
+    // take no filter by a check's name: asked so, GitHub lists no
+    // suite of GitHub Actions.
+    ServedRead {
+        port: "code_host",
+        method: "branch-checks-page",
+        operation: "BranchChecksPage",
+    },
     // The ticket realm: the history, the links, the lists, the
     // vocabulary, the search and the closers, each on its persisted
     // operation, the host filling every variable. The edits of a note
@@ -698,6 +708,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "several-with-closers",
         operation: "IssuesWithClosers",
     },
+    // The links of a change that its list did not give, asked after
+    // every other request of a read.
+    ServedRead {
+        port: "tickets",
+        method: "change-links",
+        operation: "ChangeCloses",
+    },
     ServedRead {
         port: "tickets",
         method: "several",
@@ -737,6 +754,13 @@ const SERVED_READS: &[ServedRead] = &[
         port: "blueprints",
         method: "body-edits-of",
         operation: "BodiesHistory",
+    },
+    // The history of one body, where the histories of several are more
+    // than one answer may hold.
+    ServedRead {
+        port: "blueprints",
+        method: "body-edits-alone",
+        operation: "BodyHistory",
     },
     ServedRead {
         port: "blueprints",
@@ -819,6 +843,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "changes",
         operation: "PullsList",
     },
+    // The same two lists, each at the page size the walk names, without the
+    // merge state and the counts of files and lines.
+    ServedRead {
+        port: "code_host",
+        method: "changes-page",
+        operation: "PullsListPage",
+    },
     ServedRead {
         port: "board",
         method: "closed-work-closers",
@@ -828,6 +859,11 @@ const SERVED_READS: &[ServedRead] = &[
         port: "code_host",
         method: "changes-viewer",
         operation: "PullsListViewer",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-viewer-page",
+        operation: "PullsListViewerPage",
     },
     // The board realm: a target's tickets every state and the closers
     // twin, the component naming the page cursor, the host filling
@@ -885,6 +921,12 @@ const SERVED_READS: &[ServedRead] = &[
         method: "changes-bodies",
         operation: "PullsListBodies",
     },
+    // The same two lists, each at the page size the walk names.
+    ServedRead {
+        port: "code_host",
+        method: "changes-bodies-page",
+        operation: "PullsListBodiesPage",
+    },
     // A kept change's events for the whole window, the number the
     // component's own word.
     ServedRead {
@@ -896,6 +938,11 @@ const SERVED_READS: &[ServedRead] = &[
         port: "code_host",
         method: "changes-viewer-bodies",
         operation: "PullsListViewerBodies",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "changes-viewer-bodies-page",
+        operation: "PullsListViewerBodiesPage",
     },
     // A kept change's events for a last window, walked back from the
     // newest, the number and the cursor the component's own words.
@@ -921,6 +968,20 @@ const SERVED_READS: &[ServedRead] = &[
         method: "changes-numbers-viewer-bodies",
         operation: "PullsByNumberViewerBodies",
     },
+    // One change of several asked by number, where one answer for them all
+    // was refused.
+    ServedRead {
+        port: "code_host",
+        method: "changes-number-alone",
+        operation: "PullByNumber",
+    },
+    // The links of a change that its list did not give, asked after
+    // every other request of a read.
+    ServedRead {
+        port: "code_host",
+        method: "change-links",
+        operation: "ChangeCloses",
+    },
     // The reads of one repository and one issue over the rest API
     // (`reads_rest::issue`): the facts and the remote on the
     // repository's read; the blueprint, its comments and the ticket on
@@ -943,6 +1004,13 @@ const SERVED_READS: &[ServedRead] = &[
         port: "code_host",
         method: "remote",
         operation: "repos.get",
+    },
+    // The links of a change that its list did not give, asked after
+    // every other request of a read.
+    ServedRead {
+        port: "board",
+        method: "change-links",
+        operation: "ChangeCloses",
     },
     ServedRead {
         port: "blueprints",
@@ -973,6 +1041,11 @@ const SERVED_READS: &[ServedRead] = &[
         port: "blueprints",
         method: "comments-edits",
         operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "comments-edits-page",
+        operation: "IssueCommentEditsPage",
     },
     ServedRead {
         port: "tickets",
@@ -1133,6 +1206,11 @@ const SERVED_READS: &[ServedRead] = &[
         port: "code_host",
         method: "change-comment-edits",
         operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "change-comment-edits-page",
+        operation: "IssueCommentEditsPage",
     },
     ServedRead {
         port: "code_host",
@@ -1319,6 +1397,11 @@ const SERVED_READS: &[ServedRead] = &[
         port: "tickets",
         method: "note-edits",
         operation: "IssueCommentEdits",
+    },
+    ServedRead {
+        port: "tickets",
+        method: "note-edits-page",
+        operation: "IssueCommentEditsPage",
     },
     ServedRead {
         port: "tickets",
@@ -1652,63 +1735,92 @@ impl crate::reads_rest::issue::Ask for IssueAsk {
         operation: &str,
         call: Call,
     ) -> Result<crate::reads_rest::issue::Answered, Outcome> {
+        self.ask_told(operation, call).0
+    }
+
+    fn ask_told(
+        &mut self,
+        operation: &str,
+        call: Call,
+    ) -> (Result<crate::reads_rest::issue::Answered, Outcome>, bool) {
+        let unserved = || (Err(Outcome::Refused(Refusal::Unsupported)), false);
         let Some(read) = SERVED_READS
             .iter()
             .find(|read| read.port == self.port && read.operation == operation)
         else {
-            return Err(Outcome::Refused(Refusal::Unsupported));
+            return unserved();
         };
         match serving(self.port, read.method) {
-            Serving::Refused => Err(Outcome::Refused(Refusal::Unsupported)),
+            Serving::Refused => unserved(),
             Serving::Ask { mapping, operation } => {
                 let mut shell = shell(Some(Meter {
                     caller: self.caller.clone().unwrap_or_default(),
                     port: self.port.to_string(),
                     pool: pool_of(mapping, &operation),
                 }));
-                ask_answered(&mut shell, mapping, &operation, &call)
+                let (told, smaller) = ask_told(&mut shell, mapping, &operation, &call);
+                (told.map(whole), smaller)
             }
         }
     }
 }
 
 /// The request the mapping builds for `operation` from the caller's
-/// words, asked of `host` once, as [`ask_value`] asks it: a 2xx answer
-/// whole, its headers and its body, a persisted answer whose body says
-/// the budget spent as the priced pool spent, and one whose body is the
-/// site's refusal, errors with no data, as that refusal
+/// words, asked of `host` once: a 2xx answer whole, a persisted answer
+/// whose body says the budget spent as the priced pool spent, and one whose
+/// body is the site's refusal, errors with no data, as that refusal
 /// ([`persisted_limit`]), and every other answer as the two tables read
-/// it.
+/// it. Words the request cannot be built from answer `Refused(Invalid)`
+/// and reach no host. Beside it, whether the site may answer a smaller
+/// question: the answer was too large, a 502 or a 504, which GitHub gives
+/// where it does not finish a large one, or past the site's resource
+/// limits ([`crate::reads_graphql::past_resources`]).
+fn ask_told<T: Transport>(
+    host: &mut T,
+    mapping: &routes::Mapping,
+    operation: &str,
+    call: &Call,
+) -> (Result<transport::Answer, Outcome>, bool) {
+    let Ok(request) = routes::request(mapping, operation, call) else {
+        return (Err(Outcome::Refused(Refusal::Invalid)), false);
+    };
+    let answer = match host.request(&request) {
+        Ok(answer) => answer,
+        Err(error) => {
+            let outcome = not_carried(operation, error);
+            let large = outcome == Outcome::Unread(Unread::TooLarge);
+            return (Err(outcome), large);
+        }
+    };
+    let smaller =
+        matches!(answer.status, 502 | 504) || crate::reads_graphql::past_resources(&answer.body);
+    let pool = pool_of(mapping, operation);
+    let outcome = status::decode(answer.status, &answer.headers, &answer.body, pool)
+        .or_else(|| persisted_limit(mapping, operation, &answer));
+    (outcome.map_or(Ok(answer), Err), smaller)
+}
+
+/// [`ask_told`] for a read of its own reader: the 2xx answer whole, its
+/// headers and its body.
 fn ask_answered<T: Transport>(
     host: &mut T,
     mapping: &routes::Mapping,
     operation: &str,
     call: &Call,
 ) -> Result<crate::reads_rest::issue::Answered, Outcome> {
-    match routes::request(mapping, operation, call) {
-        Ok(request) => match host.request(&request) {
-            Ok(answer) => match status::decode(
-                answer.status,
-                &answer.headers,
-                &answer.body,
-                pool_of(mapping, operation),
-            ) {
-                Some(outcome) => Err(outcome),
-                None => match persisted_limit(mapping, operation, &answer) {
-                    Some(spent) => Err(spent),
-                    None => Ok(crate::reads_rest::issue::Answered {
-                        headers: answer.headers,
-                        body: answer.body,
-                    }),
-                },
-            },
-            Err(error) => Err(not_carried(operation, error)),
-        },
-        Err(_) => Err(Outcome::Refused(Refusal::Invalid)),
+    ask_told(host, mapping, operation, call).0.map(whole)
+}
+
+/// The answer as the reads of [`crate::reads_rest::issue`] take it.
+fn whole(answer: transport::Answer) -> crate::reads_rest::issue::Answered {
+    crate::reads_rest::issue::Answered {
+        headers: answer.headers,
+        body: answer.body,
     }
 }
 
-/// The documents added since 2.0, which a host whose table lacks them
+/// The documents the last release does not hold
+/// (`tests/operations/released.json`), which a host whose table lacks them
 /// refuses by its rule of routes.
 const ADDED: [&str; 8] = [
     "IssueEventsMoved",
@@ -1831,14 +1943,14 @@ fn read_one_tag(
     crate::reads_graphql::one_tag_named(body)
 }
 
-/// The reader of the branch checks read: the branch's head beside its
-/// checks and the name of the branch answered, or the honest answer
-/// that the site holds no such branch.
-fn read_branch_checks(
+/// The reader of the branch checks read: one page of the checks of the
+/// branch's head and the name of the branch answered, or the honest
+/// answer that the site holds no such branch.
+fn read_head_page(
     _headers: &[(String, String)],
     body: &[u8],
-) -> Got<crate::reads_graphql::HeldRef<crate::reads_graphql::HeadChecks>> {
-    crate::reads_graphql::branch_checks_named(body)
+) -> Got<crate::reads_graphql::HeldRef<crate::reads_graphql::HeadPage>> {
+    crate::reads_graphql::head_page(body)
 }
 
 /// The reader of the note edits read: one page of the by-number comment
@@ -2005,20 +2117,13 @@ fn edits_within(
         .collect()
 }
 
-/// The one ask of the funnel that answers a value: the request the
-/// mapping builds for `operation`, asked of `host` once; the failure
-/// arms read by the two tables as [`ask_ports`] reads them, and the 2xx
-/// arm reads by `read`, its unread word for a body that does not
-/// decode, save a persisted answer whose body says the budget spent,
-/// which answers the priced pool spent, and one whose body is the
-/// site's refusal, errors with no data, which answers that refusal
-/// ([`persisted_limit`]), both before its reader reads. Words the
-/// request cannot be built from answer `Refused(Invalid)` and reach no
-/// host, as in [`ask_ports`]. A single
-/// keyed read names where it `asked` its one item: a 2xx answer that is
-/// the site's word that it holds nothing there
+/// The one ask of the funnel that answers a value: the 2xx answer of
+/// [`ask_told`] read by `read`, its unread word for a body that does not
+/// decode. A single keyed read names where it `asked` its one item: a 2xx
+/// answer that is the site's word that it holds nothing there
 /// ([`crate::reads_graphql::holds_none`]) is the ports' `NotFound`,
-/// before the reader reads.
+/// before the reader reads. Beside it, whether a smaller question may be
+/// answered, as [`ask_told`] says it.
 fn ask_value<T: Transport, V>(
     host: &mut T,
     mapping: &routes::Mapping,
@@ -2026,31 +2131,14 @@ fn ask_value<T: Transport, V>(
     call: &Call,
     asked: Option<Asked>,
     read: Reader<V>,
-) -> Result<V, Outcome> {
-    match routes::request(mapping, operation, call) {
-        Ok(request) => match host.request(&request) {
-            Ok(answer) => match status::decode(
-                answer.status,
-                &answer.headers,
-                &answer.body,
-                pool_of(mapping, operation),
-            ) {
-                Some(outcome) => Err(outcome),
-                None => match persisted_limit(mapping, operation, &answer) {
-                    Some(spent) => Err(spent),
-                    None if asked.is_some_and(|asked| {
-                        crate::reads_graphql::holds_none(&answer.body, asked)
-                    }) =>
-                    {
-                        Err(Outcome::NotFound)
-                    }
-                    None => read(&answer.headers, &answer.body).map_err(Outcome::Unread),
-                },
-            },
-            Err(error) => Err(not_carried(operation, error)),
-        },
-        Err(_) => Err(Outcome::Refused(Refusal::Invalid)),
-    }
+) -> (Result<V, Outcome>, bool) {
+    let (told, smaller) = ask_told(host, mapping, operation, call);
+    let none = |body: &[u8]| asked.is_some_and(|at| crate::reads_graphql::holds_none(body, at));
+    let value = told.and_then(|answer| match none(&answer.body) {
+        true => Err(Outcome::NotFound),
+        false => read(&answer.headers, &answer.body).map_err(Outcome::Unread),
+    });
+    (value, smaller)
 }
 
 /// The port word of an operation name (`port.method`).
@@ -2112,6 +2200,16 @@ fn port_word(port: &str) -> world::PortName {
         "blueprint_writes" => world::PortName::Blueprints,
         "code_host_writes" => world::PortName::CodeHost,
         _ => world::PortName::Unknown,
+    }
+}
+
+/// The number of a key by [`Handle::asked_number`]'s rule, or the refusal
+/// of it.
+fn number_word(number: Option<&str>) -> Result<u64, Refusal> {
+    let word = number.ok_or(Refusal::Unsupported)?;
+    match (routes::check_value("number", word), word.parse::<u64>()) {
+        (Ok(()), Ok(number)) => Ok(number),
+        _ => Err(Refusal::Invalid),
     }
 }
 
@@ -2215,14 +2313,7 @@ trait Handle {
     /// `number` rule is `Refused(Invalid)`; each recorded, and no host
     /// asked. A batch read checks each of its keys by it.
     fn asked_number(&self, port: &str, number: Option<&str>) -> Answer<u64> {
-        let refused = |refusal| Err(self.recorded(port, Outcome::Refused(refusal)));
-        let Some(word) = number else {
-            return refused(Refusal::Unsupported);
-        };
-        match (routes::check_value("number", word), word.parse::<u64>()) {
-            (Ok(()), Ok(number)) => Ok(number),
-            _ => refused(Refusal::Invalid),
-        }
+        number_word(number).map_err(|refusal| self.recorded(port, Outcome::Refused(refusal)))
     }
 
     /// A single keyed read of the one item numbered `number`, as
@@ -2304,18 +2395,42 @@ trait Handle {
         asked: Option<Asked>,
         read: Reader<V>,
     ) -> Answer<V> {
+        self.read_met(port, method, call, asked, read)
+            .map_err(|outcome| self.recorded(port, outcome))
+    }
+
+    /// [`Handle::read_asked`] with nothing written to the tally: for a
+    /// read that may ask again on what it met.
+    fn read_met<V>(
+        &self,
+        port: &str,
+        method: &str,
+        call: Call,
+        asked: Option<Asked>,
+        read: Reader<V>,
+    ) -> Result<V, Outcome> {
+        self.read_told(port, method, call, asked, read).0
+    }
+
+    /// [`Handle::read_met`] beside the word whether a smaller question may
+    /// be answered ([`ask_told`]).
+    fn read_told<V>(
+        &self,
+        port: &str,
+        method: &str,
+        call: Call,
+        asked: Option<Asked>,
+        read: Reader<V>,
+    ) -> (Result<V, Outcome>, bool) {
         match serving(port, method) {
-            Serving::Refused => Err(self.recorded(port, Outcome::Refused(Refusal::Unsupported))),
+            Serving::Refused => (Err(Outcome::Refused(Refusal::Unsupported)), false),
             Serving::Ask { mapping, operation } => {
                 let mut shell = shell(Some(Meter {
                     caller: self.caller().cloned().unwrap_or_default(),
                     port: port.to_string(),
                     pool: pool_of(mapping, &operation),
                 }));
-                match ask_value(&mut shell, mapping, &operation, &call, asked, read) {
-                    Ok(value) => Ok(value),
-                    Err(outcome) => Err(self.recorded(port, outcome)),
-                }
+                ask_value(&mut shell, mapping, &operation, &call, asked, read)
             }
         }
     }
@@ -2396,19 +2511,37 @@ trait Handle {
     where
         K: Clone,
     {
+        self.batch_met(port, method, no_words(), keys, number, read)
+            .map_err(|outcome| self.recorded(port, outcome))
+    }
+
+    /// [`Handle::batch`] with the component's own words of the call and
+    /// nothing written to the tally: for a read that may ask again on
+    /// what it met.
+    fn batch_met<K, V>(
+        &self,
+        port: &str,
+        method: &str,
+        call: Call,
+        keys: &[K],
+        number: impl Fn(&K) -> Option<&str>,
+        read: Reader<Vec<Slot<V>>>,
+    ) -> Result<Vec<(K, Answer<V>)>, Outcome>
+    where
+        K: Clone,
+    {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        let refused = |refusal| Err(self.recorded(port, Outcome::Refused(refusal)));
         if keys.len() > ALIASES {
-            return refused(Refusal::Invalid);
+            return Err(Outcome::Refused(Refusal::Invalid));
         }
         let mut numbers = Vec::with_capacity(keys.len());
         for key in keys {
-            numbers.push(self.asked_number(port, number(key))?);
+            numbers.push(number_word(number(key)).map_err(Outcome::Refused)?);
         }
-        let slots = self.read_asked(port, method, no_words(), Some(NO_PROJECT), read)?;
-        let malformed = || Err(self.recorded(port, Outcome::Unread(Unread::Malformed)));
+        let slots = self.read_met(port, method, call, Some(NO_PROJECT), read)?;
+        let malformed = || Err(Outcome::Unread(Unread::Malformed));
         let mut answers = Vec::with_capacity(keys.len());
         for (index, slot) in slots.into_iter().enumerate() {
             match (keys.get(index), slot) {
@@ -2927,6 +3060,51 @@ fn filtered_by_the_component(filter: &wit_site::ChangeFilter) -> bool {
         || filter.carrying.len() > 1
 }
 
+/// Makes `changes` whole where their lists gave not all their links, and
+/// tells the log of those that are not ([`change_links::read_links`]). What
+/// it gives are the changes not whole that must not be left out.
+fn links_settled<A: crate::reads_rest::issue::Ask>(
+    host: &mut A,
+    changes: Vec<&mut wit_site::ChangeDigest>,
+    read: change_links::Read,
+) -> Result<change_links::Kept, Outcome> {
+    let settled = change_links::read_links(host, changes, read);
+    if let Some(line) = &settled.told {
+        crate::wit_shell::tell(line);
+    }
+    settled.failed.map_or(Ok(settled.cut), Err)
+}
+
+/// [`links_settled`] for a list that has one word for all of its changes: a
+/// change that must not be left out cuts it.
+fn list_settled<A: crate::reads_rest::issue::Ask>(
+    host: &mut A,
+    changes: Vec<&mut wit_site::ChangeDigest>,
+    read: change_links::Read,
+) -> Result<(), Outcome> {
+    match links_settled(host, changes, read)?.is_empty() {
+        true => Ok(()),
+        false => Err(Outcome::Unread(Unread::Cut)),
+    }
+}
+
+/// The bytes an answer of `items` has room for beside them.
+fn room_beside<T: Room>(items: &[T]) -> usize {
+    LIST_ROOM.saturating_sub(items.iter().map(held).sum())
+}
+
+/// A read of a list, for [`links_settled`]: `before` requests were made and
+/// the answer has `room` bytes left.
+fn of_list(before: usize, room: usize) -> change_links::Read {
+    change_links::Read {
+        before,
+        named: false,
+        each_asked: false,
+        room,
+        copies: 1,
+    }
+}
+
 /// Whether a change filter takes `change`, as the factory's GitHub port
 /// takes a pull request (its `takes`): its state among the states, its
 /// author the one named (the account asking, by `viewer`, for the
@@ -2936,7 +3114,10 @@ fn filtered_by_the_component(filter: &wit_site::ChangeFilter) -> bool {
 /// ([`number_named`]), merged at or after `merged_since`, updated at or
 /// after `updated_since`, and its number among `numbers` where they are
 /// named, compared by value ([`number_named`]). The words themselves are
-/// refused before any request ([`change_filter_carried`]).
+/// refused before any request ([`change_filter_carried`]). A change whose
+/// list did not give all of its links or labels may hold the blueprint or
+/// the mark asked, so it is taken by them until it is settled
+/// ([`links_settled`]).
 fn change_taken(
     filter: &wit_site::ChangeFilter,
     viewer: Option<&str>,
@@ -2957,11 +3138,13 @@ fn change_taken(
         Some(Author::Account(id)) => by.is_some_and(|who| same_bigid(id, who)),
     };
     let marks: Vec<String> = change.marks.iter().map(crate::table::mark_name).collect();
-    let carrying = filter
-        .carrying
-        .iter()
-        .all(|mark| marks.contains(&crate::table::mark_name(mark)));
+    let carrying = change_links::labels_missing(change)
+        || filter
+            .carrying
+            .iter()
+            .all(|mark| marks.contains(&crate::table::mark_name(mark)));
     let closing = filter.closing.is_empty()
+        || change_links::marked(change)
         || change.closes.iter().any(
             |closes| matches!(closes, RefBlueprintNo::Here(no) if number_named(&filter.closing, no)),
         );

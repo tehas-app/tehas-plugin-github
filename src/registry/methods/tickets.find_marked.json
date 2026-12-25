@@ -10,6 +10,7 @@
       "tickets.find_marked_comments",
       "BodyEdit",
       "IssueCommentEdits",
+      "IssueCommentEditsPage",
       "identity.permission"
     ]
   },

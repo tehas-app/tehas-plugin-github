@@ -46,6 +46,7 @@ EXCHANGES = ROOT / "tests" / "replay" / "exchanges.json"
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+PRERELEASE = re.compile(r"\Av[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+\Z")
 ROW = re.compile(r"\A([a-z0-9.]+) = (.+)\Z")
 
 
@@ -96,15 +97,138 @@ class Released(unittest.TestCase):
     knows each by its name and its sha256, so a text that changes under a
     name it knows is refused there; a new name is one it does not know."""
 
-    def test_a_document_of_the_last_release_keeps_its_text(self) -> None:
+    def test_a_document_of_a_release_keeps_its_text(self) -> None:
         released = json.loads(RELEASED.read_text(encoding="utf-8"))
-        self.assertEqual(set(released), {"release", "operations"})
+        self.assertEqual(set(released), {"release", "operations", "prereleases"})
         self.assertGreater(len(released["operations"]), 60)
         now = {op["name"]: op["sha256"] for op in json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]}
-        changed = sorted(
-            name for name, sha256 in released["operations"].items() if now.get(name, sha256) != sha256
-        )
-        self.assertEqual(changed, [], f"changed since {released['release']} under the same name: {changed}")
+        for release, operations in [(released["release"], released["operations"]), *released["prereleases"].items()]:
+            changed = sorted(name for name, sha256 in operations.items() if now.get(name, sha256) != sha256)
+            self.assertEqual(changed, [], f"changed since {release} under the same name: {changed}")
+
+    def test_a_prerelease_lists_what_it_brought_first(self) -> None:
+        # A prerelease is a package a host may run too. Its list holds the
+        # documents no list before it has, so each stands under the release
+        # that brought it; `operations` stays the last release's alone, which
+        # the component's own law of the added documents reads.
+        released = json.loads(RELEASED.read_text(encoding="utf-8"))
+        self.assertIn("v2.1.0-alpha.1", released["prereleases"])
+        before = set(released["operations"])
+        for release, operations in released["prereleases"].items():
+            self.assertRegex(release, PRERELEASE)
+            self.assertNotEqual(operations, {}, release)
+            self.assertEqual(before & set(operations), set(), release)
+            for name, sha256 in operations.items():
+                self.assertRegex(sha256, SHA256, f"{release}: {name}")
+            before |= set(operations)
+
+
+# What a twin that takes the page size, or a page after the first, has in
+# other words than its standing document, beside its name: each pair is that document's words and the
+# twin's, once in the text.
+_LIST = [
+    ("$after: String, ", "$after: String, $first: Int!, "),
+    ("pullRequests(first: 100, ", "pullRequests(first: $first, "),
+]
+# GitHub works these out for each pull request as it is asked.
+_LIGHT = [
+    ("mergeable mergeStateStatus ", ""),
+    ("additions deletions changedFiles ", ""),
+]
+_QUEUE = [
+    ("$cursor: String", "$cursor: String, $first: Int!, $notes: Int!"),
+    ("issues(states: [OPEN], first: 25, ", "issues(states: [OPEN], first: $first, "),
+    (
+        "comments { totalCount }",
+        "comments(last: $notes) { totalCount pageInfo { hasPreviousPage startCursor } nodes { "
+        "...on IssueComment { databaseId body author { __typename login ...on User { databaseId } "
+        "...on Bot { databaseId } } createdAt lastEditedAt editor { __typename login "
+        "...on User { databaseId } ...on Bot { databaseId } } } } }",
+    ),
+]
+TWINS: dict[str, tuple[str, list[tuple[str, str]]]] = {
+    "PullsListPage": ("PullsList", _LIST + _LIGHT),
+    "PullsListViewerPage": ("PullsListViewer", _LIST + _LIGHT),
+    "PullsListBodiesPage": ("PullsListBodies", _LIST),
+    "PullsListViewerBodiesPage": ("PullsListViewerBodies", _LIST),
+    "BranchChecksPage": (
+        "BranchChecks",
+        [
+            ("$check: String!", "$check: String!, $after: String"),
+            (
+                "checkSuites(first: 100) { totalCount ",
+                "checkSuites(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor } ",
+            ),
+        ],
+    ),
+    "SearchIssuesPage": (
+        "SearchIssues",
+        [
+            ("$first: Int!", "$cursor: String"),
+            ("first: $first) {", "first: 100, after: $cursor) {"),
+            ("pageInfo { hasNextPage }", "issueCount pageInfo { hasNextPage endCursor }"),
+        ],
+    ),
+    "OpenWorkNotes": ("OpenWork", _QUEUE),
+    "OpenWorkChangesNotes": ("OpenWorkChanges", _QUEUE),
+    "OpenWorkEventsNotes": ("OpenWorkEvents", _QUEUE),
+    "OpenWorkEventsChangesNotes": ("OpenWorkEventsChanges", _QUEUE),
+    "OpenWorkEventsNotesMoved": ("OpenWorkEventsMoved", _QUEUE),
+    "OpenWorkEventsChangesNotesMoved": ("OpenWorkEventsChangesMoved", _QUEUE),
+}
+# A document that asks alone what another asks of several.
+ALONE = {"PullByNumber": "PullsByNumberViewerBodies", "BodyHistory": "BodiesHistory"}
+
+
+class Twins(unittest.TestCase):
+    """A question asked smaller asks the fields of the one it stands for:
+    what one leaves out would be missing from an answer with no word of it."""
+
+    def setUp(self) -> None:
+        operations = json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]
+        self.texts = {op["name"]: op["text"] for op in operations}
+
+    def test_a_twin_asks_what_its_standing_document_asks(self) -> None:
+        for twin, (standing, words) in TWINS.items():
+            with self.subTest(twin):
+                want = self.texts[standing].replace(f"query {standing}(", f"query {twin}(")
+                for old, new in words:
+                    self.assertEqual(want.count(old), 1, old)
+                    want = want.replace(old, new)
+                self.assertEqual(self.texts[twin], want)
+
+    def test_the_smaller_page_of_the_note_edits_asks_the_same(self) -> None:
+        # Its two sizes stand twice, under an issue and a pull request.
+        want = self.texts["IssueCommentEdits"]
+        for old, new, times in (
+            ("query IssueCommentEdits(", "query IssueCommentEditsPage(", 1),
+            ("$number: Int!, ", "$number: Int!, $first: Int!, $versions: Int!, ", 1),
+            (" comments(first: 100, ", " comments(first: $first, ", 2),
+            ("userContentEdits(first: 100)", "userContentEdits(first: $versions)", 2),
+        ):
+            self.assertEqual(want.count(old), times, old)
+            want = want.replace(old, new)
+        self.assertEqual(self.texts["IssueCommentEditsPage"], want)
+
+    def test_one_asked_alone_is_asked_what_several_are(self) -> None:
+        for alone, several in ALONE.items():
+            with self.subTest(alone):
+                text = self.texts[several]
+                start = text.index("s0: ")
+                first = text[start : text.index(" s1: ")]
+                first = first.replace("number: $n0", "number: $number").replace(" @include(if: $use0)", "")
+                # The host names the size of the histories; one alone is
+                # asked with the most a page holds.
+                first = first.replace("first: $first", "first: 100")
+                got = self.texts[alone]
+                self.assertEqual(got[got.index("s0: ") :], first + " } }")
+
+    def test_every_document_with_a_twin_is_held(self) -> None:
+        held = {*TWINS, *ALONE, "IssueCommentEditsPage"}
+        queue = {name for name in self.texts if name.startswith("OpenWork")}
+        self.assertEqual({standing for standing, _ in TWINS.values()} & queue, queue - held)
+        paged = {name for name in self.texts if name.endswith("Page") or (name in queue and "Notes" in name)}
+        self.assertEqual(paged - held, set())
 
 
 # The most bytes the factory's host sends as the body of a stored
@@ -271,14 +395,19 @@ class Standing(unittest.TestCase):
     }
     # The pull documents: the only others that ask the standing word.
     PULLS = {
+        "PullByNumber",
         "PullsByNumber",
         "PullsByNumberBodies",
         "PullsByNumberViewer",
         "PullsByNumberViewerBodies",
         "PullsList",
         "PullsListBodies",
+        "PullsListBodiesPage",
+        "PullsListPage",
         "PullsListViewer",
         "PullsListViewerBodies",
+        "PullsListViewerBodiesPage",
+        "PullsListViewerPage",
         "DeltaPullsOldest",
     }
 

@@ -124,7 +124,8 @@ fn asked_narrow(filter: &wit_site::Filter) -> bool {
 /// the one change of a numbered ask (`BoardOnePull`), the two activity
 /// documents (`PullEvents`, `PullEventsLast`), and the blueprint read
 /// for the closers (`issues.get`, with the repository read that tells
-/// its absence). The blueprint's last edit is no question of this
+/// its absence), and the links of a change that its page did not give
+/// (`ChangeCloses`). The blueprint's last edit is no question of this
 /// read: no caller of it reads the closer's last edit, so both words
 /// of that edit stand empty, edited or not, rather than ask a second
 /// question per blueprint
@@ -136,6 +137,8 @@ const CHANGES_SERVED: &[(&str, &str)] = &[
     ("BoardOnePull", "open-changes-one"),
     ("PullEvents", "open-changes-events"),
     ("PullEventsLast", "open-changes-events-last"),
+    ("ChangeCloses", "change-links"),
+    ("Viewer", "change-asking"),
     ("issues.get", "open-changes-blueprint"),
     // The one read of the repository that tells absence from lost
     // access: a closer's 404, and a change gone between its questions
@@ -286,42 +289,64 @@ fn asked_no(word: &str) -> Result<u64, Outcome> {
         .map_err(|_| Outcome::Unread(Unread::Inconsistent))
 }
 
-/// The open changes of `all` that close a blueprint of this project
-/// `change` closes, `change` itself counted where it is open, as the
+/// The blueprints of this project the change closes, by their numbers.
+pub(super) fn closes_here(change: &wit_site::ChangeDigest) -> Vec<&str> {
+    let numbers = change.closes.iter().filter_map(|closes| match closes {
+        world::RefBlueprintNo::Here(no) => Some(no.as_str()),
+        world::RefBlueprintNo::Elsewhere(_) => None,
+    });
+    numbers.collect()
+}
+
+/// Of each of `changes`, the open changes of `all` that close a blueprint of
+/// this project it closes, itself counted where it is open, as the
 /// factory's board reads siblings: more than `each` fails the read
-/// `Unread(Cut)`; the siblings are the others, in the list's order.
-fn siblings_of(
-    change: &wit_site::ChangeDigest,
+/// `Unread(Cut)`; the siblings are the others, in the list's order. Where a
+/// change of `all` is not whole, whose siblings it is among is not known, and
+/// the read is cut; so are siblings that no answer has room for. The open changes are looked up by the
+/// blueprints they close, put in order once for them all: `here`, which
+/// is [`closes_here`], is asked once of each of both lists.
+pub(super) fn siblings_of(
+    changes: &[&wit_site::ChangeDigest],
     all: &[wit_site::ChangeDigest],
     each: wit_site::Bound,
-) -> Result<Vec<wit_site::ChangeDigest>, Unread> {
-    use world::{ChangeState, RefBlueprintNo};
-    let here = |c: &wit_site::ChangeDigest| -> Vec<String> {
-        c.closes
-            .iter()
-            .filter_map(|r| match r {
-                RefBlueprintNo::Here(no) => Some(no.clone()),
-                RefBlueprintNo::Elsewhere(_) => None,
-            })
-            .collect()
-    };
-    let closes = here(change);
-    if closes.is_empty() {
-        return Ok(Vec::new());
-    }
-    let same: Vec<&wit_site::ChangeDigest> = all
-        .iter()
-        .filter(|c| matches!(c.state, ChangeState::Open))
-        .filter(|c| here(c).iter().any(|no| closes.contains(no)))
-        .collect();
-    if same.len() > each as usize {
+    here: impl Fn(&wit_site::ChangeDigest) -> Vec<&str>,
+) -> Result<Vec<Vec<wit_site::ChangeDigest>>, Unread> {
+    if all.iter().any(change_links::marked) {
         return Err(Unread::Cut);
     }
-    Ok(same
-        .into_iter()
-        .filter(|c| c.no != change.no)
-        .cloned()
-        .collect())
+    let mut closers: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (at, change) in all.iter().enumerate() {
+        if matches!(change.state, world::ChangeState::Open) {
+            for no in here(change) {
+                closers.entry(no).or_default().push(at);
+            }
+        }
+    }
+    let sizes: Vec<usize> = all.iter().map(held).collect();
+    let mut room = LIST_ROOM;
+    let mut siblings = Vec::with_capacity(changes.len());
+    // The last of `changes` each open change was found for.
+    let mut found = vec![None; all.len()];
+    for (nth, change) in changes.iter().enumerate() {
+        let mut same: Vec<usize> = Vec::new();
+        let closes = here(change);
+        for at in closes.iter().filter_map(|no| closers.get(no)).flatten() {
+            if found[*at].replace(nth) != Some(nth) {
+                same.push(*at);
+            }
+        }
+        if same.len() > each as usize {
+            return Err(Unread::Cut);
+        }
+        let takes = same.iter().map(|at| sizes[*at]).sum();
+        room = room.checked_sub(takes).ok_or(Unread::Cut)?;
+        same.sort_unstable();
+        let others = same.into_iter().map(|at| &all[at]);
+        let others = others.filter(|other| other.no != change.no).cloned();
+        siblings.push(others.collect());
+    }
+    Ok(siblings)
 }
 
 /// Whether the open work page can fill `ask`, decided before any
@@ -506,17 +531,23 @@ fn open_work_shape(ask: &wit_site::BoardAsk) -> (&'static str, &'static str, boo
     let (plain, changes) = open_work_base(ask);
     let notes = notes_of(ask);
     let operation = match notes {
-        NotesAsk::Window { .. } => match plain {
-            "OpenWork" => "OpenWorkNotes",
-            "OpenWorkEvents" => "OpenWorkEventsNotes",
-            "OpenWorkEventsMoved" => "OpenWorkEventsNotesMoved",
-            "OpenWorkChanges" => "OpenWorkChangesNotes",
-            "OpenWorkEventsChanges" => "OpenWorkEventsChangesNotes",
-            _ => "OpenWorkEventsChangesNotesMoved",
-        },
+        NotesAsk::Window { .. } => sized_twin(plain),
         NotesAsk::None | NotesAsk::All => plain,
     };
     (operation, plain, changes, notes)
+}
+
+/// The notes twin of the standing document `plain`, which takes the page
+/// size as a word and carries what `plain` does.
+fn sized_twin(plain: &str) -> &'static str {
+    match plain {
+        "OpenWork" => "OpenWorkNotes",
+        "OpenWorkEvents" => "OpenWorkEventsNotes",
+        "OpenWorkEventsMoved" => "OpenWorkEventsNotesMoved",
+        "OpenWorkChanges" => "OpenWorkChangesNotes",
+        "OpenWorkEventsChanges" => "OpenWorkEventsChangesNotes",
+        _ => "OpenWorkEventsChangesNotesMoved",
+    }
 }
 
 /// One item as the queue's own pages left it, before any apart read.
@@ -527,9 +558,44 @@ struct Walked {
     busy: Option<crate::reads_open_work::Apart>,
     /// Whether its notes are still to be read apart.
     notes: bool,
+    /// The room it takes in the answer, as far as it is read.
+    room: usize,
 }
 
 impl Walked {
+    /// The item with the room it takes, held to the ask where nothing of
+    /// it is still to be read. The issue and its blueprint are one text,
+    /// and the blueprint gives it whole with its markers, so the ticket
+    /// beside it gives none: its `raw` stands empty.
+    fn of(
+        number: String,
+        mut entry: QueueEntry,
+        mut busy: Option<crate::reads_open_work::Apart>,
+        notes: bool,
+        ask: &wit_site::BoardAsk,
+    ) -> Self {
+        if let QueueEntry::Whole(work) = &mut entry {
+            work.ticket.raw = None;
+        }
+        if let Some(busy) = &mut busy {
+            busy.work.ticket.raw = None;
+        }
+        let entry = holds(entry, ask);
+        let room = CUT_ROOM
+            + match (&busy, &entry) {
+                (Some(busy), _) => held(&busy.work),
+                (None, QueueEntry::Whole(work)) => held(work.as_ref()),
+                (None, _) => 0,
+            };
+        Walked {
+            number,
+            entry,
+            busy,
+            notes,
+            room,
+        }
+    }
+
     /// Whether the issue carries a mark of the factory's own. A label of
     /// the project is none: an issue template can give it to anyone who
     /// files an issue.
@@ -549,6 +615,21 @@ impl Walked {
     }
 }
 
+/// The items held to the room of one answer: the issues with no mark of
+/// the factory's own are cut first, and of those the greatest first, each
+/// `Unread(Cut)` for itself. The order of the items stays.
+fn fitted(items: &mut [Walked]) {
+    let rooms: Vec<_> = items
+        .iter()
+        .map(|item| (item.carries_own_mark(), item.room))
+        .collect();
+    for at in outgrown(&rooms, LIST_ROOM) {
+        let item = &mut items[at];
+        item.entry = QueueEntry::Unread(Unread::Cut);
+        (item.busy, item.notes, item.room) = (None, false, CUT_ROOM);
+    }
+}
+
 /// What one turn of the walk came to: its items, or a moved count.
 enum QueueWalk {
     Done(Vec<Walked>),
@@ -562,6 +643,7 @@ struct QueueShape<'a> {
     /// page is refused for size at the floor: the page stands for the
     /// rest, and each ticket's notes go apart to the one-ticket twin.
     plain: &'static str,
+    ask: &'a wit_site::BoardAsk,
     events: Events,
     changes: bool,
     not_read: &'a [String],
@@ -594,12 +676,15 @@ enum QueueEntry {
 /// page says nothing follows, and the items then number the count. Past
 /// the bound or the cap it is `Unread(Cut)`; a moving count is
 /// [`QueueWalk::Drift`]. Each item keeps its own word: an error lying
-/// under one issue of a page fails that item alone. No issue is read
+/// under one issue of a page fails that item alone, and an issue the ask's
+/// filter leaves out is counted and not kept. What is kept is held to the
+/// room of one answer after each page ([`fitted`]). No issue is read
 /// apart here: what one needs beside its page waits until the queue's
 /// last page is read ([`Aparts`]), so no issue takes the room or the time
 /// of the queue's own pages.
 fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, Outcome> {
     let QueueShape {
+        ask,
         narrow,
         bound,
         cap,
@@ -612,9 +697,10 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
     let mut total: Option<u64> = None;
     let mut pages = 0usize;
     let mut cursor: Option<String> = None;
-    // The size that answered is kept for the rest of this walk: every
-    // later page opens its ladder there, never above it. The keep is
-    // the walk's own, so a second walk starts again at the 25.
+    // The rung the next page opens its ladder at, as the page before it
+    // says: with a window of notes the size that answered, never above
+    // it. The keep is the walk's own, so a second walk starts again at
+    // the 25.
     let mut kept = 0usize;
     loop {
         let asked_with = cursor.clone();
@@ -645,13 +731,16 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
                 crate::reads_open_work::ItemAnswer::Unread(word) => QueueEntry::Unread(word),
                 crate::reads_open_work::ItemAnswer::Forbidden => QueueEntry::Forbidden,
             };
-            read.push(Walked {
-                number,
-                entry,
-                busy: apart,
-                notes: unnoted || matches!(notes, NotesAsk::All),
-            });
+            let stands = match &apart {
+                Some(busy) => stands(&busy.work, &ask.filter),
+                None => keeps(&entry, &ask.filter),
+            };
+            if stands {
+                let notes = unnoted || matches!(notes, NotesAsk::All);
+                read.push(Walked::of(number, entry, apart, notes, ask));
+            }
         }
+        fitted(&mut read);
         if !page.more {
             break;
         }
@@ -666,7 +755,7 @@ fn queue_walk(host: &mut WorkHost, shape: &QueueShape<'_>) -> Result<QueueWalk, 
         }
         cursor = Some(next);
     }
-    let count = u64::try_from(read.len()).unwrap_or(u64::MAX);
+    let count = u64::try_from(seen.len()).unwrap_or(u64::MAX);
     if Some(count) != total {
         return Err(Outcome::Unread(Unread::Inconsistent));
     }
@@ -791,8 +880,56 @@ fn apart_walk(
 /// bound as the standing ticket read's cut.
 const CUT_NOTE_TEXT: usize = 200;
 
-/// One page of the walked queue, asked by the shape. The plain and the
-/// whole-depth reads ask their standing document once. A window of notes
+/// The notes a page asks for where the read takes none from it: one a
+/// ticket, the fewest its twin can be asked, and the page leaves it
+/// unread.
+const NO_NOTES: &str = "1";
+
+/// One page of the walked queue without its notes: the standing document
+/// at its own 25, and past a too large answer its twin from the same
+/// cursor at the smaller sizes of the ladder, no size asked twice. The
+/// page after one that answered small opens one size above it, so the
+/// queue goes back to its larger pages. Beside the page stands the rung
+/// the next one opens at. Too large at the floor is the answer.
+fn standing_page(
+    host: &mut WorkHost,
+    shape: &QueueShape<'_>,
+    cursor: Option<&str>,
+    kept: usize,
+) -> Result<(crate::reads_open_work::WorkPage, usize), Outcome> {
+    let QueueShape {
+        plain,
+        events,
+        changes,
+        not_read,
+        ..
+    } = *shape;
+    for rung in kept..crate::reads_open_work::PAGE_LADDER.len() {
+        let asked = if rung == 0 {
+            host.ask(plain, walked_call("cursor", cursor))
+        } else {
+            let size = crate::reads_open_work::PAGE_LADDER[rung].to_string();
+            let mut words: Vec<(&str, &str)> = vec![("first", size.as_str()), ("notes", NO_NOTES)];
+            if let Some(mark) = cursor {
+                words.push(("cursor", mark));
+            }
+            host.ask(sized_twin(plain), changes_call(&words))
+        };
+        let answer = match asked {
+            Err(Outcome::Unread(Unread::TooLarge)) => continue,
+            asked => asked?,
+        };
+        let page =
+            crate::reads_open_work::work_page(&answer.body, events, changes, not_read, false)
+                .map_err(Outcome::Unread)?;
+        return Ok((page, rung.saturating_sub(1)));
+    }
+    Err(Outcome::Unread(Unread::TooLarge))
+}
+
+/// One page of the walked queue, asked by the shape, with the rung the
+/// next page opens at. The plain and the whole-depth reads ask their
+/// standing document ([`standing_page`]). A window of notes
 /// asks the page twin, whose page size is the component's own word: the
 /// ladder opens at rung `kept`, the size the walk last answered at (the
 /// 25 for the first page of every walk), and on the port's word for a
@@ -812,7 +949,6 @@ fn ask_page(
 ) -> Result<(crate::reads_open_work::WorkPage, usize, bool), Outcome> {
     let QueueShape {
         operation,
-        plain,
         events,
         changes,
         not_read,
@@ -820,11 +956,8 @@ fn ask_page(
         ..
     } = *shape;
     if !matches!(notes, NotesAsk::Window { .. }) {
-        let answer = host.ask(operation, walked_call("cursor", cursor))?;
-        let page =
-            crate::reads_open_work::work_page(&answer.body, events, changes, not_read, false)
-                .map_err(Outcome::Unread)?;
-        return Ok((page, kept, false));
+        let (page, next) = standing_page(host, shape, cursor, kept)?;
+        return Ok((page, next, false));
     }
     let notes_word = crate::reads_open_work::NOTES_PAGE.to_string();
     for rung in kept..crate::reads_open_work::PAGE_LADDER.len() {
@@ -855,9 +988,7 @@ fn ask_page(
     // rest of the walk, and every ticket's notes are left to the
     // one-ticket twin. The walk holds the floor rung, so its later turns
     // ask no size above it.
-    let answer = host.ask(plain, walked_call("cursor", cursor))?;
-    let page = crate::reads_open_work::work_page(&answer.body, events, changes, not_read, false)
-        .map_err(Outcome::Unread)?;
+    let (page, _) = standing_page(host, shape, cursor, 0)?;
     Ok((page, crate::reads_open_work::PAGE_LADDER.len() - 1, true))
 }
 
@@ -996,16 +1127,12 @@ impl Aparts<'_> {
     }
 
     /// Every item of the queue, in its order, with what it needed beside
-    /// its page. An issue the ask's filter leaves out is asked nothing
-    /// apart and answers no item. The issues that carry a mark of the
+    /// its page, held to the ask, and after each read all of them to the
+    /// room of one answer ([`fitted`]). The issues that carry a mark of the
     /// factory's own are walked first, so the histories that anyone can
     /// make long take no room from them; then the shortest histories, so
     /// a long one takes no room a short one needed.
     fn aparts_read(mut self, mut items: Vec<Walked>) -> Result<Vec<(String, QueueEntry)>, Outcome> {
-        items.retain(|item| match (&item.busy, &item.entry) {
-            (Some(busy), _) => stands(&busy.work, &self.ask.filter),
-            (None, entry) => keeps(entry, &self.ask.filter),
-        });
         let mut order: Vec<usize> = (0..items.len()).collect();
         order.sort_by_key(|at| {
             let item = &items[*at];
@@ -1014,18 +1141,22 @@ impl Aparts<'_> {
         });
         for at in order {
             let item = &mut items[at];
-            if let Some(busy) = item.busy.take() {
-                item.entry = self.history_apart(&item.number, busy)?;
-            }
-            if !item.notes {
+            if item.busy.is_none() && !item.notes {
                 continue;
             }
-            if let QueueEntry::Whole(work) = &mut item.entry {
+            let read = std::mem::replace(&mut item.entry, QueueEntry::Unread(Unread::Cut));
+            let mut entry = match item.busy.take() {
+                Some(busy) => self.history_apart(&item.number, busy)?,
+                None => read,
+            };
+            if let (true, QueueEntry::Whole(work)) = (item.notes, &mut entry) {
                 match self.notes_apart(&item.number, &work.ticket.digest.link)? {
                     Ok(took) => *ticket_comments(work) = took,
-                    Err(word) => item.entry = word,
+                    Err(word) => entry = word,
                 }
             }
+            *item = Walked::of(item.number.clone(), entry, None, false, self.ask);
+            fitted(&mut items);
         }
         Ok(items
             .into_iter()
@@ -1254,16 +1385,21 @@ fn ended(change: &wit_site::ChangeDigest) -> Option<wit_site::At> {
 /// when ended ones fell out of it, more changes than the window being no
 /// fault, while more open ones than the window takes is that ticket's
 /// own `Unread(Cut)`, alone, never a short list handed over as the whole.
-/// `more` stands beside what the page already told. The queue page reads
-/// its closers open alone; a ticket's own read of every state and the
-/// lists' closers ([`held_to_window`]) need the whole order.
+/// `more` stands beside what the page already told. A change that would be
+/// left out as it stands ([`change_links::left_out`]) takes no place: it is
+/// kept beside the others until the links are read, but not past the last
+/// place, and the window is taken once more then ([`works_settled`]). The
+/// queue page reads its closers open alone; a ticket's own read of every
+/// state and the lists' closers ([`held_to_window`]) need the whole order.
 pub(super) fn take_closers(
     took: &world::TookChangeDigest,
     window: &wit_site::Window,
 ) -> Got<world::TookChangeDigest> {
+    let placed = |change: &wit_site::ChangeDigest| !change_links::left_out(change);
+    let places = |changes: &[wit_site::ChangeDigest]| changes.iter().filter(|c| placed(c)).count();
     let n = match window {
         wit_site::Window::Whole(bound) => {
-            if took.items.len() > *bound as usize {
+            if places(&took.items) > *bound as usize {
                 return Err(Unread::Cut);
             }
             usize::MAX
@@ -1278,12 +1414,17 @@ pub(super) fn take_closers(
     rest.sort_by_key(|change| {
         std::cmp::Reverse((ended(change), change.no.parse::<u64>().unwrap_or(u64::MAX)))
     });
-    if open.len() > n {
+    if places(&open) > n {
         return Err(Unread::Cut);
     }
-    let room = n - open.len();
-    let dropped = rest.len() > room;
-    rest.truncate(room);
+    let mut room = n - places(&open);
+    let ended = rest.len();
+    rest.retain(|change| {
+        let stands = room > 0;
+        room -= usize::from(stands && placed(change));
+        stands
+    });
+    let dropped = rest.len() < ended;
     open.extend(rest);
     Ok(world::TookChangeDigest {
         items: open,
@@ -1406,8 +1547,9 @@ fn target_list_carried(ask: &wit_site::BoardAsk) -> Result<(), Refusal> {
 }
 
 impl Board {
-    /// The queue walked to its end and then what single issues need
-    /// beside it ([`Aparts`]), the whole read sharing one count
+    /// The queue walked to its end, then what single issues need beside it
+    /// ([`Aparts`]), and last the links of the changes that their page did
+    /// not give whole ([`works_settled`]), the whole read sharing one count
     /// ([`WorkHost`]). A second walk starts only where all its pages
     /// fit the room left; a count that moves twice, a number twice, a
     /// mark twice and a list short of its count are
@@ -1439,6 +1581,7 @@ impl Board {
         let shape = QueueShape {
             operation,
             plain,
+            ask,
             events,
             changes,
             not_read: &not_read,
@@ -1458,7 +1601,20 @@ impl Board {
                         refused: false,
                         stopped: false,
                     };
-                    return aparts.aparts_read(items);
+                    let mut items = aparts.aparts_read(items)?;
+                    let works = items.iter_mut().filter_map(|(_, entry)| match entry {
+                        QueueEntry::Whole(work) => Some(work.as_mut()),
+                        _ => None,
+                    });
+                    let before = host.spent;
+                    let cut = works_settled(&mut host, before, ask, works.collect())?;
+                    let whole = items
+                        .iter_mut()
+                        .filter(|(_, entry)| matches!(entry, QueueEntry::Whole(_)));
+                    for ((_, entry), _) in whole.zip(cut).filter(|(_, cut)| *cut) {
+                        *entry = QueueEntry::Unread(Unread::Cut);
+                    }
+                    return Ok(items);
                 }
                 Ok(QueueWalk::Drift(total)) => {
                     if drifted {
@@ -1621,6 +1777,67 @@ fn held_to_window(
         .collect()
 }
 
+/// Whether the ask is of the open changes of a ticket and of no others.
+fn open_alone(ask: &wit_site::BoardAsk) -> bool {
+    matches!(ask.changes, Some((world::ChangeStates::Open, _)))
+}
+
+/// The changes beside each ticket of a read, settled together after
+/// `before` requests ([`links_settled`]). A change that is not whole then is
+/// left out of every ticket, and each says that there are more, but not where
+/// the ask is of open changes alone ([`open_alone`]): what is left out is
+/// from a fork, and the open changes of the repository are all there. What
+/// the page itself told stands either way. Then the window of the ask is
+/// taken of what is left ([`take_closers`]). What it gives is of each ticket
+/// whether it is cut: its window does not hold them, or holds one that must
+/// not be left out.
+pub(super) fn works_settled<A: Ask>(
+    host: &mut A,
+    before: usize,
+    ask: &wit_site::BoardAsk,
+    mut works: Vec<&mut wit_site::WorkItem>,
+) -> Result<Vec<bool>, Outcome> {
+    let holds: usize = works.iter().map(|work| CUT_ROOM + held(*work)).sum();
+    let read = of_list(before, LIST_ROOM.saturating_sub(holds));
+    let changes = works
+        .iter_mut()
+        .flat_map(|work| work.changes.items.iter_mut());
+    let kept = links_settled(host, changes.collect(), read)?;
+    let settled = works.into_iter().map(|work| {
+        let changes = &mut work.changes;
+        let all = changes.items.len();
+        changes
+            .items
+            .retain(|change| !change_links::left_out(change));
+        changes.more |= !open_alone(ask) && changes.items.len() < all;
+        if let Some((_, window)) = &ask.changes {
+            match take_closers(changes, window) {
+                Ok(took) => *changes = took,
+                Err(_) => return true,
+            }
+        }
+        let mut numbers = changes.items.iter().map(|change| &change.no);
+        numbers.any(|no| kept.contains(no))
+    });
+    Ok(settled.collect())
+}
+
+/// [`works_settled`] for a list whose tickets each have a word of their own.
+fn list_works_settled<A: Ask>(
+    host: &mut A,
+    before: usize,
+    ask: &wit_site::BoardAsk,
+    items: &mut [(String, Got<wit_site::WorkItem>)],
+) -> Result<(), Outcome> {
+    let works = items.iter_mut().filter_map(|(_, work)| work.as_mut().ok());
+    let cut = works_settled(host, before, ask, works.collect())?;
+    let whole = items.iter_mut().filter(|(_, work)| work.is_ok());
+    for ((_, work), _) in whole.zip(cut).filter(|(_, cut)| *cut) {
+        *work = Err(Unread::Cut);
+    }
+    Ok(())
+}
+
 /// The list the readers answered, as the ports answer a list: each item
 /// by its number, whole or the ports' unread word for that item alone.
 fn list_items(
@@ -1668,10 +1885,6 @@ impl wit_site::GuestBoard for Board {
         let items = self
             .open_work_walked(&ask, bound)
             .map_err(|outcome| self.recorded("board", outcome))?;
-        let items = items
-            .into_iter()
-            .map(|(number, item)| (number, holds(item, &ask)))
-            .collect();
         let items = self.within("board", items, bound)?;
         Ok(wit_site::OpenWork {
             items: items
@@ -1773,6 +1986,12 @@ impl wit_site::GuestBoard for Board {
                     .map_err(|outcome| self.recorded("board", outcome))?;
             }
         }
+        let before = host.spent;
+        let cut = works_settled(&mut host, before, &ask, vec![&mut work])
+            .map_err(|outcome| self.recorded("board", outcome))?;
+        if cut.contains(&true) {
+            return Err(self.recorded("board", Outcome::Unread(Unread::Cut)));
+        }
         Ok(work)
     }
 
@@ -1800,10 +2019,15 @@ impl wit_site::GuestBoard for Board {
             port: "board",
             caller: self.caller.clone(),
         };
+        let mut host = change_links::Counting::of(&mut host);
         let items =
             crate::reads_board_lists::closed_work(&mut host, since, closers.is_some(), bound)
                 .map_err(|outcome| self.recorded("board", outcome))?;
-        Ok(list_items(held_to_window(items, closers)))
+        let mut items = held_to_window(items, closers);
+        let before = host.asked;
+        list_works_settled(&mut host, before, &ask, &mut items)
+            .map_err(|outcome| self.recorded("board", outcome))?;
+        Ok(list_items(items))
     }
 
     /// A target's tickets, every state, oldest opened first, each whole
@@ -1826,9 +2050,14 @@ impl wit_site::GuestBoard for Board {
             port: "board",
             caller: self.caller.clone(),
         };
+        let mut host = change_links::Counting::of(&mut host);
         let items = crate::reads_board_lists::target_work(&mut host, closers.is_some(), bound)
             .map_err(|outcome| self.recorded("board", outcome))?;
-        Ok(list_items(held_to_window(items, closers)))
+        let mut items = held_to_window(items, closers);
+        let before = host.asked;
+        list_works_settled(&mut host, before, &ask, &mut items)
+            .map_err(|outcome| self.recorded("board", outcome))?;
+        Ok(list_items(items))
     }
 
     /// The open changes of the ask, as one port call of the component's
@@ -1885,8 +2114,12 @@ impl wit_site::GuestBoard for Board {
     /// read as the numbered ask above. Every request of every shape draws on the one
     /// count of the call ([`CALLS_MAX`]): the read that would issue the
     /// hundredth answers `Unread(Cut)`, the caller's word and not a
-    /// refusal in the middle. What the ask holds that no leg answers is
-    /// refused before any request ([`changes_carried`]).
+    /// refusal in the middle. Last of all a change of more links than its
+    /// page gave is asked for the rest ([`list_settled`]), and the siblings
+    /// are read; one that is not whole then is left out of the list, or
+    /// cuts the read where its branch is in the repository, where it is named
+    /// by its number, and where siblings are asked. What the ask holds that
+    /// no leg answers is refused before any request ([`changes_carried`]).
     fn open_changes(
         &self,
         ask: wit_site::ChangeAsk,
@@ -1901,10 +2134,12 @@ impl wit_site::GuestBoard for Board {
             spent: &mut spent,
             seen: None,
         };
-        let mut items = if ask.filter.numbers.is_empty() {
-            self.changes_walked(&mut host, &ask, bound)
+        let named = !ask.filter.numbers.is_empty();
+        let (mut items, mut all) = if named {
+            let items = self.changes_numbered(&mut host, &ask, bound);
+            items.map(|items| (items, Vec::new()))
         } else {
-            self.changes_numbered(&mut host, &ask, bound)
+            self.changes_walked(&mut host, &ask, bound)
         }
         .map_err(failed)?;
         if ask.closing {
@@ -1917,6 +2152,30 @@ impl wit_site::GuestBoard for Board {
             // A change gone between the list and its events keeps no
             // window and is left out with it (tehas-app/tehas-plugin-github#145).
             items.retain(|item| item.activity.is_some());
+        }
+        let digests: Vec<_> = items.iter().map(|item| item.change.clone()).collect();
+        let read = change_links::Read {
+            named,
+            each_asked: ask.closing,
+            copies: ask.siblings.map_or(1, |_| items.len()),
+            ..of_list(*host.spent, room_beside(&digests))
+        };
+        let changes = items.iter_mut().map(|item| &mut item.change).collect();
+        list_settled(&mut host, changes, read).map_err(failed)?;
+        items.retain(|item| !change_links::marked(&item.change));
+        if let Some(each) = ask.siblings {
+            for change in &mut all {
+                let whole = items.iter().find(|item| item.change.no == change.no);
+                if let Some(item) = whole {
+                    change.closes.clone_from(&item.change.closes);
+                }
+            }
+            let changes: Vec<_> = items.iter().map(|item| &item.change).collect();
+            let siblings = siblings_of(&changes, &all, each, closes_here)
+                .map_err(|word| failed(Outcome::Unread(word)))?;
+            for (item, siblings) in items.iter_mut().zip(siblings) {
+                item.siblings = siblings;
+            }
         }
         self.within("board", items, bound)
     }
@@ -1951,14 +2210,14 @@ impl Board {
     /// count, or the read answers `Cut` (cap, bound) or
     /// `Inconsistent` (drift, a number twice, a list short of its
     /// count). The files the ask takes are walked on from each kept
-    /// change's first page ([`Board::files_of`]); the siblings from the
-    /// whole list, as the factory's board reads them.
+    /// change's first page ([`Board::files_of`]). Beside the changes kept
+    /// stands the whole list, which the siblings are read from.
     fn changes_walked(
         &self,
         host: &mut ChangesHost,
         ask: &wit_site::ChangeAsk,
         bound: wit_site::Bound,
-    ) -> Result<Vec<wit_site::ChangeItem>, Outcome> {
+    ) -> Result<(Vec<wit_site::ChangeItem>, Vec<wit_site::ChangeDigest>), Outcome> {
         let operation = if ask.files.is_some() {
             "BoardPullsFiles"
         } else {
@@ -1989,7 +2248,9 @@ impl Board {
             }
             let kept = read
                 .iter()
-                .filter(|(change, _)| change_taken(&ask.filter, None, change))
+                .filter(|(change, _)| {
+                    change_taken(&ask.filter, None, change) && !change_links::left_out(change)
+                })
                 .count();
             if kept > bound as usize {
                 return Err(Outcome::Unread(Unread::Cut));
@@ -2027,19 +2288,15 @@ impl Board {
                 (Some(_), None) => return Err(Outcome::Unread(Unread::Malformed)),
                 (None, _) => None,
             };
-            let siblings = match ask.siblings {
-                Some(each) => siblings_of(&change, &all, each).map_err(Outcome::Unread)?,
-                None => Vec::new(),
-            };
             items.push(wit_site::ChangeItem {
                 change,
                 files,
                 closing: Vec::new(),
-                siblings,
+                siblings: Vec::new(),
                 activity: None,
             });
         }
-        Ok(items)
+        Ok((items, all))
     }
 
     /// The numbered ask: each named number asked direct, its change
@@ -2203,6 +2460,11 @@ impl Board {
         let mut held: BTreeMap<String, Option<(wit_site::Blueprint, wit_site::TicketDigest)>> =
             BTreeMap::new();
         for item in items.iter_mut() {
+            // Of more links than its page gave: it is not handed on
+            // ([`change_links::Read::each_asked`]).
+            if change_links::marked(&item.change) {
+                continue;
+            }
             let mut closing = Vec::new();
             let mut once: BTreeSet<String> = BTreeSet::new();
             for closes in &item.change.closes {

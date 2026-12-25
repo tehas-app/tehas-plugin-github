@@ -2,22 +2,34 @@
   "name": "code-host.changes",
   "reads": [
     "PullsList",
+    "PullsListPage",
     "PullsListViewer",
+    "PullsListViewerPage",
     "PullsByNumber",
     "PullsByNumberViewer",
     "PullsListBodies",
+    "PullsListBodiesPage",
     "PullsListViewerBodies",
+    "PullsListViewerBodiesPage",
     "PullsByNumberBodies",
-    "PullsByNumberViewerBodies"
+    "PullsByNumberViewerBodies",
+    "PullByNumber",
+    "ChangeCloses"
   ],
   "entry_rows": [
     "code_host.changes",
+    "code_host.changes-page",
     "code_host.changes-viewer",
+    "code_host.changes-viewer-page",
     "code_host.changes-numbers",
     "code_host.changes-numbers-viewer",
     "code_host.changes-bodies",
+    "code_host.changes-bodies-page",
     "code_host.changes-viewer-bodies",
+    "code_host.changes-viewer-bodies-page",
     "code_host.changes-numbers-bodies",
-    "code_host.changes-numbers-viewer-bodies"
+    "code_host.changes-numbers-viewer-bodies",
+    "code_host.changes-number-alone",
+    "code_host.change-links"
   ]
 }

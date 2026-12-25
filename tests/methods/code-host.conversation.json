@@ -2,10 +2,12 @@
   "name": "code-host.conversation",
   "reads": [
     "tickets.notes",
-    "IssueCommentEdits"
+    "IssueCommentEdits",
+    "IssueCommentEditsPage"
   ],
   "entry_rows": [
     "code_host.conversation",
-    "code_host.conversation-edits"
+    "code_host.conversation-edits",
+    "code_host.change-comment-edits-page"
   ]
 }

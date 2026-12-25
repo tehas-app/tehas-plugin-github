@@ -87,7 +87,7 @@ fn note(id: usize) -> Value {
 }
 
 /// An issue, open, with a label and the events and notes given.
-fn issue(no: u64, events: Vec<Value>, notes: Vec<Value>) -> Value {
+pub(super) fn issue(no: u64, events: Vec<Value>, notes: Vec<Value>) -> Value {
     json!({
         "number": no, "repository": project(HERE), "title": format!("ticket {no}"),
         "body": format!("Text of {no}, {}", "and more ".repeat(40)),
@@ -175,6 +175,10 @@ impl GitHub {
         let closers = held["closers"].as_array().expect("closers").iter();
         let closers = closers.filter(|p| every || p["state"] != "CLOSED");
         node["closedByPullRequestsReferences"] = list(closers.cloned().collect());
+        // What the fake holds beside the fields a document selects.
+        if let Some(node) = node.as_object_mut() {
+            node.retain(|key, _| !["history", "notes"].contains(&key.as_str()));
+        }
         node
     }
 
@@ -233,6 +237,15 @@ impl GitHub {
         let one = number("number").unwrap_or(self.asked[0]);
         let cursor = word("cursor").or(word("before"));
         let notes = number("notes").unwrap_or(100) as usize;
+        if operation == "ChangeCloses" {
+            let of = |issue: &Value| issue["closers"].as_array().expect("closers").clone();
+            let all = self.issues.iter().flat_map(of);
+            let of = |pull: Value| {
+                let links = &pull["closingIssuesReferences"]["totalCount"];
+                Some((pull["number"].as_u64()?, links.as_u64()?))
+            };
+            return links_site(request, HERE, &all.filter_map(of).collect::<Vec<_>>());
+        }
         let mut repository = project(HERE);
         let mut errors = Vec::new();
         match operation.as_str() {
@@ -626,6 +639,299 @@ fn several_tickets_are_asked_in_one_question() {
     assert_eq!(sorted, want);
 }
 
+/// Change `no`, open, of `links` links as [`links_site`] numbers them, its
+/// branch in the repository or in a fork.
+fn linked(no: u64, links: u64, fork: bool) -> Value {
+    let mut pull = closing(pull(no, "OPEN"), HERE, links);
+    pull["isCrossRepository"] = fork.into();
+    pull
+}
+
+/// The ask of a ticket with its open changes, or with every change.
+fn changes_of(every: bool) -> wit_site::BoardAsk {
+    asks().swap_remove(if every { 6 } else { 5 }).1
+}
+
+/// The changes of one ticket, or how its read failed.
+type Given = Result<(Vec<(String, usize)>, bool), String>;
+
+/// The changes of each answer by their numbers and the counts of their
+/// links, and whether there are more; or how it failed.
+fn given(told: &Told) -> Vec<Given> {
+    let of = |change: &wit_site::ChangeDigest| (change.no.clone(), change.closes.len());
+    let answers = told.iter().map(|(_, answer)| match answer {
+        Ok(item) => Ok((
+            item.changes.items.iter().map(of).collect(),
+            item.changes.more,
+        )),
+        Err(outcome) => Err(word(outcome)),
+    });
+    answers.collect()
+}
+
+/// A change of more links than the one answer gives is asked for the rest,
+/// and the ticket is what the read of it alone answers. One that is not
+/// whole then is left out of its ticket where it comes from a fork, which
+/// says that there are more unless open ones alone are asked for, and cuts
+/// that ticket alone where its branch is in the repository.
+#[test]
+fn a_change_of_many_links_reads_the_same_together_and_alone() {
+    let cut = said(Outcome::Unread(Unread::Cut));
+    for every in [false, true] {
+        let ask = changes_of(every);
+        for fork in [false, true] {
+            for (links, questions) in [(50, 0), (51, 1), (201, 3), (501, 0)] {
+                let mut github = github();
+                github.issues[1]["closers"] = json!([linked(35, links, fork)]);
+                let (told, sent) = together(&github, &[1, 2], &ask);
+                assert_eq!(sent.len(), 1 + questions, "{links}: {sent:?}");
+                let whole = Ok((vec![("35".to_string(), links as usize)], false));
+                let want = match (links, fork) {
+                    (501, true) => Ok((vec![], every)),
+                    (501, false) => Err(cut.clone()),
+                    _ => whole,
+                };
+                assert_eq!(given(&told)[1], want, "{links}, {fork}");
+                assert!(told[0].1.is_ok());
+                let (mut alone, _) = call("board.work_item", &github, &[2], &ask, |board| {
+                    board.work_item(number(2), ask.clone())
+                });
+                if let Ok(item) = &mut alone {
+                    item.ticket.mentioned_by.clear();
+                }
+                assert_eq!(format!("{:?}", told[1].1), format!("{alone:?}"));
+            }
+        }
+    }
+}
+
+/// A ticket that was moved to another project comes as its number and its
+/// project alone. It is told as elsewhere, asks for no links, and never
+/// reads as a ticket whose changes are whole; the ticket beside it has the
+/// links of its change asked for.
+#[test]
+fn a_moved_ticket_asks_for_no_links_beside_one_that_does() {
+    let ask = changes_of(false);
+    let elsewhere = said(Outcome::Conflict(tehas_ports::Lost::Elsewhere));
+    for stubbed in [false, true] {
+        let mut site = github();
+        site.stubbed = stubbed;
+        site.issues[0]["repository"] = project(2);
+        site.issues[0]["closers"] = json!([linked(36, 501, false), linked(37, 51, true)]);
+        site.issues[1]["closers"] = json!([linked(35, 51, false)]);
+        crate::wit_shell::told_lines();
+        let (told, sent) = together(&site, &[1, 2], &ask);
+        let whole = Ok((vec![("35".to_string(), 51)], false));
+        assert_eq!(given(&told), [Err(elsewhere.clone()), whole]);
+        assert_eq!(sent, ["WorkItems", "ChangeCloses"]);
+        let (told, sent) = together(&site, &[1], &ask);
+        assert_eq!(given(&told), [Err(elsewhere.clone())]);
+        assert_eq!(sent, ["WorkItems"]);
+        let lines = crate::wit_shell::told_lines();
+        assert!(!lines.iter().any(|line| line.contains("#3")), "{lines:?}");
+    }
+}
+
+/// Where a question for links has no answer, no ticket reads as whole
+/// without its change: one of the repository cuts its ticket, one from a
+/// fork is left out of it. A limit that
+/// names its time is the word of the tickets with such a change, and the
+/// others stand.
+#[test]
+fn no_ticket_of_several_hides_a_change_whose_links_have_no_answer() {
+    let ask = changes_of(false);
+    let cut = said(Outcome::Unread(Unread::Cut));
+    let whole = |no: u64| Ok((vec![(no.to_string(), 1)], false));
+    let mut site = github();
+    site.issues[0]["closers"] = json!([linked(35, 51, false)]);
+    site.issues[1]["closers"] = json!([linked(36, 51, true)]);
+    site.issues[2]["closers"] = json!([pull(37, "OPEN")]);
+    let ends: [Reply; 5] = [
+        || Err(Error::Refused(Rule::Route)),
+        || Err(Error::Timeout(world::Sent::Maybe)),
+        || Err(Error::Spent),
+        || answered(502, &[], b""),
+        || answered(403, &[], b"{}"),
+    ];
+    for reply in ends {
+        site.fails = Some(("ChangeCloses", 0, reply));
+        let (told, sent) = together(&site, &[1, 2, 3], &ask);
+        assert_eq!(
+            given(&told),
+            [Err(cut.clone()), Ok((vec![], false)), whole(37)]
+        );
+        assert_eq!(sent.len(), 2);
+    }
+    let limits: [Reply; 2] = [
+        || answered(429, &[("x-ratelimit-reset", "1800000000")], b"{}"),
+        || answered(401, &[], b"{}"),
+    ];
+    for reply in limits {
+        site.fails = Some(("ChangeCloses", 0, reply));
+        let (told, _) = together(&site, &[1, 2, 3], &ask);
+        let got = given(&told);
+        assert!(got[0].is_err() && got[0] != Err(cut.clone()), "{got:?}");
+        assert_eq!((&got[1], &got[2]), (&got[0], &whole(37)));
+    }
+}
+
+/// Where a question of the call fails, nothing further is asked, no links
+/// either: a ticket read before it with a change of the repository that is
+/// not whole is no whole ticket, and one with a change from a fork stands
+/// without it, or has the call's own word.
+#[test]
+fn no_links_are_asked_for_once_a_call_has_ended() {
+    let ask = changes_of(false);
+    let ends: [(Reply, bool); 4] = [
+        (|| Err(Error::Timeout(world::Sent::Maybe)), true),
+        (|| answered(502, &[], b""), true),
+        (
+            || answered(429, &[("x-ratelimit-reset", "1800000000")], b"{}"),
+            false,
+        ),
+        (|| answered(401, &[], b"{}"), false),
+    ];
+    for (reply, stands) in ends {
+        let mut site = github();
+        site.issues[0]["closers"] = json!([linked(35, 51, false)]);
+        site.issues[1]["closers"] = json!([linked(36, 51, true)]);
+        site.issues[2]["closers"] = json!([pull(37, "OPEN")]);
+        site.fails = Some(("WorkItems", 1, reply));
+        let (told, sent) = together(&site, &[1, 2, 3, 4], &ask);
+        assert_eq!(sent, ["WorkItems", "WorkItems"]);
+        let got = given(&told);
+        assert!(got[0].is_err() && got[3].is_err(), "{got:?}");
+        assert_eq!(got[1] == Ok((vec![], false)), stands, "{got:?}");
+        assert!(got[1].is_err() != stands, "{got:?}");
+        assert_eq!(got[2], Ok((vec![("37".to_string(), 1)], false)));
+    }
+}
+
+/// A call asks for links after eight requests at most, and then five times:
+/// ten tickets in four questions, with four pages of their own, are thirteen
+/// requests. After nine none is asked: every change that is not whole is
+/// left out or cuts its ticket.
+#[test]
+fn ten_tickets_ask_thirteen_requests_at_most_with_links_among_them() {
+    let asked: Vec<u64> = (1..=10).collect();
+    for (pages, links) in [(0, 5), (4, 5), (5, 0), (95, 0)] {
+        let mut ask = changes_of(false);
+        ask.history = Some(wit_site::Window::Whole(9_000));
+        // The first tickets have pages of history past the one answer.
+        let github = GitHub {
+            issues: (1..=10u64)
+                .map(|no| {
+                    let own = match pages {
+                        95 => {
+                            if no == 1 {
+                                5
+                            } else {
+                                10
+                            }
+                        }
+                        _ if no * 2 <= pages => 2,
+                        _ if no == 5 && pages == 5 => 1,
+                        _ => 0,
+                    };
+                    let count = match own {
+                        0 => 2,
+                        1 => 101,
+                        pages => pages as usize * 100,
+                    };
+                    let mut events = vec![labeled(1, "epic"), labeled(2, "wide, name")];
+                    let more = (2..count).map(|at| event("ReopenedEvent", at + 1, json!({})));
+                    events.extend(more);
+                    let mut issue = issue(no, events, Vec::new());
+                    issue["closers"] = json!([linked(30 + no, 51, no > 5)]);
+                    issue
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let (told, sent) = together(&github, &asked, &ask);
+        let count = sent.iter().filter(|name| *name == "ChangeCloses").count();
+        assert_eq!(count, links, "{pages}: {sent:?}");
+        assert!(sent.len() <= 99, "{}", sent.len());
+        let last = sent.len() - count;
+        assert!(sent[last..].iter().all(|name| name == "ChangeCloses"));
+        for (at, got) in given(&told).into_iter().enumerate() {
+            let no = at + 1;
+            match (no <= 5, links) {
+                (true, 5) => assert_eq!(got, Ok((vec![((30 + no).to_string(), 51)], false))),
+                (true, _) => assert_eq!(got, Err(said(Outcome::Unread(Unread::Cut)))),
+                (false, _) => assert_eq!(got, Ok((vec![], false))),
+            }
+        }
+        match pages {
+            0 | 4 => assert_eq!(sent.len(), 4 + pages as usize + 5),
+            95 => assert_eq!(sent.len(), 99),
+            _ => assert!(sent.len() > 8),
+        }
+    }
+}
+
+/// The questions of one ticket count before the questions for links, which
+/// are the last of the call: no link is asked for after eight requests, and
+/// a call whose tickets are all too large together stays inside its bound.
+/// A change that is not whole then is left out or cuts its ticket alone.
+#[test]
+fn tickets_asked_one_by_one_ask_for_links_after_eight_requests_at_most() {
+    const HOST: usize = 100;
+    let all: Vec<u64> = (1..=10).collect();
+    // The first tickets have a history of ten pages.
+    let site = |long: u64| GitHub {
+        issues: (1..=10u64)
+            .map(|no| {
+                let count = if no <= long { 1_000 } else { 2 };
+                let mut events = vec![labeled(1, "epic"), labeled(2, "wide, name")];
+                events.extend((2..count).map(|at| event("ReopenedEvent", at + 1, json!({}))));
+                let mut issue = issue(no, events, Vec::new());
+                issue["closers"] = json!([linked(30 + no, 51, no > 5)]);
+                issue
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let cut = || Err(said(Outcome::Unread(Unread::Cut)));
+    let mut ask = changes_of(false);
+    ask.history = Some(wit_site::Window::Whole(9_000));
+    // The tickets asked, those too large together, the tickets with a long
+    // history, the questions for tickets, for pages and for links.
+    let cases = [
+        (&all[..3], &all[..], 0, 4, 0, 3),
+        (&all[..], &all[..1], 0, 7, 0, 5),
+        (&all[..], &all[9..], 0, 4, 0, 5),
+        (&all[..6], &all[..], 0, 8, 0, 5),
+        (&all[..], &[1, 4][..], 0, 10, 0, 0),
+        (&all[..], &all[..], 0, 13, 0, 0),
+        (&all[..], &all[..], 9, 13, 80, 0),
+        (&all[..], &all[..], 10, 13, 80, 0),
+    ];
+    for (asked, heavy, long, questions, pages, links) in cases {
+        let (told, parts, sent, _) = weighed(&site(long), asked, &ask, heavy, &[]);
+        let case = format!("{} asked, {} heavy, {long} long", asked.len(), heavy.len());
+        assert_eq!(parts.len(), questions, "{case}");
+        assert_eq!(sent, questions + pages + links, "{case}");
+        assert!(sent < HOST, "{case}");
+        let mut read = 0;
+        for (no, got) in (1u64..).zip(given(&told)) {
+            read += usize::from(no <= long && got.is_ok());
+            match (no <= 5, links) {
+                (true, 0) => assert_eq!(got, cut(), "{case}: {no}"),
+                (true, _) => {
+                    let whole = vec![((30 + no).to_string(), 51)];
+                    assert_eq!(got, Ok((whole, false)), "{case}: {no}");
+                }
+                // A history the call has no request left for.
+                (false, _) if no <= long && got.is_err() => assert_eq!(got, cut(), "{case}"),
+                (false, _) => assert_eq!(got, Ok((vec![], false)), "{case}: {no}"),
+            }
+        }
+        // Eight histories of ten pages are read, five of them of tickets cut.
+        assert_eq!(read, if long == 0 { 0 } else { 3 }, "{case}");
+    }
+}
+
 /// An error GitHub gives under one ticket is that ticket's own word, the
 /// others stand: forbidden where it says so, else the answer does not add
 /// up. A ticket it answers from another project moved there.
@@ -686,8 +992,8 @@ fn an_error_of_one_ticket_is_its_own() {
 
 /// What is wrong with the whole question is every key's outcome, one for
 /// each in the order asked, recorded once: the site down, an answer too
-/// large or too late, a limit spent, and a host that has no route for the
-/// question, which is `Refused(Unsupported)`.
+/// late, a limit spent, and a host that has no route for the question, which
+/// is `Refused(Unsupported)`.
 #[test]
 fn a_fault_of_the_whole_question_is_every_tickets() {
     use crate::bindings::tehas::adapter::outcome::Sent as S;
@@ -707,7 +1013,6 @@ fn a_fault_of_the_whole_question_is_every_tickets() {
                 sent: Sent::Maybe,
             },
         ),
-        (|| Err(Error::TooLarge), Outcome::Unread(Unread::TooLarge)),
         (
             || Err(Error::Refused(Rule::Route)),
             Outcome::Refused(Refusal::Unsupported),
@@ -853,8 +1158,8 @@ fn ten_tickets_end_honestly_at_the_requests_of_a_call() {
 /// key given twice twice, also where the second question fails. Where the
 /// site gives out there, nothing further is sent and every ticket not asked
 /// has that word: never not found, not even the one that names nothing. An
-/// answer too large or that does not read is its question's alone, and the
-/// next ones are asked.
+/// answer that does not read is its question's alone, and the next ones are
+/// asked.
 #[test]
 fn a_question_that_fails_among_others_keeps_every_key_in_its_place() {
     use tehas_ports::{Passing, Sent};
@@ -907,23 +1212,187 @@ fn a_question_that_fails_among_others_keeps_every_key_in_its_place() {
             assert_eq!(words(&told), want, "{outcome:?} at {turn}");
         }
     }
-    let alone: [(Reply, Outcome); 2] = [
-        (|| Err(Error::TooLarge), Outcome::Unread(Unread::TooLarge)),
-        (
-            || answered(200, &[], b"{\"data\":null}"),
-            Outcome::Unread(Unread::Malformed),
-        ),
-    ];
-    for (reply, outcome) in alone {
-        let mut site = github.clone();
-        site.fails = Some(("WorkItems", 1, reply));
-        site.fails_once = true;
-        let (told, sent) = together(&site, &TEN, &ask);
-        assert_eq!(sent.len(), 4, "{outcome:?}: the others are asked");
-        let mut want = whole.to_vec();
-        want[3..6].fill(said(outcome));
-        assert_eq!(words(&told), want);
+    let mut site = github.clone();
+    site.fails = Some(("WorkItems", 1, || answered(200, &[], b"{\"data\":null}")));
+    site.fails_once = true;
+    let (told, sent) = together(&site, &TEN, &ask);
+    assert_eq!(sent.len(), 4, "the others are asked");
+    let mut want = whole.to_vec();
+    want[3..6].fill(said(Outcome::Unread(Unread::Malformed)));
+    assert_eq!(words(&told), want);
+}
+
+/// The site whose answer to a question that asks one of `heavy` beside
+/// others, or one of `never` at all, is too large. Beside the answers and
+/// the rows of the tally, the tickets of each question.
+fn weighed(
+    github: &GitHub,
+    asked: &[u64],
+    ask: &wit_site::BoardAsk,
+    heavy: &[u64],
+    never: &[u64],
+) -> (Told, Vec<Vec<u64>>, usize, usize) {
+    let mut site = github.clone();
+    site.asked = asked.to_vec();
+    site.types = types_of(ask);
+    let parts = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&parts);
+    let (heavy, never) = (heavy.to_vec(), never.to_vec());
+    let board = Board::default();
+    let (told, sent) = answering(
+        "board.work_items",
+        move |request| {
+            if operation_of(request) == "WorkItems" {
+                let words = question(request).1;
+                let part: Vec<u64> = (0..crate::reads_work_items::TICKETS)
+                    .filter(|at| words[format!("use{at}")] == "true")
+                    .map(|at| words[format!("n{at}")].as_str().expect("a word"))
+                    .map(|no| no.parse().expect("a number"))
+                    .collect();
+                seen.borrow_mut().push(part.clone());
+                let holds = |of: &[u64]| part.iter().any(|no| of.contains(no));
+                if holds(&never) || (part.len() > 1 && holds(&heavy)) {
+                    return Err(Error::TooLarge);
+                }
+            }
+            site.answer(request, 0)
+        },
+        || board.work_items(asked.iter().copied().map(number).collect(), ask.clone()),
+    );
+    let order: Vec<_> = told.iter().map(|(key, _)| format!("{key:?}")).collect();
+    let want: Vec<_> = asked
+        .iter()
+        .map(|no| format!("{:?}", number(*no)))
+        .collect();
+    assert_eq!(order, want, "one answer for each key, in the order asked");
+    let rows = Board::take_reports(&board)
+        .iter()
+        .map(|row| row.calls as usize)
+        .sum();
+    let parts = parts.borrow().clone();
+    (told, parts, sent.len(), rows)
+}
+
+/// Ten tickets with one event each past the two their labels need, all
+/// whole in one answer.
+fn ten_plain() -> GitHub {
+    let plain = |no| {
+        issue(
+            no,
+            vec![labeled(1, "epic"), labeled(2, "wide, name")],
+            vec![note(1)],
+        )
+    };
+    GitHub {
+        issues: (1..=10).map(plain).collect(),
+        ..Default::default()
     }
+}
+
+/// Where three tickets are too large for one answer each is asked alone,
+/// after the questions of the others: all ten are answered, and nothing is
+/// told as failed. One that is too large alone is told so, and the other
+/// nine stand.
+#[test]
+fn tickets_too_large_together_are_asked_one_by_one() {
+    let ask = board_ask(any_filter());
+    let asked: Vec<u64> = (1..=10).collect();
+    let site = ten_plain();
+    let (want, _) = together(&site, &asked, &ask);
+    let questions = [
+        vec![1, 2, 3],
+        vec![4, 5, 6],
+        vec![7, 8, 9],
+        vec![10],
+        vec![4],
+        vec![5],
+        vec![6],
+    ];
+    let (told, parts, _, rows) = weighed(&site, &asked, &ask, &[5], &[]);
+    assert_eq!(parts, questions);
+    assert_eq!(rows, 0, "nothing failed");
+    assert_eq!(format!("{told:#?}"), format!("{want:#?}"));
+    let (told, parts, _, rows) = weighed(&site, &asked, &ask, &[], &[5]);
+    assert_eq!(parts, questions);
+    let mut words_of = vec!["ok".to_string(); 10];
+    words_of[4] = said(Outcome::Unread(Unread::TooLarge));
+    assert_eq!((words(&told), rows), (words_of, 1));
+    // One key is one question, asked once.
+    let (told, parts, _, _) = weighed(&site, &[5], &ask, &[], &[5]);
+    assert_eq!(parts, [[5]]);
+    assert_eq!(words(&told), [said(Outcome::Unread(Unread::TooLarge))]);
+}
+
+/// The most questions ten tickets take: every one of them too large is
+/// thirteen, of the ninety nine requests a call may send, and each ticket
+/// is told as too large.
+#[test]
+fn ten_tickets_all_too_large_take_thirteen_requests() {
+    let asked: Vec<u64> = (1..=10).collect();
+    for (name, ask) in asks() {
+        let (told, parts, sent, _) = weighed(&ten_plain(), &asked, &ask, &[], &asked);
+        assert_eq!((parts.len(), sent), (4 + 9, 4 + 9), "{name}");
+        assert_eq!(
+            words(&told),
+            vec![said(Outcome::Unread(Unread::TooLarge)); 10],
+            "{name}"
+        );
+    }
+}
+
+/// Where every question of several is too large and the histories need more
+/// requests than the call has left, the call ends inside its bound and each
+/// ticket not reached is told `Unread(Cut)`, none left out.
+#[test]
+fn tickets_asked_one_by_one_end_honestly_at_the_requests_of_a_call() {
+    const HOST: usize = 100;
+    let mut ask = asks().swap_remove(2).1;
+    ask.history = Some(wit_site::Window::Whole(9_000));
+    let asked: Vec<u64> = (1..=10).collect();
+    // Nine tickets of ten pages and one of `last`.
+    let site = |last: usize| {
+        let long = |no: u64| {
+            let count = if no == 1 { last * 100 } else { 1_000 };
+            let mut events = vec![labeled(1, "epic"), labeled(2, "wide, name")];
+            events.extend((2..count).map(|at| event("ReopenedEvent", at + 1, json!({}))));
+            issue(no, events, Vec::new())
+        };
+        GitHub {
+            issues: (1..=10).map(long).collect(),
+            ..Default::default()
+        }
+    };
+    // Thirteen questions leave eighty six: six pages, and eight of ten.
+    let (told, parts, sent, _) = weighed(&site(6), &asked, &ask, &asked, &[]);
+    assert_eq!((parts.len(), sent), (13, HOST - 1));
+    let mut want = vec!["ok".to_string(); 10];
+    want[9] = said(Outcome::Unread(Unread::Cut));
+    assert_eq!(words(&told), want);
+    let (told, _, sent, _) = weighed(&site(7), &asked, &ask, &asked, &[]);
+    assert!(sent < HOST);
+    want[8] = want[9].clone();
+    assert_eq!(words(&told), want);
+}
+
+/// Ten tickets whole are held to the room of one answer: the greatest is
+/// cut first, for its own key, and the others stand.
+#[test]
+fn the_greatest_of_ten_tickets_is_cut_for_the_room_of_one_answer() {
+    let mut site = ten_plain();
+    let ask = board_ask(any_filter());
+    let asked: Vec<u64> = (1..=10).collect();
+    // The text stands three times: with its markers in the ticket and the
+    // blueprint, and once without.
+    for held in &mut site.issues {
+        held["body"] = "x".repeat(500_000).into();
+    }
+    let (told, ..) = weighed(&site, &asked, &ask, &asked, &[]);
+    assert_eq!(words(&told), ["ok"; 10]);
+    site.issues[6]["body"] = "x".repeat(1_500_000).into();
+    let (told, _, _, rows) = weighed(&site, &asked, &ask, &asked, &[]);
+    let mut want = vec!["ok".to_string(); 10];
+    want[6] = said(Outcome::Unread(Unread::Cut));
+    assert_eq!((words(&told), rows), (want, 0));
 }
 
 /// Asks no document serves, keys that are no numbers and more keys than
@@ -1064,4 +1533,151 @@ fn the_queue_asks_the_documents_of_a_move_for_the_unknown_kind_alone() {
         Board::default().open_work(bare, 50)
     });
     assert_eq!(operation_of(&sent[0]), "OpenWorkEvents");
+}
+
+/// A ticket that outgrows the room of one answer only by the older notes of
+/// its own document is cut then, and the others stand.
+#[test]
+fn a_ticket_that_grows_past_the_room_of_one_answer_is_cut_alone() {
+    let mut site = ten_plain();
+    let ask = wit_site::BoardAsk {
+        depth: world::Depth::All,
+        ..board_ask(any_filter())
+    };
+    let asked: Vec<u64> = (1..=10).collect();
+    let long = |id| {
+        let mut held = note(id);
+        held["body"] = "x".repeat(40_000).into();
+        held
+    };
+    // A note's text stands twice: a page of a hundred has room, 230 have
+    // none.
+    for (count, want) in [
+        (100, "ok".to_string()),
+        (230, said(Outcome::Unread(Unread::Cut))),
+    ] {
+        site.issues[6]["notes"] = (1..=count).map(long).collect();
+        let (told, ..) = weighed(&site, &asked, &ask, &[], &[]);
+        let mut words_of = vec!["ok".to_string(); 10];
+        words_of[6] = want;
+        assert_eq!(words(&told), words_of, "{count} notes");
+    }
+}
+
+/// Every standing document of the open work has a twin that takes the page
+/// size, and where its own page is too large the twin is asked: the items
+/// are the ones the standing page gives, the move of a ticket among them
+/// where the ask names it.
+#[test]
+fn a_page_too_large_is_asked_of_the_twin_that_carries_the_same() {
+    use wit_site::{HappenedKind as K, Window as W};
+    let changes = Some((world::ChangeStates::Open, W::Whole(20)));
+    let kinds = |kind| vec![(K::Marked, W::Whole(9)), (kind, W::Whole(9))];
+    let mut ticket = issue(
+        5,
+        vec![
+            labeled(1, "epic"),
+            labeled(2, "wide, name"),
+            event("TransferredEvent", 3, json!({})),
+        ],
+        vec![note(1)],
+    );
+    ticket["closers"] = json!([pull(31, "OPEN")]);
+    let mut twins = std::collections::BTreeSet::new();
+    for (by_kind, changes, standing, twin) in [
+        (vec![], None, "OpenWork", "OpenWorkNotes"),
+        (vec![], changes, "OpenWorkChanges", "OpenWorkChangesNotes"),
+        (
+            kinds(K::Closed),
+            None,
+            "OpenWorkEvents",
+            "OpenWorkEventsNotes",
+        ),
+        (
+            kinds(K::Closed),
+            changes,
+            "OpenWorkEventsChanges",
+            "OpenWorkEventsChangesNotes",
+        ),
+        (
+            kinds(K::Unknown),
+            None,
+            "OpenWorkEventsMoved",
+            "OpenWorkEventsNotesMoved",
+        ),
+        (
+            kinds(K::Unknown),
+            changes,
+            "OpenWorkEventsChangesMoved",
+            "OpenWorkEventsChangesNotesMoved",
+        ),
+    ] {
+        let ask = wit_site::BoardAsk {
+            history_by_kind: by_kind,
+            changes,
+            ..board_ask(any_filter())
+        };
+        let site = GitHub {
+            issues: vec![ticket.clone()],
+            types: types_of(&ask),
+            ..Default::default()
+        };
+        let read = |large: bool| {
+            let site = site.clone();
+            let (got, sent) = answering(
+                "board.open_work",
+                move |request| {
+                    let operation = operation_of(request);
+                    if large && operation == standing {
+                        return Err(Error::TooLarge);
+                    }
+                    let mut node = site.node(5, None, 1, None, false);
+                    // Each document answers what its own text selects.
+                    let text = &crate::corpus::document(&operation).expect("the text").text;
+                    let lists = node.as_object_mut().expect("a node");
+                    if !text.contains("events: timelineItems") {
+                        lists.remove("events");
+                    }
+                    if !text.contains("closedByPullRequestsReferences") {
+                        lists.remove("closedByPullRequestsReferences");
+                    }
+                    if !text.contains("TransferredEvent") {
+                        if let Some(nodes) = node["events"]["nodes"].as_array_mut() {
+                            nodes.retain(|e| e["__typename"] != "TransferredEvent");
+                        }
+                    }
+                    let mut repository = project(HERE);
+                    repository["issues"] = list(vec![node]);
+                    let whole = json!({ "data": { "repository": repository } });
+                    answered(200, &[], whole.to_string().as_bytes())
+                },
+                || Board::default().open_work(ask.clone(), 50),
+            );
+            let names: Vec<_> = sent.iter().map(operation_of).collect();
+            (got.expect("the queue").items, names)
+        };
+        let (want, asked) = read(false);
+        assert_eq!(asked, [standing]);
+        assert!(want[0].1.is_ok(), "{standing}: {:?}", want[0].1);
+        let (got, asked) = read(true);
+        assert_eq!(asked, [standing, twin]);
+        assert_eq!(format!("{got:#?}"), format!("{want:#?}"), "{twin}");
+        let events = &got[0].1.as_ref().expect("a ticket").ticket.history.items;
+        let moves = events
+            .iter()
+            .filter(|e| matches!(e.what, world::Happened::Unknown));
+        assert_eq!(
+            moves.count(),
+            usize::from(twin.ends_with("Moved")),
+            "{twin}"
+        );
+        twins.insert(twin);
+    }
+    let documents = crate::corpus::persisted().expect("the list");
+    let all: std::collections::BTreeSet<_> = documents
+        .iter()
+        .map(|document| document.name.as_str())
+        .filter(|name| name.starts_with("OpenWork") && name.contains("Notes"))
+        .collect();
+    assert_eq!(twins, all, "every twin of the open work");
 }

@@ -13,6 +13,14 @@ const RELEASE_PAGES_MAX: usize = 50;
 /// `Unread(Cut)`, never a part of it handed over as the whole.
 const TAG_PAGES_MAX: usize = 50;
 
+/// The check suites the one question of a branch's checks holds, and each
+/// page of the walk over them.
+const SUITES_PAGE: u64 = 100;
+
+/// The pages of the walk over the check suites, as many as hold
+/// [`SUITES_MAX`](crate::reads_graphql::SUITES_MAX).
+const SUITE_PAGES_MAX: u64 = crate::reads_graphql::SUITES_MAX / SUITES_PAGE;
+
 /// How the tags walk stopped short of the whole: a rule of the walk
 /// told as it stands, the moved count that asks the read once more, or
 /// a failed ask the tally already holds its row for.
@@ -78,6 +86,10 @@ fn read_tags_page(
     crate::reads_graphql::tags_page(body)
 }
 
+/// The changes of a question by number: the account asking, where the
+/// document asks it, and a slot for each number.
+type ByNumber = (Option<u64>, Vec<Slot<wit_site::ChangeDigest>>);
+
 impl CodeHost {
     /// The account asking, where the read is of the handle's own author:
     /// the id the document's viewer gives, an answer with none
@@ -99,7 +111,10 @@ impl CodeHost {
     /// another number fails the read `Unread(Inconsistent)`; a node that
     /// cannot be read whole fails it with its own word; the rest of the
     /// filter is held here ([`change_taken`]). The changes come in the
-    /// order of their numbers, each once.
+    /// order of their numbers, each once. Where the site gives the one
+    /// question no answer that a smaller one may get ([`ask_told`]), each
+    /// number is asked alone ([`CodeHost::change_alone`]): every change
+    /// has the same fields either way.
     fn changes_by_number(
         &self,
         filter: &wit_site::ChangeFilter,
@@ -113,15 +128,26 @@ impl CodeHost {
             numbers.push(self.asked_number("code_host", Some(no))?);
         }
         let me = matches!(filter.author, Some(world::Author::Me));
-        type ByNumber = (Option<u64>, Vec<Slot<wit_site::ChangeDigest>>);
         let (method, read): (&str, Reader<ByNumber>) = match (me, filter.bodies) {
             (false, false) => ("changes-numbers", read_pulls_by_number),
             (true, false) => ("changes-numbers-viewer", read_pulls_by_number),
             (false, true) => ("changes-numbers-bodies", read_pulls_by_number_bodies),
             (true, true) => ("changes-numbers-viewer-bodies", read_pulls_by_number_bodies),
         };
-        let (viewer, slots) =
-            self.read_asked("code_host", method, no_words(), Some(NO_PROJECT), read)?;
+        let (told, smaller) =
+            self.read_told("code_host", method, no_words(), Some(NO_PROJECT), read);
+        let alone = smaller && numbers.len() > 1;
+        let told = match alone {
+            true => numbers
+                .iter()
+                .try_fold((None, Vec::new()), |(_, mut slots), number| {
+                    let (viewer, slot) = self.change_alone(*number, read)?;
+                    slots.push(slot);
+                    Ok((viewer, slots))
+                }),
+            false => told,
+        };
+        let (viewer, slots) = told.map_err(|outcome| self.recorded("code_host", outcome))?;
         let viewer = self.viewer_asked(me, viewer)?;
         let mut taken: Vec<wit_site::ChangeDigest> = Vec::new();
         for (index, slot) in slots.into_iter().enumerate() {
@@ -140,8 +166,47 @@ impl CodeHost {
                 _ => return Err(self.recorded("code_host", Outcome::Unread(Unread::Malformed))),
             }
         }
+        let before = match alone {
+            true => 1 + numbers.len(),
+            false => 1,
+        };
+        let read = change_links::Read {
+            named: true,
+            ..of_list(before, room_beside(&taken))
+        };
+        list_settled(&mut self.links_asker(), taken.iter_mut().collect(), read)
+            .map_err(|outcome| self.recorded("code_host", outcome))?;
+        taken.retain(|change| change_taken(filter, viewer.as_deref(), change));
         taken.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
         self.within("code_host", taken, bound)
+    }
+
+    /// The asker of the questions for links.
+    fn links_asker(&self) -> IssueAsk {
+        IssueAsk {
+            port: "code_host",
+            caller: self.caller.clone(),
+        }
+    }
+
+    /// One change of several, asked alone (`PullByNumber`) and read as the
+    /// reader of them all reads it: its slot, beside the account asking.
+    fn change_alone(
+        &self,
+        number: u64,
+        read: Reader<ByNumber>,
+    ) -> Result<(Option<u64>, Slot<wit_site::ChangeDigest>), Outcome> {
+        let mut call = no_words();
+        call.variables = vec![("number".to_string(), number.to_string())];
+        let (viewer, slots) = self.read_met(
+            "code_host",
+            "changes-number-alone",
+            call,
+            Some(NO_PROJECT),
+            read,
+        )?;
+        let slot = slots.into_iter().next().unwrap_or(Slot::Absent);
+        Ok((viewer, slot))
     }
 
     /// The walk of the whole releases list: the first page as today,
@@ -255,6 +320,81 @@ impl CodeHost {
         }
         Ok(taken)
     }
+
+    /// The walk of all the check suites of the branch's head: the pages
+    /// of `BranchChecksPage` from the first, as many as the count needs,
+    /// and their runs folded as one list. Every page names the branch
+    /// asked, one head and no suite twice, and the suites are as many as the
+    /// count at the end; anything else is a head that moved between the
+    /// pages. The count may grow where every suite's id is above the one
+    /// before: a new suite has the highest id, so one that comes while the
+    /// pages are read stands behind them and the walk reads on to it. A
+    /// count that grows over suites in another order is a head that moved.
+    /// A count over
+    /// [`SUITES_MAX`](crate::reads_graphql::SUITES_MAX), or a list
+    /// still saying more at [`SUITE_PAGES_MAX`] pages, is `Unread(Cut)`:
+    /// never checks read from a part of the suites.
+    fn suites_walked(&self, branch: &str) -> Result<crate::reads_graphql::HeadChecks, Stopped> {
+        let mut pages: Vec<crate::reads_graphql::HeadPage> = Vec::new();
+        let mut seen: BTreeSet<u64> = BTreeSet::new();
+        let mut cursor: Option<String> = None;
+        let (mut grew, mut ordered) = (false, true);
+        loop {
+            let read = self
+                .read_words(
+                    "code_host",
+                    "branch-checks-page",
+                    tags_call(cursor.as_deref()),
+                    read_head_page,
+                )
+                .map_err(Stopped::Asked)?;
+            let page = match read {
+                Some((name, page)) if name == branch => {
+                    page.map_err(|why| Stopped::Rule(Outcome::Unread(why)))?
+                }
+                _ => return Err(Stopped::Drift),
+            };
+            let before = pages.last().unwrap_or(&page);
+            if before.head != page.head || before.total > page.total {
+                return Err(Stopped::Drift);
+            }
+            grew |= before.total < page.total;
+            for suite in &page.suites {
+                ordered &= seen.last().is_none_or(|last| last < suite);
+                if !seen.insert(*suite) {
+                    return Err(Stopped::Drift);
+                }
+            }
+            if grew && !ordered {
+                return Err(Stopped::Drift);
+            }
+            let (total, more, next) = (page.total, page.more, page.next.clone());
+            pages.push(page);
+            let malformed = Stopped::Rule(Outcome::Unread(Unread::Malformed));
+            let Some(more) = more else {
+                return Err(malformed);
+            };
+            if !more {
+                break;
+            }
+            if seen.len() as u64 >= total {
+                return Err(Stopped::Drift);
+            }
+            if pages.len() as u64 >= SUITE_PAGES_MAX {
+                return Err(Stopped::Rule(Outcome::Unread(Unread::Cut)));
+            }
+            let next = next.ok_or(malformed)?;
+            crate::routes::check_value("cursor", &next)
+                .map_err(|_| Stopped::Rule(Outcome::Refused(Refusal::Invalid)))?;
+            cursor = Some(next);
+        }
+        if pages.last().map(|page| page.total) != Some(seen.len() as u64) {
+            return Err(Stopped::Drift);
+        }
+        let first = pages.remove(0);
+        crate::reads_graphql::head_checks(first, pages)
+            .map_err(|why| Stopped::Rule(Outcome::Unread(why)))
+    }
 }
 
 impl wit_site::GuestCodeHost for CodeHost {
@@ -358,8 +498,11 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// port call in flight), and the list is read to its end by the
     /// realm half ([`crate::reads_changes::changes`]): every page's
     /// count the same, every change number once, the walk ending where
-    /// the count is met, ten pages at most, the bound cutting what the
-    /// caller will not take. A change that cannot be read whole is no
+    /// the count is met, a thousand changes at most, the bound cutting
+    /// what the caller will not take. A page the site gives no answer to, or
+    /// one too large, is asked again on the list's twin: a smaller page of a
+    /// list with bodies, and of a list without them a page that gives no
+    /// merge state and no size. A change that cannot be read whole is no
     /// answer, fail closed. The filter is kept: what the pulls list
     /// cannot carry is refused before any request
     /// ([`change_filter_carried`]), and a list the site filtered that
@@ -381,6 +524,11 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// each number answered the one asked or the read
     /// `Unread(Inconsistent)`; a number the site holds not is no change
     /// taken.
+    ///
+    /// Once the list is read, a change of more links than its page gave is
+    /// asked for the rest ([`list_settled`]). One that is not whole then is
+    /// left out, beside its word in the log; one whose branch is in the
+    /// repository cuts the read instead.
     fn changes(
         &self,
         filter: wit_site::ChangeFilter,
@@ -409,20 +557,29 @@ impl wit_site::GuestCodeHost for CodeHost {
             ),
         };
         let filtered = filtered_by_the_component(&filter);
-        let mut asker = IssueAsk {
-            port: "code_host",
-            caller: self.caller.clone(),
-        };
+        let mut asker = self.links_asker();
+        let mut asker = change_links::Counting::of(&mut asker);
+        let mut asking: Option<String> = None;
         let mut keeps = |viewer: Option<&str>, change: &wit_site::ChangeDigest| -> bool {
+            if asking.is_none() {
+                asking = viewer.map(str::to_string);
+            }
             !filtered || change_taken(&filter, viewer, change)
         };
-        let changes = crate::reads_changes::changes(
+        let mut changes = crate::reads_changes::changes(
             &mut asker, operation, &filter, me, bound, read, &mut keeps,
         )
         .map_err(|outcome| self.recorded("code_host", outcome))?;
         if !filtered && !all_asked(&filter, &changes) {
             return Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)));
         }
+        let read = of_list(asker.asked, room_beside(&changes));
+        list_settled(&mut asker, changes.iter_mut().collect(), read)
+            .map_err(|outcome| self.recorded("code_host", outcome))?;
+        changes.retain(|change| {
+            !change_links::marked(change)
+                && (!filtered || change_taken(&filter, asking.as_deref(), change))
+        });
         self.within("code_host", changes, bound)
     }
 
@@ -624,7 +781,13 @@ impl wit_site::GuestCodeHost for CodeHost {
 
     /// A served persisted read: the body names `BranchChecks` and gives
     /// no variable, and the 2xx answer reads into the branch's head
-    /// beside its checks, None when the site holds no such branch. The
+    /// beside its checks, None when the site holds no such branch. That
+    /// one question holds a hundred check suites. Where the head has more
+    /// they are walked ([`CodeHost::suites_walked`]), once more from the
+    /// first page where the head moved between two of them, and then
+    /// `Unread(Inconsistent)`; more than
+    /// [`SUITES_MAX`](crate::reads_graphql::SUITES_MAX) are `Unread(Cut)`
+    /// from the count of the first answer, with nothing more asked. The
     /// document requires a check name, so every check of a branch (no
     /// name) cannot be asked: `Refused(Unsupported)`, recorded, before
     /// any request (the factory's document change, an optional check
@@ -647,12 +810,27 @@ impl wit_site::GuestCodeHost for CodeHost {
         self.asked_ref("code_host", "branch-checks", prefix, &branch)?;
         let words = no_words();
         let Some((answered, read)) =
-            self.read_words("code_host", "branch-checks", words, read_branch_checks)?
+            self.read_words("code_host", "branch-checks", words, read_head_page)?
         else {
             return Ok(None);
         };
-        let held = self.held("code_host", branch.as_str(), answered.as_str(), read)?;
-        Ok(Some(held))
+        let page = self.held("code_host", branch.as_str(), answered.as_str(), read)?;
+        let total = page.total;
+        let walked = match crate::reads_graphql::head_checks(page, Vec::new()) {
+            Err(Unread::Cut) if total > SUITES_PAGE => match self.suites_walked(&branch) {
+                Err(Stopped::Drift) => self.suites_walked(&branch),
+                walked => walked,
+            },
+            read => read.map_err(|why| Stopped::Rule(Outcome::Unread(why))),
+        };
+        match walked {
+            Ok(checks) => Ok(Some(checks)),
+            Err(Stopped::Drift) => {
+                Err(self.recorded("code_host", Outcome::Unread(Unread::Inconsistent)))
+            }
+            Err(Stopped::Rule(outcome)) => Err(self.recorded("code_host", outcome)),
+            Err(Stopped::Asked(outcome)) => Err(outcome),
+        }
     }
 
     /// A served persisted read: the body names `Tags`, and the whole
@@ -841,16 +1019,27 @@ impl wit_site::GuestCodeHost for CodeHost {
         let Some(words) = instance() else {
             return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
         };
-        let mut asker = IssueAsk {
-            port: "code_host",
-            caller: self.caller.clone(),
-        };
+        let mut asker = self.links_asker();
         let mut host = |operation: &str, call: Call| {
             let (route, call) = super::tickets::delta_words(operation, call);
             asker.ask(&route, call)
         };
-        crate::reads_delta::changes(&mut host, &words, from.as_deref(), bound)
-            .map_err(|outcome| self.recorded("code_host", outcome))
+        let mut host = change_links::Counting::of(&mut host);
+        let mut delta = crate::reads_delta::changes(&mut host, &words, from.as_deref(), bound)
+            .map_err(|outcome| self.recorded("code_host", outcome))?;
+        let comments: usize = delta
+            .comments
+            .iter()
+            .map(|(_, comment)| held(comment))
+            .sum();
+        let room = room_beside(&delta.changes).saturating_sub(comments);
+        let read = of_list(host.asked, room);
+        list_settled(&mut host, delta.changes.iter_mut().collect(), read)
+            .map_err(|outcome| self.recorded("code_host", outcome))?;
+        // A change left out is passed by the cursor and given to no one;
+        // the comments on it are given.
+        delta.changes.retain(|change| !change_links::marked(change));
+        Ok(delta)
     }
 
     /// A sink: the component answers the request that fetches the

@@ -19,7 +19,8 @@
       "OpenWorkEventsChangesMoved",
       "OpenWorkEventsNotesMoved",
       "OpenWorkEventsChangesNotesMoved",
-      "IssueEventsLastMoved"
+      "IssueEventsLastMoved",
+      "ChangeCloses"
     ]
   },
   "served": [

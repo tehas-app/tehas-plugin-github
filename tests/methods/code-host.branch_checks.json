@@ -1,9 +1,11 @@
 {
   "name": "code-host.branch_checks",
   "reads": [
-    "BranchChecks"
+    "BranchChecks",
+    "BranchChecksPage"
   ],
   "entry_rows": [
-    "code_host.branch-checks"
+    "code_host.branch-checks",
+    "code_host.branch-checks-page"
   ]
 }

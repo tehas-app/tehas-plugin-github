@@ -1839,3 +1839,372 @@ fn the_activity_requests_carry_the_number_and_hold_the_answer_to_it() {
     assert_eq!(operation, "PullEventsLast");
     assert_eq!(given, words(&[("number", "40")]));
 }
+
+/// The head the check laws ask of.
+const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// One check suite of `app`, holding one finished run of the name asked
+/// where `run` gives its end and the hour it began; a suite of GitHub
+/// Actions is a run of `workflow` on a push.
+fn suite(id: u64, app: &str, workflow: u64, run: Option<(&str, u64)>) -> serde_json::Value {
+    let runs: Vec<_> = run
+        .iter()
+        .map(|(end, hour)| {
+            serde_json::json!({"databaseId": 1_000_000 + id, "name": "verify",
+                "status": "COMPLETED", "conclusion": end,
+                "startedAt": format!("2026-11-26T{hour:02}:00:00Z")})
+        })
+        .collect();
+    let ran = (app == "github-actions")
+        .then(|| serde_json::json!({"event": "push", "workflow": {"databaseId": workflow}}));
+    serde_json::json!({"databaseId": id,
+        "app": {"databaseId": app.len(), "slug": app}, "workflowRun": ran,
+        "checkRuns": {"totalCount": runs.len(), "nodes": runs}})
+}
+
+/// A suite of another App with no run of the name asked.
+fn other(id: u64) -> serde_json::Value {
+    suite(id, "other-app", 0, None)
+}
+
+/// The answer of one page of `all` as the site gives it to a question of
+/// the checks. It is the site's own way with a filter that this law keeps:
+/// where the document filters the check suites by a check's name, no suite
+/// of GitHub Actions is listed.
+fn suites_page(all: &[serde_json::Value], head: &str, request: &Outbound) -> serde_json::Value {
+    let (operation, words) = question(request);
+    let document = crate::corpus::document(&operation).expect("a persisted document");
+    let args = document
+        .text
+        .split("checkSuites(")
+        .nth(1)
+        .expect("the suites are asked");
+    // The suites' own words end where their fields begin.
+    let args = args.split(") { totalCount").next().unwrap_or_default();
+    let all: Vec<_> = all
+        .iter()
+        .filter(|suite| !args.contains("checkName") || suite["app"]["slug"] != "github-actions")
+        .cloned()
+        .collect();
+    let (nodes, more, next) = part(&all, &words, "after", 100);
+    let mut suites = serde_json::json!({"totalCount": all.len(), "nodes": nodes});
+    if args.contains("$after") {
+        suites["pageInfo"] = serde_json::json!({"hasNextPage": more, "endCursor": next});
+    }
+    serde_json::json!({"data": {"repository": {"ref": {"name": "main",
+        "prefix": "refs/heads/", "target": {"__typename": "Commit", "oid": head,
+            "checkSuites": suites,
+            "status": {"contexts": [{"context": "verify", "state": "SUCCESS"}]}}}}}})
+}
+
+/// The checks of `main` read through the whole read, over `site`, with the
+/// requests it made and the rows it left on the tally.
+fn checks_over(
+    site: impl FnMut(&Outbound) -> Result<Answer, Error> + 'static,
+) -> (
+    Result<(String, wit_site::Checks), wit_site::Outcome>,
+    usize,
+    usize,
+) {
+    let handle = CodeHost::default();
+    let (got, asked) = answering("code-host.branch_checks", site, || {
+        handle.branch_checks("main".to_string(), Some("verify".to_string()))
+    });
+    let got = got.map(|checks| checks.expect("the branch stands"));
+    (got, asked.len(), CodeHost::take_reports(&handle).len())
+}
+
+/// The site of one standing head with these suites.
+fn head_of(all: Vec<serde_json::Value>) -> impl FnMut(&Outbound) -> Result<Answer, Error> {
+    move |request| sent(suites_page(&all, HEAD, request).to_string().into_bytes())
+}
+
+fn overall_of(got: Result<(String, wit_site::Checks), wit_site::Outcome>) -> world::Overall {
+    got.expect("the checks read").1.overall
+}
+
+/// A red run that stands behind a hundred other suites is a fail, and so
+/// is a red one on the second page beside a green one of its name on the
+/// first; the status contexts, which every page repeats, stand once.
+#[test]
+fn a_red_check_past_the_first_hundred_suites_is_a_fail() {
+    let red = suite(500, "github-actions", 7, Some(("FAILURE", 10)));
+    let mut all: Vec<_> = (1..=100).map(other).collect();
+    all.push(red.clone());
+    let (got, asked, _) = checks_over(head_of(all.clone()));
+    let (head, checks) = got.expect("all the suites");
+    assert_eq!(head, HEAD);
+    assert!(matches!(checks.overall, world::Overall::Fail));
+    assert_eq!(checks.runs.len(), 2, "the red run and the one status");
+    assert_eq!(asked, 3, "the first question, and the two pages");
+    all[3] = suite(4, "third-app", 0, Some(("SUCCESS", 11)));
+    let (got, _, _) = checks_over(head_of(all));
+    assert!(matches!(overall_of(got), world::Overall::Fail));
+}
+
+/// A red check of GitHub Actions reads as red through the whole read, on
+/// one page and past it, on a site that lists no suite of GitHub Actions
+/// where the suites are filtered by a check's name.
+#[test]
+fn a_red_check_of_github_actions_reads_red_through_the_whole_read() {
+    for (before, after) in [(0, 0), (20, 20), (150, 0), (150, 80)] {
+        let all = (1..=before)
+            .map(other)
+            .chain([suite(500, "github-actions", 7, Some(("FAILURE", 10)))])
+            .chain((501..501 + after).map(other))
+            .collect();
+        let (got, _, _) = checks_over(head_of(all));
+        assert!(
+            matches!(overall_of(got), world::Overall::Fail),
+            "{before} suites before it and {after} after"
+        );
+    }
+}
+
+/// The runs of all the pages are folded together: the newest run of one
+/// workflow and event counts, on whichever page its suite stands.
+#[test]
+fn the_runs_of_all_the_suites_pages_fold_as_one_list() {
+    for (first, last, green) in [("FAILURE", "SUCCESS", true), ("SUCCESS", "FAILURE", false)] {
+        // The older run on the first page and the newer on the second, and
+        // the other way about.
+        for (early, late) in [(10, 11), (11, 10)] {
+            let ends = if early < late {
+                (first, last)
+            } else {
+                (last, first)
+            };
+            let all = [suite(1, "github-actions", 7, Some((ends.0, early)))]
+                .into_iter()
+                .chain((2..=120).map(other))
+                .chain([suite(500, "github-actions", 7, Some((ends.1, late)))])
+                .collect();
+            let (got, _, _) = checks_over(head_of(all));
+            let (_, checks) = got.expect("all the suites");
+            assert_eq!(checks.runs.len(), 2, "one run and the one status");
+            assert_eq!(matches!(checks.overall, world::Overall::Pass), green);
+        }
+    }
+}
+
+/// What the checks of a head cost: one request for up to a hundred
+/// suites, and past them the pages the count needs after it. More than a
+/// thousand are cut from the first answer's count.
+#[test]
+fn the_checks_of_a_branch_ask_the_pages_the_count_needs() {
+    for (count, requests) in [(0, 1), (1, 1), (100, 1), (101, 3), (300, 4), (1000, 11)] {
+        let (got, asked, rows) = checks_over(head_of((1..=count).map(other).collect()));
+        assert!(matches!(overall_of(got), world::Overall::Pass), "{count}");
+        assert_eq!((asked, rows), (requests, 0), "{count} suites");
+    }
+    let (got, asked, rows) = checks_over(head_of((1..=1001).map(other).collect()));
+    assert!(matches!(&got, Err(why) if unread_as(why, Unread::Cut)));
+    assert_eq!((asked, rows), (1, 1), "cut with nothing more asked");
+}
+
+/// A head that moves between two pages stops the walk, and
+/// the read is made once more from its first page; one that moves again is
+/// `Unread(Inconsistent)`, recorded once.
+#[test]
+fn a_head_that_moves_between_two_pages_is_read_once_more() {
+    let moved = "fedcba9876543210fedcba9876543210fedcba98";
+    let red = || suite(500, "github-actions", 7, Some(("FAILURE", 10)));
+    let all: Vec<_> = (1..=150).map(other).chain([red()]).collect();
+    // The head moves for good at the third question, the second page.
+    let pages = all.clone();
+    let mut turn = 0;
+    let (got, asked, rows) = checks_over(move |request| {
+        turn += 1;
+        let head = if turn < 3 { HEAD } else { moved };
+        sent(suites_page(&pages, head, request).to_string().into_bytes())
+    });
+    let (head, checks) = got.expect("the second walk stands");
+    assert_eq!(head, moved);
+    assert!(matches!(checks.overall, world::Overall::Fail));
+    assert_eq!((asked, rows), (5, 0));
+    // The head moves at every question.
+    let pages = all.clone();
+    let mut turn = 0;
+    let (got, asked, rows) = checks_over(move |request| {
+        turn += 1;
+        let head = format!("{turn:040x}");
+        sent(suites_page(&pages, &head, request).to_string().into_bytes())
+    });
+    assert!(matches!(&got, Err(why) if unread_as(why, Unread::Inconsistent)));
+    assert_eq!((asked, rows), (5, 1));
+    // The branch is another one's, or a suite stands on two pages.
+    for fault in ["other", "twice"] {
+        let pages = all.clone();
+        let (got, _, rows) = checks_over(move |request| {
+            let mut page = suites_page(&pages, HEAD, request);
+            let at = &mut page["data"]["repository"]["ref"];
+            if question(request).1["after"].is_string() {
+                match fault {
+                    "other" => at["name"] = "trunk".into(),
+                    _ => at["target"]["checkSuites"]["nodes"][0] = pages[0].clone(),
+                }
+            }
+            sent(page.to_string().into_bytes())
+        });
+        assert!(
+            matches!(&got, Err(why) if unread_as(why, Unread::Inconsistent)),
+            "{fault}"
+        );
+        assert_eq!(rows, 1);
+    }
+}
+
+/// A list still saying more after ten pages is cut, never a verdict from
+/// the suites read so far.
+#[test]
+fn a_suites_list_that_never_ends_is_cut() {
+    let mut turn = 0u64;
+    let (got, asked, rows) = checks_over(move |request| {
+        turn += 1;
+        let nodes: Vec<_> = (0..100u64).map(|n| other(turn * 100 + n)).collect();
+        let short: Vec<_> = nodes.iter().take(20).cloned().collect();
+        let mut page = suites_page(&nodes, HEAD, request);
+        let paged = question(request).0 == "BranchChecksPage";
+        page["data"]["repository"]["ref"]["target"]["checkSuites"] = serde_json::json!({
+            "totalCount": 900, "nodes": if paged { short } else { nodes },
+            "pageInfo": {"hasNextPage": true, "endCursor": format!("c{turn}")}});
+        sent(page.to_string().into_bytes())
+    });
+    assert!(matches!(&got, Err(why) if unread_as(why, Unread::Cut)));
+    assert_eq!((asked, rows), (11, 1), "the first question and ten pages");
+}
+
+/// An answer with errors beside its data, as the site gives one whose
+/// question outgrew its limits, is no answer, on the first question and on
+/// a later page: never a pass, never a head with no checks.
+#[test]
+fn checks_beside_errors_are_never_read_as_whole() {
+    for (count, at) in [(3, 1), (150, 1), (150, 2), (150, 3)] {
+        let all: Vec<_> = (1..=count).map(other).collect();
+        let mut turn = 0;
+        let (got, asked, rows) = checks_over(move |request| {
+            turn += 1;
+            let mut page = suites_page(&all, HEAD, request);
+            if turn == at {
+                page["errors"] = serde_json::json!([{
+                    "message": "Resource limits for this query exceeded."}]);
+            }
+            sent(page.to_string().into_bytes())
+        });
+        assert!(
+            matches!(&got, Err(why) if unread_as(why, Unread::Malformed)),
+            "{count} suites, question {at}: {:?}",
+            got.map(|(_, checks)| checks.runs.len())
+        );
+        assert_eq!((asked, rows), (at, 1));
+    }
+}
+
+/// Check suites that come while the pages are read stand behind the ones
+/// read, so the walk reads on to the end of the longer list, a red one of
+/// them too. A count that falls, or suites out of their order beside a
+/// count that grows, is a list that moved: read once more, and then
+/// inconsistent.
+#[test]
+fn suites_that_come_while_the_pages_are_read_are_read_too() {
+    let green = || suite(1, "github-actions", 7, Some(("SUCCESS", 9)));
+    let red = || suite(500, "github-actions", 7, Some(("FAILURE", 10)));
+    type Grown = fn(u64) -> usize;
+    let site = |grown: Grown, disorder: bool| {
+        let mut all: Vec<_> = [green()].into_iter().chain((2..=250).map(other)).collect();
+        all.push(red());
+        if disorder {
+            all.swap(3, 240);
+        }
+        let mut turn = 0;
+        move |request: &Outbound| {
+            turn += 1;
+            let now = &all[..grown(turn)];
+            sent(suites_page(now, HEAD, request).to_string().into_bytes())
+        }
+    };
+    // The first question, then three pages: the last holds the red run.
+    let (got, asked, rows) =
+        checks_over(site(|turn| [248, 249, 250, 251][turn as usize - 1], false));
+    assert!(matches!(overall_of(got), world::Overall::Fail));
+    assert_eq!((asked, rows), (4, 0), "one walk");
+    let moved: [(Grown, bool); 2] = [
+        (|turn| 251 - turn as usize, false),
+        (|turn| 240 + turn as usize, true),
+    ];
+    for (grown, disorder) in moved {
+        let (got, _, rows) = checks_over(site(grown, disorder));
+        assert!(matches!(&got, Err(why) if unread_as(why, Unread::Inconsistent)));
+        assert_eq!(rows, 1);
+    }
+    // More than a read takes is the cut, though the first page counted less.
+    let (got, _, _) = checks_over(|request: &Outbound| {
+        let all: Vec<_> = (1..=1001).map(other).collect();
+        let first = question(request).1["after"].is_null();
+        let now = if first { &all[..999] } else { &all[..] };
+        sent(suites_page(now, HEAD, request).to_string().into_bytes())
+    });
+    assert!(matches!(&got, Err(why) if unread_as(why, Unread::Cut)));
+}
+
+/// The changes read by their numbers are cut with one of fifty one links.
+#[test]
+fn the_changes_by_number_are_cut_with_one_of_many_links() {
+    let node = |n: u64| {
+        let mut node = change_by(number_node(21), if n == 2 { OTHER } else { OWN });
+        node["number"] = n.into();
+        node["url"] = format!("https://github.com/acme/widget/pull/{n}").into();
+        node
+    };
+    let body = by_number_answer(
+        None,
+        &[(0, node(1)), (1, many_links(node(2), 7001)), (2, node(3))],
+        None,
+    );
+    let filter = wit_site::ChangeFilter {
+        numbers: vec!["1".to_string(), "2".to_string(), "3".to_string()],
+        ..change_filter(world::ChangeStates::All)
+    };
+    let site = move |request: &Outbound| match question(request).0.as_str() {
+        "PullsByNumber" => answered(200, &[], &body),
+        _ => Err(Error::Refused(Rule::Route)),
+    };
+    let (got, _) = answering("code-host.changes", site, || {
+        CodeHost::default().changes(filter, 100)
+    });
+    assert!(matches!(
+        got,
+        Err(wit_site::Outcome::Unread(world::Unread::Cut))
+    ));
+}
+
+/// The changes read by their numbers are cut with one of a hundred and one labels.
+#[test]
+fn the_changes_by_number_are_cut_with_one_of_many_labels() {
+    let node = |n: u64| {
+        let mut node = change_by(number_node(21), if n == 2 { OTHER } else { OWN });
+        node["number"] = n.into();
+        node["url"] = format!("https://github.com/acme/widget/pull/{n}").into();
+        node
+    };
+    let body = by_number_answer(
+        None,
+        &[(0, node(1)), (1, many_labels(node(2), 7001)), (2, node(3))],
+        None,
+    );
+    let filter = wit_site::ChangeFilter {
+        numbers: vec!["1".to_string(), "2".to_string(), "3".to_string()],
+        ..change_filter(world::ChangeStates::All)
+    };
+    let site = move |request: &Outbound| match question(request).0.as_str() {
+        "PullsByNumber" => answered(200, &[], &body),
+        _ => Err(Error::Refused(Rule::Route)),
+    };
+    let (got, _) = answering("code-host.changes", site, || {
+        CodeHost::default().changes(filter, 100)
+    });
+    assert!(matches!(
+        got,
+        Err(wit_site::Outcome::Unread(world::Unread::Cut))
+    ));
+}

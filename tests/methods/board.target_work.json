@@ -2,10 +2,12 @@
   "name": "board.target_work",
   "reads": [
     "BoardTarget",
-    "BoardTargetClosers"
+    "BoardTargetClosers",
+    "ChangeCloses"
   ],
   "entry_rows": [
     "board.target-work",
-    "board.target-work-closers"
+    "board.target-work-closers",
+    "board.change-links"
   ]
 }

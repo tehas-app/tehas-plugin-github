@@ -3,11 +3,13 @@
   "reads": [
     "issues.get",
     "tickets.notes",
-    "IssueCommentEdits"
+    "IssueCommentEdits",
+    "IssueCommentEditsPage"
   ],
   "entry_rows": [
     "blueprints.comments",
     "blueprints.blueprint-notes",
-    "blueprints.comments-edits"
+    "blueprints.comments-edits",
+    "blueprints.comments-edits-page"
   ]
 }

@@ -4,12 +4,14 @@
     "issues.get",
     "BodyEdit",
     "tickets.notes",
-    "IssueCommentEdits"
+    "IssueCommentEdits",
+    "IssueCommentEditsPage"
   ],
   "entry_rows": [
     "blueprints.blueprint",
     "blueprints.blueprint-edit",
     "blueprints.blueprint-notes",
-    "blueprints.blueprint-comment-edits"
+    "blueprints.blueprint-comment-edits",
+    "blueprints.comments-edits-page"
   ]
 }
