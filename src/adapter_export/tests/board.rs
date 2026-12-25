@@ -7768,18 +7768,29 @@ fn name_the_widget() {
     });
 }
 
+/// The one read that passes a change of the repository which is too large to
+/// be read whole. Nothing is started or merged by it, and the list goes on.
+const PASSES_TOO_LARGE: &str = "code-host.delta";
+
 /// Every read that lists changes gives one whose branch is in the repository
 /// whole, whoever opened it. Where it has more links than are read, or its
 /// question has no answer, the list is cut, or the ticket that holds the
-/// change says so: no answer comes without it.
+/// change says so: no answer comes without it. The delta alone answers
+/// without one of more links than are read, and names it in the log.
 #[test]
 fn no_read_that_lists_changes_answers_without_one_of_the_repository() {
     for (method, call) in LISTS_CHANGES {
         name_the_widget();
         for by in [OWN, MEMBER] {
             for (links, whole) in [(50, true), (51, true), (501, false)] {
+                crate::wit_shell::told_lines();
                 let (got, _) = answering(method, lists_site(by, links, || None), call);
                 match whole {
+                    false if method == PASSES_TOO_LARGE => {
+                        assert_eq!(got[0].as_ref().expect(method), &[]);
+                        let lines = crate::wit_shell::told_lines();
+                        assert_eq!(lines, ["changes left out: 1 (more than 500 links: #2)"]);
+                    }
                     true => {
                         let changes = got[0].as_ref().expect(method);
                         assert_eq!(changes, &[("2".to_string(), links as usize)], "{method}");
@@ -7829,7 +7840,7 @@ fn no_read_that_lists_changes_fails_for_one_from_a_fork() {
 /// Where the branch of a change is decides alone, in every read that lists
 /// changes and for labels as for links: neither who opened it nor that
 /// nobody is named for it keeps a change from a fork or leaves one of the
-/// repository out.
+/// repository out, but for the delta, which passes any that is too large.
 #[test]
 fn where_the_branch_is_decides_alone_in_every_read_that_lists_changes() {
     let cases = [
@@ -7844,7 +7855,7 @@ fn where_the_branch_is_decides_alone_in_every_read_that_lists_changes() {
             crate::wit_shell::told_lines();
             let (got, _) = answering(method, lists_site(by, links, || None), call);
             let lines = crate::wit_shell::told_lines().join("|");
-            if by_fork(by) {
+            if by_fork(by) || method == PASSES_TOO_LARGE {
                 assert_eq!(got[0].as_ref().expect(method), &[], "{method}, {by}");
                 assert!(got.iter().all(Result::is_ok), "{method}, {by}: {got:?}");
                 assert!(lines.contains("changes left out: 1 ("), "{method}: {lines}");
@@ -8324,8 +8335,9 @@ fn one_ticket_never_answers_without_a_change_of_the_repository() {
 
 /// A list that says a ticket or the whole of it is cut, and then a read of
 /// the same one by its number, by a new handle that knows nothing of the
-/// first: no answer comes without a change whose branch is in the
-/// repository, whether its links are given in the second or not.
+/// first: no answer by number comes without a change whose branch is in the
+/// repository, whether its links are given in the second or not, also after
+/// the delta passed it.
 #[test]
 fn a_read_by_number_after_a_cut_list_never_answers_without_the_change() {
     name_the_widget();
@@ -8335,7 +8347,8 @@ fn a_read_by_number_after_a_cut_list_never_answers_without_the_change() {
         for (by, links) in [(OWN, 51), (OWN, 501), (MEMBER, 51), (MEMBER, 501)] {
             for (nth, (list, call)) in LISTS_CHANGES.into_iter().enumerate() {
                 let (first, _) = answering(list, lists_site(by, links, told), call);
-                assert!(first[0].is_err(), "{list}: {first:?}");
+                let passes = list == PASSES_TOO_LARGE && links == 501;
+                assert_eq!(first[0].is_err(), !passes, "{list}: {first:?}");
                 // Each list stands before every read by number in turn.
                 let at = (nth + turn) % ONE_BY_NUMBER.len();
                 pairs.insert((nth, at));

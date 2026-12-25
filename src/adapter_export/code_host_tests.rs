@@ -2322,8 +2322,9 @@ fn the_changes_of_a_named_account_stand_beside_anothers_of_many_labels() {
     );
 }
 
-/// The delta of the changes answers the changes beside one of
-/// fifty one links.
+/// The delta of the changes answers the changes beside one of fifty one
+/// links whose question is refused: those before it, and with the next call
+/// those behind it.
 #[test]
 fn the_change_delta_stands_beside_one_of_many_links() {
     name_the_project();
@@ -2344,10 +2345,14 @@ fn the_change_delta_stands_beside_one_of_many_links() {
         }
     };
     let (got, _) = answering("code-host.delta", site, || {
-        CodeHost::default().delta(None, 10)
+        let first = CodeHost::default().delta(None, 10)?;
+        let from = Some(first.next.clone());
+        Ok::<_, world::Outcome>((first, CodeHost::default().delta(from, 10)?))
     });
-    let got = got.expect("the changes beside it");
-    assert_eq!(listed(&got.changes), ["1", "3"]);
+    let (first, second) = got.expect("the changes beside it");
+    assert_eq!(listed(&first.changes), ["1"]);
+    assert_eq!(listed(&second.changes), ["3"]);
+    assert!(first.more && !second.more);
 }
 
 /// The delta of the changes answers the changes beside one of
@@ -2798,10 +2803,10 @@ fn the_log_says_why_a_change_was_left_out() {
     assert!(!long[0].contains("could not be read"), "{long:?}");
 }
 
-/// The first question for links comes after every other request of the
-/// changes delta: its pages, its comments and the changes it asks alone.
+/// The questions for links come right behind the pages of the changes delta
+/// and before its comments.
 #[test]
-fn the_change_delta_asks_for_links_after_its_comments() {
+fn the_change_delta_asks_for_links_before_its_comments() {
     name_the_project();
     let nodes: Vec<_> = of_links(&[(OWN, 1), (OTHER, 51), (OTHER, 51)])
         .into_iter()
@@ -2830,8 +2835,22 @@ fn the_change_delta_asks_for_links_after_its_comments() {
     let got = got.expect("the delta").changes;
     let links: Vec<_> = got.iter().map(|change| change.closes.len()).collect();
     assert_eq!(links, [1, 51, 51]);
-    assert_eq!(links_asked(&asked), [2, 3]);
-    assert!(asked.len() > 3, "no comments were asked");
+    let asked: Vec<_> = asked
+        .iter()
+        .map(|request| match request.path == "/graphql" {
+            true => super::tests::question(request).0,
+            false => "comments".to_string(),
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            "DeltaPullsOldest",
+            "ChangeCloses",
+            "ChangeCloses",
+            "comments"
+        ]
+    );
 }
 
 /// A change from a fork of more labels than its list gives is left out of a
@@ -2953,8 +2972,8 @@ fn an_answer_of_links_that_does_not_add_up_leaves_the_change_out() {
 }
 
 /// Every request of a read counts before the questions for links: the
-/// changes of several numbers each asked alone, and the changes the delta
-/// asks for behind its comments.
+/// changes of several numbers each asked alone. In the delta they come first,
+/// however many changes it asks for behind its comments.
 #[test]
 fn every_request_of_a_read_counts_before_the_questions_for_links() {
     name_the_project();
@@ -2983,7 +3002,7 @@ fn every_request_of_a_read_counts_before_the_questions_for_links() {
     assert!(cut(&got), "{got:?}");
     assert_eq!((links_asked(&asked).len(), asked.len()), (0, 11));
     // The delta's page, its comments, and one change for each comment.
-    for (comments, whole) in [(6, 1), (7, 0)] {
+    for comments in [6, 7, 20] {
         let mut node = of_links(&[(OTHER, 51)]).remove(0);
         node["body"] = "b".into();
         let instance = instance().expect("the project");
@@ -3020,11 +3039,8 @@ fn every_request_of_a_read_counts_before_the_questions_for_links() {
             CodeHost::default().delta(None, 100)
         });
         let got = got.expect("the delta");
-        assert_eq!(
-            (got.changes.len(), links_asked(&asked).len()),
-            (whole, whole)
-        );
-        assert_eq!(asked.len(), 2 + comments + whole);
+        assert_eq!(got.changes[0].closes.len(), 51);
+        assert_eq!(asked.len(), 3 + comments);
     }
 }
 

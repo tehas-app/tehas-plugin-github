@@ -42,6 +42,11 @@ is in the repository is never left out: the list, or the ticket it
 belongs to, then says that it is incomplete, and does not pass for a
 whole one.
 
+The read of what changed among the pull requests since the last one
+leaves out a pull request of the repository too, where it closes more
+than five hundred issues or has more than a hundred labels: the log
+names it, and the comments on it are given.
+
 An issue closed by a pull request that is left out may miss its shipped
 label, where GitHub does not name that pull request as what closed the
 issue. Where the issue still carried one of the factory's state labels,

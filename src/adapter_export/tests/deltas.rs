@@ -59,7 +59,16 @@ struct Held {
     remarks_to: usize,
     /// The documents the host does not know.
     unknown: &'static [&'static str],
+    /// The `date` of every page of the changes or the issues.
+    date: Option<String>,
+    /// The links of the changes that have more than a list gives.
+    links: Vec<(u64, u64)>,
+    /// What the question for links is told in place of them, by its change.
+    untold: Untold,
 }
+
+/// What answers the question for the links of a change in place of them.
+type Untold = Rc<dyn Fn(u64) -> Option<Result<Answer, Error>>>;
 
 /// Every page as it stands.
 fn whole_pages() -> Instead {
@@ -74,6 +83,12 @@ fn at(n: usize) -> String {
         n / 60 % 60,
         n % 60
     )
+}
+
+/// The `date` of an answer sent in the second `n` of the lists.
+fn date(n: usize) -> String {
+    let at = at(n);
+    format!("Thu, 01 Jan 2026 {} GMT", &at[11..19])
 }
 
 /// The labels of an item, a hundred of the longest name where `full`.
@@ -177,6 +192,9 @@ fn pile(count: usize, text: &str, full: bool) -> Held {
         hidden: 0,
         remarks_to: 100,
         unknown: &[],
+        date: Some(date(80_000)),
+        links: Vec::new(),
+        untold: Rc::new(|_| None),
     }
 }
 
@@ -222,6 +240,14 @@ impl Held {
         if self.unknown.contains(&name.as_str()) {
             return (0, Err(Error::Refused(Rule::Route)));
         }
+        if name == "ChangeCloses" {
+            let told = (self.untold)(number(words["number"].as_str().expect("a number")));
+            let took = told.as_ref().map_or(self.pace.0, |_| ENDED);
+            return (
+                took,
+                told.unwrap_or_else(|| links_site(request, 7, &self.links)),
+            );
+        }
         let (list, all) = match name.starts_with("DeltaIssues") {
             true => ("issues", &self.issues),
             false => ("pullRequests", &self.pulls),
@@ -251,7 +277,16 @@ impl Held {
             all.len(),
             nodes.join(",")
         );
-        (self.pace.0, sent(body.into_bytes()))
+        let headers: Vec<_> = self
+            .date
+            .iter()
+            .map(|date| ("date", date.as_str()))
+            .collect();
+        let answer = match body.len() > 16 << 20 {
+            true => Err(Error::TooLarge),
+            false => answered(200, &headers, body.as_bytes()),
+        };
+        (self.pace.0, answer)
     }
 
     fn remarks(&self, request: &Outbound) -> (u32, Result<Answer, Error>) {
@@ -1658,6 +1693,8 @@ struct Moving {
     /// Whether what stands in one second is listed by rising numbers, as the
     /// lists usually are, or by falling ones: no order of it is promised.
     lowest_first: bool,
+    /// How often each item was touched, which its title says.
+    states: BTreeMap<usize, usize>,
 }
 
 /// What a site under strain answers: the largest page of a list and of the
@@ -1680,6 +1717,23 @@ impl Strain {
 }
 
 impl Moving {
+    /// Touches an item in the second `n`.
+    fn touch(&mut self, no: usize, n: usize) {
+        self.items.insert(no, n);
+        *self.states.entry(no).or_default() += 1;
+    }
+
+    /// The state an item stands in: its second, and how often it was touched.
+    fn state(&self, no: usize) -> i64 {
+        let second = 1_767_225_600 + self.items[&no] as i64;
+        1000 * second + self.states[&no] as i64
+    }
+
+    /// Whether the change has more links than a list gives.
+    fn is_long(no: usize) -> bool {
+        no.is_multiple_of(6)
+    }
+
     /// Some events, some of them in one second, always after what stood.
     fn on(&mut self, dice: &mut Dice, events: usize) {
         self.now += 1 + dice.to(2);
@@ -1690,7 +1744,7 @@ impl Moving {
                 true => known + 1,
                 false => 1 + dice.to(known),
             };
-            self.items.insert(no, self.now);
+            self.touch(no, self.now);
             if !dice.hit(60) {
                 continue;
             }
@@ -1736,6 +1790,10 @@ impl Moving {
 
     fn page(&self, request: &Outbound, strain: Strain) -> Result<Answer, Error> {
         let (name, words) = question(request);
+        if name == "ChangeCloses" {
+            let no = number(words["number"].as_str().expect("a number"));
+            return links_site(request, 7, &[(no, 68)]);
+        }
         let issues = name.starts_with("DeltaIssues");
         let size = words["first"]
             .as_str()
@@ -1763,8 +1821,10 @@ impl Moving {
         let node = |(second, no): &(usize, usize)| {
             let mut node = match issues {
                 true => issue(*no, "b", false),
+                false if Moving::is_long(*no) => closing(pull(*no, "b", false), 7, 68),
                 false => pull(*no, "b", false),
             };
+            node["title"] = format!("Item {}", self.states[no]).into();
             node["updatedAt"] = at(*second).into();
             node
         };
@@ -1774,7 +1834,9 @@ impl Moving {
         let body = json!({"data": {"repository": {"databaseId": 7, list: {
             "totalCount": left.len(), "nodes": nodes,
             "pageInfo": {"hasNextPage": left.len() > size, "endCursor": end}}}}});
-        sent(body.to_string().into_bytes())
+        let date = date(self.now);
+        let headers = &[("date", date.as_str())];
+        answered(200, headers, body.to_string().as_bytes())
     }
 
     fn comments(&self, request: &Outbound, strain: Strain) -> Result<Answer, Error> {
@@ -1810,7 +1872,7 @@ impl Moving {
 }
 
 /// What a delta gave of its items or comments: the number of each, and the
-/// second it was touched in.
+/// second it was touched in; for a change its state ([`Moving::state`]).
 type Given = Vec<(usize, i64)>;
 
 /// One read of a delta: its items, its comments, whether more waits, and
@@ -1833,10 +1895,13 @@ const READS: [(&str, Read); 2] = [
     }),
     ("code-host.delta", |from, bound| {
         let got = CodeHost::default().delta(from, bound)?;
-        let items = got
-            .changes
-            .iter()
-            .map(|c| (number(&c.no) as usize, c.updated));
+        let items = got.changes.iter().map(|c| {
+            let no = number(&c.no) as usize;
+            let links = if Moving::is_long(no) { 68 } else { 0 };
+            assert_eq!(c.closes.len(), links, "{no}");
+            let state = c.title.rsplit(' ').next().map_or(0, number);
+            (no, 1000 * c.updated + state as i64)
+        });
         let comments = given_comments(&got.comments);
         Ok((items.collect(), comments, got.more, got.next))
     }),
@@ -1887,6 +1952,8 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
                 refusal: dice.to(4),
             },
         };
+        // In the calm no more happens, and the time goes on.
+        site.borrow_mut().now += usize::from(calm);
         let mut moved = false;
         for (n, (method, read)) in READS.into_iter().enumerate() {
             // Something happens before this question of the call; this one
@@ -1943,15 +2010,14 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
         let own = given.iter().filter(|(id, _)| *id == no);
         own.map(|(_, second)| *second).collect()
     };
-    let right = |had: &[i64], second: usize| {
-        had.last() == Some(&(1_767_225_600 + second as i64)) && had.is_sorted_by(|a, b| a < b)
-    };
+    let right =
+        |had: &[i64], last: i64| had.last() == Some(&last) && had.is_sorted_by(|a, b| a < b);
     for (n, (method, _)) in READS.into_iter().enumerate() {
         let own = |no: usize| (no % 2 == 1) == (n == 0);
         for (no, second) in site.items.iter().filter(|(no, _)| own(**no)) {
             let had = times(&gave[n].0, *no);
             // Of a blueprint only that it came is known.
-            if had.is_empty() || (n == 1 && !right(&had, *second)) {
+            if had.is_empty() || (n == 1 && !right(&had, site.state(*no))) {
                 wrong.push(format!(
                     "seed {seed} {method}: item {no} of {second}: {had:?}"
                 ));
@@ -1959,7 +2025,7 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
         }
         for (id, (_, second)) in site.remarks.iter().filter(|(_, (no, _))| own(*no)) {
             let had = times(&gave[n].1, *id);
-            if !right(&had, *second) {
+            if !right(&had, 1_767_225_600 + *second as i64) {
                 wrong.push(format!(
                     "seed {seed} {method}: comment {id} of {second}: {had:?}"
                 ));
@@ -1976,13 +2042,14 @@ fn what_is_touched_while_its_list_is_read_comes_once_in_its_last_state() {
     // Pages of five; the first of the eight is touched after the first page.
     for on_items in [true, false] {
         let mut site = Moving {
+            now: 60,
             lowest_first: true,
             ..Moving::default()
         };
         match on_items {
-            true => site.items.extend((1..=8).map(|no| (2 * no, no))),
+            true => (1..=8).for_each(|no| site.touch(2 * no, no)),
             false => {
-                site.items.insert(2, 1);
+                site.touch(2, 1);
                 site.remarks.extend((1..=8).map(|no| (no, (2, no))));
             }
         }
@@ -1998,9 +2065,11 @@ fn what_is_touched_while_its_list_is_read_comes_once_in_its_last_state() {
             if second_page && !touched.replace(true) {
                 let mut site = site.borrow_mut();
                 match on_items {
-                    true => site.items.extend([(2, 50), (18, 51)]),
-                    false => site.remarks.extend([(1, (2, 50)), (9, (2, 51))]),
-                }
+                    true => [(2, 50), (18, 51)].map(|(no, n)| site.touch(no, n)).len(),
+                    false => [(1, (2, 50)), (9, (2, 51))]
+                        .map(|(id, one)| site.remarks.insert(id, one))
+                        .len(),
+                };
             }
             let strain = Strain {
                 items: 5,
@@ -2014,8 +2083,10 @@ fn what_is_touched_while_its_list_is_read_comes_once_in_its_last_state() {
         let (items, comments, more, _) = got.expect("a delta");
         let (given, first) = if on_items { (items, 2) } else { (comments, 1) };
         let own = given.iter().filter(|(no, _)| *no == first);
-        let seconds: Vec<i64> = own.map(|(_, second)| second - 1_767_225_600).collect();
-        assert_eq!((given.len(), seconds, more), (9, vec![50], false));
+        let states: Vec<i64> = own.map(|(_, state)| *state).collect();
+        let second = 1_767_225_600 + 50;
+        let want = if on_items { 1000 * second + 2 } else { second };
+        assert_eq!((given.len(), states, more), (9, vec![want], false));
     }
 }
 
@@ -2023,7 +2094,7 @@ fn what_is_touched_while_its_list_is_read_comes_once_in_its_last_state() {
 const SEEDS: u64 = 12;
 
 /// Many small projects by chance, in both orders of what stands in one
-/// second: the last state of each item and comment comes, and none twice.
+/// second, with changes of many links: the last state of each item and comment comes, and none twice.
 #[test]
 fn projects_in_motion_lose_nothing_and_give_nothing_twice() {
     for lowest_first in [true, false] {
@@ -2032,4 +2103,401 @@ fn projects_in_motion_lose_nothing_and_give_nothing_twice() {
             .collect();
         assert!(wrong.is_empty(), "lowest first {lowest_first}: {wrong:#?}");
     }
+}
+
+// A change whose links or labels its list gives not whole.
+
+/// Gives the change `no` these links and labels, from a fork or not.
+fn many(held: &mut Held, no: usize, links: u64, labels: usize, fork: bool) {
+    let (_, text) = &mut held.pulls[no - 1];
+    let node: Value = serde_json::from_str(text).expect("a change");
+    let mut node = closing(node, 7, links);
+    node["isCrossRepository"] = fork.into();
+    if labels > 100 {
+        node = labelled(node, labels as u64);
+    }
+    *text = node.to_string();
+    held.links.push((no as u64, links));
+}
+
+/// A project of `count` changes, each touched in its own second and with one
+/// comment made in it, at a second for each answered question.
+fn commented(count: usize) -> Held {
+    let mut held = pile(count, "a text", false);
+    let on = |n: usize| change_comment(9000 + n, n, "c", n);
+    held.comments = held_as((1..=count).map(on).collect());
+    held.pace = (1, 1);
+    held
+}
+
+/// Adds `count` comments on an issue behind all others, which the read of the
+/// changes passes over page by page.
+fn beside(held: &mut Held, count: usize) {
+    let last = held.pulls.len() + held.comments.len();
+    let on = |n: usize| comment(50_000 + n, 5000, "c", last + n);
+    held.comments.extend(held_as((1..=count).map(on).collect()));
+}
+
+/// What the calls of the changes delta gave, each from the place of the one
+/// before: the number and the links of every change, the comments with their
+/// changes, what each call spent, and the log.
+#[derive(Debug, Default)]
+struct Through {
+    changes: Vec<(u64, usize)>,
+    comments: Vec<(u64, u64)>,
+    spent: Vec<Spent>,
+    log: Vec<String>,
+    from: Option<String>,
+}
+
+/// One call of the changes delta from the place `had` stands at, on a new
+/// connection. It takes no longer than a call may, and one that says more
+/// has moved its place.
+fn one_call(held: &Rc<Held>, had: &mut Through) -> Result<bool, wit_site::Outcome> {
+    name_the_project();
+    LEARNT.set(Default::default());
+    held.read_for.set(None);
+    crate::wit_shell::told_lines();
+    let (site, spent) = (Rc::clone(held), Rc::new(Cell::new(Spent::default())));
+    let (clock, from) = (Rc::clone(&spent), had.from.clone());
+    let answers = move |request: &Outbound| site.answer(&clock, request);
+    let read = || CodeHost::default().delta(from, BOUND);
+    let got = answering("code-host.delta", answers, read).0;
+    had.spent.push(spent.get());
+    had.log.extend(crate::wit_shell::told_lines());
+    let got = got?;
+    // Read again by its own reader, a comment stands on a change that is given
+    // or was before: none comes ahead of its change.
+    let changes = got.changes.iter().map(|c| (number(&c.no), c.closes.len()));
+    had.changes.extend(changes);
+    let comments = got
+        .comments
+        .iter()
+        .map(|(no, c)| (number(no), number(&c.id)));
+    had.comments.extend(comments);
+    assert!(
+        !got.more || had.from.as_ref() != Some(&got.next),
+        "stands still at {}",
+        got.next
+    );
+    had.from = Some(got.next);
+    Ok(got.more)
+}
+
+/// Every call from `from` until one says no more waits, `most` at most.
+fn to_its_end(held: Held, from: Option<String>, most: usize) -> Through {
+    let held = Rc::new(held);
+    let mut had = Through {
+        from,
+        ..Through::default()
+    };
+    while one_call(&held, &mut had).expect("a delta") {
+        assert!(had.spent.len() < most, "no end in {most} calls: {had:?}");
+    }
+    had
+}
+
+/// The place of a caller who has the first `n` changes and their comments, in
+/// the words of every version that wrote a cursor.
+fn after_the(n: usize) -> Option<String> {
+    let at = 1_767_225_600 + n;
+    Some(format!("v1 changes i={at}:{n} c={at}:{} p=-", 9000 + n))
+}
+
+/// Every change of `count` past the first `had`, in order, `no` with these
+/// links; and their comments, the change `out` left out.
+fn all_of(had: &Through, past: u64, count: u64, many: (u64, usize), out: Option<u64>) {
+    let numbers = past + 1..=count;
+    let changes: Vec<_> = numbers
+        .clone()
+        .filter(|no| Some(*no) != out)
+        .map(|no| (no, if no == many.0 { many.1 } else { 0 }))
+        .collect();
+    assert_eq!(had.changes, changes, "{had:?}");
+    let comments: Vec<_> = numbers.map(|no| (no, 9000 + no)).collect();
+    assert_eq!(had.comments, comments, "{had:?}");
+}
+
+/// A change with more links than its list gives comes whole in its place,
+/// wherever it stands and however many comments wait behind it: from no
+/// cursor and from one, of the repository and from a fork, each change and
+/// each comment once.
+#[test]
+fn a_change_of_many_links_comes_whole_in_its_place() {
+    for fork in [false, true] {
+        for (count, no, past) in [
+            (90, 45, 0),
+            (90, 90, 0),
+            (90, 1, 0),
+            (90, 45, 44),
+            (300, 210, 0),
+            (300, 45, 44),
+            (1300, 1201, 0),
+            (1300, 1201, 1200),
+        ] {
+            for (links, issues) in [(51, 900), (68, 0), (68, 1200), (500, 900)] {
+                let mut held = commented(count);
+                many(&mut held, no, links, 0, fork);
+                beside(&mut held, issues);
+                let from = (past > 0).then(|| after_the(past)).flatten();
+                let had = to_its_end(held, from, 5 + (count - past) / 60);
+                let whole = (no as u64, links as usize);
+                all_of(&had, past as u64, count as u64, whole, None);
+                let longest = had.spent.iter().map(|one| one.seconds).max();
+                assert!(longest <= Some(23), "{count}, {no}, {links}: {longest:?}");
+            }
+        }
+    }
+}
+
+/// So does one with more comments behind it than one call reads.
+#[test]
+fn a_change_of_many_links_comes_whole_before_any_count_of_comments() {
+    for count in [550, 600, 2600] {
+        let mut held = pile(10, "a text", false);
+        held.pace = (1, 1);
+        let on = |n: usize| change_comment(9000 + n, 10, "c", 10 + n);
+        held.comments = held_as((1..=count).map(on).collect());
+        beside(&mut held, count);
+        many(&mut held, 5, 68, 0, false);
+        let had = to_its_end(held, None, 3 + count / 100);
+        let links = |no: u64| if no == 5 { 68 } else { 0 };
+        let changes: Vec<_> = (1..=10).map(|no| (no, links(no))).collect();
+        assert_eq!(had.changes, changes, "{count}");
+        let comments: Vec<_> = (1..=count as u64).map(|n| (10, 9000 + n)).collect();
+        assert_eq!(had.comments, comments, "{count}");
+    }
+}
+
+/// Behind a cursor at the start of a long list of changes the caller has, the
+/// change with many links still comes: each call moves the place or gives.
+#[test]
+fn a_change_of_many_links_comes_whole_behind_a_long_list_of_taken_ones() {
+    for (past, links) in [(850, 68), (850, 500), (1850, 500)] {
+        let mut held = commented(past + 30);
+        many(&mut held, past + 1, links, 0, false);
+        let had = to_its_end(held, after_the(past), 6);
+        let whole = (past as u64 + 1, links as usize);
+        all_of(&had, past as u64, past as u64 + 30, whole, None);
+    }
+}
+
+/// Several of them come one call after another, also where the first needs
+/// every question a call has for links.
+#[test]
+fn several_changes_of_many_links_come_one_after_another() {
+    let mut held = commented(40);
+    for (no, links) in [
+        (3, 500),
+        (4, 68),
+        (5, 68),
+        (6, 201),
+        (7, 68),
+        (8, 500),
+        (9, 51),
+    ] {
+        many(&mut held, no, links, 0, no % 2 == 0);
+    }
+    let want = held.links.clone();
+    let had = to_its_end(held, None, 6);
+    let links = |no: u64| {
+        want.iter()
+            .find(|(one, _)| *one == no)
+            .map_or(0, |(_, n)| *n as usize)
+    };
+    let changes: Vec<_> = (1..=40).map(|no| (no, links(no))).collect();
+    assert_eq!(had.changes, changes);
+    let comments: Vec<_> = (1..=40).map(|no| (no, 9000 + no)).collect();
+    assert_eq!(had.comments, comments);
+}
+
+/// A change of more links or labels than are ever read is passed by this
+/// read, whoever opened it: the log names it, its comments are given, and the
+/// place moves on, also where it is all that waits.
+#[test]
+fn a_change_too_large_to_be_read_whole_is_passed_and_named() {
+    for fork in [false, true] {
+        for (links, labels, why) in [
+            (501, 0, "500 links"),
+            (600, 0, "500 links"),
+            (3, 120, "100 labels"),
+        ] {
+            for (count, no, past) in [
+                (1, 1, 0),
+                (10, 4, 0),
+                (10, 4, 3),
+                (10, 10, 9),
+                (400, 210, 0),
+            ] {
+                let mut held = commented(count);
+                many(&mut held, no, links, labels, fork);
+                let from = (past > 0).then(|| after_the(past)).flatten();
+                let had = to_its_end(held, from, 3 + count / 60);
+                let (no, past) = (no as u64, past as u64);
+                all_of(&had, past, count as u64, (no, 0), Some(no));
+                let line = format!("changes left out: 1 (more than {why}: #{no})");
+                assert!(
+                    !had.log.is_empty() && had.log.iter().all(|one| *one == line),
+                    "{:?}",
+                    had.log
+                );
+            }
+        }
+    }
+}
+
+/// The question for links that has no answer: refused, late, out of the time
+/// or the questions of a call, and answered with nothing that reads.
+fn unanswered() -> Vec<Untold> {
+    vec![
+        Rc::new(|_| Some(Err(Error::Refused(Rule::Route)))),
+        Rc::new(|_| Some(Err(Error::Timeout(world::Sent::Maybe)))),
+        Rc::new(|_| Some(Err(Error::Spent))),
+        Rc::new(|_| Some(answered(502, &[], b""))),
+        Rc::new(|_| Some(answered(403, &[], b"{}"))),
+        Rc::new(|_| Some(sent(b"{".to_vec()))),
+        Rc::new(|_| Some(sent(br#"{"data": null}"#.to_vec()))),
+    ]
+}
+
+/// Where the question for the links of a change of the repository has no
+/// answer, what stands before the change is given and the place waits at it,
+/// for as long as that is so; its comment waits too. Then it comes, and
+/// nothing is lost or given twice.
+#[test]
+fn a_change_of_the_repository_waits_where_its_links_have_no_answer() {
+    for (at, untold) in unanswered().into_iter().enumerate() {
+        for no in [1, 6] {
+            let mut held = commented(10);
+            // An old comment of the change that was edited stands before it.
+            held.comments[1] = held_as(vec![change_comment(9002, no, "c", 2)]).remove(0);
+            many(&mut held, no, 68, 0, false);
+            held.untold = Rc::clone(&untold);
+            let mut held = Rc::new(held);
+            let mut had = Through::default();
+            if no > 1 {
+                assert!(one_call(&held, &mut had).expect("what stands before it"));
+                assert_eq!(had.changes, (1..6).map(|no| (no, 0)).collect::<Vec<_>>());
+                assert_eq!(had.comments, [(1, 9001)], "answer {at}");
+            }
+            let from = had.from.clone();
+            for _ in 0..3 {
+                let got = one_call(&held, &mut had);
+                let cut = matches!(got, Err(wit_site::Outcome::Unread(world::Unread::Cut)));
+                assert!(cut, "answer {at}: {got:?}");
+                assert_eq!(had.from, from, "answer {at}");
+            }
+            let line = "changes not whole, and not left out: 1 (";
+            assert!(
+                had.log.iter().all(|one| one.starts_with(line)),
+                "{:?}",
+                had.log
+            );
+            assert_eq!(had.log.len(), had.spent.len());
+            Rc::get_mut(&mut held).expect("the site").untold = Rc::new(|_| None);
+            while one_call(&held, &mut had).expect("a delta") {}
+            let links = |one: u64| if one == no as u64 { 68 } else { 0 };
+            let changes: Vec<_> = (1..=10).map(|no| (no, links(no))).collect();
+            assert_eq!(had.changes, changes, "answer {at}");
+            let mut comments: Vec<_> = had.comments.iter().map(|(_, id)| *id).collect();
+            comments.sort_unstable();
+            assert_eq!(comments, (9001..=9010).collect::<Vec<_>>(), "answer {at}");
+        }
+    }
+}
+
+/// One from a fork holds no list: where its own question has no answer it is
+/// passed, and the log names it.
+#[test]
+fn a_change_from_a_fork_holds_no_list_where_its_links_have_no_answer() {
+    for (at, untold) in unanswered().into_iter().enumerate() {
+        for no in [1, 6] {
+            let mut held = commented(10);
+            many(&mut held, no, 68, 0, true);
+            held.untold = Rc::clone(&untold);
+            let had = to_its_end(held, None, 3);
+            all_of(&had, 0, 10, (no as u64, 0), Some(no as u64));
+            let out = had.log.iter().filter(|line| line.contains("left out: 1 ("));
+            let named = format!(": #{no})");
+            let out: Vec<_> = out
+                .filter(|line| line.starts_with("changes left out"))
+                .collect();
+            assert!(
+                out.len() == 1 && out[0].ends_with(&named),
+                "{at}: {:?}",
+                had.log
+            );
+        }
+    }
+}
+
+/// From no cursor, a large project with such changes is read to its end by a
+/// few calls, and each of them keeps what it reached: no answer is without a
+/// place past the one before, nor lost with the call after it.
+#[test]
+fn a_large_project_is_read_from_no_cursor_and_every_call_keeps_its_place() {
+    let mut held = commented(2600);
+    for (no, links, fork) in [(1, 500, false), (130, 68, true), (1700, 68, false)] {
+        many(&mut held, no, links, 0, fork);
+    }
+    many(&mut held, 900, 700, 0, false);
+    // Long touched before their comments, so that each comment stands on a
+    // change of an earlier call.
+    let comments = (1..=2600).map(|n| change_comment(9000 + n, n, "c", 3000 + n));
+    held.comments = held_as(comments.collect());
+    let held = Rc::new(held);
+    let mut had = Through::default();
+    let mut places = BTreeSet::new();
+    loop {
+        let gave = (had.changes.len(), had.comments.len());
+        let more = one_call(&held, &mut had).expect("a delta");
+        assert!(places.insert(had.from.clone()), "{:?}", had.from);
+        assert!((had.changes.len(), had.comments.len()) > gave);
+        let spent = had.spent.last().expect("a call");
+        assert!(spent.seconds <= 23, "{spent:?}");
+        if !more {
+            break;
+        }
+        assert!(places.len() < 200, "no end");
+    }
+    let changes: Vec<_> = had.changes.iter().map(|(no, _)| *no).collect();
+    let want: Vec<_> = (1..=2600).filter(|no| *no != 900).collect();
+    assert_eq!(changes, want);
+    assert_eq!(had.comments.len(), 2600);
+}
+
+/// A poll with such a change in it ends in time: the change first or behind
+/// others, its question answered or never finished, beside lists that take
+/// all the time a poll has for them.
+#[test]
+fn a_poll_with_a_change_of_many_links_ends_in_time() {
+    let mut longest = (0, String::new());
+    for (links, no, late) in [68, 500]
+        .into_iter()
+        .flat_map(|links| [1, 150].map(|no| (links, no)))
+        .flat_map(|(links, no)| [(links, no, false), (links, no, true)])
+    {
+        for (what, held) in polled() {
+            let mut held = Rc::into_inner(held).expect("its one holder");
+            many(&mut held, no, links, 0, false);
+            if late {
+                held.untold = Rc::new(|_| Some(answered(502, &[], b"")));
+            }
+            let held = Rc::new(held);
+            let mut places = [None, None, None];
+            for poll_no in 1..=3 {
+                let (spent, read) = poll(&held, &mut places);
+                let seconds: u32 = spent.iter().map(|one| one.seconds).sum();
+                let word = format!("{what}, {links} links at {no}, late {late}, poll {poll_no}");
+                if seconds > longest.0 {
+                    longest = (seconds, format!("{word}: {spent:?}"));
+                }
+                assert!(read || late, "{word}");
+                if !read {
+                    break;
+                }
+            }
+        }
+    }
+    assert!(longest.0 <= 55, "{longest:?}");
 }
