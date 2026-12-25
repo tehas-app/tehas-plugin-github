@@ -51,8 +51,11 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "list-marked", "IssueListMarked"),
         ("tickets", "count", "SearchCount"),
         ("tickets", "several-with-closers", "IssuesWithClosers"),
-        // The links of a change past the page its list gave.
+        // The links of a change past the page its list gave, and the
+        // changes of a ticket that its page did not give.
         ("tickets", "change-links", "ChangeCloses"),
+        ("tickets", "open-pulls", "OpenPulls"),
+        ("tickets", "ticket-closers", "TicketClosers"),
         ("tickets", "several", "IssuesWithClosers"),
         // What a number names, and what each of several numbers
         // names, the one aliased question of the shared number space.
@@ -3283,10 +3286,11 @@ fn a_part_has_its_title_and_a_held_mark_its_time() {
 /// With no naming the delta answers the ports' `Refused(Unsupported)`
 /// before any ask: a pass reads for the named project, and the copy
 /// asks nothing of a site whose project it does not know. The realm
-/// keeps the forty three served reads its table names, the delta read
+/// keeps the forty five served reads its table names, the delta read
 /// among them since the three deltas landed, the account read the filed
 /// read joins, the two marked twins the walked reads ride, the
-/// smaller page of the note edits, and the links of a change.
+/// smaller page of the note edits, the two reads of the changes a page
+/// did not give, and the links of a change.
 #[test]
 fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     let (got, asked) = through(Vec::new(), || Tickets::default().delta(None, 100));
@@ -3294,7 +3298,7 @@ fn the_tickets_realm_keeps_its_table_and_the_delta_waits_for_a_naming() {
     assert!(asked.is_empty(), "a refused read asks no host");
     assert_eq!(
         served_of("tickets").len(),
-        43,
+        45,
         "the reads the realm keeps, the delta joined, the account joined and none left"
     );
 }

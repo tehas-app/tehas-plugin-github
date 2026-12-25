@@ -98,6 +98,18 @@
       "type": "query"
     },
     {
+      "name": "OpenPulls",
+      "sha256": "7e4e150e0f648d8757af3254b9654e5868c16fd26e1fa03e6527014c147530b4",
+      "text": "query OpenPulls($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) { databaseId pullRequests(states: [OPEN], first: 100, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) { totalCount pageInfo { hasNextPage endCursor } nodes { number isCrossRepository closingIssuesReferences(first: 50) { totalCount nodes { number repository { databaseId nameWithOwner } } } } } } }",
+      "type": "query"
+    },
+    {
+      "name": "TicketClosers",
+      "sha256": "89c487ad694febbb3f6a90ea9dafe851c21da847243082da5395c928d79b93df",
+      "text": "query TicketClosers($owner: String!, $name: String!, $number: Int!, $after: String, $every: Boolean!) { repository(owner: $owner, name: $name) { databaseId issue(number: $number) { number closedByPullRequestsReferences(first: 100, after: $after, includeClosedPrs: $every) { totalCount pageInfo { hasNextPage endCursor } nodes { baseRepository { databaseId nameWithOwner } number title url state isDraft isCrossRepository headRefName headRefOid baseRefName baseRefOid mergeable mergeStateStatus createdAt updatedAt lastEditedAt mergedAt closedAt additions deletions changedFiles author { __typename login ...on User { databaseId } ...on Bot { databaseId } } editor { __typename login ...on User { databaseId } ...on Bot { databaseId } } mergedBy { __typename login ...on User { databaseId } ...on Bot { databaseId } } mergeCommit { oid } renames: timelineItems(itemTypes: [RENAMED_TITLE_EVENT], last: 1) { nodes { ... on RenamedTitleEvent { createdAt actor { __typename login ...on User { databaseId } ...on Bot { databaseId } } } } } labels(first: 100) { totalCount nodes { name } } closingIssuesReferences(first: 50) { totalCount nodes { number repository { databaseId nameWithOwner } } } } } } } }",
+      "type": "query"
+    },
+    {
       "name": "ChangeEdits",
       "sha256": "9ea2a7f94f2e933c52af3870b72ba4275352d3510a6b9ff47144186a4e61a56f",
       "text": "query ChangeEdits($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { databaseId pullRequest(number: $number) { number headRefOid updatedAt isCrossRepository mergeable mergeStateStatus lastEditedAt editor { __typename login ...on User { databaseId } ...on Bot { databaseId } } closingIssuesReferences(first: 100) { totalCount nodes { number repository { databaseId nameWithOwner } } } } } }",

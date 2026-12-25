@@ -7,6 +7,9 @@
     "operations": [
       "BoardClosed",
       "BoardClosedClosers",
+      "OpenPulls",
+      "TicketClosers",
+      "PullByNumber",
       "ChangeCloses"
     ]
   },

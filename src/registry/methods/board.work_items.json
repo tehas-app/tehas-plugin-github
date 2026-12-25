@@ -9,6 +9,9 @@
       "IssueEventsLast",
       "IssueEventsLastMoved",
       "OneTicketNotes",
+      "OpenPulls",
+      "TicketClosers",
+      "PullByNumber",
       "ChangeCloses"
     ]
   },

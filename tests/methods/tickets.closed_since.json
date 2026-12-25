@@ -3,11 +3,15 @@
   "reads": [
     "ClosedSince",
     "ClosedSinceMarked",
+    "OpenPulls",
+    "TicketClosers",
     "ChangeCloses"
   ],
   "entry_rows": [
     "tickets.closed-since",
     "tickets.closed-since-marked",
+    "tickets.open-pulls",
+    "tickets.ticket-closers",
     "tickets.change-links"
   ]
 }

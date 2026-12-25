@@ -65,6 +65,7 @@ pub mod routes;
 pub mod site_words;
 pub mod status;
 pub mod table;
+pub mod ticket_closers;
 pub mod transport;
 pub mod web_words;
 pub mod wit_shell;

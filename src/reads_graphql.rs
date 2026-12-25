@@ -107,6 +107,7 @@ pub(crate) fn nodes_of(conn: &Value, first: usize) -> Option<&Vec<Value>> {
 
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
+use crate::ticket_closers::page_note;
 
 /// Items a page: the `first` of most connections the documents ask. A
 /// list this long may hold more than it gives, and an answer that gives
@@ -1798,11 +1799,13 @@ fn pull_with(node: &Value, here: Option<u64>, bodies: bool) -> Read<wit_site::Ch
 /// The changes that closed a ticket: the merged changes of the answered
 /// project the site lists, each read whole, held once by its number; a
 /// change of another project is named there by its board, not here. A
-/// connection the answer cannot vouch whole is no answer.
+/// connection of more changes than its page gives has the note of it behind
+/// them ([`page_note`]).
 fn merged_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest>> {
     let mut kept = Vec::new();
     let mut seen: BTreeSet<u64> = BTreeSet::new();
-    for node in take!(whole_nodes(conn, CLOSED_BY_PAGE)) {
+    let note = take!(page_note(conn, here, CLOSED_BY_PAGE, "baseRepository"));
+    for node in nodes_of(conn, CLOSED_BY_PAGE)? {
         if text(node, "state")? != "MERGED" {
             continue;
         }
@@ -1819,6 +1822,7 @@ fn merged_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest
         }
         kept.push(take!(pull_of(node, here)));
     }
+    kept.extend(note);
     Some(Ok(kept))
 }
 
@@ -1829,15 +1833,12 @@ fn merged_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest
 /// and never the same number twice. A closer of another project is no
 /// closer this board lists and is left out. A connection the answer
 /// cannot vouch whole is no answer: a count its nodes do not reach is
-/// `Unread(Inconsistent)`, more changes than the connection's ten are
-/// the list cut past the page, and a closer that does not read whole is
-/// the item's own word.
+/// `Unread(Inconsistent)`, more changes than the connection's ten have the
+/// note of it behind them ([`page_note`]), and a closer that does not read
+/// whole is the item's own word.
 fn closers_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDigest>> {
-    let total = conn.get("totalCount").and_then(Value::as_u64)?;
     let nodes = nodes_of(conn, CLOSERS_PAGE)?;
-    if let Err(word) = counted(total, nodes.len(), Some(CLOSERS_PAGE)) {
-        return Some(Err(word));
-    }
+    let note = take!(page_note(conn, here, CLOSERS_PAGE, "baseRepository"));
     let mut kept = Vec::new();
     let mut seen: BTreeSet<u64> = BTreeSet::new();
     for node in nodes {
@@ -1857,6 +1858,7 @@ fn closers_of(conn: &Value, here: Option<u64>) -> Read<Vec<wit_site::ChangeDiges
         kept.push(take!(pull_of(node, here)));
     }
     kept.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
+    kept.extend(note);
     Some(Ok(kept))
 }
 

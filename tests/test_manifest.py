@@ -150,7 +150,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "f99e36024750d911685704eaaaffcb54cef407eb13e71c29acac5b49e16c6dd8"
+ROUTES_SHA256 = "9913fb873d16ea848e73802e38069063609d3b29dae80b1f9decf4c8f00f87b7"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -460,6 +460,12 @@ class Data(unittest.TestCase):
                     route.get("operation") == "ChangeCloses"
                     and name in ("number", "after")
                 ) or (
+                    route.get("operation") == "OpenPulls"
+                    and name == "after"
+                ) or (
+                    route.get("operation") == "TicketClosers"
+                    and name in ("number", "after", "every")
+                ) or (
                     route.get("operation")
                     in ("BoardOnePull", "PullEvents")
                     and name == "number"
@@ -648,6 +654,10 @@ class Data(unittest.TestCase):
         ("OneTicketNotes", "before", "cursor"),
         ("ChangeCloses", "number", "number"),
         ("ChangeCloses", "after", "cursor"),
+        ("OpenPulls", "after", "cursor"),
+        ("TicketClosers", "number", "number"),
+        ("TicketClosers", "after", "cursor"),
+        ("TicketClosers", "every", "bool"),
         ("BoardMoreFiles", "number", "number"),
         ("BoardMoreFiles", "files", "cursor"),
         ("BoardOnePull", "number", "number"),

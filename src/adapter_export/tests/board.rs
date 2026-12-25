@@ -1,6 +1,8 @@
 use super::super::wit_site::GuestBoard;
 use super::*;
 
+mod changes_of_a_ticket;
+
 /// A change ask of the given filter, asking nothing beside it.
 fn change_ask(filter: wit_site::ChangeFilter) -> wit_site::ChangeAsk {
     wit_site::ChangeAsk {
@@ -2296,7 +2298,8 @@ fn closer_no(work: &wit_site::WorkItem) -> Vec<&str> {
 /// merge times answer, `more` told for the one that fell out, and here
 /// the numbers stand the other way round than their times, so the newest
 /// are not the last the site gave; of one second, the higher number
-/// stands first. A page past its ten cuts its ticket alone.
+/// stands first. A page past its ten whose other changes are not known cuts
+/// its ticket alone.
 #[test]
 fn the_closed_list_answers_the_newest_merged_closers_and_cuts_only_the_page_past_its_ten() {
     let four: Vec<_> = (30..34)
@@ -2315,11 +2318,15 @@ fn the_closed_list_answers_the_newest_merged_closers_and_cuts_only_the_page_past
     cut["closers"]["totalCount"] = serde_json::json!(11);
     let ask = closers_board_ask(world::ChangeStates::Merged, false, 2);
     let (got, asked) = through(
-        vec![reply(queue_body(&[kept, past, cut], 3, false))],
+        vec![
+            reply(queue_body(&[kept, past, cut], 3, false)),
+            Err(Error::Refused(Rule::Route)),
+        ],
         || Board::default().closed_work(ask, 1_796_083_200, 5),
     );
-    assert_eq!(asked.len(), 1, "the twin, once");
-    twin_question(&asked, "BoardClosedClosers", &CLOSED_STAMP);
+    assert_eq!(asked.len(), 2, "the twin, once, and the open changes");
+    assert_eq!(operation_of(&asked[1]), "OpenPulls");
+    twin_question(&asked[..1], "BoardClosedClosers", &CLOSED_STAMP);
     let got = got.expect("the page answers around its words");
     assert_eq!(keys_of(&got), ["11", "12", "13"]);
     let work = got[0].1.as_ref().expect("the ticket within its window");
@@ -8031,7 +8038,7 @@ fn a_ticket_with_its_open_changes_alone_stands_without_one_from_a_fork() {
 
 /// A change from a fork that is not whole takes no place among the open
 /// changes a ticket is asked for, however many there are. One that is
-/// whole, or is made whole, does, as one of the repository does.
+/// whole, or is made whole, does, where one of the repository leaves it.
 #[test]
 fn a_change_that_is_left_out_takes_no_place_among_the_open_ones() {
     // Changes from a fork and of the repository, and whose links those have.
@@ -8041,8 +8048,9 @@ fn a_change_that_is_left_out_takes_no_place_among_the_open_ones() {
         ((4, 501), (6, 1), None),
         ((5, 501), (1, 501), None),
         ((4, 50), (1, 1), Some(5)),
-        ((5, 50), (1, 1), None),
-        ((5, 51), (1, 1), None),
+        // One of the repository takes the place of the last from a fork.
+        ((5, 50), (1, 1), Some(5)),
+        ((5, 51), (1, 1), Some(5)),
         ((4, 51), (1, 51), Some(5)),
         ((0, 0), (6, 501), None),
     ];
@@ -8182,7 +8190,8 @@ fn a_ticket_keeps_the_word_of_its_page_that_there_are_more() {
                         Err(tehas_ports::Outcome::NotFound)
                     };
                 let ask = closers_board_ask(states, false, 5);
-                let cut = super::super::board::works_settled(&mut none, 0, &ask, vec![&mut work]);
+                let cut =
+                    super::super::board::works_settled(&mut none, 0, 0, &ask, vec![&mut work]);
                 assert_eq!(cut.expect("settled"), [false]);
                 let left_out = links == 501;
                 assert_eq!(work.changes.items.is_empty(), left_out);

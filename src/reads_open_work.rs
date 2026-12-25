@@ -50,6 +50,7 @@ use tehas_ports::Unread;
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit;
 use crate::reads_graphql::{self, Got};
+use crate::ticket_closers::{page_note, OPEN_MAX};
 
 /// A reader's answer inside the module: None is an answer that does not
 /// parse as its document, and `Some(Err(word))` one that parses and is
@@ -96,7 +97,8 @@ pub const NOTES_PAGE: usize = 100;
 pub const PAGE_LADDER: [usize; 4] = [WORK_PAGE, 12, 6, 5];
 
 /// The changes that close one issue a page asks for, the factory's
-/// `CLOSING_MAX`. An issue with more is `Unread(Cut)`.
+/// `CLOSING_MAX`. What more an issue has is read apart
+/// ([`crate::ticket_closers`]).
 const CLOSING_MAX: usize = 10;
 
 /// The open work read of the page with events (`OpenWorkEvents`): the
@@ -548,7 +550,8 @@ fn actor(v: Option<&Value>) -> Option<Option<wit_site::Account>> {
 /// ones of `IssuesWithClosers`, or with `every` those of every state of
 /// `OneTicketClosers`. Either answers in the slot of the number asked, a
 /// slot it holds not for it being `Inconsistent`, as is a count its
-/// nodes do not reach; more open changes than the ten is `Cut`.
+/// nodes do not reach; more open changes of the repository than the ten is
+/// `Cut`.
 pub fn apart_closers(body: &[u8], number: &str, every: bool) -> Got<Got<wit::TookChangeDigest>> {
     let slots = reads_graphql::closers_slots(body, |node, here| {
         closing(node, here, CLOSERS_PAGE, "baseRepository", every)
@@ -826,9 +829,10 @@ pub(crate) fn vouches(events: &[Value], carried: &[String]) -> bool {
 /// project left out, and every change not open unless `every` asks for
 /// those too, each that stands here read whole as `open_changes` reads
 /// it, in number order and never the same number twice. A connection the one answer cannot vouch whole is
-/// no answer: more changes than the page asked for are `Cut`, a count
-/// the nodes do not reach is `Inconsistent`, and a change that does not
-/// read whole is the item's own word.
+/// no answer: a count the nodes do not reach is `Inconsistent`, and a change
+/// that does not read whole is the item's own word. More open changes of the
+/// repository than [`OPEN_MAX`] are `Cut`. More changes than the page asked
+/// for have the note of it behind them ([`page_note`]).
 pub(crate) fn closing(
     node: &Value,
     here: Option<u64>,
@@ -845,7 +849,9 @@ pub(crate) fn closing(
         return None;
     }
     if let Err(word) = reads_graphql::counted(total, nodes.len(), Some(page)) {
-        return Some(Err(word));
+        if word != Unread::Cut {
+            return Some(Err(word));
+        }
     }
     let mut kept = Vec::new();
     let mut open = 0usize;
@@ -871,20 +877,24 @@ pub(crate) fn closing(
             continue;
         }
         match pull.get("state").and_then(Value::as_str)? {
-            "OPEN" => open += 1,
+            "OPEN" => {}
             _ if every => {}
             _ => continue,
         }
-        kept.push(take!(reads_graphql::pull_of(pull, here)));
+        let change = take!(reads_graphql::pull_of(pull, here));
+        let own = !change.from_fork && matches!(change.state, wit::ChangeState::Open);
+        open += usize::from(own);
+        kept.push(change);
     }
     // `number_of` vouched each number a decimal, so each parses.
     kept.sort_by_key(|change| change.no.parse::<u64>().unwrap_or(u64::MAX));
     if kept.windows(2).any(|w| w[0].no == w[1].no) {
         return Some(Err(Unread::Inconsistent));
     }
-    if open > CLOSING_MAX {
+    if open > OPEN_MAX {
         return Some(Err(Unread::Cut));
     }
+    kept.extend(take!(page_note(references, here, page, base_key)));
     Some(Ok(wit::TookChangeDigest {
         items: kept,
         more: false,

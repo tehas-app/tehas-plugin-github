@@ -20,6 +20,8 @@
       "OpenWorkEventsNotesMoved",
       "OpenWorkEventsChangesNotesMoved",
       "IssueEventsLastMoved",
+      "OpenPulls",
+      "PullByNumber",
       "ChangeCloses"
     ]
   },
@@ -67,6 +69,25 @@
       "method": "open-work-events-changes-moved",
       "operation": "OpenWorkEventsChangesMoved",
       "order": 275
+    },
+    {
+      "port": "board",
+      "method": "open-pulls",
+      "operation": "OpenPulls",
+      "order": 276,
+      "comment": [
+        "The open changes of the project, each with its origin and its links:",
+        "for a ticket whose page did not give every change."
+      ]
+    },
+    {
+      "port": "board",
+      "method": "change-alone",
+      "operation": "PullByNumber",
+      "order": 277,
+      "comment": [
+        "One change of the repository that the page of its ticket did not give."
+      ]
     }
   ]
 }
