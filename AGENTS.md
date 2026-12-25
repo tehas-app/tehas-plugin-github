@@ -20,8 +20,9 @@ until tehas-app/tehas-plugin-github#372. The
 component is built here from `src/` by the one build command,
 `bin/build`, to the recipe in `BUILD.md`. `dist/` is
 built, never tracked: the release workflow runs `bin/build` on the
-tagged commit and ships the release package, `<name>-<tag>.plugin.tgz`,
-whose index `tehas-package.sha256` holds every file it carries.
+tagged commit in one job, and in another attests and ships the release
+package, `<name>-<tag>.plugin.tgz`, whose index `tehas-package.sha256`
+holds every file it carries.
 The crate has one shape, the component; no feature selects another, and
 the built-in adapter's `gh` and `curl` code is not here.
 
@@ -56,6 +57,11 @@ The departures this repository takes (their reasons are in
 - `tehas plugin check` is a placeholder (tehas-factory#3301).
 - The tests' Python is held by `mypy --strict` in the `types` job, not
   by `py-escape`, which reads `src/` only.
+- The release workflow builds and packs in one job, and attests and
+  publishes in another job of the same run, which runs nothing that the
+  build made, where plugin standard std4 section 3a checks for one job.
+  The provenance names the repository, the tagged commit, the workflow
+  and the package's sha256, and no job.
 - No check library vendored (`profiles = []`); it joins with the caller
   work (tehas-factory#3325).
 - The request builder, `routes::request`, and several properties of
@@ -70,9 +76,11 @@ The departures this repository takes (their reasons are in
   tools. The two
   `proofs` jobs install the pinned Kani, its bundle checked by sha256,
   and fetch the locked crates, and the proofs run offline. Past its
-  checkout, the release workflow makes four calls of its own: it
+  checkout, the release workflow makes five calls of its own: it
   fetches every branch from GitHub to check the tag is on `main`, or an
-  alpha or a beta on the branch of its version, asks GitHub
+  alpha or a beta on the branch of its version, first and again before it
+  publishes, hands the package from the job that builds it to the job
+  that releases it through the run's artifact service, asks GitHub
   whether a release of the tag exists, signs the build provenance with
   Sigstore's public instance and stores it with GitHub, and creates the
   release on GitHub with its one asset. The `package` job also
@@ -81,7 +89,7 @@ The departures this repository takes (their reasons are in
   request and on a push the `package` job also hands the package it
   built, with its sum, to the run's artifact service, where it is kept
   seven days under a name that says it is no release; the release's own
-  call uploads nothing. The types job and bin/verify also fetch, over https only and each held to
+  call of that job uploads nothing. The types job and bin/verify also fetch, over https only and each held to
   its pinned sha256 by tools/api_check.py, GitHub's REST description
   (github/rest-api-description at a pinned commit) and GraphQL schema
   (github/docs at a pinned commit). Nothing else reaches the network.
@@ -105,6 +113,25 @@ it again before a final and before a release candidate; only an alpha or a beta 
 without it (repository conventions std4 section 7), and a tag that is
 not clearly one of those needs it. Run `bin/verify` before you say a
 change is done.
+
+## A release that stopped
+
+Run the failed job again, not the tag: a tag is never moved. `release` takes
+the package that `build` gave in the same run, which is kept for seven days;
+after that run every job again, and the same commit gives the same bytes.
+
+Look at the tag's page first:
+
+- The release stands with its one file: it is done, though the job is red.
+  Nothing is run again.
+- A draft was left: a person deletes it, then the job is run again. The
+  workflow counts a draft as a release and stops.
+- Nothing stands there: run the job again. That is so too when `gh` lost the
+  answer to its last call and took the release it had made away; the job
+  brings the same bytes again.
+
+A release that is published is never replaced; what is wrong in it is cured
+in the next version.
 
 ## Rules for every change
 

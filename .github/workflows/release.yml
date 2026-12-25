@@ -1,17 +1,20 @@
 # The release workflow (plugin standard std4 section 3a): on a v* tag on
 # the protected main, or an alpha or a beta on the branch where its minor
 # is made (vX.Y, and v22_riphub for 2.0), it runs the gate of check.yml on
-# the tagged commit, then the one build command bin/build offline with
-# the pinned toolchain, attests the package, and attaches it as the
-# release's one asset,
-# <name>-<tag>.plugin.tgz. A tag with a hyphen (v1.0.0-rc.1) makes a
+# the tagged commit and, in the job build, the one build command bin/build
+# offline with the pinned toolchain. The job release takes the package by
+# its name and its sum, attests it, and attaches it as the release's one
+# asset, <name>-<tag>.plugin.tgz: the package is built on one machine and
+# attested and published on another, in one run of this workflow. A tag with a hyphen (v1.0.0-rc.1) makes a
 # pre-release. It never replaces a release that exists. A final and a
 # release candidate (-rc.N) are released only when the proofs job, every
 # Kani proof at the pinned version on the tagged commit, has passed; only
 # an alpha or a beta (-alpha.N, -beta.N) may go without them (repository
-# conventions std4 section 7). The kind job reads the tag by a strict
-# pattern and fails closed: a tag that is not clearly an alpha or a beta
-# needs the proofs. A pre-alpha (vX.Y.Z-alpha.0.N) is a git tag and no
+# conventions std4 section 7). The kind job comes first: it reads the tag
+# by a strict pattern and fails closed, so a tag that is not clearly an
+# alpha or a beta needs the proofs, and it looks whether the tag stands on
+# a branch it may stand on. tests/test_release_workflow.py holds this
+# file's form. A pre-alpha (vX.Y.Z-alpha.0.N) is a git tag and no
 # release: it starts nothing here.
 name: release
 on:
@@ -26,9 +29,12 @@ jobs:
   kind:
     # Whether the tag is an alpha or a beta, the only tags that may go
     # without the proofs: vMAJOR.MINOR.PATCH-alpha.N or -beta.N, whole.
+    # Then whether the tag stands where it may. Every other job waits for
+    # this one.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     outputs:
       skip-proofs: ${{ steps.kind.outputs.skip-proofs }}
     steps:
@@ -42,6 +48,37 @@ jobs:
           else
             echo "skip-proofs=false" >> "$GITHUB_OUTPUT"
           fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The tag's commit is checked against the history of main, or of
+          # the branch where an alpha's or a beta's minor is made.
+          fetch-depth: 0
+      - name: the tag names this commit, on main, or an alpha or a beta on its minor's branch
+        env:
+          TAG: ${{ github.ref_name }}
+          PRE: ${{ steps.kind.outputs.skip-proofs }}
+        run: |
+          # Every branch, so that one that is not there stops no other's tag.
+          git fetch --no-tags --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
+          # An rc and a final stand on main. An alpha or a beta may stand on
+          # the branch where its minor is made, named vX.Y after it; 2.0 alone
+          # is made on a branch of another name, v22_riphub. A branch that is
+          # not there refuses its own tags alone. Each branch is named in full,
+          # and asked for by show-ref first: without the branch, merge-base
+          # would take a tag of that whole name in its place.
+          line=${TAG%%-*}
+          line=${line%.*}
+          [ "$line" != v2.0 ] || line=v22_riphub
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            [ "$PRE" = true ] &&
+              git show-ref --verify --quiet "refs/remotes/origin/$line" &&
+              git merge-base --is-ancestor HEAD "refs/remotes/origin/$line" || {
+              echo "$TAG is not on main, nor an alpha or a beta on $line" >&2
+              exit 1
+            }
+          fi
 
   proofs:
     # Every proof of the #[cfg(kani)] modules, at the pinned Kani, on the
@@ -51,7 +88,7 @@ jobs:
     # harness runs in exactly one shard.
     # Last, after every other job (std4 section 7): no proof time on a
     # commit that fails the gate.
-    needs: [kind, gate]
+    needs: [kind, gate, build]
     if: ${{ needs.kind.outputs.skip-proofs != 'true' }}
     runs-on: [self-hosted, "kani-shard-${{ matrix.shard }}"]
     timeout-minutes: 90
@@ -112,22 +149,82 @@ jobs:
     # The gate of every pull request, check.yml's jobs without its
     # proofs, on the tagged commit: no release, an alpha included, goes
     # out untested.
+    needs: kind
     uses: ./.github/workflows/check.yml
     permissions:
       contents: read
 
+  build:
+    # GitHub's hosted runner: the package is never built on a machine of
+    # ours (section 3a, a hosted build platform). It starts beside the gate;
+    # nothing it builds is released before the gate has passed. The package
+    # goes to the release as an artifact of the run, its sum as an output.
+    needs: kind
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      sum: ${{ steps.sum.outputs.sum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the commit is the one the run is of
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: the pinned toolchain
+        # rustup reads rust-toolchain.toml: the dated nightly, its
+        # components and the wasm32-wasip2 target.
+        run: rustup toolchain install
+      - name: the locked crates, fetched before the offline build
+        # The first fetch takes the host's build dependencies, the second
+        # the standard library's crates for -Z build-std.
+        run: |
+          cargo fetch --locked
+          cargo fetch --locked -Z build-std --target wasm32-wasip2
+      - name: build and pack
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          CARGO_NET_OFFLINE=true bin/build "$TAG" "$RUNNER_TEMP/package"
+          set -- "$RUNNER_TEMP"/package/*
+          test "$#" -eq 1
+          case $1 in *"-$TAG.plugin.tgz") ;; *) echo "unexpected asset $1"; exit 1 ;; esac
+      - name: the package goes to the job that releases it
+        # For seven days, in which the release can be approved or run again.
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package/github-${{ github.ref_name }}.plugin.tgz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+      - name: the sum of the package
+        # The last step. A package that is missing fails it.
+        id: sum
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          sum=$(sha256sum < "$RUNNER_TEMP/package/github-$TAG.plugin.tgz")
+          echo "sum=${sum%% *}" | tee -a "$GITHUB_OUTPUT"
+
   release:
-    # Every release waits for the gate. A final and a release candidate
-    # wait for the proofs to pass too; an alpha or a beta, whose proofs
-    # job is skipped, does not. A failed kind job releases nothing.
-    needs: [kind, gate, proofs]
+    # Every release waits for the gate and the build. A final and a release
+    # candidate wait for the proofs to pass too; an alpha or a beta, whose
+    # proofs job is skipped, does not. A failed kind job releases nothing.
+    # It builds nothing and runs nothing that the build made: it takes the one
+    # package of `build` by its name and sum, attests it and publishes it. Of
+    # its own checkout it runs scripts/release-notes.sh, for the text of the
+    # release's page.
+    needs: [kind, gate, build, proofs]
     if: >-
       ${{ !cancelled() && needs.kind.result == 'success' &&
       needs.gate.result == 'success' &&
+      needs.build.result == 'success' &&
       (needs.proofs.result == 'success' ||
       (needs.proofs.result == 'skipped' && needs.kind.outputs.skip-proofs == 'true')) }}
-    # GitHub's hosted runner: the package is never built on a machine of
-    # ours (section 3a, a hosted build platform).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -135,6 +232,9 @@ jobs:
       contents: write      # create the release and attach its asset
       id-token: write      # sign the provenance
       attestations: write  # store the provenance
+    env:
+      PACKAGE: github-${{ github.ref_name }}.plugin.tgz
+      SUM: ${{ needs.build.outputs.sum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,6 +242,9 @@ jobs:
           # The tag's commit is checked against the history of main, or of
           # the branch where an alpha's or a beta's minor is made.
           fetch-depth: 0
+      - name: the commit is the one the run is of
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: the tag names this commit, on main, or an alpha or a beta on its minor's branch
         env:
           TAG: ${{ github.ref_name }}
@@ -172,31 +275,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "a release of $TAG exists; it is never replaced"
+          # A draft counts too. Only gh's own word that there is none lets the
+          # release go on; any other answer stops it.
+          if said=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" 2>&1); then
+            echo "a release of $TAG exists; it is never replaced" >&2
             exit 1
           fi
-      - name: the pinned toolchain
-        # rustup reads rust-toolchain.toml: the dated nightly, its
-        # components and the wasm32-wasip2 target.
-        run: rustup toolchain install
-      - name: the locked crates, fetched before the offline build
-        # The first fetch takes the host's build dependencies, the second
-        # the standard library's crates for -Z build-std.
-        run: |
-          cargo fetch --locked
-          cargo fetch --locked -Z build-std --target wasm32-wasip2
-      - name: build and pack
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          CARGO_NET_OFFLINE=true bin/build "$TAG" "$RUNNER_TEMP/package"
-          set -- "$RUNNER_TEMP"/package/*
-          test "$#" -eq 1
-          case $1 in *"-$TAG.plugin.tgz") ;; *) echo "unexpected asset $1"; exit 1 ;; esac
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+          [ "$said" = "release not found" ] || {
+            echo "is there a release of $TAG? gh said: $said" >&2
+            exit 1
+          }
+      - name: the package, from the job that built it
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          subject-path: ${{ runner.temp }}/package/*.plugin.tgz
+          name: package
+          path: ${{ runner.temp }}/taken
+      - name: the package is the one the build gave the sum of
+        run: |
+          # One whole sum, one plain file of that name and nothing beside it.
+          # The file is copied and the copy is weighed: from here on the copy
+          # alone is read.
+          [[ $SUM =~ ^[0-9a-f]{64}$ ]] || { echo "the build gave no sum: $SUM" >&2; exit 1; }
+          there=$(find "$RUNNER_TEMP/taken" -mindepth 1 -printf '%y %P\n')
+          [ "$there" = "f $PACKAGE" ] || { echo "this is not $PACKAGE alone: $there" >&2; exit 1; }
+          mkdir "$RUNNER_TEMP/package"
+          cp --no-dereference "$RUNNER_TEMP/taken/$PACKAGE" "$RUNNER_TEMP/package/$PACKAGE"
+          cd "$RUNNER_TEMP/package"
+          sha256sum -c --strict <<<"$SUM  $PACKAGE"
       - name: the release notes, from the changelog
         env:
           TAG: ${{ github.ref_name }}
@@ -204,21 +309,25 @@ jobs:
           # The tag's own section, or for a prerelease without one what is
           # new since the tag before it; never the whole of Unreleased. The
           # notes come from scripts/release-notes.sh, and a failure here
-          # publishes nothing.
+          # attests and publishes nothing.
           notes=$(scripts/release-notes.sh "$TAG") || {
             echo "no release notes for $TAG, as said above; nothing was published" >&2
             exit 1
           }
           printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/package/github-${{ github.ref_name }}.plugin.tgz
       - name: the release, with its one asset
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          set -- "$RUNNER_TEMP"/package/*.plugin.tgz
+          cd "$RUNNER_TEMP/package"
+          sha256sum -c --strict <<<"$SUM  $PACKAGE"
           pre=()
           case $TAG in *-*) pre=(--prerelease) ;; esac
           # --verify-tag refuses a tag that is not on the remote; create
           # fails when a release of the tag exists, so none is replaced.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}" "$1"
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}" "$PACKAGE"

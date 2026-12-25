@@ -168,8 +168,8 @@ reads the released copy by its vetted hash alone.
 ## The one command and the release package
 
 `bin/build <tag> <out-dir>` is the repository's one build command
-(plugin standard std4 section 3), and the release workflow runs it on the
-tagged commit. It runs steps 1 to 4 offline: `cargo build --frozen`
+(plugin standard std4 section 3), and the release workflow's job `build`
+runs it on the tagged commit. It runs steps 1 to 4 offline: `cargo build --frozen`
 with the pinned toolchain, the crates from the lockfile out of cargo's
 cache (filled beforehand by `cargo fetch --locked`, for the crates the
 host's build step needs, and `cargo fetch --locked -Z build-std --target
