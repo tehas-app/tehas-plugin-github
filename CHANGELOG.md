@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## v2.1.0-alpha.5 (2026-12-25)
+
+The fifth alpha of the plugin line for tehas 2.3. Its read of what changed among the pull requests goes on past one that closes many issues, and one that changes in the second of a read comes with a later read. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No final release of tehas can load it. For test hosts only.
+
+### Changes
+
+- The read of what changed among the pull requests goes on past one that closes more issues than its list gives: the plugin asks for those issues in its place in the list, before the comments, or ends the read before it and goes on there the next time (tehas-app/tehas-plugin-github#399).
+- A pull request that changes in the second in which its list is read comes with a later read, wherever GitHub lists it: what changed in that second or the one before it is given once the second is over (tehas-app/tehas-plugin-github#400).
+
+### Adopter action
+
+- There is nothing to install. The tehas that takes up this line pins its version itself.
+- It needs tehas v2.3.0-alpha.4 or a later one of the 2.3 line. Earlier alphas and tehas 2.2 and earlier refuse this version's manifest: stay on the v2.0 line there.
+- No stored query is new since v2.1.0-alpha.4, and none of that version changes.
+
+### Known issues
+
+- The known issues of v2.1.0-alpha.4 stand here too. The next two lines name the pull requests that the list of changes does go on past.
+- A pull request that closes more than five hundred issues or has more than a hundred labels is left out of the read of what changed, also where its branch is in the repository. The log names it by its number, and the comments on it are given (tehas-app/tehas-plugin-github#399).
+- A pull request from a fork that closes more issues than its list gives is left out of the read of what changed where GitHub does not give those issues when it is asked for them. The log names it, and it comes again when it changes (tehas-app/tehas-plugin-github#399).
+- Where nothing else is new, a read that keeps back a pull request changed in its second does not say that one waits. Until the read that gives it, a time "up to which all is read" that is taken from the answers can lie a moment past it (tehas-app/tehas-plugin-github#400).
+
 ## v2.1.0-alpha.4 (2026-12-25)
 
 The fourth alpha of the plugin line for tehas 2.3. Its lists of what changed keep the place they have reached and end in time, an App has one login in every read of a comment, and a sign-in that fails after its code went out says so. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No final release of tehas can load it. For test hosts only.
