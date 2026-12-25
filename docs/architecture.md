@@ -133,6 +133,15 @@ secondary, and with no readable reset it reads as
 headers and for `date`. The grant of the extra rate-limit headers
 joins with the default vetted entry (tehas-app/tehas-factory#3345).
 
+The five credential calls read their statuses in `src/credential.rs`, for
+a row there can say more than the table does, as whether a code is spent.
+A limit reads by this table there too, so a limit that is used up is
+not told as a right the App lacks. There are two exceptions. The exchange
+of a sign-in answers `Unavailable{Server, Maybe}`, since `Spent` does not
+say that the code may be spent. And of a token's answer the host shows the
+plugin no words, so a limit that GitHub names there by its words alone, in
+no header, still reads as `Forbidden`.
+
 The host's errors read through `transport::failure`, one table, the rule
 a refusal names kept beside the outcome and never folded into it:
 

@@ -1,0 +1,17 @@
+{
+  "made": "by hand, never an answer of GitHub",
+  "follows": "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit",
+  "statuses": [
+    403,
+    429
+  ],
+  "headers": [
+    [
+      "retry-after",
+      "60"
+    ]
+  ],
+  "body": {
+    "message": "made up: too many at once"
+  }
+}
