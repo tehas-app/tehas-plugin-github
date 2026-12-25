@@ -46,6 +46,7 @@ EXCHANGES = ROOT / "tests" / "replay" / "exchanges.json"
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*\Z")
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+PRERELEASE = re.compile(r"\Av[0-9]+\.[0-9]+\.[0-9]+-(alpha|beta|rc)\.[0-9]+\Z")
 ROW = re.compile(r"\A([a-z0-9.]+) = (.+)\Z")
 
 
@@ -96,15 +97,30 @@ class Released(unittest.TestCase):
     knows each by its name and its sha256, so a text that changes under a
     name it knows is refused there; a new name is one it does not know."""
 
-    def test_a_document_of_the_last_release_keeps_its_text(self) -> None:
+    def test_a_document_of_a_release_keeps_its_text(self) -> None:
         released = json.loads(RELEASED.read_text(encoding="utf-8"))
-        self.assertEqual(set(released), {"release", "operations"})
+        self.assertEqual(set(released), {"release", "operations", "prereleases"})
         self.assertGreater(len(released["operations"]), 60)
         now = {op["name"]: op["sha256"] for op in json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]}
-        changed = sorted(
-            name for name, sha256 in released["operations"].items() if now.get(name, sha256) != sha256
-        )
-        self.assertEqual(changed, [], f"changed since {released['release']} under the same name: {changed}")
+        for release, operations in [(released["release"], released["operations"]), *released["prereleases"].items()]:
+            changed = sorted(name for name, sha256 in operations.items() if now.get(name, sha256) != sha256)
+            self.assertEqual(changed, [], f"changed since {release} under the same name: {changed}")
+
+    def test_a_prerelease_lists_what_it_brought_first(self) -> None:
+        # A prerelease is a package a host may run too. Its list holds the
+        # documents no list before it has, so each stands under the release
+        # that brought it; `operations` stays the last release's alone, which
+        # the component's own law of the added documents reads.
+        released = json.loads(RELEASED.read_text(encoding="utf-8"))
+        self.assertIn("v2.1.0-alpha.1", released["prereleases"])
+        before = set(released["operations"])
+        for release, operations in released["prereleases"].items():
+            self.assertRegex(release, PRERELEASE)
+            self.assertNotEqual(operations, {}, release)
+            self.assertEqual(before & set(operations), set(), release)
+            for name, sha256 in operations.items():
+                self.assertRegex(sha256, SHA256, f"{release}: {name}")
+            before |= set(operations)
 
 
 # What a twin that takes the page size, or a page after the first, has in
