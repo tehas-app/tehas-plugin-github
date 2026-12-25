@@ -18,14 +18,14 @@
 //! read by the one error table ([`crate::transport::failure`]), except
 //! where a row's own arm names the answer: after the minting row was
 //! asked a failure says the mint may have happened, and after the
-//! exchange was answered a failure of the person read says nothing of
-//! the call left this side.
+//! exchange went out every end that is no refusal of its own says that
+//! the code may be spent.
 //!
 //! A 403 or a 429 that says a limit is used up is no denial: it reads
 //! by the one status table ([`crate::status::decode`]) as `Spent`, with
 //! the time GitHub names. With no time in the answer it is the site
 //! passing, since `Spent` has no word for an end that is not known. The
-//! exchange alone does not read so: `Spent` cannot say that the code
+//! sign-in alone does not read so: `Spent` cannot say that the code
 //! may be gone, and that is what its caller must hear.
 //!
 //! The rows, and what each answers:
@@ -48,9 +48,9 @@
 //! - the sign-in asks the exchange, then the person: a 200 that names
 //!   the code's own refusal is `Forbidden`, any other refusal it
 //!   names is the ports' `Refused(Unsupported)` while the code stands
-//!   unspent, an answer that is no 200 says the code may have been
-//!   spent, and a person read that fails after a whole exchange is
-//!   the site passing with nothing sent, or a limit that is used up.
+//!   unspent, and every other end after the exchange went out, one of
+//!   the person read too, is the site passing with the word that the
+//!   code may have been spent.
 //! - the making asks the conversion alone: 201 is the made App, a 404
 //!   or a 422 is a code never taken or spent already, `Forbidden`,
 //!   and every other answer but a limit says the conversion may have landed.
@@ -351,42 +351,56 @@ pub fn is_group<A: Ask>(host: &mut A) -> Result<bool, Outcome> {
 /// belongs to. The exchange answers 200 and may still refuse: the
 /// code's own word is the code never taken, `Forbidden`, and any
 /// other word it names is a refusal of this exchange itself, refused
-/// as unsupported while the code stands unspent. No other answer of
-/// the exchange says the code is whole: it may have been spent, and
-/// the call answers so, `Maybe`. The person read follows only a whole
-/// exchange; whatever stops it then kept the code spent and took
-/// nothing further, and the call answers the site passing with
-/// nothing sent, or the limit where the answer says one is used up and
-/// until when. The token and the account come out of the answers,
-/// which the host reads; the code itself never crosses this export.
+/// as unsupported while the code stands unspent. The call's word is of
+/// the whole call: every other end after the exchange went out answers
+/// `Maybe` ([`code_gone`]), one of the person read too, though that read
+/// writes nothing, for the code was spent before it. Only an exchange
+/// that never left answers as the host says it. The token and the
+/// account come out of the answers, which the host reads; the code
+/// itself never crosses this export.
 pub fn signed_in<A: Ask>(host: &mut A) -> Result<(), Outcome> {
-    let row = asked(host, EXCHANGE)?;
+    let row = asked(host, EXCHANGE).map_err(|outcome| match outcome {
+        // An answer came, and could not be read.
+        Outcome::Unread(_) => code_gone(outcome),
+        outcome => outcome,
+    })?;
     // A used-up limit too: `Spent` would not say the code may be gone.
     if row.status != 200 {
-        return Err(Outcome::Unavailable {
-            why: Passing::Server,
-            sent: Sent::Maybe,
-        });
+        return Err(CODE_GONE);
     }
-    let body = read(&row.body)?;
+    let body = read(&row.body).map_err(code_gone)?;
     if let Some(error) = body.get("error").filter(|error| !error.is_null()) {
-        let refused = text(error).ok_or(Outcome::Unread(Unread::Malformed))?;
+        let refused = text(error).ok_or(CODE_GONE)?;
         return Err(if refused == CODE_REFUSED {
             Outcome::Forbidden
         } else {
             Outcome::Refused(Refusal::Unsupported)
         });
     }
-    let row = asked(host, PERSON)?;
+    let row = asked(host, PERSON).map_err(code_gone)?;
     if row.status != 200 {
-        return Err(
-            limit(&row, Pool::Calls, Sent::No).unwrap_or(Outcome::Unavailable {
-                why: Passing::Server,
-                sent: Sent::No,
-            }),
-        );
+        return Err(CODE_GONE);
     }
     Ok(())
+}
+
+/// The end of a sign-in whose exchange went out and whose answers are not
+/// the ones awaited: the site passing, and the code maybe spent.
+const CODE_GONE: Outcome = Outcome::Unavailable {
+    why: Passing::Server,
+    sent: Sent::Maybe,
+};
+
+/// A failure of the sign-in after its exchange went out, as [`CODE_GONE`]
+/// with the failure's own word of why where it has one.
+fn code_gone(outcome: Outcome) -> Outcome {
+    match outcome {
+        Outcome::Unavailable { why, .. } => Outcome::Unavailable {
+            why,
+            sent: Sent::Maybe,
+        },
+        _ => CODE_GONE,
+    }
 }
 
 /// The long-lived credentials of a new App, once, for the setup code

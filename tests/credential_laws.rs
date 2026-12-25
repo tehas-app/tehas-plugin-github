@@ -16,9 +16,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use github_adapter::bindings::tehas::adapter::outcome as world;
 use github_adapter::credential;
 use github_adapter::routes::Call;
-use github_adapter::transport::{Answer, Error};
+use github_adapter::transport::{Answer, Error, Rule};
 use tehas_ports::{At, Outcome, Passing, Pool, Refusal, Sent, Unread};
 
 mod made;
@@ -492,22 +493,71 @@ fn no_200_from_the_exchange_may_have_spent_the_code() {
 }
 
 /// A whole exchange is followed by the person read; when that read
-/// fails, whatever stopped it says nothing further left: the code
-/// stays spent and the call answers the site passing with `No`.
+/// fails, the code is spent whatever stopped it, and the call answers the
+/// site passing with `Maybe`.
 #[test]
-fn a_failed_person_read_says_nothing_further_was_sent() {
-    for status in [401u16, 403, 404, 422, 429, 500] {
+fn a_failed_person_read_says_the_code_may_be_spent() {
+    for status in [502u16, 204, 401, 403, 404, 422, 429, 500] {
         let mut host = Fake::default()
             .giving(credential::EXCHANGE, whole())
             .giving(credential::PERSON, answer(status, "{}"));
         let got = credential::signed_in(&mut host).expect_err("the person read failed");
-        assert_eq!(got, passing(Sent::No), "{status}");
+        assert_eq!(got, passing(Sent::Maybe), "{status}");
         assert_eq!(
             host.operations(),
             vec![credential::EXCHANGE, credential::PERSON],
             "{status}: both rows were asked"
         );
     }
+}
+
+/// So too where no answer of the person read came at all, whatever the host
+/// says of that request alone, and where the exchange's own answer came and
+/// cannot be read. An exchange that never left spent nothing.
+#[test]
+fn every_end_after_the_exchange_went_out_says_the_code_may_be_spent() {
+    let gone = |why| {
+        Some(Outcome::Unavailable {
+            why,
+            sent: Sent::Maybe,
+        })
+    };
+    let failures = [
+        (Error::Timeout(world::Sent::No), Passing::Timeout),
+        (Error::Timeout(world::Sent::Maybe), Passing::Timeout),
+        (Error::Unavailable(world::Sent::No), Passing::Unreachable),
+        (Error::Refused(Rule::Budget), Passing::Server),
+        (Error::RefusedAfterSend(Rule::Redirect), Passing::Server),
+        (Error::TooLarge, Passing::Server),
+        (Error::Cut, Passing::Server),
+        (Error::Spent, Passing::Server),
+    ];
+    for (error, why) in failures {
+        let end = end_of("signed_in", credential::PERSON, &Err(error));
+        assert_eq!(end, gone(why), "{error:?}");
+    }
+    let replies = [
+        answer(200, "no JSON"),
+        answer(200, r#"{"error":7}"#),
+        Err(Error::TooLarge),
+        Err(Error::Timeout(world::Sent::Maybe)),
+    ];
+    for reply in replies {
+        let why = match reply {
+            Err(Error::Timeout(_)) => Passing::Timeout,
+            _ => Passing::Server,
+        };
+        let end = end_of("signed_in", credential::EXCHANGE, &reply);
+        assert_eq!(end, gone(why), "{reply:?}");
+    }
+    let unsent = Err(Error::Unavailable(world::Sent::No));
+    assert_eq!(
+        end_of("signed_in", credential::EXCHANGE, &unsent),
+        Some(Outcome::Unavailable {
+            why: Passing::Unreachable,
+            sent: Sent::No,
+        })
+    );
 }
 
 /// The whole sign-in: the exchange answers 200 with no refusal, the
@@ -560,10 +610,10 @@ fn an_unread_conversion_may_have_landed() {
     }
 }
 
-/// Every question of the realm but the exchange, each as the call that
-/// asks it, the row it asks, the pool of that row, and what the row's
+/// Every question of the realm but the two of the sign-in, each as the call
+/// that asks it, the row it asks, the pool of that row, and what the row's
 /// failure says of what was sent. A row two calls ask stands twice.
-const QUESTIONS: [(&str, &str, Pool, Sent); 9] = [
+const QUESTIONS: [(&str, &str, Pool, Sent); 8] = [
     ("mint", credential::INSTALLATION, Pool::Calls, Sent::No),
     ("mint", credential::TOKEN, Pool::Writes, Sent::Maybe),
     ("app", credential::APP, Pool::Calls, Sent::No),
@@ -571,7 +621,6 @@ const QUESTIONS: [(&str, &str, Pool, Sent); 9] = [
     ("app", credential::INSTALLATIONS, Pool::Calls, Sent::No),
     ("app", credential::INSTALLATION, Pool::Calls, Sent::No),
     ("is_group", credential::ACCOUNT, Pool::Calls, Sent::No),
-    ("signed_in", credential::PERSON, Pool::Calls, Sent::No),
     (
         "app_made",
         credential::CONVERSION,
@@ -683,9 +732,8 @@ fn a_limit_that_names_no_time_is_the_site_passing_on_a_made_answer() {
 }
 
 /// A 403 of no limit is the denial it was, and a 422 is what it was
-/// whatever its headers count: both `Forbidden`, but for the person
-/// read, whose failure is the site passing, and the conversion, whose
-/// 403 may have landed.
+/// whatever its headers count: both `Forbidden`, but for the conversion,
+/// whose 403 may have landed.
 #[test]
 fn a_403_of_no_limit_and_a_422_read_as_before() {
     let counted = |status, left: &str| {
@@ -702,7 +750,6 @@ fn a_403_of_no_limit_and_a_422_read_as_before() {
     let content = counted(422, "0");
     for (call, row, _, sent) in QUESTIONS {
         let (denied, refused) = match row {
-            credential::PERSON => (passing(sent), passing(sent)),
             credential::CONVERSION => (passing(sent), Outcome::Forbidden),
             _ => (Outcome::Forbidden, Outcome::Forbidden),
         };
@@ -711,11 +758,11 @@ fn a_403_of_no_limit_and_a_422_read_as_before() {
     }
 }
 
-/// The exchange keeps its own rule under a limit too, on made answers:
-/// whatever the answer counts or names, the code may be spent, and the
-/// end says so.
+/// The sign-in keeps its own rule under a limit too, on made answers:
+/// whatever the answer of either row counts or names, the code may be
+/// spent, and the end says so.
 #[test]
-fn a_limit_at_the_exchange_still_says_the_code_may_be_spent_on_a_made_answer() {
+fn a_limit_in_the_sign_in_still_says_the_code_may_be_spent_on_a_made_answer() {
     for name in [
         "limit-until-the-reset",
         "limit-until-the-wait-ends",
@@ -723,11 +770,13 @@ fn a_limit_at_the_exchange_still_says_the_code_may_be_spent_on_a_made_answer() {
         "limit-by-its-words-alone",
     ] {
         for reply in made(name) {
-            assert_eq!(
-                end_of("signed_in", credential::EXCHANGE, &reply),
-                Some(passing(Sent::Maybe)),
-                "{name}: {reply:?}"
-            );
+            for row in [credential::EXCHANGE, credential::PERSON] {
+                assert_eq!(
+                    end_of("signed_in", row, &reply),
+                    Some(passing(Sent::Maybe)),
+                    "{name}, {row}: {reply:?}"
+                );
+            }
         }
     }
 }
