@@ -856,7 +856,8 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_cut_between_changes_of_one_second_loses_none",
     "projects_in_motion_lose_nothing_and_give_nothing_twice",
     "what_is_touched_while_its_list_is_read_comes_once_in_its_last_state",
-    // The changes delta over changes not whole: `src/adapter_export/tests/deltas.rs`.
+    // The changes delta over changes not whole, and over a second still
+    // going on: `src/adapter_export/tests/deltas.rs`.
     "a_change_of_many_links_comes_whole_in_its_place",
     "a_change_of_many_links_comes_whole_before_any_count_of_comments",
     "a_change_of_many_links_comes_whole_behind_a_long_list_of_taken_ones",
@@ -866,6 +867,12 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_change_from_a_fork_holds_no_list_where_its_links_have_no_answer",
     "a_large_project_is_read_from_no_cursor_and_every_call_keeps_its_place",
     "a_poll_with_a_change_of_many_links_ends_in_time",
+    "what_is_touched_in_the_second_of_a_read_comes_with_the_next_ones",
+    "a_list_of_one_second_is_read_to_its_end",
+    "an_answer_without_its_time_is_a_doubt_and_no_loss",
+    "a_call_without_changes_asks_two_questions",
+    "a_change_touched_in_every_second_holds_back_no_other",
+    "a_date_that_is_behind_makes_a_change_late_and_no_more",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

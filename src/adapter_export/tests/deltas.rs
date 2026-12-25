@@ -1695,6 +1695,24 @@ struct Moving {
     lowest_first: bool,
     /// How often each item was touched, which its title says.
     states: BTreeMap<usize, usize>,
+    clock: Clock,
+}
+
+/// What the `date` of an answer of the site says.
+#[derive(Clone, Copy, Debug)]
+enum Clock {
+    /// The second it is, so many of them off.
+    By(i64),
+    /// Nothing.
+    None,
+    /// What is no `date`.
+    Odd,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Clock::By(0)
+    }
 }
 
 /// What a site under strain answers: the largest page of a list and of the
@@ -1734,9 +1752,10 @@ impl Moving {
         no.is_multiple_of(6)
     }
 
-    /// Some events, some of them in one second, always after what stood.
+    /// Some events, some of them in one second, and some in the second of
+    /// what stood.
     fn on(&mut self, dice: &mut Dice, events: usize) {
-        self.now += 1 + dice.to(2);
+        self.now += dice.to(2);
         for _ in 0..events {
             self.now += usize::from(dice.hit(20));
             let known = self.items.len();
@@ -1756,7 +1775,6 @@ impl Moving {
             let on = self.remarks.get(&id).map_or(no, |(no, _)| *no);
             self.remarks.insert(id, (on, self.now));
         }
-        self.now += 1;
     }
 
     /// Where an item or a comment of a second stands in its list.
@@ -1834,8 +1852,15 @@ impl Moving {
         let body = json!({"data": {"repository": {"databaseId": 7, list: {
             "totalCount": left.len(), "nodes": nodes,
             "pageInfo": {"hasNextPage": left.len() > size, "endCursor": end}}}}});
-        let date = date(self.now);
-        let headers = &[("date", date.as_str())];
+        let date = match self.clock {
+            Clock::By(by) => date(self.now.checked_add_signed(by as isize).expect("a second")),
+            Clock::None => String::new(),
+            Clock::Odd => at(self.now),
+        };
+        let headers: &[(&str, &str)] = match self.clock {
+            Clock::None => &[],
+            _ => &[("date", &date)],
+        };
         answered(200, headers, body.to_string().as_bytes())
     }
 
@@ -2094,7 +2119,8 @@ fn what_is_touched_while_its_list_is_read_comes_once_in_its_last_state() {
 const SEEDS: u64 = 12;
 
 /// Many small projects by chance, in both orders of what stands in one
-/// second, with changes of many links: the last state of each item and comment comes, and none twice.
+/// second, with changes of many links and with events in the second a list is
+/// read in: the last state of each item and comment comes, and none twice.
 #[test]
 fn projects_in_motion_lose_nothing_and_give_nothing_twice() {
     for lowest_first in [true, false] {
@@ -2500,4 +2526,256 @@ fn a_poll_with_a_change_of_many_links_ends_in_time() {
         }
     }
     assert!(longest.0 <= 55, "{longest:?}");
+}
+
+// What is touched in the second its list was read in.
+
+/// Reads the changes of a project from the place `from` until a call says no
+/// more waits; the changes, and the requests each call made.
+fn read_moving(
+    site: &Rc<RefCell<Moving>>,
+    strain: Strain,
+    from: &mut Option<String>,
+) -> (Given, Vec<usize>) {
+    name_the_project();
+    let (mut gave, mut asked) = (Vec::new(), Vec::new());
+    loop {
+        LEARNT.set(Default::default());
+        let world = Rc::clone(site);
+        let answers = move |request: &Outbound| world.borrow().answer(request, strain);
+        let word = from.clone();
+        let (method, read) = READS[1];
+        let (got, requests) = answering(method, answers, || read(word, 200));
+        let (items, _, more, next) = got.expect("a delta");
+        assert!(!more || from.as_ref() != Some(&next), "stands at {next}");
+        gave.extend(items);
+        asked.push(requests.len());
+        *from = Some(next);
+        if !more {
+            return (gave, asked);
+        }
+        assert!(asked.len() < 1200, "no end");
+    }
+}
+
+const PAGES: [Strain; 3] = [pages_of(100), pages_of(5), pages_of(1)];
+
+const fn pages_of(items: usize) -> Strain {
+    Strain {
+        items,
+        remarks: 100,
+        refusal: 0,
+    }
+}
+
+/// The last state of each change of the site, as a delta gives it.
+fn last_states(site: &Rc<RefCell<Moving>>) -> Given {
+    let site = site.borrow();
+    let mut all: Given = site.items.keys().map(|no| (*no, site.state(*no))).collect();
+    all.sort_unstable();
+    all
+}
+
+/// The last state given of each change, and whether one was given twice in
+/// one state.
+fn last_given(gave: &Given) -> (Given, bool) {
+    let mut last: BTreeMap<usize, i64> = BTreeMap::new();
+    let mut twice = false;
+    for (no, state) in gave {
+        twice |= last.insert(*no, *state) == Some(*state);
+    }
+    (last.into_iter().collect(), twice)
+}
+
+/// A change touched in the second of a read, after it, comes with a later
+/// call in its last state: listed before the last one read, behind it, or
+/// itself among those read. It is so by any page, in either order of one
+/// second, and where the clock of the answer is a second ahead of the times
+/// or behind them.
+#[test]
+fn what_is_touched_in_the_second_of_a_read_comes_with_the_next_ones() {
+    for (lowest_first, clock) in [true, false]
+        .into_iter()
+        .flat_map(|first| [0, 1, -1].map(|by| (first, Clock::By(by))))
+    {
+        for strain in PAGES {
+            for tied in [1, 4, 12] {
+                // The last `tied` of the changes stand in the second of the read.
+                let mut site = Moving {
+                    now: 100,
+                    lowest_first,
+                    clock,
+                    ..Moving::default()
+                };
+                for n in 1..=20 {
+                    site.touch(20 + 2 * n, if n > 20 - tied { 100 } else { n });
+                }
+                let site = Rc::new(RefCell::new(site));
+                let mut from = None;
+                let (mut gave, _) = read_moving(&site, strain, &mut from);
+                // An old one, one behind them all, and one that stood there.
+                for no in [2, 24, 90, 60] {
+                    site.borrow_mut().touch(no, 100);
+                }
+                gave.extend(read_moving(&site, strain, &mut from).0);
+                site.borrow_mut().now = 103;
+                gave.extend(read_moving(&site, strain, &mut from).0);
+                let word = format!("{lowest_first} {clock:?} {} {tied}", strain.items);
+                assert_eq!(last_given(&gave), (last_states(&site), false), "{word}");
+            }
+        }
+    }
+}
+
+/// A list whose changes all stand in one second is read to its end, once that
+/// second is over; and with no `date`, or one that is no word on the time, it
+/// is read at once.
+#[test]
+fn a_list_of_one_second_is_read_to_its_end() {
+    for clock in [Clock::By(0), Clock::None, Clock::Odd, Clock::By(-40_000)] {
+        for (count, strain) in [(300, PAGES[0]), (40, PAGES[1]), (40, PAGES[2])] {
+            // As many as no one call reads, where nothing says that it is over.
+            let count = if matches!(clock, Clock::None) && count == 300 {
+                1300
+            } else {
+                count
+            };
+            let mut site = Moving {
+                now: 50_000,
+                lowest_first: true,
+                clock,
+                ..Moving::default()
+            };
+            for n in 1..=count {
+                site.touch(2 * n, 50_000);
+            }
+            let site = Rc::new(RefCell::new(site));
+            let mut from = None;
+            let mut gave = read_moving(&site, strain, &mut from).0;
+            let dated = matches!(clock, Clock::By(0));
+            assert_eq!(gave.is_empty(), dated, "{clock:?}");
+            site.borrow_mut().now += 2;
+            gave.extend(read_moving(&site, strain, &mut from).0);
+            assert_eq!(
+                last_given(&gave),
+                (last_states(&site), false),
+                "{clock:?} {count}"
+            );
+        }
+    }
+}
+
+/// Without a `date` that says when a list was read nothing is held back, and
+/// another change touched in its last second still comes, wherever it is
+/// listed; by pages of one that second is read on, as it may hold many pages.
+#[test]
+fn an_answer_without_its_time_is_a_doubt_and_no_loss() {
+    // A page of more than five is too large, and answered in time.
+    let too_large = Strain {
+        refusal: 1,
+        ..PAGES[1]
+    };
+    for clock in [Clock::None, Clock::Odd, Clock::By(-40_000)] {
+        for (lowest_first, strain) in [true, false]
+            .into_iter()
+            .flat_map(|first| [PAGES[0], too_large].map(|strain| (first, strain)))
+        {
+            let mut site = Moving {
+                now: 50_000,
+                lowest_first,
+                clock,
+                ..Moving::default()
+            };
+            for n in 1..=20 {
+                site.touch(20 + 2 * n, if n > 14 { 50_000 } else { 49_000 + n });
+            }
+            let site = Rc::new(RefCell::new(site));
+            let mut from = None;
+            let mut gave = read_moving(&site, strain, &mut from).0;
+            assert_eq!(gave.len(), 20, "{clock:?}");
+            for no in [2, 24, 90] {
+                site.borrow_mut().touch(no, 50_000);
+            }
+            gave.extend(read_moving(&site, strain, &mut from).0);
+            let word = format!("{clock:?} {lowest_first} {}", strain.items);
+            assert_eq!(last_given(&gave), (last_states(&site), false), "{word}");
+        }
+    }
+}
+
+/// A call where nothing changed asks one page of the changes and one of the
+/// comments, however many changes stand in the last second.
+#[test]
+fn a_call_without_changes_asks_two_questions() {
+    let mut site = Moving {
+        now: 100,
+        lowest_first: true,
+        ..Moving::default()
+    };
+    for n in 1..=250 {
+        site.touch(2 * n, if n > 130 { 100 } else { 50 });
+    }
+    let site = Rc::new(RefCell::new(site));
+    let mut from = None;
+    read_moving(&site, PAGES[0], &mut from);
+    site.borrow_mut().now = 200;
+    read_moving(&site, PAGES[0], &mut from);
+    for _ in 0..3 {
+        let place = from.clone();
+        assert_eq!(read_moving(&site, PAGES[0], &mut from), (vec![], vec![2]));
+        assert_eq!(from, place);
+    }
+}
+
+/// A change touched in every second waits until it is left alone for two of
+/// them. It holds back nothing else: each call gives every other change that
+/// stood for two seconds, however busy the project is.
+#[test]
+fn a_change_touched_in_every_second_holds_back_no_other() {
+    let site = Rc::new(RefCell::new(Moving {
+        now: 100,
+        lowest_first: true,
+        ..Moving::default()
+    }));
+    let (mut from, mut gave) = (None, Vec::new());
+    for n in 0..40 {
+        let now = 100 + n;
+        site.borrow_mut().now = now;
+        // One of nine others in each second, and now and then a new one.
+        for no in [2, 4 + 2 * (n % 9), 100 + 2 * (n / 4)] {
+            site.borrow_mut().touch(no, now);
+        }
+        gave.extend(read_moving(&site, PAGES[0], &mut from).0);
+        let given = last_given(&gave);
+        assert!(!given.1, "twice");
+        let site = site.borrow();
+        for (no, _) in site.items.iter().filter(|(_, at)| **at + 2 <= now) {
+            let state = (*no, site.state(*no));
+            assert!(given.0.contains(&state), "second {now}: {state:?}");
+        }
+        assert!(gave.iter().all(|(no, _)| *no != 2));
+    }
+    site.borrow_mut().now += 2;
+    gave.extend(read_moving(&site, PAGES[0], &mut from).0);
+    assert_eq!(last_given(&gave), (last_states(&site), false));
+}
+
+/// Where the `date` of the answers is behind the times of the changes by less
+/// than a minute, a change is given later by as much, and is not lost.
+#[test]
+fn a_date_that_is_behind_makes_a_change_late_and_no_more() {
+    let site = Rc::new(RefCell::new(Moving {
+        now: 100,
+        lowest_first: true,
+        clock: Clock::By(-30),
+        ..Moving::default()
+    }));
+    (1..=5).for_each(|n| site.borrow_mut().touch(2 * n, if n > 3 { 100 } else { 50 }));
+    let (mut from, mut gave) = (None, Vec::new());
+    for (now, count) in [(100, 3), (131, 3), (132, 5), (133, 5)] {
+        site.borrow_mut().now = now;
+        gave.extend(read_moving(&site, PAGES[0], &mut from).0);
+        assert_eq!(gave.len(), count, "second {now}");
+    }
+    assert_eq!(last_given(&gave), (last_states(&site), false));
 }

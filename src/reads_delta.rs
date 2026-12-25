@@ -67,6 +67,7 @@ use crate::reads_rest::{
     read_markers_of, rest_account, segment, text_sum, web_link,
 };
 use crate::routes::Call;
+use crate::status::sent_at;
 use crate::web_words::Instance;
 
 /// The one cursor text this module writes and reads. Other texts are
@@ -127,6 +128,11 @@ const ORDINARY_POLL: usize = 2 * ORDINARY + 3;
 /// taken. Its cursor holds no page, so such a read is a failure, and it
 /// looks for a new issue as long as the host may let it.
 const LONGEST: usize = 40;
+
+/// How far a time of a list may be ahead of the `date` of its answer. The
+/// clocks of one site differ by a second or so; past this the `date` is no
+/// word on when the list was read.
+const AHEAD: i64 = 60;
 
 /// The issues connection of the deltas: `since` the item mark, read on
 /// by its cursor.
@@ -877,21 +883,47 @@ fn issues_since<A: Ask>(
     }
 }
 
+/// A page of the changes list, by the cursor that asks for it, and the last
+/// second of what stands before it, None at the page the pass began at.
+struct Page {
+    cursor: Option<String>,
+    before: Option<i64>,
+}
+
 /// What one read of the pull requests list gave, beside the entries.
 struct ChangesRead {
     inner: ItemsRead<wit_site::ChangeDigest>,
     /// The pages of the list the pass came to, in their order. The last is
     /// where the next pass starts where the entries run out.
-    pages: Vec<Option<String>>,
+    pages: Vec<Page>,
+    /// The last second of what the pages carried.
+    newest: Option<i64>,
+    /// Whether an answer did not say when it was sent, so the second its
+    /// list ends in may go on after it.
+    dateless: bool,
 }
 
 impl ChangesRead {
     /// The page the next pass starts at: the first one read that holds an
     /// entry of the `left` ones, as the site promises no order of what stands
     /// in one second; where none is left, the last one come to.
-    fn resumes(&self, left: &[Option<String>]) -> Option<String> {
-        let first = self.pages.iter().find(|page| left.contains(page));
-        first.or(self.pages.last()).cloned().flatten()
+    ///
+    /// What is touched in the second a list was read in may be listed before
+    /// what stands in that second already, so a place inside that second
+    /// passes it over. An answer with its `date` gives nothing of such a
+    /// second. Without one the place stays before the last second read, as
+    /// long as the pass gave something or its list ended: a second that many
+    /// pages are in is then still read to its end.
+    fn resumes(&self, left: &[Option<String>], stays: bool) -> Option<String> {
+        let last = self.pages.len() - 1;
+        let first = self.pages.iter().position(|p| left.contains(&p.cursor));
+        let over = |page: &Page| page.before.is_none() || page.before < self.newest;
+        let at = first.unwrap_or(last);
+        let at = match self.dateless && stays {
+            true => at.min(self.pages.iter().rposition(over).unwrap_or(0)),
+            false => at,
+        };
+        self.pages[at].cursor.clone()
     }
 }
 
@@ -914,7 +946,12 @@ fn changes_from<A: Ask>(
             seen: BTreeSet::new(),
             ended: false,
         },
-        pages: vec![place.page.clone()],
+        pages: vec![Page {
+            cursor: place.page.clone(),
+            before: None,
+        }],
+        newest: None,
+        dateless: false,
     };
     walk.asked = 0;
     let mut after = place.page.clone();
@@ -926,10 +963,17 @@ fn changes_from<A: Ask>(
         }
         let page = walk
             .page(host, (DELTA_CHANGES, DELTA_CHANGES_PAGE), &arguments)
-            .and_then(|a| reads_graphql::delta_changes(&a.body).map_err(Outcome::Unread));
-        let Some((changes, next)) = read.inner.unless_broken(walk, moved, page)? else {
+            .and_then(|a| {
+                let page = reads_graphql::delta_changes(&a.body).map_err(Outcome::Unread)?;
+                Ok((page, sent_at(&a.headers)))
+            });
+        let Some(((changes, next), sent)) = read.inner.unless_broken(walk, moved, page)? else {
             return Ok(read);
         };
+        let newest = changes.iter().map(|change| change.updated).max();
+        let sent = sent.filter(|sent| newest.is_none_or(|at| at <= sent.saturating_add(AHEAD)));
+        read.dateless |= sent.is_none();
+        read.newest = read.newest.max(newest);
         for change in changes {
             let Some(number) = change.no.parse::<u64>().ok().filter(|number| *number > 0) else {
                 return Err(Outcome::Unread(Unread::Malformed));
@@ -940,14 +984,20 @@ fn changes_from<A: Ask>(
                     at: change.updated,
                     id: number,
                     room: held(&change),
-                    waits: false,
+                    // The second it stands in may not be over: what is
+                    // touched in it from here on is no part of this answer.
+                    // A second more, as the clocks of a site differ by one.
+                    waits: sent.is_some_and(|sent| change.updated >= sent - 1),
                     value: Some(change),
                     page: after.clone(),
                 });
             }
         }
         match next {
-            Some(next) => read.pages.push(Some(next)),
+            Some(next) => read.pages.push(Page {
+                cursor: Some(next),
+                before: read.newest,
+            }),
             None => read.inner.ended = true,
         }
         // The links of a change come before the pages behind it.
@@ -959,7 +1009,7 @@ fn changes_from<A: Ask>(
         if read.inner.ended || short || read.inner.full(enough) {
             return Ok(read);
         }
-        after = read.pages.last().cloned().flatten();
+        after = read.pages.last().and_then(|page| page.cursor.clone());
     }
     Ok(read)
 }
@@ -1002,7 +1052,7 @@ fn whole_in_order<A: Ask>(
         if entries[n].waits {
             break;
         }
-        let first = n == 0 && read.resumes(&pages_of(&entries)) == place.page;
+        let first = n == 0 && read.resumes(&pages_of(&entries), read.inner.ended) == place.page;
         let entry = &mut entries[n];
         let Some(change) = entry.value.as_mut().filter(|change| marked(change)) else {
             count += 1;
@@ -1641,7 +1691,7 @@ fn changes_pass<A: Ask>(
     let stands = whole_in_order(host, walk, &place, &mut read, bound as usize)?;
     let entries = std::mem::take(&mut read.inner.entries);
     let given = entries.iter().take_while(|entry| !entry.waits).count();
-    let resumes = read.resumes(&pages_of(&entries[given..]));
+    let resumes = read.resumes(&pages_of(&entries[given..]), read.inner.ended);
     walk.gives = given > 0 || resumes != place.page;
     if stands.is_some() && !walk.gives {
         return Err(Outcome::Unread(Unread::Cut));
@@ -1682,7 +1732,7 @@ fn changes_pass<A: Ask>(
     // too, the list is read from its start. In a list not read to its end
     // the change is still to come.
     if !(stalled && read.inner.ended) {
-        place.page = read.resumes(&took.left);
+        place.page = read.resumes(&took.left, gave || read.inner.ended);
     } else if again {
         place.page = None;
     }
