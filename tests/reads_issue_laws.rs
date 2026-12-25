@@ -1544,6 +1544,63 @@ fn comments_by_id_reads_each_comment_by_its_rest_number() {
     assert_eq!(format!("{:?}", on_page.comments[0]), format!("{comment:?}"));
 }
 
+/// One comment read four ways, by its number, on the page of a blueprint, in
+/// the list of a ticket's comments and among a ticket's newest, names its
+/// writer by one login and one kind: an App by its bare name, however the
+/// site spells it, and a person as the site names them.
+#[test]
+fn every_read_of_a_comment_spells_its_writer_one_way() {
+    let writers = [
+        ("Tehas-Factory[bot]", "Bot", "tehas-factory"),
+        ("tehas-factory", "Bot", "tehas-factory"),
+        ("Octo-Dev", "User", "octo-dev"),
+        ("robot", "User", "robot"),
+    ];
+    for (login, kind, want) in writers {
+        let mut row = question_comment();
+        row["user"] = serde_json::json!({"login": login, "id": 42, "type": kind});
+        let page = serde_json::to_vec(&vec![row.clone()]).expect("JSON");
+        let actor = serde_json::json!({"__typename": kind, "login": login, "databaseId": 42});
+        let node = serde_json::json!({
+            "databaseId": 2501230002u64, "body": row["body"], "createdAt": row["created_at"],
+            "lastEditedAt": row["created_at"], "author": actor, "editor": actor,
+        });
+        let newest = serde_json::json!({"data": {"repository": {"issue": {"number": 7, "comments": {
+            "totalCount": 1, "nodes": [node],
+            "pageInfo": {"hasPreviousPage": false, "startCursor": null}}}}}});
+        let newest = newest.to_string().into_bytes();
+
+        let mut host =
+            Fake::default().with("comments.get", serde_json::to_vec(&row).expect("JSON"));
+        let mut by_id = reads_issue::comments_by_id(&mut host, &["2501230002".to_string()]);
+        let by_id = by_id.remove(0).1.expect("the comment by its number");
+        let on_page = github_adapter::reads_rest::issue_comments(7, &[], &page).expect("the page");
+        let listed = github_adapter::reads_rest::comments(&[], &page).expect("the list");
+        let newest =
+            github_adapter::reads_open_work::notes_page(&newest, 7, "https://github.com/a/b")
+                .expect("the newest");
+        let ways = [
+            ("by its number", by_id.author),
+            ("on the page", on_page.comments[0].author.clone()),
+            ("in the list", listed.items[0].author.clone()),
+            ("among the newest", newest.items[0].author.clone()),
+            ("as the editor", newest.items[0].editor.clone()),
+        ];
+        let kind = match kind {
+            "Bot" => wit_out::AccountKind::Bot,
+            _ => wit_out::AccountKind::Person,
+        };
+        for (way, account) in ways {
+            let account = account.expect("a writer");
+            assert_eq!(
+                (account.login.as_str(), account.kind),
+                (want, kind),
+                "{login} {way}"
+            );
+        }
+    }
+}
+
 fn recorded_question() -> Vec<u8> {
     serde_json::to_vec(&question_comment()).expect("JSON")
 }

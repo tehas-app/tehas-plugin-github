@@ -1,5 +1,4 @@
 use super::*;
-use crate::reads_rest::issue::Ask;
 
 /// The histories of several bodies, each beside the number asked.
 type Histories = Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>;
@@ -383,15 +382,16 @@ impl wit_site::GuestBlueprints for Blueprints {
         let Some(words) = instance() else {
             return Err(self.recorded("blueprints", Outcome::Refused(Refusal::Unsupported)));
         };
-        let mut asker = IssueAsk {
-            port: "blueprints",
-            caller: self.caller.clone(),
+        let mut host = Worded {
+            words: super::tickets::delta_words,
+            asker: IssueAsk {
+                port: "blueprints",
+                caller: self.caller.clone(),
+            },
         };
-        let mut host = |operation: &str, call: Call| {
-            let (route, call) = super::tickets::delta_words(operation, call);
-            asker.ask(&route, call)
-        };
-        crate::reads_delta::blueprints(&mut host, &words, from.as_deref(), bound)
-            .map_err(|outcome| self.recorded("blueprints", outcome))
+        learning(|learnt| {
+            crate::reads_delta::blueprints(&mut host, learnt, &words, from.as_deref(), bound)
+        })
+        .map_err(|outcome| self.recorded("blueprints", outcome))
     }
 }

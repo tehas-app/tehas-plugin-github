@@ -510,7 +510,8 @@ fn note_of(note: &Value, link_base: &str) -> Option<wit_site::Comment> {
 /// The account an actor answer gives: None where the site names nobody,
 /// and None from the reader where a named actor does not read. The kind
 /// is the site's typename, the id the database id it makes the account
-/// by, the login folded as the world asks.
+/// by, the login folded as every read folds it
+/// ([`reads_graphql::folded`]).
 fn actor(v: Option<&Value>) -> Option<Option<wit_site::Account>> {
     match v {
         None | Some(Value::Null) => Some(None),
@@ -538,7 +539,7 @@ fn actor(v: Option<&Value>) -> Option<Option<wit_site::Account>> {
             };
             Some(Some(wit_site::Account {
                 realm: wit_site::Realm::Tickets,
-                login: login.to_ascii_lowercase(),
+                login: reads_graphql::folded(login),
                 id,
                 kind,
             }))

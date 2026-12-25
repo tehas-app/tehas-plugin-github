@@ -948,15 +948,14 @@ impl wit_site::GuestTickets for Tickets {
         if instance().is_none() {
             return Err(self.recorded("tickets", Outcome::Refused(Refusal::Unsupported)));
         }
-        let mut asker = IssueAsk {
-            port: "tickets",
-            caller: self.caller.clone(),
+        let mut host = Worded {
+            words: delta_words,
+            asker: IssueAsk {
+                port: "tickets",
+                caller: self.caller.clone(),
+            },
         };
-        let mut host = |operation: &str, call: Call| {
-            let (route, call) = delta_words(operation, call);
-            asker.ask(&route, call)
-        };
-        crate::reads_delta::tickets(&mut host, from.as_deref(), bound)
+        learning(|learnt| crate::reads_delta::tickets(&mut host, learnt, from.as_deref(), bound))
             .map_err(|outcome| self.recorded("tickets", outcome))
     }
 
@@ -1042,9 +1041,18 @@ pub(crate) fn delta_words(operation: &str, mut call: Call) -> (String, Call) {
             move_words(&mut call, &[("since", "since"), ("cursor", "cursor")]);
             ("DeltaIssues".to_string(), call)
         }
+        crate::reads_delta::DELTA_ISSUES_PAGE => {
+            let words = [("since", "since"), ("cursor", "cursor"), ("first", "first")];
+            move_words(&mut call, &words);
+            ("DeltaIssuesPage".to_string(), call)
+        }
         crate::reads_delta::DELTA_CHANGES => {
             move_words(&mut call, &[("after", "cursor")]);
             ("DeltaPullsOldest".to_string(), call)
+        }
+        crate::reads_delta::DELTA_CHANGES_PAGE => {
+            move_words(&mut call, &[("after", "cursor"), ("first", "first")]);
+            ("DeltaPullsOldestPage".to_string(), call)
         }
         other => (other.to_string(), call),
     }

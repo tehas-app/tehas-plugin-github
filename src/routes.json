@@ -5425,6 +5425,77 @@
       ]
     },
     {
+      "operation": "DeltaIssuesPage",
+      "kind": "graphql",
+      "method": "POST",
+      "path": "/graphql",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "cursor",
+          "ty": "cursor",
+          "source": "adapter"
+        },
+        {
+          "name": "first",
+          "ty": "number",
+          "source": "adapter"
+        },
+        {
+          "name": "since",
+          "ty": "datetime",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
+      "operation": "DeltaPullsOldestPage",
+      "kind": "graphql",
+      "method": "POST",
+      "path": "/graphql",
+      "origin": "api",
+      "pools": [
+        "calls"
+      ],
+      "credential": "factory",
+      "variables": [
+        {
+          "name": "owner",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "name",
+          "ty": "text(255)",
+          "source": "instance"
+        },
+        {
+          "name": "cursor",
+          "ty": "cursor",
+          "source": "adapter"
+        },
+        {
+          "name": "first",
+          "ty": "number",
+          "source": "adapter"
+        }
+      ]
+    },
+    {
       "operation": "PullsListViewer",
       "kind": "graphql",
       "method": "POST",
@@ -7296,7 +7367,8 @@
       "credential": "factory",
       "writes": 0,
       "operations": [
-        "DeltaIssues"
+        "DeltaIssues",
+        "DeltaIssuesPage"
       ]
     },
     "code-host.delta": {
@@ -7304,6 +7376,7 @@
       "writes": 0,
       "operations": [
         "DeltaPullsOldest",
+        "DeltaPullsOldestPage",
         "deltas.comments",
         "pulls.get",
         "ChangeCloses"
@@ -7321,6 +7394,7 @@
       "writes": 0,
       "operations": [
         "DeltaIssues",
+        "DeltaIssuesPage",
         "deltas.comments",
         "issues.get"
       ]

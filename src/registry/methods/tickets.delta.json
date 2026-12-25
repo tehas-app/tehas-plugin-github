@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "DeltaIssues"
+      "DeltaIssues",
+      "DeltaIssuesPage"
     ]
   },
   "served": [
@@ -23,6 +24,16 @@
         "the component's own, the `after` of the changes connection",
         "naming the document's `$cursor`; the comments list and the",
         "probes of the standing reads ask their routes as they stand."
+      ]
+    },
+    {
+      "port": "tickets",
+      "method": "delta-page",
+      "operation": "DeltaIssuesPage",
+      "order": 475,
+      "comment": [
+        "The page of a delta's list that takes its size, asked only",
+        "where the page of a hundred got no answer."
       ]
     }
   ]

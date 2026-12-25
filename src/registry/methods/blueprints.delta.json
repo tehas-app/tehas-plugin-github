@@ -6,6 +6,7 @@
     "writes": 0,
     "operations": [
       "DeltaIssues",
+      "DeltaIssuesPage",
       "deltas.comments",
       "issues.get"
     ]
@@ -28,6 +29,12 @@
         "this pass read did not carry it: the standing rows of the",
         "blueprint read answer the probe itself."
       ]
+    },
+    {
+      "port": "blueprints",
+      "method": "delta-page",
+      "operation": "DeltaIssuesPage",
+      "order": 476
     }
   ]
 }

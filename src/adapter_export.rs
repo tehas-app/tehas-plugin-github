@@ -1111,6 +1111,13 @@ const SERVED_READS: &[ServedRead] = &[
         method: "delta-comments",
         operation: "deltas.comments",
     },
+    // The page of a delta's list that takes its size, asked only
+    // where the page of a hundred got no answer.
+    ServedRead {
+        port: "tickets",
+        method: "delta-page",
+        operation: "DeltaIssuesPage",
+    },
     // The digest's beside with the whole window's one history
     // page, one answer; the pages document's cursor stays the
     // host's null, as the ticket call carries none, and the walk
@@ -1119,6 +1126,16 @@ const SERVED_READS: &[ServedRead] = &[
         port: "tickets",
         method: "ticket-pages-whole",
         operation: "IssueFirstWhole",
+    },
+    ServedRead {
+        port: "blueprints",
+        method: "delta-page",
+        operation: "DeltaIssuesPage",
+    },
+    ServedRead {
+        port: "code_host",
+        method: "delta-page",
+        operation: "DeltaPullsOldestPage",
     },
     // The digest's beside with the last window's newest page,
     // one answer; the walk of the history carries the mark from
@@ -1801,6 +1818,49 @@ impl crate::reads_rest::issue::Ask for IssueAsk {
     }
 }
 
+thread_local! {
+    /// The page sizes the deltas of this component learnt.
+    static LEARNT: std::cell::Cell<crate::reads_delta::Learnt> = std::cell::Cell::default();
+}
+
+/// Reads a delta with the page sizes the ones before it learnt, and keeps
+/// what it learns. The host makes one component for a connection and calls
+/// it from that connection's one thread.
+fn learning<R>(read: impl FnOnce(&mut crate::reads_delta::Learnt) -> R) -> R {
+    let mut learnt = LEARNT.get();
+    let told = read(&mut learnt);
+    LEARNT.set(learnt);
+    told
+}
+
+/// An asker whose questions are put in the words of their routes before
+/// they are asked. The site's word that a smaller question may be answered
+/// stays beside the answer.
+struct Worded {
+    /// The route and the words of a question.
+    words: fn(&str, Call) -> (String, Call),
+    asker: IssueAsk,
+}
+
+impl crate::reads_rest::issue::Ask for Worded {
+    fn ask(
+        &mut self,
+        operation: &str,
+        call: Call,
+    ) -> Result<crate::reads_rest::issue::Answered, Outcome> {
+        self.ask_told(operation, call).0
+    }
+
+    fn ask_told(
+        &mut self,
+        operation: &str,
+        call: Call,
+    ) -> (Result<crate::reads_rest::issue::Answered, Outcome>, bool) {
+        let (route, call) = (self.words)(operation, call);
+        self.asker.ask_told(&route, call)
+    }
+}
+
 /// The request the mapping builds for `operation` from the caller's
 /// words, asked of `host` once: a 2xx answer whole, a persisted answer
 /// whose body says the budget spent as the priced pool spent, and one whose
@@ -1858,7 +1918,9 @@ fn whole(answer: transport::Answer) -> crate::reads_rest::issue::Answered {
 /// The documents the last release does not hold
 /// (`tests/operations/released.json`), which a host whose table lacks them
 /// refuses by its rule of routes.
-const ADDED: [&str; 10] = [
+const ADDED: [&str; 12] = [
+    "DeltaIssuesPage",
+    "DeltaPullsOldestPage",
     "IssueEventsMoved",
     "IssueEventsLastMoved",
     "OpenWorkEventsMoved",

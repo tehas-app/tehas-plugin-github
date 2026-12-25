@@ -158,6 +158,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("blueprints", "comments-edits", "IssueCommentEdits"),
         ("blueprints", "comments-edits-page", "IssueCommentEditsPage"),
         ("blueprints", "delta-comments", "deltas.comments"),
+        ("blueprints", "delta-page", "DeltaIssuesPage"),
         ("blueprints", "comments-by-id", "comments.get"),
         ("blueprints", "comments-by-id-edits", "IssueCommentEdits"),
         ("blueprints", "several", "issues.get"),

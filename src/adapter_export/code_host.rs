@@ -1,5 +1,4 @@
 use super::*;
-use crate::reads_rest::issue::Ask;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -1019,14 +1018,15 @@ impl wit_site::GuestCodeHost for CodeHost {
         let Some(words) = instance() else {
             return Err(self.recorded("code_host", Outcome::Refused(Refusal::Unsupported)));
         };
-        let mut asker = self.links_asker();
-        let mut host = |operation: &str, call: Call| {
-            let (route, call) = super::tickets::delta_words(operation, call);
-            asker.ask(&route, call)
+        let mut host = Worded {
+            words: super::tickets::delta_words,
+            asker: self.links_asker(),
         };
         let mut host = change_links::Counting::of(&mut host);
-        let mut delta = crate::reads_delta::changes(&mut host, &words, from.as_deref(), bound)
-            .map_err(|outcome| self.recorded("code_host", outcome))?;
+        let mut delta = learning(|learnt| {
+            crate::reads_delta::changes(&mut host, learnt, &words, from.as_deref(), bound)
+        })
+        .map_err(|outcome| self.recorded("code_host", outcome))?;
         let comments: usize = delta
             .comments
             .iter()

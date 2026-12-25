@@ -58,7 +58,7 @@ fn reads_rest_comments_recording_decodes() {
     assert_eq!(first.id, "2501240001");
     let author = first.author.as_ref().expect("the bot is named");
     assert_eq!(author.realm, wit::Realm::Tickets);
-    assert_eq!(author.login, "tehas-bot[bot]");
+    assert_eq!(author.login, "tehas-bot", "an App by its bare name");
     assert_eq!(author.id, None, "the answer gives the user no node id");
     assert_eq!(author.kind, wit_out::AccountKind::Bot);
     assert_eq!(first.created, 1795168800, "2026-11-20T10:00:00Z");

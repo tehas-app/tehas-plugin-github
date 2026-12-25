@@ -528,7 +528,8 @@ fn comment(v: &Value) -> Option<wit_site::Comment> {
 }
 
 /// The account of an issue's or a comment's `user`, None where it names
-/// nobody. The login is ASCII case folded, the realm is the tickets',
+/// nobody. The login is folded as every read folds it
+/// ([`crate::reads_graphql::folded`]), the realm is the tickets',
 /// and the kind is the user's type: a Bot is another program's account,
 /// a User a person, and everything the reading does not know, a
 /// Mannequin or an Organization among them, is the site not saying.
@@ -545,7 +546,7 @@ fn account(user: Option<&Value>) -> Option<wit_site::Account> {
     };
     Some(wit_site::Account {
         realm: wit_site::Realm::Tickets,
-        login: login.to_ascii_lowercase(),
+        login: crate::reads_graphql::folded(login),
         id: u.get("node_id").and_then(Value::as_str).map(str::to_owned),
         kind,
     })

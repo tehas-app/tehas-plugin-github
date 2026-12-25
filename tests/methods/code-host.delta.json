@@ -2,6 +2,7 @@
   "name": "code-host.delta",
   "reads": [
     "DeltaPullsOldest",
+    "DeltaPullsOldestPage",
     "deltas.comments",
     "pulls.get",
     "ChangeCloses"
@@ -10,7 +11,8 @@
     "code_host.delta",
     "code_host.delta-comments",
     "code_host.change",
-    "code_host.change-links"
+    "code_host.change-links",
+    "code_host.delta-page"
   ],
   "entry_rows_comment": [
     "The changes delta: the pull requests document read on by the page",

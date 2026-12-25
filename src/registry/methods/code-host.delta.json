@@ -6,6 +6,7 @@
     "writes": 0,
     "operations": [
       "DeltaPullsOldest",
+      "DeltaPullsOldestPage",
       "deltas.comments",
       "pulls.get",
       "ChangeCloses"
@@ -29,6 +30,12 @@
         "read did not carry it: the standing row of the change read",
         "answers the probe itself."
       ]
+    },
+    {
+      "port": "code_host",
+      "method": "delta-page",
+      "operation": "DeltaPullsOldestPage",
+      "order": 477
     }
   ]
 }
