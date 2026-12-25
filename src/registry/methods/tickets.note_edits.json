@@ -6,7 +6,8 @@
     "writes": 0,
     "operations": [
       "comments.get",
-      "IssueCommentEdits"
+      "IssueCommentEdits",
+      "IssueCommentEditsPage"
     ]
   },
   "served": [
@@ -15,6 +16,12 @@
       "method": "note-edits",
       "operation": "IssueCommentEdits",
       "order": 750
+    },
+    {
+      "port": "tickets",
+      "method": "note-edits-page",
+      "operation": "IssueCommentEditsPage",
+      "order": 751
     },
     {
       "port": "tickets",

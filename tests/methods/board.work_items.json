@@ -4,16 +4,19 @@
     "WorkItems",
     "IssueEventsLast",
     "IssueEventsLastMoved",
-    "OneTicketNotes"
+    "OneTicketNotes",
+    "ChangeCloses"
   ],
   "entry_rows": [
     "board.work-items",
     "board.work-item-events",
-    "board.work-item-events-moved"
+    "board.work-item-events-moved",
+    "board.change-links"
   ],
   "row_reads": [
     "WorkItems",
     "IssueEventsLast",
-    "IssueEventsLastMoved"
+    "IssueEventsLastMoved",
+    "ChangeCloses"
   ]
 }

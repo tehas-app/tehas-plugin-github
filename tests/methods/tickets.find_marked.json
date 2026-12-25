@@ -6,6 +6,7 @@
     "tickets.find_marked_comments",
     "BodyEdit",
     "IssueCommentEdits",
+    "IssueCommentEditsPage",
     "identity.permission"
   ],
   "entry_rows": [
@@ -14,6 +15,7 @@
     "tickets.find-marked-comments",
     "tickets.find-marked-edit",
     "tickets.find-marked-note-edits",
+    "tickets.note-edits-page",
     "tickets.find-marked-standing"
   ]
 }

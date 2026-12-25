@@ -131,6 +131,15 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                         ("BodyEdit", "number", "number")
                             | ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
+                            // The smaller pages of a list that carries
+                            // texts: the size, and the versions of a
+                            // history, are the walk's own words.
+                            | ("IssueCommentEditsPage", "number", "number")
+                            | ("IssueCommentEditsPage", "cursor", "cursor")
+                            | ("IssueCommentEditsPage", "first", "number")
+                            | ("IssueCommentEditsPage", "versions", "number")
+                            | ("BodyHistory", "number", "number")
+                            | ("PullByNumber", "number", "number")
                             | ("IssueEvents", "cursor", "cursor")
                             | ("IssueEventsLast", "number", "number")
                             | ("IssueEventsLast", "cursor", "cursor")
@@ -167,8 +176,18 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("PullsListBodies", "after", "cursor")
                             | ("PullsListViewer", "after", "cursor")
                             | ("PullsListViewerBodies", "after", "cursor")
+                            | ("PullsListPage", "after", "cursor")
+                            | ("PullsListPage", "first", "number")
+                            | ("PullsListViewerPage", "after", "cursor")
+                            | ("PullsListViewerPage", "first", "number")
+                            | ("PullsListBodiesPage", "after", "cursor")
+                            | ("PullsListBodiesPage", "first", "number")
+                            | ("PullsListViewerBodiesPage", "after", "cursor")
+                            | ("PullsListViewerBodiesPage", "first", "number")
                             | ("BoardPulls", "cursor", "cursor")
                             | ("BoardPullsFiles", "cursor", "cursor")
+                            | ("ChangeCloses", "number", "number")
+                            | ("ChangeCloses", "after", "cursor")
                             | ("BoardMoreFiles", "number", "number")
                             | ("BoardMoreFiles", "files", "cursor")
                             | ("OpenWork", "cursor", "cursor")
@@ -201,6 +220,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             | ("PullEvents", "cursor", "cursor")
                             | ("PullEventsLast", "number", "number")
                             | ("Tags", "after", "cursor")
+                            | ("BranchChecksPage", "after", "cursor")
                             | ("TagsByTime", "after", "cursor")
                             // The twins that select a ticket's move
                             // beside the other events speak the words
@@ -417,6 +437,49 @@ fn a_graphql_call_that_names_a_variable_builds_nothing() {
     );
 }
 
+/// The longest value a variable of the word `ty` takes, as it stands in
+/// JSON. Every byte of a text may take two there.
+fn longest(ty: &str) -> String {
+    let ty = ty.trim_end_matches('?');
+    let quoted = |bytes: usize| format!("\"{}\"", "x".repeat(bytes));
+    let text = ty.strip_prefix("text(").and_then(|n| n.strip_suffix(')'));
+    match (ty, text) {
+        ("number", _) => "9".repeat(10),
+        ("cursor", _) => quoted(256),
+        (_, Some(max)) => quoted(2 * max.parse::<usize>().expect("a length")),
+        _ => panic!("{ty}: no longest value is told here"),
+    }
+}
+
+/// The host sends a persisted document as one JSON object of its text, its
+/// name and its variables, and takes 20480 bytes of it at most. The
+/// question for the links of a change is inside that with the longest word in
+/// every variable.
+#[test]
+fn the_question_for_links_fits_the_hosts_body_with_its_longest_words() {
+    let m = committed();
+    let list = corpus::persisted().expect("the persisted list validates");
+    let (name, most) = ("ChangeCloses", 2_000);
+    let document = list.iter().find(|o| o.name == name).expect(name);
+    let route = m.routes.iter().find(|r| r.operation == name).expect(name);
+    let given: Vec<String> = route
+        .variables
+        .iter()
+        .map(|v| format!("\"{}\":{}", v.name, longest(&v.ty)))
+        .collect();
+    let text = Value::from(document.text.as_str()).to_string();
+    let body = format!(
+        "{{\"operationName\":\"{name}\",\"query\":{text},\"variables\":{{{}}}}}",
+        given.join(",")
+    );
+    assert!(serde_json::from_str::<Value>(&body).is_ok(), "{body}");
+    assert!(
+        body.len() <= most && most <= 20_480,
+        "{name}: {}",
+        body.len()
+    );
+}
+
 /// An operation the corpus does not hold builds nothing: a graphql route
 /// whose document is missing is refused before any request, fail closed.
 #[test]
@@ -477,8 +540,9 @@ const ID_EXCEPTIONS: [(&str, &str); 4] = [
 /// comment edits walk carries between pages, the walks of the last
 /// window carry on the two last-page documents, and the walks of the
 /// whole window on the two forward ones.
-const MARK_EXCEPTIONS: [(&str, &str); 13] = [
+const MARK_EXCEPTIONS: [(&str, &str); 14] = [
     ("IssueCommentEdits", "cursor"),
+    ("IssueCommentEditsPage", "cursor"),
     ("IssueEvents", "cursor"),
     ("IssueEventsLast", "cursor"),
     ("IssueEventsMoved", "cursor"),
@@ -514,7 +578,7 @@ const MARK_EXCEPTIONS: [(&str, &str); 13] = [
 /// and the page mark the tags walk carries on the tags document and
 /// its time-ordered twin, and the one the labels walk carries on its
 /// two documents.
-const CURSOR_EXCEPTIONS: [(&str, &str); 30] = [
+const CURSOR_EXCEPTIONS: [(&str, &str); 36] = [
     ("BoardClosed", "after"),
     ("BoardClosedClosers", "after"),
     ("BoardTarget", "after"),
@@ -525,9 +589,14 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 30] = [
     ("PullsListBodies", "after"),
     ("PullsListViewer", "after"),
     ("PullsListViewerBodies", "after"),
+    ("PullsListPage", "after"),
+    ("PullsListViewerPage", "after"),
+    ("PullsListBodiesPage", "after"),
+    ("PullsListViewerBodiesPage", "after"),
     ("BoardPulls", "cursor"),
     ("BoardPullsFiles", "cursor"),
     ("BoardMoreFiles", "files"),
+    ("ChangeCloses", "after"),
     ("OpenWork", "cursor"),
     ("OpenWorkEvents", "cursor"),
     ("OpenWorkChanges", "cursor"),
@@ -542,6 +611,7 @@ const CURSOR_EXCEPTIONS: [(&str, &str); 30] = [
     ("OpenWorkEventsChangesNotesMoved", "cursor"),
     ("OneTicketNotes", "before"),
     ("Tags", "after"),
+    ("BranchChecksPage", "after"),
     ("TagsByTime", "after"),
     ("LabelsHeld", "cursor"),
     ("LabelsWithIds", "cursor"),

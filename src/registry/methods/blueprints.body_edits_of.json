@@ -5,7 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "BodiesHistory"
+      "BodiesHistory",
+      "BodyHistory"
     ]
   },
   "served": [
@@ -14,6 +15,16 @@
       "method": "body-edits-of",
       "operation": "BodiesHistory",
       "order": 240
+    },
+    {
+      "port": "blueprints",
+      "method": "body-edits-alone",
+      "operation": "BodyHistory",
+      "comment": [
+        "The history of one body, where the histories of several are more",
+        "than one answer may hold."
+      ],
+      "order": 241
     }
   ]
 }

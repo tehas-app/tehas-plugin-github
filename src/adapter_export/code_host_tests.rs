@@ -1,5 +1,8 @@
 use super::recorded_transport::{answer_of, Form};
-use super::tests::{refused, served_of, through};
+use super::tests::{
+    answered, answering, change_by, closing, full_pages, links_asked, links_site, listed,
+    many_labels, many_links, question, refused, sent, served_of, through, Many, MEMBER, OTHER, OWN,
+};
 use super::*;
 use wit_site::GuestCodeHost;
 
@@ -621,12 +624,15 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("code_host", "tags", "Tags"),
         ("code_host", "recent-tags", "TagsByTime"),
         ("code_host", "branch-checks", "BranchChecks"),
+        ("code_host", "branch-checks-page", "BranchChecksPage"),
         // The board's files, which the code host answers.
         ("code_host", "changed-files", "BoardMoreFiles"),
         // The code host realm: the changes page on the document of
         // its filter, and the change's timeline.
         ("code_host", "changes", "PullsList"),
+        ("code_host", "changes-page", "PullsListPage"),
         ("code_host", "changes-viewer", "PullsListViewer"),
+        ("code_host", "changes-viewer-page", "PullsListViewerPage"),
         ("code_host", "changes-numbers", "PullsByNumber"),
         ("code_host", "changes-numbers-viewer", "PullsByNumberViewer"),
         // The window last of the activity walks the last document
@@ -635,10 +641,16 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("code_host", "activity", "PullEvents"),
         // The changes with their bodies.
         ("code_host", "changes-bodies", "PullsListBodies"),
+        ("code_host", "changes-bodies-page", "PullsListBodiesPage"),
         (
             "code_host",
             "changes-viewer-bodies",
             "PullsListViewerBodies",
+        ),
+        (
+            "code_host",
+            "changes-viewer-bodies-page",
+            "PullsListViewerBodiesPage",
         ),
         ("code_host", "changes-numbers-bodies", "PullsByNumberBodies"),
         (
@@ -646,6 +658,9 @@ fn the_served_reads_are_the_reads_the_component_answers() {
             "changes-numbers-viewer-bodies",
             "PullsByNumberViewerBodies",
         ),
+        ("code_host", "changes-number-alone", "PullByNumber"),
+        // The links of a change past the page its list gave.
+        ("code_host", "change-links", "ChangeCloses"),
         // The reads of one repository and one issue over rest.
         ("code_host", "facts", "repos.get"),
         ("code_host", "remote", "repos.get"),
@@ -659,6 +674,11 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // The comment edits walk, asked beside the change's own edit
         // words and beside the conversation, each on a row of its own.
         ("code_host", "change-comment-edits", "IssueCommentEdits"),
+        (
+            "code_host",
+            "change-comment-edits-page",
+            "IssueCommentEditsPage",
+        ),
         ("code_host", "reviews", "pulls.reviews"),
         ("code_host", "review-comments", "pulls.review_comments"),
         ("code_host", "conversation", "tickets.notes"),
@@ -1495,4 +1515,1812 @@ fn the_tags_walk_leaves_out_a_tag_of_no_commit_and_stays_whole() {
     let names: Vec<&str> = tags.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["v1", "v2"]);
     assert_eq!(tags[1].at, Some(1_794_928_112), "15:08:32 in UTC");
+}
+
+/// A change with full texts and lists, as a page can give it: a long body
+/// and title, a hundred labels, fifty closing issues.
+fn full_change(number: u64) -> serde_json::Value {
+    let mut node = walked_node(number, Some(102), "2026-01-02T00:00:00Z");
+    let mark = "\u{10348}".repeat(50);
+    node["title"] = "\u{10348}".repeat(256).into();
+    node["body"] = super::tests::full_text().into();
+    node["labels"] = serde_json::json!({"totalCount": 100, "nodes": (0..100)
+        .map(|n| serde_json::json!({"name": format!("{mark}{n}")}))
+        .collect::<Vec<_>>()});
+    node["closingIssuesReferences"] = serde_json::json!({"totalCount": 50, "nodes": (1..=50)
+        .map(|n| serde_json::json!({"number": n,
+            "repository": {"databaseId": 7, "nameWithOwner": "acme/widget"}}))
+        .collect::<Vec<_>>()});
+    node
+}
+
+/// The site of the pulls lists over `all`, each page as its question asks
+/// it, `heavy` saying whether the page at a size is too large as it stands.
+fn pulls_site(
+    all: Vec<serde_json::Value>,
+    heavy: fn(usize, usize) -> bool,
+) -> impl FnMut(&transport::Outbound) -> Result<transport::Answer, transport::Error> {
+    move |request| {
+        let (_, words) = super::tests::question(request);
+        let (nodes, more, next) = super::tests::part(&all, &words, "after", 100);
+        let size = words["first"].as_str().map_or(100, |n| n.parse().unwrap());
+        let from = words["after"]
+            .as_str()
+            .map_or(0, |c| c[1..].parse().unwrap());
+        if heavy(from, size) {
+            return Err(transport::Error::TooLarge);
+        }
+        let mut page: serde_json::Value =
+            serde_json::from_slice(&walked_page(all.len() as u64, more, next.as_deref(), nodes))
+                .expect("the page reads");
+        page["data"]["viewer"] = serde_json::json!({"databaseId": 101});
+        super::tests::sent(page.to_string().into_bytes())
+    }
+}
+
+/// The page sizes asked, in order, the standing document's own hundred
+/// where a question names none.
+fn sizes(asked: &[transport::Outbound]) -> Vec<u64> {
+    let size = |words: &serde_json::Value| words["first"].as_str().map(|n| n.parse().unwrap());
+    asked
+        .iter()
+        .map(|request| size(&super::tests::question(request).1).unwrap_or(100))
+        .collect()
+}
+
+/// Changes with long bodies: where the page of a hundred is too large, the
+/// pages of 25 after it hold them all, in order, none twice and none lost, each with its whole body; so for the plain list and for the
+/// one that names the viewer.
+#[test]
+fn changes_with_long_bodies_come_back_whole_by_smaller_pages() {
+    name_the_project();
+    let all: Vec<_> = (1..=60).map(full_change).collect();
+    let whole = walked_page(60, false, None, all.clone());
+    assert!(too_large(&whole).is_some(), "past the line as one page");
+    let text = super::tests::full_text();
+    let viewer = Some(world::Author::Me);
+    for (author, own, twin) in [
+        (None, "PullsListBodies", "PullsListBodiesPage"),
+        (viewer, "PullsListViewerBodies", "PullsListViewerBodiesPage"),
+    ] {
+        let mut all = all.clone();
+        if author.is_some() {
+            for node in &mut all {
+                node["author"]["databaseId"] = 101.into();
+            }
+        }
+        let filter = wit_site::ChangeFilter {
+            bodies: true,
+            author,
+            ..walk_filter(world::ChangeStates::Open)
+        };
+        let (got, asked) = answering("code-host.changes", pulls_site(all, |_, _| false), || {
+            CodeHost::default().changes(filter, 1000)
+        });
+        let got = got.expect("the whole list");
+        let numbers: Vec<_> = got.iter().map(|change| change.no.clone()).collect();
+        let want: Vec<_> = (1..=60).map(|n: u64| n.to_string()).collect();
+        assert_eq!(numbers, want, "in order, none twice and none lost");
+        assert!(got.iter().all(|change| change.body.as_ref() == Some(&text)));
+        assert_eq!(sizes(&asked), [100, 25, 25, 25]);
+        let names: Vec<_> = asked.iter().map(|r| super::tests::question(r).0).collect();
+        assert_eq!(names, [own, twin, twin, twin]);
+    }
+}
+
+/// The cap of the walk is a thousand changes whatever the page size: at
+/// each size a list of a thousand is whole, and one that says more after
+/// a thousand asked for is cut, never handed over as its first part.
+#[test]
+fn changes_with_bodies_are_cut_at_a_thousand_at_every_page_size() {
+    name_the_project();
+    type Heavy = fn(usize, usize) -> bool;
+    let rows: [(Heavy, u64, u64, usize); 3] = [
+        (|_, _| false, 1000, 1001, 10),
+        (|_, size| size > 25, 1000, 1001, 41),
+        (|_, size| size > 12, 1000, 1009, 86),
+    ];
+    for (heavy, held, over, requests) in rows {
+        for total in [held, over] {
+            let all = (1..=total)
+                .map(|n| {
+                    let mut node = walked_node(n, Some(102), "2026-01-02T00:00:00Z");
+                    node["body"] = "b".into();
+                    node
+                })
+                .collect();
+            let filter = wit_site::ChangeFilter {
+                bodies: true,
+                ..walk_filter(world::ChangeStates::Open)
+            };
+            let (got, asked) = answering("code-host.changes", pulls_site(all, heavy), || {
+                CodeHost::default().changes(filter, 5000)
+            });
+            assert_eq!(asked.len(), requests, "{total} changes");
+            match total == held {
+                true => assert_eq!(got.expect("whole").len() as u64, held),
+                false => assert_eq!(word(&got.expect_err("cut")), as_unread(Unread::Cut)),
+            }
+        }
+    }
+}
+
+/// An answer too large at the smallest page stays the error, recorded
+/// once, whether it is the first page or a later one.
+#[test]
+fn changes_too_large_at_the_smallest_page_are_an_error() {
+    name_the_project();
+    type Heavy = fn(usize, usize) -> bool;
+    let rows: [(Heavy, Vec<u64>); 2] = [
+        (|_, _| true, vec![100, 25, 12]),
+        (|from, _| from >= 100, vec![100, 100, 25, 12]),
+    ];
+    for (heavy, want) in rows {
+        let all = (1..=130)
+            .map(|n| {
+                let mut node = walked_node(n, Some(102), "2026-01-02T00:00:00Z");
+                node["body"] = "b".into();
+                node
+            })
+            .collect();
+        let filter = wit_site::ChangeFilter {
+            bodies: true,
+            ..walk_filter(world::ChangeStates::Open)
+        };
+        let handle = CodeHost::default();
+        let (got, asked) = answering("code-host.changes", pulls_site(all, heavy), || {
+            handle.changes(filter, 1000)
+        });
+        let failed = got.expect_err("no part of the list");
+        assert_eq!(word(&failed), as_unread(Unread::TooLarge));
+        assert_eq!(sizes(&asked), want);
+        assert_eq!(CodeHost::take_reports(&handle).len(), 1);
+    }
+}
+
+/// The open changes with their bodies over `all`, read to the end.
+fn with_bodies(
+    all: Vec<serde_json::Value>,
+) -> Result<Vec<wit_site::ChangeDigest>, wit_site::Outcome> {
+    let filter = wit_site::ChangeFilter {
+        bodies: true,
+        ..walk_filter(world::ChangeStates::Open)
+    };
+    let site = pulls_site(all, |_, _| false);
+    answering("code-host.changes", site, || {
+        CodeHost::default().changes(filter, 1000)
+    })
+    .0
+}
+
+/// Changes with full texts that fill the room of one answer to its last
+/// byte are a whole list; one byte more is the cut of the list, never a
+/// part of it. The room is under both the whole answer the host takes and
+/// what it lifts of one.
+#[test]
+fn changes_past_the_room_of_one_answer_are_cut() {
+    use crate::answer_size::{held, LIST_ROOM};
+    name_the_project();
+    let room = |of: &[wit_site::ChangeDigest]| of.iter().map(held).sum::<usize>();
+    let full = room(&with_bodies(vec![full_change(10)]).expect("one change"));
+    // The full ones leave room for more than one of them, which three
+    // changes of long texts, each of the same length, fill.
+    let count = (LIST_ROOM / full - 1) as u64;
+    let filled = |bytes: usize| {
+        let mut all: Vec<_> = (1..=count).map(full_change).collect();
+        for at in 0..3 {
+            let mut node = walked_node(count + 1 + at, Some(101), "2026-01-02T00:00:00Z");
+            let own = bytes / 3 + usize::from(at == 0) * (bytes % 3);
+            let body = "\u{10348}".repeat(own / 4) + &"b".repeat(own % 4);
+            assert!((0x1_0000..=4 * 65_536).contains(&body.len()));
+            node["body"] = body.into();
+            all.push(node);
+        }
+        all
+    };
+    let least = 3 * 0x1_0000;
+    let short = room(&with_bodies(filled(least)).expect("a list with room"));
+    let whole = least + LIST_ROOM - short;
+    let got = with_bodies(filled(whole)).expect("the list that fills the room");
+    assert_eq!((got.len() as u64, room(&got)), (count + 3, LIST_ROOM));
+    assert!(room(&got) < 16_777_216 && room(&got) < 22_369_621);
+    let past = with_bodies(filled(whole + 1)).expect_err("one byte more");
+    assert_eq!(word(&past), as_unread(Unread::Cut));
+}
+
+/// The open changes, with or without their bodies, as the caller's own or
+/// anyone's: each filter with the document asked first and its twin.
+fn open_lists() -> [(wit_site::ChangeFilter, &'static str, &'static str); 4] {
+    let of = |bodies, author| wit_site::ChangeFilter {
+        bodies,
+        author,
+        ..walk_filter(world::ChangeStates::Open)
+    };
+    let me = || Some(world::Author::Me);
+    [
+        (of(false, None), "PullsList", "PullsListPage"),
+        (of(false, me()), "PullsListViewer", "PullsListViewerPage"),
+        (of(true, None), "PullsListBodies", "PullsListBodiesPage"),
+        (
+            of(true, me()),
+            "PullsListViewerBodies",
+            "PullsListViewerBodiesPage",
+        ),
+    ]
+}
+
+/// Plain changes numbered from one, each with a short body.
+fn plain_changes(count: u64) -> Vec<serde_json::Value> {
+    (1..=count)
+        .map(|n| {
+            let mut node = walked_node(n, Some(101), "2026-01-02T00:00:00Z");
+            node["body"] = "b".into();
+            node
+        })
+        .collect()
+}
+
+/// The answer of a site that gives none to a question.
+type NoAnswer = fn() -> Result<transport::Answer, transport::Error>;
+
+/// The site's word that a question passed its limits, `data` beside it.
+fn past_limits(data: &str) -> Result<transport::Answer, transport::Error> {
+    let body = format!(
+        r#"{{"data": {data}, "errors": [{{"type": "RESOURCE_LIMITS_EXCEEDED",
+            "message": "Resource limits for this query exceeded."}}]}}"#
+    );
+    super::tests::answered(200, &[], body.as_bytes())
+}
+
+/// GitHub gives a large page of some projects no answer: a 502, a 504, or
+/// the word that the question passed its resource limits, with or without
+/// data beside it. The same place is asked again on the list's twin, on
+/// each of the four lists, and the list is whole; refused at the smallest
+/// page too, it is the failure of the read, as it was.
+#[test]
+fn a_page_github_gives_no_answer_to_is_asked_smaller() {
+    name_the_project();
+    let no_answers: [(NoAnswer, &str); 4] = [
+        (
+            || super::tests::answered(502, &[], b"<html>"),
+            "Unavailable",
+        ),
+        (|| super::tests::answered(504, &[], b""), "Unavailable"),
+        (|| past_limits("null"), "Refused"),
+        (|| past_limits(r#"{"repository": null}"#), "Unread"),
+    ];
+    for (no_answer, said) in no_answers {
+        for (filter, own, twin) in open_lists() {
+            let steps: &[u64] = match filter.bodies {
+                true => &[100, 25, 12],
+                false => &[100, 100, 50, 25],
+            };
+            for refused in 1..=steps.len() {
+                let mut site = pulls_site(plain_changes(30), |_, _| false);
+                let handle = CodeHost::default();
+                let mut turn = 0;
+                let (got, asked) = answering(
+                    "code-host.changes",
+                    move |request| {
+                        turn += 1;
+                        match turn > refused {
+                            true => site(request),
+                            false => no_answer(),
+                        }
+                    },
+                    || handle.changes(filter.clone(), 1000),
+                );
+                let names: Vec<_> = asked.iter().map(|r| super::tests::question(r).0).collect();
+                assert_eq!(names[0], own);
+                assert!(names[1..].iter().all(|name| name == twin), "{names:?}");
+                let rows = CodeHost::take_reports(&handle).len();
+                if refused == steps.len() {
+                    assert_eq!(sizes(&asked), steps, "{own}");
+                    let failed = format!("{:?}", got.expect_err("no answer at any size"));
+                    assert!(failed.contains(said), "{own}: {failed}");
+                    assert_eq!(rows, 1);
+                    continue;
+                }
+                let sizes = sizes(&asked);
+                assert_eq!(sizes[..=refused], steps[..=refused], "{own}");
+                assert!(sizes[refused..].iter().all(|size| *size == steps[refused]));
+                assert_eq!(got.expect("the whole list").len(), 30, "{own}");
+                assert_eq!(rows, 0);
+            }
+        }
+    }
+}
+
+/// The twin of a list without bodies asks no merge state and no counts,
+/// and a change of it says so: its merge state is not known and its size is
+/// not given, never one made up. The pages answered before the refusal keep
+/// theirs, and nothing else of a change differs. A list with bodies has
+/// both on every page.
+#[test]
+fn a_change_of_a_page_without_merge_state_says_it_is_not_known() {
+    name_the_project();
+    let slow = [
+        "mergeable",
+        "mergeStateStatus",
+        "additions",
+        "deletions",
+        "changedFiles",
+    ];
+    for (filter, own, twin) in open_lists() {
+        let asks = |name: &str, word: &str| {
+            let document = crate::corpus::document(name).expect("a persisted document");
+            document.text.split_whitespace().any(|w| w == word)
+        };
+        assert!(slow.iter().all(|word| asks(own, word)));
+        assert!(
+            slow.iter().all(|word| asks(twin, word) == filter.bodies),
+            "{twin}"
+        );
+        let mut all = plain_changes(150);
+        let mut lean = pulls_site(all.clone(), |_, _| false);
+        if !filter.bodies {
+            for node in &mut all {
+                let node = node.as_object_mut().unwrap();
+                node.retain(|name, _| !slow.contains(&name.as_str()));
+            }
+            // The page without them, as its document gives it.
+            let mut full = lean;
+            let mut bare = pulls_site(all, |_, _| false);
+            let answer = move |request: &transport::Outbound| match super::tests::question(request)
+                .0
+                .ends_with("Page")
+            {
+                true => bare(request),
+                false => full(request),
+            };
+            let got = later_page_refused(filter, answer);
+            for (at, change) in got.iter().enumerate() {
+                let known = !matches!(change.merge_state, world::Mergeable::Unknown);
+                assert_eq!((known, change.size.is_some()), (at < 100, at < 100), "{at}");
+                let mut same = change.clone();
+                same.merge_state = got[0].merge_state;
+                same.size = got[0].size;
+                let want =
+                    crate::reads_graphql::pull_of(&plain_changes(at as u64 + 1)[at], Some(7));
+                assert_eq!(format!("{same:?}"), format!("{:?}", want.unwrap().unwrap()));
+            }
+            continue;
+        }
+        let got = later_page_refused(filter, move |request| lean(request));
+        assert!(got
+            .iter()
+            .all(|change| change.size.is_some()
+                && matches!(change.merge_state, world::Mergeable::Yes)));
+    }
+}
+
+/// The list of 150 where the second page is refused once, read whole.
+fn later_page_refused(
+    filter: wit_site::ChangeFilter,
+    mut site: impl FnMut(&transport::Outbound) -> Result<transport::Answer, transport::Error> + 'static,
+) -> Vec<wit_site::ChangeDigest> {
+    let mut turn = 0;
+    let (got, _) = answering(
+        "code-host.changes",
+        move |request| {
+            turn += 1;
+            match turn {
+                2 => super::tests::answered(502, &[], b""),
+                _ => site(request),
+            }
+        },
+        || CodeHost::default().changes(filter, 1000),
+    );
+    let got = got.expect("the whole list");
+    assert_eq!(got.len(), 150);
+    got
+}
+
+/// An ask that names its numbers is asked number by number where the one
+/// question gets no answer, with or without bodies, for the caller's own or
+/// for anyone's: the changes are the same, each with its real merge state
+/// and size, and a number the site holds not is none. One refused alone
+/// fails the read, and an ask of one number is asked once.
+#[test]
+fn changes_by_number_are_asked_one_by_one_where_all_get_no_answer() {
+    name_the_project();
+    let numbers = |count: u64| (1..=count).map(|n| n.to_string()).collect::<Vec<_>>();
+    let answer = |number: u64| {
+        let node = &plain_changes(number)[number as usize - 1];
+        let (node, errors) = match number {
+            4 => (
+                serde_json::Value::Null,
+                serde_json::json!([{"type": "NOT_FOUND",
+                "path": ["repository", "s0"], "message": "none"}]),
+            ),
+            _ => (node.clone(), serde_json::Value::Null),
+        };
+        let body = serde_json::json!({"errors": errors, "data": {
+            "viewer": {"databaseId": 101}, "repository": {"databaseId": 7, "s0": node}}});
+        super::tests::sent(body.to_string().into_bytes())
+    };
+    let refusals: [NoAnswer; 4] = [
+        || super::tests::answered(502, &[], b""),
+        || super::tests::answered(504, &[], b""),
+        || past_limits("null"),
+        || Err(transport::Error::TooLarge),
+    ];
+    for refusal in refusals {
+        for (filter, _, _) in open_lists() {
+            let ask = |count| wit_site::ChangeFilter {
+                numbers: numbers(count),
+                states: world::ChangeStates::All,
+                ..filter.clone()
+            };
+            let site = move |request: &transport::Outbound| match super::tests::question(request).1
+                ["number"]
+                .as_str()
+            {
+                None => refusal(),
+                Some(number) => answer(number.parse().unwrap()),
+            };
+            let handle = CodeHost::default();
+            let (got, asked) =
+                answering("code-host.changes", site, || handle.changes(ask(10), 1000));
+            let got = got.expect("each number");
+            let told: Vec<_> = got.iter().map(|change| change.no.as_str()).collect();
+            assert_eq!(told, ["1", "2", "3", "5", "6", "7", "8", "9", "10"]);
+            assert_eq!(asked.len(), 11);
+            assert!(CodeHost::take_reports(&handle).is_empty());
+            for change in &got {
+                assert!(matches!(change.merge_state, world::Mergeable::Yes));
+                assert!(change.size.is_some());
+                assert_eq!(change.body.is_some(), filter.bodies);
+            }
+            for (count, asks) in [(10, 2), (1, 1)] {
+                let (got, asked) = answering(
+                    "code-host.changes",
+                    move |_| refusal(),
+                    || handle.changes(ask(count), 1000),
+                );
+                assert!(got.is_err());
+                assert_eq!(asked.len(), asks);
+                assert_eq!(CodeHost::take_reports(&handle).len(), 1);
+            }
+        }
+    }
+}
+
+/// What a smaller page does not cure is asked no second time: another
+/// failure of the server, a spent budget, a limit that names no time, and
+/// a refusal.
+#[test]
+fn a_failure_a_smaller_page_does_not_cure_is_asked_no_smaller() {
+    name_the_project();
+    let answers: [NoAnswer; 5] = [
+        || super::tests::answered(500, &[], b""),
+        || super::tests::answered(503, &[], b""),
+        || super::tests::answered(429, &[], b""),
+        || super::tests::answered(401, &[], b""),
+        || {
+            let body = br#"{"data": null, "errors": [{"type": "RATE_LIMITED",
+                "message": "of RESOURCE_LIMITS_EXCEEDED"}]}"#;
+            super::tests::answered(200, &[], body)
+        },
+    ];
+    for answer in answers {
+        for (filter, own, _) in open_lists() {
+            let (got, asked) = answering(
+                "code-host.changes",
+                move |_| answer(),
+                || CodeHost::default().changes(filter, 1000),
+            );
+            assert!(got.is_err());
+            assert_eq!(sizes(&asked), [100], "{own}");
+        }
+    }
+}
+
+/// A change opened or closed while the smaller pages are read moves the
+/// count: the walk goes on from its place, and every change that stood
+/// open the whole time is read once. The list by its last update has no
+/// such place, so there a moved count is inconsistent, as a moved count
+/// between whole pages is.
+#[test]
+fn a_count_that_moves_between_smaller_pages_is_no_error() {
+    name_the_project();
+    let site = |most: usize| {
+        let mut turn = 0u64;
+        let all = plain_changes(130);
+        move |request: &transport::Outbound| {
+            let (_, words) = super::tests::question(request);
+            let size = words["first"].as_str().map_or(100, |n| n.parse().unwrap());
+            if size > most {
+                return super::tests::answered(502, &[], b"");
+            }
+            turn += 1;
+            let (nodes, more, next) = super::tests::part(&all, &words, "after", 100);
+            // One is closed behind the walk, two are opened, and so on.
+            let total = 130 + turn % 3 - 1;
+            super::tests::answered(200, &[], &walked_page(total, more, next.as_deref(), nodes))
+        }
+    };
+    let filter = |updated_since| wit_site::ChangeFilter {
+        updated_since,
+        ..walk_filter(world::ChangeStates::Open)
+    };
+    let (got, asked) = answering("code-host.changes", site(25), || {
+        CodeHost::default().changes(filter(None), 1000)
+    });
+    let got = got.expect("the list to its end");
+    assert_eq!(got.len(), 130);
+    assert_eq!(asked.len(), 9, "three refusals, and nothing read twice");
+    for (most, since) in [(100, None), (25, Some(0))] {
+        let (got, _) = answering("code-host.changes", site(most), || {
+            CodeHost::default().changes(filter(since), 1000)
+        });
+        assert_eq!(
+            word(&got.expect_err("the count moved")),
+            as_unread(Unread::Inconsistent)
+        );
+    }
+}
+
+/// A walk on smaller pages whose count stands and whose changes fall short
+/// of it is no whole list, with bodies and without them.
+#[test]
+fn smaller_pages_that_end_short_of_a_standing_count_are_inconsistent() {
+    name_the_project();
+    for (filter, _, twin) in open_lists() {
+        for (total, whole) in [(30, true), (31, false)] {
+            let all = plain_changes(30);
+            let site = move |request: &transport::Outbound| {
+                let (name, words) = super::tests::question(request);
+                if !name.ends_with("Page") {
+                    return super::tests::answered(502, &[], b"");
+                }
+                let (nodes, more, next) = super::tests::part(&all, &words, "after", 100);
+                let page = walked_page(total, more, next.as_deref(), nodes);
+                let mut page: serde_json::Value = serde_json::from_slice(&page).unwrap();
+                page["data"]["viewer"] = serde_json::json!({"databaseId": 101});
+                super::tests::sent(page.to_string().into_bytes())
+            };
+            let handle = CodeHost::default();
+            let (got, _) = answering("code-host.changes", site, || {
+                handle.changes(filter.clone(), 1000)
+            });
+            match whole {
+                true => assert_eq!(got.expect("the whole list").len(), 30, "{twin}"),
+                false => assert_eq!(
+                    word(&got.expect_err("one is missing")),
+                    as_unread(Unread::Inconsistent),
+                    "{twin}"
+                ),
+            }
+        }
+    }
+}
+
+// ------------------------------- the lists beside a change of many links
+//
+// Three changes, the second another account's with more links or labels
+// than the document asks a page of. A question other than the list's own is
+// refused, as a host that does not know it refuses it.
+
+/// The three changes: 1 and 3 of the account asking, whole, and between
+/// them 2 of another account, in the state `closed` says, made `many`.
+fn three_changes(many: Many, closed: bool) -> Vec<serde_json::Value> {
+    (1..=3)
+        .map(|n| {
+            let by = if n == 2 { OTHER } else { OWN };
+            let mut node = change_by(walked_node(n, None, "2026-01-02T00:00:00Z"), by);
+            node["body"] = "b".into();
+            if n != 2 {
+                return node;
+            }
+            if closed {
+                node["state"] = "CLOSED".into();
+                node["closedAt"] = "2026-01-02T00:00:00Z".into();
+            }
+            many(node, 7)
+        })
+        .collect()
+}
+
+/// What `changes` answers over the three changes, the site narrowing by
+/// no word but the page.
+fn beside_many(
+    many: Many,
+    closed: bool,
+    filter: wit_site::ChangeFilter,
+) -> Result<wit_site::WholeChangeDigest, wit_site::Outcome> {
+    name_the_project();
+    let mut site = pulls_site(three_changes(many, closed), |_, _| false);
+    let site = move |request: &transport::Outbound| {
+        let (name, _) = super::tests::question(request);
+        match name.starts_with("PullsList") {
+            true => site(request),
+            false => links_site(request, 7, &[]),
+        }
+    };
+    answering("code-host.changes", site, || {
+        CodeHost::default().changes(filter, 100)
+    })
+    .0
+}
+
+/// The filter of the states and the author named.
+fn asked_of(states: world::ChangeStates, author: Option<world::Author>) -> wit_site::ChangeFilter {
+    wit_site::ChangeFilter {
+        author,
+        ..walk_filter(states)
+    }
+}
+
+/// Fifty links and a hundred labels are whole on their pages: every list
+/// below reads the three changes.
+#[test]
+fn a_change_of_full_pages_reads_whole_in_every_changes_list() {
+    let (open, all) = (world::ChangeStates::Open, world::ChangeStates::All);
+    for (closed, bodies, states) in [
+        (false, false, open),
+        (false, true, open),
+        (true, false, all),
+    ] {
+        let filter = wit_site::ChangeFilter {
+            bodies,
+            ..asked_of(states, None)
+        };
+        let got = beside_many(full_pages, closed, filter).expect("the three changes");
+        let numbers: Vec<_> = got.iter().map(|change| change.no.as_str()).collect();
+        assert_eq!(numbers, ["1", "2", "3"]);
+        assert_eq!((got[1].closes.len(), got[1].marks.len()), (50, 100));
+    }
+}
+
+/// The open changes of every author stand beside one of fifty one links.
+#[test]
+fn the_open_changes_stand_beside_one_of_many_links() {
+    let filter = asked_of(world::ChangeStates::Open, None);
+    let got = beside_many(many_links, false, filter).expect("the changes beside it");
+    assert_eq!(listed(&got), ["1", "3"]);
+}
+
+/// The open changes of every author stand beside one of a hundred and one labels.
+#[test]
+fn the_open_changes_stand_beside_one_of_many_labels() {
+    let filter = asked_of(world::ChangeStates::Open, None);
+    let got = beside_many(many_labels, false, filter).expect("the changes beside it");
+    assert_eq!(listed(&got), ["1", "3"]);
+}
+
+/// The open changes with their bodies stand beside one of fifty one links.
+#[test]
+fn the_open_changes_with_bodies_stand_beside_one_of_many_links() {
+    let filter = wit_site::ChangeFilter {
+        bodies: true,
+        ..asked_of(world::ChangeStates::Open, None)
+    };
+    let got = beside_many(many_links, false, filter).expect("the changes beside it");
+    assert_eq!(listed(&got), ["1", "3"]);
+}
+
+/// The open changes with their bodies stand beside one of a hundred and one labels.
+#[test]
+fn the_open_changes_with_bodies_stand_beside_one_of_many_labels() {
+    let filter = wit_site::ChangeFilter {
+        bodies: true,
+        ..asked_of(world::ChangeStates::Open, None)
+    };
+    let got = beside_many(many_labels, false, filter).expect("the changes beside it");
+    assert_eq!(listed(&got), ["1", "3"]);
+}
+
+/// The changes of every state stand beside a closed one of fifty one links.
+#[test]
+fn the_changes_of_every_state_stand_beside_a_closed_one_of_many_links() {
+    let filter = asked_of(world::ChangeStates::All, None);
+    let got = beside_many(many_links, true, filter).expect("the changes beside it");
+    assert_eq!(listed(&got), ["1", "3"]);
+}
+
+/// The changes of every state stand beside a closed one of a hundred and one labels.
+#[test]
+fn the_changes_of_every_state_stand_beside_a_closed_one_of_many_labels() {
+    let filter = asked_of(world::ChangeStates::All, None);
+    let got = beside_many(many_labels, true, filter).expect("the changes beside it");
+    assert_eq!(listed(&got), ["1", "3"]);
+}
+
+/// The open changes of the account asking are read beside another
+/// account's of fifty one links, which the ask leaves out.
+#[test]
+fn the_own_changes_stand_beside_anothers_of_many_links() {
+    let filter = asked_of(world::ChangeStates::Open, Some(world::Author::Me));
+    let got = beside_many(many_links, false, filter).expect("the changes beside it");
+    assert_eq!(
+        got.iter()
+            .map(|change| change.no.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "3"]
+    );
+}
+
+/// The open changes of the account asking are read beside another
+/// account's of a hundred and one labels, which the ask leaves out.
+#[test]
+fn the_own_changes_stand_beside_anothers_of_many_labels() {
+    let filter = asked_of(world::ChangeStates::Open, Some(world::Author::Me));
+    let got = beside_many(many_labels, false, filter).expect("the changes beside it");
+    assert_eq!(
+        got.iter()
+            .map(|change| change.no.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "3"]
+    );
+}
+
+/// The changes of every state of the account asking are read beside
+/// another account's closed one of fifty one links, which the ask leaves out.
+#[test]
+fn the_own_changes_of_every_state_stand_beside_anothers_of_many_links() {
+    let filter = asked_of(world::ChangeStates::All, Some(world::Author::Me));
+    let got = beside_many(many_links, true, filter).expect("the changes beside it");
+    assert_eq!(
+        got.iter()
+            .map(|change| change.no.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "3"]
+    );
+}
+
+/// The changes of every state of the account asking are read beside
+/// another account's closed one of a hundred and one labels, which the ask leaves out.
+#[test]
+fn the_own_changes_of_every_state_stand_beside_anothers_of_many_labels() {
+    let filter = asked_of(world::ChangeStates::All, Some(world::Author::Me));
+    let got = beside_many(many_labels, true, filter).expect("the changes beside it");
+    assert_eq!(
+        got.iter()
+            .map(|change| change.no.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "3"]
+    );
+}
+
+/// The open changes of a named account are read beside another
+/// account's of fifty one links, which the ask leaves out.
+#[test]
+fn the_changes_of_a_named_account_stand_beside_anothers_of_many_links() {
+    let filter = asked_of(
+        world::ChangeStates::Open,
+        Some(world::Author::Account(OWN.to_string())),
+    );
+    let got = beside_many(many_links, false, filter).expect("the changes beside it");
+    assert_eq!(
+        got.iter()
+            .map(|change| change.no.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "3"]
+    );
+}
+
+/// The open changes of a named account are read beside another
+/// account's of a hundred and one labels, which the ask leaves out.
+#[test]
+fn the_changes_of_a_named_account_stand_beside_anothers_of_many_labels() {
+    let filter = asked_of(
+        world::ChangeStates::Open,
+        Some(world::Author::Account(OWN.to_string())),
+    );
+    let got = beside_many(many_labels, false, filter).expect("the changes beside it");
+    assert_eq!(
+        got.iter()
+            .map(|change| change.no.as_str())
+            .collect::<Vec<_>>(),
+        ["1", "3"]
+    );
+}
+
+/// The delta of the changes answers the changes beside one of
+/// fifty one links.
+#[test]
+fn the_change_delta_stands_beside_one_of_many_links() {
+    name_the_project();
+    let nodes = (1..=3)
+        .map(|n| match n {
+            2 => many_links(change_by(delta_pr_node(n, DELTA_S0), OTHER), 7001),
+            _ => delta_pr_node(n, DELTA_S0),
+        })
+        .collect();
+    let page = delta_changes_page(3, nodes, None);
+    let site = move |request: &transport::Outbound| {
+        if request.path != "/graphql" {
+            return ok(b"[]");
+        }
+        match super::tests::question(request).0.starts_with("DeltaPulls") {
+            true => ok(&page),
+            false => links_site(request, 7, &[]),
+        }
+    };
+    let (got, _) = answering("code-host.delta", site, || {
+        CodeHost::default().delta(None, 10)
+    });
+    let got = got.expect("the changes beside it");
+    assert_eq!(listed(&got.changes), ["1", "3"]);
+}
+
+/// The delta of the changes answers the changes beside one of
+/// a hundred and one labels.
+#[test]
+fn the_change_delta_stands_beside_one_of_many_labels() {
+    name_the_project();
+    let nodes = (1..=3)
+        .map(|n| match n {
+            2 => many_labels(change_by(delta_pr_node(n, DELTA_S0), OTHER), 7001),
+            _ => delta_pr_node(n, DELTA_S0),
+        })
+        .collect();
+    let page = delta_changes_page(3, nodes, None);
+    let site = move |request: &transport::Outbound| {
+        if request.path != "/graphql" {
+            return ok(b"[]");
+        }
+        match super::tests::question(request).0.starts_with("DeltaPulls") {
+            true => ok(&page),
+            false => links_site(request, 7, &[]),
+        }
+    };
+    let (got, _) = answering("code-host.delta", site, || {
+        CodeHost::default().delta(None, 10)
+    });
+    let got = got.expect("the changes beside it");
+    assert_eq!(listed(&got.changes), ["1", "3"]);
+}
+
+// ------------------------------- the links of a change past its first page
+
+/// A list of changes, each by its account and the count of its links, in
+/// the order of their numbers from 1.
+fn of_links(changes: &[(u64, u64)]) -> Vec<serde_json::Value> {
+    (1..)
+        .zip(changes)
+        .map(|(n, (by, links))| {
+            let node = change_by(walked_node(n, None, "2026-01-02T00:00:00Z"), *by);
+            closing(node, 7, *links)
+        })
+        .collect()
+}
+
+/// What a question for links is told in place of its links, by how many
+/// were asked before it; None is the links.
+type Told = fn(usize) -> Option<Result<transport::Answer, transport::Error>>;
+
+/// Every question is answered.
+const LINKS_GIVEN: Told = |_| None;
+
+/// The host does not know the question for links.
+const NOT_KNOWN: Told = |_| Some(Err(transport::Error::Refused(transport::Rule::Route)));
+
+/// The changes a read gave, and its requests.
+type Linked<T> = (
+    Result<wit_site::WholeChangeDigest, wit_site::Outcome>,
+    Vec<T>,
+);
+
+/// What the ask for `changes` answers, and whose links it asked, each
+/// question for links told as `told` says. `total` is the count the site
+/// gives, where it is not the count of the changes.
+fn linked(
+    changes: &[(u64, u64)],
+    filter: wit_site::ChangeFilter,
+    told: Told,
+    total: Option<u64>,
+) -> Linked<u64> {
+    let (got, asked) = linked_as(changes, filter, told, total);
+    (got, links_asked(&asked))
+}
+
+/// [`linked`], with every request.
+fn linked_as(
+    changes: &[(u64, u64)],
+    filter: wit_site::ChangeFilter,
+    told: Told,
+    total: Option<u64>,
+) -> Linked<transport::Outbound> {
+    name_the_project();
+    let nodes = of_links(changes);
+    let held: Vec<(u64, u64)> = (1..)
+        .zip(changes)
+        .map(|(n, (_, links))| (n, *links))
+        .collect();
+    let mut list = pulls_site(nodes.clone(), |_, _| false);
+    let numbers = filter.numbers.clone();
+    let mut before = 0;
+    let site = move |request: &transport::Outbound| {
+        let (name, _) = super::tests::question(request);
+        if name.starts_with("PullsByNumber") {
+            let mut project = serde_json::json!({"databaseId": 7});
+            for (at, no) in numbers.iter().enumerate() {
+                let no: usize = no.parse().expect("a number");
+                project[format!("s{at}")] = nodes[no - 1].clone();
+            }
+            let body = serde_json::json!({"data": {"viewer": {"databaseId": OWN},
+                "repository": project}});
+            return super::tests::sent(body.to_string().into_bytes());
+        }
+        if !name.starts_with("PullsList") {
+            before += 1;
+            return told(before - 1).unwrap_or_else(|| links_site(request, 7, &held));
+        }
+        let answer = list(request)?;
+        let Some(total) = total else {
+            return Ok(answer);
+        };
+        let mut page: serde_json::Value =
+            serde_json::from_slice(&answer.body).expect("the page reads");
+        page["data"]["repository"]["pullRequests"]["totalCount"] = total.into();
+        super::tests::sent(page.to_string().into_bytes())
+    };
+    answering("code-host.changes", site, || {
+        CodeHost::default().changes(filter, 100)
+    })
+}
+
+/// The open changes, of every author or of the one named.
+fn open_of(author: Option<world::Author>) -> wit_site::ChangeFilter {
+    asked_of(world::ChangeStates::Open, author)
+}
+
+/// The numbers of the changes read, each with the count of its links.
+fn links_read(got: &Result<wit_site::WholeChangeDigest, wit_site::Outcome>) -> Vec<(&str, usize)> {
+    got.as_ref()
+        .expect("the changes")
+        .iter()
+        .map(|change| (change.no.as_str(), change.closes.len()))
+        .collect()
+}
+
+/// The word of a list that is not handed over whole.
+fn cut<T>(got: &Result<T, wit_site::Outcome>) -> bool {
+    matches!(got, Err(wit_site::Outcome::Unread(world::Unread::Cut)))
+}
+
+/// A change of more links than its list gives is read whole, whoever wrote
+/// it, up to five hundred: a hundred of them to a question.
+#[test]
+fn the_links_past_a_lists_page_are_read_a_hundred_at_a_time() {
+    for by in [OWN, MEMBER, OTHER] {
+        for (links, questions) in [(50, 0), (51, 1), (100, 1), (101, 2), (500, 5)] {
+            let (got, asked) = linked(&[(OWN, 1), (by, links)], open_of(None), LINKS_GIVEN, None);
+            assert_eq!(links_read(&got), [("1", 1), ("2", links as usize)]);
+            assert_eq!(asked, vec![2; questions], "{links} links");
+            let change = &got.expect("the changes")[1];
+            let last = (1000 + links).to_string();
+            assert!(matches!(change.closes.last(),
+                Some(world::RefBlueprintNo::Here(no)) if *no == last));
+        }
+    }
+    let me = open_of(Some(world::Author::Me));
+    let (got, asked) = linked(&[(OWN, 51), (OTHER, 51)], me, LINKS_GIVEN, None);
+    assert_eq!((links_read(&got), asked), (vec![("1", 51)], vec![1]));
+}
+
+/// A change from a fork of more than five hundred links is left out of the
+/// list and asked nothing; where its branch is in the repository, the list is
+/// cut, whoever opened it.
+#[test]
+fn a_change_of_more_than_five_hundred_links_is_left_out_only_from_a_fork() {
+    let two = [(OWN, 1), (OTHER, 501), (OTHER, 501)];
+    let (got, asked) = linked(&two, open_of(None), LINKS_GIVEN, None);
+    assert_eq!((links_read(&got), asked), (vec![("1", 1)], vec![]));
+    let me = Some(world::Author::Me);
+    for (by, author) in [(OWN, None), (MEMBER, None), (OWN, me)] {
+        let two = [(OTHER, 1), (by, 501)];
+        let (got, _) = linked(&two, open_of(author), LINKS_GIVEN, None);
+        assert!(cut(&got), "{got:?}");
+    }
+}
+
+/// A change left out still counts for the total the site gives.
+#[test]
+fn a_change_left_out_counts_for_the_total_of_the_list() {
+    let three = [(OWN, 1), (OTHER, 501), (OWN, 1)];
+    let (got, _) = linked(&three, open_of(None), LINKS_GIVEN, Some(3));
+    assert_eq!(links_read(&got), [("1", 1), ("3", 1)]);
+    for total in [2, 4] {
+        let (got, _) = linked(&three, open_of(None), LINKS_GIVEN, Some(total));
+        assert!(matches!(
+            got,
+            Err(wit_site::Outcome::Unread(world::Unread::Inconsistent))
+        ));
+    }
+}
+
+/// Where the host does not know the question, a change of many links from a
+/// fork is left out; one whose branch is in the repository cuts the list.
+#[test]
+fn a_host_that_does_not_know_the_question_for_links_leaves_the_change_out() {
+    let three = [(OWN, 1), (OTHER, 51), (OWN, 1)];
+    let (got, _) = linked(&three, open_of(None), NOT_KNOWN, None);
+    assert_eq!(links_read(&got), [("1", 1), ("3", 1)]);
+    let me = Some(world::Author::Me);
+    for (by, author) in [(OWN, None), (MEMBER, None), (OWN, me)] {
+        let two = [(by, 51), (OTHER, 1)];
+        let (got, _) = linked(&two, open_of(author), NOT_KNOWN, None);
+        assert!(cut(&got), "{got:?}");
+    }
+}
+
+/// One call asks five questions for links at most: the changes past them
+/// are left out.
+#[test]
+fn one_call_asks_five_questions_for_links_and_leaves_the_rest_out() {
+    let (got, asked) = linked(&[(OTHER, 51); 7], open_of(None), LINKS_GIVEN, None);
+    let whole = ["1", "2", "3", "4", "5"].map(|no| (no, 51));
+    assert_eq!(links_read(&got), whole);
+    assert_eq!(asked, [1, 2, 3, 4, 5]);
+    // One that needs more of them than are left is asked nothing.
+    let long = [(OTHER, 250), (OTHER, 250), (OTHER, 150)];
+    let (got, asked) = linked(&long, open_of(None), LINKS_GIVEN, None);
+    assert_eq!(links_read(&got), [("1", 250), ("3", 150)]);
+    // The one that needs the fewest goes first.
+    assert_eq!(asked, [3, 3, 1, 1, 1]);
+}
+
+/// A change whose branch is in the repository is read before those from a
+/// fork, so it is whole behind any number of them, however long, whoever
+/// opened it.
+#[test]
+fn a_change_of_the_repository_is_read_whole_behind_five_from_forks() {
+    for (by, links) in [OWN, MEMBER]
+        .into_iter()
+        .flat_map(|by| [51, 500, 501].map(|n| (by, n)))
+    {
+        let mut changes = vec![(OTHER, links); 5];
+        changes.push((by, 51));
+        let (got, asked) = linked(&changes, open_of(None), LINKS_GIVEN, None);
+        assert_eq!(links_read(&got).last(), Some(&("6", 51)), "{links} links");
+        let want = if links == 51 {
+            vec![6, 1, 2, 3, 4]
+        } else {
+            vec![6]
+        };
+        assert_eq!(asked, want, "{links} links");
+    }
+}
+
+/// A change named by its number is read whole, or the read is cut: never
+/// an answer without it.
+#[test]
+fn a_change_named_by_its_number_is_whole_or_cut_and_never_missing() {
+    let named = || wit_site::ChangeFilter {
+        numbers: vec!["2".to_string()],
+        ..asked_of(world::ChangeStates::All, None)
+    };
+    let (got, asked) = linked(&[(OWN, 1), (OTHER, 51)], named(), LINKS_GIVEN, None);
+    assert_eq!((links_read(&got), asked), (vec![("2", 51)], vec![2]));
+    for (links, told) in [(501, LINKS_GIVEN), (51, NOT_KNOWN)] {
+        let (got, _) = linked(&[(OWN, 1), (OTHER, links)], named(), told, None);
+        assert!(cut(&got), "{got:?}");
+    }
+}
+
+/// The blueprints a filter names are sought among all the links that were
+/// read, those past the list's own page too.
+#[test]
+fn a_filter_of_closed_blueprints_reads_the_links_past_the_page() {
+    let closing_only = |no: &str| wit_site::ChangeFilter {
+        closing: vec![no.to_string()],
+        ..open_of(None)
+    };
+    let three = [(OTHER, 1), (OTHER, 51), (OTHER, 0)];
+    for (no, want) in [
+        ("1001", vec![("1", 1), ("2", 51)]),
+        ("1051", vec![("2", 51)]),
+        ("1052", vec![]),
+    ] {
+        let (got, asked) = linked(&three, closing_only(no), LINKS_GIVEN, None);
+        assert_eq!((links_read(&got), asked), (want, vec![2]), "{no}");
+    }
+    let (got, _) = linked(
+        &[(OTHER, 1), (OTHER, 501)],
+        closing_only("1001"),
+        LINKS_GIVEN,
+        None,
+    );
+    assert_eq!(links_read(&got), [("1", 1)]);
+}
+
+/// A change that the ask leaves out by another word than its links is
+/// asked nothing more.
+#[test]
+fn a_change_the_ask_leaves_out_is_asked_no_question_for_its_links() {
+    use world::{Author, Mark, State};
+    let filters = [
+        open_of(Some(Author::Me)),
+        open_of(Some(Author::Account(OWN.to_string()))),
+        wit_site::ChangeFilter {
+            carrying: vec![
+                Mark::State(State::Running),
+                Mark::State(State::AwaitingMerge),
+            ],
+            ..open_of(None)
+        },
+        wit_site::ChangeFilter {
+            merged_since: Some(1),
+            ..asked_of(world::ChangeStates::All, None)
+        },
+        wit_site::ChangeFilter {
+            updated_since: Some(1_800_000_000),
+            ..open_of(None)
+        },
+        wit_site::ChangeFilter {
+            numbers: vec!["1".to_string(), "2".to_string()],
+            ..open_of(Some(Author::Account(OWN.to_string())))
+        },
+    ];
+    for (at, filter) in filters.into_iter().enumerate() {
+        for links in [51, 501] {
+            let (got, asked) = linked(
+                &[(OWN, 1), (OTHER, links)],
+                filter.clone(),
+                LINKS_GIVEN,
+                None,
+            );
+            let got = got.map_err(|word| (at, word)).expect("the changes");
+            assert!(got.iter().all(|change| change.no != "2"), "filter {at}");
+            assert!(asked.is_empty(), "filter {at}: {asked:?}");
+        }
+    }
+}
+
+/// A question for links that the host ends, by its time or by its count,
+/// is the last one of the call, and never costs the list: the changes not
+/// read by then are left out, the others stand.
+#[test]
+fn a_question_for_links_that_the_host_ends_never_costs_the_list() {
+    use transport::Error;
+    use world::Sent;
+    let ends: [Told; 4] = [
+        |_| Some(Err(Error::Timeout(Sent::Maybe))),
+        |_| Some(Err(Error::Timeout(Sent::No))),
+        |_| Some(Err(Error::Cut)),
+        |_| Some(Err(Error::Spent)),
+    ];
+    let mut changes = vec![(OTHER, 51); 5];
+    changes.push((OWN, 1));
+    for end in ends {
+        let (got, asked) = linked(&changes, open_of(None), end, None);
+        assert_eq!((links_read(&got), asked), (vec![("6", 1)], vec![1]));
+    }
+    // Slow answers, of which the third is past the time of the call.
+    let slow: Told = |before| (before > 1).then_some(Err(Error::Timeout(Sent::Maybe)));
+    let (got, asked) = linked(&changes, open_of(None), slow, None);
+    assert_eq!(links_read(&got), [("1", 51), ("2", 51), ("6", 1)]);
+    assert_eq!(asked, [1, 2, 3]);
+}
+
+/// After a list of more than eight pages no question for links is asked.
+#[test]
+fn a_list_of_more_than_eight_pages_asks_no_question_for_links() {
+    let of_other = || open_of(Some(world::Author::Account(OTHER.to_string())));
+    for (count, whole) in [(800, vec![("1", 51)]), (801, vec![])] {
+        let mut changes = vec![(OTHER, 51)];
+        changes.resize(count, (OWN, 0));
+        let (got, asked) = linked(&changes, of_other(), LINKS_GIVEN, None);
+        assert_eq!(asked.len(), whole.len());
+        assert_eq!(links_read(&got), whole);
+    }
+}
+
+/// A question for links that is answered with no links leaves its change
+/// out, and the next change is asked. One the site is not there for or
+/// refuses, or that is past a limit that names no time, is the last one.
+#[test]
+fn a_question_for_links_that_the_site_fails_leaves_that_change_out() {
+    use transport::Error;
+    const LIMIT: &[u8] = br#"{"message": "You have exceeded a secondary rate limit."}"#;
+    let next: [Told; 2] = [
+        |before| (before == 0).then(|| ok(br#"{"data": null}"#)),
+        |before| (before == 0).then_some(Err(Error::TooLarge)),
+    ];
+    let last: [Told; 7] = [
+        |before| (before == 0).then(|| answered(502, &[], b"")),
+        |before| (before == 0).then(|| answered(504, &[], b"")),
+        |before| (before == 0).then(|| answered(403, &[], b"{}")),
+        |before| (before == 0).then(|| answered(403, &[], LIMIT)),
+        |before| (before == 0).then(|| answered(429, &[], b"{}")),
+        |before| (before == 0).then_some(Err(Error::Unavailable(world::Sent::Maybe))),
+        |before| (before == 0).then_some(Err(Error::Refused(transport::Rule::Route))),
+    ];
+    let three = [(OTHER, 51), (OTHER, 51), (OWN, 1)];
+    for (at, fail) in next.into_iter().enumerate() {
+        let (got, asked) = linked(&three, open_of(None), fail, None);
+        assert_eq!(links_read(&got), [("2", 51), ("3", 1)], "answer {at}");
+        assert_eq!(asked, [1, 2], "answer {at}");
+    }
+    for (at, fail) in last.into_iter().enumerate() {
+        let (got, asked) = linked(&three, open_of(None), fail, None);
+        assert_eq!(links_read(&got), [("3", 1)], "answer {at}");
+        assert_eq!(asked, [1], "answer {at}");
+    }
+}
+
+/// The site's own limit and a credential no longer good fail the read, as
+/// they do on any page.
+#[test]
+fn a_question_for_links_past_the_sites_limit_fails_the_read() {
+    let two = [(OTHER, 51), (OWN, 1)];
+    let limit: Told = |_| {
+        let until = [("x-ratelimit-reset", "1800000000")];
+        Some(super::tests::answered(429, &until, b"{}"))
+    };
+    let (got, _) = linked(&two, open_of(None), limit, None);
+    assert!(matches!(got, Err(wit_site::Outcome::Spent(_))), "{got:?}");
+    let (got, _) = linked(
+        &two,
+        open_of(None),
+        |_| Some(super::tests::answered(401, &[], b"{}")),
+        None,
+    );
+    assert!(matches!(got, Err(wit_site::Outcome::SignedOut)), "{got:?}");
+}
+
+/// The log names a change left out and says why: more links than are
+/// read, or a fault that the next read may not meet.
+#[test]
+fn the_log_says_why_a_change_was_left_out() {
+    let lines = |links: u64, told: Told| {
+        crate::wit_shell::told_lines();
+        let (got, _) = linked(&[(OWN, 1), (OTHER, links)], open_of(None), told, None);
+        assert_eq!(links_read(&got), [("1", 1)]);
+        let mut lines = crate::wit_shell::told_lines();
+        lines.retain(|line| line.contains("#2"));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        lines.remove(0)
+    };
+    let over = lines(501, LINKS_GIVEN);
+    let fault = lines(51, |_| Some(super::tests::answered(502, &[], b"")));
+    assert!(over.contains("more than 500 links"), "{over}");
+    assert!(fault.contains("could not be read this time"), "{fault}");
+    // A list of more than eight pages says that, and no fault of the site.
+    crate::wit_shell::told_lines();
+    let mut changes = vec![(OTHER, 51)];
+    changes.resize(801, (OWN, 0));
+    let of_other = open_of(Some(world::Author::Account(OTHER.to_string())));
+    let (got, _) = linked(&changes, of_other, LINKS_GIVEN, None);
+    assert_eq!(links_read(&got), []);
+    let told = crate::wit_shell::told_lines();
+    let long: Vec<_> = told.iter().filter(|line| line.contains("#1")).collect();
+    assert_eq!(long.len(), 1, "{told:?}");
+    assert!(long[0].contains("a list of more than 8 pages"), "{long:?}");
+    assert!(!long[0].contains("could not be read"), "{long:?}");
+}
+
+/// The first question for links comes after every other request of the
+/// changes delta: its pages, its comments and the changes it asks alone.
+#[test]
+fn the_change_delta_asks_for_links_after_its_comments() {
+    name_the_project();
+    let nodes: Vec<_> = of_links(&[(OWN, 1), (OTHER, 51), (OTHER, 51)])
+        .into_iter()
+        .map(|mut node| {
+            node["body"] = "b".into();
+            node
+        })
+        .collect();
+    let site = move |request: &transport::Outbound| {
+        if request.path != "/graphql" {
+            return ok(b"[]");
+        }
+        match super::tests::question(request).0.as_str() {
+            "DeltaPullsOldest" => {
+                let body = serde_json::json!({"data": {"repository": {"databaseId": 7,
+                    "pullRequests": {"totalCount": 3, "nodes": nodes,
+                        "pageInfo": {"hasNextPage": false, "endCursor": null}}}}});
+                super::tests::sent(body.to_string().into_bytes())
+            }
+            _ => links_site(request, 7, &[(2, 51), (3, 51)]),
+        }
+    };
+    let (got, asked) = answering("code-host.delta", site, || {
+        CodeHost::default().delta(None, 100)
+    });
+    let got = got.expect("the delta").changes;
+    let links: Vec<_> = got.iter().map(|change| change.closes.len()).collect();
+    assert_eq!(links, [1, 51, 51]);
+    assert_eq!(links_asked(&asked), [2, 3]);
+    assert!(asked.len() > 3, "no comments were asked");
+}
+
+/// A change from a fork of more labels than its list gives is left out of a
+/// list, and the read is cut where the branch is in the repository or the
+/// change is named by its number.
+#[test]
+fn a_change_of_many_labels_is_left_out_unless_it_is_asked_for() {
+    name_the_project();
+    let read = |by: u64, filter: wit_site::ChangeFilter| {
+        let mut nodes = of_links(&[(OWN, 1), (by, 1)]);
+        let running = crate::table::mark_name(&world::Mark::State(world::State::Running));
+        nodes[0]["labels"] = serde_json::json!({"totalCount": 1, "nodes": [{"name": running}]});
+        nodes[1] = many_labels(nodes[1].clone(), 7);
+        let named = nodes[1].clone();
+        let mut list = pulls_site(nodes, |_, _| false);
+        let site = move |request: &transport::Outbound| {
+            let (name, _) = super::tests::question(request);
+            match name.as_str() {
+                name if name.starts_with("PullsByNumber") => {
+                    let body = serde_json::json!({"data": {"viewer": {"databaseId": OWN},
+                        "repository": {"databaseId": 7, "s0": named}}});
+                    super::tests::sent(body.to_string().into_bytes())
+                }
+                _ => list(request),
+            }
+        };
+        answering("code-host.changes", site, || {
+            CodeHost::default().changes(filter, 100)
+        })
+        .0
+    };
+    let got = read(OTHER, open_of(None));
+    assert_eq!(links_read(&got), [("1", 1)]);
+    let running = wit_site::ChangeFilter {
+        carrying: vec![world::Mark::State(world::State::Running)],
+        ..open_of(None)
+    };
+    // The mark asked may be among the labels the list did not give.
+    assert!(cut(&read(OWN, running)));
+    assert!(cut(&read(OWN, open_of(None))));
+    assert!(cut(&read(MEMBER, open_of(None))));
+    let named = wit_site::ChangeFilter {
+        numbers: vec!["2".to_string()],
+        ..asked_of(world::ChangeStates::All, None)
+    };
+    assert!(cut(&read(OTHER, named)));
+}
+
+/// An answer that is not the one asked for leaves its change out: of
+/// another project or change, a count that moves, a page that names no
+/// cursor or the same one, one that breaks the rule of a cursor, and pages
+/// that end short of the count or run past it.
+#[test]
+fn an_answer_of_links_that_does_not_add_up_leaves_the_change_out() {
+    type Turned = fn(&mut serde_json::Value, usize);
+    const OF: &str = "/data/repository/pullRequest/closingIssuesReferences";
+    fn set(answer: &mut serde_json::Value, at: &str, to: serde_json::Value) {
+        *answer.pointer_mut(at).expect("the place") = to;
+    }
+    let turned: [Turned; 11] = [
+        |answer, _| set(answer, "/data/repository/databaseId", 8.into()),
+        |answer, _| set(answer, "/data/repository/pullRequest/number", 3.into()),
+        |answer, _| {
+            set(
+                answer,
+                "/data/repository/pullRequest",
+                serde_json::Value::Null,
+            )
+        },
+        |answer, at| set(answer, &format!("{OF}/totalCount"), (251 + at).into()),
+        |answer, _| {
+            set(
+                answer,
+                &format!("{OF}/pageInfo/endCursor"),
+                serde_json::Value::Null,
+            )
+        },
+        |answer, _| set(answer, &format!("{OF}/pageInfo/endCursor"), "c100".into()),
+        |answer, _| set(answer, &format!("{OF}/pageInfo/endCursor"), "a\nb".into()),
+        |answer, _| set(answer, &format!("{OF}/pageInfo/hasNextPage"), false.into()),
+        |answer, _| set(answer, &format!("{OF}/nodes"), serde_json::json!([])),
+        // A link twice on one page, and the last link of a page again on
+        // the next.
+        |answer, _| set(answer, &format!("{OF}/nodes/1/number"), 1001.into()),
+        |answer, at| {
+            set(
+                answer,
+                &format!("{OF}/nodes/0/number"),
+                (1001 + 99 * at).into(),
+            )
+        },
+    ];
+    // The questions asked before the answer that ends it.
+    let questions = [1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 2];
+    name_the_project();
+    for (n, (turn, questions)) in turned.into_iter().zip(questions).enumerate() {
+        let mut list = pulls_site(of_links(&[(OWN, 1), (OTHER, 251)]), |_, _| false);
+        let mut before = 0;
+        let site = move |request: &transport::Outbound| {
+            if super::tests::question(request).0.starts_with("PullsList") {
+                return list(request);
+            }
+            let answer = links_site(request, 7, &[(2, 251)])?;
+            let mut body = serde_json::from_slice(&answer.body).expect("the answer reads");
+            turn(&mut body, before);
+            before += 1;
+            super::tests::sent(body.to_string().into_bytes())
+        };
+        crate::wit_shell::told_lines();
+        let (got, asked) = answering("code-host.changes", site, || {
+            CodeHost::default().changes(open_of(None), 100)
+        });
+        assert_eq!(links_read(&got), [("1", 1)], "answer {n}");
+        assert_eq!(links_asked(&asked).len(), questions, "answer {n}");
+        let told = crate::wit_shell::told_lines();
+        let why = "changes left out: 1 (the links could not be read this time: #2)";
+        assert!(told.iter().any(|line| line.contains(why)), "{n}: {told:?}");
+    }
+}
+
+/// Every request of a read counts before the questions for links: the
+/// changes of several numbers each asked alone, and the changes the delta
+/// asks for behind its comments.
+#[test]
+fn every_request_of_a_read_counts_before_the_questions_for_links() {
+    name_the_project();
+    // Of ten numbers each asked alone after the one question of them all.
+    let nodes = of_links(&[(OTHER, 51); 10]);
+    let site = move |request: &transport::Outbound| {
+        let (name, words) = super::tests::question(request);
+        match name.as_str() {
+            "PullsByNumber" => super::tests::answered(502, &[], b""),
+            "PullByNumber" => {
+                let at: usize = words["number"].as_str().unwrap().parse().unwrap();
+                let body = serde_json::json!({"data": {"viewer": {"databaseId": OWN},
+                    "repository": {"databaseId": 7, "s0": nodes[at - 1]}}});
+                super::tests::sent(body.to_string().into_bytes())
+            }
+            _ => links_site(request, 7, &[(1, 51)]),
+        }
+    };
+    let filter = wit_site::ChangeFilter {
+        numbers: (1..=10).map(|n| n.to_string()).collect(),
+        ..asked_of(world::ChangeStates::All, None)
+    };
+    let (got, asked) = answering("code-host.changes", site, || {
+        CodeHost::default().changes(filter, 100)
+    });
+    assert!(cut(&got), "{got:?}");
+    assert_eq!((links_asked(&asked).len(), asked.len()), (0, 11));
+    // The delta's page, its comments, and one change for each comment.
+    for (comments, whole) in [(6, 1), (7, 0)] {
+        let mut node = of_links(&[(OTHER, 51)]).remove(0);
+        node["body"] = "b".into();
+        let instance = instance().expect("the project");
+        let (owner, name) = instance.words();
+        let rows: Vec<_> = (1..=comments)
+            .map(|n| {
+                serde_json::json!({"id": 900 + n, "body": "c", "user": null,
+                    "issue_url":
+                        format!("https://api.github.com/repos/{owner}/{name}/issues/{}", 70 + n),
+                    "html_url":
+                        format!("https://github.com/{owner}/{name}/pull/7#issuecomment-{}", 900 + n),
+                    "created_at": "2026-01-02T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z"})
+            })
+            .collect();
+        let rows = serde_json::Value::from(rows).to_string();
+        let site = move |request: &transport::Outbound| {
+            if request.path != "/graphql" {
+                return match request.path.contains("/pulls/") {
+                    true => super::tests::answered(404, &[], b"{}"),
+                    false => ok(rows.as_bytes()),
+                };
+            }
+            match super::tests::question(request).0.as_str() {
+                "DeltaPullsOldest" => {
+                    let body = serde_json::json!({"data": {"repository": {"databaseId": 7,
+                        "pullRequests": {"totalCount": 1, "nodes": [node],
+                            "pageInfo": {"hasNextPage": false, "endCursor": null}}}}});
+                    super::tests::sent(body.to_string().into_bytes())
+                }
+                _ => links_site(request, 7, &[(1, 51)]),
+            }
+        };
+        let (got, asked) = answering("code-host.delta", site, || {
+            CodeHost::default().delta(None, 100)
+        });
+        let got = got.expect("the delta");
+        assert_eq!(
+            (got.changes.len(), links_asked(&asked).len()),
+            (whole, whole)
+        );
+        assert_eq!(asked.len(), 2 + comments + whole);
+    }
+}
+
+// ------------------------------- a change not whole whose branch is here
+
+/// The answers to the question for links that end the asking, and one that
+/// is of its change alone.
+const UNANSWERED: [Told; 8] = [
+    NOT_KNOWN,
+    |_| Some(Err(transport::Error::Timeout(world::Sent::Maybe))),
+    |_| Some(Err(transport::Error::Spent)),
+    |_| Some(answered(502, &[], b"")),
+    |_| Some(answered(403, &[], b"{}")),
+    |_| Some(answered(429, &[], b"{}")),
+    |_| Some(ok(b"{")),
+    |_| Some(ok(br#"{"data": null}"#)),
+];
+
+/// A change of many links whose branch is in the repository is whole, or the
+/// list is cut, whoever opened it: where the question for its links has no
+/// answer, alone and beside those from forks, where it has more than are
+/// read, where the questions of the call are spent, and after a list of more
+/// than eight pages.
+#[test]
+fn a_list_without_a_whole_change_of_the_repository_is_cut() {
+    for by in [OWN, MEMBER] {
+        for (at, told) in UNANSWERED.into_iter().enumerate() {
+            for changes in [vec![(by, 51), (OTHER, 1)], vec![(OTHER, 51), (by, 51)]] {
+                let (got, asked) = linked(&changes, open_of(None), told, None);
+                assert!(cut(&got), "answer {at}: {got:?}");
+                let here = changes.iter().position(|(who, _)| *who == by).unwrap();
+                assert_eq!(asked[0], 1 + here as u64, "answer {at}");
+            }
+        }
+        let mut many = vec![(OTHER, 51); 5];
+        many.push((by, 501));
+        assert!(cut(&linked(&many, open_of(None), LINKS_GIVEN, None).0));
+        // The sixth of the repository has no question left.
+        let six = [(by, 51); 6];
+        let (got, asked) = linked(&six, open_of(None), LINKS_GIVEN, None);
+        assert_eq!((cut(&got), asked), (true, vec![1, 2, 3, 4, 5]));
+        for (count, whole) in [(800, true), (801, false)] {
+            let mut changes = vec![(by, 51)];
+            changes.resize(count, (OTHER, 0));
+            let of_it = open_of(Some(world::Author::Account(by.to_string())));
+            let (got, asked) = linked(&changes, of_it, LINKS_GIVEN, None);
+            assert_eq!((cut(&got), asked.len()), (!whole, usize::from(whole)));
+        }
+    }
+}
+
+/// A change of many links from a fork, whatever its question is told, never
+/// costs the list: the others stand.
+#[test]
+fn a_change_from_a_fork_never_costs_the_list() {
+    for (at, told) in UNANSWERED.into_iter().enumerate() {
+        for links in [51, 501] {
+            let three = [(OWN, 1), (OTHER, links), (MEMBER, 50)];
+            let (got, _) = linked(&three, open_of(None), told, None);
+            assert_eq!(links_read(&got), [("1", 1), ("3", 50)], "answer {at}");
+        }
+    }
+}
+
+/// A change whose branch is in the repository goes first and has all the
+/// questions, whatever one from a fork needs.
+#[test]
+fn a_change_of_the_repository_has_all_the_questions_beside_one_from_a_fork() {
+    for by in [OWN, MEMBER] {
+        let (got, asked) = linked(&[(OTHER, 51), (by, 401)], open_of(None), LINKS_GIVEN, None);
+        assert_eq!((links_read(&got), asked), (vec![("2", 401)], vec![2; 5]));
+    }
+}
+
+/// The open changes of a site with one of `links` links, whose words on where
+/// its branch is are turned by `turn`.
+fn placed(
+    links: u64,
+    turn: fn(&mut serde_json::Value),
+) -> Result<wit_site::WholeChangeDigest, wit_site::Outcome> {
+    name_the_project();
+    let mut nodes = of_links(&[(OTHER, links), (OWN, 1)]);
+    turn(&mut nodes[0]);
+    let mut list = pulls_site(nodes, |_, _| false);
+    let site = move |request: &transport::Outbound| match question(request).0.as_str() {
+        "PullsList" => list(request),
+        _ => links_site(request, 7, &[(1, links)]),
+    };
+    answering("code-host.changes", site, || {
+        CodeHost::default().changes(open_of(None), 100)
+    })
+    .0
+}
+
+/// The site says of a change whose fork is gone that its branch is in
+/// another repository, and names no head repository and at times no owner of
+/// one. Such a change reads as one from a fork, whole and not.
+#[test]
+fn a_change_whose_fork_is_gone_is_one_from_a_fork() {
+    let gone = |node: &mut serde_json::Value| {
+        node["isCrossRepository"] = true.into();
+        node["headRepository"] = serde_json::Value::Null;
+        node["headRepositoryOwner"] = serde_json::Value::Null;
+    };
+    let whole = placed(1, gone);
+    assert_eq!(links_read(&whole), [("1", 1), ("2", 1)]);
+    let forks: Vec<_> = whole.expect("both").iter().map(|c| c.from_fork).collect();
+    assert_eq!(forks, [true, false]);
+    assert_eq!(links_read(&placed(501, gone)), [("2", 1)]);
+}
+
+/// A change without the site's word on where its branch is fails the read:
+/// it is neither left out nor given.
+#[test]
+fn a_change_that_does_not_say_where_its_branch_is_fails_the_read() {
+    let untold: [fn(&mut serde_json::Value); 2] = [
+        |node| {
+            node.as_object_mut().unwrap().remove("isCrossRepository");
+        },
+        |node| node["isCrossRepository"] = serde_json::Value::Null,
+    ];
+    for turn in untold {
+        for links in [1, 51, 501] {
+            assert!(matches!(
+                placed(links, turn),
+                Err(wit_site::Outcome::Unread(world::Unread::Malformed))
+            ));
+        }
+    }
+}
+
+/// The list of one open change, its links as `turn` leaves them.
+fn turned_links(by: u64, links: u64, turn: impl Fn(&mut serde_json::Value)) -> Linked<u64> {
+    name_the_project();
+    let mut nodes = of_links(&[(by, links), (OWN, 1)]);
+    turn(&mut nodes[0]["closingIssuesReferences"]);
+    let mut list = pulls_site(nodes, |_, _| false);
+    let site = move |request: &transport::Outbound| match question(request).0.as_str() {
+        "PullsList" => list(request),
+        _ => links_site(request, 7, &[(1, links)]),
+    };
+    let (got, asked) = answering("code-host.changes", site, || {
+        CodeHost::default().changes(open_of(None), 100)
+    });
+    (got, links_asked(&asked))
+}
+
+/// A list whose page gives a link as null, or fewer than it counts, asks
+/// for the links of that change as it does for those past the page. More
+/// links than are counted, and one that does not read, are no list.
+#[test]
+fn a_link_the_list_does_not_give_is_asked_for() {
+    for by in [OWN, OTHER] {
+        let null = |links: &mut serde_json::Value| links["nodes"][1] = serde_json::Value::Null;
+        let fewer = |links: &mut serde_json::Value| {
+            links["nodes"].as_array_mut().unwrap().pop();
+        };
+        for (got, asked) in [turned_links(by, 3, null), turned_links(by, 3, fewer)] {
+            assert_eq!(links_read(&got), [("1", 3), ("2", 1)]);
+            assert_eq!(asked, [1]);
+        }
+        let (got, _) = turned_links(by, 3, |links| links["totalCount"] = 2.into());
+        assert!(matches!(
+            got,
+            Err(wit_site::Outcome::Unread(world::Unread::Inconsistent))
+        ));
+        let (got, _) = turned_links(by, 60, |links| links["nodes"][1] = serde_json::json!({}));
+        assert!(matches!(
+            got,
+            Err(wit_site::Outcome::Unread(world::Unread::Malformed))
+        ));
+    }
+}
+
+/// A link of another project past the list's page is that project's.
+#[test]
+fn a_link_of_another_project_past_the_page_is_read_as_its_own() {
+    name_the_project();
+    let mut list = pulls_site(of_links(&[(OTHER, 101)]), |_, _| false);
+    let site = move |request: &transport::Outbound| {
+        if question(request).0 == "PullsList" {
+            return list(request);
+        }
+        let answer = links_site(request, 7, &[(1, 101)])?;
+        let mut body: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+        // The one link of the second page: the number of the first link.
+        let links = "/data/repository/pullRequest/closingIssuesReferences/nodes";
+        if let Some([link]) = body
+            .pointer_mut(links)
+            .and_then(|n| n.as_array_mut())
+            .map(|n| &mut n[..])
+        {
+            *link = serde_json::json!({"number": 1001,
+                "repository": {"databaseId": 8, "nameWithOwner": "acme/other"}});
+        }
+        sent(body.to_string().into_bytes())
+    };
+    let (got, _) = answering("code-host.changes", site, || {
+        CodeHost::default().changes(open_of(None), 100)
+    });
+    let closes = &got.expect("the change")[0].closes;
+    assert_eq!(closes.len(), 101);
+    let elsewhere =
+        |link: &&world::RefBlueprintNo| matches!(link, world::RefBlueprintNo::Elsewhere(_));
+    assert_eq!(closes.iter().filter(elsewhere).count(), 1);
+    assert!(matches!(&closes[100], world::RefBlueprintNo::Elsewhere(link) if link.item == "1001"));
+}
+
+/// One call writes one line of the changes not whole: how many, and of each
+/// reason the first five numbers.
+#[test]
+fn the_log_has_one_line_for_all_the_changes_left_out() {
+    let lines = |changes: &[(u64, u64)], told: Told| {
+        crate::wit_shell::told_lines();
+        let (got, _) = linked(changes, open_of(None), told, None);
+        let mut lines = crate::wit_shell::told_lines();
+        lines.retain(|line| line.contains("left out"));
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        (cut(&got), lines.remove(0))
+    };
+    let mut changes = vec![(OTHER, 501); 60];
+    changes.extend([(OTHER, 51); 7]);
+    let (cut, line) = lines(&changes, LINKS_GIVEN);
+    let links = "more than 500 links: #1, #2, #3, #4, #5 and 55 more";
+    let spent = "the call had no question left for the links: #66, #67";
+    assert!(!cut && line.contains("changes left out: 62 ("), "{line}");
+    assert!(line.contains(links) && line.contains(spent), "{line}");
+    let late: Told = |_| Some(Err(transport::Error::Timeout(world::Sent::Maybe)));
+    let (cut, line) = lines(&[(OWN, 501), (OTHER, 51)], late);
+    assert!(cut, "{line}");
+    assert!(
+        line.contains("changes left out: 1 (the call had no time left for the links: #2)"),
+        "{line}"
+    );
+    assert!(
+        line.contains("not whole, and not left out: 1 (more than 500 links: #1)"),
+        "{line}"
+    );
+}
+
+/// A call asks at most eight requests and then five questions for links; past
+/// eight of its own none.
+#[test]
+fn a_list_asks_five_requests_past_its_own_at_most() {
+    let of_other = || open_of(Some(world::Author::Account(OTHER.to_string())));
+    for (count, past) in [(800, 5), (801, 0), (1000, 0)] {
+        let mut changes = vec![(OTHER, 51); 7];
+        changes.resize(count, (OWN, 0));
+        let (got, asked) = linked_as(&changes, of_other(), LINKS_GIVEN, None);
+        assert!(got.is_ok(), "{got:?}");
+        assert_eq!(asked.len(), count.div_ceil(100) + past);
+    }
+}
+
+/// The bound of a list is of the changes it gives: one from a fork that is
+/// not whole takes no place in it, whether or not the list is asked for the
+/// changes that close a ticket. One that is whole, or is made whole and
+/// asked for, does.
+#[test]
+fn a_change_that_is_left_out_takes_no_place_in_the_bound() {
+    let read = |changes: &[(u64, u64)], closing: &[&str], bound: u32| {
+        name_the_project();
+        let mut list = pulls_site(of_links(changes), |_, _| false);
+        let held: Vec<(u64, u64)> = (1..)
+            .zip(changes)
+            .map(|(no, (_, links))| (no, *links))
+            .collect();
+        let site = move |request: &transport::Outbound| match super::tests::question(request)
+            .0
+            .starts_with("PullsList")
+        {
+            true => list(request),
+            false => links_site(request, 7, &held),
+        };
+        let filter = wit_site::ChangeFilter {
+            closing: closing.iter().map(|no| no.to_string()).collect(),
+            ..open_of(None)
+        };
+        answering("code-host.changes", site, || {
+            CodeHost::default().changes(filter, bound)
+        })
+        .0
+    };
+    // Change 2 closes 1060; the one from a fork beside it does from 60 on.
+    for fork in [50, 55, 501] {
+        let got = read(&[(OTHER, fork), (OWN, 60)], &["1060"], 1);
+        assert_eq!(links_read(&got), [("2", 60)], "{fork}");
+    }
+    assert!(cut(&read(&[(OTHER, 60), (OWN, 60)], &["1060"], 1)));
+    let got = read(&[(OTHER, 60), (OWN, 60)], &["1060"], 2);
+    assert_eq!(links_read(&got).len(), 2);
+    for (fork, links) in [(501, 1), (501, 60)] {
+        let got = read(&[(OTHER, fork), (OWN, links)], &[], 1);
+        assert_eq!(links_read(&got), [("2", links as usize)]);
+    }
+    for fork in [50, 51] {
+        assert!(cut(&read(&[(OTHER, fork), (OWN, 1)], &[], 1)), "{fork}");
+    }
+    let mut many = vec![(OTHER, 501); 99];
+    many.push((OWN, 1));
+    assert_eq!(links_read(&read(&many, &[], 1)), [("100", 1)]);
+    // The bound is held to what the walk has whole, as it goes.
+    assert!(cut(&read(&[(OWN, 501), (OWN, 1)], &[], 1)));
 }

@@ -1,9 +1,11 @@
 {
   "name": "blueprints.body_edits_together",
   "reads": [
-    "BodiesHistory"
+    "BodiesHistory",
+    "BodyHistory"
   ],
   "entry_rows": [
-    "blueprints.body-edits-together"
+    "blueprints.body-edits-together",
+    "blueprints.body-edits-alone"
   ]
 }

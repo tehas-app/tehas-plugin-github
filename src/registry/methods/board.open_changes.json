@@ -12,7 +12,8 @@
       "PullEvents",
       "PullEventsLast",
       "issues.get",
-      "repos.get"
+      "repos.get",
+      "ChangeCloses"
     ]
   },
   "served": [
@@ -91,6 +92,16 @@
         "The one read of the repository a closer's 404 takes, to tell",
         "the issue's absence from a refused read.",
         "(tehas-app/tehas-factory#4083)"
+      ]
+    },
+    {
+      "port": "board",
+      "method": "change-links",
+      "operation": "ChangeCloses",
+      "order": 411,
+      "comment": [
+        "The links of a change that its list did not give, asked after",
+        "every other request of a read."
       ]
     }
   ]

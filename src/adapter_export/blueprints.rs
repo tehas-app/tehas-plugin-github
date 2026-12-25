@@ -1,6 +1,88 @@
 use super::*;
 use crate::reads_rest::issue::Ask;
 
+/// The histories of several bodies, each beside the number asked.
+type Histories = Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>;
+
+/// The number word of a body, the key its histories are asked by.
+fn body_no(no: &wit_site::BlueprintNo) -> Option<&str> {
+    Some(no.as_str())
+}
+
+impl Blueprints {
+    /// The histories of several bodies in the order asked, from the answer
+    /// `shared` of the one question for them all: where that answer is too
+    /// large, each body is asked alone ([`Blueprints::history_alone`]).
+    /// Each is held to `bound`, and all of them to the room of one answer
+    /// ([`fitted`]). A
+    /// failure the site names no one number for fails the read, on the
+    /// shared question and on a single one alike, recorded once.
+    fn histories(
+        &self,
+        nos: &[wit_site::BlueprintNo],
+        shared: Result<Histories, Outcome>,
+        bound: wit_site::Bound,
+    ) -> Answer<Histories> {
+        let within = |all| fitted(edits_within(all, bound));
+        let met = match shared {
+            // One body asked is the history that is too large.
+            Err(Outcome::Unread(Unread::TooLarge)) if nos.len() == 1 => Ok(cut_history(&nos[0])),
+            Err(Outcome::Unread(Unread::TooLarge)) => {
+                nos.iter().try_fold(Histories::new(), |mut all, no| {
+                    all.extend(self.history_alone(no)?);
+                    Ok(within(all))
+                })
+            }
+            shared => shared.map(within),
+        };
+        met.map_err(|outcome| self.recorded("blueprints", outcome))
+    }
+
+    /// The history of one body of several, asked alone: too large even so
+    /// is `Unread(Cut)` for its number and no word on its neighbours.
+    fn history_alone(&self, no: &wit_site::BlueprintNo) -> Result<Histories, Outcome> {
+        let mut call = no_words();
+        call.variables = vec![("number".to_string(), no.clone())];
+        let met = self.batch_met(
+            "blueprints",
+            "body-edits-alone",
+            call,
+            std::slice::from_ref(no),
+            body_no,
+            read_body_edits_of,
+        );
+        match met {
+            Err(Outcome::Unread(Unread::TooLarge)) => Ok(cut_history(no)),
+            met => met,
+        }
+    }
+}
+
+/// The histories held to the room of one answer: the greatest are cut
+/// first, each `Unread(Cut)` for its own number, so the short ones stay.
+fn fitted(mut all: Histories) -> Histories {
+    let rooms: Vec<_> = all
+        .iter()
+        .map(|(_, edits)| (false, CUT_ROOM + edits.as_ref().map_or(0, Room::room)))
+        .collect();
+    for at in outgrown(&rooms, ANSWER_ROOM) {
+        all[at].1 = cut();
+    }
+    all
+}
+
+/// The word of a history that is its own cut.
+fn cut() -> Answer<wit_site::WholeEdit> {
+    Err(crate::bindings::outcome_to_world(Outcome::Unread(
+        Unread::Cut,
+    )))
+}
+
+/// The answer of a body whose history is too large to read: its own cut.
+fn cut_history(no: &wit_site::BlueprintNo) -> Histories {
+    vec![(no.clone(), cut())]
+}
+
 impl wit_site::GuestBlueprints for Blueprints {
     /// The blueprints realm's handle opens, bound to the host's
     /// instance and actor; the opening makes the handle and asks
@@ -117,7 +199,8 @@ impl wit_site::GuestBlueprints for Blueprints {
 
     /// The edits of one body, oldest first: the number is checked before
     /// any request and the blueprint answered held to it
-    /// ([`Handle::asked_number`], [`Handle::read_numbered`]).
+    /// ([`Handle::asked_number`], [`Handle::held`]). A history too large
+    /// for one answer is `Unread(Cut)`.
     fn body_edits(
         &self,
         no: wit_site::BlueprintNo,
@@ -125,40 +208,49 @@ impl wit_site::GuestBlueprints for Blueprints {
     ) -> Answer<wit_site::WholeEdit> {
         let _call = in_call("blueprints.body_edits");
         let number = self.asked_number("blueprints", Some(&no))?;
-        let edits = self.read_numbered(
-            "blueprints",
-            "body-edits",
-            number,
-            ASKED_ALONE,
-            read_body_edits,
-        )?;
+        let (answered, item) = self
+            .read_met(
+                "blueprints",
+                "body-edits",
+                no_words(),
+                Some(ASKED_ALONE),
+                read_body_edits,
+            )
+            .map_err(|met| match met {
+                Outcome::Unread(Unread::TooLarge) => Outcome::Unread(Unread::Cut),
+                met => met,
+            })
+            .map_err(|outcome| self.recorded("blueprints", outcome))?;
+        let edits = self.held("blueprints", &number, &answered, item)?;
         self.within("blueprints", edits, bound)
     }
 
     /// The host fills each alias from the numbers asked, alias i the i-th
     /// number; each number has one answer in the order asked, a history
     /// that does not read whole, or one longer than the bound, unread for
-    /// that number alone ([`Handle::batch`]).
+    /// that number alone ([`Blueprints::histories`]).
     fn body_edits_of(
         &self,
         nos: Vec<wit_site::BlueprintNo>,
         bound: wit_site::Bound,
     ) -> Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)> {
         let _call = in_call("blueprints.body_edits_of");
-        let answers = self.batch(
+        let shared = self.batch_met(
             "blueprints",
             "body-edits-of",
+            no_words(),
             &nos,
-            |no| Some(no.as_str()),
+            body_no,
             read_body_edits_of,
         );
-        each_key(&nos, answers.map(|answers| edits_within(answers, bound)))
+        each_key(&nos, self.histories(&nos, shared, bound))
     }
 
     /// As `body-edits-of`, but a failure the site names no one number
     /// for fails the read: a failed request, an error that is no NOT_FOUND
     /// of an alias, an alias the answer leaves out or holds past the
-    /// numbers ([`Handle::batch`], which records it once on the tally).
+    /// numbers ([`Blueprints::histories`], which records it once on the
+    /// tally).
     /// Every word the alias names one number for stays with that number:
     /// a number the site holds not is `NotFound`, and a history that does
     /// not read whole, or one longer than the bound, is that number's
@@ -169,14 +261,15 @@ impl wit_site::GuestBlueprints for Blueprints {
         bound: wit_site::Bound,
     ) -> Answer<Vec<(wit_site::BlueprintNo, Answer<wit_site::WholeEdit>)>> {
         let _call = in_call("blueprints.body_edits_together");
-        let answers = self.batch(
+        let shared = self.batch_met(
             "blueprints",
             "body-edits-together",
+            no_words(),
             &nos,
-            |no| Some(no.as_str()),
+            body_no,
             read_body_edits_of,
-        )?;
-        Ok(edits_within(answers, bound))
+        );
+        self.histories(&nos, shared, bound)
     }
 
     /// The site's search beside the tickets' own: the one-page document

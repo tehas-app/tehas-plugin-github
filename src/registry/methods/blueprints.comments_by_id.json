@@ -6,7 +6,8 @@
     "writes": 0,
     "operations": [
       "comments.get",
-      "IssueCommentEdits"
+      "IssueCommentEdits",
+      "IssueCommentEditsPage"
     ]
   },
   "served": [

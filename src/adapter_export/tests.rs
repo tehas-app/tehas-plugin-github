@@ -607,6 +607,17 @@ const COMPOSING_LAWS: &[&str] = &[
     "several_tickets_are_asked_in_one_question",
     "ten_tickets_end_honestly_at_the_requests_of_a_call",
     "a_question_that_fails_among_others_keeps_every_key_in_its_place",
+    "tickets_too_large_together_are_asked_one_by_one",
+    "ten_tickets_all_too_large_take_thirteen_requests",
+    "tickets_asked_one_by_one_end_honestly_at_the_requests_of_a_call",
+    "the_greatest_of_ten_tickets_is_cut_for_the_room_of_one_answer",
+    "a_ticket_that_grows_past_the_room_of_one_answer_is_cut_alone",
+    "a_change_of_many_links_reads_the_same_together_and_alone",
+    "a_moved_ticket_asks_for_no_links_beside_one_that_does",
+    "no_ticket_of_several_hides_a_change_whose_links_have_no_answer",
+    "no_links_are_asked_for_once_a_call_has_ended",
+    "ten_tickets_ask_thirteen_requests_at_most_with_links_among_them",
+    "tickets_asked_one_by_one_ask_for_links_after_eight_requests_at_most",
     "an_error_of_one_ticket_is_its_own",
     "a_fault_of_the_whole_question_is_every_tickets",
     "a_fault_beside_the_question_leaves_the_tickets_read",
@@ -614,6 +625,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "an_ask_not_served_is_refused_for_every_ticket_with_nothing_sent",
     "a_move_is_told_where_the_ask_names_the_unknown_kind",
     "the_queue_asks_the_documents_of_a_move_for_the_unknown_kind_alone",
+    "a_page_too_large_is_asked_of_the_twin_that_carries_the_same",
     "the_ports_laws_of_a_parts_time_hold",
     "a_link_or_a_move_not_shown_is_cut_and_one_without_a_time_gives_none",
     "a_move_counted_and_left_out_is_no_older_time",
@@ -624,6 +636,154 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_part_that_cannot_be_asked_sends_nothing",
     "the_ports_laws_of_the_label_names_hold",
     "the_label_names_walk_the_marks_pages",
+    // The check suites of a branch's head past the first hundred: no
+    // recording holds so many.
+    "a_red_check_past_the_first_hundred_suites_is_a_fail",
+    "a_red_check_of_github_actions_reads_red_through_the_whole_read",
+    "the_runs_of_all_the_suites_pages_fold_as_one_list",
+    "the_checks_of_a_branch_ask_the_pages_the_count_needs",
+    "a_head_that_moves_between_two_pages_is_read_once_more",
+    "a_suites_list_that_never_ends_is_cut",
+    "checks_beside_errors_are_never_read_as_whole",
+    // The smaller pages of the lists that carry texts: answers of the
+    // full size, composed page by page as each question asks for them.
+    "changes_with_long_bodies_come_back_whole_by_smaller_pages",
+    "changes_with_bodies_are_cut_at_a_thousand_at_every_page_size",
+    "changes_too_large_at_the_smallest_page_are_an_error",
+    "full_open_issues_come_back_by_smaller_pages",
+    "the_open_work_returns_to_the_larger_page_after_a_smaller_one",
+    "open_work_too_large_at_the_smallest_page_is_an_error",
+    "the_editors_of_notes_with_long_histories_are_all_named",
+    "editors_too_large_at_the_smallest_page_are_an_error",
+    "a_note_with_too_long_a_history_is_cut_and_the_note_beside_it_answers",
+    "a_body_with_too_long_a_history_is_cut_and_the_others_answer",
+    // The room one answer holds: composed as the laws above are.
+    "open_issues_past_the_room_of_one_answer_are_each_cut_alone",
+    "the_factorys_own_issues_are_answered_before_the_others",
+    "a_thousand_ordinary_open_issues_are_all_whole",
+    "open_issues_whose_notes_have_no_room_are_each_cut_alone",
+    "open_issues_with_longer_texts_fill_the_room_with_the_short_ones",
+    "open_issues_of_many_short_parts_are_held_to_what_the_host_lifts",
+    "open_work_gives_an_issues_text_once_whole_with_its_markers",
+    "the_room_counted_is_never_under_the_answer_written",
+    "histories_past_the_room_of_one_answer_are_each_cut_alone",
+    "changes_past_the_room_of_one_answer_are_cut",
+    // The pages GitHub gives no answer to, which no recording holds.
+    "a_page_github_gives_no_answer_to_is_asked_smaller",
+    "a_change_of_a_page_without_merge_state_says_it_is_not_known",
+    "changes_by_number_are_asked_one_by_one_where_all_get_no_answer",
+    "a_failure_a_smaller_page_does_not_cure_is_asked_no_smaller",
+    // A count that moves while the pages are read.
+    "a_count_that_moves_between_smaller_pages_is_no_error",
+    "smaller_pages_that_end_short_of_a_standing_count_are_inconsistent",
+    "suites_that_come_while_the_pages_are_read_are_read_too",
+    // The reads beside a change of more links or labels than a page of
+    // them holds: no recording holds so many.
+    "a_change_of_full_pages_reads_whole_in_every_changes_list",
+    "the_open_changes_stand_beside_one_of_many_links",
+    "the_open_changes_stand_beside_one_of_many_labels",
+    "the_open_changes_with_bodies_stand_beside_one_of_many_links",
+    "the_open_changes_with_bodies_stand_beside_one_of_many_labels",
+    "the_changes_of_every_state_stand_beside_a_closed_one_of_many_links",
+    "the_changes_of_every_state_stand_beside_a_closed_one_of_many_labels",
+    "the_own_changes_stand_beside_anothers_of_many_links",
+    "the_own_changes_stand_beside_anothers_of_many_labels",
+    "the_own_changes_of_every_state_stand_beside_anothers_of_many_links",
+    "the_own_changes_of_every_state_stand_beside_anothers_of_many_labels",
+    "the_changes_of_a_named_account_stand_beside_anothers_of_many_links",
+    "the_changes_of_a_named_account_stand_beside_anothers_of_many_labels",
+    "the_change_delta_stands_beside_one_of_many_links",
+    "the_change_delta_stands_beside_one_of_many_labels",
+    "the_changes_by_number_are_cut_with_one_of_many_links",
+    "the_changes_by_number_are_cut_with_one_of_many_labels",
+    "a_change_of_full_pages_reads_whole_in_every_board_read",
+    "the_boards_open_changes_stand_beside_one_of_many_links",
+    "the_boards_open_changes_stand_beside_one_of_many_labels",
+    "the_boards_open_changes_with_files_stand_beside_one_of_many_links",
+    "the_boards_open_changes_with_files_stand_beside_one_of_many_labels",
+    "the_boards_changes_of_an_account_stand_beside_anothers_of_many_links",
+    "the_boards_changes_of_an_account_stand_beside_anothers_of_many_labels",
+    "the_boards_numbered_changes_are_cut_with_one_of_many_links",
+    "the_boards_numbered_changes_are_cut_with_one_of_many_labels",
+    "an_open_ticket_stands_with_its_changes_beside_one_of_many_links",
+    "an_open_ticket_stands_with_its_changes_beside_one_of_many_labels",
+    "an_open_ticket_stands_beside_a_ticket_with_a_change_of_many_links",
+    "an_open_ticket_stands_beside_a_ticket_with_a_change_of_many_labels",
+    "a_closed_ticket_stands_with_its_changes_beside_one_of_many_links",
+    "a_closed_ticket_stands_with_its_changes_beside_one_of_many_labels",
+    "a_closed_ticket_stands_beside_a_ticket_with_a_change_of_many_links",
+    "a_closed_ticket_stands_beside_a_ticket_with_a_change_of_many_labels",
+    "a_targets_ticket_stands_with_its_changes_beside_one_of_many_links",
+    "a_targets_ticket_stands_with_its_changes_beside_one_of_many_labels",
+    "a_targets_ticket_stands_beside_a_ticket_with_a_change_of_many_links",
+    "a_targets_ticket_stands_beside_a_ticket_with_a_change_of_many_labels",
+    "a_ticket_of_several_stands_with_its_changes_beside_one_of_many_links",
+    "a_ticket_of_several_stands_with_its_changes_beside_one_of_many_labels",
+    "a_ticket_of_several_stands_beside_a_ticket_with_a_change_of_many_links",
+    "a_ticket_of_several_stands_beside_a_ticket_with_a_change_of_many_labels",
+    "one_ticket_stands_with_its_changes_beside_one_of_many_links",
+    "one_ticket_stands_with_its_changes_beside_one_of_many_labels",
+    "a_change_of_full_pages_reads_whole_in_the_tickets_closed_since",
+    "the_tickets_closed_since_stand_beside_a_change_of_many_links",
+    "the_tickets_closed_since_stand_beside_a_change_of_many_labels",
+    "the_links_past_a_lists_page_are_read_a_hundred_at_a_time",
+    "a_change_of_more_than_five_hundred_links_is_left_out_only_from_a_fork",
+    "a_change_left_out_counts_for_the_total_of_the_list",
+    "a_host_that_does_not_know_the_question_for_links_leaves_the_change_out",
+    "one_call_asks_five_questions_for_links_and_leaves_the_rest_out",
+    "a_change_of_the_repository_is_read_whole_behind_five_from_forks",
+    "a_change_named_by_its_number_is_whole_or_cut_and_never_missing",
+    "a_filter_of_closed_blueprints_reads_the_links_past_the_page",
+    "a_change_the_ask_leaves_out_is_asked_no_question_for_its_links",
+    "a_question_for_links_that_the_host_ends_never_costs_the_list",
+    "a_list_of_more_than_eight_pages_asks_no_question_for_links",
+    "a_question_for_links_that_the_site_fails_leaves_that_change_out",
+    "a_question_for_links_past_the_sites_limit_fails_the_read",
+    "the_log_says_why_a_change_was_left_out",
+    "the_change_delta_asks_for_links_after_its_comments",
+    "a_change_of_many_labels_is_left_out_unless_it_is_asked_for",
+    "the_board_asks_for_links_after_everything_else_of_its_changes",
+    "the_board_asks_for_links_after_the_notes_of_its_tickets",
+    "the_board_with_its_blueprints_leaves_a_change_of_many_links_out",
+    "the_reads_of_tickets_ask_for_links_after_eight_requests_at_most",
+    "one_ticket_asks_for_links_after_eight_requests_at_most",
+    "a_sibling_is_found_by_a_link_past_the_lists_page",
+    "a_merged_change_of_many_links_is_whole_after_eight_pages_at_most",
+    "an_answer_of_links_that_does_not_add_up_leaves_the_change_out",
+    "every_request_of_a_read_counts_before_the_questions_for_links",
+    "a_change_of_many_links_stands_among_the_siblings_of_the_others",
+    "a_numbered_change_of_the_board_is_read_with_all_its_links",
+    "a_change_under_two_tickets_is_asked_for_its_links_once",
+    "two_open_tickets_stand_without_a_change_that_was_left_out",
+    "a_ticket_with_its_open_changes_alone_stands_without_one_from_a_fork",
+    "a_ticket_keeps_the_word_of_its_page_that_there_are_more",
+    "a_change_that_is_left_out_takes_no_place_among_the_open_ones",
+    "a_change_that_is_left_out_takes_no_place_in_the_window",
+    "a_change_of_the_board_that_is_left_out_takes_no_place_in_the_bound",
+    "a_change_that_is_left_out_takes_no_place_in_the_bound",
+    "where_the_branch_is_decides_alone_in_every_read_that_lists_changes",
+    "the_questions_for_links_take_what_the_boards_own_pages_leave",
+    "a_list_without_a_whole_change_of_the_repository_is_cut",
+    "a_change_of_the_repository_has_all_the_questions_beside_one_from_a_fork",
+    "a_change_from_a_fork_never_costs_the_list",
+    "a_change_whose_fork_is_gone_is_one_from_a_fork",
+    "a_change_that_does_not_say_where_its_branch_is_fails_the_read",
+    "a_link_the_list_does_not_give_is_asked_for",
+    "a_link_of_another_project_past_the_page_is_read_as_its_own",
+    "the_log_has_one_line_for_all_the_changes_left_out",
+    "a_list_asks_five_requests_past_its_own_at_most",
+    "no_read_that_lists_changes_answers_without_one_of_the_repository",
+    "no_read_that_lists_changes_fails_for_one_from_a_fork",
+    "every_ticket_of_the_board_says_that_a_change_of_it_was_left_out",
+    "siblings_beside_a_change_not_whole_are_cut",
+    "one_ticket_with_a_change_of_the_repository_not_whole_is_cut",
+    "one_ticket_never_answers_without_a_change_of_the_repository",
+    "every_read_that_lists_changes_asks_five_requests_more_at_most",
+    "siblings_are_open_and_held_to_the_room_of_one_answer",
+    "a_read_by_number_after_a_cut_list_never_answers_without_the_change",
+    "one_ticket_says_that_a_change_of_it_was_left_out",
+    "a_ticket_with_a_change_of_the_repository_not_whole_is_cut_alone",
+    "the_siblings_of_a_long_list_are_found_by_what_they_close",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law
@@ -644,6 +804,206 @@ fn composed_graphql_allowed(request: &Outbound) {
         "{law}: a graphql request with no exchange and no row of \
              tests/replay/NOT_SERVED.md, answered by a composed answer"
     );
+}
+
+/// A long text, as an answer of the site carries it.
+pub(crate) fn full_text() -> String {
+    "\u{10348}".repeat(65_536)
+}
+
+/// The bytes one answer of a whole read may take at the host.
+pub(crate) const ONE_FRAME: usize = 1 << 20;
+
+/// An answer as the host hands it on, or its word that it is too large,
+/// which is the word of the component too.
+pub(crate) fn sent(body: Vec<u8>) -> Result<Answer, Error> {
+    match body.len() > 16 << 20 {
+        true => Err(Error::TooLarge),
+        false => answered(200, &[], &body),
+    }
+}
+
+/// The operation of a persisted question and the words it carries.
+pub(crate) fn question(request: &Outbound) -> (String, serde_json::Value) {
+    let body: serde_json::Value = request
+        .body
+        .as_deref()
+        .and_then(|body| serde_json::from_slice(body).ok())
+        .expect("a persisted question");
+    let operation = body["operation"].as_str().expect("an operation");
+    (operation.to_string(), body["variables"].clone())
+}
+
+/// The page of `all` a question asks for, as the site cuts it: the
+/// `first` it names, else the document's own `size`, after the mark it
+/// carries under `mark`; beside it whether more follow and the mark of
+/// the last one given. A mark names a place in the list, so it holds at
+/// any page size.
+pub(crate) fn part<T: Clone>(
+    all: &[T],
+    words: &serde_json::Value,
+    mark: &str,
+    size: usize,
+) -> (Vec<T>, bool, Option<String>) {
+    let word = |name: &str| words[name].as_str();
+    let size = word("first").map_or(size, |n| n.parse().expect("a page size"));
+    let from: usize = word(mark).map_or(0, |mark| mark[1..].parse().expect("a mark"));
+    let to = (from + size).min(all.len());
+    (
+        all[from..to].to_vec(),
+        to < all.len(),
+        (to > from).then(|| format!("c{to}")),
+    )
+}
+
+/// The account of the changes the laws of many links read beside.
+pub(crate) const OWN: u64 = 101;
+
+/// The account of the change with many links or labels, which opens its
+/// changes from a fork.
+pub(crate) const OTHER: u64 = 102;
+
+/// Another account than the one asking, which opens its changes from branches
+/// of the repository, as [`OWN`] does.
+pub(crate) const MEMBER: u64 = 103;
+
+/// Four kinds of change by whose they are: of [`OWN`] from a fork, of nobody
+/// the site still names from a branch of the repository, and of [`OWN`] with
+/// more labels than a list gives, from such a branch and from a fork.
+pub(crate) const OWN_FORK: u64 = 104;
+pub(crate) const NOBODY: u64 = 105;
+pub(crate) const OWN_LABELS: u64 = 106;
+pub(crate) const OWN_FORK_LABELS: u64 = 107;
+
+/// Whether the changes of `by` come from a fork.
+pub(crate) fn by_fork(by: u64) -> bool {
+    [OTHER, OWN_FORK, OWN_FORK_LABELS].contains(&by)
+}
+
+/// `node` as the change of account `by`, its branch in the repository or in
+/// a fork.
+pub(crate) fn change_by(mut node: serde_json::Value, by: u64) -> serde_json::Value {
+    if [OWN_LABELS, OWN_FORK_LABELS].contains(&by) {
+        node = labelled(node, 101);
+    }
+    let account = match by {
+        OWN_FORK | OWN_LABELS | OWN_FORK_LABELS => OWN,
+        _ => by,
+    };
+    node["isCrossRepository"] = by_fork(by).into();
+    node["author"] = match by {
+        NOBODY => serde_json::Value::Null,
+        _ => serde_json::json!(
+            {"__typename": "User", "login": format!("u{account}"), "databaseId": account}),
+    };
+    node
+}
+
+/// Makes a change node one of many links or labels in the project of id
+/// `here`: the count the site gives, and as many as its document asks.
+pub(crate) type Many = fn(serde_json::Value, u64) -> serde_json::Value;
+
+/// `node` closing `total` issues, of which a document asks fifty.
+pub(crate) fn closing(mut node: serde_json::Value, here: u64, total: u64) -> serde_json::Value {
+    node["closingIssuesReferences"] = serde_json::json!({"totalCount": total,
+        "nodes": (1..=total.min(50)).map(|n| serde_json::json!({"number": 1000 + n,
+            "repository": {"databaseId": here, "nameWithOwner": "acme/widget"}}))
+            .collect::<Vec<_>>()});
+    node
+}
+
+/// The question for the links of one change, a page of a hundred of them.
+const LINKS: &str = "ChangeCloses";
+
+/// The site's answer to the question for the links of one change, each
+/// change of `held` by its number and the count of its links as [`closing`]
+/// writes them. Another question, or one for a change not held, is refused.
+pub(crate) fn links_site(
+    request: &Outbound,
+    here: u64,
+    held: &[(u64, u64)],
+) -> Result<Answer, Error> {
+    let refused = Err(Error::Refused(Rule::Route));
+    let (name, words) = question(request);
+    if name != LINKS {
+        return refused;
+    }
+    let number: u64 = words["number"].as_str().unwrap().parse().unwrap();
+    let Some((_, total)) = held.iter().find(|(no, _)| *no == number) else {
+        return refused;
+    };
+    let all: Vec<_> = (1..=*total)
+        .map(|n| {
+            serde_json::json!({"number": 1000 + n,
+                "repository": {"databaseId": here, "nameWithOwner": "acme/widget"}})
+        })
+        .collect();
+    let (nodes, more, next) = part(&all, &words, "after", 100);
+    let body = serde_json::json!({"data": {"repository": {"databaseId": here,
+        "pullRequest": {"number": number,
+            "closingIssuesReferences": {"totalCount": total,
+                "pageInfo": {"hasNextPage": more, "endCursor": next},
+                "nodes": nodes}}}}});
+    sent(body.to_string().into_bytes())
+}
+
+/// The changes whose links were asked, in the order asked, one entry for
+/// each question. They are never the first request of a call, and after the
+/// first of them comes no request of another kind.
+pub(crate) fn links_asked(asked: &[Outbound]) -> Vec<u64> {
+    let links = |request: &&Outbound| request.path == "/graphql" && question(request).0 == LINKS;
+    let first = asked.iter().position(|request| links(&request));
+    assert_ne!(first, Some(0), "links asked first");
+    let late: Vec<_> = asked[first.unwrap_or(asked.len())..]
+        .iter()
+        .filter(|request| !links(request))
+        .collect();
+    assert!(late.is_empty(), "asked after the links: {late:?}");
+    let of_links: Vec<_> = asked
+        .iter()
+        .filter(|request| request.path == "/graphql")
+        .map(question)
+        .map(|(name, words)| (name == LINKS, words))
+        .collect();
+    of_links
+        .iter()
+        .filter(|(links, _)| *links)
+        .map(|(_, words)| words["number"].as_str().unwrap().parse().unwrap())
+        .collect()
+}
+
+/// `node` carrying `total` labels, of which a document asks a hundred.
+fn labelled(mut node: serde_json::Value, total: u64) -> serde_json::Value {
+    node["labels"] = serde_json::json!({"totalCount": total,
+        "nodes": (1..=total.min(100)).map(|n| serde_json::json!({"name": format!("area {n}")}))
+            .collect::<Vec<_>>()});
+    node
+}
+
+/// A change of one link more than a page of them holds.
+pub(crate) fn many_links(node: serde_json::Value, here: u64) -> serde_json::Value {
+    closing(node, here, 51)
+}
+
+/// A change of one label more than a page of them holds.
+pub(crate) fn many_labels(node: serde_json::Value, _: u64) -> serde_json::Value {
+    labelled(node, 101)
+}
+
+/// A change whose links and labels fill the one page of each.
+pub(crate) fn full_pages(node: serde_json::Value, here: u64) -> serde_json::Value {
+    labelled(closing(node, here, 50), 100)
+}
+
+/// The numbers of the changes read, but for number 2, the one of many
+/// links or labels: whether that one is read too is not held here.
+pub(crate) fn beside_the_second<'a>(numbers: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    numbers.into_iter().filter(|no| *no != "2").collect()
+}
+
+/// The numbers of the changes of a list, but for number 2.
+pub(crate) fn listed(changes: &[wit_site::ChangeDigest]) -> Vec<&str> {
+    beside_the_second(numbers_of(changes))
 }
 
 /// Runs `law` with the handles' shell answering from `replies`, and

@@ -18,4 +18,4 @@
 # (ticket moves, PartsSince, WorkItems) are the plugin's own.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = 0404fd3b51893fa4819fb0c2542343cd4efd7386cdeee130b7393ee0a06f671d
+operations.sha256 = 735f1cb94174ce66b0710f75b9c37cd32f112cbf5b28a7df0502aa4b312ca6bc

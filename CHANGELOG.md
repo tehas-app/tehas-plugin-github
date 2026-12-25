@@ -38,6 +38,48 @@ The first alpha of the plugin line for tehas 2.3. It is an early build for tryin
 - The `gh` that containers use still comes with this plugin's kit (tehas-app/tehas-plugin-github#374).
 - An edit of a ticket, a blueprint or a comment is held to the text the caller read, by a look just before the edit. GitHub has no edit that holds itself to a text. So a change somebody makes between that look and the edit, a moment, is replaced, and the plugin reports the edit as made (tehas-app/tehas-plugin-github#377).
 
+## v2.0.3 (2026-12-25)
+
+A patch of v2.0.2 for tehas 2.2. It asks for smaller pages of the lists that carry texts, and of the pull requests where GitHub gives no answer to a full page; it holds the open work and the edit histories to what one answer to tehas can carry; and it reads all check suites of a branch's head, up to 1000. This release is published only after every Kani proof has passed on its commit. The interface between tehas and the plugin is that of v2.0.0-beta.1, unchanged.
+
+### Changes
+
+- The plugin asks for smaller pages of the lists that carry texts: where an answer is too large it asks again from the same place with a smaller page, and goes on to the end of the list. This holds for the open pull requests with their bodies, the open issues, and the comments with their edit histories. The first question is the one asked before, so an ordinary project costs no request more. A list of pull requests is still read up to a thousand.
+- A page of pull requests that GitHub answers with a 502 or a 504, or refuses for its resource limits, is asked again with a smaller page. In a list without bodies, the pull requests read from there on say that their merge state is not known and give no size, because GitHub works out both for each pull request as it is asked. A pull request asked by its number always has both.
+- The count of pull requests may change between two smaller pages of a list, and the list is read on.
+- The open work and the edit histories of several bodies are held to what one answer to tehas can carry. An issue or a history that does not fit is told as cut for its own item, and the others are answered whole.
+- The edit histories of several bodies are asked for one by one where one answer of GitHub cannot hold them all.
+- The text of an issue in the open work stands once whole with its markers and once without them. The copy beside its ticket is left out. A read of one ticket gives its text as before.
+- The check of a branch's head reads all check suites of that head, up to 1000, with those that come while it reads. It read the first hundred and told a head with more as cut. A head with up to a hundred suites is still read with one request; one with more is read page by page, and one with more than 1000 is told as cut.
+- A pull request that closes many issues is read in parts. A list gives fifty of the issues each pull request closes. The plugin asks for the rest after the list is read, a hundred at a time and up to five hundred, with five requests to a call at most. A pull request from a fork that is still not whole is left out of the list, and the log names it by its number and says why. One whose branch is in the repository, or one asked for by its number, is never left out: the list, or the ticket it belongs to, then says that it is incomplete, and does not pass for a whole one.
+
+### Adopter action
+
+- You install nothing by hand. The release of tehas that carries this one checks its sum before it uses it. How to update a host stands in the notes of that release.
+- This release needs tehas v2.2.3 or later.
+- The tehas that carries this release pins its whole new entry. What moves is `dist_sha256`, the sum of the component, the sum of the route table and the sums of the operations; that tehas vets and pins them. The manifest and its reach are those of v2.0.2, byte for byte.
+- Nine stored queries are new: `PullsListPage`, `PullsListViewerPage`, `PullsListBodiesPage`, `PullsListViewerBodiesPage`, `PullByNumber`, `IssueCommentEditsPage`, `BodyHistory`, `BranchChecksPage` and `ChangeCloses`. No stored query of v2.0.2 changes.
+- Your GitHub App needs no permission that v2.0.2 did not need.
+
+### Known issues
+
+- An issue that was moved to another repository is told as unavailable, not as moved (tehas-app/tehas-plugin-github#354).
+- Recent tags come in the order of the commits they name, not in the order they were made: a tag made later on an older commit comes after one made earlier on a newer commit (tehas-app/tehas-plugin-github#346).
+- GitHub's error type of a refusal of a GraphQL answer reaches only the plugin's log. The interface between tehas and the plugin has no place for it in a refusal, so tehas cannot say it (tehas-app/tehas-factory#5669).
+- When GitHub asks for a pause while calls are left, the pause is read as a limit, by the answer's date. Behind an industry older than v2.2.0-beta.5, the date is the gateway's and not GitHub's, so the pause can end early; from that release the gateway passes GitHub's date (tehas-app/tehas-industry#3146).
+- A pull request with 3000 changed files or more cannot be read whole: GitHub lists no more than 3000.
+- A history of an issue or a pull request, or a list, longer than one read of the plugin can take is refused as cut, never read in part; the factory then leaves such an issue out of its poll.
+- A ticket that more than 20 pull requests are linked to, open, merged or closed, cannot be opened on the ticket page of the workshop (tehas-app/tehas-plugin-github#319).
+- A GitHub App installed for more than 30 accounts gets no facts at all. Reading its installations past the first page needs the tehas adapter host to take query keys on a credential read, planned for tehas 2.3 (tehas-app/tehas-factory#5781, tehas-app/tehas-plugin-github#314).
+- A comment that is edited in the second it was made is taken as not edited (tehas-app/tehas-plugin-github#320).
+- A read of the comments of an issue or a pull request in which an edited comment's own history, as GitHub gives it, does not hold the comment's text, or names another editor than the comment does, is made once more; if the two still disagree, the read is told as inconsistent (`Unread(Inconsistent)`). Where that history holds no version at the comment's last edit, or only one that is deleted or empty, the read is refused as unsupported.
+- The edit history of a comment edited more than 100 times, or more times than the read asks for, is refused as cut, never read in part. A read of the comment itself still names the account that last edited it.
+- The pull request of a cycle is still opened by `gh` in its container, the `gh` that comes with this plugin's kit, with the token the host gives that container, and not through the plugin's calls (tehas-app/tehas-factory#5666).
+- An attached file is refused when its name in its address holds a space, a percent sign, a question mark, a hash, a backslash or a letter outside plain ASCII (tehas-app/tehas-plugin-github#295).
+- The list of open pull requests refuses a few filters that no part of tehas uses (tehas-app/tehas-plugin-github#145).
+- Pictures and attached files of an issue in a private repository are not fetched. GitHub gives a picture of a private repository to an App only through its own render of the issue's body, as a short-lived signed link, and this release does not use that render. GitHub names no way for an App's token to fetch an attached file. The sources are GitHub's page on attaching files, https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files, which says only people with access to a private repository can view its files, and GitHub's answers in https://github.com/orgs/community/discussions/54551, which say a token made by Actions, the installation token of an App, has no such access and name the render of the body as the way to a picture. A way through that render is planned for tehas 2.3 (tehas-app/tehas-plugin-github#362); files of a public repository arrive as before. A factory that starts a cycle without such a picture or file, leaving it out with the reason, is tehas-app/tehas-factory#5775 (tehas-app/tehas-plugin-github#331).
+- An edit that also sets again a marker of the item that stands amid its text, where the text goes in slices, is refused as unsupported, as in v2.0.1. A comment edit always carries its text, so setting again such a marker on a comment is refused even when its text does not change (tehas-app/tehas-plugin-github#360).
+
 ## v2.0.2 (2026-12-23)
 
 A patch of v2.0.1 for tehas 2.2. It fetches an attached file in the own folder of a project named like `.github` or `x.lock`; it lets the text of a blueprint, a ticket or a comment be edited where its markers stand amid the text, each marker kept where it stood; and it reads what an issue waits on past GitHub's first page, so an issue that waits on more than 30 others can be given a wait or have one taken away. This release is published only after every Kani proof has passed on its commit. The interface between tehas and the plugin is that of v2.0.0-beta.1, unchanged.

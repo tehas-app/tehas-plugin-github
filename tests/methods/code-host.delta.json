@@ -3,12 +3,14 @@
   "reads": [
     "DeltaPullsOldest",
     "deltas.comments",
-    "pulls.get"
+    "pulls.get",
+    "ChangeCloses"
   ],
   "entry_rows": [
     "code_host.delta",
     "code_host.delta-comments",
-    "code_host.change"
+    "code_host.change",
+    "code_host.change-links"
   ],
   "entry_rows_comment": [
     "The changes delta: the pull requests document read on by the page",

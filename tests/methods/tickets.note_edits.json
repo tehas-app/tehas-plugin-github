@@ -2,10 +2,12 @@
   "name": "tickets.note_edits",
   "reads": [
     "comments.get",
-    "IssueCommentEdits"
+    "IssueCommentEdits",
+    "IssueCommentEditsPage"
   ],
   "entry_rows": [
     "tickets.note-edits",
+    "tickets.note-edits-page",
     "tickets.note-edits-comment"
   ]
 }

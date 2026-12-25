@@ -75,6 +75,8 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "open-changes-events-last", "PullEventsLast"),
         ("board", "open-changes-blueprint", "issues.get"),
         ("board", "open-changes-seen", "repos.get"),
+        // The links of a change past the page its list gave.
+        ("board", "change-links", "ChangeCloses"),
         ("board", "work-item", "issues.get"),
         ("board", "work-item-beside", "IssueFirst"),
         ("board", "work-item-edit", "BodyEdit"),

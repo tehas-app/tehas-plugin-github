@@ -2,10 +2,12 @@
   "name": "tickets.closed_since",
   "reads": [
     "ClosedSince",
-    "ClosedSinceMarked"
+    "ClosedSinceMarked",
+    "ChangeCloses"
   ],
   "entry_rows": [
     "tickets.closed-since",
-    "tickets.closed-since-marked"
+    "tickets.closed-since-marked",
+    "tickets.change-links"
   ]
 }

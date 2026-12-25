@@ -356,12 +356,24 @@ with their counts: one GitHub counts and does not show makes that ticket
 `Unread(Cut)`. A link or a move that GitHub neither shows nor counts is not
 seen, and the time is then that of the link before it. `work-items` asks
 three to a question, for tehas sends a stored question of 20480 bytes at
-most, its variables included. An answer
-too large, or one that does not read, is the word of its question's keys;
-any other failure of a question ends the call, and is the word of every
-key not read whole yet. `work-items` reads a ticket on from its own documents where the one answer does not hold its history
-or its notes whole, and applies neither the filter nor the control of the
-ask.
+most, its variables included. Where the answer for three is too large, it
+asks each of them alone, after the questions of the others: ten tickets
+take thirteen questions at most, of the 99 requests the component sends in
+one call. A ticket too large alone is `Unread(TooLarge)` for its own key.
+An answer that does not read is the word of its question's keys; any other
+failure of a question ends the call, and is the word of every key not read
+whole yet. `work-items` reads a ticket on from its own documents where the
+one answer does not hold its history or its notes whole; a ticket the call
+has no request left for is `Unread(Cut)`. The tickets are held to the room
+of one answer to tehas, 16,000,000 bytes: the greatest is `Unread(Cut)`
+first, for its own key. `work-items` applies neither the filter nor the
+control of the ask.
+The links of a change past the fifty its list gives are asked for once
+everything else is read, five questions to a call at most, and none after
+eight requests. A change that is still not whole is left out where it comes
+from a fork, and its ticket says that there are more, unless open changes
+alone are asked for; one whose branch is in the repository makes the ticket
+`Unread(Cut)`, that ticket alone.
 A document keeps its name only with its text: `tests/operations/released.json`
 holds the names and the sums of the last release, and a changed text
 takes a new name, for a gateway knows a document by both. A host that has
