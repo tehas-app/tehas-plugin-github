@@ -6,7 +6,7 @@
     "writes": 0,
     "operations": [
       "issues.get",
-      "IssueFirst",
+      "IssueFirstCounted",
       "IssueText",
       "repos.get",
       "IssueEventsLast",
@@ -34,7 +34,7 @@
     {
       "port": "board",
       "method": "work-item-beside",
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "order": 680
     },
     {

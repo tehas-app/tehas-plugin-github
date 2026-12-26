@@ -47,17 +47,17 @@ use crate::routes::{self, Call};
 
 /// The closed queue page: the tickets of the repository closed since a
 /// time, newest updated first, the host filling the repository alone.
-pub const BOARD_CLOSED: &str = "BoardClosed";
+pub const BOARD_CLOSED: &str = "BoardClosedCounted";
 
 /// The closed queue page with the changes that closed each ticket.
-pub const BOARD_CLOSED_CLOSERS: &str = "BoardClosedClosers";
+pub const BOARD_CLOSED_CLOSERS: &str = "BoardClosedClosersCounted";
 
 /// A target's tickets, every state, oldest opened first, the host
 /// filling the repository and the milestone of the call in flight.
-pub const BOARD_TARGET: &str = "BoardTarget";
+pub const BOARD_TARGET: &str = "BoardTargetCounted";
 
 /// A target's tickets with the changes that closed each of them.
-pub const BOARD_TARGET_CLOSERS: &str = "BoardTargetClosers";
+pub const BOARD_TARGET_CLOSERS: &str = "BoardTargetClosersCounted";
 
 /// The closed page the document asks, the factory's `CLOSED_PAGE`.
 const CLOSED_PAGE: usize = 25;

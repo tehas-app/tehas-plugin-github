@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## v2.1.0-beta.5 (2026-12-26)
+
+The fifth beta of the plugin line for tehas 2.3. A ticket that waits for an open one this app cannot see says so to the factory. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.
+
+### Changes
+
+- A ticket that waits for an open one this app cannot see now says so to the factory. The one it waits for stands in its list as open, with the name `unknown` in the project `unknown/unknown`. GitHub tells that there is one and not which. One that is closed holds nothing back.
+- An epic with an open part this app cannot see says so in the same way, with no title and no link for that part.
+- Tickets that started before may wait now, until the one they wait for is closed or taken off the ticket.
+- A change's branch is never the default branch.
+
+### Adopter action
+
+- There is nothing to install. The tehas that takes up this version pins it itself.
+- The stored queries that read what a ticket waits for, or its parts, have new names, the earlier ones with `Counted` at the end. A tehas that does not know them refuses these reads. The earlier queries stay in the package as they are. The GitHub App needs no new permission.
+- Behind an industry, a factory takes this version only after the industry has it.
+
+### Known issues
+
+- The known issues of v2.1.0-beta.3 stand here too.
+- The stored queries whose names end in `Counted` were asked at GitHub with a person's sign-in, and each was answered. With the app's own sign-in they have not been tried yet.
+
 ## v2.1.0-beta.4 (2026-12-26)
 
 The fourth beta of the plugin line for tehas 2.3. Its package holds every stored query of v2.0.0 and of the versions since. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.

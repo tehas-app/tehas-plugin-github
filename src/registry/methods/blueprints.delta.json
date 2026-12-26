@@ -5,8 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "DeltaIssues",
-      "DeltaIssuesPage",
+      "DeltaIssuesCounted",
+      "DeltaIssuesPageCounted",
       "deltas.comments",
       "issues.get"
     ]
@@ -15,7 +15,7 @@
     {
       "port": "blueprints",
       "method": "delta",
-      "operation": "DeltaIssues",
+      "operation": "DeltaIssuesCounted",
       "order": 27
     },
     {
@@ -33,7 +33,7 @@
     {
       "port": "blueprints",
       "method": "delta-page",
-      "operation": "DeltaIssuesPage",
+      "operation": "DeltaIssuesPageCounted",
       "order": 476
     }
   ]

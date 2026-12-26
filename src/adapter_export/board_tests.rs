@@ -24,10 +24,10 @@ fn the_walked_reads_hold_their_cursor_as_the_components_own_word() {
     let mapping = crate::routes::parse(include_str!("../routes.json"))
         .expect("the shipped table reads as a mapping");
     for operation in [
-        "OpenWork",
-        "OpenWorkEvents",
-        "OpenWorkChanges",
-        "OpenWorkEventsChanges",
+        "OpenWorkCounted",
+        "OpenWorkEventsCounted",
+        "OpenWorkChangesCounted",
+        "OpenWorkEventsChangesCounted",
         "IssueEventsLast",
     ] {
         let route = mapping.route(operation).expect("the operation has a route");
@@ -49,16 +49,24 @@ fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
         // The board realm: the queue page with its events and closers
         // pages, the aliased blockers and the open changes.
-        ("board", "open-work", "OpenWork"),
-        ("board", "open-work-events", "OpenWorkEvents"),
-        ("board", "open-work-changes", "OpenWorkChanges"),
-        ("board", "open-work-events-changes", "OpenWorkEventsChanges"),
+        ("board", "open-work", "OpenWorkCounted"),
+        ("board", "open-work-events", "OpenWorkEventsCounted"),
+        ("board", "open-work-changes", "OpenWorkChangesCounted"),
+        (
+            "board",
+            "open-work-events-changes",
+            "OpenWorkEventsChangesCounted",
+        ),
         // The events pages that select a ticket's move too.
-        ("board", "open-work-events-moved", "OpenWorkEventsMoved"),
+        (
+            "board",
+            "open-work-events-moved",
+            "OpenWorkEventsMovedCounted",
+        ),
         (
             "board",
             "open-work-events-changes-moved",
-            "OpenWorkEventsChangesMoved",
+            "OpenWorkEventsChangesMovedCounted",
         ),
         // The changes of a ticket that its page did not give.
         ("board", "open-pulls", "OpenPulls"),
@@ -68,10 +76,10 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "open-changes-files", "BoardPullsFiles"),
         // The closed queue and a target's tickets, each on its own
         // document and its closers twin.
-        ("board", "closed-work", "BoardClosed"),
-        ("board", "closed-work-closers", "BoardClosedClosers"),
-        ("board", "target-work", "BoardTarget"),
-        ("board", "target-work-closers", "BoardTargetClosers"),
+        ("board", "closed-work", "BoardClosedCounted"),
+        ("board", "closed-work-closers", "BoardClosedClosersCounted"),
+        ("board", "target-work", "BoardTargetCounted"),
+        ("board", "target-work-closers", "BoardTargetClosersCounted"),
         ("board", "open-changes-more-files", "BoardMoreFiles"),
         ("board", "open-changes-one", "BoardOnePull"),
         ("board", "open-changes-events", "PullEvents"),
@@ -81,7 +89,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // The links of a change past the page its list gave.
         ("board", "change-links", "ChangeCloses"),
         ("board", "work-item", "issues.get"),
-        ("board", "work-item-beside", "IssueFirst"),
+        ("board", "work-item-beside", "IssueFirstCounted"),
         ("board", "work-item-edit", "IssueText"),
         ("board", "work-item-seen", "repos.get"),
         ("board", "work-item-events", "IssueEventsLast"),
@@ -89,7 +97,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "work-item-closers", "IssuesWithClosers"),
         ("board", "work-item-every-closer", "OneTicketClosers"),
         // Several tickets in one question.
-        ("board", "work-items", "WorkItems"),
+        ("board", "work-items", "WorkItemsCounted"),
         ("board", "ticket-closers", "TicketClosers"),
     ];
     let got = served_of("board");

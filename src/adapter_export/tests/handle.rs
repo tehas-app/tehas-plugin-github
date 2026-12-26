@@ -281,8 +281,8 @@ fn a_keyed_read_asks_only_a_number_and_answers_only_that_number() {
         include_bytes!("../../../tests/recorded/edits/site/issue-7.json").to_vec(),
     )
     .expect("utf-8");
-    let blockers = br#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"blockedBy":{"totalCount":0,"nodes":[]}}}}}"#.to_vec();
-    let parts = br#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"subIssues":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec();
+    let blockers = br#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"issueDependenciesSummary":{"blockedBy":0},"blockedBy":{"totalCount":0,"nodes":[]}}}}}"#.to_vec();
+    let parts = br#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"subIssuesSummary":{"total":0,"completed":0},"subIssues":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec();
     let activity = br#"{"data":{"repository":{"pullRequest":{"number":7,"events":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}}"#.to_vec();
     let files = br#"{"data":{"repository":{"pullRequest":{"files":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec();
     // Each read by the word it asks: a ticket key text, or a number
@@ -423,7 +423,7 @@ fn a_keyed_read_holds_the_item_asked_before_the_word_of_its_nodes() {
     }
     let parts = |n: &str| {
         format!(
-                r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":{n},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":true}},"nodes":[]}}}}}}}}}}"#
+                r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":{n},"subIssuesSummary":{{"total":0,"completed":0}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":true}},"nodes":[]}}}}}}}}}}"#
             )
             .into_bytes()
     };
@@ -431,7 +431,7 @@ fn a_keyed_read_holds_the_item_asked_before_the_word_of_its_nodes() {
     let hundred = vec![blocker; 100].join(",");
     let blockers = |n: &str| {
         format!(
-                r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":{n},"blockedBy":{{"totalCount":150,"nodes":[{hundred}]}}}}}}}}}}"#
+                r#"{{"data":{{"repository":{{"databaseId":1,"issue":{{"number":{n},"issueDependenciesSummary":{{"blockedBy":150}},"blockedBy":{{"totalCount":150,"nodes":[{hundred}]}}}}}}}}}}"#
             )
             .into_bytes()
     };
@@ -825,12 +825,12 @@ fn an_unread_answer_names_its_word_through_the_funnel() {
             Box::new(|| Tickets::default().marks(50).err()),
         ),
         (
-            r#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"subIssues":{"totalCount":3,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#,
+            r#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"subIssuesSummary":{"total":3,"completed":0},"subIssues":{"totalCount":3,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#,
             Unread::Inconsistent,
             Box::new(move || Tickets::default().parts(key()).err()),
         ),
         (
-            r#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"blockedBy":{"totalCount":2,"nodes":[]}}}}}"#,
+            r#"{"data":{"repository":{"databaseId":1,"issue":{"number":7,"issueDependenciesSummary":{"blockedBy":2},"blockedBy":{"totalCount":2,"nodes":[]}}}}}"#,
             Unread::Inconsistent,
             Box::new(move || Tickets::default().blockers(key()).err()),
         ),

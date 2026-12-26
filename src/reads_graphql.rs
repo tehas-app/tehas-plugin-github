@@ -20,10 +20,10 @@
 //! Each reader decodes exactly the shape its document selects from the
 //! corpus (`corpus`): Viewer, Branch, OneTag, Tags, BranchChecks and
 //! Repository for the code host; IssueEvents, CommentsHistory,
-//! IssueBlockers, IssueParts, SearchIssues, SearchCount, ClosedSince,
+//! IssueBlockersCounted, IssuePartsCounted, SearchIssues, SearchCount, ClosedSince,
 //! IssueTypes, LabelsWithIds, IssueList, IssuesWithClosers, BodiesHistory
 //! and BoardMoreFiles for the ticket realm, the blueprint edits and the
-//! board's files; and OpenWork, ItemsWithState and BoardPulls for the
+//! board's files; and OpenWorkCounted, ItemsWithState and BoardPulls for the
 //! board. A list the one answer cannot vouch whole (a page that says
 //! more follows, or a count that differs from the nodes it gives) is no
 //! whole answer and reads its word: the reader has no second question
@@ -114,7 +114,7 @@ use crate::ticket_closers::page_note;
 /// more than its connection's `first` is none its document can give.
 pub(crate) const ONE_PAGE: usize = 100;
 
-/// The `first` of the open work page (`OpenWork`'s issues).
+/// The `first` of the open work page (`OpenWorkCounted`'s issues).
 const WORK_PAGE: usize = 25;
 
 /// The `first` of the closed issues page (`ClosedSince`'s issues).
@@ -126,7 +126,7 @@ pub const CLOSING_PAGE: usize = 50;
 /// The `first` of a ticket's closing changes, in every document.
 const CLOSED_BY_PAGE: usize = 20;
 
-/// The `first` of an open issue's assignees (`OpenWork`).
+/// The `first` of an open issue's assignees (`OpenWorkCounted`).
 const ASSIGNEES_PAGE: usize = 10;
 
 /// The `first` of a closed or targeted ticket's closers, in the board
@@ -2774,14 +2774,14 @@ pub fn body_edits_of(body: &[u8]) -> Got<Vec<Slot<wit_site::WholeEdit>>> {
     })
 }
 
-/// The blockers read (`IssueBlockers`): what the ticket waits on, whole:
+/// The blockers read (`IssueBlockersCounted`): what the ticket waits on, whole:
 /// the count its nodes, each a change or ticket named here or there,
 /// with its state, the site's word for a merged change held as merged.
 pub fn blockers(body: &[u8]) -> Got<wit_site::WholeBlocker> {
     blockers_numbered(body)?.1
 }
 
-/// The blockers read (`IssueBlockers`) as [`blockers`] reads it, the
+/// The blockers read (`IssueBlockersCounted`) as [`blockers`] reads it, the
 /// number of the issue the site answered beside its blockers or its own
 /// word.
 pub fn blockers_numbered(body: &[u8]) -> Held<u64, wit_site::WholeBlocker> {
@@ -2799,7 +2799,8 @@ fn blockers_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholeBlocker>)> {
     Some((number, worded(blocked_by_of(issue, here))))
 }
 
-/// What the one issue of a blockers answer waits on, whole.
+/// What the one issue of a blockers answer waits on, whole, and what of it
+/// the answer names not ([`with_unseen_blockers`]).
 fn blocked_by_of(issue: &Value, here: Option<u64>) -> Read<wit_site::WholeBlocker> {
     let mut out = Vec::new();
     for node in take!(whole_nodes(
@@ -2815,17 +2816,17 @@ fn blocked_by_of(issue: &Value, here: Option<u64>) -> Read<wit_site::WholeBlocke
         };
         out.push(wit_site::Blocker { on, state });
     }
-    Some(Ok(out))
+    Some(with_unseen_blockers(out, take!(open_blockers(issue))))
 }
 
-/// The parts read (`IssueParts`): the ticket's parts, whole: the count
+/// The parts read (`IssuePartsCounted`): the ticket's parts, whole: the count
 /// its nodes, the page info saying nothing follows, each part named here
 /// or there with its open word.
 pub fn parts(body: &[u8]) -> Got<wit_site::WholePart> {
     parts_numbered(body)?.1
 }
 
-/// The parts read (`IssueParts`) as [`parts`] reads it, the number of
+/// The parts read (`IssuePartsCounted`) as [`parts`] reads it, the number of
 /// the issue the site answered beside its parts or its own word.
 pub fn parts_numbered(body: &[u8]) -> Held<u64, wit_site::WholePart> {
     parts_answer(body).ok_or(Unread::Malformed)
@@ -2839,11 +2840,7 @@ fn parts_answer(body: &[u8]) -> Option<(u64, Got<wit_site::WholePart>)> {
     let here = Some(repository.get("databaseId").and_then(Value::as_u64)?);
     let issue = repository.get("issue").filter(|i| i.is_object())?;
     let number = positive_number(issue)?;
-    let parts = issue
-        .get("subIssues")
-        .filter(|s| !s.is_null())
-        .and_then(|sub_issues| parts_of(sub_issues, here));
-    Some((number, worded(parts)))
+    Some((number, worded(parts_of(issue, here))))
 }
 
 /// One page of a ticket's walked connection, the parts today, and the
@@ -2861,13 +2858,18 @@ pub struct TicketPage<V> {
     /// Each node: its holding word, and the value, or the word for
     /// why the node is no value.
     pub items: Vec<(String, Got<V>)>,
+    /// How many open ones the summary beside the connection counts, of the
+    /// whole list and not of this page.
+    pub open: u64,
 }
 
 /// One page of a ticket's walked connection: the field of the answered
-/// issue the document walks and the node reader the caller gives.
+/// issue the document walks, the reader of the summary beside it and the
+/// node reader the caller gives.
 fn ticket_page<V>(
     body: &[u8],
     field: &str,
+    summary: fn(&Value) -> Read<u64>,
     node: fn(&Value, Option<u64>) -> Read<V>,
 ) -> Read<TicketPage<V>> {
     let answer = data(body)?;
@@ -2895,16 +2897,18 @@ fn ticket_page<V>(
             None => return Some(Err(Unread::Malformed)),
         }
     }
+    let open = take!(summary(issue));
     Some(Ok(TicketPage {
         number,
         page,
         items,
+        open,
     }))
 }
 
-/// One page of the parts read (`IssueParts`).
+/// One page of the parts read (`IssuePartsCounted`).
 pub fn parts_page(body: &[u8]) -> Got<TicketPage<wit_site::Part>> {
-    worded(ticket_page(body, "subIssues", part_node))
+    worded(ticket_page(body, "subIssues", open_parts, part_node))
 }
 
 /// The nodes of a search answer, with how many raw nodes it gave: more
@@ -3565,15 +3569,109 @@ pub fn several(body: &[u8]) -> Got<Vec<Slot<wit_site::TicketDigest>>> {
 /// (the document selects them; the world's part carries no word for
 /// them, so they are read for their shape alone). A page the single
 /// answer cannot vouch whole is no answer for the item: the reader has
-/// no second question to ask.
-fn parts_of(sub_issues: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> {
+/// no second question to ask. After them stand the open parts the answer
+/// names not ([`with_unseen_parts`]).
+fn parts_of(issue: &Value, here: Option<u64>) -> Read<Vec<wit_site::Part>> {
+    let sub_issues = issue.get("subIssues").filter(|s| !s.is_null())?;
     let total = sub_issues.get("totalCount").and_then(Value::as_u64)?;
     let nodes = take!(last_page(sub_issues, ONE_PAGE));
     let mut parts = Vec::with_capacity(nodes.len());
     for node in &nodes {
         parts.push(take!(part_node(node, here)));
     }
-    Some(counted(total, parts.len(), Some(ONE_PAGE)).map(|()| parts))
+    if let Err(word) = counted(total, parts.len(), Some(ONE_PAGE)) {
+        return Some(Err(word));
+    }
+    Some(with_unseen_parts(parts, take!(open_parts(issue))))
+}
+
+/// The project and the item a blocker or a part is named by where the site
+/// tells that there is one and not which. No project of the site has this
+/// name and no item is this number, so a cite of it leads nowhere. The words
+/// stand here alone.
+pub const UNSEEN_PROJECT: &str = "unknown/unknown";
+/// The item of [`UNSEEN_PROJECT`].
+pub const UNSEEN_ITEM: &str = "unknown";
+
+/// The open issues the site counts among what `issue` waits on, those of a
+/// repository the token may not see too: `blockedBy` of the summary counts
+/// open ones alone. A summary that is missing, or whose count is no number,
+/// is no answer of the document.
+fn open_blockers(issue: &Value) -> Read<u64> {
+    let summary = issue.get("issueDependenciesSummary")?;
+    Some(Ok(summary.get("blockedBy")?.as_u64()?))
+}
+
+/// The open ones the site counts among the parts of `issue`, those of a
+/// repository the token may not see too: all but the completed. More
+/// completed than there are is a count that lags behind the other, as one
+/// behind its list is ([`unseen`]): it tells of no open one and is no
+/// failure.
+fn open_parts(issue: &Value) -> Read<u64> {
+    let summary = issue.get("subIssuesSummary")?;
+    let total = summary.get("total")?.as_u64()?;
+    let completed = summary.get("completed")?.as_u64()?;
+    Some(Ok(total.saturating_sub(completed)))
+}
+
+/// How many open ones a whole list leaves out: those the summary counts past
+/// the `listed` open ones. GitHub leaves an item of a repository the token
+/// may not see out of the list and out of the list's `totalCount`, without a
+/// word, and only the summary counts it. Open ones are held against open
+/// ones, never a total against a total: a hidden one that is closed holds
+/// nothing back. A summary that counts fewer than the list shows leaves out
+/// none and is no failure: the list and the count are not read in one
+/// instant, and the count may lag behind it, so an item just opened stands
+/// in the list first. More than a page of them is no number the site lets a
+/// ticket have, and is cut.
+fn unseen(open: u64, listed: usize) -> Got<usize> {
+    match usize::try_from(open.saturating_sub(listed as u64)) {
+        Ok(left) if left <= ONE_PAGE => Ok(left),
+        _ => Err(Unread::Cut),
+    }
+}
+
+/// A whole list of blockers with one open entry after it for each open one
+/// the summary counts and the list names not ([`unseen`]). Each stands for
+/// itself, though all have the same name.
+fn with_unseen_blockers(
+    mut blockers: Vec<wit_site::Blocker>,
+    open: u64,
+) -> Got<Vec<wit_site::Blocker>> {
+    let listed = blockers
+        .iter()
+        .filter(|b| b.state == wit::BlockerState::Open)
+        .count();
+    for _ in 0..unseen(open, listed)? {
+        blockers.push(wit_site::Blocker {
+            on: wit::RefItem::Elsewhere(wit::RefItemElsewhere {
+                project: UNSEEN_PROJECT.to_string(),
+                item: UNSEEN_ITEM.to_string(),
+            }),
+            state: wit::BlockerState::Open,
+        });
+    }
+    Ok(blockers)
+}
+
+/// A whole list of parts with one open entry after it, of no title and no
+/// link, for each open one the summary counts and the list names not
+/// ([`unseen`]). A list walked over several pages comes here once, when it is
+/// whole: a page of it alone says nothing about what is left out.
+pub fn with_unseen_parts(mut parts: Vec<wit_site::Part>, open: u64) -> Got<Vec<wit_site::Part>> {
+    let listed = parts.iter().filter(|p| p.open).count();
+    for _ in 0..unseen(open, listed)? {
+        parts.push(wit_site::Part {
+            key: wit::RefTicketKey::Elsewhere(wit::RefTicketKeyElsewhere {
+                project: UNSEEN_PROJECT.to_string(),
+                item: UNSEEN_ITEM.to_string(),
+            }),
+            open: true,
+            title: None,
+            link: None,
+        });
+    }
+    Ok(parts)
 }
 
 /// One part node: named here or there with its open word, and its title
@@ -3589,9 +3687,11 @@ fn part_node(node: &Value, here: Option<u64>) -> Read<wit_site::Part> {
 }
 
 /// What an open issue waits on, whole: the count its nodes, each named
-/// here or there with its open or closed word. Only an issue stands in
+/// here or there with its open or closed word, and what the answer names
+/// not ([`with_unseen_blockers`]). Only an issue stands in
 /// `blockedBy`, so the merged word is none of these.
-fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Read<Vec<wit_site::Blocker>> {
+fn blockers_of(issue: &Value, here: Option<u64>) -> Read<Vec<wit_site::Blocker>> {
+    let blocked_by = issue.get("blockedBy").filter(|b| !b.is_null())?;
     let mut out = Vec::new();
     for node in take!(whole_nodes(blocked_by, ONE_PAGE)) {
         let on = ref_item_of(node, here)?;
@@ -3602,7 +3702,7 @@ fn blockers_of(blocked_by: &Value, here: Option<u64>) -> Read<Vec<wit_site::Bloc
         };
         out.push(wit_site::Blocker { on, state });
     }
-    Some(Ok(out))
+    Some(with_unseen_blockers(out, take!(open_blockers(issue))))
 }
 
 /// The changes that name an open issue, from their one page, each once in
@@ -3664,7 +3764,7 @@ fn mentions_of(mentions: &Value, here: Option<u64>) -> Read<Vec<wit::RefChangeNo
 /// the label ids, so a label the marks read cannot hold fails the item (#4049).
 /// The state a reader of the whole-work-item documents asks its rows to
 /// stand in: the open state (the open work queue and the ticket reads),
-/// the closed state (`BoardClosed`), or every state (`BoardTarget`). A
+/// the closed state (`BoardClosedCounted`), or every state (`BoardTargetCounted`). A
 /// row in a state the read does not ask is no answer of the read, never
 /// a made-up answer: the read of the row gives none.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -3753,14 +3853,8 @@ pub(crate) fn work_item_in(
     }
     let body = text(node, "body")?.to_string();
     let (text, markers) = crate::reads_rest::read_markers(&body);
-    let parts = take!(parts_of(
-        node.get("subIssues").filter(|s| !s.is_null())?,
-        here
-    ));
-    let blockers = take!(blockers_of(
-        node.get("blockedBy").filter(|b| !b.is_null())?,
-        here
-    ));
+    let parts = take!(parts_of(node, here));
+    let blockers = take!(blockers_of(node, here));
     let assignees = node.get("assignees").filter(|a| !a.is_null())?;
     let total = assignees.get("totalCount").and_then(Value::as_u64)?;
     let nodes = nodes_of(assignees, ASSIGNEES_PAGE)?;
@@ -3863,7 +3957,7 @@ pub(crate) fn work_item_in(
 /// The cut of a queue page's own text, the factory's `CUT_TEXT`.
 pub(crate) const CUT_TEXT: usize = 200;
 
-/// The open work read (`OpenWork`): the open issues of the one page, each
+/// The open work read (`OpenWorkCounted`): the open issues of the one page, each
 /// its own answer, in the site's order. The page must be the list: no
 /// page info saying more follows, and the count saying as many as the
 /// nodes give. A null node has no number to fail and fails the read, as
@@ -4428,12 +4522,12 @@ fn change_events_of(pull: &Value) -> Option<ActivityPage> {
 }
 
 // The ticket and blueprint reads over the issue's REST read: what stands
-// beside a ticket (`IssueFirst`) and its text with the last
+// beside a ticket (`IssueFirstCounted`) and its text with the last
 // edit (`IssueText`),
 // the two questions the factory asks beside the REST read
 // (`ticket.rs`, `GitHub::ticket`; `port/blueprints.rs`, `edit_of`).
 
-/// What stands beside a ticket in the `IssueFirst` answer, each part
+/// What stands beside a ticket in the `IssueFirstCounted` answer, each part
 /// whole: the ticket it is a part of, the closer its newest close names,
 /// what it waits on, its parts and the changes that name it.
 pub struct Beside {
@@ -4451,7 +4545,7 @@ pub struct Beside {
     pub mentioned_by: Vec<wit::RefChangeNo>,
 }
 
-/// The `IssueFirst` read: the number of the issue the site answered
+/// The `IssueFirstCounted` read: the number of the issue the site answered
 /// beside what stands beside it, or its own word. One page of each list
 /// is all the document holds: a list the page info or the count says
 /// runs past it is `Unread(Cut)`, a count that disagrees with the nodes
@@ -4460,7 +4554,7 @@ pub fn issue_first(body: &[u8]) -> Held<u64, Beside> {
     issue_first_answer(body).ok_or(Unread::Malformed)
 }
 
-/// The `IssueFirst` answer read, the issue's number first.
+/// The `IssueFirstCounted` answer read, the issue's number first.
 fn issue_first_answer(body: &[u8]) -> Option<(u64, Got<Beside>)> {
     let answer = data(body)?;
     let repository = answer.get("repository").filter(|r| r.is_object())?;
@@ -4487,7 +4581,7 @@ pub(crate) fn closed_by(issue: &Value, here: Option<u64>) -> Option<Option<wit::
     }
 }
 
-/// What stands beside the one issue of an `IssueFirst` answer.
+/// What stands beside the one issue of an `IssueFirstCounted` answer.
 fn beside_of(issue: &Value, here: Option<u64>) -> Read<Beside> {
     let parent = match issue.get("parent") {
         None => return None,
@@ -4496,10 +4590,7 @@ fn beside_of(issue: &Value, here: Option<u64>) -> Read<Beside> {
     };
     let closer = closed_by(issue, here)?;
     let blockers = take!(blocked_by_of(issue, here));
-    let parts = take!(parts_of(
-        issue.get("subIssues").filter(|s| !s.is_null())?,
-        here
-    ));
+    let parts = take!(parts_of(issue, here));
     let mentioned_by = take!(issue_mentions_of(
         issue.get("mentions").filter(|m| !m.is_null())?,
         here
@@ -4610,7 +4701,7 @@ fn issue_text_answer(body: &[u8]) -> Option<IssueText> {
     })
 }
 
-/// Where the issue documents of one issue (`IssueText`, `IssueFirst`) ask
+/// Where the issue documents of one issue (`IssueText`, `IssueFirstCounted`) ask
 /// it: a null there that a NOT_FOUND scoped to it vouches for is the
 /// site's word that it holds no such issue.
 pub const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
@@ -4765,10 +4856,12 @@ fn delta_issues_read(body: &[u8]) -> Read<(Vec<DeltaIssue>, Option<String>)> {
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
         let digest = take!(digest_of(node, here));
-        let parts = worded(parts_of(
-            node.get("subIssues").filter(|s| !s.is_null())?,
-            here,
-        ));
+        // An issue without its parts or their count is no answer of the
+        // document; one whose parts do not read whole has the word for it.
+        for asked in ["subIssues", "subIssuesSummary"] {
+            node.get(asked).filter(|s| !s.is_null())?;
+        }
+        let parts = worded(parts_of(node, here));
         let number = positive_number(node)?;
         let body = text(node, "body")?.to_string();
         let closed = match node.get("closedAt") {

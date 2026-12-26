@@ -30,7 +30,11 @@
 //!   owner and name every answer is held to, the open changes of the
 //!   branch (`pulls.by_head`), the branch's ref (`git.ref.get`), and,
 //!   for a `same-shape` takeover, the commits past `base`
-//!   (`git.compare`). A branch with one open change answers the same
+//!   (`git.compare`). A change's branch is never the default branch: the
+//!   repository's answer names that one, a proposal on it is
+//!   `Refused(Invalid)` ([`names_branch`]), and an answer that does not
+//!   name it is `Unread(Malformed)`, both with nothing more asked. A
+//!   branch with one open change answers the same
 //!   change and the head the site holds it at, with nothing sent: the
 //!   press of a proposal already made — into the base the proposal
 //!   asks. A standing open change of another base is the port's
@@ -180,10 +184,15 @@ pub fn propose<T: Transport, F: Files>(
         // The reads first: the repository, the branch's open changes,
         // the branch, and the commits past `base` when a `same-shape`
         // takeover may need them.
-        let here = match bump.read(REPOSITORY, &plain_call(), |_, _, b| here_of(b)) {
-            Ok(here) => here,
+        let (here, default) = match bump.read(REPOSITORY, &plain_call(), |_, _, b| {
+            Ok((here_of(b)?, default_of(b)?))
+        }) {
+            Ok(read) => read,
             Err(outcome) => return Err(stopped(&[], BRANCH, unsent(outcome))),
         };
+        if names_branch(&p.branch, &default) {
+            return Err(stopped(&[], BRANCH, invalid()));
+        }
         let open = match bump.read(PULLS_OF_HEAD, &head_call(&here, &p.branch), |_, _, b| {
             pulls_open(b, &here, &p.branch)
         }) {
@@ -811,6 +820,34 @@ fn held(p: &wit_site::Proposal) -> Did<()> {
         }
     }
     Ok(())
+}
+
+/// The default branch the repository's answer names; without one the
+/// answer is `Unread(Malformed)`.
+fn default_of(body: &[u8]) -> Did<String> {
+    let v: Value = serde_json::from_slice(body).map_err(|_| malformed())?;
+    v.get("default_branch")
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .ok_or_else(malformed)
+}
+
+/// Whether `word` names the branch `branch`: by its name, or by the name
+/// after `refs/heads/` or `heads/`, in letters of either case.
+fn names_branch(word: &str, branch: &str) -> bool {
+    let (word, branch) = (word.to_lowercase(), branch.to_lowercase());
+    let mut rest = word.as_str();
+    loop {
+        if rest == branch {
+            return true;
+        }
+        let starts = ["refs/heads/", "heads/"];
+        match starts.iter().find_map(|start| rest.strip_prefix(start)) {
+            Some(after) => rest = after,
+            None => return false,
+        }
+    }
 }
 
 /// Whether `path` is a file of the product: relative, of named segments

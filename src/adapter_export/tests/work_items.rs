@@ -15,7 +15,7 @@ const HERE: u64 = 1;
 /// What GitHub or the host answers in place of the data.
 type Reply = fn() -> Result<Answer, Error>;
 
-fn project(id: u64) -> Value {
+pub(super) fn project(id: u64) -> Value {
     json!({ "databaseId": id, "nameWithOwner": if id == HERE { "acme/widget" } else { "acme/gadget" } })
 }
 
@@ -32,7 +32,7 @@ fn stamp(minute: usize) -> String {
     )
 }
 
-fn list(nodes: Vec<Value>) -> Value {
+pub(super) fn list(nodes: Vec<Value>) -> Value {
     json!({
         "totalCount": nodes.len(),
         "pageInfo": { "hasNextPage": false, "endCursor": null },
@@ -71,7 +71,7 @@ fn event(typename: &str, minute: usize, more: Value) -> Value {
     node
 }
 
-fn labeled(minute: usize, name: &str) -> Value {
+pub(super) fn labeled(minute: usize, name: &str) -> Value {
     event(
         "LabeledEvent",
         minute,
@@ -99,6 +99,7 @@ pub(super) fn issue(no: u64, events: Vec<Value>, notes: Vec<Value>) -> Value {
         "parent": { "number": 3, "repository": project(HERE) },
         "lastEditedAt": null, "editor": null,
         "assignees": list(vec![person(9)]),
+        "issueDependenciesSummary": { "blockedBy": 0 }, "subIssuesSummary": { "total": 1, "completed": 0 },
         "blockedBy": list(vec![json!({ "number": 5, "state": "CLOSED", "repository": project(2) })]),
         "subIssues": list(vec![json!({ "number": 6, "title": "part", "url": "https://github.com/acme/widget/issues/6", "state": "OPEN", "repository": project(HERE) })]),
         "closes": { "nodes": [] },
@@ -137,13 +138,23 @@ fn last_of(all: &[Value], n: usize, before: Option<&str>) -> Value {
 }
 
 impl GitHub {
+    /// The site of one ticket, asked for `ask`.
+    pub(super) fn of_one(node: Value, ask: &wit_site::BoardAsk) -> GitHub {
+        GitHub {
+            asked: vec![node["number"].as_u64().expect("a number")],
+            issues: vec![node],
+            types: types_of(ask),
+            ..Default::default()
+        }
+    }
+
     fn issue(&self, no: u64) -> Option<&Value> {
         self.issues.iter().find(|i| i["number"] == no)
     }
 
     /// The node of an issue as the documents take it, with the lists the
     /// words of the question ask.
-    fn node(
+    pub(super) fn node(
         &self,
         no: u64,
         events: Option<&str>,
@@ -250,7 +261,7 @@ impl GitHub {
         }))
     }
 
-    fn answer(&self, request: &Outbound, turn: usize) -> Result<Answer, Error> {
+    pub(super) fn answer(&self, request: &Outbound, turn: usize) -> Result<Answer, Error> {
         if request.path != "/graphql" {
             let Some((_, no)) = request.args.iter().find(|(name, _)| name == "number") else {
                 return answered(200, &[], b"{\"id\":1}");
@@ -289,7 +300,7 @@ impl GitHub {
         let mut repository = project(HERE);
         let mut errors = Vec::new();
         match operation.as_str() {
-            "WorkItems" => {
+            "WorkItemsCounted" => {
                 // The numbers are the component's own words, and a place whose
                 // `use` word is false is left out of the answer.
                 let mut places = 0;
@@ -428,7 +439,7 @@ fn together(github: &GitHub, asked: &[u64], ask: &wit_site::BoardAsk) -> (Told, 
 
 /// How many of the requests are a question of several tickets.
 fn questions(sent: &[String]) -> usize {
-    sent.iter().filter(|op| *op == "WorkItems").count()
+    sent.iter().filter(|op| *op == "WorkItemsCounted").count()
 }
 
 /// The words of each answer: `ok`, or how it failed.
@@ -652,7 +663,7 @@ fn several_tickets_are_asked_in_one_question() {
     let github = github();
     for (name, ask) in asks() {
         let (_, sent) = together(&github, &[1, 2, 9], &ask);
-        assert_eq!(sent, ["WorkItems"], "{name}");
+        assert_eq!(sent, ["WorkItemsCounted"], "{name}");
         for (count, want) in [(1, 1), (3, 1), (4, 2), (6, 2), (7, 3), (9, 3), (10, 4)] {
             let whole = [1, 2, 9, 1, 2, 1, 9, 2, 1, 2];
             let (told, sent) = together(&github, &whole[..count], &ask);
@@ -664,7 +675,7 @@ fn several_tickets_are_asked_in_one_question() {
     let (told, sent) = together(&github, &[4, 3, 1], &ask);
     assert_eq!(words(&told), ["ok"; 3]);
     let want = [
-        "WorkItems",
+        "WorkItemsCounted",
         "OneTicketNotes",
         "OneTicketNotes",
         "OneTicketNotes",
@@ -763,10 +774,10 @@ fn a_moved_ticket_asks_for_no_links_beside_one_that_does() {
         let (told, sent) = together(&site, &[1, 2], &ask);
         let whole = Ok((vec![("35".to_string(), 51)], false));
         assert_eq!(given(&told), [Err(elsewhere.clone()), whole]);
-        assert_eq!(sent, ["WorkItems", "ChangeCloses"]);
+        assert_eq!(sent, ["WorkItemsCounted", "ChangeCloses"]);
         let (told, sent) = together(&site, &[1], &ask);
         assert_eq!(given(&told), [Err(elsewhere.clone())]);
-        assert_eq!(sent, ["WorkItems"]);
+        assert_eq!(sent, ["WorkItemsCounted"]);
         let lines = crate::wit_shell::told_lines();
         assert!(!lines.iter().any(|line| line.contains("#3")), "{lines:?}");
     }
@@ -836,9 +847,9 @@ fn no_links_are_asked_for_once_a_call_has_ended() {
         site.issues[0]["closers"] = json!([linked(35, 51, false)]);
         site.issues[1]["closers"] = json!([linked(36, 51, true)]);
         site.issues[2]["closers"] = json!([pull(37, "OPEN")]);
-        site.fails = Some(("WorkItems", 1, reply));
+        site.fails = Some(("WorkItemsCounted", 1, reply));
         let (told, sent) = together(&site, &[1, 2, 3, 4], &ask);
-        assert_eq!(sent, ["WorkItems", "WorkItems"]);
+        assert_eq!(sent, ["WorkItemsCounted", "WorkItemsCounted"]);
         let got = given(&told);
         assert!(got[0].is_err() && got[3].is_err(), "{got:?}");
         assert_eq!(got[1] == Ok((vec![], false)), stands, "{got:?}");
@@ -1073,7 +1084,7 @@ fn a_fault_of_the_whole_question_is_every_tickets() {
     let ask = board_ask(any_filter());
     for (reply, want) in faults {
         let mut site = github();
-        site.fails = Some(("WorkItems", 0, reply));
+        site.fails = Some(("WorkItemsCounted", 0, reply));
         let keys: Vec<_> = [3, 1, 3].map(number).to_vec();
         let ((told, rows), sent) = call("board.work_items", &site, &[3, 1, 3], &ask, |board| {
             (
@@ -1103,13 +1114,16 @@ fn a_fault_beside_the_question_leaves_the_tickets_read() {
     });
     let (told, sent) = together(&site, &[1, 3, 3], &ask);
     assert_eq!(words(&told), [ok.clone(), down.clone(), down.clone()]);
-    assert_eq!(sent, ["WorkItems", "IssueEventsLast", "IssueEventsLast"]);
+    assert_eq!(
+        sent,
+        ["WorkItemsCounted", "IssueEventsLast", "IssueEventsLast"]
+    );
     // A question that meets it leaves a ticket of the one before it that
     // still waits on its own document no more whole.
-    site.fails = Some(("WorkItems", 1, || answered(502, &[], b"no")));
+    site.fails = Some(("WorkItemsCounted", 1, || answered(502, &[], b"no")));
     let (told, sent) = together(&site, &[1, 3, 2, 1], &ask);
     assert_eq!(words(&told), [ok.clone(), down.clone(), ok.clone(), down]);
-    assert_eq!(sent, ["WorkItems", "WorkItems"]);
+    assert_eq!(sent, ["WorkItemsCounted", "WorkItemsCounted"]);
     for (reply, want) in [
         ((|| answered(403, &[], b"{}")) as Reply, Outcome::Forbidden),
         (|| Err(Error::TooLarge), Outcome::Unread(Unread::TooLarge)),
@@ -1244,7 +1258,7 @@ fn a_question_that_fails_among_others_keeps_every_key_in_its_place() {
     for (reply, outcome) in ends {
         for turn in 0..4 {
             let mut site = github.clone();
-            site.fails = Some(("WorkItems", turn, reply));
+            site.fails = Some(("WorkItemsCounted", turn, reply));
             let (told, sent) = together(&site, &TEN, &ask);
             assert_eq!(sent.len(), turn + 1, "{outcome:?}: nothing after it");
             let mut want = whole.to_vec();
@@ -1253,7 +1267,9 @@ fn a_question_that_fails_among_others_keeps_every_key_in_its_place() {
         }
     }
     let mut site = github.clone();
-    site.fails = Some(("WorkItems", 1, || answered(200, &[], b"{\"data\":null}")));
+    site.fails = Some(("WorkItemsCounted", 1, || {
+        answered(200, &[], b"{\"data\":null}")
+    }));
     site.fails_once = true;
     let (told, sent) = together(&site, &TEN, &ask);
     assert_eq!(sent.len(), 4, "the others are asked");
@@ -1282,7 +1298,7 @@ fn weighed(
     let (told, sent) = answering(
         "board.work_items",
         move |request| {
-            if operation_of(request) == "WorkItems" {
+            if operation_of(request) == "WorkItemsCounted" {
                 let words = question(request).1;
                 let part: Vec<u64> = (0..crate::reads_work_items::TICKETS)
                     .filter(|at| words[format!("use{at}")] == "true")
@@ -1518,7 +1534,7 @@ fn a_move_is_told_where_the_ask_names_the_unknown_kind() {
             (K::Reopened, W::Whole(500)),
         ]);
         let (_, sent) = together(&site, &[3], &ask);
-        assert_eq!(sent, ["WorkItems", document, document]);
+        assert_eq!(sent, ["WorkItemsCounted", document, document]);
     }
 }
 
@@ -1535,23 +1551,23 @@ fn the_queue_asks_the_documents_of_a_move_for_the_unknown_kind_alone() {
     };
     for (kind, end) in [(K::Marked, ""), (K::Unknown, "Moved")] {
         for (name, ask) in [
-            ("OpenWorkEvents", ask(kind)),
+            ("OpenWorkEventsCounted", ask(kind)),
             (
-                "OpenWorkEventsChanges",
+                "OpenWorkEventsChangesCounted",
                 wit_site::BoardAsk {
                     changes,
                     ..ask(kind)
                 },
             ),
             (
-                "OpenWorkEventsNotes",
+                "OpenWorkEventsNotesCounted",
                 wit_site::BoardAsk {
                     depth: notes,
                     ..ask(kind)
                 },
             ),
             (
-                "OpenWorkEventsChangesNotes",
+                "OpenWorkEventsChangesNotesCounted",
                 wit_site::BoardAsk {
                     depth: notes,
                     changes,
@@ -1562,7 +1578,8 @@ fn the_queue_asks_the_documents_of_a_move_for_the_unknown_kind_alone() {
             let (_, sent) = behind("board.open_work", vec![answered(502, &[], b"no")], || {
                 Board::default().open_work(ask, 50)
             });
-            assert_eq!(operation_of(&sent[0]), format!("{name}{end}"));
+            let asked = name.replace("Counted", &format!("{end}Counted"));
+            assert_eq!(operation_of(&sent[0]), asked);
         }
     }
     let bare = wit_site::BoardAsk {
@@ -1572,7 +1589,7 @@ fn the_queue_asks_the_documents_of_a_move_for_the_unknown_kind_alone() {
     let (_, sent) = behind("board.open_work", vec![answered(502, &[], b"no")], || {
         Board::default().open_work(bare, 50)
     });
-    assert_eq!(operation_of(&sent[0]), "OpenWorkEvents");
+    assert_eq!(operation_of(&sent[0]), "OpenWorkEventsCounted");
 }
 
 /// A ticket that outgrows the room of one answer only by the older notes of
@@ -1625,31 +1642,36 @@ fn a_page_too_large_is_asked_of_the_twin_that_carries_the_same() {
     ticket["closers"] = json!([pull(31, "OPEN")]);
     let mut twins = std::collections::BTreeSet::new();
     for (by_kind, changes, standing, twin) in [
-        (vec![], None, "OpenWork", "OpenWorkNotes"),
-        (vec![], changes, "OpenWorkChanges", "OpenWorkChangesNotes"),
+        (vec![], None, "OpenWorkCounted", "OpenWorkNotesCounted"),
+        (
+            vec![],
+            changes,
+            "OpenWorkChangesCounted",
+            "OpenWorkChangesNotesCounted",
+        ),
         (
             kinds(K::Closed),
             None,
-            "OpenWorkEvents",
-            "OpenWorkEventsNotes",
+            "OpenWorkEventsCounted",
+            "OpenWorkEventsNotesCounted",
         ),
         (
             kinds(K::Closed),
             changes,
-            "OpenWorkEventsChanges",
-            "OpenWorkEventsChangesNotes",
+            "OpenWorkEventsChangesCounted",
+            "OpenWorkEventsChangesNotesCounted",
         ),
         (
             kinds(K::Unknown),
             None,
-            "OpenWorkEventsMoved",
-            "OpenWorkEventsNotesMoved",
+            "OpenWorkEventsMovedCounted",
+            "OpenWorkEventsNotesMovedCounted",
         ),
         (
             kinds(K::Unknown),
             changes,
-            "OpenWorkEventsChangesMoved",
-            "OpenWorkEventsChangesNotesMoved",
+            "OpenWorkEventsChangesMovedCounted",
+            "OpenWorkEventsChangesNotesMovedCounted",
         ),
     ] {
         let ask = wit_site::BoardAsk {
@@ -1708,7 +1730,7 @@ fn a_page_too_large_is_asked_of_the_twin_that_carries_the_same() {
             .filter(|e| matches!(e.what, world::Happened::Unknown));
         assert_eq!(
             moves.count(),
-            usize::from(twin.ends_with("Moved")),
+            usize::from(twin.ends_with("MovedCounted")),
             "{twin}"
         );
         twins.insert(twin);
@@ -1717,7 +1739,9 @@ fn a_page_too_large_is_asked_of_the_twin_that_carries_the_same() {
     let all: std::collections::BTreeSet<_> = documents
         .iter()
         .map(|document| document.name.as_str())
-        .filter(|name| name.starts_with("OpenWork") && name.contains("Notes"))
+        .filter(|name| {
+            name.starts_with("OpenWork") && name.ends_with("Counted") && name.contains("Notes")
+        })
         .collect();
     assert_eq!(twins, all, "every twin of the open work");
 }

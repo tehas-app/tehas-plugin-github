@@ -6,10 +6,10 @@
     "writes": 0,
     "operations": [
       "issues.get",
-      "IssueFirst",
-      "IssueFirstWhole",
+      "IssueFirstCounted",
+      "IssueFirstWholeCounted",
       "IssueEvents",
-      "IssueFirstLast",
+      "IssueFirstLastCounted",
       "IssueEventsLast",
       "repos.get"
     ]
@@ -24,7 +24,7 @@
     {
       "port": "tickets",
       "method": "ticket-beside",
-      "operation": "IssueFirst",
+      "operation": "IssueFirstCounted",
       "order": 470
     },
     {
@@ -40,7 +40,7 @@
     {
       "port": "tickets",
       "method": "ticket-pages-whole",
-      "operation": "IssueFirstWhole",
+      "operation": "IssueFirstWholeCounted",
       "order": 475,
       "comment": [
         "The digest's beside with the whole window's one history",
@@ -52,7 +52,7 @@
     {
       "port": "tickets",
       "method": "ticket-pages-last",
-      "operation": "IssueFirstLast",
+      "operation": "IssueFirstLastCounted",
       "order": 478,
       "comment": [
         "The digest's beside with the last window's newest page,",

@@ -1,4 +1,4 @@
-//! Several tickets in one question (`WorkItems` of the corpus): each of
+//! Several tickets in one question (`WorkItemsCounted` of the corpus): each of
 //! [`TICKETS`] as the work item read answers it, but that the changes naming it
 //! are not asked. The parts are read by the readers of the queue's pages
 //! and of the ticket's own documents.
@@ -43,7 +43,7 @@ pub struct Item {
     pub history: Option<(usize, Vec<String>)>,
 }
 
-/// The `WorkItems` answer, each ticket its own.
+/// The `WorkItemsCounted` answer, each ticket its own.
 pub fn work_items(body: &[u8], asked: Asked<'_>) -> Got<Vec<Alias<Item>>> {
     aliases(body, |node, here| {
         item_of(node, here, asked).unwrap_or(Err(Unread::Malformed))

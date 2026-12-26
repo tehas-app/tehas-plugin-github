@@ -21,7 +21,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
     let want: Vec<(&str, &str, &str)> = vec![
         ("tickets", "notes", "tickets.notes"),
         // The delta read, on the issues document of the three deltas.
-        ("tickets", "delta", "DeltaIssues"),
+        ("tickets", "delta", "DeltaIssuesCounted"),
         // The ticket realm: the history, the edits, the links, the
         // lists, the vocabulary, the search and the closers. The
         // window last of the history walks the last document under
@@ -32,8 +32,8 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // The two that select a ticket's move into the project too.
         ("tickets", "history-moved", "IssueEventsMoved"),
         ("tickets", "history-last-moved", "IssueEventsLastMoved"),
-        ("tickets", "blockers", "IssueBlockers"),
-        ("tickets", "parts", "IssueParts"),
+        ("tickets", "blockers", "IssueBlockersCounted"),
+        ("tickets", "parts", "IssuePartsCounted"),
         ("tickets", "recent", "SearchIssues"),
         // The walked pages the recent read rides, registered beside the
         // one page it starts on.
@@ -63,13 +63,13 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("tickets", "what-are", "Items"),
         ("tickets", "ticket", "issues.get"),
         ("tickets", "notes-last", "issues.get"),
-        ("tickets", "ticket-beside", "IssueFirst"),
-        ("tickets", "delta-page", "DeltaIssuesPage"),
+        ("tickets", "ticket-beside", "IssueFirstCounted"),
+        ("tickets", "delta-page", "DeltaIssuesPageCounted"),
         // The one pages answer beside the digest: the beside and the
         // first history page, whole and last, the walk carrying the
         // mark on the walked document.
-        ("tickets", "ticket-pages-whole", "IssueFirstWhole"),
-        ("tickets", "ticket-pages-last", "IssueFirstLast"),
+        ("tickets", "ticket-pages-whole", "IssueFirstWholeCounted"),
+        ("tickets", "ticket-pages-last", "IssueFirstLastCounted"),
         ("tickets", "ticket-seen", "repos.get"),
         // The targets, and the change whole and its three lists.
         ("tickets", "targets", "tickets.targets"),
@@ -2499,7 +2499,7 @@ fn the_history_last_window_stands_behind_its_own_gate() {
 #[test]
 fn the_ticket_with_a_window_of_history_stands_behind_its_own_gate() {
     let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../tests/recorded/reads_issue/issue-first-20.json"
+        "../../tests/recorded/counted/reads_issue/issue-first-20.json"
     ))
     .expect("the recording reads");
     let node = |id: &str, at: &str| walked_node("ReopenedEvent", id, at, json!({}));
@@ -2730,7 +2730,7 @@ fn the_notes_last_window_of_zero_asks_reads_no_page() {
 #[test]
 fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
     let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../tests/recorded/reads_issue/issue-first-20.json"
+        "../../tests/recorded/counted/reads_issue/issue-first-20.json"
     ))
     .expect("the recording reads");
     first["data"]["repository"]["issue"]["events"] = json!({
@@ -2775,7 +2775,7 @@ fn the_ticket_with_a_window_of_history_pages_beside_the_digest() {
             .expect("the body reads");
     assert_eq!(
         question,
-        json!({"operation": "IssueFirstLast", "variables": {}}),
+        json!({"operation": "IssueFirstLastCounted", "variables": {}}),
         "the last window asks the back document with no word of its own"
     );
     let on: serde_json::Value =
@@ -2821,7 +2821,7 @@ fn the_ticket_with_the_whole_window_reads_its_history_to_the_end() {
         })
     };
     let mut first: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../tests/recorded/reads_issue/issue-first-20.json"
+        "../../tests/recorded/counted/reads_issue/issue-first-20.json"
     ))
     .expect("the recording reads");
     first["data"]["repository"]["issue"]["events"] =
@@ -3200,7 +3200,7 @@ fn page_refuses_a_filter_its_page_cannot_say() {
 #[test]
 fn a_part_has_its_title_and_a_held_mark_its_time() {
     let parts_body = json!({
-        "data": {"repository": {"databaseId": 7001, "issue": {"number": 20, "subIssues": {
+        "data": {"repository": {"databaseId": 7001, "issue": {"number": 20, "subIssuesSummary": {"total": 2, "completed": 1}, "subIssues": {
             "totalCount": 2, "pageInfo": {"hasNextPage": false}, "nodes": [
                 {"number": 21, "state": "OPEN", "title": "a part",
                  "url": "https://github.com/acme/widget/issues/21",
@@ -3313,7 +3313,7 @@ fn delta_issue_node(
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null,
         "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
-        "subIssues": {"totalCount": 0, "nodes": [],
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "nodes": [],
             "pageInfo": {"hasNextPage": false, "endCursor": null}}})
 }
 
@@ -3375,7 +3375,7 @@ fn the_ticket_delta_reads_its_issues_and_carries_the_cursor() {
         asked[0]
             .body
             .as_deref()
-            .is_some_and(|b| b.windows(11).any(|w| w == b"DeltaIssues")),
+            .is_some_and(|b| b.windows(18).any(|w| w == b"DeltaIssuesCounted")),
         "the body names the persisted document, {:?}",
         asked[0].body
     );
@@ -3626,6 +3626,7 @@ fn part_listed(no: u64) -> serde_json::Value {
 fn parts_body(total: u64, items: &[u64], more: bool, mark: Option<&str>) -> Vec<u8> {
     json!({ "data": { "repository": { "databaseId": 1, "issue": {
         "number": 7,
+        "subIssuesSummary": {"total": total, "completed": 0},
         "subIssues": {
             "totalCount": total,
             "pageInfo": {
@@ -3693,7 +3694,7 @@ fn the_parts_walk_answers_a_world_beyond_one_page_whole() {
             assert!(outbound.args.is_empty() && outbound.query.is_empty());
             let body =
                 String::from_utf8(outbound.body.clone().expect("a persisted body")).expect("utf-8");
-            assert!(body.contains("IssueParts"), "{body}");
+            assert!(body.contains("IssuePartsCounted"), "{body}");
             if i == 0 {
                 assert!(
                     body.contains("\"variables\":{}"),

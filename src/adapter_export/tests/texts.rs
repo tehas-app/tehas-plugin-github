@@ -79,11 +79,13 @@ fn site(
                 let no = words["number"].as_str().and_then(|n| n.parse().ok());
                 return texts(no.expect("a number"));
             }
-            assert_eq!(document, "IssueFirst", "no other question is asked");
+            assert_eq!(document, "IssueFirstCounted", "no other question is asked");
             let none = json!({"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []});
             whole(
                 &json!({"data": {"repository": {"databaseId": 7001, "issue": {
                 "number": 7, "parent": null, "closes": {"nodes": []}, "blockedBy": none,
+                "issueDependenciesSummary": {"blockedBy": 0},
+                "subIssuesSummary": {"total": 0, "completed": 0},
                 "subIssues": none, "mentions": none}}}}),
             )
         }
@@ -183,7 +185,7 @@ fn a_tickets_text_and_its_last_edit_are_of_one_moment() {
             format!("{:?}", ticket.markers),
             format!("{:?}", blueprint.markers)
         );
-        assert_eq!(documents(&asked), ["IssueFirst", "IssueText"]);
+        assert_eq!(documents(&asked), ["IssueFirstCounted", "IssueText"]);
         let files = || Blueprints::default().attachments(NO.into());
         let (got, asked) = on(site(), files);
         assert_eq!(

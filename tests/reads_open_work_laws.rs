@@ -247,8 +247,8 @@ fn work_node(number: u64, labels: &Value, events: &Value, closers: &Value) -> Va
         "editor": null,
         "comments": {"totalCount": 0},
         "assignees": {"totalCount": 0, "nodes": []},
-        "blockedBy": {"totalCount": 0, "nodes": []},
-        "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+        "issueDependenciesSummary": {"blockedBy": 0}, "blockedBy": {"totalCount": 0, "nodes": []},
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
         "mentions": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
         "events": events,
         "closedByPullRequestsReferences": closers,
@@ -472,9 +472,10 @@ fn reads_open_work_the_changes_page_reads_the_closing_changes_of_an_item() {
 /// has those ten and the note that there are more, for its reader to settle.
 #[test]
 fn reads_open_work_the_recording_holds_the_page_with_both() {
-    let got =
-        reads_open_work::open_work_events_changes(&recorded("work/closing-many/work-first.json"))
-            .expect("the page");
+    let got = reads_open_work::open_work_events_changes(&recorded(
+        "counted/work/closing-many/work-first.json",
+    ))
+    .expect("the page");
     let numbers: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(numbers, ["3", "7"]);
     let three = got[0].1.as_ref().expect("the plain issue reads whole");
@@ -498,8 +499,8 @@ fn reads_open_work_the_recording_holds_the_page_with_both() {
 #[test]
 fn reads_open_work_an_answer_with_errors_fails_the_whole_page() {
     for file in [
-        "work/errors-beside-data/work-first.json",
-        "work/error-elsewhere/work-first.partial.json",
+        "counted/work/errors-beside-data/work-first.json",
+        "counted/work/error-elsewhere/work-first.partial.json",
     ] {
         let body = recorded(file);
         assert!(
@@ -566,9 +567,10 @@ fn reads_open_work_an_answer_that_is_no_page_fails_the_read() {
 /// second the removal is the newer, and the item does not read.
 #[test]
 fn reads_open_work_the_events_must_vouch_for_the_marks_the_item_carries() {
-    let got =
-        reads_open_work::open_work_events_changes(&recorded("work/marks-disagree/work-first.json"))
-            .expect("the page");
+    let got = reads_open_work::open_work_events_changes(&recorded(
+        "counted/work/marks-disagree/work-first.json",
+    ))
+    .expect("the page");
     assert_eq!(got[0].0, "3");
     assert!(got[0].1.is_ok(), "the vouched issue reads whole");
     assert_eq!(got[1].0, "17");
@@ -818,9 +820,10 @@ fn reads_open_work_each_reader_reads_its_document_and_no_other() {
 /// is the item's own word, not the page's; the other item reads whole.
 #[test]
 fn reads_open_work_a_closer_past_what_one_question_asks_fails_its_item() {
-    let got =
-        reads_open_work::open_work_events_changes(&recorded("work/closing-big/work-first.json"))
-            .expect("the page");
+    let got = reads_open_work::open_work_events_changes(&recorded(
+        "counted/work/closing-big/work-first.json",
+    ))
+    .expect("the page");
     assert!(got[0].1.is_ok(), "the issue with no closer reads whole");
     assert_eq!(
         got[1].1.as_ref().err(),
@@ -836,7 +839,7 @@ fn reads_open_work_a_closer_past_what_one_question_asks_fails_its_item() {
 /// as equal.
 #[test]
 fn reads_open_work_a_page_that_names_no_project_is_malformed() {
-    let body = recorded("work/closing-many/work-first.json");
+    let body = recorded("counted/work/closing-many/work-first.json");
     let mut answer: Value = serde_json::from_slice(&body).expect("the recording is json");
     let removed = answer["data"]["repository"]
         .as_object_mut()

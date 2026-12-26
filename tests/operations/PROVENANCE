@@ -16,8 +16,10 @@
 # laws decide, and the source and revision rows above stay as the lineage
 # of where the texts came from. The documents behind OneTicketClosers
 # (ticket moves, PartsSince, WorkItems), the smaller pages of the two
-# deltas and an issue's text with its last edit (IssueText) are the
-# plugin's own.
+# deltas, an issue's text with its last edit (IssueText) and the
+# documents whose names end in Counted are the plugin's own. One of those is
+# the document of the name before that word, which stands beside it as it
+# was, with the summary of every list of blockers and of parts asked too.
 operations.source = tehas-factory console/github/query-corpus.json
 operations.rev = 29ee66c043d237466ec95409562658a520f6e457
-operations.sha256 = 7b8e1d0f0083e54f04d0cfa9beb06606ffd188b195e9ebb72c14f97f4d3e7679
+operations.sha256 = 5e48f16893f38661a84d419b8d4fe26069b7bf91641ad0c0f9d001968a22f5d3

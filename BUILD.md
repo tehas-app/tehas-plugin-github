@@ -208,16 +208,16 @@ realm): the identity viewer `Viewer`; the ten code host reads `Branch`,
 and `PullsByNumberViewer` (of numbers), the author, closing blueprints
 and times filtered by the component from a whole page alone, and
 `PullEvents` (a change's timeline); the twelve ticket reads
-`IssueEvents`, `IssueBlockers`, `IssueParts`, `SearchIssues` (the recent
+`IssueEvents`, `IssueBlockersCounted`, `IssuePartsCounted`, `SearchIssues` (the recent
 list and the search), `ClosedSince`, `IssueTypes`, `LabelsWithIds`,
 `IssueList`, `SearchCount` and `IssuesWithClosers` (the aliased closers
 and the batch digests); the four blueprint reads, the search on
 `SearchIssues` and the body edits on `BodiesHistory`; and the four board
-reads `OpenWork` (the queue page), `ItemsWithState` (the aliased
+reads `OpenWorkCounted` (the queue page), `ItemsWithState` (the aliased
 blockers), `BoardPulls` (the open changes, and their siblings from a
 whole list alone) and `BoardPullsFiles` (the open changes with each
 one's files). World 3.1.0 added three: `PartsSince` (since when each of
-ten tickets is a part of its parent), `WorkItems` (three tickets whole
+ten tickets is a part of its parent), `WorkItemsCounted` (three tickets whole
 in one question) and the names of the labels, on `LabelsWithIds`. A ticket's
 move into the project is a kind of its history too, on documents of their
 own (`IssueEventsMoved`, `IssueEventsLastMoved` and four of the open

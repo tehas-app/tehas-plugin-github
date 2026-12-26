@@ -1,7 +1,7 @@
 {
   "name": "tickets.blockers",
   "reads": [
-    "IssueBlockers"
+    "IssueBlockersCounted"
   ],
   "entry_rows": [
     "tickets.blockers"

@@ -5,14 +5,14 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "IssueBlockers"
+      "IssueBlockersCounted"
     ]
   },
   "served": [
     {
       "port": "tickets",
       "method": "blockers",
-      "operation": "IssueBlockers",
+      "operation": "IssueBlockersCounted",
       "order": 90
     }
   ]

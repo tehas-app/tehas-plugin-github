@@ -1,7 +1,7 @@
 {
   "name": "tickets.parts",
   "reads": [
-    "IssueParts"
+    "IssuePartsCounted"
   ],
   "entry_rows": [
     "tickets.parts"

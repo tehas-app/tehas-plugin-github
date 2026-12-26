@@ -1,8 +1,8 @@
 {
   "name": "blueprints.delta",
   "reads": [
-    "DeltaIssues",
-    "DeltaIssuesPage",
+    "DeltaIssuesCounted",
+    "DeltaIssuesPageCounted",
     "deltas.comments",
     "issues.get"
   ],
