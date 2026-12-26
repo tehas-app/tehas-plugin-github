@@ -1,4 +1,4 @@
-//! Several tickets in one question (`WorkItems`), and as many questions as
+//! Several tickets in one question (`WorkItemsCounted`), and as many questions as
 //! the keys of the call need: each ticket whole from its question's answer,
 //! and what one needs beyond it, an older page of its history or of its
 //! notes, from its own documents, as the work item read asks them. The
@@ -247,7 +247,7 @@ impl Board {
         words: &Words,
         asked: ItemsAsked<'_>,
     ) -> Result<Vec<Result<Item, Outcome>>, Outcome> {
-        let answer = host.ask("WorkItems", asked_of(numbers, words))?;
+        let answer = host.ask("WorkItemsCounted", asked_of(numbers, words))?;
         if crate::reads_graphql::holds_none(&answer.body, NO_PROJECT) {
             return Err(Outcome::NotFound);
         }

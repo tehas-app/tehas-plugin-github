@@ -150,7 +150,7 @@ ROUTES = ROOT / "src" / "routes.json"
 PROVENANCE = ROOT / "crates" / "PROVENANCE"
 # Where the manifest names the component, and where bin/build writes it.
 COMPONENT = "dist/wasm/adapter.wasm"
-ROUTES_SHA256 = "1f9d5b7cdee9a1c621a20e4fb03dc7123a2f1515835158c75388db9acf149542"
+ROUTES_SHA256 = "c06564a66e0182dd6fb4e4cb894776e376956125ae504f28d35cb423c94401f3"
 # The typed value words a route may name, closed, and the host's
 # composites that no route may ask for. The words are the host's own
 # grammar, written out here because this tree holds no copy of it: the
@@ -354,6 +354,9 @@ class Data(unittest.TestCase):
             if route.get("kind") != "graphql":
                 continue
             persisted += 1
+            # A document that ends in Counted has the variables of the one
+            # without that end (tests/test_operations.py, Counted).
+            operation = str(route.get("operation")).removesuffix("Counted")
             variables = route.get("variables", [])
             self.assertIsInstance(variables, list)
             assert isinstance(variables, list)
@@ -371,7 +374,7 @@ class Data(unittest.TestCase):
                 # mark, and the walks of the last window carry their
                 # page mark on the two last-page documents.
                 adapter_word = (
-                    route.get("operation")
+                    operation
                     in (
                         "BoardClosed",
                         "BoardClosedClosers",
@@ -380,16 +383,16 @@ class Data(unittest.TestCase):
                     )
                     and name in ("after", "since")
                 ) or (
-                    route.get("operation") == "IssueCommentEdits"
+                    operation == "IssueCommentEdits"
                     and name in ("number", "cursor")
                 ) or (
                     # The smaller pages of a list that carries texts: the
                     # page size, and the versions of a history, are the
                     # walk's own words beside its number and page mark.
-                    route.get("operation") == "IssueCommentEditsPage"
+                    operation == "IssueCommentEditsPage"
                     and name in ("number", "cursor", "first", "versions")
                 ) or (
-                    route.get("operation")
+                    operation
                     in (
                         "PullsListPage",
                         "PullsListViewerPage",
@@ -398,35 +401,35 @@ class Data(unittest.TestCase):
                     )
                     and name in ("after", "first")
                 ) or (
-                    route.get("operation") in ("DeltaIssuesPage", "DeltaPullsOldestPage")
+                    operation in ("DeltaIssuesPage", "DeltaPullsOldestPage")
                     and name == "first"
                 ) or (
                     # One history or one change of several, asked alone by
                     # its number.
-                    route.get("operation") in ("BodyHistory", "PullByNumber")
+                    operation in ("BodyHistory", "PullByNumber")
                     and name == "number"
                 ) or (
                     # An issue's text beside its last edit, and that edit
                     # alone, which no read asks now: the number
                     # of the issue that changed is the
                     # component's own word, as on the comment walk.
-                    route.get("operation") in ("BodyEdit", "IssueText")
+                    operation in ("BodyEdit", "IssueText")
                     and name == "number"
                 ) or (
-                    route.get("operation")
+                    operation
                     in ("IssueEvents", "IssueEventsLast", "PullEvents", "PullEventsLast")
                     and name == "cursor"
                 ) or (
                     # The apart history read of a busy queue ticket
                     # asks by the number the component holds itself,
                     # the word of the ticket the page vouched.
-                    route.get("operation") == "IssueEventsLast"
+                    operation == "IssueEventsLast"
                     and name == "number"
                 ) or (
                     # The changes walk: the page cursor the walked pulls
                     # list carries, on the list, its viewer twin and the
                     # two Bodies twins (tehas-app/tehas-plugin-github#145).
-                    route.get("operation")
+                    operation
                     in (
                         "PullsList",
                         "PullsListBodies",
@@ -440,16 +443,16 @@ class Data(unittest.TestCase):
                     # files pages, and the number of the one-change and
                     # the two events questions
                     # (tehas-app/tehas-plugin-github#145).
-                    route.get("operation") == "BoardPulls"
+                    operation == "BoardPulls"
                     and name == "cursor"
                 ) or (
-                    route.get("operation") == "BoardPullsFiles"
+                    operation == "BoardPullsFiles"
                     and name == "cursor"
                 ) or (
                     # The open work queue walk: the page mark the walked
                     # queue carries on its four documents, the words the
                     # read speaks itself page to page.
-                    route.get("operation")
+                    operation
                     in (
                         "OpenWork",
                         "OpenWorkEvents",
@@ -458,23 +461,23 @@ class Data(unittest.TestCase):
                     )
                     and name == "cursor"
                 ) or (
-                    route.get("operation") == "BoardMoreFiles"
+                    operation == "BoardMoreFiles"
                     and name in ("number", "files")
                 ) or (
-                    route.get("operation") == "ChangeCloses"
+                    operation == "ChangeCloses"
                     and name in ("number", "after")
                 ) or (
-                    route.get("operation") == "OpenPulls"
+                    operation == "OpenPulls"
                     and name == "after"
                 ) or (
-                    route.get("operation") == "TicketClosers"
+                    operation == "TicketClosers"
                     and name in ("number", "after", "every")
                 ) or (
-                    route.get("operation")
+                    operation
                     in ("BoardOnePull", "PullEvents")
                     and name == "number"
                 ) or (
-                    route.get("operation") == "PullEventsLast"
+                    operation == "PullEventsLast"
                     and name in ("cursor", "number")
                 ) or (
                     # The notes twins of the open work queue walk: the
@@ -482,7 +485,7 @@ class Data(unittest.TestCase):
                     # names itself, beside the page mark the standing
                     # documents already speak (tehas-app/
                     # tehas-plugin-github#300).
-                    route.get("operation")
+                    operation
                     in (
                         "OpenWorkNotes",
                         "OpenWorkChangesNotes",
@@ -493,16 +496,16 @@ class Data(unittest.TestCase):
                 ) or (
                     # The twins that select a ticket's move beside the
                     # other events: the words of their documents.
-                    str(route.get("operation")).endswith("Moved")
+                    operation.endswith("Moved")
                     and name in ("cursor", "first", "notes")
                 ) or (
-                    route.get("operation") == "IssueEventsLastMoved"
+                    operation == "IssueEventsLastMoved"
                     and name == "number"
                 ) or (
                     # The tickets one question of several asks, for a call
                     # asks more than one; what it takes of each: its lists,
                     # and how many of its newest notes.
-                    route.get("operation") == "WorkItems"
+                    operation == "WorkItems"
                     and name in (
                         "n0", "use0", "n1", "use1", "n2", "use2",
                         "events", "changes", "every", "noted", "notes",
@@ -512,12 +515,12 @@ class Data(unittest.TestCase):
                     # call names, the window it holds and the mark it
                     # walks back under, as the apart history read's own
                     # number was ruled.
-                    route.get("operation") == "OneTicketNotes"
+                    operation == "OneTicketNotes"
                     and name in ("number", "notes", "before")
                 ) or (
                     # The closing changes of every state of one ticket,
                     # asked by the number the read holds.
-                    route.get("operation") == "OneTicketClosers"
+                    operation == "OneTicketClosers"
                     and name == "number"
                 ) or (
                     # The walks of the filtered tickets reads: the page
@@ -526,7 +529,7 @@ class Data(unittest.TestCase):
                     # search and of the count; the two marked twins ride
                     # the same words as the plain documents, and the
                     # walked parts of a ticket carry the page mark too.
-                    route.get("operation")
+                    operation
                     in (
                         "IssueList",
                         "IssueListMarked",
@@ -545,32 +548,32 @@ class Data(unittest.TestCase):
                     )
                     and name == "cursor"
                 ) or (
-                    route.get("operation")
+                    operation
                     in ("ClosedSince", "ClosedSinceMarked", "DeltaIssues", "DeltaIssuesPage")
                     and name == "since"
                 ) or (
                     # The label of the one mark the marked walks ask: the
                     # one word the component composes itself, the host
                     # knowing no label names of the site.
-                    route.get("operation")
+                    operation
                     in ("IssueListMarked", "ClosedSinceMarked")
                     and name == "label"
                 ) or (
                     # The search string the component composes itself,
                     # from its own filter words: on the first page, on
                     # the walked page and on the count.
-                    route.get("operation")
+                    operation
                     in ("SearchIssues", "SearchIssuesPage", "SearchCount")
                     and name == "q"
                 ) or (
                     # The tags walk: the page mark it carries on the
                     # tags document and its time-ordered twin.
-                    route.get("operation") in ("Tags", "TagsByTime", "BranchChecksPage")
+                    operation in ("Tags", "TagsByTime", "BranchChecksPage")
                     and name == "after"
                 )
                 if variable.get("source") == "adapter":
                     self.assertIn(
-                        (route.get("operation"), name, variable.get("ty")),
+                        (operation, name, variable.get("ty")),
                         (
                             ("IssueCommentEdits", "number", "number"),
                             ("IssueCommentEdits", "cursor", "cursor"),

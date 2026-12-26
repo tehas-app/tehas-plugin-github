@@ -438,10 +438,10 @@ fn every_notes_send_stands_in_the_table_under_the_entry_that_asks_it() {
     let table = table();
     let operations = entry_operations_of(&table, "board.open_work");
     for twin in [
-        "OpenWorkNotes",
-        "OpenWorkChangesNotes",
-        "OpenWorkEventsNotes",
-        "OpenWorkEventsChangesNotes",
+        "OpenWorkNotesCounted",
+        "OpenWorkChangesNotesCounted",
+        "OpenWorkEventsNotesCounted",
+        "OpenWorkEventsChangesNotesCounted",
     ] {
         assert!(
             operations.contains(twin),

@@ -62,12 +62,12 @@ impl WorkHost {
 /// read's own row, the one-ticket twin under the work item's; both reads
 /// ask that one, and the entry of each lists it.
 const NOTES_DOCUMENTS: [(&str, &str); 7] = [
-    ("OpenWorkNotes", "open-work"),
-    ("OpenWorkChangesNotes", "open-work"),
-    ("OpenWorkEventsNotes", "open-work"),
-    ("OpenWorkEventsChangesNotes", "open-work"),
-    ("OpenWorkEventsNotesMoved", "open-work"),
-    ("OpenWorkEventsChangesNotesMoved", "open-work"),
+    ("OpenWorkNotesCounted", "open-work"),
+    ("OpenWorkChangesNotesCounted", "open-work"),
+    ("OpenWorkEventsNotesCounted", "open-work"),
+    ("OpenWorkEventsChangesNotesCounted", "open-work"),
+    ("OpenWorkEventsNotesMovedCounted", "open-work"),
+    ("OpenWorkEventsChangesNotesMovedCounted", "open-work"),
     ("OneTicketNotes", "work-item"),
 ];
 
@@ -513,12 +513,12 @@ fn notes_of(ask: &wit_site::BoardAsk) -> NotesAsk {
 fn open_work_base(ask: &wit_site::BoardAsk) -> (&'static str, bool) {
     let changes = ask.changes.is_some();
     let document = match (history_asked(ask), changes, moves_asked(ask)) {
-        (false, false, _) => "OpenWork",
-        (true, false, false) => "OpenWorkEvents",
-        (true, false, true) => "OpenWorkEventsMoved",
-        (false, true, _) => "OpenWorkChanges",
-        (true, true, false) => "OpenWorkEventsChanges",
-        (true, true, true) => "OpenWorkEventsChangesMoved",
+        (false, false, _) => "OpenWorkCounted",
+        (true, false, false) => "OpenWorkEventsCounted",
+        (true, false, true) => "OpenWorkEventsMovedCounted",
+        (false, true, _) => "OpenWorkChangesCounted",
+        (true, true, false) => "OpenWorkEventsChangesCounted",
+        (true, true, true) => "OpenWorkEventsChangesMovedCounted",
     };
     (document, changes)
 }
@@ -541,12 +541,12 @@ fn open_work_shape(ask: &wit_site::BoardAsk) -> (&'static str, &'static str, boo
 /// size as a word and carries what `plain` does.
 fn sized_twin(plain: &str) -> &'static str {
     match plain {
-        "OpenWork" => "OpenWorkNotes",
-        "OpenWorkEvents" => "OpenWorkEventsNotes",
-        "OpenWorkEventsMoved" => "OpenWorkEventsNotesMoved",
-        "OpenWorkChanges" => "OpenWorkChangesNotes",
-        "OpenWorkEventsChanges" => "OpenWorkEventsChangesNotes",
-        _ => "OpenWorkEventsChangesNotesMoved",
+        "OpenWorkCounted" => "OpenWorkNotesCounted",
+        "OpenWorkEventsCounted" => "OpenWorkEventsNotesCounted",
+        "OpenWorkEventsMovedCounted" => "OpenWorkEventsNotesMovedCounted",
+        "OpenWorkChangesCounted" => "OpenWorkChangesNotesCounted",
+        "OpenWorkEventsChangesCounted" => "OpenWorkEventsChangesNotesCounted",
+        _ => "OpenWorkEventsChangesNotesMovedCounted",
     }
 }
 

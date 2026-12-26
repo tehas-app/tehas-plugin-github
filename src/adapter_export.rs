@@ -502,7 +502,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "delta",
-        operation: "DeltaIssues",
+        operation: "DeltaIssuesCounted",
     },
     ServedRead {
         port: "code_host",
@@ -517,7 +517,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "blueprints",
         method: "delta",
-        operation: "DeltaIssues",
+        operation: "DeltaIssuesCounted",
     },
     ServedRead {
         port: "identity",
@@ -629,12 +629,12 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "blockers",
-        operation: "IssueBlockers",
+        operation: "IssueBlockersCounted",
     },
     ServedRead {
         port: "tickets",
         method: "parts",
-        operation: "IssueParts",
+        operation: "IssuePartsCounted",
     },
     ServedRead {
         port: "tickets",
@@ -796,33 +796,33 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "open-work",
-        operation: "OpenWork",
+        operation: "OpenWorkCounted",
     },
     ServedRead {
         port: "board",
         method: "open-work-events",
-        operation: "OpenWorkEvents",
+        operation: "OpenWorkEventsCounted",
     },
     ServedRead {
         port: "board",
         method: "open-work-changes",
-        operation: "OpenWorkChanges",
+        operation: "OpenWorkChangesCounted",
     },
     ServedRead {
         port: "board",
         method: "open-work-events-changes",
-        operation: "OpenWorkEventsChanges",
+        operation: "OpenWorkEventsChangesCounted",
     },
     // The events pages of an ask for the unknown kind too.
     ServedRead {
         port: "board",
         method: "open-work-events-moved",
-        operation: "OpenWorkEventsMoved",
+        operation: "OpenWorkEventsMovedCounted",
     },
     ServedRead {
         port: "board",
         method: "open-work-events-changes-moved",
-        operation: "OpenWorkEventsChangesMoved",
+        operation: "OpenWorkEventsChangesMovedCounted",
     },
     // The open changes of the project, each with its origin and its links:
     // for a ticket whose page did not give every change.
@@ -860,7 +860,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "closed-work",
-        operation: "BoardClosed",
+        operation: "BoardClosedCounted",
     },
     // The code host realm: the changes page and the change's timeline,
     // each on its persisted operation, the host filling every variable.
@@ -882,7 +882,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "closed-work-closers",
-        operation: "BoardClosedClosers",
+        operation: "BoardClosedClosersCounted",
     },
     ServedRead {
         port: "code_host",
@@ -900,7 +900,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "target-work",
-        operation: "BoardTarget",
+        operation: "BoardTargetCounted",
     },
     ServedRead {
         port: "code_host",
@@ -910,7 +910,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "target-work-closers",
-        operation: "BoardTargetClosers",
+        operation: "BoardTargetClosersCounted",
     },
     ServedRead {
         port: "code_host",
@@ -1100,7 +1100,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "ticket-beside",
-        operation: "IssueFirst",
+        operation: "IssueFirstCounted",
     },
     // The comments list of the changes delta, and the pull request
     // read a comment's item is probed by when the pages this pass
@@ -1116,7 +1116,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "delta-page",
-        operation: "DeltaIssuesPage",
+        operation: "DeltaIssuesPageCounted",
     },
     // The digest's beside with the whole window's one history
     // page, one answer; the pages document's cursor stays the
@@ -1125,12 +1125,12 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "ticket-pages-whole",
-        operation: "IssueFirstWhole",
+        operation: "IssueFirstWholeCounted",
     },
     ServedRead {
         port: "blueprints",
         method: "delta-page",
-        operation: "DeltaIssuesPage",
+        operation: "DeltaIssuesPageCounted",
     },
     ServedRead {
         port: "code_host",
@@ -1143,7 +1143,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "tickets",
         method: "ticket-pages-last",
-        operation: "IssueFirstLast",
+        operation: "IssueFirstLastCounted",
     },
     // Each comment by its REST number, the number the comment writes
     // take.
@@ -1358,7 +1358,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "work-item-beside",
-        operation: "IssueFirst",
+        operation: "IssueFirstCounted",
     },
     ServedRead {
         port: "board",
@@ -1422,7 +1422,7 @@ const SERVED_READS: &[ServedRead] = &[
     ServedRead {
         port: "board",
         method: "work-items",
-        operation: "WorkItems",
+        operation: "WorkItemsCounted",
     },
     // Every change of one ticket, a page after the other, where the open
     // changes of the project do not say which ones the page left out.
@@ -1918,20 +1918,44 @@ fn whole(answer: transport::Answer) -> crate::reads_rest::issue::Answered {
 /// The documents the last release does not hold
 /// (`tests/operations/released.json`), which a host whose table lacks them
 /// refuses by its rule of routes.
-const ADDED: [&str; 13] = [
+const ADDED: [&str; 37] = [
+    "BoardClosedClosersCounted",
+    "BoardClosedCounted",
+    "BoardTargetClosersCounted",
+    "BoardTargetCounted",
+    "DeltaIssuesCounted",
     "DeltaIssuesPage",
+    "DeltaIssuesPageCounted",
     "DeltaPullsOldestPage",
-    "IssueEventsMoved",
+    "IssueBlockersCounted",
     "IssueEventsLastMoved",
+    "IssueEventsMoved",
+    "IssueFirstCounted",
+    "IssueFirstLastCounted",
+    "IssueFirstWholeCounted",
+    "IssuePartsCounted",
     "IssueText",
-    "OpenWorkEventsMoved",
-    "OpenWorkEventsChangesMoved",
-    "OpenWorkEventsNotesMoved",
-    "OpenWorkEventsChangesNotesMoved",
     "OpenPulls",
+    "OpenWorkChangesCounted",
+    "OpenWorkChangesNotesCounted",
+    "OpenWorkCounted",
+    "OpenWorkEventsChangesCounted",
+    "OpenWorkEventsChangesMoved",
+    "OpenWorkEventsChangesMovedCounted",
+    "OpenWorkEventsChangesNotesCounted",
+    "OpenWorkEventsChangesNotesMoved",
+    "OpenWorkEventsChangesNotesMovedCounted",
+    "OpenWorkEventsCounted",
+    "OpenWorkEventsMoved",
+    "OpenWorkEventsMovedCounted",
+    "OpenWorkEventsNotesCounted",
+    "OpenWorkEventsNotesMoved",
+    "OpenWorkEventsNotesMovedCounted",
+    "OpenWorkNotesCounted",
     "PartsSince",
     "TicketClosers",
     "WorkItems",
+    "WorkItemsCounted",
 ];
 
 /// The outcome of a request the host did not carry
@@ -1991,8 +2015,8 @@ const NO_TICKET_LINK: &str = "https://adapter.invalid/";
 /// read.
 const NO_PROJECT: Asked = Asked::Vouched(&["repository"]);
 
-/// Where the issue documents (`IssueEvents`, `IssueBlockers`,
-/// `IssueParts`) ask their one ticket.
+/// Where the issue documents (`IssueEvents`, `IssueBlockersCounted`,
+/// `IssuePartsCounted`) ask their one ticket.
 const ASKED_ISSUE: Asked = Asked::Vouched(&["repository", "issue"]);
 
 /// Where the change's timeline document (`PullEvents`) asks its one

@@ -113,8 +113,8 @@ NOT_ASKED: dict[tuple[str, str, str], str] = {
     ("blueprints.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldestPage"): _OWN_HALF,
     ("tickets.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldest"): _OWN_HALF,
     ("tickets.delta", "adapter_export/tickets.rs:delta_words", "DeltaPullsOldestPage"): _OWN_HALF,
-    ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssues"): _OWN_HALF,
-    ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssuesPage"): _OWN_HALF,
+    ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssuesCounted"): _OWN_HALF,
+    ("code-host.delta", "adapter_export/tickets.rs:delta_words", "DeltaIssuesPageCounted"): _OWN_HALF,
     ("blueprints.delta", "reads_delta.rs:probe", "pulls.get"): _OWN_HALF,
     ("code-host.delta", "reads_delta.rs:probe", "issues.get"): _OWN_HALF,
     **{
@@ -682,7 +682,7 @@ class Planted(unittest.TestCase):
         line = 'let _ = self.read_words("tickets", "blockers", no_words(), read_kinds);\n'
         self.assertEqual(
             self.found("adapter_export/tickets.rs", "    fn kinds(", line),
-            ["tickets.kinds: IssueBlockers, named in adapter_export/tickets.rs:kinds"],
+            ["tickets.kinds: IssueBlockersCounted, named in adapter_export/tickets.rs:kinds"],
         )
 
     def test_an_ask_by_the_row_of_another_port(self) -> None:

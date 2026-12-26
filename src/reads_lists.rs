@@ -111,9 +111,9 @@ pub const TARGETS: &str = "tickets.targets";
 /// The largest page the site answers a rest list with.
 const REST_PAGE: u32 = 100;
 
-/// The parts document (`IssueParts`), walked page by page under the
+/// The parts document (`IssuePartsCounted`), walked page by page under the
 /// mark the last page answered.
-pub const PARTS: &str = "IssueParts";
+pub const PARTS: &str = "IssuePartsCounted";
 
 /// The most pages one walk of the targets list turns, a named cap
 /// beside the cap the walked documents stand under: the list that still
@@ -951,7 +951,8 @@ pub fn target_title<A: Ask>(host: &mut A, number: &str) -> Result<Option<String>
 /// the cap, are the cut, never a short list; a list that ends short of
 /// its own count is the inconsistent word. A count that disagrees page
 /// to page is the inconsistent word too, the walk's own word that the
-/// item changed under it.
+/// item changed under it. Beside the items stands how many open ones the
+/// last page's summary counts of the whole list.
 fn walked_pages<A: Ask, V>(
     host: &mut A,
     operation: &str,
@@ -959,7 +960,7 @@ fn walked_pages<A: Ask, V>(
     bound: usize,
     read: fn(&[u8]) -> Got<reads_graphql::TicketPage<V>>,
     drift: &mut bool,
-) -> Result<Vec<V>, Outcome> {
+) -> Result<(Vec<V>, u64), Outcome> {
     let mut kept: Vec<V> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut cursors: BTreeSet<String> = BTreeSet::new();
@@ -1002,7 +1003,7 @@ fn walked_pages<A: Ask, V>(
             if total.is_some_and(|want| want != read) {
                 return Err(Outcome::Unread(Unread::Inconsistent));
             }
-            return Ok(kept);
+            return Ok((kept, page.open));
         }
         let Some(next) = page.page.cursor else {
             return Err(Outcome::Unread(Unread::Malformed));
@@ -1018,14 +1019,16 @@ fn walked_pages<A: Ask, V>(
 
 /// The walked connection of one ticket, whole: the walk of
 /// [`walked_pages`], made once more when a count disagrees page to
-/// page, the second answer standing whole, of any word.
+/// page, the second answer standing whole, of any word. Beside it stands
+/// how many open ones the site counts of it, for the caller to hold against
+/// the whole list, once.
 pub fn ticket_walk<A: Ask, V>(
     host: &mut A,
     operation: &str,
     number: u64,
     bound: usize,
     read: fn(&[u8]) -> Got<reads_graphql::TicketPage<V>>,
-) -> Result<Vec<V>, Outcome> {
+) -> Result<(Vec<V>, u64), Outcome> {
     let mut drift = false;
     let got = walked_pages(host, operation, number, bound, read, &mut drift);
     if got.is_err() && drift {
@@ -1037,15 +1040,17 @@ pub fn ticket_walk<A: Ask, V>(
 
 /// The parts read (`tickets.parts`): the parts document walked page by
 /// page to the ports' whole, under the ports' own whole bound, the
-/// number of the issue filled by the host from the call in flight.
+/// number of the issue filled by the host from the call in flight. After
+/// them stand the open parts no page names, counted once over the whole
+/// list ([`reads_graphql::with_unseen_parts`]).
 pub fn parts<A: Ask>(host: &mut A, number: u64) -> Result<wit_site::WholePart, Outcome> {
-    ticket_walk(
-        host,
-        PARTS,
-        number,
-        ALL_MAX.get() as usize,
-        reads_graphql::parts_page,
-    )
+    let bound = ALL_MAX.get() as usize;
+    let (parts, open) = ticket_walk(host, PARTS, number, bound, reads_graphql::parts_page)?;
+    let parts = reads_graphql::with_unseen_parts(parts, open).map_err(bad)?;
+    if parts.len() > bound {
+        return Err(Outcome::Unread(Unread::Cut));
+    }
+    Ok(parts)
 }
 
 /// The way one turn of the marks walk ends: the marks whole, the word

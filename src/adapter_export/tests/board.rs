@@ -47,8 +47,8 @@ fn queue_node(
         "editor": null,
         "comments": {"totalCount": 0},
         "assignees": {"totalCount": 0, "nodes": []},
-        "blockedBy": {"totalCount": 0, "nodes": []},
-        "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
+        "issueDependenciesSummary": {"blockedBy": 0}, "blockedBy": {"totalCount": 0, "nodes": []},
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
         "mentions": {"totalCount": 0, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []},
         "events": events,
         "closedByPullRequestsReferences": closers,
@@ -187,8 +187,8 @@ fn beside_of(number: u64) -> Vec<u8> {
         "number": number,
         "parent": null,
         "closes": {"nodes": []},
-        "blockedBy": {"totalCount": 0, "nodes": []},
-        "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []},
+        "issueDependenciesSummary": {"blockedBy": 0}, "blockedBy": {"totalCount": 0, "nodes": []},
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []},
         "mentions": {"totalCount": 0, "pageInfo": {"hasNextPage": false}, "nodes": []},
     }}}})
     .to_string()
@@ -630,7 +630,7 @@ fn a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it() {
     }
     let edit = edit.to_string().into_bytes();
     let beside = || {
-        br#"{"data":{"repository":{"databaseId":7001,"issue":{"number":7,"parent":null,"closes":{"nodes":[]},"blockedBy":{"totalCount":0,"nodes":[]},"subIssues":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]},"mentions":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec()
+        br#"{"data":{"repository":{"databaseId":7001,"issue":{"number":7,"parent":null,"closes":{"nodes":[]},"issueDependenciesSummary":{"blockedBy":0},"blockedBy":{"totalCount":0,"nodes":[]},"subIssuesSummary":{"total":0,"completed":0},"subIssues":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]},"mentions":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec()
     };
     let ask = || board_ask(any_filter());
     let key = || wit_site::TicketKey::Number("7".to_string());
@@ -764,7 +764,7 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     });
     let got = got.expect("the plain queue page");
     assert_eq!(asked.len(), 1);
-    assert_eq!(operation_of(&asked[0]), "OpenWork");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkCounted");
     assert_eq!(got.items.len(), 1, "one open ticket");
     let handle = Board::default();
     let (got, asked) = through(vec![answered(200, &[], &one_page(&history))], || {
@@ -778,7 +778,7 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     });
     let got = got.expect("the history of the events page");
     assert_eq!(asked.len(), 1, "the page carries the history");
-    assert_eq!(operation_of(&asked[0]), "OpenWorkEvents");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkEventsCounted");
     let work = got.items[0].1.as_ref().expect("the item answered");
     assert_eq!(
         work.ticket.history.items.len(),
@@ -805,7 +805,7 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     });
     let got = got.expect("the last event");
     assert_eq!(asked.len(), 1);
-    assert_eq!(operation_of(&asked[0]), "OpenWorkEvents");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkEventsCounted");
     let work = got.items[0].1.as_ref().expect("the item answered");
     assert_eq!(work.ticket.history.items.len(), 1, "the newest event alone");
     assert!(work.ticket.history.more, "the older one was dropped");
@@ -841,7 +841,7 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     });
     let got = got.expect("the closing changes of the changes page");
     assert_eq!(asked.len(), 1, "the page carries the closers");
-    assert_eq!(operation_of(&asked[0]), "OpenWorkChanges");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkChangesCounted");
     let work = got.items[0].1.as_ref().expect("the item answered");
     assert_eq!(
         numbers_of(&work.changes.items),
@@ -870,7 +870,7 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     });
     let got = got.expect("history and closers from one page");
     assert_eq!(asked.len(), 1, "the page with both carries both");
-    assert_eq!(operation_of(&asked[0]), "OpenWorkEventsChanges");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkEventsChangesCounted");
     let work = got.items[0].1.as_ref().expect("the item answered");
     assert_eq!(work.ticket.history.items.len(), 1);
     assert_eq!(numbers_of(&work.changes.items), vec!["21"]);
@@ -887,7 +887,7 @@ fn an_open_work_ask_the_page_carries_is_answered_from_the_page() {
     );
     let got = got.expect("the queue walked to its end");
     assert_eq!(asked.len(), 2, "the second page under the first's mark");
-    assert_eq!(operation_of(&asked[1]), "OpenWork");
+    assert_eq!(operation_of(&asked[1]), "OpenWorkCounted");
     assert_eq!(
         question_of(&asked[0]).1.get("cursor"),
         None,
@@ -933,7 +933,7 @@ fn an_open_work_filter_the_page_narrows_is_answered_from_the_page() {
     });
     let got = got.expect("the carrying page");
     assert_eq!(asked.len(), 1, "the page carries the marks");
-    assert_eq!(operation_of(&asked[0]), "OpenWork");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkCounted");
     assert_eq!(
         keys_of(&got.items),
         vec!["7"],
@@ -1329,7 +1329,7 @@ fn a_work_item_answers_history_and_closers_from_the_tickets_own_documents() {
             .filter(|request| request.path == "/graphql")
             .all(|request| {
                 let (operation, _) = question_of(request);
-                operation != "OpenWork" && operation != "OpenWorkEvents"
+                operation != "OpenWorkCounted" && operation != "OpenWorkEventsCounted"
             }),
         "the queue is never hunted"
     );
@@ -1719,7 +1719,10 @@ fn an_excessive_pagination_queue_page_is_refused_invalid() {
     let (got, told, asked, rows) =
         open_work_answered(super::handle::refused_answers::EXCESSIVE_PAGINATION);
     assert_eq!(got, outcome_word(Outcome::Refused(Refusal::Invalid)));
-    assert_eq!(told, ["OpenWork refused by GitHub: EXCESSIVE_PAGINATION"]);
+    assert_eq!(
+        told,
+        ["OpenWorkCounted refused by GitHub: EXCESSIVE_PAGINATION"]
+    );
     assert_eq!((asked, rows), (1, 1), "asked once, recorded once");
 }
 
@@ -1729,7 +1732,7 @@ fn an_excessive_pagination_queue_page_is_refused_invalid() {
 fn an_unknown_type_on_the_queue_page_is_an_unknown_refusal() {
     let (got, told, asked, rows) = open_work_answered(super::handle::refused_answers::UNKNOWN_KIND);
     assert_eq!(got, outcome_word(Outcome::Refused(Refusal::Unknown)));
-    assert_eq!(told, ["OpenWork refused by GitHub: UNKNOWN_KIND"]);
+    assert_eq!(told, ["OpenWorkCounted refused by GitHub: UNKNOWN_KIND"]);
     assert_eq!((asked, rows), (1, 1), "asked once, recorded once");
 }
 
@@ -1741,7 +1744,7 @@ fn a_type_that_is_no_plain_word_on_the_queue_page_is_unnamed() {
     assert_eq!(got, outcome_word(Outcome::Refused(Refusal::Unknown)));
     assert_eq!(
         told,
-        ["OpenWork refused by GitHub: an error of no named type"]
+        ["OpenWorkCounted refused by GitHub: an error of no named type"]
     );
 }
 
@@ -1790,7 +1793,7 @@ fn a_busy_ticket_whose_apart_walkback_vouches_the_marks_reads_whole() {
         "c_back",
         "the mark hands on"
     );
-    assert_eq!(operation_of(&asked[0]), "OpenWorkEvents");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkEventsCounted");
 }
 
 /// No room left for the walk answers the busy ticket `Unread(Cut)`
@@ -1890,7 +1893,11 @@ fn a_busy_history_read_never_asks_the_queue_page_again() {
     let operations: Vec<String> = asked.iter().map(operation_of).collect();
     assert_eq!(
         operations,
-        vec!["OpenWorkEvents", "IssueEventsLast", "IssueEventsLast"],
+        vec![
+            "OpenWorkEventsCounted",
+            "IssueEventsLast",
+            "IssueEventsLast"
+        ],
         "the queue page is asked once and never again by the apart read"
     );
 }
@@ -1965,7 +1972,7 @@ fn the_whole_ask_of_the_queue_reads_the_busy_ticket_to_its_end() {
     assert_eq!(
         operations,
         vec![
-            "OpenWorkEvents",
+            "OpenWorkEventsCounted",
             "IssueEventsLast",
             "IssueEventsLast",
             "IssueEventsLast"
@@ -2332,7 +2339,7 @@ fn the_closed_list_answers_the_newest_merged_closers_and_cuts_only_the_page_past
     );
     assert_eq!(asked.len(), 2, "the twin, once, and the open changes");
     assert_eq!(operation_of(&asked[1]), "OpenPulls");
-    twin_question(&asked[..1], "BoardClosedClosers", &CLOSED_STAMP);
+    twin_question(&asked[..1], "BoardClosedClosersCounted", &CLOSED_STAMP);
     let got = got.expect("the page answers around its words");
     assert_eq!(keys_of(&got), ["11", "12", "13"]);
     let work = got[0].1.as_ref().expect("the ticket within its window");
@@ -2367,7 +2374,7 @@ fn the_target_list_answers_the_open_closers_of_a_members_ask() {
         Board::default().target_work(ask, "3".to_string(), 5)
     });
     assert_eq!(asked.len(), 1, "the twin, once");
-    twin_question(&asked, "BoardTargetClosers", &[]);
+    twin_question(&asked, "BoardTargetClosersCounted", &[]);
     let got = got.expect("the open closers of the twin");
     let work = got[0].1.as_ref().expect("the item whole");
     assert_eq!(closer_no(work), ["21"], "the open closer alone");
@@ -2388,7 +2395,7 @@ fn six_open_closers_cut_their_own_ticket_alone_while_the_neighbour_answers() {
         Board::default().target_work(ask, "3".to_string(), 5)
     });
     assert_eq!(asked.len(), 1, "the twin, once");
-    twin_question(&asked, "BoardTargetClosers", &[]);
+    twin_question(&asked, "BoardTargetClosersCounted", &[]);
     let got = got.expect("the page answers around its cut ticket");
     assert_eq!(keys_of(&got), ["3", "4"]);
     let cut = outcome_word(Outcome::Unread(Unread::Cut));
@@ -2451,7 +2458,7 @@ fn the_whole_window_still_reads_every_state_of_the_twin() {
         Board::default().closed_work(ask, 1_796_083_200, 5)
     });
     assert_eq!(asked.len(), 1, "the twin, once");
-    twin_question(&asked, "BoardClosedClosers", &CLOSED_STAMP);
+    twin_question(&asked, "BoardClosedClosersCounted", &CLOSED_STAMP);
     let got = got.expect("every state of the twin");
     let work = got[0].1.as_ref().expect("the item whole");
     assert_eq!(closer_no(work), ["21", "22", "23"], "all, whole");
@@ -4007,7 +4014,7 @@ fn the_notes_page_of_the_busy_queue_reads_the_newest_hundred_bodies_in_one_reque
         1,
         "the page and every newest window ride one request"
     );
-    assert_eq!(operation_of(&asked[0]), "OpenWorkNotes");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkNotesCounted");
     let (_, words) = question_of(&asked[0]);
     assert_eq!(words["first"], "25", "the page size the component speaks");
     assert_eq!(words["notes"], "100", "the newest hundred of every ticket");
@@ -4230,11 +4237,11 @@ fn no_page_is_asked_twice_at_the_same_size_and_a_smaller_page_is_re_asked_from_t
     assert_eq!(
         ops,
         vec![
-            "OpenWorkNotes",
-            "OpenWorkNotes",
-            "OpenWorkNotes",
-            "OpenWorkNotes",
-            "OpenWork",
+            "OpenWorkNotesCounted",
+            "OpenWorkNotesCounted",
+            "OpenWorkNotesCounted",
+            "OpenWorkNotesCounted",
+            "OpenWorkCounted",
             "OneTicketNotes",
             "OneTicketNotes",
             "OneTicketNotes",
@@ -4667,9 +4674,9 @@ fn the_plain_open_work_reads_answer_by_the_standing_documents_alone() {
         None,
     );
     let shapes: Vec<(&str, wit_site::BoardAsk, Vec<serde_json::Value>)> = vec![
-        ("OpenWork", ask(), vec![plain.clone()]),
+        ("OpenWorkCounted", ask(), vec![plain.clone()]),
         (
-            "OpenWorkEvents",
+            "OpenWorkEventsCounted",
             wit_site::BoardAsk {
                 history: Some(wit_site::Window::Whole(3)),
                 ..ask()
@@ -4677,7 +4684,7 @@ fn the_plain_open_work_reads_answer_by_the_standing_documents_alone() {
             vec![history],
         ),
         (
-            "OpenWorkChanges",
+            "OpenWorkChangesCounted",
             wit_site::BoardAsk {
                 changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
                 ..ask()
@@ -4685,7 +4692,7 @@ fn the_plain_open_work_reads_answer_by_the_standing_documents_alone() {
             vec![closers],
         ),
         (
-            "OpenWorkEventsChanges",
+            "OpenWorkEventsChangesCounted",
             wit_site::BoardAsk {
                 history: Some(wit_site::Window::Whole(3)),
                 changes: Some((world::ChangeStates::Open, wit_site::Window::Whole(2))),
@@ -4707,7 +4714,7 @@ fn the_plain_open_work_reads_answer_by_the_standing_documents_alone() {
         );
         for request in &asked {
             assert!(
-                !operation_of(request).ends_with("Notes"),
+                !operation_of(request).ends_with("NotesCounted"),
                 "no twin of the notes family enters the plain reads"
             );
         }
@@ -4733,7 +4740,7 @@ fn the_plain_open_work_reads_answer_by_the_standing_documents_alone() {
     });
     let got = got.expect("the last window of none is the plain read");
     assert_eq!(asked.len(), 1);
-    assert_eq!(operation_of(&asked[0]), "OpenWork");
+    assert_eq!(operation_of(&asked[0]), "OpenWorkCounted");
     let work = got.items[0].1.as_ref().expect("the item answers");
     assert!(
         ticket_comments(work).items.is_empty() && !ticket_comments(work).more,
@@ -5063,15 +5070,15 @@ fn open_work_asks() -> Vec<CallerAsk> {
     stale.changes = open(Window::Last(10));
     let running = Mark::State(State::Running);
     let overlap = of(Vec::new(), vec![running, Mark::Act(Act::Approve)]);
-    let both = "OpenWorkEventsChanges";
-    let noted = "OpenWorkEventsChangesNotes";
+    let both = "OpenWorkEventsChangesCounted";
+    let noted = "OpenWorkEventsChangesNotesCounted";
     vec![
         ("the factory's poll", both, poll, u32::MAX),
-        ("tehas epics", "OpenWork", all(), 1000),
+        ("tehas epics", "OpenWorkCounted", all(), 1000),
         ("the industry's queue", noted, queue, 2000),
         ("the millwright's stops", both, stops, 200),
         ("the millwright's stale sweep", noted, stale, 100),
-        ("the millwright's overlap", "OpenWork", overlap, 200),
+        ("the millwright's overlap", "OpenWorkCounted", overlap, 200),
     ]
 }
 
@@ -5528,7 +5535,7 @@ impl Project {
                 let window = notes_conn(vec![note], pages * 100, more, more.then_some(&mark));
                 reply(twin_answer(no, window))
             }
-            queue if self.heavy && queue.ends_with("Notes") => Err(Error::TooLarge),
+            queue if self.heavy && queue.ends_with("NotesCounted") => Err(Error::TooLarge),
             _ => {
                 let from = page * 25 + 1;
                 let to = self.open.min(from + 24);
@@ -6112,6 +6119,8 @@ fn full_issue(number: u64, renamed: bool) -> serde_json::Value {
     node["title"] = title.clone().into();
     node["body"] = full_text().into();
     node["comments"]["totalCount"] = 1.into();
+    node["issueDependenciesSummary"] = serde_json::json!({"blockedBy": 100});
+    node["subIssuesSummary"] = serde_json::json!({"total": 100, "completed": 0});
     node["blockedBy"] = serde_json::json!({"totalCount": 100, "nodes": hundred(&|n|
         serde_json::json!({"number": 6000 + n, "state": "OPEN", "repository": here}))});
     node["subIssues"] = serde_json::json!({"totalCount": 100, "pageInfo": whole,
@@ -6131,7 +6140,7 @@ fn work_site(all: Vec<serde_json::Value>) -> impl FnMut(&Outbound) -> Result<Ans
     move |request| {
         let (operation, words) = question(request);
         let (mut nodes, more, next) = part(&all, &words, "cursor", 25);
-        if operation.ends_with("Notes") {
+        if operation.ends_with("NotesCounted") {
             assert_eq!(words["notes"], "1", "the fewest notes a twin is asked");
             for node in &mut nodes {
                 let count = node["comments"]["totalCount"].as_u64().unwrap_or_default();
@@ -6219,7 +6228,7 @@ fn the_open_work_returns_to_the_larger_page_after_a_smaller_one() {
         [25, 12, 6, 12, 6, 12, 6, 12, 25, 25, 25]
     );
     let last = asked.last().map(|request| question(request).0);
-    assert_eq!(last.as_deref(), Some("OpenWorkEventsChanges"));
+    assert_eq!(last.as_deref(), Some("OpenWorkEventsChangesCounted"));
 }
 
 /// An answer too large at the smallest page is the error of the read,
@@ -6653,7 +6662,7 @@ fn open_work_beside_many(many: Many) -> wit_site::OpenWork {
         ticket(11, three_closing(many, "OPEN")),
         ticket(12, closers_of(vec![closer(4, "OPEN", 12)])),
     ];
-    let site = only("OpenWorkChanges", queue_body(&nodes, 2, false));
+    let site = only("OpenWorkChangesCounted", queue_body(&nodes, 2, false));
     let ask = closers_board_ask(world::ChangeStates::Open, true, 10);
     answering("board.open_work", site, || {
         Board::default().open_work(ask, 50)
@@ -6677,12 +6686,12 @@ fn twins_beside_many(
     let got = match closed {
         true => answering(
             "board.closed_work",
-            only("BoardClosedClosers", body),
+            only("BoardClosedClosersCounted", body),
             || Board::default().closed_work(ask, 1_796_083_200, 5),
         ),
         false => answering(
             "board.target_work",
-            only("BoardTargetClosers", body),
+            only("BoardTargetClosersCounted", body),
             || Board::default().target_work(ask, "3".to_string(), 5),
         ),
     };
@@ -7138,7 +7147,7 @@ fn two_tickets_of_one_change(links: u64) -> (wit_site::OpenWork, Vec<u64>) {
     });
     let body = queue_body(&nodes, 2, false);
     let site = move |request: &Outbound| match question(request).0.as_str() {
-        "OpenWorkChanges" => sent(body.clone()),
+        "OpenWorkChangesCounted" => sent(body.clone()),
         _ => links_site(request, 7001, &[(2, links)]),
     };
     let ask = closers_board_ask(world::ChangeStates::Open, true, 10);
@@ -7275,7 +7284,7 @@ fn the_board_asks_for_links_after_the_notes_of_its_tickets() {
     let site = move |request: &Outbound| {
         let (name, words) = question(request);
         match name.as_str() {
-            "OpenWorkChanges" => sent(body.clone()),
+            "OpenWorkChangesCounted" => sent(body.clone()),
             "OneTicketNotes" => {
                 let number = words["number"].as_str().unwrap().parse().unwrap();
                 sent(twin_answer(number, notes_conn(Vec::new(), 0, false, None)))
@@ -7355,7 +7364,9 @@ fn the_reads_of_tickets_ask_for_links_after_eight_requests_at_most() {
         let (closed, open) = (rows("CLOSED"), rows("OPEN"));
         let site = |rows: Vec<serde_json::Value>| {
             move |request: &Outbound| match question(request).0.as_str() {
-                "BoardClosedClosers" | "BoardTargetClosers" => pages(rows.clone(), request),
+                "BoardClosedClosersCounted" | "BoardTargetClosersCounted" => {
+                    pages(rows.clone(), request)
+                }
                 _ => links_site(request, 7001, &[(2, 51)]),
             }
         };
@@ -7391,7 +7402,7 @@ fn the_reads_of_tickets_ask_for_links_after_eight_requests_at_most() {
         let site = move |request: &Outbound| {
             let (name, words) = question(request);
             match name.as_str() {
-                "OpenWorkChanges" => sent(body.clone()),
+                "OpenWorkChangesCounted" => sent(body.clone()),
                 "OneTicketNotes" => {
                     let number = words["number"].as_str().unwrap().parse().unwrap();
                     sent(twin_answer(number, notes_conn(Vec::new(), 0, false, None)))
@@ -7673,9 +7684,9 @@ fn lists_site(by: u64, links: u64, told: Told) -> impl FnMut(&Outbound) -> Resul
                 let window = notes_conn(vec![a_note(900, "a note")], 1, false, None);
                 sent(twin_answer(7, window))
             }
-            "OpenWorkChanges" => sent(list(true)),
-            "BoardTargetClosers" => sent(list(true)),
-            "BoardClosedClosers" | "ClosedSince" => sent(list(false)),
+            "OpenWorkChangesCounted" => sent(list(true)),
+            "BoardTargetClosersCounted" => sent(list(true)),
+            "BoardClosedClosersCounted" | "ClosedSince" => sent(list(false)),
             "IssuesWithClosers" => {
                 let mut rows = [7, 8].map(|no| twin_row(no, "OPEN", &[]));
                 rows[0]["closes"] = serde_json::json!({"nodes": []});
@@ -7692,7 +7703,7 @@ fn lists_site(by: u64, links: u64, told: Told) -> impl FnMut(&Outbound) -> Resul
                 let body = serde_json::json!({"data": {"repository": project}});
                 sent(body.to_string().into_bytes())
             }
-            "WorkItems" => {
+            "WorkItemsCounted" => {
                 let mut project = serde_json::json!({"databaseId": 7001});
                 let four = vec![closing_link(4, "OPEN")];
                 for (place, no, given) in [("s0", 7, closers("OPEN")), ("s1", 8, closers_of(four))]
@@ -7970,9 +7981,11 @@ fn seven_site(changes: Vec<serde_json::Value>) -> impl FnMut(&Outbound) -> Resul
         };
         match name.as_str() {
             "ChangeCloses" => links_site(request, 7001, &held),
-            "OpenWorkChanges" | "BoardTargetClosers" | "BoardClosedClosers" => {
+            "OpenWorkChangesCounted"
+            | "BoardTargetClosersCounted"
+            | "BoardClosedClosersCounted" => {
                 let state = match name.as_str() {
-                    "BoardClosedClosers" => "CLOSED",
+                    "BoardClosedClosersCounted" => "CLOSED",
                     _ => "OPEN",
                 };
                 let mut rows = [twin_row(7, state, &[]), twin_row(8, state, &[])];
@@ -7986,7 +7999,7 @@ fn seven_site(changes: Vec<serde_json::Value>) -> impl FnMut(&Outbound) -> Resul
                 sent(queue_body(&rows, 2, false))
             }
             "IssuesWithClosers" | "OneTicketClosers" => sent(closers_doc(7, changes.clone())),
-            "WorkItems" => {
+            "WorkItemsCounted" => {
                 let mut node = work_items::issue(7, Vec::new(), Vec::new());
                 node["comments"] = serde_json::json!({"totalCount": 0});
                 node["closedByPullRequestsReferences"] = closers_of(changes.clone());
@@ -8504,7 +8517,7 @@ fn a_ticket_with_a_change_of_the_repository_not_whole_is_cut_alone() {
         });
         let body = queue_body(&nodes, 3, false);
         let site = move |request: &Outbound| match question(request).0.as_str() {
-            "OpenWorkChanges" => sent(body.clone()),
+            "OpenWorkChangesCounted" => sent(body.clone()),
             "ChangeCloses" => {
                 told(0).unwrap_or_else(|| links_site(request, 7001, &[(11, links), (12, links)]))
             }

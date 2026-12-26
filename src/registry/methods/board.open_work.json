@@ -5,20 +5,20 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "OpenWork",
-      "OpenWorkEvents",
-      "OpenWorkChanges",
-      "OpenWorkEventsChanges",
-      "OpenWorkNotes",
-      "OpenWorkChangesNotes",
-      "OpenWorkEventsNotes",
-      "OpenWorkEventsChangesNotes",
+      "OpenWorkCounted",
+      "OpenWorkEventsCounted",
+      "OpenWorkChangesCounted",
+      "OpenWorkEventsChangesCounted",
+      "OpenWorkNotesCounted",
+      "OpenWorkChangesNotesCounted",
+      "OpenWorkEventsNotesCounted",
+      "OpenWorkEventsChangesNotesCounted",
       "IssueEventsLast",
       "OneTicketNotes",
-      "OpenWorkEventsMoved",
-      "OpenWorkEventsChangesMoved",
-      "OpenWorkEventsNotesMoved",
-      "OpenWorkEventsChangesNotesMoved",
+      "OpenWorkEventsMovedCounted",
+      "OpenWorkEventsChangesMovedCounted",
+      "OpenWorkEventsNotesMovedCounted",
+      "OpenWorkEventsChangesNotesMovedCounted",
       "IssueEventsLastMoved",
       "OpenPulls",
       "PullByNumber",
@@ -29,7 +29,7 @@
     {
       "port": "board",
       "method": "open-work",
-      "operation": "OpenWork",
+      "operation": "OpenWorkCounted",
       "order": 270,
       "comment": [
         "The board realm: the queue page, the aliased blockers and the open",
@@ -40,25 +40,25 @@
     {
       "port": "board",
       "method": "open-work-events",
-      "operation": "OpenWorkEvents",
+      "operation": "OpenWorkEventsCounted",
       "order": 271
     },
     {
       "port": "board",
       "method": "open-work-changes",
-      "operation": "OpenWorkChanges",
+      "operation": "OpenWorkChangesCounted",
       "order": 272
     },
     {
       "port": "board",
       "method": "open-work-events-changes",
-      "operation": "OpenWorkEventsChanges",
+      "operation": "OpenWorkEventsChangesCounted",
       "order": 273
     },
     {
       "port": "board",
       "method": "open-work-events-moved",
-      "operation": "OpenWorkEventsMoved",
+      "operation": "OpenWorkEventsMovedCounted",
       "order": 274,
       "comment": [
         "The events pages of an ask for the unknown kind too."
@@ -67,7 +67,7 @@
     {
       "port": "board",
       "method": "open-work-events-changes-moved",
-      "operation": "OpenWorkEventsChangesMoved",
+      "operation": "OpenWorkEventsChangesMovedCounted",
       "order": 275
     },
     {

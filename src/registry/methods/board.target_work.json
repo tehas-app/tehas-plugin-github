@@ -5,8 +5,8 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "BoardTarget",
-      "BoardTargetClosers",
+      "BoardTargetCounted",
+      "BoardTargetClosersCounted",
       "OpenPulls",
       "TicketClosers",
       "PullByNumber",
@@ -17,7 +17,7 @@
     {
       "port": "board",
       "method": "target-work",
-      "operation": "BoardTarget",
+      "operation": "BoardTargetCounted",
       "order": 330,
       "comment": [
         "The board realm: a target's tickets every state and the closers",
@@ -28,7 +28,7 @@
     {
       "port": "board",
       "method": "target-work-closers",
-      "operation": "BoardTargetClosers",
+      "operation": "BoardTargetClosersCounted",
       "order": 340
     }
   ]

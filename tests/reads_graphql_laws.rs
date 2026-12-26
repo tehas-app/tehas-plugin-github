@@ -939,7 +939,8 @@ fn reads_graphql_a_note_edits_answer_that_may_be_cut_answers_none() {
 /// the ticket waits on, open.
 #[test]
 fn reads_graphql_the_blockers_read_holds_the_changes_of_this_project() {
-    let blockers = reads_graphql::blockers(&recorded("issue-20/blockers.json")).expect("blockers");
+    let blockers =
+        reads_graphql::blockers(&recorded("counted/issue-20/blockers.json")).expect("blockers");
     assert_eq!(blockers.len(), 1);
     let outcome::RefItem::Here(site::Item::Ticket(site::TicketKey::Number(n))) = &blockers[0].on
     else {
@@ -950,12 +951,12 @@ fn reads_graphql_the_blockers_read_holds_the_changes_of_this_project() {
 }
 
 /// The blockers refusals: a count not its nodes and a state word the port
-/// does not know (composed from the IssueBlockers document's shape).
+/// does not know (composed from the IssueBlockersCounted document's shape).
 #[test]
 fn reads_graphql_a_blockers_answer_that_may_be_cut_answers_none() {
-    let short = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"blockedBy":{"totalCount":2,"nodes":[{"number":23,"state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
+    let short = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"issueDependenciesSummary":{"blockedBy":2},"blockedBy":{"totalCount":2,"nodes":[{"number":23,"state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
     assert!(reads_graphql::blockers(short.as_bytes()).is_err());
-    let weird = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"blockedBy":{"totalCount":1,"nodes":[{"number":23,"state":"WEIRD","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
+    let weird = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"issueDependenciesSummary":{"blockedBy":1},"blockedBy":{"totalCount":1,"nodes":[{"number":23,"state":"WEIRD","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
     assert!(reads_graphql::blockers(weird.as_bytes()).is_err());
 }
 
@@ -963,7 +964,7 @@ fn reads_graphql_a_blockers_answer_that_may_be_cut_answers_none() {
 /// project and one elsewhere, each with its open word.
 #[test]
 fn reads_graphql_the_parts_read_holds_the_parts_in_order() {
-    let parts = reads_graphql::parts(&recorded("issue-20/parts.json")).expect("parts");
+    let parts = reads_graphql::parts(&recorded("counted/issue-20/parts.json")).expect("parts");
     assert_eq!(parts.len(), 3);
     let outcome::RefTicketKey::Here(site::TicketKey::Number(first)) = &parts[0].key else {
         panic!("{:?}", parts[0].key)
@@ -979,20 +980,20 @@ fn reads_graphql_the_parts_read_holds_the_parts_in_order() {
 }
 
 /// The parts refusal: a page info saying more follows (composed from the
-/// IssueParts document's shape).
+/// IssuePartsCounted document's shape).
 #[test]
 fn reads_graphql_a_parts_page_that_may_hold_more_answers_none() {
-    let more = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"subIssues":{"totalCount":1,"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[{"number":21,"state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
+    let more = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"subIssuesSummary":{"total":1,"completed":0},"subIssues":{"totalCount":1,"pageInfo":{"hasNextPage":true,"endCursor":"NA"},"nodes":[{"number":21,"state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
     assert!(reads_graphql::parts(more.as_bytes()).is_err());
 }
 
 /// The parts read of a site that gives the title and the link beside the
 /// name: the parts still read whole, with those two words. The refusals: a
 /// title the site spells empty, and a link that is no web link (composed
-/// from the IssueParts document's shape, where the two words now stand).
+/// from the IssuePartsCounted document's shape, where the two words now stand).
 #[test]
 fn reads_graphql_the_parts_read_holds_a_title_and_a_link_where_the_site_gives_them() {
-    let shaped = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"subIssues":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":21,"title":"Ship the importer","url":"https://github.com/acme/widget/issues/21","state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}},{"number":22,"title":"Second part","url":"https://github.com/acme/widget/issues/22","state":"CLOSED","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
+    let shaped = r#"{"data":{"repository":{"databaseId":7001,"issue":{"number":20,"subIssuesSummary":{"total":2,"completed":1},"subIssues":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":21,"title":"Ship the importer","url":"https://github.com/acme/widget/issues/21","state":"OPEN","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}},{"number":22,"title":"Second part","url":"https://github.com/acme/widget/issues/22","state":"CLOSED","repository":{"databaseId":7001,"nameWithOwner":"acme/widget"}}]}}}}}"#;
     let parts = reads_graphql::parts(shaped.as_bytes()).expect("the two parts");
     assert_eq!(parts.len(), 2);
     let outcome::RefTicketKey::Here(site::TicketKey::Number(first)) = &parts[0].key else {
@@ -1816,7 +1817,7 @@ fn reads_graphql_a_last_files_page_says_the_count_of_them_all() {
 /// One open issue node of the OpenWork shape for a composed answer.
 fn work_node(number: u64) -> String {
     format!(
-        r#"{{"number":{number},"title":"t","body":"b","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/{number}","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-01-03T00:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null,"lastEditedAt":null,"editor":null,"comments":{{"totalCount":0}},"assignees":{{"totalCount":0,"nodes":[]}},"blockedBy":{{"totalCount":0,"nodes":[]}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[]}},"mentions":{{"totalCount":0,"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[]}}}}"#
+        r#"{{"number":{number},"title":"t","body":"b","state":"OPEN","stateReason":null,"url":"https://github.com/acme/widget/issues/{number}","createdAt":"2026-01-02T00:00:00Z","updatedAt":"2026-01-03T00:00:00Z","author":null,"issueType":null,"milestone":null,"labels":{{"totalCount":0,"nodes":[]}},"parent":null,"lastEditedAt":null,"editor":null,"comments":{{"totalCount":0}},"assignees":{{"totalCount":0,"nodes":[]}},"issueDependenciesSummary":{{"blockedBy":0}},"blockedBy":{{"totalCount":0,"nodes":[]}},"subIssuesSummary":{{"total":0,"completed":0}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[]}},"mentions":{{"totalCount":0,"pageInfo":{{"hasNextPage":false,"endCursor":null}},"nodes":[]}}}}"#
     )
 }
 
@@ -1837,7 +1838,8 @@ fn work_body(nodes: &[String], total: u64, has_next: bool) -> Vec<u8> {
 /// more.
 #[test]
 fn reads_graphql_the_open_work_read_holds_the_queue_page() {
-    let got = reads_graphql::open_work(&recorded("work/queue/work-first.json")).expect("the page");
+    let got = reads_graphql::open_work(&recorded("counted/work/queue/work-first.json"))
+        .expect("the page");
     let numbers: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         numbers,
@@ -2762,7 +2764,7 @@ fn reads_graphql_more_nodes_than_the_documents_first_is_malformed() {
         .map(|i| format!(r#"{{"number":{i},"state":"OPEN","repository":{{"databaseId":7001,"nameWithOwner":"acme/widget"}}}}"#))
         .collect();
     let parts = format!(
-        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":7,"subIssues":{{"totalCount":101,"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}}}"#,
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":7,"subIssuesSummary":{{"total":101,"completed":0}},"subIssues":{{"totalCount":101,"pageInfo":{{"hasNextPage":false}},"nodes":[{}]}}}}}}}}}}"#,
         subs.join(",")
     );
     malformed(
@@ -3501,13 +3503,13 @@ fn reads_graphql_the_history_read_requires_the_projects_id() {
 /// never blockers answered beside an unknown project.
 #[test]
 fn reads_graphql_the_blockers_read_requires_the_projects_id() {
-    let no_id = without_project_id(&recorded("issue-20/blockers.json"));
+    let no_id = without_project_id(&recorded("counted/issue-20/blockers.json"));
     assert_eq!(
         reads_graphql::blockers(&no_id).err(),
         Some(tehas_ports::Unread::Malformed),
         "blockers of no project"
     );
-    assert!(reads_graphql::blockers(&recorded("issue-20/blockers.json")).is_ok());
+    assert!(reads_graphql::blockers(&recorded("counted/issue-20/blockers.json")).is_ok());
 }
 
 /// The parts document selects the project's id beside its nodes: an
@@ -3515,13 +3517,13 @@ fn reads_graphql_the_blockers_read_requires_the_projects_id() {
 /// never parts answered beside an unknown project.
 #[test]
 fn reads_graphql_the_parts_read_requires_the_projects_id() {
-    let no_id = without_project_id(&recorded("issue-20/parts.json"));
+    let no_id = without_project_id(&recorded("counted/issue-20/parts.json"));
     assert_eq!(
         reads_graphql::parts(&no_id).err(),
         Some(tehas_ports::Unread::Malformed),
         "parts of no project"
     );
-    assert!(reads_graphql::parts(&recorded("issue-20/parts.json")).is_ok());
+    assert!(reads_graphql::parts(&recorded("counted/issue-20/parts.json")).is_ok());
 }
 
 /// The closed-since document selects the project's id beside its
@@ -3574,13 +3576,13 @@ fn reads_graphql_the_list_read_requires_the_projects_id() {
 /// project.
 #[test]
 fn reads_graphql_the_open_work_read_requires_the_projects_id() {
-    let no_id = without_project_id(&recorded("work/queue/work-first.json"));
+    let no_id = without_project_id(&recorded("counted/work/queue/work-first.json"));
     assert_eq!(
         reads_graphql::open_work(&no_id).err(),
         Some(tehas_ports::Unread::Malformed),
         "a queue page of no project"
     );
-    assert!(reads_graphql::open_work(&recorded("work/queue/work-first.json")).is_ok());
+    assert!(reads_graphql::open_work(&recorded("counted/work/queue/work-first.json")).is_ok());
 }
 
 /// The closers document (`IssuesWithClosers`, and its parents twin

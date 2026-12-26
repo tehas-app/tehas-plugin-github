@@ -142,7 +142,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // its batch of single reads, and the blueprint's own files.
         // The delta read, on the issues document beside the comments
         // list the two carrying deltas share.
-        ("blueprints", "delta", "DeltaIssues"),
+        ("blueprints", "delta", "DeltaIssuesCounted"),
         ("blueprints", "search", "SearchIssues"),
         ("blueprints", "body-edits", "BodiesHistory"),
         ("blueprints", "body-edits-of", "BodiesHistory"),
@@ -158,7 +158,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("blueprints", "comments-edits", "IssueCommentEdits"),
         ("blueprints", "comments-edits-page", "IssueCommentEditsPage"),
         ("blueprints", "delta-comments", "deltas.comments"),
-        ("blueprints", "delta-page", "DeltaIssuesPage"),
+        ("blueprints", "delta-page", "DeltaIssuesPageCounted"),
         ("blueprints", "comments-by-id", "comments.get"),
         ("blueprints", "comments-by-id-edits", "IssueCommentEdits"),
         ("blueprints", "several", "issues.get"),
@@ -215,7 +215,7 @@ fn delta_issue_node(
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null,
         "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
-        "subIssues": {"totalCount": 0, "nodes": [],
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": {"totalCount": 0, "nodes": [],
             "pageInfo": {"hasNextPage": false, "endCursor": null}}})
 }
 

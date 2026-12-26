@@ -1,8 +1,8 @@
 {
   "name": "board.target_work",
   "reads": [
-    "BoardTarget",
-    "BoardTargetClosers",
+    "BoardTargetCounted",
+    "BoardTargetClosersCounted",
     "OpenPulls",
     "TicketClosers",
     "PullByNumber",

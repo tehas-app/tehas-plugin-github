@@ -1,6 +1,6 @@
 //! The typed readers of the open-work pages that ask more than the plain
-//! queue page: `OpenWorkEvents`, `OpenWorkChanges` and
-//! `OpenWorkEventsChanges` of the corpus. Each decodes one document's
+//! queue page: `OpenWorkEventsCounted`, `OpenWorkChangesCounted` and
+//! `OpenWorkEventsChangesCounted` of the corpus. Each decodes one document's
 //! 2xx answer into the ports' value: the queue page, read as
 //! [`crate::reads_graphql::open_work`] reads it, with each issue's
 //! history read from the events the page holds and its open closing
@@ -101,7 +101,7 @@ pub const PAGE_LADDER: [usize; 4] = [WORK_PAGE, 12, 6, 5];
 /// ([`crate::ticket_closers`]).
 const CLOSING_MAX: usize = 10;
 
-/// The open work read of the page with events (`OpenWorkEvents`): the
+/// The open work read of the page with events (`OpenWorkEventsCounted`): the
 /// open issues of the one page, each its own answer, in the site's
 /// order, each ticket with its history read from the events the page
 /// holds. The closing changes are what this document does not ask: a
@@ -116,7 +116,7 @@ pub fn open_work_events(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem>
 }
 
 /// The open work read of the page with the closing changes
-/// (`OpenWorkChanges`): the open issues of the one page, each with the
+/// (`OpenWorkChangesCounted`): the open issues of the one page, each with the
 /// open changes of this project the site links as closing it, read as
 /// `open_changes` reads a change. The history is what this document
 /// does not ask: a list not read. The page is held to as in
@@ -125,7 +125,7 @@ pub fn open_work_changes(body: &[u8]) -> Got<Vec<(String, Got<wit_site::WorkItem
     worded(queue_page(body, Events::NotAsked, true, &[]))
 }
 
-/// The open work read of the page with both (`OpenWorkEventsChanges`):
+/// The open work read of the page with both (`OpenWorkEventsChangesCounted`):
 /// each issue with its history read from the page's events and its open
 /// closing changes read from the page's links, as the dispatcher's poll
 /// asks the queue.

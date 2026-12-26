@@ -36,6 +36,14 @@ fn committed() -> Mapping {
     routes::parse(include_str!("../src/routes.json")).expect("the committed mapping reads")
 }
 
+/// The document a name stands for in the laws of its variables: one that
+/// ends in `Counted` asks what the one without that end asks, with the same
+/// variables, and the two summaries beside it
+/// (`tests/test_operations.py`, `Counted`).
+fn standing(operation: &str) -> &str {
+    operation.strip_suffix("Counted").unwrap_or(operation)
+}
+
 /// The call of no words of its own: what a method of a persisted read
 /// gives, since the host fills every variable of a persisted operation.
 fn no_words() -> Call {
@@ -124,7 +132,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                 assert!(
                     matches!(
                         (
-                            route.operation.as_str(),
+                            standing(&route.operation),
                             variable.name.as_str(),
                             variable.ty.as_str()
                         ),
@@ -789,7 +797,7 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
             .collect();
         for (name, document_ty) in &declared_vars {
             let held = table.remove(name.as_str());
-            if ID_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+            if ID_EXCEPTIONS.contains(&(standing(&route.operation), name.as_str())) {
                 if document_ty != "[ID!]!" || held != Some("bigid") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no [ID!]! of the ruling",
@@ -800,8 +808,8 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
                 }
                 continue;
             }
-            if MARK_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str()))
-                || CURSOR_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str()))
+            if MARK_EXCEPTIONS.contains(&(standing(&route.operation), name.as_str()))
+                || CURSOR_EXCEPTIONS.contains(&(standing(&route.operation), name.as_str()))
             {
                 if document_ty != "String" || held != Some("cursor") {
                     failures.push(format!(
@@ -813,7 +821,7 @@ fn the_variable_words_of_the_routes_agree_with_their_documents() {
                 }
                 continue;
             }
-            if SINCE_EXCEPTIONS.contains(&(route.operation.as_str(), name.as_str())) {
+            if SINCE_EXCEPTIONS.contains(&(standing(&route.operation), name.as_str())) {
                 if document_ty != "DateTime" || held != Some("datetime") {
                     failures.push(format!(
                         "{}\t{}\t{}\t{document_ty} is no DateTime of the ruling",
@@ -979,12 +987,18 @@ fn the_history_reads_carry_the_fourteen_rows() {
         .into_iter()
         .map(|name| (name, HISTORY_ROWS.to_vec()))
         .chain(MOVE_READS.into_iter().map(|name| (name, moved.clone())));
-    for (name, want) in reads {
-        let route = m
-            .routes
-            .iter()
-            .find(|r| r.operation == name)
-            .unwrap_or_else(|| panic!("{name} stands in no route of the table"));
+    let reads: Vec<(&str, Vec<(&str, &str)>)> = reads.collect();
+    for (name, _) in &reads {
+        assert!(
+            m.routes.iter().any(|r| r.operation == *name),
+            "{name} stands in no route of the table"
+        );
+    }
+    for route in &m.routes {
+        let name = route.operation.as_str();
+        let Some((_, want)) = reads.iter().find(|(read, _)| *read == standing(name)) else {
+            continue;
+        };
         let types: Vec<&Variable> = route
             .variables
             .iter()
@@ -1000,7 +1014,7 @@ fn the_history_reads_carry_the_fourteen_rows() {
             .iter()
             .map(|row| (row.kind.as_str(), row.word.as_str()))
             .collect();
-        assert_eq!(rows, want, "{name}: its types rows differ");
+        assert_eq!(&rows, want, "{name}: its types rows differ");
         let text = &corpus::document(name).expect("its document").text;
         for (_, item) in rows {
             let typename = github_adapter::reads_graphql::typename_of(item);

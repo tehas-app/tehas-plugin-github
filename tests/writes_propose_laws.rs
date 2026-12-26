@@ -830,6 +830,113 @@ fn a_bad_input_is_refused_before_any_request() {
     }
 }
 
+/// The proposal on the branch `branch`, asked against `base`.
+fn on_branch(branch: &str, base: &str) -> wit_site::Proposal {
+    let mut p = proposal();
+    p.branch = branch.to_string();
+    p.change.head = branch.to_string();
+    p.change.base = base.to_string();
+    p
+}
+
+/// A change's branch is never the default branch, which the repository's
+/// answer names: not by its name nor by another spelling of it, where the
+/// branch stands or not, and whatever the takeover. The repository's read
+/// is the one request, so nothing is made.
+#[test]
+fn a_changes_branch_is_never_the_default_branch() {
+    let m = mapping();
+    for branch in [
+        "main",
+        "Main",
+        "MAIN",
+        "heads/main",
+        "refs/heads/main",
+        "Refs/Heads/Main",
+        "refs/heads/refs/heads/main",
+    ] {
+        for (moves, stands) in [(false, false), (false, true), (true, true)] {
+            let mut p = on_branch(branch, "release");
+            if moves {
+                same_shape(&mut p);
+            }
+            let mut fake = if stands { standing(&m) } else { builds(&m) };
+            let mut files = FakeFiles::one();
+            let (done, part, outcome) = stopped(press(&m, &mut fake, &mut files, &p));
+            assert_eq!(fake.operations(), ["repos.get"], "{branch}");
+            assert!(done.is_empty(), "{branch}: named parts done");
+            assert_eq!(part, wit_site::ProposalPart::Branch, "{branch}");
+            assert!(is_refused_invalid(&outcome), "{branch}: {outcome:?}");
+            assert!(files.asked.is_empty(), "{branch}: a file was read");
+        }
+    }
+}
+
+/// Where the repository's answer does not name its default branch, nothing
+/// is made on any branch.
+#[test]
+fn without_the_name_of_the_default_branch_nothing_is_made() {
+    let m = mapping();
+    let faults: [fn(&mut Value); 4] = [
+        |v| drop(v.as_object_mut().expect("fields").remove("default_branch")),
+        |v| v["default_branch"] = Value::Null,
+        |v| v["default_branch"] = "".into(),
+        |v| v["default_branch"] = 7.into(),
+    ];
+    for fault in faults {
+        let repository = edited("repos-get-widget.json", fault);
+        let mut fake = builds(&m).instead("repos.get", bytes(200, repository));
+        let mut files = FakeFiles::one();
+        let (done, _, outcome) = stopped(press(&m, &mut fake, &mut files, &proposal()));
+        assert_eq!(fake.operations(), ["repos.get"]);
+        assert!(done.is_empty(), "named parts done");
+        assert!(is_unread_malformed(&outcome), "{outcome:?}");
+    }
+}
+
+/// A branch that only looks like the default one is a change's branch, and
+/// so is one of the name another repository has for its default branch: the
+/// one this repository was forked from.
+#[test]
+fn a_branch_that_is_not_the_default_one_is_proposed() {
+    let m = mapping();
+    let names = [
+        ("main", "main-2"),
+        ("main", "tehas/main"),
+        ("main", "main/heads"),
+        ("main", "origin/main"),
+        ("heads/main", "main"),
+        ("trunk", "main"),
+    ];
+    for (default, branch) in names {
+        let repository = edited("repos-get-widget.json", |v| {
+            v["default_branch"] = default.into();
+            v["fork"] = true.into();
+            for of in ["parent", "source"] {
+                v[of] = json!({"full_name": "octo/widget", "default_branch": "main"});
+            }
+        });
+        let made = |name: &str| {
+            let on_it = |v: &mut Value| v["ref"] = format!("refs/heads/{branch}").into();
+            bytes(201, edited(name, on_it))
+        };
+        let opened = edited("pull-41-created.json", |v| {
+            v["head"]["ref"] = branch.into();
+            v["head"]["label"] = format!("acme:{branch}").into();
+            v["base"]["ref"] = "release".into();
+        });
+        let mut fake = builds(&m)
+            .instead("repos.get", bytes(200, repository))
+            .instead("git.ref", made("ref-at-commit.json"))
+            .instead("pulls.create", bytes(201, opened));
+        let p = on_branch(branch, "release");
+        let stood = press(&m, &mut fake, &mut FakeFiles::one(), &p).expect(branch);
+        assert_eq!(stood.proposed.head, COMMIT_SHA, "{branch}");
+        let sent = body(fake.of("git.ref")[0]);
+        assert_eq!(sent["ref"], format!("refs/heads/{branch}"));
+    }
+}
+
 /// `never` and `own-without-change` never move a standing branch, nor
 /// may they answer that they could tell it was theirs: the component
 /// knows no word of its own account. The tree and the commit were made;

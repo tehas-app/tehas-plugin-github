@@ -150,6 +150,7 @@ fn issue(no: usize, text: &str, full: bool) -> Value {
         "createdAt": at(0), "updatedAt": at(no), "closedAt": null,
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null, "labels": labels(full), "parent": null,
+        "subIssuesSummary": {"total": parts.len(), "completed": 0},
         "subIssues": {"totalCount": parts.len(), "nodes": parts,
             "pageInfo": {"hasNextPage": false, "endCursor": null}}})
 }
@@ -454,7 +455,7 @@ fn number(word: &str) -> u64 {
 
 const TICKETS: Delta = (
     "tickets.delta",
-    ["DeltaIssues", "DeltaIssuesPage"],
+    ["DeltaIssuesCounted", "DeltaIssuesPageCounted"],
     |from| {
         let got = Tickets::default().delta(from, BOUND)?;
         let key = |ticket: &wit_site::TicketDigest| match &ticket.key {
@@ -471,7 +472,7 @@ const TICKETS: Delta = (
 
 const BLUEPRINTS: Delta = (
     "blueprints.delta",
-    ["DeltaIssues", "DeltaIssuesPage"],
+    ["DeltaIssuesCounted", "DeltaIssuesPageCounted"],
     |from| {
         let got = Blueprints::default().delta(from, BOUND)?;
         Ok(Told {
@@ -554,7 +555,7 @@ fn on_one_connection(
     (got, pages, spent.get())
 }
 
-fn name_the_project() {
+pub(super) fn name_the_project() {
     <Site as wit_site::Guest>::configure_instance(wit_site::InstanceWords {
         owner: "acme".to_string(),
         name: "widget".to_string(),
@@ -872,7 +873,7 @@ fn an_ordinary_delta_asks_its_standing_document_alone() {
 #[test]
 fn a_host_without_the_smaller_page_is_told_the_page_is_too_large() {
     let mut held = pile(39, &full_text(), true);
-    held.unknown = &["DeltaIssuesPage", "DeltaPullsOldestPage"];
+    held.unknown = &["DeltaIssuesPageCounted", "DeltaPullsOldestPage"];
     let held = Rc::new(held);
     for delta in DELTAS {
         let (got, _, _) = call(&held, delta, None);

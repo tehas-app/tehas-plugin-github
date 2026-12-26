@@ -47,7 +47,7 @@ MANIFEST = ROOT / "tehas-plugin.json"
 # The persisted operations are the plugin's own corpus now, held to these
 # bytes: the table adds no graphql route the documents do not answer, and
 # every write goes over REST.
-OPERATIONS_SHA256 = "7b8e1d0f0083e54f04d0cfa9beb06606ffd188b195e9ebb72c14f97f4d3e7679"
+OPERATIONS_SHA256 = "5e48f16893f38661a84d419b8d4fe26069b7bf91641ad0c0f9d001968a22f5d3"
 
 # The reads the plugin serves, each by the shim's entry name, with every
 # route operation a call of it may send, in the order the table names
@@ -909,10 +909,10 @@ class GateWords(unittest.TestCase):
 HISTORY_READS = (
     "IssueEvents",
     "IssueEventsLast",
-    "IssueFirstLast",
-    "IssueFirstWhole",
-    "OpenWorkEvents",
-    "OpenWorkEventsChanges",
+    "IssueFirstLastCounted",
+    "IssueFirstWholeCounted",
+    "OpenWorkEventsCounted",
+    "OpenWorkEventsChangesCounted",
 )
 HISTORY_ROWS: list[dict[str, str]] = [
     {"kind": "marked", "word": "LABELED_EVENT"},

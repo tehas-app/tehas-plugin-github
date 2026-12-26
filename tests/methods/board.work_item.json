@@ -2,7 +2,7 @@
   "name": "board.work_item",
   "reads": [
     "issues.get",
-    "IssueFirst",
+    "IssueFirstCounted",
     "IssueText",
     "repos.get",
     "IssueEventsLast",
@@ -31,7 +31,7 @@
   ],
   "row_reads": [
     "issues.get",
-    "IssueFirst",
+    "IssueFirstCounted",
     "IssueText",
     "repos.get",
     "IssueEventsLast",

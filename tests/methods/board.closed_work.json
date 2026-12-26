@@ -1,8 +1,8 @@
 {
   "name": "board.closed_work",
   "reads": [
-    "BoardClosed",
-    "BoardClosedClosers",
+    "BoardClosedCounted",
+    "BoardClosedClosersCounted",
     "OpenPulls",
     "TicketClosers",
     "PullByNumber",

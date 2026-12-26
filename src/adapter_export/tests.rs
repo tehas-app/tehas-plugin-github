@@ -20,6 +20,7 @@ mod texts;
 mod ticket_reads;
 mod ticket_writes;
 mod tickets;
+mod unseen;
 mod work_items;
 mod writers;
 
@@ -309,6 +310,14 @@ fn the_unit_laws_host_holds_a_request_to_the_call_in_flight() {
 /// until recordings of them land. The list shrinks as they land under
 /// tehas-app/tehas-factory#4606.
 const COMPOSING_LAWS: &[&str] = &[
+    // The items a token may not see: no answer to the documents that ask the
+    // summaries is recorded.
+    "an_open_one_the_token_may_not_see_is_told_and_a_closed_one_is_not",
+    "more_completed_parts_than_there_are_add_none_and_fail_no_read",
+    "a_ticket_without_its_count_is_unread",
+    "a_list_that_is_not_whole_keeps_its_word",
+    "a_list_of_several_pages_is_counted_once_and_whole",
+    "a_count_past_every_list_is_cut",
     // A ticket's text and its last edit from one answer, and the marked
     // search over edited texts: no recording of the document exists.
     "a_tickets_text_and_its_last_edit_are_of_one_moment",
@@ -1737,7 +1746,7 @@ fn replay_history() -> Keys {
 }
 
 /// Ticket `no` at depth cut: the issue's rest read (`issues.get`), then
-/// what stands beside it (`IssueFirst`, the number, no cursor), each
+/// what stands beside it (`IssueFirstCounted`, the number, no cursor), each
 /// its recorded exchange.
 fn replay_one_ticket(no: u32) -> (wit_site::Ticket, Keys) {
     let (got, keys) = replayed(

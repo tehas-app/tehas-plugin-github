@@ -656,6 +656,8 @@
           "events",
           "renames",
           "closes",
+          "issueDependenciesSummary",
+          "subIssuesSummary",
           "mentions",
           "files",
           "userContentEdits",

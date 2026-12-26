@@ -122,11 +122,14 @@ fn site_of(
         let page_info = |more: bool, end: Option<String>| serde_json::json!({"hasNextPage": more, "endCursor": end});
         let number = || words["number"].as_str().unwrap().parse::<u64>().unwrap();
         match name.as_str() {
-            "OpenWorkChanges" | "BoardTargetClosers" | "BoardClosedClosers" | "ClosedSince" => {
+            "OpenWorkChangesCounted"
+            | "BoardTargetClosersCounted"
+            | "BoardClosedClosersCounted"
+            | "ClosedSince" => {
                 let (state, mark, page, size) = match name.as_str() {
-                    "OpenWorkChanges" => ("OPEN", "cursor", 25, 10),
-                    "BoardTargetClosers" => ("OPEN", "after", 50, 10),
-                    "BoardClosedClosers" => ("CLOSED", "after", 25, 10),
+                    "OpenWorkChangesCounted" => ("OPEN", "cursor", 25, 10),
+                    "BoardTargetClosersCounted" => ("OPEN", "after", 50, 10),
+                    "BoardClosedClosersCounted" => ("CLOSED", "after", 25, 10),
                     _ => ("CLOSED", "cursor", 50, 20),
                 };
                 let rows = kept.entry(name).or_insert_with(|| all_rows(state, size));
@@ -138,7 +141,7 @@ fn site_of(
                     end.as_deref(),
                 ))
             }
-            "OpenWorkChangesNotes" => {
+            "OpenWorkChangesNotesCounted" => {
                 let rows = kept.entry(name).or_insert_with(|| all_rows("OPEN", 10));
                 for row in rows.iter_mut() {
                     row["comments"] = notes_conn(Vec::new(), 0, false, None);
@@ -162,9 +165,11 @@ fn site_of(
                         .into_bytes(),
                 )
             }
-            "WorkItems" => super::super::work_items::GitHub::of_closers(request, |no, every| {
-                tickets.contains(&no).then(|| first(no, every, 20))
-            }),
+            "WorkItemsCounted" => {
+                super::super::work_items::GitHub::of_closers(request, |no, every| {
+                    tickets.contains(&no).then(|| first(no, every, 20))
+                })
+            }
             "OneTicketNotes" => {
                 let window = notes_conn(vec![a_note(900, "a note")], 1, false, None);
                 sent(twin_answer(number(), window))
@@ -864,7 +869,11 @@ fn the_open_changes_take_nothing_from_the_other_questions() {
             .iter()
             .position(|name| name == "OpenPulls")
             .expect("asked");
-        let own_parts = ["OneTicketNotes", "IssueEventsLast", "OpenWorkChanges"];
+        let own_parts = [
+            "OneTicketNotes",
+            "IssueEventsLast",
+            "OpenWorkChangesCounted",
+        ];
         assert!(
             !names[first..]
                 .iter()
@@ -982,7 +991,8 @@ fn a_read_keeps_its_bound_of_requests_with_every_ticket_cut() {
         world::ChangeStates::All,
     ];
     // The page is too large as it is, so it is asked again smaller.
-    let large: Instead = |name, _| (name == "OpenWorkChanges").then_some(Err(Error::TooLarge));
+    let large: Instead =
+        |name, _| (name == "OpenWorkChangesCounted").then_some(Err(Error::TooLarge));
     for read in &BOARD_READS {
         let (one, several) = (read.0 == "board.work_item", read.0 == "board.work_items");
         for (tickets, instead) in [(1, AS_IT_IS), (40, AS_IT_IS), (40, large), (160, AS_IT_IS)] {
@@ -1365,9 +1375,9 @@ fn a_failure_behind_the_question_is_the_word_of_each_short_ticket() {
     // The second question of three tickets has no answer, so nothing further
     // is asked.
     let gone_before: Instead =
-        |name, at| (name == "WorkItems" && at == 1).then(|| answered(401, &[], b"{}"));
+        |name, at| (name == "WorkItemsCounted" && at == 1).then(|| answered(401, &[], b"{}"));
     let away: Instead =
-        |name, at| (name == "WorkItems" && at == 1).then(|| answered(502, &[], b""));
+        |name, at| (name == "WorkItemsCounted" && at == 1).then(|| answered(502, &[], b""));
     let mut pulls = forks(30, 7);
     pulls.push(pull(900, "OPEN", OWN, &closing_last(7, 60)));
     pulls.push(pull(4, "OPEN", OWN, &[8]));
@@ -1391,14 +1401,15 @@ fn a_failure_behind_the_question_is_the_word_of_each_short_ticket() {
 /// ticket is cut, alone, and the log names it.
 #[test]
 fn ten_tickets_too_large_together_leave_one_page_for_the_open_changes() {
-    let large: Instead = |name, at| (name == "WorkItems" && at < 3).then_some(Err(Error::TooLarge));
+    let large: Instead =
+        |name, at| (name == "WorkItemsCounted" && at < 3).then_some(Err(Error::TooLarge));
     for (count, whole) in [(98, true), (99, false)] {
         let mut pulls = forks(count, 7);
         pulls.push(pull(900, "OPEN", OWN, &[7]));
         pulls.push(pull(4, "OPEN", OWN, &[8]));
         let (told, asked) = ten_together(pulls, large);
         let lines = ticket_lines();
-        assert_eq!(times(&asked, "WorkItems"), 13);
+        assert_eq!(times(&asked, "WorkItemsCounted"), 13);
         assert_eq!(times(&asked, "OpenPulls"), 1);
         match &told[0] {
             Ok(given) => assert!(whole && given[0] == 900, "{count}: {given:?}"),

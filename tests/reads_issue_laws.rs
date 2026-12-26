@@ -1245,11 +1245,14 @@ fn comments_of_another_issue_are_inconsistent_and_read_twice() {
 fn a_ticket_at_depth_cut_is_the_issue_and_what_stands_beside_it() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", recorded("issue-first-20.json"));
+        .with(
+            "IssueFirstCounted",
+            recorded("../counted/reads_issue/issue-first-20.json"),
+        );
     let key = wit::TicketKey::Number("20".to_string());
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let t = reads_issue::ticket(&mut host, &key, &depth, None).expect("the ticket");
-    assert_eq!(host.operations(), vec!["issues.get", "IssueFirst"]);
+    assert_eq!(host.operations(), vec!["issues.get", "IssueFirstCounted"]);
     assert_eq!(host.asked[0].1, number("20"));
     // A read of one ticket gives its text whole at the cut depth too.
     let site: serde_json::Value = serde_json::from_slice(&recorded("issues-get-20.json")).unwrap();
@@ -1317,11 +1320,11 @@ fn a_ticket_at_depth_cut_is_the_issue_and_what_stands_beside_it() {
 
 #[test]
 fn a_tickets_marks_hold_the_ids_the_answer_gives() {
-    let mut first = json("issue-first-20.json");
+    let mut first = json("../counted/reads_issue/issue-first-20.json");
     first["data"]["repository"]["issue"]["number"] = 7.into();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("IssueFirst", first.to_string().into_bytes());
+        .with("IssueFirstCounted", first.to_string().into_bytes());
     let key = wit::TicketKey::Number("7".to_string());
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let t = reads_issue::ticket(&mut host, &key, &depth, None).expect("the ticket");
@@ -1361,29 +1364,29 @@ fn a_ticket_with_a_window_of_history_is_refused_before_any_request() {
 fn a_ticket_beside_another_issue_is_inconsistent_and_a_cut_list_is_cut() {
     let key = wit::TicketKey::Number("20".to_string());
     let cut = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
-    let mut other = json("issue-first-20.json");
+    let mut other = json("../counted/reads_issue/issue-first-20.json");
     other["data"]["repository"]["issue"]["number"] = 21.into();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", other.to_string().into_bytes());
+        .with("IssueFirstCounted", other.to_string().into_bytes());
     inconsistent(reads_issue::ticket(&mut host, &key, &cut, None));
 
-    let mut more = json("issue-first-20.json");
+    let mut more = json("../counted/reads_issue/issue-first-20.json");
     more["data"]["repository"]["issue"]["mentions"]["pageInfo"]["hasNextPage"] = true.into();
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", more.to_string().into_bytes());
+        .with("IssueFirstCounted", more.to_string().into_bytes());
     assert_eq!(
         reads_issue::ticket(&mut host, &key, &cut, None).err(),
         Some(Outcome::Unread(Unread::Cut))
     );
 
     for (total, word) in [(9, Unread::Cut), (3, Unread::Inconsistent)] {
-        let mut counted = json("issue-first-20.json");
+        let mut counted = json("../counted/reads_issue/issue-first-20.json");
         counted["data"]["repository"]["issue"]["mentions"]["totalCount"] = total.into();
         let mut host = Fake::default()
             .with("issues.get", recorded("issues-get-20.json"))
-            .with("IssueFirst", counted.to_string().into_bytes());
+            .with("IssueFirstCounted", counted.to_string().into_bytes());
         assert_eq!(
             reads_issue::ticket(&mut host, &key, &cut, None).err(),
             Some(Outcome::Unread(word)),
@@ -1394,20 +1397,20 @@ fn a_ticket_beside_another_issue_is_inconsistent_and_a_cut_list_is_cut() {
     let none = br#"{"data":{"repository":{"databaseId":7001,"issue":null}},"errors":[{"type":"NOT_FOUND","path":["repository","issue"],"message":"no issue"}]}"#;
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", none.to_vec());
+        .with("IssueFirstCounted", none.to_vec());
     assert_eq!(
         reads_issue::ticket(&mut host, &key, &cut, None).err(),
         Some(Outcome::NotFound)
     );
 
-    let mut no_parent = json("issue-first-20.json");
+    let mut no_parent = json("../counted/reads_issue/issue-first-20.json");
     no_parent["data"]["repository"]["issue"]
         .as_object_mut()
         .expect("an object")
         .remove("parent");
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", no_parent.to_string().into_bytes());
+        .with("IssueFirstCounted", no_parent.to_string().into_bytes());
     malformed(reads_issue::ticket(&mut host, &key, &cut, None));
 }
 
@@ -3693,7 +3696,7 @@ fn the_latest_release_tells_a_site_with_none_from_a_site_not_there() {
 /// The one question's answer of issue `n`, holding nothing beside it.
 fn beside_body(n: u64) -> Vec<u8> {
     format!(
-        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":{n},"parent":null,"closes":{{"nodes":[]}},"blockedBy":{{"totalCount":0,"nodes":[]}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}},"mentions":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}}}}}}}}}}"#
+        r#"{{"data":{{"repository":{{"databaseId":7001,"issue":{{"number":{n},"parent":null,"closes":{{"nodes":[]}},"issueDependenciesSummary":{{"blockedBy":0}},"blockedBy":{{"totalCount":0,"nodes":[]}},"subIssuesSummary":{{"total":0,"completed":0}},"subIssues":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}},"mentions":{{"totalCount":0,"pageInfo":{{"hasNextPage":false}},"nodes":[]}}}}}}}}}}"#
     )
     .into_bytes()
 }
@@ -3701,7 +3704,7 @@ fn beside_body(n: u64) -> Vec<u8> {
 /// The work item judges the issue's 404 as the ticket does, answers
 /// none of what the queue page does not read, and holds the question's
 /// answer to the number asked: a repository the site holds not is
-/// `Forbidden` with the read refused; an `IssueFirst` of another number
+/// `Forbidden` with the read refused; an `IssueFirstCounted` of another number
 /// is `Unread(Inconsistent)`; a pull request is `NotFound`; a key that
 /// is no number refuses with no request.
 #[test]
@@ -3727,13 +3730,13 @@ fn a_work_item_judges_absence_holds_nothing_more_and_keeps_its_number() {
 
     let mut fake = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("IssueFirst", beside_body(21));
+        .with("IssueFirstCounted", beside_body(21));
     assert_eq!(
         reads_issue::work_item(&mut fake, &key).unwrap_err(),
         Outcome::Unread(Unread::Inconsistent),
         "the question answered another issue"
     );
-    assert_eq!(fake.operations(), ["issues.get", "IssueFirst"]);
+    assert_eq!(fake.operations(), ["issues.get", "IssueFirstCounted"]);
 
     let mut fake = Fake::default().with("issues.get", recorded("issues-get-30-pull.json"));
     assert_eq!(
@@ -3774,7 +3777,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("IssueFirst", beside_body(7));
+        .with("IssueFirstCounted", beside_body(7));
     let t = reads_issue::ticket(
         &mut host,
         &wit::TicketKey::Number("7".to_string()),
@@ -3789,7 +3792,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
     );
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-20.json"))
-        .with("IssueFirst", beside_body(20));
+        .with("IssueFirstCounted", beside_body(20));
     let t = reads_issue::ticket(
         &mut host,
         &wit::TicketKey::Number("20".to_string()),
@@ -3809,7 +3812,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
         .remove("author_association");
     let mut host = Fake::default()
         .with("issues.get", silent.to_string().into_bytes())
-        .with("IssueFirst", beside_body(20));
+        .with("IssueFirstCounted", beside_body(20));
     let t = reads_issue::ticket(
         &mut host,
         &wit::TicketKey::Number("20".to_string()),
@@ -3826,7 +3829,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
     odd["author_association"] = "SURPRISED".into();
     let mut host = Fake::default()
         .with("issues.get", odd.to_string().into_bytes())
-        .with("IssueFirst", beside_body(20));
+        .with("IssueFirstCounted", beside_body(20));
     let t = reads_issue::ticket(
         &mut host,
         &wit::TicketKey::Number("20".to_string()),
@@ -3847,7 +3850,7 @@ fn a_ticket_digest_answers_the_authors_standing_from_the_word() {
 fn the_work_item_digest_carries_the_authors_standing() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7.json"))
-        .with("IssueFirst", beside_body(7));
+        .with("IssueFirstCounted", beside_body(7));
     let item = reads_issue::work_item(&mut host, &wit::TicketKey::Number("7".to_string()))
         .expect("the item");
     assert_eq!(

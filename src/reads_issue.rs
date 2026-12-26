@@ -42,7 +42,7 @@ pub const NOTES: &str = "tickets.notes";
 pub const ISSUE_TEXT: &str = "IssueText";
 
 /// What stands beside a ticket, one persisted question.
-pub const ISSUE_FIRST: &str = "IssueFirst";
+pub const ISSUE_FIRST: &str = "IssueFirstCounted";
 
 /// The read of one comment by its REST number.
 pub const COMMENT_GET: &str = "comments.get";
@@ -1351,7 +1351,7 @@ fn comments_from<A: Ask>(
 
 /// The ticket read, as the factory's (`ticket.rs`, `GitHub::ticket`):
 /// the issue's rest read for its digest, text, assignees and close, and
-/// one question (`IssueFirst`) for what stands beside them: its parent,
+/// one question (`IssueFirstCounted`) for what stands beside them: its parent,
 /// the closer of its newest close, what it waits on, its parts and the
 /// changes that name it, each whole in that one answer.
 ///
@@ -1449,7 +1449,7 @@ fn ticket_of(
 /// The state, marks and labels stand as the one answer gave them, and
 /// what stands beside the ticket stands as the read that holds it gives
 /// it: the rest answer names no parent of an issue, and the question
-/// that asks one (`IssueFirst`) stands beside the ticket reads alone.
+/// that asks one (`IssueFirstCounted`) stands beside the ticket reads alone.
 /// GitHub has no priority: every ticket is `Normal`; the revision is the
 /// sum of the title and the body as GitHub holds them, markers in, and
 /// `updated` is the time it last changed (the factory's `tickets.rs`
@@ -2104,7 +2104,7 @@ pub fn latest_release<A: Ask>(host: &mut A) -> Result<Option<wit_site::Release>,
 /// The board's work item of one ticket, as the queue page reads each of
 /// its items (`reads_graphql::open_work`) and the ticket read reads the
 /// ticket: the issue's rest read, its 404 judged for absence by the one
-/// repository read ([`visible_or`]); the one question (`IssueFirst`) for
+/// repository read ([`visible_or`]); the one question (`IssueFirstCounted`) for
 /// what stands beside the ticket, its answer held to the number asked;
 /// and where the issue changed since it was opened, its text and its last
 /// edit in one question (`IssueText`), unedited otherwise. The ask's shape is the export's

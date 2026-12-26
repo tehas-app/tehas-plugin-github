@@ -34,7 +34,7 @@ pub(crate) enum Carries {
     /// milestone words beside the component's stamp, and the walk
     /// keeps what the filter takes.
     ClosedWalk,
-    /// The open work page (`OpenWork`): every open ticket, no mark, no
+    /// The open work page (`OpenWorkCounted`): every open ticket, no mark, no
     /// kind and no target. Its `open` narrows nothing: the board's open
     /// work is open tickets alone, whatever `open` says.
     OpenWork,
@@ -1048,12 +1048,12 @@ pub(crate) fn delta_words(operation: &str, mut call: Call) -> (String, Call) {
     match operation {
         crate::reads_delta::DELTA_ISSUES => {
             move_words(&mut call, &[("since", "since"), ("cursor", "cursor")]);
-            ("DeltaIssues".to_string(), call)
+            ("DeltaIssuesCounted".to_string(), call)
         }
         crate::reads_delta::DELTA_ISSUES_PAGE => {
             let words = [("since", "since"), ("cursor", "cursor"), ("first", "first")];
             move_words(&mut call, &words);
-            ("DeltaIssuesPage".to_string(), call)
+            ("DeltaIssuesPageCounted".to_string(), call)
         }
         crate::reads_delta::DELTA_CHANGES => {
             move_words(&mut call, &[("after", "cursor")]);

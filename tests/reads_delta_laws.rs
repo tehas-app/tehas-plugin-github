@@ -195,7 +195,7 @@ fn issue_node(number: u64, updated: &str, text: &str, closed: Option<&str>) -> V
         "author": {"__typename": "User", "login": "octo-person", "databaseId": 101},
         "issueType": null, "milestone": null,
         "labels": {"totalCount": 0, "nodes": []}, "parent": null, "closedAt": closed,
-        "subIssues": parts(vec![], 0)})
+        "subIssuesSummary": {"total": 0, "completed": 0}, "subIssues": parts(vec![], 0)})
 }
 
 /// One page of the pull requests connection of the changes delta, with
@@ -331,6 +331,7 @@ fn the_ticket_delta_gives_each_ticket_its_parts_and_its_parent() {
     };
     let mut whole = issue_node(7, S1, "a", None);
     whole["subIssues"] = parts(vec![part(8, "OPEN"), part(9, "CLOSED")], 2);
+    whole["subIssuesSummary"] = json!({"total": 2, "completed": 1});
     whole["parent"] = json!({"number": 5, "repository": there});
     let mut child = issue_node(8, S2, "b", None);
     child["parent"] = json!({"number": 7, "repository": here});
@@ -380,6 +381,7 @@ fn the_ticket_delta_gives_each_ticket_its_parts_and_its_parent() {
     );
 
     whole["subIssues"] = parts((1..=100).map(|n| part(n, "OPEN")).collect(), 101);
+    whole["subIssuesSummary"] = json!({"total": 101, "completed": 0});
     assert_eq!(
         read(vec![whole]).err(),
         Some(Outcome::Unread(Unread::TooLarge))
@@ -533,7 +535,10 @@ fn an_answer_that_is_no_answer_is_the_ports_unread_word() {
 #[test]
 fn the_blueprint_delta_takes_issue_comments_and_reads_their_markers() {
     let mut host = Fake::default()
-        .with("deltas.issues", recorded("issues-7-open.json"))
+        .with(
+            "deltas.issues",
+            recorded("../counted/reads_delta/issues-7-open.json"),
+        )
         .with("deltas.comments", recorded("comments-on-7.json"));
     let delta = reads_delta::blueprints(&mut host, &mut Learnt::default(), &instance(), None, 5)
         .expect("the blueprints read");

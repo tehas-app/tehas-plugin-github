@@ -5,7 +5,7 @@
     "credential": "factory",
     "writes": 0,
     "operations": [
-      "WorkItems",
+      "WorkItemsCounted",
       "IssueEventsLast",
       "IssueEventsLastMoved",
       "OneTicketNotes",
@@ -19,7 +19,7 @@
     {
       "port": "board",
       "method": "work-items",
-      "operation": "WorkItems",
+      "operation": "WorkItemsCounted",
       "order": 722,
       "comment": [
         "Several tickets in one question; what one needs beside it is asked",

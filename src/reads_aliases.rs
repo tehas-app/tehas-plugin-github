@@ -1,5 +1,5 @@
 //! The aliased questions whose tickets fail each alone: `PartsSince` and
-//! `WorkItems` of the corpus, up to ten aliases of one project each. An error
+//! `WorkItemsCounted` of the corpus, up to ten aliases of one project each. An error
 //! the site gives under one alias is that ticket's own word and the
 //! others stand; what is wrong with the whole answer is the whole read's
 //! word, which the caller answers for every key.

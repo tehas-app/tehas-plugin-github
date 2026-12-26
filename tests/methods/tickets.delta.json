@@ -1,8 +1,8 @@
 {
   "name": "tickets.delta",
   "reads": [
-    "DeltaIssues",
-    "DeltaIssuesPage"
+    "DeltaIssuesCounted",
+    "DeltaIssuesPageCounted"
   ],
   "entry_rows": [
     "tickets.delta",

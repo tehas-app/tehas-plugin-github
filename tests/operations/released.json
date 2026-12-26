@@ -101,6 +101,32 @@
     },
     "v2.1.0-beta.2": {
       "IssueText": "59d8f791dccb88214d7d2750583be4a7d1ceb237bc703a12634eceba7152bd74"
+    },
+    "v2.1.0-beta.5": {
+      "BoardClosedClosersCounted": "d4e7aa0530d8766f3e4c7bfbdc5d08c82bc5118398b105822eca7b4330a6fc8b",
+      "BoardClosedCounted": "14719a1b0b143c0f49d85902b9b3bd131b3e4fd28dd2993bfbff8d931aca119b",
+      "BoardTargetClosersCounted": "b38f2bf9de238b7428808b94eab947874374b6f7a9d149fd71d1193a035d675e",
+      "BoardTargetCounted": "0f421057cabdf636270de111fe54b9a6206b5cf808c4783b7395645caa0aeff6",
+      "DeltaIssuesCounted": "bfb15f4b978c454d53c58c54ecccf48fe96058223c95c88ba92c503b51611ced",
+      "DeltaIssuesPageCounted": "3b966199cfbcccb96d1ad4f67d72d6c8bfbea63510283815323f0d2ee18d007e",
+      "IssueBlockersCounted": "df711188c490b38099fa16a7319fed8cde0f422757678ddb9e7dadbe92c9db86",
+      "IssueFirstCounted": "df5aa0ddc9fd6532a3c964fb3193844ff96d806cb0f88ddf2db56c3d54f71bbf",
+      "IssueFirstLastCounted": "ce5fb0d66cb9409beff1e47e8e1c1a6fe6658747857d068820b64c3fbd3639a8",
+      "IssueFirstWholeCounted": "f9a4bb8a8c58c37feb6e0107eb6e7f932c8759df3c8bc2a78210aae65882647d",
+      "IssuePartsCounted": "038b629d32e1eb0bbacbe31499225e335ac35625addce7a33e4f76814d13133b",
+      "OpenWorkChangesCounted": "e3bac8ae2505e5be30232fe71beba8b0ca083e899259d7b0408cf93e2b4465ac",
+      "OpenWorkChangesNotesCounted": "e9cd536875c8760b205cc5e8607042aaf98839cfbfc8c1ce98f190a9a4b8d31b",
+      "OpenWorkCounted": "6933a5540a00c303e488357008803a8385f090f46cce558cdd3381b2652011c5",
+      "OpenWorkEventsChangesCounted": "597fc38f3c3f9bb5bb6ccd6e62e06c955b6184c3e9724825980d6a365ea8f645",
+      "OpenWorkEventsChangesMovedCounted": "ee004da6cbe0f8104a6d4ec001a92513d8774b439f0f6fd482fab4afb136047b",
+      "OpenWorkEventsChangesNotesCounted": "68e41331e4bdafab619660837b583a16e0369fd64b8155087d6574457b1625f1",
+      "OpenWorkEventsChangesNotesMovedCounted": "e80b98f57ba40212ea7b3a49572ccfca42ec6c9ceb3d572bfec86a7008ce7b57",
+      "OpenWorkEventsCounted": "fe454552e3011815d497532d4e1fb56394526b54313b1e8a9fc3fbdbfa667356",
+      "OpenWorkEventsMovedCounted": "89084c96459c474b7e1339fe416b8213b3fba59a9d0e39e0dabd931c80de874a",
+      "OpenWorkEventsNotesCounted": "a5ea285f60c4d3188fa1df2f54b65f3e0e0d675b6b276637d6596825a6719eda",
+      "OpenWorkEventsNotesMovedCounted": "32c552c664dcbe8716d4b1e90f9bd4276fbc128a3c505fe711c519681c65ad26",
+      "OpenWorkNotesCounted": "e9a9636c5a19516cf956d94d1d0aa009faa95ad53db9c2b262712e12ab321867",
+      "WorkItemsCounted": "0d2a7d414a0805f5641f06197bb973e144422564eadd9a1f8e81de052c50c4d4"
     }
   }
 }

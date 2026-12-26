@@ -65,12 +65,12 @@ pub const PULL_EVENTS: &str = "PullEvents";
 /// The whole window's first page, asked beside the ticket digest: the
 /// forward document, its history page riding the host's null cursor, the
 /// walk carrying the mark from there.
-pub const ISSUE_FIRST_WHOLE: &str = "IssueFirstWhole";
+pub const ISSUE_FIRST_WHOLE: &str = "IssueFirstWholeCounted";
 
 /// The last window's first page, asked beside the ticket digest: the
 /// back document, its history page riding the host's null cursor, the
 /// walk carrying the mark from there.
-pub const ISSUE_FIRST_LAST: &str = "IssueFirstLast";
+pub const ISSUE_FIRST_LAST: &str = "IssueFirstLastCounted";
 
 /// Items a page: what one page of these documents holds at most.
 const PAGE: usize = 100;
@@ -480,7 +480,7 @@ pub const WHOLE_PAGES: usize = 97;
 type Onward<E> = (u64, Got<(Vec<E>, Option<String>)>);
 
 /// One page of a ticket's history read forward (`IssueEvents`, and the
-/// first page beside the ticket's digest, `IssueFirstWhole`).
+/// first page beside the ticket's digest, `IssueFirstWholeCounted`).
 fn history_on(body: &[u8]) -> Got<Onward<Walked>> {
     let (number, page) = reads_graphql::history_numbered(body)?;
     Ok((number, page.map(|page| (page.events, page.next))))

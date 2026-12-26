@@ -194,6 +194,46 @@ TWINS: dict[str, tuple[str, list[tuple[str, str]]]] = {
 ALONE = {"PullByNumber": "PullsByNumberViewerBodies", "BodyHistory": "BodiesHistory"}
 
 
+class Counted(unittest.TestCase):
+    """GitHub leaves a blocker or a part of a repository the token may not see
+    out of the list and out of the list's count, and only the summary beside
+    the list counts it. The documents that end in Counted ask that summary;
+    each is the one without that end, which stays for the hosts that know
+    it."""
+
+    SUMMARIES = (
+        (" blockedBy(", " issueDependenciesSummary { blockedBy } blockedBy("),
+        (" subIssues(", " subIssuesSummary { total completed } subIssues("),
+    )
+
+    def setUp(self) -> None:
+        operations = json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]
+        self.texts: dict[str, str] = {op["name"]: op["text"] for op in operations}
+        mapping = json.loads(ROUTES.read_text(encoding="utf-8"))
+        self.routes = {r["operation"]: r for r in mapping["routes"]}
+        self.asked = {op for entry in mapping["methods"].values() for op in entry["operations"]}
+
+    def test_every_document_with_such_a_list_has_one_that_counts(self) -> None:
+        listing = {n for n, t in self.texts.items() if any(plain in t for plain, _ in self.SUMMARIES)}
+        counting = {n for n in listing if n.endswith("Counted")}
+        self.assertEqual({n.removesuffix("Counted") for n in counting}, listing - counting)
+        self.assertGreater(len(counting), 20)
+        for name in counting:
+            with self.subTest(name):
+                older = name.removesuffix("Counted")
+                want = self.texts[older].replace(f"query {older}(", f"query {name}(")
+                for plain, beside in self.SUMMARIES:
+                    want = want.replace(plain, beside)
+                self.assertEqual(self.texts[name], want)
+                route = {k: v for k, v in self.routes[name].items() if k != "operation"}
+                self.assertEqual(route, {k: v for k, v in self.routes[older].items() if k != "operation"})
+
+    def test_no_method_asks_the_list_without_the_count(self) -> None:
+        plain = {n.removesuffix("Counted") for n in self.texts if n.endswith("Counted")}
+        self.assertEqual(plain & self.asked, set())
+        self.assertEqual({f"{n}Counted" for n in plain} - self.asked, set())
+
+
 class Twins(unittest.TestCase):
     """A question asked smaller asks the fields of the one it stands for:
     what one leaves out would be missing from an answer with no word of it."""
@@ -239,9 +279,11 @@ class Twins(unittest.TestCase):
 
     def test_every_document_with_a_twin_is_held(self) -> None:
         held = {*TWINS, *ALONE, "IssueCommentEditsPage"}
-        queue = {name for name in self.texts if name.startswith("OpenWork")}
+        # One that ends in Counted is held to the one without (Counted).
+        texts = {name for name in self.texts if not name.endswith("Counted")}
+        queue = {name for name in texts if name.startswith("OpenWork")}
         self.assertEqual({standing for standing, _ in TWINS.values()} & queue, queue - held)
-        paged = {name for name in self.texts if name.endswith("Page") or (name in queue and "Notes" in name)}
+        paged = {name for name in texts if name.endswith("Page") or (name in queue and "Notes" in name)}
         self.assertEqual(paged - held, set())
 
 
@@ -448,7 +490,8 @@ class Standing(unittest.TestCase):
         self.assertEqual(missing, [], f"digest documents without the standing ask: {missing}")
 
     def test_only_the_digest_documents_and_the_pulls_ask_it(self) -> None:
-        asking = {n for n, t in self.by_name.items() if "authorAssociation" in t}
+        # One that ends in Counted asks what the one without asks (Counted).
+        asking = {n.removesuffix("Counted") for n, t in self.by_name.items() if "authorAssociation" in t}
         self.assertEqual(asking, self.DIGEST_FILLING | self.PULLS, "the asking set moved")
 
 
