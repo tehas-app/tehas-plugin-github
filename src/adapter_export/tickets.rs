@@ -527,7 +527,7 @@ impl wit_site::GuestTickets for Tickets {
     /// page
     /// ([`notes_back`](crate::reads_windows::notes_back)): the key is
     /// then a number like the count's. The edited notes carry their
-    /// editors, by [`fill_editors`].
+    /// editors, by [`with_editors`].
     fn notes(
         &self,
         key: wit_site::TicketKey,
@@ -540,25 +540,20 @@ impl wit_site::GuestTickets for Tickets {
                 port: "tickets",
                 caller: self.caller.clone(),
             };
-            let answer = host
-                .ask(
+            let last = |host: &mut IssueAsk| {
+                let answer = host.ask(
                     crate::reads_rest::issue::ISSUES_GET,
                     notes_count_call(number),
-                )
-                .map_err(|outcome| self.recorded("tickets", outcome))?;
-            let issue = crate::reads_rest::issue::read_issue(number, &answer.body)
-                .map_err(|outcome| self.recorded("tickets", outcome))?;
-            let (mut items, more) = crate::reads_windows::notes_back(
-                &mut host,
-                crate::reads_rest::issue::NOTES,
-                number,
-                issue.comments,
-                wanted as usize,
-            )
-            .map_err(|outcome| self.recorded("tickets", outcome))?;
-            fill_editors(&mut host, number, &mut items)
-                .map_err(|outcome| self.recorded("tickets", outcome))?;
-            return Ok(wit_site::TookComment { items, more });
+                )?;
+                let issue = crate::reads_rest::issue::read_issue(number, &answer.body)?;
+                let operation = crate::reads_rest::issue::NOTES;
+                let (count, wanted) = (issue.comments, wanted as usize);
+                crate::reads_windows::notes_back(host, operation, number, count, wanted)
+                    .map(|(items, more)| wit_site::TookComment { items, more })
+            };
+            let took = last(&mut host).map_err(|outcome| self.recorded("tickets", outcome))?;
+            return with_editors(&mut host, number, took, |host| last(host).ok())
+                .map_err(|outcome| self.recorded("tickets", outcome));
         }
         let bound = self.whole_window("tickets", &window)?;
         let walked = match self.notes_walked(&key, bound) {
@@ -567,8 +562,9 @@ impl wit_site::GuestTickets for Tickets {
             }
             other => other,
         };
-        let mut items = match walked {
-            Ok(items) => items,
+        let whole = |items| wit_site::TookComment { items, more: false };
+        let took = match walked {
+            Ok(items) => whole(items),
             Err(NotesStopped::Rule(outcome)) => return Err(self.recorded("tickets", outcome)),
             Err(NotesStopped::Asked(outcome)) => return Err(outcome),
         };
@@ -578,11 +574,12 @@ impl wit_site::GuestTickets for Tickets {
                     port: "tickets",
                     caller: self.caller.clone(),
                 };
-                fill_editors(&mut host, number, &mut items)
-                    .map_err(|outcome| self.recorded("tickets", outcome))?;
+                let again = |_: &mut IssueAsk| self.notes_walked(&key, bound).ok().map(whole);
+                return with_editors(&mut host, number, took, again)
+                    .map_err(|outcome| self.recorded("tickets", outcome));
             }
         }
-        Ok(wit_site::TookComment { items, more: false })
+        Ok(took)
     }
 
     /// The whole edit history of the one comment, oldest first. The id
@@ -1243,12 +1240,15 @@ fn notes_count_call(number: u64) -> Call {
 /// ([`issue::ask_comment_edits`]) these two are the read's failure
 /// instead. A note that the walk to the end of the list does not meet, and
 /// every note of an issue that is gone, keeps its edit time with no editor
-/// named at any size.
+/// named at any size. So does one whose answered edit is not the edit of the
+/// text the page gave ([`issue::last_edit`]): an editor is never told with
+/// words that are not theirs.
 fn fill_editors(
     host: &mut IssueAsk,
     number: u64,
     items: &mut [wit_site::Comment],
-) -> Result<(), Outcome> {
+) -> Result<Filled, Outcome> {
+    let mut filled = Filled::Whole;
     let mut waiting: std::collections::BTreeMap<u64, usize> = items
         .iter()
         .enumerate()
@@ -1262,29 +1262,71 @@ fn fill_editors(
     let mut rung = 0usize;
     for _page in 1..=EDITS_PAGES {
         if waiting.is_empty() {
-            return Ok(());
+            return Ok(filled);
         }
         let page = issue::ask_comment_edits(host, number, cursor.as_deref(), &mut rung)
             .and_then(|a| crate::reads_graphql::edits_page(&a.body).map_err(Outcome::Unread));
         let page = match page {
             Ok(Some(page)) => page,
             Err(outcome) if rung > 0 => return Err(outcome),
-            Ok(None) | Err(_) => return Ok(()),
+            Ok(None) | Err(_) => return Ok(Filled::Unanswered),
         };
         for node in &page.nodes {
-            if let Some(at) = waiting.remove(&node.id) {
-                items[at].editor = node.editor.clone();
+            let Some(item) = waiting.remove(&node.id).map(|at| &mut items[at]) else {
+                continue;
+            };
+            let updated = item.edited.unwrap_or(item.created);
+            match issue::last_edit(node, updated, item.raw.as_deref()) {
+                issue::LastEdit::By(editor, _) => item.editor = Some(editor),
+                issue::LastEdit::Suspect => filled = Filled::Unmatched,
+                issue::LastEdit::Never | issue::LastEdit::Refused => {}
             }
         }
         match page.next.filter(|_| page.more) {
             Some(next) => cursor = Some(next),
-            None => return Ok(()),
+            None => return Ok(filled),
         }
     }
-    match rung > 0 && !waiting.is_empty() {
-        true => Err(Outcome::Unread(Unread::Cut)),
-        false => Ok(()),
+    match (rung > 0, waiting.is_empty()) {
+        (true, false) => Err(Outcome::Unread(Unread::Cut)),
+        (false, false) => Ok(Filled::Unanswered),
+        (_, true) => Ok(filled),
     }
+}
+
+/// How the walk of [`fill_editors`] ended.
+#[derive(PartialEq)]
+enum Filled {
+    /// Every note it met is answered.
+    Whole,
+    /// A note's text and its answered edit do not agree.
+    Unmatched,
+    /// A question had no answer, or pages were left.
+    Unanswered,
+}
+
+/// The notes read, each edited one with its editor ([`fill_editors`]). Where
+/// an answered edit is not the one of the text its page gave, the notes are
+/// read once more by `again` and their editors asked once more, so an edit
+/// between the two questions is told with its own editor. What does not agree
+/// even then stays as the page gave it, edited at its time with no editor
+/// named. Where asking again has no answer, the first one stands.
+fn with_editors(
+    host: &mut IssueAsk,
+    number: u64,
+    mut took: wit_site::TookComment,
+    again: impl FnOnce(&mut IssueAsk) -> Option<wit_site::TookComment>,
+) -> Result<wit_site::TookComment, Outcome> {
+    if fill_editors(host, number, &mut took.items)? != Filled::Unmatched {
+        return Ok(took);
+    }
+    let Some(mut fresh) = again(host) else {
+        return Ok(took);
+    };
+    Ok(match fill_editors(host, number, &mut fresh.items)? {
+        Filled::Unanswered => took,
+        Filled::Whole | Filled::Unmatched => fresh,
+    })
 }
 
 /// The tickets carrying the mark, in list order: the list read page by

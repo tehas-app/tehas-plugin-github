@@ -2323,8 +2323,8 @@ fn the_changes_of_a_named_account_stand_beside_anothers_of_many_labels() {
 }
 
 /// The delta of the changes answers the changes beside one of fifty one
-/// links whose question is refused: those before it, and with the next call
-/// those behind it.
+/// links whose question is refused: those before it and those behind it, and
+/// says that it is still to come.
 #[test]
 fn the_change_delta_stands_beside_one_of_many_links() {
     name_the_project();
@@ -2350,9 +2350,9 @@ fn the_change_delta_stands_beside_one_of_many_links() {
         Ok::<_, world::Outcome>((first, CodeHost::default().delta(from, 10)?))
     });
     let (first, second) = got.expect("the changes beside it");
-    assert_eq!(listed(&first.changes), ["1"]);
-    assert_eq!(listed(&second.changes), ["3"]);
-    assert!(first.more && !second.more);
+    assert_eq!(listed(&first.changes), ["1", "3"]);
+    assert!(second.changes.is_empty());
+    assert!(first.more && second.more);
 }
 
 /// The delta of the changes answers the changes beside one of
@@ -2966,8 +2966,13 @@ fn an_answer_of_links_that_does_not_add_up_leaves_the_change_out() {
         assert_eq!(links_read(&got), [("1", 1)], "answer {n}");
         assert_eq!(links_asked(&asked).len(), questions, "answer {n}");
         let told = crate::wit_shell::told_lines();
-        let why = "changes left out: 1 (the links could not be read this time: #2)";
-        assert!(told.iter().any(|line| line.contains(why)), "{n}: {told:?}");
+        // The page that ends the list before its count is read whole.
+        let why = match n {
+            7 => "GitHub counts more links than it gives",
+            _ => "the links could not be read this time",
+        };
+        let why = format!("changes left out: 1 ({why}: #2)");
+        assert!(told.iter().any(|line| line.contains(&why)), "{n}: {told:?}");
     }
 }
 

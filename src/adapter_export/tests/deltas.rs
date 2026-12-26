@@ -65,9 +65,19 @@ struct Held {
     links: Vec<(u64, u64)>,
     /// What the question for links is told in place of them, by its change.
     untold: Untold,
+    /// The changes that have so many links fewer than the site counts, and
+    /// whether those stand as null.
+    withheld: Vec<(u64, usize, bool)>,
+    /// What is told in place of an answer, by the place of its question in the
+    /// call.
+    broken: Untold,
+    /// Whether a change of the last seconds is held back, so that a call may
+    /// say more with nothing given and its place as it was.
+    holds_back: bool,
 }
 
-/// What answers the question for the links of a change in place of them.
+/// What answers a question in place of the site, by the number of its change
+/// or by its own.
 type Untold = Rc<dyn Fn(u64) -> Option<Result<Answer, Error>>>;
 
 /// Every page as it stands.
@@ -167,6 +177,33 @@ fn change_comment(id: usize, no: usize, text: &str, n: usize) -> Value {
     row
 }
 
+/// The comment `id` by `user` as the two deltas that read comments give it,
+/// once on an issue and once on a change.
+pub(super) fn comment_by(id: usize, user: &Value) -> [(&'static str, wit_site::Comment); 2] {
+    let alone = |mut row: Value| {
+        row["user"] = user.clone();
+        let mut held = pile(1, "a text", false);
+        held.comments = held_as(vec![row]);
+        held.read_for.set(None);
+        LEARNT.set(Default::default());
+        move |request: &Outbound| held.answer(&Rc::default(), request)
+    };
+    name_the_project();
+    let site = alone(comment(id, 1, "c", 5));
+    // As in [`on_one_connection`]: the first page has no `since`.
+    ANSWERING.with(|held| *held.borrow_mut() = Some(Box::new(site)));
+    let (issues, _) = through(Vec::new(), || Blueprints::default().delta(None, BOUND));
+    ANSWERING.with(|held| held.borrow_mut().take());
+    let site = alone(change_comment(id, 1, "c", 5));
+    let read = || CodeHost::default().delta(None, BOUND);
+    let (changes, _) = answering("code-host.delta", site, read);
+    let one = |mut given: Vec<(String, wit_site::Comment)>| given.pop().expect("a comment").1;
+    [
+        ("blueprints.delta", one(issues.expect("a delta").comments)),
+        ("code-host.delta", one(changes.expect("a delta").comments)),
+    ]
+}
+
 /// Each item beside the second it was last touched in.
 fn held_as(items: Vec<Value>) -> Vec<(String, String)> {
     let word = |item: &Value, name: &str| item[name].as_str().map(str::to_string);
@@ -195,6 +232,9 @@ fn pile(count: usize, text: &str, full: bool) -> Held {
         date: Some(date(80_000)),
         links: Vec::new(),
         untold: Rc::new(|_| None),
+        withheld: Vec::new(),
+        broken: Rc::new(|_| None),
+        holds_back: false,
     }
 }
 
@@ -221,6 +261,10 @@ impl Held {
             _ => (self.pace.1, self.one(request)),
         };
         let mut now = spent.get();
+        let (took, answer) = match (self.broken)(u64::from(now.requests)) {
+            Some(told) => (ENDED, told),
+            None => (took, answer),
+        };
         now.seconds += took;
         now.requests += 1;
         now.ended += u32::from(took == ENDED);
@@ -242,11 +286,18 @@ impl Held {
         }
         if name == "ChangeCloses" {
             let told = (self.untold)(number(words["number"].as_str().expect("a number")));
-            let took = told.as_ref().map_or(self.pace.0, |_| ENDED);
-            return (
-                took,
-                told.unwrap_or_else(|| links_site(request, 7, &self.links)),
-            );
+            let took = match &told {
+                Some(Ok(answer)) if answer.status == 200 => self.pace.0,
+                Some(_) => ENDED,
+                None => self.pace.0,
+            };
+            return (took, told.unwrap_or_else(|| self.links_of(request)));
+        }
+        if name == "PullByNumber" {
+            let no = words["number"].as_str().expect("a number");
+            let word = format!("\"number\":{no},");
+            let node = self.pulls.iter().find(|(_, node)| node.contains(&word));
+            return (self.pace.0, one_change(node.map(|(_, node)| node.as_str())));
         }
         let (list, all) = match name.starts_with("DeltaIssues") {
             true => ("issues", &self.issues),
@@ -287,6 +338,23 @@ impl Held {
             false => answered(200, &headers, body.as_bytes()),
         };
         (self.pace.0, answer)
+    }
+
+    /// The links of one change, without those the site withholds.
+    fn links_of(&self, request: &Outbound) -> Result<Answer, Error> {
+        let mut answer = links_site(request, 7, &self.links)?;
+        let no = number(question(request).1["number"].as_str().expect("a number"));
+        let mut body: Value = serde_json::from_slice(&answer.body).expect("an answer");
+        let links = &mut body["data"]["repository"]["pullRequest"]["closingIssuesReferences"];
+        if let Some((_, count, null)) = self.withheld.iter().find(|(one, ..)| *one == no) {
+            // A page that is null throughout is the first, any other the last.
+            let first = *null && *count == 100;
+            if links["pageInfo"]["hasNextPage"] == first {
+                without(&mut links["nodes"], *count, *null);
+            }
+        }
+        answer.body = body.to_string().into_bytes();
+        Ok(answer)
     }
 
     fn remarks(&self, request: &Outbound) -> (u32, Result<Answer, Error>) {
@@ -341,6 +409,27 @@ impl Held {
             None => answered(404, &[], b"{}"),
         }
     }
+}
+
+/// Takes the last `count` nodes of a page away, or leaves a null for each.
+fn without(nodes: &mut Value, count: usize, null: bool) {
+    let nodes = nodes.as_array_mut().expect("nodes");
+    nodes.truncate(nodes.len() - count);
+    if null {
+        nodes.extend(vec![Value::Null; count]);
+    }
+}
+
+/// The answer to the question for one change by its number, None where the
+/// site has none.
+fn one_change(node: Option<&str>) -> Result<Answer, Error> {
+    let errors = r#","errors":[{"type":"NOT_FOUND","path":["repository","s0"],"message":"none"}]"#;
+    let body = format!(
+        r#"{{"data":{{"viewer":{{"databaseId":1}},"repository":{{"databaseId":7,"s0":{}}}}}{}}}"#,
+        node.unwrap_or("null"),
+        if node.is_some() { "" } else { errors }
+    );
+    sent(body.into_bytes())
 }
 
 /// One delta as every law here reads it: its items and its comments by
@@ -1696,6 +1785,13 @@ struct Moving {
     /// How often each item was touched, which its title says.
     states: BTreeMap<usize, usize>,
     clock: Clock,
+    /// Whether some of the changes with many links are from forks.
+    forks: bool,
+    /// Whether the question for the links of a change has no answer.
+    untold: bool,
+    /// The text of each item in the state it stands in: a list is read many
+    /// times before one of them changes.
+    texts: RefCell<BTreeMap<usize, (i64, String)>>,
 }
 
 /// What the `date` of an answer of the site says.
@@ -1750,6 +1846,65 @@ impl Moving {
     /// Whether the change has more links than a list gives.
     fn is_long(no: usize) -> bool {
         no.is_multiple_of(6)
+    }
+
+    /// Whether the change is from a fork.
+    fn is_fork(&self, no: usize) -> bool {
+        self.forks && no.is_multiple_of(12)
+    }
+
+    /// Whether the question is for one change alone, and that from a fork.
+    fn is_of_a_fork(&self, request: &Outbound) -> bool {
+        if request.path != "/graphql" {
+            return false;
+        }
+        let (name, words) = question(request);
+        let alone = ["ChangeCloses", "PullByNumber"].contains(&name.as_str());
+        alone && self.is_fork(number(words["number"].as_str().expect("a number")) as usize)
+    }
+
+    /// The issues the page this question asks for goes past: they stand in
+    /// the second the page before it ended in, and are listed before that end.
+    fn passed_by(&self, request: &Outbound) -> BTreeMap<usize, i64> {
+        let cursor = |(name, words): (String, Value)| {
+            let issues = name.starts_with("DeltaIssues");
+            let word = words["cursor"].as_str().filter(|_| issues)?.to_string();
+            let (second, no) = word[1..].split_once('A')?;
+            Some((second.parse().ok()?, no.parse().ok()?))
+        };
+        let end: Option<(usize, usize)> = match request.path == "/graphql" {
+            true => cursor(question(request)),
+            false => None,
+        };
+        let of_it = |(no, at): (&usize, &usize)| {
+            let (second, last) = end?;
+            let before = self.place(*at, *no) < self.place(second, last);
+            (no % 2 == 1 && *at == second && before).then(|| (*no, self.state(*no)))
+        };
+        self.items.iter().filter_map(of_it).collect()
+    }
+
+    /// A change of the site as its list gives it, touched in this second.
+    fn change(&self, no: usize, second: usize) -> Value {
+        let mut node = match Moving::is_long(no) {
+            true => closing(pull(no, "b", false), 7, 68),
+            false => pull(no, "b", false),
+        };
+        node["isCrossRepository"] = self.is_fork(no).into();
+        node["title"] = format!("Item {}", self.states[&no]).into();
+        node["updatedAt"] = at(second).into();
+        node
+    }
+
+    /// Whether a change of its last seconds is held back, by the clock of its
+    /// answers.
+    fn holds_back(&self) -> bool {
+        let Clock::By(by) = self.clock else {
+            return false;
+        };
+        let sent = self.now as i64 + by;
+        let mut changes = self.items.iter().filter(|(no, _)| **no % 2 == 0);
+        changes.any(|(_, second)| *second as i64 >= sent - 1)
     }
 
     /// Some events, some of them in one second, and some in the second of
@@ -1809,8 +1964,16 @@ impl Moving {
     fn page(&self, request: &Outbound, strain: Strain) -> Result<Answer, Error> {
         let (name, words) = question(request);
         if name == "ChangeCloses" {
+            if self.untold {
+                return answered(502, &[], b"");
+            }
             let no = number(words["number"].as_str().expect("a number"));
             return links_site(request, 7, &[(no, 68)]);
+        }
+        if name == "PullByNumber" {
+            let no = number(words["number"].as_str().expect("a number")) as usize;
+            let node = self.items.get(&no).map(|second| self.change(no, *second));
+            return one_change(node.map(|node| node.to_string()).as_deref());
         }
         let issues = name.starts_with("DeltaIssues");
         let size = words["first"]
@@ -1836,22 +1999,16 @@ impl Moving {
         if page.len() > strain.items {
             return strain.refused(4);
         }
-        let node = |(second, no): &(usize, usize)| {
-            let mut node = match issues {
-                true => issue(*no, "b", false),
-                false if Moving::is_long(*no) => closing(pull(*no, "b", false), 7, 68),
-                false => pull(*no, "b", false),
-            };
-            node["title"] = format!("Item {}", self.states[no]).into();
-            node["updatedAt"] = at(*second).into();
-            node
-        };
-        let nodes: Vec<Value> = page.iter().map(node).collect();
+        let nodes: Vec<String> = page.iter().map(|(_, no)| self.text(*no)).collect();
+        let nodes = nodes.join(",");
         let end = page.last().map(|(second, no)| format!("K{second}A{no}"));
         let list = if issues { "issues" } else { "pullRequests" };
-        let body = json!({"data": {"repository": {"databaseId": 7, list: {
-            "totalCount": left.len(), "nodes": nodes,
-            "pageInfo": {"hasNextPage": left.len() > size, "endCursor": end}}}}});
+        let info = json!({"hasNextPage": left.len() > size, "endCursor": end});
+        let count = left.len();
+        let body = format!(
+            r#"{{"data":{{"repository":{{"databaseId":7,"{list}":{{
+            "totalCount":{count},"nodes":[{nodes}],"pageInfo":{info}}}}}}}}}"#
+        );
         let date = match self.clock {
             Clock::By(by) => date(self.now.checked_add_signed(by as isize).expect("a second")),
             Clock::None => String::new(),
@@ -1861,7 +2018,27 @@ impl Moving {
             Clock::None => &[],
             _ => &[("date", &date)],
         };
-        answered(200, headers, body.to_string().as_bytes())
+        answered(200, headers, body.as_bytes())
+    }
+
+    /// An item of the site as its list gives it.
+    fn text(&self, no: usize) -> String {
+        let (state, second) = (self.state(no), self.items[&no]);
+        let mut texts = self.texts.borrow_mut();
+        let (of, text) = texts.entry(no).or_default();
+        if *of != state {
+            let node = match no.is_multiple_of(2) {
+                true => self.change(no, second),
+                false => {
+                    let mut node = issue(no, "b", false);
+                    node["title"] = format!("Item {}", self.states[&no]).into();
+                    node["updatedAt"] = at(second).into();
+                    node
+                }
+            };
+            (*of, *text) = (state, node.to_string());
+        }
+        text.clone()
     }
 
     fn comments(&self, request: &Outbound, strain: Strain) -> Result<Answer, Error> {
@@ -1935,12 +2112,14 @@ const READS: [(&str, Read); 2] = [
 /// Reads a project in motion by many calls, small and large, on a site under
 /// strain that fails now and then and changes while it is read, until it is
 /// quiet. By then the last state of every item and comment is to be given,
-/// and no state twice. What is wrong is told in words.
-fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
+/// and no state twice. What is wrong is told in words, beside how many
+/// changes the log named to be asked for again that came in their last state.
+fn storm(seed: u64, lowest_first: bool) -> (Vec<String>, usize) {
     let mut dice = Dice(seed * 7919 + 12345);
     let mut site = Moving {
         now: 1000,
         lowest_first,
+        forks: true,
         ..Moving::default()
     };
     let events = 5 + dice.to(120);
@@ -1950,6 +2129,12 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
     let mut gave: [(Given, Given); 2] = Default::default();
     let mut wrong = Vec::new();
     name_the_project();
+    crate::wit_shell::told_lines();
+    let mut log = Vec::new();
+    // The issues touched between two pages of a call in the second the first
+    // ended in, and listed before that end. The read goes past them until
+    // they change again: tehas-app/tehas-plugin-github#406.
+    let passed: Rc<RefCell<BTreeMap<usize, i64>>> = Rc::default();
     let mut still = 0;
     for step in 0.. {
         let calm = step >= 60;
@@ -1988,8 +2173,11 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
                 false => usize::MAX,
             };
             let (race, fails) = (nth(35), nth(20));
+            // The questions for one change from a fork have no answer now.
+            let hushed = !calm && dice.hit(40);
             let own = RefCell::new(Dice(dice.next() | 1));
             let (world, asked) = (Rc::clone(&site), Cell::new(0));
+            let passes = Rc::clone(&passed);
             let answers = move |request: &Outbound| {
                 let no = asked.replace(asked.get() + 1);
                 if no >= fails {
@@ -1998,11 +2186,21 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
                 if no == race {
                     let mut own = own.borrow_mut();
                     let events = 1 + own.to(3);
+                    let before = world.borrow().passed_by(request);
                     world.borrow_mut().on(&mut own, events);
+                    let mut now = world.borrow().passed_by(request);
+                    now.retain(|no, state| before.get(no) != Some(state));
+                    passes.borrow_mut().extend(now);
                 }
-                world.borrow().answer(request, strain)
+                let world = world.borrow();
+                match hushed && world.is_of_a_fork(request) {
+                    true => answered(502, &[], b""),
+                    false => world.answer(request, strain),
+                }
             };
             let word = from[n].clone();
+            // One may be touched in the last seconds of the call too.
+            let before = site.borrow().holds_back();
             let got = match method {
                 "code-host.delta" => answering(method, answers, || read(word, bound)).0,
                 _ => {
@@ -2012,12 +2210,14 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
                     got
                 }
             };
+            log.extend(crate::wit_shell::told_lines());
             let Ok((items, comments, more, next)) = got else {
                 moved = true;
                 continue;
             };
             let stands = from[n].as_ref() == Some(&next);
-            if more && stands {
+            let holds = n == 1 && (before || site.borrow().holds_back());
+            if more && stands && !holds {
                 wrong.push(format!("seed {seed} {method}: more, and stands at {next}"));
             }
             moved |= more || !stands;
@@ -2037,12 +2237,34 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
     };
     let right =
         |had: &[i64], last: i64| had.last() == Some(&last) && had.is_sorted_by(|a, b| a < b);
+    let mut late = 0;
     for (n, (method, _)) in READS.into_iter().enumerate() {
         let own = |no: usize| (no % 2 == 1) == (n == 0);
         for (no, second) in site.items.iter().filter(|(no, _)| own(**no)) {
             let had = times(&gave[n].0, *no);
+            // One from a fork is left out where its links had no answer as
+            // often as they are asked for, and the log names it.
+            let word = format!("#{no}");
+            let named = |as_what: &str| {
+                log.iter()
+                    .flat_map(|line| line.split("; changes "))
+                    .filter(|part| part.contains(as_what))
+                    .any(|part| part.split([' ', ',', ')', ';']).any(|one| one == word))
+            };
+            let came = right(&had, site.state(*no));
+            late += usize::from(n == 1 && came && named("to be asked for again: "));
+            if n == 1 && site.is_fork(*no) && named("left out: ") {
+                if !had.is_sorted_by(|a, b| a < b) {
+                    wrong.push(format!("seed {seed}: change {no} twice: {had:?}"));
+                }
+                continue;
+            }
             // Of a blueprint only that it came is known.
-            if had.is_empty() || (n == 1 && !right(&had, site.state(*no))) {
+            let known = passed.borrow().get(no) == Some(&site.state(*no));
+            if n == 0 && had.is_empty() && known {
+                continue;
+            }
+            if had.is_empty() || (n == 1 && !came) {
                 wrong.push(format!(
                     "seed {seed} {method}: item {no} of {second}: {had:?}"
                 ));
@@ -2057,7 +2279,7 @@ fn storm(seed: u64, lowest_first: bool) -> Vec<String> {
             }
         }
     }
-    wrong
+    (wrong, late)
 }
 
 /// What is touched again while its list is read stands on two pages of it,
@@ -2120,14 +2342,17 @@ const SEEDS: u64 = 12;
 
 /// Many small projects by chance, in both orders of what stands in one
 /// second, with changes of many links and with events in the second a list is
-/// read in: the last state of each item and comment comes, and none twice.
+/// read in, and with questions for changes from a fork that have no answer
+/// for a time: the last state of each item and comment comes, and none twice.
 #[test]
 fn projects_in_motion_lose_nothing_and_give_nothing_twice() {
     for lowest_first in [true, false] {
-        let wrong: Vec<String> = (1..=SEEDS)
-            .flat_map(|seed| storm(seed, lowest_first))
-            .collect();
+        let (wrong, late): (Vec<_>, Vec<_>) =
+            (1..=SEEDS).map(|seed| storm(seed, lowest_first)).unzip();
+        let wrong = wrong.concat();
         assert!(wrong.is_empty(), "lowest first {lowest_first}: {wrong:#?}");
+        // Some of them came with a later read.
+        assert!(late.iter().sum::<usize>() > 0, "{late:?}");
     }
 }
 
@@ -2178,7 +2403,7 @@ struct Through {
 
 /// One call of the changes delta from the place `had` stands at, on a new
 /// connection. It takes no longer than a call may, and one that says more
-/// has moved its place.
+/// has moved its place, but where a change is held back.
 fn one_call(held: &Rc<Held>, had: &mut Through) -> Result<bool, wit_site::Outcome> {
     name_the_project();
     LEARNT.set(Default::default());
@@ -2188,7 +2413,20 @@ fn one_call(held: &Rc<Held>, had: &mut Through) -> Result<bool, wit_site::Outcom
     let (clock, from) = (Rc::clone(&spent), had.from.clone());
     let answers = move |request: &Outbound| site.answer(&clock, request);
     let read = || CodeHost::default().delta(from, BOUND);
-    let got = answering("code-host.delta", answers, read).0;
+    let (got, asked) = answering("code-host.delta", answers, read);
+    // What a cursor keeps of a change is in no question to the site.
+    let asked: Vec<String> = asked
+        .iter()
+        .map(|one| {
+            let body = one.body.as_deref().unwrap_or_default();
+            let words = (&one.path, &one.args, &one.query, &one.headers);
+            format!("{words:?} {}", String::from_utf8_lossy(body))
+        })
+        .collect();
+    for (number, tries) in kept_in(&had.from) {
+        let word = format!("{tries}{number:012}");
+        assert!(asked.iter().all(|one| !one.contains(&word)), "{asked:?}");
+    }
     had.spent.push(spent.get());
     had.log.extend(crate::wit_shell::told_lines());
     let got = got?;
@@ -2202,7 +2440,7 @@ fn one_call(held: &Rc<Held>, had: &mut Through) -> Result<bool, wit_site::Outcom
         .map(|(no, c)| (number(no), number(&c.id)));
     had.comments.extend(comments);
     assert!(
-        !got.more || had.from.as_ref() != Some(&got.next),
+        !got.more || held.holds_back || had.from.as_ref() != Some(&got.next),
         "stands still at {}",
         got.next
     );
@@ -2435,8 +2673,8 @@ fn a_change_of_the_repository_waits_where_its_links_have_no_answer() {
     }
 }
 
-/// One from a fork holds no list: where its own question has no answer it is
-/// passed, and the log names it.
+/// One from a fork holds no list: where its own question never has an answer
+/// it is passed, and the log names it.
 #[test]
 fn a_change_from_a_fork_holds_no_list_where_its_links_have_no_answer() {
     for (at, untold) in unanswered().into_iter().enumerate() {
@@ -2539,23 +2777,29 @@ fn the_links_of_the_first_change_come_before_the_pages_behind_it() {
 #[test]
 fn a_poll_with_a_change_of_many_links_ends_in_time() {
     let mut longest = (0, String::new());
-    for (links, no, late) in [68, 500]
+    for (links, no, late, fork) in [68, 500]
         .into_iter()
         .flat_map(|links| [1, 150].map(|no| (links, no)))
         .flat_map(|(links, no)| [(links, no, false), (links, no, true)])
+        .flat_map(|(links, no, late)| [false, true].map(|fork| (links, no, late, fork)))
     {
         for (what, held) in polled() {
             let mut held = Rc::into_inner(held).expect("its one holder");
-            many(&mut held, no, links, 0, false);
+            many(&mut held, no, links, 0, fork);
+            if !late && !fork {
+                held.withheld = vec![(no as u64, 1, true)];
+            }
             if late {
                 held.untold = Rc::new(|_| Some(answered(502, &[], b"")));
             }
             let held = Rc::new(held);
             let mut places = [None, None, None];
-            for poll_no in 1..=3 {
+            for poll_no in 1..=6 {
                 let (spent, read) = poll(&held, &mut places);
                 let seconds: u32 = spent.iter().map(|one| one.seconds).sum();
-                let word = format!("{what}, {links} links at {no}, late {late}, poll {poll_no}");
+                let word = format!(
+                    "{what}, {links} links at {no}, late {late}, fork {fork}, poll {poll_no}"
+                );
                 if seconds > longest.0 {
                     longest = (seconds, format!("{word}: {spent:?}"));
                 }
@@ -2572,7 +2816,8 @@ fn a_poll_with_a_change_of_many_links_ends_in_time() {
 // What is touched in the second its list was read in.
 
 /// Reads the changes of a project from the place `from` until a call says no
-/// more waits; the changes, and the requests each call made.
+/// more waits, or no more than a change held back; the changes, and the
+/// requests each call made.
 fn read_moving(
     site: &Rc<RefCell<Moving>>,
     strain: Strain,
@@ -2588,11 +2833,13 @@ fn read_moving(
         let (method, read) = READS[1];
         let (got, requests) = answering(method, answers, || read(word, 200));
         let (items, _, more, next) = got.expect("a delta");
-        assert!(!more || from.as_ref() != Some(&next), "stands at {next}");
+        let stands = more && from.as_ref() == Some(&next);
+        assert!(!stands || site.borrow().holds_back(), "stands at {next}");
+        assert!(!stands || items.is_empty(), "given, and stands at {next}");
         gave.extend(items);
         asked.push(requests.len());
         *from = Some(next);
-        if !more {
+        if !more || stands {
             return (gave, asked);
         }
         assert!(asked.len() < 1200, "no end");
@@ -2673,7 +2920,18 @@ fn what_is_touched_in_the_second_of_a_read_comes_with_the_next_ones() {
 /// is read at once.
 #[test]
 fn a_list_of_one_second_is_read_to_its_end() {
-    for clock in [Clock::By(0), Clock::None, Clock::Odd, Clock::By(-40_000)] {
+    one_second_to_its_end([Clock::By(0), Clock::Odd, Clock::By(-40_000)]);
+}
+
+/// So it is where no answer says when it was sent, and the list is as long as
+/// no one call reads it.
+#[test]
+fn a_long_list_of_one_second_without_a_date_is_read_to_its_end() {
+    one_second_to_its_end([Clock::None]);
+}
+
+fn one_second_to_its_end(clocks: impl IntoIterator<Item = Clock>) {
+    for clock in clocks {
         for (count, strain) in [(300, PAGES[0]), (40, PAGES[1]), (40, PAGES[2])] {
             // As many as no one call reads, where nothing says that it is over.
             let count = if matches!(clock, Clock::None) && count == 300 {
@@ -2819,4 +3077,832 @@ fn a_date_that_is_behind_makes_a_change_late_and_no_more() {
         assert_eq!(gave.len(), count, "second {now}");
     }
     assert_eq!(last_given(&gave), (last_states(&site), false));
+}
+
+// A change held back until its second is over, and what more says of it.
+
+/// A held change is said to wait, alone or beside others that are given, with
+/// the place as it was where nothing is given. It costs no question beyond
+/// those of any list with a change on it, two pages and the comments, and no
+/// second pass; and a call after its second says that nothing waits.
+#[test]
+fn a_change_held_back_is_said_to_wait_until_its_second_is_over() {
+    for (others, clock) in [0, 1, 3]
+        .into_iter()
+        .flat_map(|others| [0, 1].map(|by| (others, Clock::By(by))))
+    {
+        let mut site = Moving {
+            now: 100,
+            lowest_first: true,
+            clock,
+            ..Moving::default()
+        };
+        (1..=5).for_each(|n| site.touch(2 * n, n));
+        let site = Rc::new(RefCell::new(site));
+        let mut from = None;
+        read_moving(&site, PAGES[0], &mut from);
+        (0..others).for_each(|n| site.borrow_mut().touch(20 + 6 * n, 100 + n));
+        site.borrow_mut().now = 200;
+        site.borrow_mut().touch(4, 200);
+        let call = |from: &mut Option<String>| {
+            LEARNT.set(Default::default());
+            let world = Rc::clone(&site);
+            let answers = move |request: &Outbound| world.borrow().answer(request, PAGES[0]);
+            let (method, read) = READS[1];
+            let word = from.clone();
+            let (got, asked) = answering(method, answers, || read(word, 200));
+            let (items, _, more, next) = got.expect("a delta");
+            let stood = from.replace(next.clone()) == Some(next);
+            (items.len(), more, stood, asked.len())
+        };
+        let word = format!("{others} others, {clock:?}");
+        if others > 0 {
+            assert_eq!(call(&mut from), (others, true, false, 3), "{word}");
+        }
+        for _ in 0..3 {
+            assert_eq!(call(&mut from), (0, true, true, 3), "{word}");
+        }
+        site.borrow_mut().now = 203;
+        assert_eq!(call(&mut from), (1, false, false, 3), "{word}");
+        assert_eq!(call(&mut from), (0, false, true, 2), "{word}");
+    }
+}
+
+/// It is said to wait too where a comment stands behind the list, on a change
+/// that no page names yet: the second pass, which that comment starts, says so
+/// as the first would.
+#[test]
+fn a_change_held_back_is_said_to_wait_beside_a_comment_that_stands() {
+    let mut held = commented(6);
+    held.hidden = 1;
+    held.date = Some(date(5));
+    held.holds_back = true;
+    held.comments = held_as(vec![change_comment(9006, 6, "c", 6)]);
+    let held = Rc::new(held);
+    let mut had = Through {
+        from: after_the(3),
+        ..Through::default()
+    };
+    for _ in 0..3 {
+        assert!(one_call(&held, &mut had).expect("a delta"));
+        assert_eq!((had.changes.len(), had.comments.len()), (0, 0));
+    }
+}
+
+/// Whatever question of a call has no answer, a change held back beside it is
+/// not lost, and nothing is given twice.
+#[test]
+fn a_bad_answer_beside_a_change_held_back_loses_nothing() {
+    for (kind, untold) in unanswered().into_iter().enumerate() {
+        for (at, past) in (0..3).flat_map(|at| [0, 4, 8].map(|past| (at, past))) {
+            let mut held = commented(10);
+            held.date = Some(date(10));
+            held.holds_back = true;
+            let bad = Rc::clone(&untold);
+            held.broken = Rc::new(move |no| (no == at).then(|| bad(no)).flatten());
+            let mut held = Rc::new(held);
+            let mut had = Through {
+                from: (past > 0).then(|| after_the(past)).flatten(),
+                ..Through::default()
+            };
+            for _ in 0..3 {
+                let _ = one_call(&held, &mut had);
+                assert!(had.changes.iter().all(|(no, _)| *no < 9), "{kind}, {at}");
+            }
+            let site = Rc::get_mut(&mut held).expect("the site");
+            site.broken = Rc::new(|_| None);
+            site.date = Some(date(12));
+            while one_call(&held, &mut had).expect("a delta") {}
+            had.comments.sort_unstable();
+            all_of(&had, past as u64, 10, (0, 0), None);
+        }
+    }
+}
+
+/// Where the comments have no answer behind a change that is left out, the
+/// place is past that change, and its comments and all others still come.
+#[test]
+fn comments_without_an_answer_behind_a_change_left_out_still_come() {
+    for untold in unanswered() {
+        for no in [1, 6, 10] {
+            let mut held = commented(10);
+            many(&mut held, no, 600, 0, false);
+            let bad = Rc::clone(&untold);
+            held.broken = Rc::new(move |at| (at == 1).then(|| bad(at)).flatten());
+            let mut held = Rc::new(held);
+            let mut had = Through::default();
+            for _ in 0..3 {
+                let _ = one_call(&held, &mut had);
+            }
+            Rc::get_mut(&mut held).expect("the site").broken = Rc::new(|_| None);
+            while one_call(&held, &mut had).expect("a delta") {}
+            all_of(&had, 0, 10, (0, 0), Some(no as u64));
+        }
+    }
+}
+
+// A change the site counts more links of than it gives.
+
+/// Gives the change `no` these links, `count` of them null or in no answer.
+fn short_of(held: &mut Held, no: usize, links: u64, count: usize, null: bool) {
+    many(held, no, links, 0, false);
+    held.withheld.push((no as u64, count, null));
+    if links <= 50 {
+        let (_, text) = &mut held.pulls[no - 1];
+        let mut node: Value = serde_json::from_str(text).expect("a change");
+        without(&mut node["closingIssuesReferences"]["nodes"], count, null);
+        *text = node.to_string();
+    }
+}
+
+/// The list goes on past a change of the repository with a link that is null,
+/// or counted and in no answer: what stands before it is given, it is asked
+/// for twice where it is the first, and the log says once that it is left out.
+#[test]
+fn a_change_whose_links_are_not_all_given_holds_no_list() {
+    for (links, count) in [(2, 1), (2, 2), (68, 1), (200, 3), (200, 100), (500, 1)] {
+        for (null, no) in [true, false]
+            .into_iter()
+            .flat_map(|null| [1, 4, 6].map(|no| (null, no)))
+        {
+            let mut held = commented(6);
+            short_of(&mut held, no, links, count, null);
+            let had = to_its_end(held, None, 4);
+            all_of(&had, 0, 6, (0, 0), Some(no as u64));
+            let line =
+                format!("changes left out: 1 (GitHub counts more links than it gives: #{no})");
+            let out = had
+                .log
+                .iter()
+                .filter(|one| one.contains("changes left out"));
+            assert_eq!(out.collect::<Vec<_>>(), [&line], "{:?}", had.log);
+            assert_eq!(had.spent.len(), if no == 1 { 1 } else { 2 });
+        }
+    }
+}
+
+/// It is left out by two answers that are the same, and by no other: where the
+/// second gives all the links it comes whole, and where that one fails it
+/// waits, and so the place. So it does where an answer does not add up.
+#[test]
+fn a_change_is_left_out_by_no_single_answer_that_is_short() {
+    let of_page = |count: u64, nulls: usize, total: u64| {
+        let mut nodes: Vec<_> = (1..=count)
+            .map(|n| {
+                json!({"number": 1000 + n,
+                    "repository": {"databaseId": 7, "nameWithOwner": "acme/widget"}})
+            })
+            .collect();
+        nodes.extend(vec![Value::Null; nulls]);
+        let links = json!({"totalCount": total, "nodes": nodes,
+            "pageInfo": {"hasNextPage": false, "endCursor": null}});
+        let body = json!({"data": {"repository": {"databaseId": 7,
+            "pullRequest": {"number": 1, "closingIssuesReferences": links}}}});
+        sent(body.to_string().into_bytes())
+    };
+    let page = |count, total| of_page(count, 0, total);
+    type Told = Vec<Result<Answer, Error>>;
+    let cases: [(Told, Option<usize>); 6] = [
+        (vec![page(67, 68), page(68, 68)], Some(68)),
+        (vec![page(67, 68), page(67, 67)], Some(67)),
+        (vec![page(67, 68), answered(502, &[], b"")], None),
+        (vec![page(67, 68), page(66, 68)], None),
+        (vec![page(67, 68), page(67, 69)], None),
+        // More links than it counts, the null ones among them.
+        (vec![of_page(67, 2, 68), of_page(67, 2, 68)], None),
+    ];
+    for (n, (told, whole)) in cases.into_iter().enumerate() {
+        let mut held = commented(3);
+        many(&mut held, 1, 68, 0, false);
+        let told = RefCell::new(told.into_iter());
+        held.untold = Rc::new(move |_| told.borrow_mut().next());
+        let held = Rc::new(held);
+        let mut had = Through::default();
+        let got = one_call(&held, &mut had);
+        match whole {
+            Some(links) => assert_eq!(had.changes[0], (1, links), "{n}"),
+            None => assert!(got.is_err() && had.from.is_none(), "{n}: {got:?}"),
+        }
+        assert!(had
+            .log
+            .iter()
+            .all(|line| !line.contains("changes left out")));
+        // What is left of the bad answers, and then the site's own.
+        while one_call(&held, &mut had).unwrap_or(true) {
+            assert!(had.spent.len() < 9, "{n}: no end");
+        }
+        all_of(&had, 0, 3, (1, whole.unwrap_or(68)), None);
+    }
+}
+
+// A change from a fork whose question for links had no answer.
+
+/// The changes a cursor keeps to be asked for again, by number and tries.
+fn kept_in(from: &Option<String>) -> Vec<(u64, u64)> {
+    use crate::reads_delta::{Of, Place};
+    let place = Place::parse(Of::Changes, from.as_deref()).expect("a place");
+    place
+        .later
+        .iter()
+        .map(|one| (one.number, one.tries))
+        .collect()
+}
+
+/// A change from a fork whose question had no answer comes with a later read,
+/// once and whole. It holds none of the others for one call, and as long as it
+/// is still to come the read says more.
+#[test]
+fn a_change_from_a_fork_without_an_answer_comes_with_a_later_read() {
+    for (kind, untold) in unanswered().into_iter().enumerate() {
+        for (no, fails, links) in [1, 6, 10]
+            .into_iter()
+            .flat_map(|no| [(no, 1, 68), (no, 2, 68), (no, 1, 500), (no, 2, 201)])
+        {
+            let mut held = commented(10);
+            many(&mut held, no, links, 0, true);
+            held.untold = Rc::clone(&untold);
+            let mut held = Rc::new(held);
+            let mut had = Through::default();
+            for tries in 1..=fails {
+                assert!(one_call(&held, &mut had).expect("a delta"));
+                assert_eq!(kept_in(&had.from), [(no as u64, tries)], "{kind}");
+                assert!(had
+                    .log
+                    .iter()
+                    .all(|line| !line.contains("changes left out")));
+            }
+            all_of(&had, 0, 10, (0, 0), Some(no as u64));
+            let site = Rc::get_mut(&mut held).expect("the site");
+            site.untold = Rc::new(|_| None);
+            had.changes.clear();
+            assert!(!one_call(&held, &mut had).expect("a delta"), "{kind}, {no}");
+            assert_eq!(had.changes, [(no as u64, links as usize)], "{kind}");
+            assert!(kept_in(&had.from).is_empty());
+            // Then a call asks no more than its two questions.
+            assert!(!one_call(&held, &mut had).expect("a delta"));
+            assert_eq!(had.spent.last().map(|one| one.requests), Some(2));
+            assert_eq!((had.changes.len(), had.comments.len()), (1, 10));
+        }
+    }
+}
+
+/// Without an answer it is asked for three times in all, by three calls, and
+/// then left out: the log says so once, and no more waits.
+#[test]
+fn a_change_from_a_fork_is_asked_for_three_times_and_no_more() {
+    for untold in unanswered() {
+        let mut held = commented(10);
+        many(&mut held, 6, 68, 0, true);
+        let asked = Rc::new(Cell::new(0));
+        let count = Rc::clone(&asked);
+        held.untold = Rc::new(move |no| {
+            count.set(count.get() + 1);
+            untold(no)
+        });
+        let held = Rc::new(held);
+        let mut had = Through::default();
+        let more: Vec<bool> = (0..6)
+            .map(|_| one_call(&held, &mut had).expect("a delta"))
+            .collect();
+        assert_eq!(more, [true, true, false, false, false, false]);
+        assert_eq!(asked.get(), 3);
+        all_of(&had, 0, 10, (0, 0), Some(6));
+        let out = had
+            .log
+            .iter()
+            .filter(|line| line.contains("changes left out"));
+        assert_eq!(out.count(), 1, "{:?}", had.log);
+    }
+}
+
+/// A site that no longer has the change is asked for it once more, and the
+/// place forgets it.
+#[test]
+fn a_change_that_is_gone_is_not_asked_for_again() {
+    let mut held = commented(10);
+    many(&mut held, 6, 68, 0, true);
+    held.untold = unanswered().remove(3);
+    let mut held = Rc::new(held);
+    let mut had = Through::default();
+    assert!(one_call(&held, &mut had).expect("a delta"));
+    // Its place in the list is another's now.
+    let (_, node) = &mut Rc::get_mut(&mut held).expect("the site").pulls[5];
+    *node = node.replace("\"number\":6,", "\"number\":600,");
+    assert!(!one_call(&held, &mut had).expect("a delta"));
+    assert!(kept_in(&had.from).is_empty());
+}
+
+/// Of many such changes a place keeps three, whatever stands in its second
+/// beside them, and every one that never comes is named by the log. A question
+/// that had no answer for any change is the last one of its call.
+#[test]
+fn a_place_keeps_three_changes_and_names_every_other() {
+    // The answer that does not read is of its change alone, a late one is not.
+    for (kind, alone) in [(5, true), (3, false)] {
+        let mut held = commented(20);
+        (3..=11).for_each(|no| many(&mut held, no, 68, 0, true));
+        let (untold, asked) = (unanswered().remove(kind), Rc::new(Cell::new(0)));
+        let count = Rc::clone(&asked);
+        held.untold = Rc::new(move |no| {
+            count.set(count.get() + 1);
+            untold(no)
+        });
+        let held = Rc::new(held);
+        let (mut had, mut most) = (Through::default(), 0);
+        for _ in 0..40 {
+            asked.set(0);
+            let more = one_call(&held, &mut had).expect("a delta");
+            most = most.max(kept_in(&had.from).len());
+            assert!(asked.get() <= if alone { 5 } else { 1 }, "{}", asked.get());
+            if !more {
+                break;
+            }
+        }
+        assert!(kept_in(&had.from).is_empty(), "{:?}", had.from);
+        assert_eq!(most, 3);
+        let given: Vec<u64> = had.changes.iter().map(|(no, _)| *no).collect();
+        let want: Vec<u64> = (1..=20).filter(|no| !(3..=11).contains(no)).collect();
+        assert_eq!(given, want);
+        for no in 3..=11 {
+            let named = |line: &&String| {
+                let out = line.split("; changes ").next().unwrap_or_default();
+                out.starts_with("changes left out") && out.contains(&format!("#{no}"))
+            };
+            assert_eq!(
+                had.log.iter().filter(named).count(),
+                1,
+                "#{no}: {:?}",
+                had.log
+            );
+        }
+    }
+}
+
+/// A cursor that keeps such changes stays under its 1024 bytes: where the
+/// items taken in its second leave no room for them they are left out, and the
+/// log names each; the taken items and the page stay whole.
+#[test]
+fn a_cursor_with_no_room_keeps_no_change_and_every_taken_item() {
+    let (mut most, mut dropped) = (0, 0);
+    for count in [120, 200, 245, 250, 255, 258, 260, 262, 265, 270, 300] {
+        let mut held = commented(count);
+        [3, 5, 7]
+            .into_iter()
+            .for_each(|no| many(&mut held, no, 68, 0, true));
+        // All of them in one second, and their comments before it.
+        for (touched, text) in &mut held.pulls {
+            *text = text.replace(touched.as_str(), &at(5000));
+            *touched = at(5000);
+        }
+        held.untold = unanswered().remove(5);
+        let held = Rc::new(held);
+        let mut had = Through::default();
+        while one_call(&held, &mut had).expect("a delta") {
+            let (place, kept) = (had.from.clone().expect("a place"), kept_in(&had.from));
+            assert!(kept.is_empty() || place.len() < 1024, "{}", place.len());
+            most = most.max(if kept.is_empty() { 0 } else { place.len() });
+        }
+        let given: BTreeSet<u64> = had.changes.iter().map(|(no, _)| *no).collect();
+        let want = (1..=count as u64).filter(|no| ![3, 5, 7].contains(no));
+        assert_eq!(given, want.collect(), "{count}");
+        assert_eq!(had.changes.len(), given.len(), "{count}: given twice");
+        for no in ["#3", "#5", "#7"] {
+            let mut out = had.log.iter().filter(|line| line.contains("left out: "));
+            assert!(
+                out.any(|line| line.contains(no)),
+                "{count}, {no}: {:?}",
+                had.log
+            );
+        }
+        let room = |line: &&String| line.contains("has no room to keep them");
+        dropped += had.log.iter().filter(room).count();
+    }
+    assert!(most > 1000, "no cursor came near its end: {most}");
+    assert!(dropped > 1, "none was without room");
+}
+
+/// One call of the changes delta that gives `bound` items and comments at
+/// most: what it gave, and the documents it asked.
+fn bounded(
+    held: &Rc<Held>,
+    from: &mut Option<String>,
+    bound: u32,
+) -> (wit_site::ChangeDelta, Vec<String>) {
+    name_the_project();
+    LEARNT.set(Default::default());
+    held.read_for.set(None);
+    let (site, clock, place) = (Rc::clone(held), Rc::default(), from.clone());
+    let answers = move |request: &Outbound| site.answer(&clock, request);
+    let read = || CodeHost::default().delta(place, bound);
+    let (got, asked) = answering("code-host.delta", answers, read);
+    let got = got.expect("a delta");
+    *from = Some(got.next.clone());
+    let documents = asked.iter().filter(|one| one.path == "/graphql");
+    (got, documents.map(|one| question(one).0).collect())
+}
+
+/// What is asked for again takes the room a call has left, by the count its
+/// caller names and by the size of an answer: the lists come first, and
+/// before they are read to their end nothing is asked for by its number.
+#[test]
+fn a_change_asked_for_again_takes_only_the_room_that_is_left() {
+    // Three of them kept, and nothing else to come.
+    let kept = |mut held: Held| {
+        (1..=3).for_each(|no| many(&mut held, no, 68, 0, true));
+        held.untold = unanswered().remove(5);
+        let mut held = Rc::new(held);
+        let mut from = None;
+        assert!(bounded(&held, &mut from, BOUND).0.more);
+        assert_eq!(kept_in(&from).len(), 3);
+        Rc::get_mut(&mut held).expect("the site").untold = Rc::new(|_| None);
+        (held, from)
+    };
+    for bound in [1, 2] {
+        let (held, mut from) = kept(commented(3));
+        let mut gave = Vec::new();
+        loop {
+            let (got, _) = bounded(&held, &mut from, bound);
+            assert!(got.changes.len() + got.comments.len() <= bound as usize);
+            gave.extend(got.changes.iter().map(|change| number(&change.no)));
+            if !got.more {
+                break;
+            }
+        }
+        gave.sort_unstable();
+        assert_eq!(gave, [1, 2, 3]);
+    }
+    let text = full_text();
+    let one = bounded(&Rc::new(pile(1, &text, true)), &mut None, BOUND).0;
+    let fill = crate::answer_size::LIST_ROOM / crate::answer_size::held(&one.changes[0]);
+    for past in [0, 5] {
+        let (mut held, mut from) = kept(pile(3, &text, true));
+        let new = (4..4 + fill + past)
+            .map(|no| pull(no, &text, true))
+            .collect();
+        let site = Rc::get_mut(&mut held).expect("the site");
+        site.pulls.extend(held_as(new));
+        let mut gave = Vec::new();
+        loop {
+            let (got, asked) = bounded(&held, &mut from, BOUND);
+            let room: usize = got.changes.iter().map(crate::answer_size::held).sum();
+            assert!(room <= crate::answer_size::LIST_ROOM, "{past}: {room}");
+            gave.extend(got.changes.iter().map(|change| number(&change.no)));
+            let by_number = asked.iter().any(|name| name == "PullByNumber");
+            assert!(gave.len() >= fill + past || !by_number, "{past}");
+            if !got.more {
+                break;
+            }
+        }
+        gave.sort_unstable();
+        assert_eq!(gave, numbers(3 + fill + past), "{past}");
+    }
+}
+
+/// The questions without an answer go round: one change that never has one
+/// keeps no other from its turn, wherever it stands among them, and all are
+/// settled by the polls that three of them take at most.
+#[test]
+fn a_change_that_never_answers_keeps_no_other_from_its_turn() {
+    for untold in unanswered() {
+        for never in [3, 5, 7] {
+            let mut held = commented(10);
+            [3, 5, 7]
+                .into_iter()
+                .for_each(|no| many(&mut held, no, 68, 0, true));
+            held.untold = Rc::clone(&untold);
+            let mut held = Rc::new(held);
+            let mut had = Through::default();
+            // An outage until all three are kept.
+            while kept_in(&had.from).len() < 3 {
+                assert!(one_call(&held, &mut had).expect("a delta"));
+                assert!(had.spent.len() <= 3);
+            }
+            let bad = Rc::clone(&untold);
+            Rc::get_mut(&mut held).expect("the site").untold =
+                Rc::new(move |no| (no == never).then(|| bad(no)).flatten());
+            let mut polls = 0;
+            while one_call(&held, &mut had).expect("a delta") {
+                polls += 1;
+                // The other two come in the first two polls.
+                let came = had.changes.iter().filter(|(_, links)| *links == 68);
+                assert!(polls < 2 || came.count() == 2, "{never}: {had:?}");
+            }
+            assert!(polls <= 3, "{polls}");
+            let mut given: Vec<u64> = had.changes.iter().map(|(no, _)| *no).collect();
+            given.sort_unstable();
+            let want: Vec<u64> = (1..=10).filter(|no| *no != never).collect();
+            assert_eq!(given, want);
+        }
+    }
+}
+
+/// So it is where the question for the change itself has no answer: a late one
+/// is the last of its call, one that does not read is of its change alone.
+/// Both are tries, and the end comes with them.
+#[test]
+fn a_question_by_number_without_an_answer_is_a_try() {
+    for (kind, most) in [(5, 5), (3, 3)] {
+        let mut held = commented(10);
+        [3, 5, 7]
+            .into_iter()
+            .for_each(|no| many(&mut held, no, 68, 0, true));
+        held.untold = unanswered().remove(kind);
+        let mut held = Rc::new(held);
+        let mut had = Through::default();
+        while kept_in(&had.from).len() < 3 {
+            assert!(one_call(&held, &mut had).expect("a delta"));
+        }
+        let site = Rc::get_mut(&mut held).expect("the site");
+        site.untold = Rc::new(|_| None);
+        // Behind the list and the comments.
+        let bad = unanswered().remove(kind);
+        site.broken = Rc::new(move |at| (at >= 2).then(|| bad(at)).flatten());
+        let mut asked = Vec::new();
+        while one_call(&held, &mut had).expect("a delta") {
+            asked.push(had.spent.last().expect("a call").requests);
+            assert!(asked.len() <= 6, "{kind}: {asked:?}");
+        }
+        assert_eq!(asked.iter().max(), Some(&most), "{kind}: {asked:?}");
+        assert!(kept_in(&had.from).is_empty());
+        assert_eq!((had.changes.len(), had.comments.len()), (7, 10));
+        for no in ["#3", "#5", "#7"] {
+            let mut out = had.log.iter().filter(|line| line.contains("left out: "));
+            assert!(out.any(|line| line.contains(no)), "{no}: {:?}", had.log);
+        }
+    }
+}
+
+/// An answer that is of no change, a sign-in that is over or a limit with its
+/// time, is the last question by number of its call, and no try of any change.
+/// For as long as it lasts the read says more with its place as it was, holds
+/// no other change, and has them all afterwards.
+#[test]
+fn an_answer_that_is_of_no_change_ends_the_questions_and_is_no_try() {
+    let over: Untold = Rc::new(|_| Some(answered(401, &[], b"{}")));
+    let limit: Untold = Rc::new(|_| {
+        let words = [("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", "9")];
+        Some(answered(429, &words, b"{}"))
+    });
+    // At the question for the change, and at the one for its links.
+    for (untold, by_number) in [&over, &limit]
+        .into_iter()
+        .flat_map(|untold| [(untold, true), (untold, false)])
+    {
+        let mut held = commented(10);
+        [3, 5, 7]
+            .into_iter()
+            .for_each(|no| many(&mut held, no, 68, 0, true));
+        held.untold = unanswered().remove(5);
+        held.holds_back = true;
+        let mut held = Rc::new(held);
+        let mut had = Through::default();
+        assert!(one_call(&held, &mut had).expect("a delta"));
+        let place = had.from.clone();
+        assert_eq!(kept_in(&place), [(3, 1), (5, 1), (7, 1)]);
+        let site = Rc::get_mut(&mut held).expect("the site");
+        let bad = Rc::clone(untold);
+        match by_number {
+            true => {
+                site.untold = Rc::new(|_| None);
+                site.broken = Rc::new(move |at| (at >= 2).then(|| bad(at)).flatten());
+            }
+            false => site.untold = bad,
+        }
+        for _ in 0..5 {
+            assert!(one_call(&held, &mut had).expect("a delta"));
+            assert_eq!(had.from, place, "{by_number}");
+            let asked = had.spent.last().expect("a call").requests;
+            assert_eq!(asked, if by_number { 3 } else { 4 }, "one change alone");
+        }
+        // Another one comes all the same.
+        let site = Rc::get_mut(&mut held).expect("the site");
+        site.pulls.extend(held_as(vec![pull(11, "a text", false)]));
+        if by_number {
+            // Its page is one question more before the comments.
+            let bad = Rc::clone(untold);
+            site.broken = Rc::new(move |at| (at >= 3).then(|| bad(at)).flatten());
+        }
+        assert!(one_call(&held, &mut had).expect("a delta"));
+        assert_eq!(had.changes.last().map(|(no, _)| *no), Some(11));
+        assert_eq!(kept_in(&had.from), [(3, 1), (5, 1), (7, 1)]);
+        let site = Rc::get_mut(&mut held).expect("the site");
+        (site.untold, site.broken) = (Rc::new(|_| None), Rc::new(|_| None));
+        assert!(!one_call(&held, &mut had).expect("a delta"));
+        had.changes.sort_unstable();
+        let given: Vec<u64> = had.changes.iter().map(|(no, _)| *no).collect();
+        assert_eq!(given, numbers(11));
+    }
+}
+
+/// A comment that stands behind the lists in both passes of a call keeps no
+/// change from being asked for again.
+#[test]
+fn a_change_is_asked_for_again_behind_a_comment_that_stands() {
+    let mut held = commented(6);
+    many(&mut held, 3, 68, 0, true);
+    held.untold = unanswered().remove(5);
+    held.holds_back = true;
+    let mut held = Rc::new(held);
+    let mut had = Through::default();
+    assert!(one_call(&held, &mut had).expect("a delta"));
+    assert_eq!(kept_in(&had.from), [(3, 1)]);
+    let site = Rc::get_mut(&mut held).expect("the site");
+    site.untold = Rc::new(|_| None);
+    // A comment on a change that no page gives.
+    site.pulls.extend(held_as(vec![pull(7, "a text", false)]));
+    site.hidden = 1;
+    let on = change_comment(9007, 7, "c", 7);
+    site.comments.extend(held_as(vec![on]));
+    let _ = one_call(&held, &mut had).expect("a delta");
+    assert_eq!(had.changes.last(), Some(&(3, 68)), "{:?}", had.changes);
+    assert!(kept_in(&had.from).is_empty());
+    assert_eq!(had.comments.len(), 6, "the comment still stands");
+}
+
+/// A change that the list went on past is kept only by a call that took what
+/// stands up to it. Where the bound ends the call before it, the list gives it
+/// again, and nothing of it is kept beside that.
+#[test]
+fn a_change_the_bound_stops_before_is_not_kept_as_well() {
+    use crate::reads_delta::{Of, Place};
+    let mut stopped = 0;
+    for bound in 1..=9 {
+        let mut held = commented(6);
+        many(&mut held, 4, 68, 0, true);
+        // Two more comments before it.
+        for (id, second) in [(8001, 2), (8002, 3)] {
+            let on = change_comment(id, 1, "c", second);
+            held.comments.extend(held_as(vec![on]));
+        }
+        held.comments.sort();
+        held.untold = unanswered().remove(5);
+        let mut held = Rc::new(held);
+        let (mut from, mut gave) = (None, Vec::new());
+        let it = crate::reads_rest::epoch(&at(4)).expect("a second");
+        for calls in 0.. {
+            assert!(calls < 40, "{bound}: no end");
+            let (got, _) = bounded(&held, &mut from, bound);
+            gave.extend(got.changes.iter().map(|change| number(&change.no)));
+            let place = Place::parse(Of::Changes, from.as_deref()).expect("a place");
+            let past = place.items.is_some_and(|mark| mark.at >= it);
+            assert!(past || place.later.is_empty(), "{bound}: {from:?}");
+            stopped += usize::from(!past);
+            if past {
+                let site = Rc::get_mut(&mut held).expect("the site");
+                site.untold = Rc::new(|_| None);
+            }
+            if !got.more {
+                break;
+            }
+        }
+        gave.sort_unstable();
+        assert_eq!(gave, numbers(6), "{bound}");
+    }
+    assert!(stopped > 0, "no bound stopped before it");
+}
+
+/// Three changes that never answer hold no other for one call, and the read
+/// says more in six calls at most, and in the next no more.
+#[test]
+fn three_changes_without_an_answer_say_more_for_six_calls() {
+    let mut most = 0;
+    for untold in unanswered() {
+        let mut held = commented(10);
+        [3, 5, 7]
+            .into_iter()
+            .for_each(|no| many(&mut held, no, 68, 0, true));
+        held.untold = untold;
+        let held = Rc::new(held);
+        let mut had = Through::default();
+        let more = one_call(&held, &mut had).expect("a delta");
+        assert!(more && had.changes.len() == 7 && had.comments.len() == 10);
+        while one_call(&held, &mut had).expect("a delta") {}
+        let calls = had.spent.len();
+        assert!(calls <= 7, "{calls}");
+        most = most.max(calls);
+    }
+    assert_eq!(most, 7);
+}
+
+/// When a change is touched that is still to be asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Touched {
+    /// Before the next call.
+    Before,
+    /// In the second of that call, which holds it back.
+    Now,
+    /// In that call, behind its list and before the question for it.
+    Between,
+}
+
+/// One touched again while it is still to be asked for comes by the list, once
+/// and in its last state, whenever that is. Where the list has it, it is not
+/// asked for by its number.
+#[test]
+fn a_change_touched_while_it_is_to_be_asked_for_comes_once() {
+    for (when, behind) in [Touched::Before, Touched::Now, Touched::Between]
+        .into_iter()
+        .flat_map(|when| [true, false].map(|behind| (when, behind)))
+    {
+        let mut site = Moving {
+            now: 100,
+            lowest_first: true,
+            forks: true,
+            untold: true,
+            ..Moving::default()
+        };
+        for (n, no) in [2, 4, 12, 8, 10].into_iter().enumerate() {
+            site.touch(no, 1 + n);
+        }
+        name_the_project();
+        let site = Rc::new(RefCell::new(site));
+        let mut from = None;
+        let call = |from: &mut Option<String>, between: bool| {
+            LEARNT.set(Default::default());
+            let world = Rc::clone(&site);
+            let by_number = Rc::new(Cell::new(0));
+            let count = Rc::clone(&by_number);
+            let answers = move |request: &Outbound| {
+                if request.path == "/graphql" && question(request).0 == "PullByNumber" {
+                    count.set(count.get() + 1);
+                    if between {
+                        world.borrow_mut().touch(12, 120);
+                    }
+                }
+                world.borrow().answer(request, PAGES[0])
+            };
+            let (method, read) = READS[1];
+            let word = from.clone();
+            let got = answering(method, answers, || read(word, 200)).0;
+            let (items, _, more, next) = got.expect("a delta");
+            *from = Some(next);
+            (items, more, by_number.get())
+        };
+        let (mut gave, more, _) = call(&mut from, false);
+        assert!(more && gave.len() == 4);
+        assert_eq!(kept_in(&from), [(12, 1)]);
+        site.borrow_mut().untold = false;
+        site.borrow_mut().now = 120;
+        if when != Touched::Between {
+            site.borrow_mut().touch(12, 120);
+        }
+        if behind {
+            site.borrow_mut().touch(14, 110);
+        }
+        if when != Touched::Before {
+            let (items, more, asked) = call(&mut from, when == Touched::Between);
+            assert!(more && items.iter().all(|(no, _)| *no != 12), "{when:?}");
+            assert_eq!(asked, usize::from(when == Touched::Between), "{when:?}");
+            assert_eq!(kept_in(&from), [(12, 1)]);
+            gave.extend(items);
+        }
+        site.borrow_mut().now = 130;
+        let (items, more, asked) = call(&mut from, false);
+        assert!(!more && asked == 0 && kept_in(&from).is_empty(), "{when:?}");
+        gave.extend(items);
+        assert_eq!(last_given(&gave), (last_states(&site), false), "{when:?}");
+    }
+}
+
+/// The links are asked for of no change that the answer has no room for, by
+/// the count its caller names or by its size.
+#[test]
+fn a_change_the_answer_has_no_room_for_is_not_asked_for() {
+    let links = |asked: Vec<String>| asked.iter().filter(|name| *name == "ChangeCloses").count();
+    let mut held = commented(4);
+    (1..=4).for_each(|no| many(&mut held, no, 68, 0, false));
+    let (got, asked) = bounded(&Rc::new(held), &mut None, 1);
+    assert_eq!((got.changes.len(), links(asked)), (1, 1));
+
+    let text = full_text();
+    let one = bounded(&Rc::new(pile(1, &text, true)), &mut None, BOUND).0;
+    let fill = crate::answer_size::LIST_ROOM / crate::answer_size::held(&one.changes[0]);
+    let mut held = pile(fill + 2, &text, true);
+    many(&mut held, fill + 1, 68, 0, false);
+    let (got, asked) = bounded(&Rc::new(held), &mut None, BOUND);
+    assert_eq!((got.changes.len(), links(asked)), (fill, 0));
+}
+
+/// A first change is one whose place cannot move without it, and no other: one
+/// on a later page waits where the call has no room for its links.
+#[test]
+fn a_change_on_a_later_page_is_no_first_one() {
+    for fork in [true, false] {
+        for past in [1, 2, 3] {
+            let mut held = commented(past + 3);
+            held.instead = Rc::new(|_, size| (size > 1).then(|| answered(502, &[], b"")));
+            many(&mut held, past + 1, 500, 0, fork);
+            let held = Rc::new(held);
+            let mut had = Through {
+                from: after_the(past),
+                ..Through::default()
+            };
+            assert!(one_call(&held, &mut had).expect("a delta"));
+            assert!(had.changes.is_empty());
+            assert!(had.spent[0].seconds <= 14, "{past}: {:?}", had.spent);
+            while one_call(&held, &mut had).expect("a delta") {}
+            let whole = (past as u64 + 1, 500);
+            all_of(&had, past as u64, past as u64 + 3, whole, None);
+        }
+    }
 }

@@ -59,7 +59,7 @@ fn reads_rest_comments_recording_decodes() {
     let author = first.author.as_ref().expect("the bot is named");
     assert_eq!(author.realm, wit::Realm::Tickets);
     assert_eq!(author.login, "tehas-bot", "an App by its bare name");
-    assert_eq!(author.id, None, "the answer gives the user no node id");
+    assert_eq!(author.id.as_deref(), Some("100001"), "the user's number");
     assert_eq!(author.kind, wit_out::AccountKind::Bot);
     assert_eq!(first.created, 1795168800, "2026-11-20T10:00:00Z");
     assert_eq!(first.edited, Some(1795174200), "2026-11-20T11:30:00Z");
@@ -87,6 +87,7 @@ fn reads_rest_comments_recording_decodes() {
     assert_eq!(second.id, "2501240002");
     let author = second.author.as_ref().expect("the person is named");
     assert_eq!(author.login, "octo-dev");
+    assert_eq!(author.id.as_deref(), Some("5001"));
     assert_eq!(author.kind, wit_out::AccountKind::Person);
     assert_eq!(second.created, 1795169400, "2026-11-20T10:10:00Z");
     assert_eq!(second.edited, Some(1795169400));

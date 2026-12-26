@@ -1819,6 +1819,12 @@ fn note_version(at: &str, who: &str) -> serde_json::Value {
     })
 }
 
+/// The version that wrote the words [`note_answer`] gives, by [`note_editor`].
+fn own_version(at: &str) -> serde_json::Value {
+    json!({"editedAt": at, "deletedAt": null, "diff": "Edited after thinking.",
+        "editor": note_editor()})
+}
+
 /// One node of the by-number document: the comment `id`, last edited
 /// at `at` by `editor` (never edited where both are null), with its
 /// versions as the site gives them newest first.
@@ -2320,7 +2326,7 @@ fn notes_answers_each_edited_item_its_editor_by_one_question_an_item() {
                         NOTE,
                         Some("2026-11-20T11:30:00Z"),
                         Some(note_editor()),
-                        vec![note_version("2026-11-20T11:30:00Z", "Tehas-Bot[bot]")],
+                        vec![own_version("2026-11-20T11:30:00Z")],
                     )],
                     false,
                     None,
@@ -3867,7 +3873,10 @@ fn histories_site(
                         let at = format!("2026-11-20T{:02}:{:02}:00Z", 23 - n / 60, 59 - n % 60);
                         let mut version = note_version(&at, "octo-dev");
                         version["diff"] = full_text().into();
-                        version
+                        match n {
+                            0 => own_version(&at),
+                            _ => version,
+                        }
                     })
                     .collect();
                 let mut node =
@@ -3966,7 +3975,9 @@ fn a_note_with_too_long_a_history_is_cut_and_the_note_beside_it_answers() {
                 let got = got.expect("the whole history");
                 assert_eq!(got.len(), held);
                 let text = full_text();
-                assert!(got.iter().all(|edit| edit.after == text));
+                let (newest, older) = got.split_last().expect("a version");
+                assert!(older.iter().all(|edit| edit.after == text));
+                assert_eq!(newest.after, "Edited after thinking.");
                 assert!(got.windows(2).all(|pair| pair[0].at < pair[1].at));
                 assert!(Tickets::take_reports(&handle).is_empty());
             }

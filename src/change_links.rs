@@ -33,6 +33,9 @@
 //! The pages of one change's links are held together by the site's count and
 //! by no link standing twice. Links that moved between two questions while
 //! the count stayed can still be missed: nothing the site gives tells it.
+//! Answers read to their end that give fewer links than they count are a
+//! reason of their own ([`Why::Withheld`]): a link that is null, or counted
+//! and in no answer.
 //!
 //! The pure half (R13): the questions go through the `Ask` seam, and the
 //! line for the log is handed to the caller.
@@ -209,6 +212,21 @@ pub(crate) enum Why {
     Refused,
     Fault,
     Room,
+    /// The site counts more links than it gives.
+    Withheld,
+    /// The cursor has no room to keep the change.
+    Cursor,
+}
+
+/// What became of a change that is not whole.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Left {
+    /// It is left out.
+    Out,
+    /// It is not left out: the list ends before it, or the read is cut.
+    Stands,
+    /// The list goes on, and a later call asks for it.
+    Later,
 }
 
 impl Why {
@@ -225,15 +243,20 @@ impl Why {
             Why::Refused => "the question for the links was refused".to_string(),
             Why::Fault => "the links could not be read this time".to_string(),
             Why::Room => "the answer has no room for the links".to_string(),
+            Why::Withheld => "GitHub counts more links than it gives".to_string(),
+            Why::Cursor => "the place of the read has no room to keep them".to_string(),
         }
     }
 }
 
-/// The changes not whole, by whether they are kept from being left out and
-/// by why, in one line: how many, and of each reason the first numbers.
-fn told(short: &BTreeMap<(bool, Why), Vec<u64>>) -> Option<String> {
-    let of = |kept: bool| {
-        let groups: Vec<_> = short.iter().filter(|((k, _), _)| *k == kept).collect();
+/// The changes not whole, by what became of them and by why, in one line:
+/// how many, and of each reason the first numbers.
+fn told(short: &BTreeMap<(Left, Why), Vec<u64>>) -> Option<String> {
+    let of = |left: Left| {
+        let groups: Vec<_> = short
+            .iter()
+            .filter(|((l, _), numbers)| *l == left && !numbers.is_empty())
+            .collect();
         let count: usize = groups.iter().map(|(_, numbers)| numbers.len()).sum();
         let words: Vec<String> = groups
             .iter()
@@ -250,13 +273,15 @@ fn told(short: &BTreeMap<(bool, Why), Vec<u64>>) -> Option<String> {
                 format!("{}: {}{rest}", why.words(), first.join(", "))
             })
             .collect();
-        let what = match kept {
-            true => "changes not whole, and not left out",
-            false => "changes left out",
+        let what = match left {
+            Left::Out => "changes left out",
+            Left::Stands => "changes not whole, and not left out",
+            Left::Later => "changes to be asked for again",
         };
         (count > 0).then(|| format!("{what}: {count} ({})", words.join("; ")))
     };
-    let parts: Vec<String> = [of(false), of(true)].into_iter().flatten().collect();
+    let all = [Left::Out, Left::Stands, Left::Later];
+    let parts: Vec<String> = all.into_iter().filter_map(of).collect();
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
@@ -269,6 +294,9 @@ pub enum Fate {
     Out,
     /// It stays as it is, and the list ends before it.
     Waits,
+    /// It is from a fork and its question had no answer. The list goes on
+    /// without it, and a later call asks for it by its number.
+    Later,
 }
 
 /// The changes of a list given oldest first, settled one after another. The
@@ -278,21 +306,30 @@ pub enum Fate {
 /// - one past [`LINKS_MAX`] or with more labels than a list gives is never
 ///   read whole. It is left out, whoever opened it and wherever its branch is;
 /// - one that the call has no question for waits;
+/// - one of the repository that the site counts more links of than it gives
+///   ([`Why::Withheld`]) waits as long as the call can move on without it.
+///   Then it is asked for twice, since a link can be counted a moment before
+///   it is given, and is left out where both answers are the same;
 /// - one whose question got no answer waits where its branch is in the
-///   repository. One from a fork waits where the call can move on without it
-///   and the failure is none of its own, and is left out else.
+///   repository. One from a fork holds no other: a later call asks for it,
+///   as often as the caller lets it, and then it is left out. So it is with
+///   one behind a question that ended those of the call.
 ///
 /// A call asks [`ASKS_MAX`] questions at most, which is what one change takes
-/// at most, so the first change of a list always has enough of them.
+/// at most, so the first change of a list always has enough of them. The
+/// second reading of one withheld alone may take as many again.
 pub struct InOrder {
     asks: usize,
-    short: BTreeMap<(bool, Why), Vec<u64>>,
+    /// Why the last question had no answer, where that ended the questions.
+    ended: Option<Why>,
+    short: BTreeMap<(Left, Why), Vec<u64>>,
 }
 
 impl Default for InOrder {
     fn default() -> Self {
         InOrder {
             asks: ASKS_MAX,
+            ended: None,
             short: BTreeMap::new(),
         }
     }
@@ -308,14 +345,23 @@ impl InOrder {
         }
     }
 
+    /// The questions for links the call has left, none after one that had no
+    /// answer for any change.
+    pub fn left(&self) -> usize {
+        self.asks
+    }
+
     /// Settles one change. `beside` is the count of questions the call has
     /// room for where it moves on without this change, and None where it
-    /// does not: then the change is asked for whatever the call took.
+    /// does not: then the change is asked for whatever the call took. `later`
+    /// says whether a later call may ask for it again, where it is from a
+    /// fork.
     pub fn settle_in_order<A: Ask>(
         &mut self,
         host: &mut A,
         change: &mut wit::ChangeDigest,
         beside: Option<usize>,
+        later: bool,
     ) -> Result<Fate, Outcome> {
         let Some((number, mut one)) = One::of(change) else {
             return Ok(match marked(change) {
@@ -324,40 +370,86 @@ impl InOrder {
             });
         };
         if one.open() && one.needs() > beside.unwrap_or(ASKS_MAX).min(self.asks) {
-            return Ok(self.short(number, Why::Spent, Fate::Waits));
+            // Behind a question that ended them all, one from a fork is as one
+            // that had no answer itself, and holds the list no more than that.
+            return Ok(match self.ended.filter(|_| later && !kept(change)) {
+                Some(why) => self.short(number, why, Fate::Later),
+                None => self.short(number, Why::Spent, Fate::Waits),
+            });
         }
-        let mut last = false;
-        while one.open() {
-            if last || self.asks == 0 {
-                one.why = Some(Why::Spent);
-                break;
+        self.ask_all(host, number, &mut one)?;
+        let mut withheld = !kept(change);
+        if one.why == Some(Why::Withheld) && kept(change) && beside.is_none() {
+            if let Some((_, again)) = One::of(change) {
+                let first = std::mem::replace(&mut one, again);
+                self.asks = self.asks.max(one.needs());
+                self.ask_all(host, number, &mut one)?;
+                withheld = first.total == one.total && first.given == one.given;
             }
-            self.asks -= 1;
-            last = one.ask_links(host, number)?;
-        }
-        if last {
-            self.asks = 0;
         }
         let Some(why) = one.why else {
             change.closes = one.closes;
             return Ok(Fate::Whole);
         };
-        let waits = match why {
-            Why::Links | Why::Labels => false,
-            _ => kept(change) || (last && beside.is_some()),
+        let fate = match why {
+            Why::Links | Why::Labels => Fate::Out,
+            Why::Withheld if withheld => Fate::Out,
+            _ if kept(change) => Fate::Waits,
+            _ if later => Fate::Later,
+            _ => Fate::Out,
         };
-        Ok(match waits {
-            true => self.short(number, why, Fate::Waits),
-            false => self.short(number, why, Fate::Out),
-        })
+        Ok(self.short(number, why, fate))
     }
 
-    fn short(&mut self, number: u64, why: Why, fate: Fate) -> Fate {
-        let of = self.short.entry((fate == Fate::Waits, why)).or_default();
+    /// Asks the questions of one change until it is whole or has its reason.
+    fn ask_all<A: Ask>(&mut self, host: &mut A, number: u64, one: &mut One) -> Result<(), Outcome> {
+        while one.open() {
+            if self.asks == 0 {
+                one.why = Some(Why::Spent);
+                break;
+            }
+            self.asks -= 1;
+            if one.ask_links(host, number)? {
+                self.asks = 0;
+                self.ended = one.why.or(Some(Why::Spent));
+                one.why = self.ended;
+            }
+        }
+        Ok(())
+    }
+
+    /// Notes for the log why a change is not whole, and what became of it.
+    pub(crate) fn short(&mut self, number: u64, why: Why, fate: Fate) -> Fate {
+        let left = match fate {
+            Fate::Waits => Left::Stands,
+            Fate::Later => Left::Later,
+            Fate::Out | Fate::Whole => Left::Out,
+        };
+        if left == Left::Out {
+            // One of an earlier word of this call is not to come any more.
+            let later = |(left, _): &(Left, Why)| *left == Left::Later;
+            for (_, numbers) in self.short.iter_mut().filter(|(of, _)| later(of)) {
+                numbers.retain(|one| *one != number);
+            }
+        }
+        let of = self.short.entry((left, why)).or_default();
         if !of.contains(&number) {
             of.push(number);
         }
         fate
+    }
+
+    /// Why a question for a change has no answer, and None where that says
+    /// nothing of the change: its site tells no one, or no one now. Past that,
+    /// and past an answer that is the last of the call, there is no question
+    /// left.
+    pub(crate) fn unasked(&mut self, outcome: &Outcome) -> Option<Why> {
+        let of_all = matches!(outcome, Outcome::SignedOut | Outcome::Spent { .. });
+        let (why, last) = unanswered(outcome);
+        if last || of_all {
+            (self.asks, self.ended) = (0, Some(why));
+        }
+        (!of_all).then_some(why)
     }
 
     /// The line for the log.
@@ -374,6 +466,8 @@ struct One {
     /// The site's count: the list's, and past the first answer that one's.
     total: u64,
     closes: Vec<wit::RefBlueprintNo>,
+    /// The links that were null.
+    nulls: u64,
     /// The links given, each by its project and number.
     given: BTreeSet<(String, String)>,
     cursors: BTreeSet<String>,
@@ -400,6 +494,7 @@ impl One {
             copies: 0,
             total,
             closes: Vec::new(),
+            nulls: 0,
             given: BTreeSet::new(),
             cursors: BTreeSet::new(),
             cursor: None,
@@ -436,9 +531,14 @@ impl One {
         !self.whole && self.why.is_none()
     }
 
+    /// The links its answers held, the null ones among them.
+    fn held(&self) -> u64 {
+        self.closes.len() as u64 + self.nulls
+    }
+
     /// The questions it still needs.
     fn needs(&self) -> usize {
-        let left = self.total.saturating_sub(self.closes.len() as u64);
+        let left = self.total.saturating_sub(self.held());
         usize::try_from(left.div_ceil(PAGE as u64)).unwrap_or(usize::MAX)
     }
 
@@ -452,20 +552,25 @@ impl One {
         if self.total > LINKS_MAX {
             return Err(Why::Links);
         }
-        let empty = page.closes.is_empty();
+        let empty = page.closes.is_empty() && page.nulls == 0;
         for link in &page.closes {
             if !self.given.insert(named_link(link)) {
                 return Err(Why::Fault);
             }
         }
         self.closes.extend(page.closes);
+        self.nulls += page.nulls;
         if !page.more {
             self.whole = self.closes.len() as u64 == self.total;
-            return if self.whole { Ok(()) } else { Err(Why::Fault) };
+            return match self.held() <= self.total {
+                _ if self.whole => Ok(()),
+                true => Err(Why::Withheld),
+                false => Err(Why::Fault),
+            };
         }
         let next = page.cursor.ok_or(Why::Fault)?;
         if empty
-            || self.closes.len() as u64 >= self.total
+            || self.held() >= self.total
             || routes::check_value("cursor", &next).is_err()
             || !self.cursors.insert(next.clone())
         {
@@ -545,11 +650,12 @@ pub fn read_links<A: Ask>(
             }
         }
     }
-    let mut short: BTreeMap<(bool, Why), Vec<u64>> = BTreeMap::new();
+    let mut short: BTreeMap<(Left, Why), Vec<u64>> = BTreeMap::new();
     for (number, one) in all.iter().filter(|(_, one)| !one.whole) {
         let kept = kept(one);
         let why = one.why.unwrap_or(ended);
-        short.entry((kept, why)).or_default().push(*number);
+        let left = if kept { Left::Stands } else { Left::Out };
+        short.entry((left, why)).or_default().push(*number);
         if kept {
             settled.cut.insert(one.change.no.clone());
         }
@@ -605,6 +711,8 @@ struct Page {
     more: bool,
     cursor: Option<String>,
     closes: Vec<wit::RefBlueprintNo>,
+    /// The links of the page that were null.
+    nulls: u64,
 }
 
 /// The answer read, None where it does not parse as its document.
@@ -616,10 +724,14 @@ fn page_of(body: &[u8]) -> Option<Page> {
     let change = repository.get("pullRequest")?;
     let links = change.get("closingIssuesReferences")?;
     let info = links.get("pageInfo")?;
-    let mut closes = Vec::new();
-    for node in reads_graphql::nodes_of(links, PAGE)? {
-        closes.push(reads_graphql::closes_of(node, Some(here))?);
+    let nodes = links.get("nodes").and_then(Value::as_array)?;
+    if nodes.len() > PAGE {
+        return None;
     }
+    let given = nodes.iter().filter(|node| !node.is_null());
+    let closes: Vec<_> = given
+        .map(|node| reads_graphql::closes_of(node, Some(here)))
+        .collect::<Option<_>>()?;
     Some(Page {
         here,
         number: change.get("number").and_then(Value::as_u64)?,
@@ -629,6 +741,7 @@ fn page_of(body: &[u8]) -> Option<Page> {
             None | Some(Value::Null) => None,
             Some(cursor) => Some(cursor.as_str()?.to_string()),
         },
+        nulls: (nodes.len() - closes.len()) as u64,
         closes,
     })
 }

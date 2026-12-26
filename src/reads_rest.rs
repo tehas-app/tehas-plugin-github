@@ -419,12 +419,18 @@ fn may_name_approval(raw: &str, no: u64) -> bool {
     )
 }
 
+/// The login GitHub shows for every account that is gone. A number beside it
+/// would be one for all of them, so none is told. It is held by the name,
+/// since no recording shows such a user of a REST answer.
+const GONE: &str = "ghost";
+
 /// The account of a REST `user`, as the factory reads one
 /// (`tickets.rs`, `account`): the code host's, its login folded, its id
 /// the user's number and its kind the user's type, a Bot another
 /// program's, a User a person, anything else the site not saying.
 /// `Some(None)` where it names nobody (an empty or absent login); None
-/// where a field it gives does not read.
+/// where a field it gives does not read. An account that is gone has no
+/// number ([`GONE`]).
 pub(crate) fn rest_account(user: &Value) -> Option<Option<wit_site::Account>> {
     let u = user.as_object()?;
     let login = match u.get("login") {
@@ -439,14 +445,15 @@ pub(crate) fn rest_account(user: &Value) -> Option<Option<wit_site::Account>> {
         Some("User") => wit_out::AccountKind::Person,
         _ => wit_out::AccountKind::Unknown,
     };
+    let login = crate::reads_graphql::folded(login);
     let id = match u.get("id") {
         None | Some(Value::Null) => None,
         Some(id) => Some(id.as_u64()?.to_string()),
     };
     Some(Some(wit_site::Account {
         realm: wit_site::Realm::CodeHost,
-        login: crate::reads_graphql::folded(login),
-        id,
+        id: id.filter(|_| login != GONE),
+        login,
         kind,
     }))
 }
@@ -492,9 +499,9 @@ pub(crate) fn web_link(link: &str) -> bool {
 /// One comment of the page, None when a field the port's value needs
 /// does not read. The id is the comment's REST number, the `bigid`
 /// comments.get and comments.update take, as in-tree gave it; a comment
-/// with no number, or a number of 0, does not read. The author is None
-/// where the site
-/// names nobody: a deleted account's user is null. The revision is the
+/// with no number, or a number of 0, does not read. The author is the
+/// tickets' account of the `user` ([`rest_account`]), None where the site
+/// names nobody. The revision is the
 /// comment's updated_at text. The body goes through the marker reading:
 /// `raw` holds it whole, `body` holds it without our markers, and
 /// `markers` holds what the reading found.
@@ -504,7 +511,13 @@ fn comment(v: &Value) -> Option<wit_site::Comment> {
         .and_then(Value::as_u64)
         .filter(|i| *i > 0)?
         .to_string();
-    let author = account(v.get("user"));
+    let author = match v.get("user") {
+        None | Some(Value::Null) => None,
+        Some(user) => rest_account(user)?.map(|account| wit_site::Account {
+            realm: wit_site::Realm::Tickets,
+            ..account
+        }),
+    };
     let created = epoch(text(v.get("created_at"))?)?;
     let updated = text(v.get("updated_at"));
     let edited = match updated {
@@ -524,31 +537,6 @@ fn comment(v: &Value) -> Option<wit_site::Comment> {
         revision: updated.unwrap_or_default().to_owned(),
         raw: Some(raw.to_owned()),
         link: text(v.get("html_url")).filter(|u| web_link(u))?.to_owned(),
-    })
-}
-
-/// The account of an issue's or a comment's `user`, None where it names
-/// nobody. The login is folded as every read folds it
-/// ([`crate::reads_graphql::folded`]), the realm is the tickets',
-/// and the kind is the user's type: a Bot is another program's account,
-/// a User a person, and everything the reading does not know, a
-/// Mannequin or an Organization among them, is the site not saying.
-fn account(user: Option<&Value>) -> Option<wit_site::Account> {
-    let u = user?.as_object()?;
-    let login = u.get("login").and_then(Value::as_str)?;
-    if login.is_empty() {
-        return None;
-    }
-    let kind = match u.get("type").and_then(Value::as_str) {
-        Some("Bot") => wit_out::AccountKind::Bot,
-        Some("User") => wit_out::AccountKind::Person,
-        _ => wit_out::AccountKind::Unknown,
-    };
-    Some(wit_site::Account {
-        realm: wit_site::Realm::Tickets,
-        login: crate::reads_graphql::folded(login),
-        id: u.get("node_id").and_then(Value::as_str).map(str::to_owned),
-        kind,
     })
 }
 

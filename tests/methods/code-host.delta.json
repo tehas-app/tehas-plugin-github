@@ -5,13 +5,15 @@
     "DeltaPullsOldestPage",
     "deltas.comments",
     "pulls.get",
-    "ChangeCloses"
+    "ChangeCloses",
+    "PullByNumber"
   ],
   "entry_rows": [
     "code_host.delta",
     "code_host.delta-comments",
     "code_host.change",
     "code_host.change-links",
+    "code_host.changes-number-alone",
     "code_host.delta-page"
   ],
   "entry_rows_comment": [
