@@ -9,7 +9,8 @@
       "DeltaPullsOldestPage",
       "deltas.comments",
       "pulls.get",
-      "ChangeCloses"
+      "ChangeCloses",
+      "PullByNumber"
     ]
   },
   "served": [

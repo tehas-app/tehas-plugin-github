@@ -7827,7 +7827,12 @@ fn no_read_that_lists_changes_fails_for_one_from_a_fork() {
             assert_eq!(got[0].as_ref().expect(method), &[], "{method}, {why}");
             assert!(got.iter().all(Result::is_ok), "{method}: {got:?}");
             let mut lines = crate::wit_shell::told_lines();
-            lines.retain(|line| line.contains("changes left out: 1 ("));
+            // The delta goes on without it too, and asks for it again.
+            let word = match method == "code-host.delta" && links == 51 {
+                true => "changes to be asked for again: 1 (",
+                false => "changes left out: 1 (",
+            };
+            lines.retain(|line| line.contains(word));
             assert_eq!(lines.len(), 1, "{method}: {lines:?}");
             assert!(
                 lines[0].contains(why) && lines[0].contains("#2)"),

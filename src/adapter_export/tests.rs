@@ -11,6 +11,7 @@ pub(crate) mod board;
 mod code_host;
 mod code_host_writes;
 mod deltas;
+mod editors;
 mod handle;
 mod identity;
 mod runs;
@@ -18,6 +19,7 @@ mod ticket_reads;
 mod ticket_writes;
 mod tickets;
 mod work_items;
+mod writers;
 
 /// The fake host of one thread's law: the requests it was asked, and
 /// the replies it gives in turn, the last one again for every ask
@@ -78,13 +80,15 @@ pub(super) fn faked(request: &Outbound) -> Result<Answer, Error> {
     })
 }
 
+/// The committed table. The gates of the host look into it at every request
+/// of every law, so it is read once.
+static TABLE: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(real_table::table);
+
 /// The operations the entry `entry` of the committed `methods` map
 /// lists: the routes the host lets a call of that entry send. An entry
 /// the map does not hold lists none, and the host lets it send nothing.
 fn entry_operations(entry: &str) -> Vec<String> {
-    let table: serde_json::Value =
-        serde_json::from_str(include_str!("../routes.json")).expect("the committed table");
-    table["methods"][entry]["operations"]
+    TABLE["methods"][entry]["operations"]
         .as_array()
         .map_or_else(Vec::new, |ops| {
             ops.iter()
@@ -303,6 +307,10 @@ fn the_unit_laws_host_holds_a_request_to_the_call_in_flight() {
 /// until recordings of them land. The list shrinks as they land under
 /// tehas-app/tehas-factory#4606.
 const COMPOSING_LAWS: &[&str] = &[
+    // The editor of a text and the text from two answers of two moments.
+    "a_note_is_never_told_with_the_editor_of_another_text",
+    "a_note_edited_between_the_two_questions_is_told_with_its_editor",
+    "a_second_asking_without_an_answer_leaves_the_first_one",
     "a_batch_answers_each_asked_key_once_in_the_order_asked",
     "a_batch_read_of_a_project_the_site_holds_not_fails_not_found",
     "a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request",
@@ -856,6 +864,12 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_cut_between_changes_of_one_second_loses_none",
     "projects_in_motion_lose_nothing_and_give_nothing_twice",
     "what_is_touched_while_its_list_is_read_comes_once_in_its_last_state",
+    // Every read of a comment, over one comment:
+    // `src/adapter_export/tests/writers.rs`.
+    "every_read_of_a_comment_names_its_writer_and_editor_by_their_numbers",
+    "a_comment_by_an_account_whose_number_does_not_read_is_no_answer",
+    "no_read_with_a_comment_is_left_out_of_the_law_of_the_writers",
+    "a_review_its_note_and_an_event_name_their_own_writers",
     // The changes delta over changes not whole, and over a second still
     // going on: `src/adapter_export/tests/deltas.rs`.
     "a_change_of_many_links_comes_whole_in_its_place",
@@ -871,8 +885,30 @@ const COMPOSING_LAWS: &[&str] = &[
     "the_links_of_the_first_change_come_before_the_pages_behind_it",
     "what_is_touched_in_the_second_of_a_read_comes_with_the_next_ones",
     "a_list_of_one_second_is_read_to_its_end",
+    "a_long_list_of_one_second_without_a_date_is_read_to_its_end",
     "an_answer_without_its_time_is_a_doubt_and_no_loss",
     "a_call_without_changes_asks_two_questions",
+    "a_change_held_back_is_said_to_wait_until_its_second_is_over",
+    "a_change_held_back_is_said_to_wait_beside_a_comment_that_stands",
+    "a_bad_answer_beside_a_change_held_back_loses_nothing",
+    "comments_without_an_answer_behind_a_change_left_out_still_come",
+    "a_change_whose_links_are_not_all_given_holds_no_list",
+    "a_change_is_left_out_by_no_single_answer_that_is_short",
+    "a_change_from_a_fork_without_an_answer_comes_with_a_later_read",
+    "a_change_from_a_fork_is_asked_for_three_times_and_no_more",
+    "a_change_that_is_gone_is_not_asked_for_again",
+    "a_place_keeps_three_changes_and_names_every_other",
+    "a_cursor_with_no_room_keeps_no_change_and_every_taken_item",
+    "a_change_that_never_answers_keeps_no_other_from_its_turn",
+    "a_question_by_number_without_an_answer_is_a_try",
+    "a_change_asked_for_again_takes_only_the_room_that_is_left",
+    "three_changes_without_an_answer_say_more_for_six_calls",
+    "an_answer_that_is_of_no_change_ends_the_questions_and_is_no_try",
+    "a_change_is_asked_for_again_behind_a_comment_that_stands",
+    "a_change_the_bound_stops_before_is_not_kept_as_well",
+    "a_change_touched_while_it_is_to_be_asked_for_comes_once",
+    "a_change_the_answer_has_no_room_for_is_not_asked_for",
+    "a_change_on_a_later_page_is_no_first_one",
     "a_change_touched_in_every_second_holds_back_no_other",
     "a_date_that_is_behind_makes_a_change_late_and_no_more",
 ];
@@ -1146,7 +1182,7 @@ pub(crate) fn answering<R>(
 /// persisted request names its operation; a rest request is the route of
 /// its method and path template.
 fn let_through(method: &str, request: &Outbound) -> bool {
-    let table = real_table::table();
+    let table = &*TABLE;
     let body: serde_json::Value = request
         .body
         .as_deref()
@@ -1168,15 +1204,15 @@ fn let_through(method: &str, request: &Outbound) -> bool {
         query: &request.query,
         variables: &variables,
     };
-    real_table::entry_operations_of(&table, method)
+    real_table::entry_operations_of(table, method)
         .iter()
         .filter(|operation| {
-            let route = real_table::route_of(&table, operation);
+            let route = real_table::route_of(table, operation);
             route["method"] == request.method.as_str()
                 && route["path"] == request.path.as_str()
                 && (route["kind"] != "graphql" || body["operation"] == operation.as_str())
         })
-        .any(|operation| real_table::judge(&table, method, operation, &send).is_ok())
+        .any(|operation| real_table::judge(table, method, operation, &send).is_ok())
 }
 
 /// Every document the last release does not hold is one of [`ADDED`]: a

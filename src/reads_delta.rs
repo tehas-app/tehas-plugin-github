@@ -43,7 +43,9 @@
 //! this module did not write is `Refused(Invalid)`; no older text reaches
 //! it. A cursor marks the second a list got to and the items already
 //! taken in that second: the second a list got to is read again whole
-//! next pass, and only items already taken in it are skipped.
+//! next pass, and only items already taken in it are skipped. Among them
+//! stand the changes from forks that the list went on past and that are
+//! still to be asked for ([`Later`]), each as a number no change has.
 //!
 //! Pure apart from the [`Ask`] seam: no request is built here beyond the
 //! calls handed to the seam, and no effect of the host is touched (R13).
@@ -59,8 +61,8 @@ use tehas_ports::{Outcome, Refusal, Unread};
 use crate::answer_size::{held, Room, LIST_ROOM};
 use crate::bindings::exports::tehas::adapter::site as wit_site;
 use crate::bindings::tehas::adapter::outcome as wit_out;
-use crate::change_links::{marked, Fate, InOrder};
-use crate::reads_graphql::{self, DeltaIssue};
+use crate::change_links::{marked, Fate, InOrder, Why};
+use crate::reads_graphql::{self, DeltaIssue, Slot};
 use crate::reads_rest::{
     epoch,
     issue::{Answered, Ask, ISSUES_GET, PULLS_GET},
@@ -134,6 +136,26 @@ const LONGEST: usize = 40;
 /// word on when the list was read.
 const AHEAD: i64 = 60;
 
+/// The changes a place holds at most that are asked for again.
+const LATER_MAX: usize = 3;
+
+/// How often the links of a change from a fork are asked for before it is
+/// left out, the first time in its place in the list among them.
+const TRIES: u64 = 3;
+
+/// The bytes a cursor stays under where it keeps such changes: past it they
+/// are left out, and never a taken item or the page.
+const CURSOR_MAX: usize = 1024;
+
+/// What the numbers of the changes are below. A [`Later`] is written in a
+/// cursor as its tries times this and its number, so it is no number of a
+/// change, and a number of a change is no such word. A plugin that knows only
+/// numbers reads it as an item it never meets.
+const NUMBERS: u64 = 1_000_000_000_000;
+
+/// One change by its number (`PullByNumber`).
+const DELTA_CHANGE: &str = "PullByNumber";
+
 /// The issues connection of the deltas: `since` the item mark, read on
 /// by its cursor.
 pub const DELTA_ISSUES: &str = "deltas.issues";
@@ -185,6 +207,32 @@ pub struct Mark {
     pub seen: Vec<u64>,
 }
 
+/// A change from a fork that the list went on past, since the question for its
+/// links had no answer: its number, and how often it was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Later {
+    /// The number of the change.
+    pub number: u64,
+    /// How often its links were asked for.
+    pub tries: u64,
+}
+
+impl Later {
+    /// The word of a cursor for it, None where the number or the tries are
+    /// none that can be written.
+    pub fn packed(self) -> Option<u64> {
+        let fits = (1..NUMBERS).contains(&self.number) && self.tries > 0;
+        let high = self.tries.checked_mul(NUMBERS).filter(|_| fits)?;
+        high.checked_add(self.number)
+    }
+
+    /// What a word of a cursor names, None where it is the number of an item.
+    pub fn unpacked(word: u64) -> Option<Later> {
+        let (tries, number) = (word / NUMBERS, word % NUMBERS);
+        (tries > 0 && number > 0).then_some(Later { number, tries })
+    }
+}
+
 /// Where the lists of one delta stand: the second each got to with its
 /// taken items, and for the changes the page it resumes at.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,6 +245,8 @@ pub struct Place {
     pub comments: Option<Mark>,
     /// The page the changes list resumes at, of the changes place only.
     pub page: Option<String>,
+    /// The changes still to be asked for, of the changes place only.
+    pub later: Vec<Later>,
 }
 
 impl Place {
@@ -211,6 +261,7 @@ impl Place {
                 items: None,
                 comments: None,
                 page: None,
+                later: Vec::new(),
             });
         };
         let parts: Vec<&str> = text.split(' ').collect();
@@ -225,7 +276,12 @@ impl Place {
             (Some(i), Some(c), Some(p)) => (i, c, p),
             _ => return Err(refused()),
         };
-        let items = mark_of(items).ok_or_else(refused)?;
+        let mut items = mark_of(items).ok_or_else(refused)?;
+        let mut later = Vec::new();
+        if let Some(mark) = items.as_mut().filter(|_| of == Of::Changes) {
+            later.extend(mark.seen.iter().copied().filter_map(Later::unpacked));
+            mark.seen.retain(|word| Later::unpacked(*word).is_none());
+        }
         let comments = mark_of(comments).ok_or_else(refused)?;
         let page = if page == "-" {
             None
@@ -240,15 +296,21 @@ impl Place {
             items,
             comments,
             page,
+            later,
         })
     }
 
     /// The cursor text of this place.
     pub fn cursor(&self) -> String {
+        let mut items = self.items.clone();
+        if let Some(mark) = &mut items {
+            mark.seen
+                .extend(self.later.iter().filter_map(|one| one.packed()));
+        }
         format!(
             "{VERSION} {} i={} c={} p={}",
             self.of.word(),
-            mark_text(self.items.as_ref()),
+            mark_text(items.as_ref()),
             mark_text(self.comments.as_ref()),
             self.page.as_deref().unwrap_or("-"),
         )
@@ -270,6 +332,7 @@ pub fn resume_cursor(of: Of, items: Option<i64>, comments: Option<i64>) -> Strin
             seen: Vec::new(),
         }),
         page: None,
+        later: Vec::new(),
     };
     place.cursor()
 }
@@ -424,12 +487,15 @@ fn pages_of<T>(entries: &[Entry<T>]) -> Vec<Option<String>> {
 /// What one pass takes: the items and comments it gives, whether the bound
 /// left more of them, whether the pass ended before an entry that waits, and
 /// the pages of the items it left.
+///
+/// `room` is what of [`LIST_ROOM`] they take.
 struct Took<A, B> {
     items: Vec<(u64, A)>,
     comments: Vec<(u64, B)>,
     more: bool,
     waits: bool,
     left: Vec<Option<String>>,
+    room: usize,
 }
 
 /// The take of the two lists: oldest first, an item of a second before a
@@ -499,6 +565,7 @@ fn take<A: Clone, B: Clone>(
         more,
         waits,
         left: pages_of(&items[i..]),
+        room,
     }
 }
 
@@ -901,6 +968,8 @@ struct ChangesRead {
     /// Whether an answer did not say when it was sent, so the second its
     /// list ends in may go on after it.
     dateless: bool,
+    /// The changes the list goes on past that are to be asked for again.
+    later: Vec<u64>,
 }
 
 impl ChangesRead {
@@ -952,6 +1021,7 @@ fn changes_from<A: Ask>(
         }],
         newest: None,
         dateless: false,
+        later: Vec::new(),
     };
     walk.asked = 0;
     let mut after = place.page.clone();
@@ -975,9 +1045,12 @@ fn changes_from<A: Ask>(
         read.dateless |= sent.is_none();
         read.newest = read.newest.max(newest);
         for change in changes {
-            let Some(number) = change.no.parse::<u64>().ok().filter(|number| *number > 0) else {
+            let Some(number) = change.no.parse::<u64>().ok() else {
                 return Err(Outcome::Unread(Unread::Malformed));
             };
+            if !(1..NUMBERS).contains(&number) {
+                return Err(Outcome::Unread(Unread::Malformed));
+            }
             read.inner.seen.insert(number);
             if fresh(mark.as_ref(), change.updated, number) {
                 read.inner.carried(Entry {
@@ -1034,7 +1107,8 @@ impl<A: Ask> Ask for Costed<'_, A> {
 
 /// Settles the changes the pass can give, in their order ([`InOrder`]): one
 /// made whole has its links, one left out moves the mark and is told to no
-/// one, and before one that waits the pass ends. That one is told by its
+/// one, as is one to be asked for later, and before one that waits the pass
+/// ends. That one is told by its
 /// number. A change is asked for as long as the call has room for it, and
 /// always where the pass neither gives anything nor moves its place without
 /// it.
@@ -1065,8 +1139,9 @@ fn whole_in_order<A: Ask>(
             break;
         }
         let beside = (!first).then(|| walk.enough.saturating_sub(walk.cost));
+        let later = place.later.len() + read.later.len() < LATER_MAX;
         let mut links = std::mem::take(&mut walk.links);
-        let fate = links.settle_in_order(&mut Costed { host, walk }, change, beside);
+        let fate = links.settle_in_order(&mut Costed { host, walk }, change, beside, later);
         walk.links = links;
         match fate? {
             Fate::Whole => {
@@ -1075,6 +1150,10 @@ fn whole_in_order<A: Ask>(
                 room += entry.room;
             }
             Fate::Out => (entry.value, entry.room) = (None, 0),
+            Fate::Later => {
+                (entry.value, entry.room) = (None, 0);
+                read.later.push(entry.id);
+            }
             Fate::Waits => {
                 entry.waits = true;
                 stands = Some(entry.id);
@@ -1627,7 +1706,14 @@ fn blueprints_pass<A: Ask>(
 /// first, and a comment of a change made meanwhile stands until the next
 /// pass reads it (tehas-factory#5006).
 ///
-/// A delta that says more gives something or has moved its place. Where such
+/// A delta that says more gives something or has moved its place, but for two
+/// that say more with their place as it was, so that no caller takes the list
+/// as read to its end. One holds a change back until its second is over: a
+/// call later than that second gives the change. The other keeps a change to be
+/// asked for again while the site's answer to that question is of no change, a
+/// sign-in that is over or a limit with its time: it says more for as long as
+/// that lasts, and holds no other change. Neither is a reason to read
+/// again at once: the call asks no question more for it. Where such
 /// a comment left a pass with nothing to give, the next pass is made here at
 /// once; where the list still does not give the change, the delta says no more waits,
 /// and the comment stands behind its cursor for the next read.
@@ -1636,6 +1722,9 @@ fn blueprints_pass<A: Ask>(
 /// the list. Where it stays not whole the pass ends before it: what stands
 /// before it is given, the place is kept there, and the comments on it wait
 /// too ([`whole_in_order`]). Where nothing stands before it, the read is cut.
+/// One from a fork whose question had no answer holds nothing up: the place
+/// keeps its number, and it is asked for again behind lists read to their end
+/// ([`asked_again`]). While the place keeps one, the delta says more.
 ///
 /// `told` is the line for the log on the changes not whole.
 pub fn changes<A: Ask>(
@@ -1649,14 +1738,15 @@ pub fn changes<A: Ask>(
     let mut walk = learnt.walk(learnt.changes);
     let passes = || {
         let mut pass = |from, again| changes_pass(host, &mut walk, instance, from, bound, again);
-        let (first, held) = pass(from, false)?;
+        let (mut first, held, later) = pass(from, false)?;
+        first.more |= later;
         if !held {
             return Ok(first);
         }
         let next = Some(first.next.as_str());
         match pass(next, true) {
-            Ok((mut again, held)) => {
-                again.more &= !held;
+            Ok((mut again, held, later)) => {
+                again.more = (again.more && !held) || later;
                 Ok(again)
             }
             Err(outcome) => match moved(Of::Changes, from, &first.next)? {
@@ -1675,9 +1765,10 @@ pub fn changes<A: Ask>(
     got
 }
 
-/// One pass of the changes delta, and whether a standing comment left it
-/// with nothing to give behind a list read to its end. `again` says that it
-/// is the second pass of its call.
+/// One pass of the changes delta, whether a standing comment left it with
+/// nothing to give behind a list read to its end, and whether a change is held
+/// back that a later call gives. `again` says that it is the second pass of
+/// its call.
 fn changes_pass<A: Ask>(
     host: &mut A,
     walk: &mut Walk,
@@ -1685,7 +1776,7 @@ fn changes_pass<A: Ask>(
     from: Option<&str>,
     bound: u32,
     again: bool,
-) -> Result<(wit_site::ChangeDelta, bool), Outcome> {
+) -> Result<(wit_site::ChangeDelta, bool, bool), Outcome> {
     let mut place = Place::parse(Of::Changes, from)?;
     let mut read = changes_from(host, walk, &place, bound as usize)?;
     let stands = whole_in_order(host, walk, &place, &mut read, bound as usize)?;
@@ -1721,9 +1812,35 @@ fn changes_pass<A: Ask>(
         comment_entries.truncate(at);
         comments_ended = false;
     }
+    let listed: Vec<(i64, u64)> = entries.iter().map(|entry| (entry.at, entry.id)).collect();
     let took = take(&mut place, entries, comment_entries, bound as usize);
     let gave = !(took.items.is_empty() && took.comments.is_empty());
     let ended = read.inner.ended && !took.waits;
+    // One the pass took from the list is not asked for by its number, and one
+    // it left comes by the list again.
+    let mark = place.items.clone();
+    let taken = |id: u64| {
+        let entry = listed.iter().find(|(_, one)| *one == id);
+        entry.is_some_and(|(at, _)| !fresh(mark.as_ref(), *at, id))
+    };
+    place.later.retain(|one| !taken(one.number));
+    let count = took.items.len() + took.comments.len();
+    // Behind a comment that stands in the second pass too, nothing more of
+    // the lists comes in this call.
+    let quiet = read.inner.ended && !took.more && (comments_ended || (stalled && again));
+    let mut found = Vec::new();
+    if quiet && stands.is_none() && count < bound as usize {
+        // One the list holds back is given by the list.
+        let is_listed = |one: &Later| listed.iter().any(|(_, id)| *id == one.number);
+        let kept = std::mem::take(&mut place.later);
+        let (stay, ask): (Vec<Later>, Vec<Later>) = kept.into_iter().partition(is_listed);
+        place.later = ask;
+        found = asked_again(host, walk, &mut place, bound as usize - count, took.room);
+        place.later.extend(stay);
+    }
+    let first_try = |number: u64| Later { number, tries: 1 };
+    let passed = read.later.iter().copied().filter(|number| taken(*number));
+    place.later.extend(passed.map(first_try));
     // The cursor resumes at the page of the first entry the pass left;
     // where a comment stood behind a list read to its end, at the page this
     // pass began at, so the next pass reads those pages again and the
@@ -1736,13 +1853,22 @@ fn changes_pass<A: Ask>(
     } else if again {
         place.page = None;
     }
-    let changes = took.items.into_iter().map(|(_, change)| change).collect();
+    // The ones asked for again are older than all the list gives.
+    found.sort_by_key(|change| change.updated);
+    found.extend(took.items.into_iter().map(|(_, change)| change));
+    let changes = found;
     let comments = took
         .comments
         .into_iter()
         .map(|(_, (number, comment))| (number.to_string(), comment))
         .collect();
     let held = stalled && read.inner.ended && !gave;
+    while place.cursor().len() >= CURSOR_MAX {
+        let Some(one) = place.later.pop() else {
+            break;
+        };
+        walk.links.short(one.number, Why::Cursor, Fate::Out);
+    }
     let next = place.cursor();
     let on = moved(Of::Changes, from, &next)?;
     let delta = wit_site::ChangeDelta {
@@ -1751,5 +1877,149 @@ fn changes_pass<A: Ask>(
         next,
         more: took.more || waits(ended && comments_ended, gave, on),
     };
-    Ok((delta, held))
+    let later = took.waits || !place.later.is_empty();
+    Ok((delta, held, later))
+}
+
+/// Asks once more for the changes from forks that the list went on past
+/// ([`Later`]), by their numbers, and gives those that are whole now. It is
+/// the last a call asks, behind lists read to their end and within the cost of
+/// the call, so it takes nothing from them, and no failure of it fails the
+/// call.
+///
+/// A change that was touched since is left to the list, which gives it. One
+/// asked for [`TRIES`] times is left out, and the log names it. A question
+/// without an answer is the last one, and what it kept from being asked is
+/// asked first the next time. Where a call has no room for any question, that
+/// is a try too. An answer that is of no change, a sign-in that is over or a
+/// limit with its time, is no try: while that lasts the place keeps what it
+/// has.
+fn asked_again<A: Ask>(
+    host: &mut A,
+    walk: &mut Walk,
+    place: &mut Place,
+    bound: usize,
+    mut room: usize,
+) -> Vec<wit_site::ChangeDigest> {
+    let mut links = std::mem::take(&mut walk.links);
+    let (mut found, mut kept, mut tried) = (Vec::new(), Vec::new(), Vec::new());
+    let mut asked = false;
+    for one in std::mem::take(&mut place.later) {
+        if links.left() == 0 || found.len() >= bound || (asked && walk.cost + 2 > walk.enough) {
+            kept.push(one);
+            continue;
+        }
+        let failed = if walk.cost + 2 > walk.enough {
+            Some(Why::Time)
+        } else {
+            asked = true;
+            let mark = place.items.as_ref();
+            match once_more(&mut Costed { host, walk }, &mut links, mark, one) {
+                Again::Failed(why) => Some(why),
+                Again::Over => None,
+                Again::Tried => {
+                    tried.push(Later {
+                        tries: one.tries + 1,
+                        ..one
+                    });
+                    None
+                }
+                Again::Stays => {
+                    kept.push(one);
+                    None
+                }
+                Again::Whole(change) => {
+                    let takes = held(&*change);
+                    if room > 0 && room + takes > LIST_ROOM {
+                        kept.push(one);
+                    } else {
+                        room += takes;
+                        found.push(*change);
+                    }
+                    None
+                }
+            }
+        };
+        let Some(why) = failed else {
+            continue;
+        };
+        let tries = one.tries + 1;
+        if tries < TRIES {
+            links.short(one.number, why, Fate::Later);
+            tried.push(Later { tries, ..one });
+        } else {
+            links.short(one.number, why, Fate::Out);
+        }
+    }
+    walk.links = links;
+    kept.extend(tried);
+    place.later = kept;
+    found
+}
+
+/// What came of asking for one change again.
+enum Again {
+    /// It is whole.
+    Whole(Box<wit_site::ChangeDigest>),
+    /// It is not to be asked for again: it is gone, or too large, which the
+    /// log says.
+    Over,
+    /// It stays to be asked for, and this was no try.
+    Stays,
+    /// Its links had no answer, which the log says already.
+    Tried,
+    /// It had no answer.
+    Failed(Why),
+}
+
+impl Again {
+    /// What a question without an answer makes of it, `why` where that is of
+    /// the change.
+    fn of(why: Option<Why>) -> Self {
+        why.map_or(Again::Stays, Again::Failed)
+    }
+}
+
+/// Asks for one change by its number, and for its links.
+fn once_more<A: Ask>(
+    host: &mut Costed<'_, A>,
+    links: &mut InOrder,
+    mark: Option<&Mark>,
+    one: Later,
+) -> Again {
+    let mut words = call(Vec::new());
+    words
+        .variables
+        .push(("number".to_string(), one.number.to_string()));
+    let answer = match host.ask(DELTA_CHANGE, words) {
+        Ok(answer) => answer,
+        Err(outcome) => return Again::of(links.unasked(&outcome)),
+    };
+    let slot = reads_graphql::pulls_by_number_bodies(&answer.body)
+        .ok()
+        .and_then(|(_, slots)| slots.into_iter().next());
+    let mut change = match slot {
+        Some(Slot::NotFound) => return Again::Over,
+        Some(Slot::Node(number, Ok(change))) if number == one.number.to_string() => change,
+        _ => return Again::Failed(Why::Fault),
+    };
+    if fresh(mark, change.updated, one.number) {
+        return Again::Stays;
+    }
+    let needs = InOrder::asks(&change);
+    if needs > links.left() {
+        return Again::Stays;
+    }
+    let beside = host.walk.enough.saturating_sub(host.walk.cost);
+    if needs > beside {
+        return Again::Failed(Why::Time);
+    }
+    let later = one.tries + 1 < TRIES;
+    match links.settle_in_order(host, &mut change, Some(beside), later) {
+        Ok(Fate::Whole) => Again::Whole(Box::new(change)),
+        Ok(Fate::Out) => Again::Over,
+        Ok(Fate::Later) => Again::Tried,
+        Ok(Fate::Waits) => Again::Failed(Why::Fault),
+        Err(outcome) => Again::of(links.unasked(&outcome)),
+    }
 }

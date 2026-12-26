@@ -45,9 +45,10 @@ whole one.
 The read of what changed among the pull requests since the last one
 leaves out a pull request of the repository too, where it closes more
 than five hundred issues or has more than a hundred labels: the log
-names it, and the comments on it are given. One from a fork that this
-read left out, also because GitHub did not give the rest of its closed
-issues that time, comes again when it changes.
+names it, and the comments on it are given. So it does with one that
+GitHub counts more closed issues of than it gives. One from a fork whose
+closed issues GitHub did not give that time is asked for again by the next
+two reads. One that is left out comes again when it changes.
 
 An issue closed by a pull request that is left out may miss its shipped
 label, where GitHub does not name that pull request as what closed the

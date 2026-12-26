@@ -17,12 +17,12 @@ use std::path::Path;
 
 use github_adapter::bindings::exports::tehas::adapter::site as wit;
 use github_adapter::bindings::tehas::adapter::outcome::{RefBlueprintNo, RefTicketKey};
-use github_adapter::reads_delta::{self, Learnt, Of, Place};
+use github_adapter::reads_delta::{self, Later, Learnt, Of, Place};
 use github_adapter::reads_rest::issue::{Answered, Ask};
 use github_adapter::routes::Call;
 use github_adapter::web_words::Instance;
 use serde_json::{json, Value};
-use tehas_ports::{Outcome, Refusal, Unread};
+use tehas_ports::{Outcome, Passing, Refusal, Sent, Unread};
 
 /// 2026-01-01T00:00:00Z and three steps of it, the seconds the answers
 /// stand at; the words are what the site writes and the numbers what
@@ -1377,5 +1377,126 @@ fn a_page_link_that_is_not_the_next_is_no_next_page() {
         )
         .expect("the delta");
         assert_eq!((delta.comments.len(), delta.more), (100, more), "{rel}");
+    }
+}
+
+/// What a cursor keeps of a change to be asked for again is no number of a
+/// change, and no number of a change is such a word: each reads back as what
+/// it was written from, and what cannot be written is told.
+#[test]
+fn a_change_kept_in_a_cursor_is_no_number_of_one() {
+    const NUMBERS: u64 = 1_000_000_000_000;
+    for number in [1, 7, 68, 999_999, u64::from(u32::MAX), NUMBERS - 1] {
+        assert_eq!(Later::unpacked(number), None, "{number}");
+        for tries in [1, 2, 3, 9] {
+            let word = Later { number, tries }.packed().expect("a word");
+            assert!(word >= NUMBERS);
+            assert_eq!(Later::unpacked(word), Some(Later { number, tries }));
+        }
+    }
+    for (number, tries) in [(0, 1), (7, 0), (NUMBERS, 1), (u64::MAX, 1), (7, u64::MAX)] {
+        assert_eq!(Later { number, tries }.packed(), None, "{number}, {tries}");
+    }
+    // A change of such a number is none the site has.
+    let mut host = Fake::default().with(
+        "deltas.changes",
+        body(&changes_page(1, vec![pr_node(NUMBERS, S1)], None)),
+    );
+    let learnt = &mut Learnt::default();
+    malformed(reads_delta::changes(
+        &mut host,
+        learnt,
+        &instance(),
+        None,
+        5,
+        &mut None,
+    ));
+}
+
+/// Three of them beside the taken items of a long second push none of those
+/// out, stand in the form every cursor has, and are read back. Another list
+/// keeps none.
+#[test]
+fn changes_kept_in_a_cursor_leave_every_taken_item() {
+    let taken: Vec<u64> = (1..=3000).collect();
+    let later: Vec<Later> = (1..=3)
+        .map(|n| Later {
+            number: 4000 + n,
+            tries: 1 + n % 2,
+        })
+        .collect();
+    let place = Place {
+        of: Of::Changes,
+        items: Some(reads_delta::Mark {
+            at: T1,
+            seen: taken.clone(),
+        }),
+        comments: None,
+        page: None,
+        later: later.clone(),
+    };
+    let text = place.cursor();
+    let words: Vec<String> = taken.iter().map(u64::to_string).collect();
+    let packed = "2000000004001,1000000004002,2000000004003";
+    let want = format!("v1 changes i={T1}:{},{packed} c=- p=-", words.join(","));
+    assert_eq!(text, want);
+    assert_eq!(Place::parse(Of::Changes, Some(&text)), Ok(place));
+    let other = Place::parse(Of::Tickets, Some(&text.replace("changes", "tickets")));
+    assert!(other.expect("a place").later.is_empty());
+}
+
+/// A place keeps no change for ever: a call that has no room to ask for it
+/// counts as a try, and the third says no more.
+#[test]
+fn a_change_no_call_has_room_for_is_not_kept_for_ever() {
+    let mut learnt = Learnt::default();
+    let mut from = format!("v1 changes i={T1}:8,1000000000009 c=- p=-");
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        // Two lists before it that take all the time of a poll.
+        for _ in 0..2 {
+            let place = format!("v1 tickets i={T1}:7 c=- p=-");
+            let got = reads_delta::tickets(&mut Endless, &mut learnt, Some(&place), 5);
+            assert!(got.is_err());
+        }
+        let page = changes_page(1, vec![pr_node(8, S1)], None);
+        let mut host = Fake::default()
+            .with("deltas.changes", body(&page))
+            .with("deltas.changes-page", body(&page))
+            .with("deltas.comments", body(&json!([])));
+        let mut told = None;
+        let words = instance();
+        let place = Some(from.as_str());
+        let delta = reads_delta::changes(&mut host, &mut learnt, &words, place, 5, &mut told)
+            .expect("a delta");
+        assert_eq!(host.count("PullByNumber"), 0);
+        said.push((delta.more, told.is_some()));
+        from = delta.next;
+    }
+    assert_eq!(said, [(true, true), (false, true), (false, false)]);
+}
+
+/// A site that ends every page of more than one issue, and gives one the
+/// caller has on page after page.
+struct Endless;
+
+impl Ask for Endless {
+    fn ask(&mut self, operation: &str, call: Call) -> Result<Answered, Outcome> {
+        self.ask_told(operation, call).0
+    }
+
+    fn ask_told(&mut self, operation: &str, _: Call) -> (Result<Answered, Outcome>, bool) {
+        let late = Outcome::Unavailable {
+            why: Passing::Timeout,
+            sent: Sent::Maybe,
+        };
+        match operation {
+            "deltas.issues-page" => {
+                let nodes = vec![issue_node(7, S1, "a", None)];
+                let page = issues_page(1000, nodes, Some("bmV4dA=="));
+                (Ok(answered(Vec::new(), body(&page))), false)
+            }
+            _ => (Err(late), true),
+        }
     }
 }

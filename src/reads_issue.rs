@@ -1012,6 +1012,43 @@ struct FillWord {
     suspect: Vec<u64>,
 }
 
+/// What the by-number document says of a comment's last edit, held to the
+/// comment as its page gave it.
+pub(crate) enum LastEdit {
+    /// The comment was never edited: no last edit and no versions.
+    Never,
+    /// The page's words are the ones this account wrote at this time.
+    By(wit_site::Account, wit_site::At),
+    /// The two answers do not agree ([`FillWord`]).
+    Suspect,
+    /// The answer names no editor for the words ([`reads_graphql::Hold`]).
+    Refused,
+}
+
+/// The last edit of the comment of `node`, whose page gave it the stamp
+/// `updated` and the text `raw`.
+pub(crate) fn last_edit(
+    node: &reads_graphql::EditsNode,
+    updated: i64,
+    raw: Option<&str>,
+) -> LastEdit {
+    let Some(at) = node.last_edited else {
+        return match reads_graphql::versions_holds_none(&node.versions) {
+            true => LastEdit::Never,
+            false => LastEdit::Suspect,
+        };
+    };
+    if at > updated {
+        return LastEdit::Suspect;
+    }
+    let editor = node.editor.clone().unwrap_or_else(reads_graphql::ghost);
+    match reads_graphql::newest_holds(&node.versions, at, &editor, raw) {
+        reads_graphql::Hold::Held => LastEdit::By(editor, at),
+        reads_graphql::Hold::Suspect => LastEdit::Suspect,
+        reads_graphql::Hold::Refuse => LastEdit::Refused,
+    }
+}
+
 /// The touched comments of a comment read, answered by the by-number
 /// document. Body and editor come from the two reads and a stranger's
 /// text is never credited to an editor: a last edit later than the
@@ -1066,29 +1103,17 @@ fn comment_edits_fill<A: Ask>(
                 continue;
             };
             if let Some(item) = comments.iter_mut().find(|c| c.id == asked.to_string()) {
-                match (&node.last_edited, &node.editor) {
-                    (None, _) if reads_graphql::versions_holds_none(&node.versions) => {
+                match last_edit(node, updated, item.raw.as_deref()) {
+                    LastEdit::Never => {
                         item.editor = None;
                         item.edited = None;
                     }
-                    (None, _) => word.suspect.push(asked),
-                    (Some(at), _) if *at > updated => word.suspect.push(asked),
-                    (Some(at), editor) => {
-                        let editor = editor.clone().unwrap_or_else(reads_graphql::ghost);
-                        match reads_graphql::newest_holds(
-                            &node.versions,
-                            *at,
-                            &editor,
-                            item.raw.as_deref(),
-                        ) {
-                            reads_graphql::Hold::Held => {
-                                item.editor = Some(editor);
-                                item.edited = Some(*at);
-                            }
-                            reads_graphql::Hold::Suspect => word.suspect.push(asked),
-                            reads_graphql::Hold::Refuse => word.refused.push(asked),
-                        }
+                    LastEdit::By(editor, at) => {
+                        item.editor = Some(editor);
+                        item.edited = Some(at);
                     }
+                    LastEdit::Suspect => word.suspect.push(asked),
+                    LastEdit::Refused => word.refused.push(asked),
                 }
             }
             waiting.retain(|(id, _)| *id != asked);

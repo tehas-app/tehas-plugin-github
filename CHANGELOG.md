@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## v2.1.0-beta.1 (2026-12-26)
+
+The first beta of the plugin line for tehas 2.3. Its read of what changed among the pull requests goes on past one whose linked issues GitHub does not give, and says that more waits as long as one is still to come. It speaks the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.
+
+### Changes
+
+- The read of what changed among the pull requests goes on past one of the repository that GitHub counts more linked issues of than it gives: the log names it, and the comments on it are given (tehas-app/tehas-plugin-github#399).
+- A pull request from a fork whose linked issues GitHub does not give when it is asked for them holds others back for one read at most. It is asked for up to twice more, by reads that reach the end of their lists, and until then the read says that more waits (tehas-app/tehas-plugin-github#399).
+- A read that keeps back a pull request changed in its second says that more waits, also where nothing else is new, until the read that gives it (tehas-app/tehas-plugin-github#400).
+- A comment's writer is given by the number of the account in every read, but for an imported account, whose number the reads of the board do not give (tehas-app/tehas-plugin-github#401).
+- The notes of a ticket name an editor only with the text of that editor's edit. Where the two answers of GitHub do not agree, also when asked once more, the note is given with the time of its edit and no editor (tehas-app/tehas-plugin-github#401).
+
+### Adopter action
+
+- There is nothing to install. The tehas that takes up this line pins its version itself.
+- It needs tehas v2.3.0-alpha.4 or a later one of the 2.3 line. Earlier alphas and tehas 2.2 and earlier refuse this version's manifest: stay on the v2.0 line there.
+- No stored query is new since v2.1.0-alpha.5, and none of that version changes. The read of what changed among the pull requests now also asks for one pull request by its number, with a stored query that both versions have.
+
+### Known issues
+
+- The known issues of v2.1.0-alpha.4 stand here too, but for its last one, on a list that keeps its place: the next line takes its place.
+- A list of changes keeps its place before a single pull request, ticket or blueprint that GitHub does not deliver, and does not go on past it (tehas-app/tehas-plugin-github#405).
+- A changed ticket or blueprint may be passed over by the read of what changed, and then comes only when it changes again. This can happen where it changes in the same second as the last one on a page of GitHub's list, while tehas is between that page and the next. It was shown with a made-up site, not seen at GitHub (tehas-app/tehas-plugin-github#406).
+- A pull request that closes more than five hundred issues or has more than a hundred labels is left out of the read of what changed, also where its branch is in the repository. The log names it by its number, and the comments on it are given (tehas-app/tehas-plugin-github#399).
+- A pull request that GitHub counts more linked issues of than it gives is left out of the read of what changed, also where its branch is in the repository. The log names it by its number, the comments on it are given, and it comes again when it changes (tehas-app/tehas-plugin-github#399).
+- A pull request from a fork whose linked issues GitHub does not give in three askings is left out of the read of what changed. So is one that a read has no place left to remember. The log names it, and it comes again when it changes (tehas-app/tehas-plugin-github#399).
+
 ## v2.1.0-alpha.5 (2026-12-25)
 
 The fifth alpha of the plugin line for tehas 2.3. Its read of what changed among the pull requests goes on past one that closes many issues, and one that changes in the second of a read comes with a later read. It is an early build for trying the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`, which can still change. No final release of tehas can load it. For test hosts only.
