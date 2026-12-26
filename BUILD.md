@@ -386,7 +386,8 @@ those by number took them, a ticket whose own change has more than fifty
 links is `Unread(Cut)` too.
 A document keeps its name only with its text: `tests/operations/released.json`
 holds the names and the sums of the last release, and a changed text
-takes a new name, for a gateway knows a document by both. A host that has
+takes a new name, for a gateway knows a document by both. A document that no
+read asks any more stays in the package for the same reason. A host that has
 no route for one of the documents added since answers it
 `Refused(Unsupported)`, never an empty list.
 The writes' `merge-as` is served, but it deletes no
