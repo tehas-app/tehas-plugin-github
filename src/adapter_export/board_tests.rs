@@ -82,7 +82,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("board", "change-links", "ChangeCloses"),
         ("board", "work-item", "issues.get"),
         ("board", "work-item-beside", "IssueFirst"),
-        ("board", "work-item-edit", "BodyEdit"),
+        ("board", "work-item-edit", "IssueText"),
         ("board", "work-item-seen", "repos.get"),
         ("board", "work-item-events", "IssueEventsLast"),
         ("board", "work-item-events-moved", "IssueEventsLastMoved"),

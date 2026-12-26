@@ -104,9 +104,9 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
             if variable.source == "adapter" {
                 // The component's own plain values, by ruling: the
                 // issue number and the page mark the by-number comment
-                // edits walk carries, the issue number the body edit
-                // document of the marked search takes from the call in
-                // flight (tehas-app/tehas-plugin-github#196), the page
+                // edits walk carries, the issue number the document of a
+                // text and its last edit is asked by
+                // (tehas-app/tehas-plugin-github#196), the page
                 // marks the walks of the last window carry on the two
                 // last-page documents, the board's own page cursor and
                 // closed stamp on its four documents, the page cursor
@@ -128,7 +128,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             variable.name.as_str(),
                             variable.ty.as_str()
                         ),
-                        ("BodyEdit", "number", "number")
+                        ("IssueText", "number", "number")
                             | ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
                             // The smaller pages of a list that carries

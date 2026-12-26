@@ -90,7 +90,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         // The edited marker of the marked search, vouched by the
         // editor the two documents name and the standing of an
         // account that is not ours (tehas-app/tehas-plugin-github#196).
-        ("tickets", "find-marked-edit", "BodyEdit"),
+        ("tickets", "find-marked-edit", "IssueText"),
         // The edits of one note: the single comment read the method
         // rides, and the by-number document the walk turns page by
         // page until the comment's database id answers it.
@@ -563,15 +563,18 @@ fn marked_person(login: &str, id: u64) -> serde_json::Value {
     json!({"__typename": "User", "login": login, "databaseId": id})
 }
 
-/// The answer of the body document for the hit: the body moved at its
-/// time when `moved` and the account `editor` moved it, or nothing
-/// moved when the body never did, the two words the site gives
-/// together or not at all.
+/// The answer of the text document for the hit, the marker in its body:
+/// the body moved at its time when `moved` and the account `editor` moved
+/// it, or nothing moved when the body never did, the two words the site
+/// gives together or not at all.
 fn body_moved(moved: bool, editor: Option<serde_json::Value>) -> Vec<u8> {
     json!({
         "data": {
             "repository": {
                 "issue": {
+                    "number": 7,
+                    "title": "Issue 7",
+                    "body": MARKED_WORDS,
                     "lastEditedAt": if moved {
                         serde_json::json!("2026-11-20T00:05:00Z")
                     } else {
@@ -584,6 +587,15 @@ fn body_moved(moved: bool, editor: Option<serde_json::Value>) -> Vec<u8> {
     })
     .to_string()
     .into_bytes()
+}
+
+/// Note 900 in the by-number document, last edited by `editor` to the text
+/// its page gives.
+fn moved_note(editor: serde_json::Value) -> serde_json::Value {
+    let at = "2026-11-20T00:20:00Z";
+    let version = json!({"editedAt": at, "deletedAt": null, "diff": MARKED_WORDS,
+        "editor": editor});
+    note_node(900, Some(at), Some(editor), vec![version])
 }
 
 /// The standing the permission read answers for the account `id`: the
@@ -637,7 +649,7 @@ fn find_marked_serves_a_body_marker_whose_body_the_answer_says_never_moved() {
         serde_json::from_slice(asked[2].body.as_ref().expect("a persisted body")).expect("reads");
     assert_eq!(
         body,
-        json!({"operation": "BodyEdit", "variables": {"number": "7"}}),
+        json!({"operation": "IssueText", "variables": {"number": "7"}}),
         "the body document carries the hit's own number alone"
     );
     let got = got.expect("the unmoved body marks");
@@ -769,16 +781,11 @@ fn find_marked_serves_a_note_marker_that_our_own_account_edited() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(json!({
-                            "__typename": "Bot",
-                            "login": "Tehas-Factory[bot]",
-                            "databaseId": 42
-                        })),
-                        vec![],
-                    )],
+                    vec![moved_note(json!({
+                        "__typename": "Bot",
+                        "login": "Tehas-Factory[bot]",
+                        "databaseId": 42
+                    }))],
                     false,
                     None,
                 ),
@@ -815,12 +822,7 @@ fn find_marked_serves_a_note_marker_a_triage_account_edited() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(marked_person("octo-tri", 999)),
-                        vec![],
-                    )],
+                    vec![moved_note(marked_person("octo-tri", 999))],
                     false,
                     None,
                 ),
@@ -860,12 +862,7 @@ fn find_marked_leaves_a_note_marker_a_stranger_edited_and_goes_on() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(marked_person("octo-stranger", 888)),
-                        vec![],
-                    )],
+                    vec![moved_note(marked_person("octo-stranger", 888))],
                     false,
                     None,
                 ),
@@ -994,11 +991,8 @@ fn find_marked_refuses_the_whole_call_on_a_note_editor_of_no_id() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(json!({"__typename": "User", "login": "octo-nameless"})),
-                        vec![],
+                    vec![moved_note(
+                        json!({"__typename": "User", "login": "octo-nameless"}),
                     )],
                     false,
                     None,
@@ -1093,20 +1087,7 @@ fn find_marked_counts_a_foreign_bot_that_edited_body_and_note() {
                 &[],
                 &marked_page(&[marked_note(900, MARKED_WORDS, true, true)]),
             ),
-            answered(
-                200,
-                &[],
-                &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(bot()),
-                        vec![],
-                    )],
-                    false,
-                    None,
-                ),
-            ),
+            answered(200, &[], &edits_body(vec![moved_note(bot())], false, None)),
         ],
         || Tickets::default().find_marked(marked_mark(), marked_kind(), marked_key(), None),
     );
@@ -1144,11 +1125,7 @@ fn find_marked_judges_the_edit_without_an_editor_only_on_its_own_note() {
             answered(
                 200,
                 &[],
-                &edits_body(
-                    vec![note_node(900, Some("2026-11-20T00:20:00Z"), None, vec![])],
-                    false,
-                    None,
-                ),
+                &edits_body(vec![moved_note(json!(null))], false, None),
             ),
         ],
         || handle.find_marked(marked_mark(), marked_kind(), marked_key(), None),
@@ -1183,12 +1160,7 @@ fn find_marked_judges_the_edit_without_an_editor_only_on_its_own_note() {
                 &edits_body(
                     vec![
                         note_node(901, Some("2026-11-20T00:15:00Z"), None, vec![]),
-                        note_node(
-                            900,
-                            Some("2026-11-20T00:20:00Z"),
-                            Some(marked_person("octo-tri", 999)),
-                            vec![],
-                        ),
+                        moved_note(marked_person("octo-tri", 999)),
                     ],
                     false,
                     None,
@@ -1444,16 +1416,11 @@ fn find_marked_vouches_our_note_found_on_the_second_page_of_edits() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(json!({
-                            "__typename": "Bot",
-                            "login": "Tehas-Factory[bot]",
-                            "databaseId": 42
-                        })),
-                        vec![],
-                    )],
+                    vec![moved_note(json!({
+                        "__typename": "Bot",
+                        "login": "Tehas-Factory[bot]",
+                        "databaseId": 42
+                    }))],
                     false,
                     None,
                 ),
@@ -1507,12 +1474,7 @@ fn find_marked_asks_one_standing_for_an_account_that_edits_body_and_note() {
                 200,
                 &[],
                 &edits_body(
-                    vec![note_node(
-                        900,
-                        Some("2026-11-20T00:20:00Z"),
-                        Some(marked_person("octo-maint", 777)),
-                        vec![],
-                    )],
+                    vec![moved_note(marked_person("octo-maint", 777))],
                     false,
                     None,
                 ),

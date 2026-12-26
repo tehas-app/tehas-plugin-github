@@ -57,6 +57,18 @@ class Staging(unittest.TestCase):
         for name in self.hc.FILES:
             self.assertIn(f'include_bytes!("../../tests/plugin-host-check/{name}")', module)
 
+    def test_the_module_holds_the_seconds_the_plugin_counts_on(self) -> None:
+        self.hc.stage(self.factory, ROOT)
+        module = (self.factory / self.hc.MODULE).read_text(encoding="utf-8")
+        self.assertIn("caller::SERVED_CALL_CAP", module)
+        self.assertEqual(module.count(f"\nconst CALL_LASTS: u64 = {self.hc.lasts(ROOT)};\n"), 1)
+        source = self.factory / self.hc.LASTS[0]
+        source.parent.mkdir(parents=True)
+        for text in ("", "const CALL_LASTS: i64 = 29;\n" * 2):
+            source.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "not once"):
+                self.hc.lasts(self.factory)
+
     def test_the_module_is_mounted_once(self) -> None:
         self.hc.stage(self.factory, ROOT)
         self.hc.stage(self.factory, ROOT)
@@ -282,7 +294,7 @@ class Folders(unittest.TestCase):
         root = self.base / "plugin"
         for folder in ("wit", "crates", "schema"):
             shutil.copytree(ROOT / folder, root / folder)
-        for source in self.hc.FILES.values():
+        for source in (*self.hc.FILES.values(), self.hc.LASTS[0]):
             (root / source).parent.mkdir(exist_ok=True)
             shutil.copyfile(ROOT / source, root / source)
         return root

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## v2.1.0-beta.2 (2026-12-26)
+
+The second beta of the plugin line for tehas 2.3. Its reads of changed tickets and blueprints no longer pass over an issue that is touched while its list is read, and a ticket's text and its last edit are of one moment. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.
+
+### Changes
+
+- The reads of changed tickets and blueprints no longer pass over an issue that is touched while its list is read. An issue touched in the last seconds comes with a later read, and until then the read says that more waits (tehas-app/tehas-plugin-github#406).
+- A changed ticket's title and text, and who last edited it, come from one answer of GitHub.
+- An edit whose account GitHub no longer names is told as made by `ghost` in every read.
+- The notes of a ticket name an editor with that edit's own time. Where no version of an edit shows its text, no editor is named. Where the notes or their edits are asked for once more and there is no answer, the first answer stands.
+
+### Adopter action
+
+- There is nothing to install. The tehas that takes up this line pins its version itself.
+- This version is for a tehas 2.3 from its third beta on. An earlier one does not know the stored query that it reads a ticket's text by, and refuses to read a ticket that has changed.
+- One stored query is new, `IssueText`, in the place of `BodyEdit`. The GitHub App needs no new permission.
+
+### Known issues
+
+- The known issues of v2.1.0-beta.1 stand here too, but for the one on a changed ticket or blueprint that is passed over.
+- Where GitHub's answers do not say when they were sent, a ticket or blueprint that was given and is touched again in the same second may keep its earlier state until it changes again. It was shown with a made-up site, not seen at GitHub.
+- A pull request that is touched right after the list of changed ones was read may be passed over, and then comes only when it changes again. This can happen where GitHub takes two seconds or more to answer. It was shown with made-up answers, not seen at GitHub (tehas-app/tehas-plugin-github#408).
+- The search for a marked ticket refuses while the newest version of one of the factory's own notes is deleted, or where two accounts edited such a note within one second. It works again once the note is edited.
+
 ## v2.1.0-beta.1 (2026-12-26)
 
 The first beta of the plugin line for tehas 2.3. Its read of what changed among the pull requests goes on past one whose linked issues GitHub does not give, and says that more waits as long as one is still to come. It speaks the new interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.

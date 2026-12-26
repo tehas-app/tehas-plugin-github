@@ -298,6 +298,52 @@ fn without(mut node: Value, key: &str) -> Value {
     node
 }
 
+/// An edit of a blueprint, and of a change beside it, whose account the site
+/// no longer names is told as the ghost's, in the second of its making too.
+#[test]
+fn reads_open_work_an_edit_by_an_account_that_is_gone_is_the_ghosts() {
+    let mut change = closer(21, "OPEN", 7001, 7);
+    change["lastEditedAt"] = change["createdAt"].clone();
+    let closers = json!({"totalCount": 1, "nodes": [change]});
+    let mut node = work_node(7, &nothing(), &no_events(), &closers);
+    node["lastEditedAt"] = node["createdAt"].clone();
+    let got = reads_open_work::open_work_changes(&one_item(&node)).expect("the page");
+    let item = got[0].1.as_ref().expect("the item");
+    let (blueprint, change) = (&item.blueprints[0], &item.changes.items[0]);
+    for (editor, edited, created) in [
+        (&blueprint.editor, blueprint.edited, blueprint.created),
+        (&change.editor, change.edited, change.created),
+    ] {
+        let editor = editor.as_ref().expect("the ghost, never no one");
+        assert_eq!((editor.login.as_str(), &editor.id), ("ghost", &None));
+        assert_eq!(edited, Some(created));
+    }
+}
+
+/// A note that was never edited has no editor and no time of an edit, not the
+/// ghost's either; its markers stand. An edit whose account the site no
+/// longer names is the ghost's, and its markers do not.
+#[test]
+fn reads_open_work_a_note_never_edited_has_no_editor() {
+    let at = "2026-01-03T01:00:00Z";
+    let note = |id: u64, edited: Value| {
+        json!({"databaseId": id, "createdAt": at, "lastEditedAt": edited, "editor": null,
+            "body": "Done.\n\n<!-- tehas:finish issue=7 result=opened -->",
+            "author": {"__typename": "Bot", "login": "dev-43[bot]", "databaseId": 43}})
+    };
+    let page = json!({"data": {"repository": {"issue": {"number": 7, "comments": {
+        "totalCount": 2, "nodes": [note(901, Value::Null), note(902, at.into())],
+        "pageInfo": {"hasPreviousPage": false, "startCursor": null}}}}}});
+    let link = "https://github.com/acme/widget/issues/7";
+    let got = reads_open_work::notes_page(page.to_string().as_bytes(), 7, link).expect("the notes");
+    let (never, gone) = (&got.items[0], &got.items[1]);
+    assert!(never.editor.is_none() && never.edited.is_none());
+    assert_eq!(never.markers.len(), 1);
+    let editor = gone.editor.as_ref().expect("the ghost, never no one");
+    assert_eq!((editor.login.as_str(), &editor.id), ("ghost", &None));
+    assert!(gone.edited.is_some() && gone.markers.is_empty());
+}
+
 /// The whole page read whole: two issues, each its own answer in the
 /// site's order, the one with its marks' history read from the page's
 /// events, oldest first with the retitle last, and nothing made up for

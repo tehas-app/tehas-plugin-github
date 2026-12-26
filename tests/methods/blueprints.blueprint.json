@@ -2,7 +2,7 @@
   "name": "blueprints.blueprint",
   "reads": [
     "issues.get",
-    "BodyEdit",
+    "IssueText",
     "tickets.notes",
     "IssueCommentEdits",
     "IssueCommentEditsPage"

@@ -68,9 +68,9 @@
       "text": "query BodyHistory($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { s0: issue(number: $number) { number createdAt lastEditedAt userContentEdits(first: 100) { totalCount nodes { editedAt deletedAt diff editor { __typename login ...on User { databaseId } ...on Bot { databaseId } } } } } } }"
     },
     {
-      "name": "BodyEdit",
-      "sha256": "9f5d3234aeb49890d13c47b71c4ffa4dab17e8797aa1d9c124ffcb1ec4c3a9e4",
-      "text": "query BodyEdit($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { lastEditedAt editor { __typename login ...on User { databaseId } ...on Bot { databaseId } } } } }",
+      "name": "IssueText",
+      "sha256": "59d8f791dccb88214d7d2750583be4a7d1ceb237bc703a12634eceba7152bd74",
+      "text": "query IssueText($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { number title body lastEditedAt editor { __typename login ...on User { databaseId } ...on Bot { databaseId } } } } }",
       "type": "query"
     },
     {

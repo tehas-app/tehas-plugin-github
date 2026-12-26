@@ -15,6 +15,7 @@ mod editors;
 mod handle;
 mod identity;
 mod runs;
+mod texts;
 mod ticket_reads;
 mod ticket_writes;
 mod tickets;
@@ -307,10 +308,22 @@ fn the_unit_laws_host_holds_a_request_to_the_call_in_flight() {
 /// until recordings of them land. The list shrinks as they land under
 /// tehas-app/tehas-factory#4606.
 const COMPOSING_LAWS: &[&str] = &[
+    // A ticket's text and its last edit from one answer, and the marked
+    // search over edited texts: no recording of the document exists.
+    "a_tickets_text_and_its_last_edit_are_of_one_moment",
+    "a_text_question_without_an_answer_fails_the_read",
+    "a_ticket_whose_text_has_no_answer_takes_no_other_with_it",
+    "the_longest_text_is_given_whole_and_line_ends_move_no_revision",
+    "a_ticket_is_marked_by_the_text_of_its_last_edit",
+    "a_note_marks_only_where_its_text_is_the_one_of_its_last_edit",
+    "a_note_without_the_text_of_its_last_edit_refuses_where_its_editor_could_vouch",
     // The editor of a text and the text from two answers of two moments.
     "a_note_is_never_told_with_the_editor_of_another_text",
     "a_note_edited_between_the_two_questions_is_told_with_its_editor",
     "a_second_asking_without_an_answer_leaves_the_first_one",
+    "a_second_asking_keeps_the_reports_of_an_earlier_call",
+    "an_edit_without_a_version_to_hold_names_no_editor",
+    "a_note_has_the_time_of_the_edit_it_names",
     "a_batch_answers_each_asked_key_once_in_the_order_asked",
     "a_batch_read_of_a_project_the_site_holds_not_fails_not_found",
     "a_change_filter_the_pulls_list_cannot_express_is_refused_before_any_request",
@@ -911,6 +924,24 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_change_on_a_later_page_is_no_first_one",
     "a_change_touched_in_every_second_holds_back_no_other",
     "a_date_that_is_behind_makes_a_change_late_and_no_more",
+    // Issues touched while their list is read: a site in motion, which no
+    // recording is of.
+    "a_call_of_issues_that_wait_asks_no_more_than_one_that_gives",
+    "a_comment_on_an_issue_that_waits_comes_once",
+    "a_comment_that_stands_beside_an_issue_that_waits_asks_nothing_twice",
+    "a_hundred_runs_behind_a_touch_each_ask_the_same",
+    "a_page_without_its_time_is_in_doubt_for_as_long_as_a_call_lasts",
+    "a_change_from_a_fork_first_met_by_an_answer_of_no_change_fails_the_call",
+    "what_is_held_back_comes_once_when_the_minute_is_over",
+    "an_issue_touched_again_and_again_holds_back_no_other",
+    "a_list_at_rest_without_its_time_is_read_to_its_end",
+    "a_late_page_gives_nothing_past_the_first_one",
+    "the_time_of_the_first_page_counts_for_those_behind_it_without_one",
+    "a_fourth_change_from_a_fork_without_an_answer_is_left_out_and_holds_no_other",
+    "a_fourth_change_from_a_fork_met_by_an_answer_of_no_change_waits_with_the_list",
+    "a_project_touched_in_every_second_is_read_on_call_by_call",
+    "an_issue_touched_beside_a_question_comes_in_its_last_state",
+    "an_issue_waits_with_the_place_before_it_until_its_seconds_are_over",
 ];
 
 /// A graphql request answered by the thread's fake host fails the law

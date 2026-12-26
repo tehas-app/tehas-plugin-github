@@ -615,14 +615,20 @@ fn an_open_changes_ask_the_document_cannot_answer_is_refused_before_any_request(
 /// page's shape beside it: the ticket cut with its history empty
 /// with more, its notes empty with more, one blueprint of the
 /// ticket's own number with the issue's comments count for its
-/// `more`, and no closing change. A touched issue asks the body's
-/// last edit beside it.
+/// `more`, and no closing change. A touched issue asks its text and
+/// the text's last edit beside it.
 #[test]
 fn a_work_item_is_the_ticket_with_the_queue_pages_shape_beside_it() {
     let issue = include_bytes!("../../../tests/recorded/reads_issue/issues-get-7.json").to_vec();
     let touched =
         include_bytes!("../../../tests/recorded/reads_issue/issues-get-7-touched.json").to_vec();
-    let edit = include_bytes!("../../../tests/recorded/reads_issue/body-edit-7.json").to_vec();
+    let edit = include_bytes!("../../../tests/recorded/reads_issue/body-edit-7.json");
+    let mut edit: serde_json::Value = serde_json::from_slice(edit).expect("JSON");
+    let text: serde_json::Value = serde_json::from_slice(&touched).expect("JSON");
+    for part in ["number", "title", "body"] {
+        edit["data"]["repository"]["issue"][part] = text[part].clone();
+    }
+    let edit = edit.to_string().into_bytes();
     let beside = || {
         br#"{"data":{"repository":{"databaseId":7001,"issue":{"number":7,"parent":null,"closes":{"nodes":[]},"blockedBy":{"totalCount":0,"nodes":[]},"subIssues":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]},"mentions":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}"#.to_vec()
     };
@@ -4613,7 +4619,9 @@ fn the_one_ticket_twin_answers_the_editor_of_every_note_as_the_notes_read_does()
     assert_eq!(a.raw.as_deref(), Some(text), "the text stands whole beside");
     let b = &ticket_comments(&got).items[1];
     assert!(b.edited.is_some(), "the note was edited");
-    assert!(b.editor.is_none(), "and the answer names no editor");
+    let editor = b.editor.as_ref().expect("the ghost, never no one");
+    assert_eq!(editor.login, "ghost");
+    assert!(editor.id.is_none(), "the ghost is of no id");
     assert!(
         b.markers.is_empty(),
         "the edit no editor of an id vouches is refused as a marker"

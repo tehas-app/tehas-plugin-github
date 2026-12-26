@@ -48,6 +48,10 @@ streams a 200 whole and writes nothing of a 406, and the token goes to
 the api origin alone: a redirect to any other place is refused, never
 followed.
 
+One test more holds the seconds a call of a delta lasts at most, a constant
+of src/reads_delta.rs, to the host's cap of a served call: a read whose
+pages do not say when they were sent counts on it.
+
 Then it runs `cargo test --locked -p tehas-adapter --lib
 host::plugin_host_check` in the clone's console/ workspace, with cargo's
 build folder (CARGO_TARGET_DIR) in the new folder, and its exit code is
@@ -104,6 +108,8 @@ FILES = {
     "routes.json": Path("src/routes.json"),
     "operations.json": Path("src/operations.json"),
 }
+# The seconds a call of a delta lasts at most, as the plugin counts on it.
+LASTS = (Path("src/reads_delta.rs"), re.compile(r"^const CALL_LASTS: i64 = ([0-9]+);$", re.M))
 CARGO = [
     "cargo",
     "test",
@@ -469,6 +475,16 @@ fn the_diff_streams_and_its_token_follows_no_redirect() {
     }
     println!("host-check: the diff streams, and its token goes to the api origin alone");
 }
+
+#[test]
+fn a_call_lasts_no_longer_than_the_plugin_counts_on() {
+    let cap = tehas_adapter_api::caller::SERVED_CALL_CAP;
+    assert!(
+        cap <= Duration::from_secs(CALL_LASTS),
+        "host-check: the host lets a call last {cap:?}, the plugin counts on {CALL_LASTS} s"
+    );
+    println!("host-check: a call lasts {cap:?} at most, as the plugin counts on");
+}
 """
 
 
@@ -521,8 +537,18 @@ def copied(factory: Path, plugin: Path) -> None:
         raise ValueError(f"the copies are not the factory's: {'; '.join(wrong)}")
 
 
+def lasts(plugin: Path) -> int:
+    """The seconds the plugin counts on for one call, or the check stops."""
+    source, line = LASTS
+    found = line.findall((plugin / source).read_text(encoding="utf-8"))
+    if len(found) != 1:
+        raise ValueError(f"{source} names the seconds of a call {len(found)} times, not once")
+    return int(found[0])
+
+
 def stage(factory: Path, plugin: Path) -> None:
     """The plugin's three files and the host test module, in the clone."""
+    module = f"{HOST_TEST}\nconst CALL_LASTS: u64 = {lasts(plugin)};\n"
     for path in (HOST, MODULE, *(STAGED / name for name in FILES)):
         linked = factory_copies.link(factory, path.as_posix())
         if linked is not None:
@@ -531,7 +557,7 @@ def stage(factory: Path, plugin: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for name, source in FILES.items():
         shutil.copyfile(plugin / source, folder / name)
-    (factory / MODULE).write_text(HOST_TEST, encoding="utf-8")
+    (factory / MODULE).write_text(module, encoding="utf-8")
     host = factory / HOST
     text = host.read_text(encoding="utf-8")
     if MOUNT not in text:

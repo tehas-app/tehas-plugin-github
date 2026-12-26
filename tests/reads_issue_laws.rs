@@ -112,7 +112,7 @@ impl Ask for Fake {
         self.vars
             .push((operation.to_string(), call.variables.clone()));
         // Every ask of these reads carries no variable of its own,
-        // save the body edit document of a read that knows its
+        // save the text document of a read that knows its
         // number, which carries the number with the question
         // (tehas-app/tehas-plugin-github#196), the by-number edits
         // walk, which carries the number and, past the first page,
@@ -122,11 +122,11 @@ impl Ask for Fake {
         // number (tehas-app/tehas-plugin-github#305) and, past the first
         // page, the mark the last page gave
         // (tehas-app/tehas-plugin-github#316).
-        if operation == "BodyEdit" {
+        if operation == "IssueText" {
             assert_eq!(
                 call.variables.len(),
                 1,
-                "the body document carries its number alone"
+                "the text document carries its number alone"
             );
             assert_eq!(
                 call.variables[0].0, "number",
@@ -681,14 +681,25 @@ fn a_blueprint_at_depth_cut_of_no_notes_is_the_issue_read_alone() {
     assert_eq!(b.revision, format!("{title}:{body}"));
 }
 
+/// The text of issue 7 as its touched read gives it, beside the last edit
+/// `edit` names.
+fn text_of(edit: &Value) -> Vec<u8> {
+    let issue = json("issues-get-7-touched.json");
+    let mut answer = edit.clone();
+    for part in ["number", "title", "body"] {
+        answer["data"]["repository"]["issue"][part] = issue[part].clone();
+    }
+    answer.to_string().into_bytes()
+}
+
 #[test]
 fn a_blueprint_changed_since_it_was_opened_asks_its_last_edit() {
     let mut host = Fake::default()
         .with("issues.get", recorded("issues-get-7-touched.json"))
-        .with("BodyEdit", recorded("body-edit-7.json"));
+        .with("IssueText", text_of(&json("body-edit-7.json")));
     let depth = wit::Depth::Cut(wit_out::DepthCut { notes: 0 });
     let b = reads_issue::blueprint(&mut host, "7", &depth).expect("the blueprint");
-    assert_eq!(host.operations(), vec!["issues.get", "BodyEdit"]);
+    assert_eq!(host.operations(), vec!["issues.get", "IssueText"]);
     assert!(
         host.asked[1].1.is_empty() && host.asked[1].2.is_empty(),
         "the route takes no argument and no query of the caller"
@@ -696,7 +707,7 @@ fn a_blueprint_changed_since_it_was_opened_asks_its_last_edit() {
     assert_eq!(
         host.vars[1],
         (
-            "BodyEdit".to_string(),
+            "IssueText".to_string(),
             vec![("number".to_string(), "7".to_string())]
         ),
         "the read that knows the number carries it with the question"
@@ -709,8 +720,9 @@ fn a_blueprint_changed_since_it_was_opened_asks_its_last_edit() {
     let mut never = Fake::default()
         .with("issues.get", recorded("issues-get-7-touched.json"))
         .with(
-            "BodyEdit",
-            br#"{"data":{"repository":{"issue":{"lastEditedAt":null,"editor":null}}}}"#.to_vec(),
+            "IssueText",
+            text_of(&serde_json::json!({"data": {"repository": {"issue":
+                {"lastEditedAt": null, "editor": null}}}})),
         );
     let b = reads_issue::blueprint(&mut never, "7", &depth).expect("the blueprint");
     assert!(b.edited.is_none() && b.editor.is_none());

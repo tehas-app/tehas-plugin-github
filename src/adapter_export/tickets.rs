@@ -574,7 +574,14 @@ impl wit_site::GuestTickets for Tickets {
                     port: "tickets",
                     caller: self.caller.clone(),
                 };
-                let again = |_: &mut IssueAsk| self.notes_walked(&key, bound).ok().map(whole);
+                // Where the second walk has no answer the first one stands,
+                // and the call met no failure to report.
+                let again = |_: &mut IssueAsk| {
+                    let told = self.reports.take();
+                    let walked = self.notes_walked(&key, bound).ok().map(whole);
+                    self.reports.replace(told);
+                    walked
+                };
                 return with_editors(&mut host, number, took, again)
                     .map_err(|outcome| self.recorded("tickets", outcome));
             }
@@ -1242,7 +1249,9 @@ fn notes_count_call(number: u64) -> Call {
 /// every note of an issue that is gone, keeps its edit time with no editor
 /// named at any size. So does one whose answered edit is not the edit of the
 /// text the page gave ([`issue::last_edit`]): an editor is never told with
-/// words that are not theirs.
+/// words that are not theirs. A note with its editor has the time of that
+/// edit; one edited in the second it was written keeps the page's later
+/// time, so an edit never looks like none.
 fn fill_editors(
     host: &mut IssueAsk,
     number: u64,
@@ -1277,7 +1286,12 @@ fn fill_editors(
             };
             let updated = item.edited.unwrap_or(item.created);
             match issue::last_edit(node, updated, item.raw.as_deref()) {
-                issue::LastEdit::By(editor, _) => item.editor = Some(editor),
+                issue::LastEdit::By(editor, at) => {
+                    item.editor = Some(editor);
+                    if at != item.created {
+                        item.edited = Some(at);
+                    }
+                }
                 issue::LastEdit::Suspect => filled = Filled::Unmatched,
                 issue::LastEdit::Never | issue::LastEdit::Refused => {}
             }
@@ -1310,7 +1324,8 @@ enum Filled {
 /// read once more by `again` and their editors asked once more, so an edit
 /// between the two questions is told with its own editor. What does not agree
 /// even then stays as the page gave it, edited at its time with no editor
-/// named. Where asking again has no answer, the first one stands.
+/// named. Where asking again has no answer, for the notes or for their
+/// editors, the first one stands.
 fn with_editors(
     host: &mut IssueAsk,
     number: u64,
@@ -1323,9 +1338,9 @@ fn with_editors(
     let Some(mut fresh) = again(host) else {
         return Ok(took);
     };
-    Ok(match fill_editors(host, number, &mut fresh.items)? {
-        Filled::Unanswered => took,
-        Filled::Whole | Filled::Unmatched => fresh,
+    Ok(match fill_editors(host, number, &mut fresh.items) {
+        Ok(Filled::Whole | Filled::Unmatched) => fresh,
+        Ok(Filled::Unanswered) | Err(_) => took,
     })
 }
 
@@ -1411,10 +1426,11 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// Whether the ticket `number` is marked: its whole read first, its
 /// notes next. The body's own marker, asked of the seam, settles the
 /// hit before the notes are asked: ours and the issue never moved it
-/// marks, and no note is asked; where the issue moved, the body's last
-/// edit is asked and settles it (tehas-app/tehas-plugin-github#196):
-/// a body never edited marks, an editor that is a bot of the site
-/// marks with no standing asked (ours or another: only an account
+/// marks, and no note is asked; where the issue moved, its text and the
+/// text's last edit are asked in one question and settle it
+/// (tehas-app/tehas-plugin-github#196): the marker has to stand in that
+/// text too; a body never edited marks, an editor that is a bot of the
+/// site marks with no standing asked (ours or another: only an account
 /// with write on the project, or an App the project gave write on
 /// issues, can move the text of our bot), and an editor of any other
 /// account marks only of a triage standing or higher, the
@@ -1458,7 +1474,7 @@ fn marked_hit(
         // The issue moved since it opened: the body's own last edit
         // settles the marker, the labels having moved the issue being
         // no edit of the body at all (tehas-app/tehas-plugin-github#196).
-        if body_vouch(host, standing, number)? {
+        if body_vouch(host, standing, number, kind, key)? {
             return Ok(true);
         }
     }
@@ -1467,6 +1483,20 @@ fn marked_hit(
     if whole.comments > MARKED_NOTES_MAX {
         return Err(Outcome::Unread(Unread::Cut));
     }
+    issue::twice(host, |host| marked_note(host, standing, number, kind, key))
+}
+
+/// Whether a note of ticket `number` marks it, its notes read page by page.
+/// `Unread(Inconsistent)` where a note's text and its last edit do not
+/// agree ([`note_vouch`]): the caller then reads the notes once more, their
+/// pages and their edits both, and an answer that still is so stands.
+fn marked_note(
+    host: &mut IssueAsk,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
+    number: u64,
+    kind: &wit_site::MarkerKind,
+    key: &wit_site::MarkerKey,
+) -> Result<bool, Outcome> {
     let mut seen = 0usize;
     let mut pages = 0u32;
     loop {
@@ -1498,27 +1528,16 @@ fn marked_hit(
                 return Ok(true);
             }
             // The marker is ours and the page says the note was
-            // edited: the by-number document answers who last edited
-            // it, and that settles the vouch as the body's own edit
-            // settles the body (tehas-app/tehas-plugin-github#196).
-            let editor = match note_editor(host, number, &comment.id)? {
-                Some(editor) => editor,
-                None => {
-                    // The pages ended without the comments own node:
-                    // no answer, the whole call refuses, never a
-                    // short list (the ruling tehas-app/tehas-plugin-github#196).
-                    return Err(Outcome::Refused(Refusal::Unsupported));
-                }
-            };
-            if ours_of(&editor) {
-                return Ok(true);
-            }
-            if editor_marks(host, standing, &editor)? {
+            // edited: its last edit settles the vouch as the body's own
+            // edit settles the body (tehas-app/tehas-plugin-github#196).
+            let mut stamps = page.touched_items.iter();
+            let stamp = stamps.find(|(id, _)| id.to_string() == comment.id);
+            let updated = stamp.map_or(comment.created, |(_, at)| *at);
+            if note_vouch(host, standing, number, comment, updated)? {
                 return Ok(true);
             }
             // Below triage the note does not mark and the search goes
             // on: a stranger could have planted it.
-            continue;
         }
         seen += page.comments.len();
         if page.comments.len() < MARKED_PER_PAGE || !page.next {
@@ -1569,43 +1588,99 @@ fn no_answer_refused(why: Outcome) -> Outcome {
 }
 
 /// The body's own last edit settles a marker of ours on the body
-/// (tehas-app/tehas-plugin-github#196): a body the answer says was
-/// never edited marks, though the issue itself moved for a label or a
-/// milestone; an edit by a bot of the site, ours or another, marks
-/// with no standing asked; an edit by any other account marks only
-/// of a triage standing or higher; an edit with no editor named is no
-/// answer and refuses the whole call. Below triage the body does not
+/// (tehas-app/tehas-plugin-github#196). The body and its last edit are of
+/// one answer ([`issue::ask_issue_text`]), and the marker is looked for in
+/// that body: where it does not stand there, the body does not mark. A
+/// body the answer says was never edited marks, though the issue itself
+/// moved for a label or a milestone; an edit by a bot of the site, ours or
+/// another, marks with no standing asked; an edit by any other account
+/// marks only of a triage standing or higher; an edit with no editor named
+/// is no answer and refuses the whole call. Below triage the body does not
 /// mark, false, and the notes are read yet.
 fn body_vouch(
     host: &mut IssueAsk,
     standing: &mut std::collections::BTreeMap<u64, bool>,
     number: u64,
+    kind: &wit_site::MarkerKind,
+    key: &wit_site::MarkerKey,
 ) -> Result<bool, Outcome> {
-    let (edited, editor) =
-        crate::reads_rest::issue::ask_body_edit(host, number).map_err(no_answer_refused)?;
-    if edited.is_none() {
+    let text = issue::ask_issue_text(host, number).map_err(no_answer_refused)?;
+    let (_, markers) = crate::reads_rest::read_markers_of(&text.raw, Some(number));
+    if !crate::markers_edit::holds(&markers, kind, key) {
+        return Ok(false);
+    }
+    if text.edited.is_none() {
         return Ok(true);
     }
-    let Some(editor) = editor else {
+    let Some(editor) = text.editor else {
         return Err(Outcome::Refused(Refusal::Unsupported));
     };
-    if ours_of(&editor) {
-        return Ok(true);
-    }
-    editor_marks(host, standing, &editor)
+    may_vouch(host, standing, &editor)
 }
 
-/// Who last edited the note of the hit: the by-number document, paged
-/// by cursor as the note-edits read pages it, until its node answers
+/// Whether an account that last edited a text vouches for a marker in it:
+/// a bot of the site does ([`ours_of`]), any other by its standing
+/// ([`editor_marks`]).
+fn may_vouch(
+    host: &mut IssueAsk,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
+    editor: &wit_site::Account,
+) -> Result<bool, Outcome> {
+    Ok(ours_of(editor) || editor_marks(host, standing, editor)?)
+}
+
+/// Whether the marker in the text of `note`, which its page calls edited at
+/// `updated`, is vouched for by the account of its last edit. The text is
+/// held to that edit ([`issue::last_edit`]): where the two do not agree,
+/// the answer is `Unread(Inconsistent)`. A last edit whose version is
+/// deleted or has no text holds no text: where it is the one the page is
+/// of, and its account could not vouch, the note does not mark, whatever
+/// its text is; else the whole call refuses. So it does where no last edit
+/// is told.
+///
+/// Where two accounts edited the note within one second, the hold cannot
+/// say whose text it is, and the call is refused until the next edit.
+///
+/// Two things here are GitHub's and not tried by us. We take it that
+/// `updated_at` of a comment moves by an edit of its text alone: were it to
+/// move by anything else, a note that was never edited would be refused. And
+/// GitHub's public help says that the author of a comment and anyone with
+/// write access can delete what an edit wrote from its history, and that who
+/// made the edit and when still shows.
+fn note_vouch(
+    host: &mut IssueAsk,
+    standing: &mut std::collections::BTreeMap<u64, bool>,
+    number: u64,
+    note: &wit_site::Comment,
+    updated: i64,
+) -> Result<bool, Outcome> {
+    let refused = Err(Outcome::Refused(Refusal::Unsupported));
+    let Some(node) = note_edit(host, number, &note.id)? else {
+        return refused;
+    };
+    match issue::last_edit(&node, updated, note.raw.as_deref()) {
+        issue::LastEdit::By(editor, _) => may_vouch(host, standing, &editor),
+        issue::LastEdit::Suspect => Err(Outcome::Unread(Unread::Inconsistent)),
+        issue::LastEdit::Never => refused,
+        issue::LastEdit::Refused => match node.editor.filter(|_| node.last_edited == Some(updated))
+        {
+            Some(editor) if !may_vouch(host, standing, &editor)? => Ok(false),
+            _ => refused,
+        },
+    }
+}
+
+/// The last edit of the note of the hit and its versions: the by-number
+/// document, paged by cursor as the note-edits read pages it, until its node answers
 /// this comment's own database id; None where the pages end without
 /// the answer, which the caller refuses as no answer
 /// (tehas-app/tehas-plugin-github#196). An id the search page gives
 /// that is no big figure is no note this read can vouch.
-fn note_editor(
+fn note_edit(
     host: &mut IssueAsk,
     number: u64,
     id: &str,
-) -> Result<Option<wit_site::Account>, Outcome> {
+) -> Result<Option<crate::reads_graphql::EditsNode>, Outcome> {
     let asked = match id.parse::<u64>() {
         Ok(asked) if crate::markers_edit::number(id, BIGID_DIGITS) => asked,
         _ => return Err(Outcome::Refused(Refusal::Unsupported)),
@@ -1624,8 +1699,8 @@ fn note_editor(
         let Some(page) = page else {
             return Ok(None);
         };
-        if let Some(node) = page.nodes.iter().find(|n| n.id == asked) {
-            return Ok(node.editor.clone());
+        if let Some(node) = page.nodes.into_iter().find(|n| n.id == asked) {
+            return Ok(Some(node));
         }
         if !page.more {
             return Ok(None);

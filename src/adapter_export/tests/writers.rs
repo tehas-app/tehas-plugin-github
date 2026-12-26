@@ -29,6 +29,8 @@ type Someone = (&'static str, u64, &'static str);
 struct Said {
     writer: Option<Someone>,
     editor: Option<Someone>,
+    /// When it was last edited. REST has it changed at [`EDITED`].
+    at: &'static str,
     /// Whether REST shows a writer who is gone by the login it has for them
     /// all, with the number of that one, or as nobody.
     shown: bool,
@@ -60,8 +62,8 @@ impl Said {
     /// The comment as a document gives it.
     fn node(&self) -> Value {
         let by = actor(self.editor);
-        let version = json!({"editedAt": EDITED, "deletedAt": null, "diff": TEXT, "editor": by});
-        json!({"databaseId": ID, "body": TEXT, "createdAt": MADE, "lastEditedAt": EDITED,
+        let version = json!({"editedAt": self.at, "deletedAt": null, "diff": TEXT, "editor": by});
+        json!({"databaseId": ID, "body": TEXT, "createdAt": MADE, "lastEditedAt": self.at,
             "author": actor(self.writer), "editor": by,
             "userContentEdits": {"totalCount": 1, "nodes": [version]}})
     }
@@ -178,7 +180,9 @@ fn given_by(of: Option<&wit_site::Account>) -> Option<(String, String)> {
 /// One comment, read in each way there is, names its writer and its last
 /// editor by the number of the account and by one login, whatever kind of
 /// account they are. A read that GitHub tells no editor names none, and never
-/// the writer in that place; and an account that is gone has no number.
+/// the writer in that place; and an account that is gone has no number. An
+/// edit in the second of the writing, by whomever, never looks like none: it
+/// has another time than the writing, or an editor.
 #[test]
 fn every_read_of_a_comment_names_its_writer_and_editor_by_their_numbers() {
     const PERSON: Option<Someone> = Some(("Octo-Dev", 41, "User"));
@@ -193,10 +197,11 @@ fn every_read_of_a_comment_names_its_writer_and_editor_by_their_numbers() {
         (None, OTHER),
         (None, None),
     ] {
-        for shown in [true, false] {
+        for (shown, at) in [(true, EDITED), (false, EDITED), (true, MADE)] {
             let said = Said {
                 writer,
                 editor,
+                at,
                 shown,
             };
             every_way(said);
@@ -301,6 +306,8 @@ fn every_way(said: Said) -> Vec<(&'static str, &'static str, wit_site::Comment)>
     }
     for (method, how, comment) in &given {
         let word = format!("{method}, {how}, by {:?}", said.writer);
+        let as_never = comment.editor.is_none() && comment.edited == Some(comment.created);
+        assert!(!as_never, "{word}: an edit looks like none");
         assert_eq!(
             given_by(comment.author.as_ref()),
             named(said.writer),
@@ -370,6 +377,7 @@ fn no_read_with_a_comment_is_left_out_of_the_law_of_the_writers() {
     let said = Said {
         writer: Some(("lee", 42, "User")),
         editor: Some(("Octo-Dev", 41, "User")),
+        at: EDITED,
         shown: true,
     };
     let given = every_way(said);
@@ -393,6 +401,7 @@ fn a_review_its_note_and_an_event_name_their_own_writers() {
         let said = Said {
             writer,
             editor: None,
+            at: EDITED,
             shown: true,
         };
         let reviews = said.told("pull", || CodeHost::default().reviews(NO.into(), 5));
@@ -433,6 +442,7 @@ fn a_comment_by_an_account_whose_number_does_not_read_is_no_answer() {
     let said = Said {
         writer: Some(("lee", 42, "User")),
         editor: None,
+        at: EDITED,
         shown: true,
     };
     let read_as = |id: Value| {

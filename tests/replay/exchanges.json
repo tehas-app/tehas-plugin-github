@@ -3986,45 +3986,6 @@
       "laws": "factory"
     },
     {
-      "operation": "BodyEdit",
-      "instance": {
-        "owner": "acme",
-        "repo": "widget"
-      },
-      "arguments": [],
-      "query": [],
-      "variables": [
-        [
-          "number",
-          "7"
-        ]
-      ],
-      "filled": {},
-      "body": {
-        "operationName": "BodyEdit",
-        "variables": {
-          "owner": "acme",
-          "name": "widget",
-          "number": 7
-        }
-      },
-      "query_sha256": "9f5d3234aeb49890d13c47b71c4ffa4dab17e8797aa1d9c124ffcb1ec4c3a9e4",
-      "outbound": {
-        "origin": "api",
-        "method": "POST",
-        "path": "/graphql",
-        "args": [],
-        "query": []
-      },
-      "sent": {
-        "path": "/graphql",
-        "query": ""
-      },
-      "recording": "rec-widget/g-BodyEdit-7.json",
-      "form": "body",
-      "laws": "factory"
-    },
-    {
       "operation": "DeltaIssues",
       "instance": {
         "owner": "acme",

@@ -149,7 +149,7 @@ fn the_served_reads_are_the_reads_the_component_answers() {
         ("blueprints", "body-edits-alone", "BodyHistory"),
         ("blueprints", "body-edits-together", "BodiesHistory"),
         ("blueprints", "blueprint", "issues.get"),
-        ("blueprints", "blueprint-edit", "BodyEdit"),
+        ("blueprints", "blueprint-edit", "IssueText"),
         ("blueprints", "blueprint-notes", "tickets.notes"),
         // The comment edits walk, asked beside the notes, the page
         // and the ids, each on a row of its own.
