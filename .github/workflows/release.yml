@@ -1,7 +1,7 @@
 # The release workflow (plugin standard std4 section 3a): on a v* tag on
-# the protected main, or an alpha or a beta on the branch where its minor
-# is made (vX.Y, and v22_riphub for 2.0), it runs the gate of check.yml on
-# the tagged commit and, in the job build, the one build command bin/build
+# the protected main, or an alpha, a beta or a patch of an older minor on
+# its minor's branch (vX.Y, and v22_riphub for 2.0), it runs the gate of
+# check.yml on the tagged commit and, in the job build, the one build command bin/build
 # offline with the pinned toolchain. The job release takes the package by
 # its name and its sum, attests it, and attaches it as the release's one
 # asset, <name>-<tag>.plugin.tgz: the package is built on one machine and
@@ -52,33 +52,99 @@ jobs:
         with:
           persist-credentials: false
           # The tag's commit is checked against the history of main, or of
-          # the branch where an alpha's or a beta's minor is made.
+          # the branch of its minor, and against the tags.
           fetch-depth: 0
-      - name: the tag names this commit, on main, or an alpha or a beta on its minor's branch
+      - name: the tag is a commit on main, or an alpha, a beta or a patch of an older minor on its minor's branch, pushed by an admin of the repository
         env:
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-          PRE: ${{ steps.kind.outputs.skip-proofs }}
         run: |
           # Every branch, so that one that is not there stops no other's tag.
           git fetch --no-tags --prune origin '+refs/heads/*:refs/remotes/origin/*'
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
-          # An rc and a final stand on main. An alpha or a beta may stand on
-          # the branch where its minor is made, named vX.Y after it; 2.0 alone
-          # is made on a branch of another name, v22_riphub. A branch that is
-          # not there refuses its own tags alone. Each branch is named in full,
-          # and asked for by show-ref first: without the branch, merge-base
-          # would take a tag of that whole name in its place.
+          # An rc and a final stand on main. A patch of an older minor, once
+          # main is on a later one, stands on its minor's branch: main holds
+          # a tag of a higher minor by then, an alpha or a beta too, and the
+          # patch holds the last published final of its own. An alpha or a
+          # beta may stand on the branch where its minor is made. The branch
+          # is named vX.Y after the minor; 2.0 alone is made on a branch of
+          # another name, v22_riphub. A branch that is not there refuses the
+          # tag.
+          # show-ref takes the full name alone: without it a tag that is itself
+          # named refs/remotes/origin/vX.Y, or refs/tags/vX.Y.Z, would be taken
+          # for the branch or the tag that is missing.
+          # On main and on a branch alike, the commit of a tag holds no tag
+          # of a higher minor than the tag's own.
           line=${TAG%%-*}
           line=${line%.*}
           [ "$line" != v2.0 ] || line=v22_riphub
-          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-            [ "$PRE" = true ] &&
-              git show-ref --verify --quiet "refs/remotes/origin/$line" &&
-              git merge-base --is-ancestor HEAD "refs/remotes/origin/$line" || {
-              echo "$TAG is not on main, nor an alpha or a beta on $line" >&2
-              exit 1
-            }
+          refuse() {
+            echo "$TAG is not on main, nor an alpha, a beta or a patch of an older minor on $line: $(git rev-parse HEAD)" >&2
+            exit 1
+          }
+          plain() { # git that reads the commits themselves, and nothing kept beside them
+            GIT_GRAFT_FILE=/dev/null git --no-replace-objects -c core.commitGraph=false -c advice.graftFileDeprecated=false "$@"
+          }
+          github() { # curl with the token, which it reads from standard input
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl -q -sS -K - "$@"
+          }
+          finals() { # the published finals of the repository, one a line
+            local got n=1 page=0
+            while [ "$n" != 0 ]; do
+              page=$((page + 1))
+              got=$(github -f --retry 3 --max-time 60 -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page") || return 1
+              jq -e 'type == "array" and all(.[]; (.draft | type) == "boolean" and (.prerelease | type) == "boolean" and (.tag_name | type) == "string")' \
+                <<<"$got" >/dev/null || return 1
+              jq -r '.[] | select((.draft or .prerelease) | not) | .tag_name' <<<"$got" || return 1
+              n=$(jq length <<<"$got") || return 1
+            done
+          }
+          later() { # REF: a tag of a higher minor that REF holds, at whatever stage, or nothing
+            local tag tags
+            tags=$(plain tag --merged "$1") || return 1
+            while read -r tag; do
+              if [[ $tag =~ ^v$n\.$n\.$n(-.+)?$ ]] &&
+                ((BASH_REMATCH[1] > major || (BASH_REMATCH[1] == major && BASH_REMATCH[2] > minor))); then
+                echo "$tag"
+                return
+              fi
+            done <<<"$tags"
+          }
+          n='(0|[1-9][0-9]{0,8})'
+          [[ $TAG =~ ^v$n\.$n\.$n(-(alpha|beta|rc)\.[0-9]+)?$ ]] || refuse
+          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]} stage=${BASH_REMATCH[5]}
+          over=$(later HEAD) || { echo "cannot read the tags that the commit of $TAG holds; nothing was published" >&2; exit 1; }
+          [ -z "$over" ] || {
+            echo "$TAG is of an older minor than $over, which its commit holds; tag a patch of v$major.$minor on a commit of $line that holds no tag of a later minor: $(git rev-parse HEAD)" >&2
+            exit 1
+          }
+          if ! plain merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            plain show-ref --verify --quiet "refs/remotes/origin/$line" || refuse
+            plain merge-base --is-ancestor HEAD "refs/remotes/origin/$line" || refuse
+            if [ "$stage" != alpha ] && [ "$stage" != beta ]; then
+              [ "$patch" != 0 ] && [ -n "$(later refs/remotes/origin/main)" ] || refuse
+              all=$(finals) || { echo "cannot read the published releases; nothing was published" >&2; exit 1; }
+              last=$(grep -E "^v$major\.$minor\.[0-9]+$" <<<"$all" | grep -vxF -- "$TAG" | sort -V | tail -n 1) || last=
+              [ -n "$last" ] && plain show-ref --verify --quiet "refs/tags/$last" &&
+                plain merge-base --is-ancestor "refs/tags/$last^{commit}" HEAD || {
+                echo "$TAG does not hold the last published final of v$major.$minor (${last:-there is none}): $(git rev-parse HEAD)" >&2
+                [ -z "$last" ] || echo "merge the tag $last into $line, not main, and tag the next version" >&2
+                plain tag --list "v$major.$minor.*" | grep -E "^v$major\.$minor\.[0-9]+$" | grep -vxF -- "$TAG" |
+                  grep -vxF -- "$all" | sed 's/$/ is not published/' >&2 || true
+                exit 1
+              }
+            fi
           fi
+          case $ACTOR in '' | *'[bot]') echo "$TAG was pushed by '$ACTOR', not by a person" >&2; exit 1 ;; esac
+          role=$(github -f --max-time 60 -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/collaborators/$ACTOR/permission" | jq -r .permission) || role=
+          [ "$role" = admin ] || { echo "$TAG was pushed by $ACTOR, who is not an admin of $REPO" >&2; exit 1; }
+      - name: the commit is the one the run is of
+        run: |
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "the checkout is $(git rev-parse HEAD), the run is of $GITHUB_SHA" >&2; exit 1; }
 
   proofs:
     # Every proof of the #[cfg(kani)] modules, at the pinned Kani, on the
@@ -109,6 +175,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the commit is the one the run is of
+        run: |
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "the checkout is $(git rev-parse HEAD), the run is of $GITHUB_SHA" >&2; exit 1; }
       - name: Kani at the pinned version
         run: |
           # Kani and its bundle go under $RUNNER_TEMP, never the runner's
@@ -121,7 +190,7 @@ jobs:
           echo "KANI_HOME=$RUNNER_TEMP/kani-home" >>"$GITHUB_ENV"
           export KANI_HOME="$RUNNER_TEMP/kani-home"
           bundle=$RUNNER_TEMP/kani-$KANI_VERSION.tar.gz
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
+          curl -q -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
             "https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
           echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
           "$KANI_BIN" kani setup --use-local-bundle "$bundle"
@@ -172,7 +241,7 @@ jobs:
           persist-credentials: false
       - name: the commit is the one the run is of
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "the checkout is $(git rev-parse HEAD), the run is of $GITHUB_SHA" >&2; exit 1; }
       - name: the pinned toolchain
         # rustup reads rust-toolchain.toml: the dated nightly, its
         # components and the wasm32-wasip2 target.
@@ -240,36 +309,99 @@ jobs:
         with:
           persist-credentials: false
           # The tag's commit is checked against the history of main, or of
-          # the branch where an alpha's or a beta's minor is made.
+          # the branch of its minor, and against the tags.
           fetch-depth: 0
       - name: the commit is the one the run is of
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - name: the tag names this commit, on main, or an alpha or a beta on its minor's branch
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "the checkout is $(git rev-parse HEAD), the run is of $GITHUB_SHA" >&2; exit 1; }
+      - name: the tag is a commit on main, or an alpha, a beta or a patch of an older minor on its minor's branch, pushed by an admin of the repository
         env:
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-          PRE: ${{ needs.kind.outputs.skip-proofs }}
         run: |
           # Every branch, so that one that is not there stops no other's tag.
           git fetch --no-tags --prune origin '+refs/heads/*:refs/remotes/origin/*'
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
-          # An rc and a final stand on main. An alpha or a beta may stand on
-          # the branch where its minor is made, named vX.Y after it; 2.0 alone
-          # is made on a branch of another name, v22_riphub. A branch that is
-          # not there refuses its own tags alone. Each branch is named in full,
-          # and asked for by show-ref first: without the branch, merge-base
-          # would take a tag of that whole name in its place.
+          # An rc and a final stand on main. A patch of an older minor, once
+          # main is on a later one, stands on its minor's branch: main holds
+          # a tag of a higher minor by then, an alpha or a beta too, and the
+          # patch holds the last published final of its own. An alpha or a
+          # beta may stand on the branch where its minor is made. The branch
+          # is named vX.Y after the minor; 2.0 alone is made on a branch of
+          # another name, v22_riphub. A branch that is not there refuses the
+          # tag.
+          # show-ref takes the full name alone: without it a tag that is itself
+          # named refs/remotes/origin/vX.Y, or refs/tags/vX.Y.Z, would be taken
+          # for the branch or the tag that is missing.
+          # On main and on a branch alike, the commit of a tag holds no tag
+          # of a higher minor than the tag's own.
           line=${TAG%%-*}
           line=${line%.*}
           [ "$line" != v2.0 ] || line=v22_riphub
-          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-            [ "$PRE" = true ] &&
-              git show-ref --verify --quiet "refs/remotes/origin/$line" &&
-              git merge-base --is-ancestor HEAD "refs/remotes/origin/$line" || {
-              echo "$TAG is not on main, nor an alpha or a beta on $line" >&2
-              exit 1
-            }
+          refuse() {
+            echo "$TAG is not on main, nor an alpha, a beta or a patch of an older minor on $line: $(git rev-parse HEAD)" >&2
+            exit 1
+          }
+          plain() { # git that reads the commits themselves, and nothing kept beside them
+            GIT_GRAFT_FILE=/dev/null git --no-replace-objects -c core.commitGraph=false -c advice.graftFileDeprecated=false "$@"
+          }
+          github() { # curl with the token, which it reads from standard input
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl -q -sS -K - "$@"
+          }
+          finals() { # the published finals of the repository, one a line
+            local got n=1 page=0
+            while [ "$n" != 0 ]; do
+              page=$((page + 1))
+              got=$(github -f --retry 3 --max-time 60 -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page") || return 1
+              jq -e 'type == "array" and all(.[]; (.draft | type) == "boolean" and (.prerelease | type) == "boolean" and (.tag_name | type) == "string")' \
+                <<<"$got" >/dev/null || return 1
+              jq -r '.[] | select((.draft or .prerelease) | not) | .tag_name' <<<"$got" || return 1
+              n=$(jq length <<<"$got") || return 1
+            done
+          }
+          later() { # REF: a tag of a higher minor that REF holds, at whatever stage, or nothing
+            local tag tags
+            tags=$(plain tag --merged "$1") || return 1
+            while read -r tag; do
+              if [[ $tag =~ ^v$n\.$n\.$n(-.+)?$ ]] &&
+                ((BASH_REMATCH[1] > major || (BASH_REMATCH[1] == major && BASH_REMATCH[2] > minor))); then
+                echo "$tag"
+                return
+              fi
+            done <<<"$tags"
+          }
+          n='(0|[1-9][0-9]{0,8})'
+          [[ $TAG =~ ^v$n\.$n\.$n(-(alpha|beta|rc)\.[0-9]+)?$ ]] || refuse
+          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]} stage=${BASH_REMATCH[5]}
+          over=$(later HEAD) || { echo "cannot read the tags that the commit of $TAG holds; nothing was published" >&2; exit 1; }
+          [ -z "$over" ] || {
+            echo "$TAG is of an older minor than $over, which its commit holds; tag a patch of v$major.$minor on a commit of $line that holds no tag of a later minor: $(git rev-parse HEAD)" >&2
+            exit 1
+          }
+          if ! plain merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            plain show-ref --verify --quiet "refs/remotes/origin/$line" || refuse
+            plain merge-base --is-ancestor HEAD "refs/remotes/origin/$line" || refuse
+            if [ "$stage" != alpha ] && [ "$stage" != beta ]; then
+              [ "$patch" != 0 ] && [ -n "$(later refs/remotes/origin/main)" ] || refuse
+              all=$(finals) || { echo "cannot read the published releases; nothing was published" >&2; exit 1; }
+              last=$(grep -E "^v$major\.$minor\.[0-9]+$" <<<"$all" | grep -vxF -- "$TAG" | sort -V | tail -n 1) || last=
+              [ -n "$last" ] && plain show-ref --verify --quiet "refs/tags/$last" &&
+                plain merge-base --is-ancestor "refs/tags/$last^{commit}" HEAD || {
+                echo "$TAG does not hold the last published final of v$major.$minor (${last:-there is none}): $(git rev-parse HEAD)" >&2
+                [ -z "$last" ] || echo "merge the tag $last into $line, not main, and tag the next version" >&2
+                plain tag --list "v$major.$minor.*" | grep -E "^v$major\.$minor\.[0-9]+$" | grep -vxF -- "$TAG" |
+                  grep -vxF -- "$all" | sed 's/$/ is not published/' >&2 || true
+                exit 1
+              }
+            fi
           fi
+          case $ACTOR in '' | *'[bot]') echo "$TAG was pushed by '$ACTOR', not by a person" >&2; exit 1 ;; esac
+          role=$(github -f --max-time 60 -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/collaborators/$ACTOR/permission" | jq -r .permission) || role=
+          [ "$role" = admin ] || { echo "$TAG was pushed by $ACTOR, who is not an admin of $REPO" >&2; exit 1; }
       - name: no release of this tag exists yet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -315,19 +447,78 @@ jobs:
           cp --no-dereference "$RUNNER_TEMP/taken/$PACKAGE" "$RUNNER_TEMP/package/$PACKAGE"
           cd "$RUNNER_TEMP/package"
           sha256sum -c --strict <<<"$SUM  $PACKAGE"
+      - name: the tag names the commit of this run, before anything is public
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Asked of GitHub right before the attestation, which is public and
+          # stays, and once more before the release is made.
+          github() { # curl with the token, which it reads from standard input
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl -q -sS -K - "$@"
+          }
+          same() { # WORDS: what to say when it does not
+            local at
+            at=$(github -f --retry 3 --max-time 60 -H "Accept: application/vnd.github.sha" \
+              "https://api.github.com/repos/$REPO/commits/refs/tags/$TAG") || at=unknown
+            [[ $at =~ ^[0-9a-f]{40}$ ]] || at=unknown
+            [ "$at" = "$GITHUB_SHA" ] || { echo "the commit of $TAG is $at, the run is of $GITHUB_SHA; $1" >&2; exit 1; }
+          }
+          same "nothing was attested or published"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/package/github-${{ github.ref_name }}.plugin.tgz
       - name: the release, with its one asset
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           cd "$RUNNER_TEMP/package"
           sha256sum -c --strict <<<"$SUM  $PACKAGE"
-          pre=()
-          case $TAG in *-*) pre=(--prerelease) ;; esac
+          github() { # curl with the token, which it reads from standard input
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" | curl -q -sS -K - "$@"
+          }
+          finals() { # the published finals of the repository, one a line
+            local got n=1 page=0
+            while [ "$n" != 0 ]; do
+              page=$((page + 1))
+              got=$(github -f --retry 3 --max-time 60 -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page") || return 1
+              jq -e 'type == "array" and all(.[]; (.draft | type) == "boolean" and (.prerelease | type) == "boolean" and (.tag_name | type) == "string")' \
+                <<<"$got" >/dev/null || return 1
+              jq -r '.[] | select((.draft or .prerelease) | not) | .tag_name' <<<"$got" || return 1
+              n=$(jq length <<<"$got") || return 1
+            done
+          }
+          # The latest release is the final of the highest version: a patch
+          # such as v1.0.3 after v2.0.0 leaves it as it is.
+          highest() { # WORDS: what to say when the releases cannot be read
+            local all now newest
+            [ "$latest" = true ] || return 0
+            all=$(finals) || { echo "cannot read the published releases; $1" >&2; exit 1; }
+            now=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$all" | sort -V | tail -n 1) || now=
+            newest=$(printf '%s\n' "$now" "$TAG" | sort -V | tail -n 1)
+            [ "$newest" = "$TAG" ] || { echo "latest stays $now, newer than $TAG"; latest=false; }
+          }
+          # The tag names the commit of this run, asked of GitHub right before
+          # the one command that makes the release. Between this look and the
+          # publishing lies the upload of one file.
+          same() { # WORDS: what to say when it does not
+            local at
+            at=$(github -f --retry 3 --max-time 60 -H "Accept: application/vnd.github.sha" \
+              "https://api.github.com/repos/$REPO/commits/refs/tags/$TAG") || at=unknown
+            [[ $at =~ ^[0-9a-f]{40}$ ]] || at=unknown
+            [ "$at" = "$GITHUB_SHA" ] || { echo "the commit of $TAG is $at, the run is of $GITHUB_SHA; $1" >&2; exit 1; }
+          }
+          latest=true
+          case $TAG in *-*) latest=false ;; esac
+          highest "the package is attested and no release was made"
+          as=(--latest="$latest")
+          case $TAG in *-*) as=(--prerelease) ;; esac
+          same "the package is attested and no release was made"
           # --verify-tag refuses a tag that is not on the remote; create
           # fails when a release of the tag exists, so none is replaced.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${pre[@]}" "$PACKAGE"
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${as[@]}" "$PACKAGE"

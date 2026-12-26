@@ -1621,6 +1621,20 @@ pub(crate) fn holds(
     markers.iter().any(|m| marks(m, kind, key))
 }
 
+/// Whether a marker of `kind` and `key` cannot stand in a text of the item
+/// `item`: the key names a blueprint by its number ([`key_of`]) and it is
+/// another one, whose marker no reading of `item`'s texts takes
+/// ([`crate::reads_rest::read_markers_of`]).
+pub(crate) fn names_other(kind: &wit_out::MarkerKind, key: &wit_out::MarkerKey, item: u64) -> bool {
+    use wit_out::MarkerKind as K;
+    matches!(kind, K::Question | K::Park)
+        && key
+            .strip_prefix("blueprint=")
+            .and_then(|rest| rest.split('.').next())
+            .and_then(|no| no.parse::<u64>().ok())
+            .is_some_and(|no| no != item)
+}
+
 /// Whether `word` can name a marker key (the ports' `marker_key_ok`,
 /// crates/tehas-ports/src/marker.rs:74-79): one to one hundred
 /// twenty-eight of letters, digits, `-`, `=` and `.`. The realm checks

@@ -45,6 +45,10 @@ on:
   pull_request:
   push:
     branches: [main, v2.1, v22_riphub]
+  # Each job but the proofs first holds its checkout to GITHUB_SHA. The
+  # checkout is given no ref, so it takes that commit on every event: a pull
+  # request's merge commit, the pushed commit, or the caller's, the tagged
+  # one. A run that is started again keeps the GITHUB_SHA of the first.
   # The release's gate: release.yml runs these jobs on the tagged commit
   # before it builds, an alpha and a beta included.
   workflow_call:
@@ -64,6 +68,9 @@ jobs:
           persist-credentials: false
           # architecture.py --base reads the base's files from git.
           fetch-depth: 0
+      - name: the commit is the one the run is of
+        run: |
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "the checkout is $(git rev-parse HEAD), the run is of $GITHUB_SHA" >&2; exit 1; }
       - name: the script's own tests
         run: python3 -I scripts/architecture_test.py
       - name: the architecture test
@@ -88,6 +95,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the commit is the one the run is of
+        run: |
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "the checkout is $(git rev-parse HEAD), the run is of $GITHUB_SHA" >&2; exit 1; }
       - name: the pinned toolchain
         # Before pip: pip asks `rustc --version` for its User-Agent and
         # kills it after half a second. With the pinned toolchain not
@@ -131,6 +141,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the commit is the one the run is of
+        run: |
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "the checkout is $(git rev-parse HEAD), the run is of $GITHUB_SHA" >&2; exit 1; }
       - name: the pinned tools
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
@@ -149,6 +162,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: the commit is the one the run is of
+        run: |
+          [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "the checkout is $(git rev-parse HEAD), the run is of $GITHUB_SHA" >&2; exit 1; }
       - name: the pinned toolchain
         run: rustup toolchain install
       - name: the locked crates, fetched before the offline build
@@ -166,7 +182,7 @@ jobs:
         run: |
           dir=$RUNNER_TEMP/wasm-tools
           mkdir -p "$dir"
-          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors -o "$dir/w.tgz" \
+          curl -q -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors -o "$dir/w.tgz" \
             "https://github.com/bytecodealliance/wasm-tools/releases/download/v$WASM_TOOLS_VERSION/wasm-tools-$WASM_TOOLS_VERSION-x86_64-linux.tar.gz"
           echo "$WASM_TOOLS_SHA256  $dir/w.tgz" | sha256sum -c -
           tar -xzf "$dir/w.tgz" -C "$dir" --no-same-owner --strip-components=1 "wasm-tools-$WASM_TOOLS_VERSION-x86_64-linux/wasm-tools"
@@ -271,7 +287,7 @@ jobs:
           echo "KANI_HOME=$RUNNER_TEMP/kani-home" >>"$GITHUB_ENV"
           export KANI_HOME="$RUNNER_TEMP/kani-home"
           bundle=$RUNNER_TEMP/kani-$KANI_VERSION.tar.gz
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
+          curl -q -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$bundle" \
             "https://github.com/model-checking/kani/releases/download/kani-$KANI_VERSION/kani-$KANI_VERSION-x86_64-unknown-linux-gnu.tar.gz"
           echo "$KANI_BUNDLE_SHA256  $bundle" | sha256sum -c -
           "$KANI_BIN" kani setup --use-local-bundle "$bundle"

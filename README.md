@@ -37,7 +37,8 @@ The read of a single pull request takes up to a hundred.
 A pull request from a fork whose list of closed issues or of labels
 cannot be read whole is left out of the lists. The log names it by its
 number and says why, each time a list is read: the first five numbers
-for each reason, and the rest as a count. A pull request whose branch
+for each reason, and the rest as a count. Only the read of what changed,
+below, names every one that waited. A pull request whose branch
 is in the repository is never left out: the list, or the ticket it
 belongs to, then says that it is incomplete, and does not pass for a
 whole one.
@@ -46,9 +47,14 @@ The read of what changed among the pull requests since the last one
 leaves out a pull request of the repository too, where it closes more
 than five hundred issues or has more than a hundred labels: the log
 names it, and the comments on it are given. So it does with one that
-GitHub counts more closed issues of than it gives. One from a fork whose
-closed issues GitHub did not give that time is asked for again by the next
-two reads. One that is left out comes again when it changes.
+GitHub counts more closed issues of than it gives. Pull requests of the
+repository are read first. Those from forks that close more than fifty
+issues follow, with the requests a read has left: up to twenty of them wait
+for a later read, which gives each whole. Where more wait, or where a hundred
+reads had no request left for one, or where three reads did not get its closed
+issues, as GitHub did not give them or the read had no time left for them, it
+is left out, and the log names every one. One that is left out comes again
+when it changes.
 
 An issue closed by a pull request that is left out may miss its shipped
 label, where GitHub does not name that pull request as what closed the

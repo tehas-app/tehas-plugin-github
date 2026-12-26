@@ -943,10 +943,10 @@ fn the_merge_ways_are_never_guessed() {
 }
 
 // The recent tags over the time-ordered document, five laws over
-// recorded answers: the timed tags in the document's order, the
-// untimed after them, the cut to the first asked with `more` the page
-// info's own word, a page saying more with nothing to say so, and a
-// failing read. Each law asks the time-ordered document once, the
+// recorded answers: the tags in the document's order, a tag with no
+// time of its own among them, the cut to the first asked with `more`
+// where it left one out, a page saying more with nothing to say so, and
+// a failing read. Each law asks the time-ordered document once, the
 // variables exactly the instance's two words and nothing of the
 // component's own — the page of a hundred rides the document's text.
 
@@ -975,48 +975,57 @@ fn asked_time_ordered_tags(asked: &[Outbound]) {
     assert_eq!(operation_of(&asked[0]), "TagsByTime");
 }
 
-/// The timed tags answer in the document's own order: the document
-/// orders by the commit date and its ordering is what answers the
-/// newest made first — the method keeps it, never re-sorts the list,
-/// and a caller asking more than the page holds is answered the page
-/// as it stands.
+/// The tags answer in the document's own order, by the date of the
+/// commit each names: the method never re-sorts the list, and a caller
+/// asking more than the page holds is answered the page as it stands. A
+/// tag made later on an older commit (v1.1.0) comes after one made
+/// earlier on a newer commit (v1.2.0).
 #[test]
-fn the_recent_tags_answer_the_timed_tags_in_the_documents_order() {
+fn the_recent_tags_answer_in_the_documents_order() {
     let page = recent_tags_recording("tags-timed.json");
     let (got, asked) = through(vec![answered(200, &[], &page)], || {
         CodeHost::default().recent_tags(50)
     });
-    let took = got.expect("the timed tags, newest made first");
+    let took = got.expect("the tags, newest commit first");
     assert_eq!(tag_names(&took), ["v3.0.0", "v2.0.0", "v1.0.0"]);
     assert!(!took.more, "the page says the site holds no more");
     asked_time_ordered_tags(&asked);
-}
-
-/// The untimed tags — the lightweight ones, which carry no time —
-/// stand after every timed tag, each group keeping the document's
-/// order within itself: the site interleaves them and the method
-/// keeps them whole, never dropped and never sorted among the timed.
-#[test]
-fn the_recent_tags_put_the_untimed_after_the_timed_each_keeping_its_order() {
-    let page = recent_tags_recording("tags-mixed.json");
-    let (got, asked) = through(vec![answered(200, &[], &page)], || {
-        CodeHost::default().recent_tags(50)
+    let page = recording("rec-widget/releases/g-TagsByTime-after_null.json");
+    let (got, _) = through(vec![answered(200, &[], &page)], || {
+        CodeHost::default().recent_tags(2)
     });
-    let took = got.expect("the tags with the untimed last");
-    assert_eq!(
-        tag_names(&took),
-        ["v4.0.0", "v2.5.0", "nightly-7", "nightly-3"],
-        "the timed keep their order, the untimed follow in theirs"
+    let took = got.expect("the first two");
+    assert_eq!(tag_names(&took), ["v1.2.0", "v1.1.0"]);
+    assert!(
+        took.items[0].at < took.items[1].at,
+        "made in the other order"
     );
-    asked_time_ordered_tags(&asked);
 }
 
-/// The list is never longer than the `first` asked, and `more` is the
-/// standing recent page read's own word: a page that came back full
-/// says more, a last page says none — the count the page gives, never
-/// a guess above the page.
+/// A tag with no time of its own, a lightweight one, stands where the
+/// document has it, by the date of its commit, and is told with no time.
+/// So it does where the list is cut.
 #[test]
-fn the_recent_tags_are_cut_to_the_first_and_more_is_the_pages_word() {
+fn a_recent_tag_with_no_time_stands_by_its_commit() {
+    let page = recent_tags_recording("tags-mixed.json");
+    let order = ["v4.0.0", "nightly-7", "v2.5.0", "nightly-3"];
+    for first in [50, 2] {
+        let (got, asked) = through(vec![answered(200, &[], &page)], || {
+            CodeHost::default().recent_tags(first)
+        });
+        let took = got.expect("the tags in the page's order");
+        assert_eq!(tag_names(&took), order[..order.len().min(first as usize)]);
+        assert!(took.items[1].at.is_none(), "no time is made up for it");
+        asked_time_ordered_tags(&asked);
+    }
+}
+
+/// The list is never longer than the `first` asked, and `more` says that
+/// a tag was left out: by a page that says more follow, or by the cut of
+/// a last page. A last page given whole says none, also where it holds
+/// as many as were asked for.
+#[test]
+fn the_recent_tags_are_cut_to_the_first_and_more_says_one_was_left_out() {
     let full = recent_tags_recording("tags-full.json");
     let (got, asked) = through(vec![answered(200, &[], &full)], || {
         CodeHost::default().recent_tags(2)
@@ -1026,19 +1035,21 @@ fn the_recent_tags_are_cut_to_the_first_and_more_is_the_pages_word() {
     assert!(took.more, "a page that came back full says more follows");
     asked_time_ordered_tags(&asked);
     let last = recent_tags_recording("tags-last.json");
-    let (got, asked) = through(vec![answered(200, &[], &last)], || {
-        CodeHost::default().recent_tags(5)
-    });
-    let took = got.expect("the last page, whole");
-    assert_eq!(took.items.len(), 3);
-    assert!(!took.more, "the last page says none follows");
-    asked_time_ordered_tags(&asked);
+    for first in [5, 3] {
+        let (got, asked) = through(vec![answered(200, &[], &last)], || {
+            CodeHost::default().recent_tags(first)
+        });
+        let took = got.expect("the last page, whole");
+        assert_eq!(took.items.len(), 3);
+        assert!(!took.more, "{first}: the last page is given whole");
+        asked_time_ordered_tags(&asked);
+    }
     let (got, asked) = through(vec![answered(200, &[], &last)], || {
         CodeHost::default().recent_tags(2)
     });
     let took = got.expect("the first two of the last page");
     assert_eq!(took.items.len(), 2);
-    assert!(!took.more, "cutting the list changes no word the page gave");
+    assert!(took.more, "the third was left out");
     asked_time_ordered_tags(&asked);
 }
 
