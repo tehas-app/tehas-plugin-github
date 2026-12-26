@@ -76,10 +76,12 @@ The departures this repository takes (their reasons are in
   tools. The two
   `proofs` jobs install the pinned Kani, its bundle checked by sha256,
   and fetch the locked crates, and the proofs run offline. Past its
-  checkout, the release workflow makes five calls of its own: it
+  checkout, the release workflow makes seven calls of its own: it
   fetches every branch from GitHub to check the tag is on `main`, or an
-  alpha or a beta on the branch of its version, first and again before it
-  publishes, hands the package from the job that builds it to the job
+  alpha, a beta or a patch of an older minor on the branch of its version,
+  first and again before it publishes, asks GitHub who may push such a tag
+  and which releases are published, and for the tag's commit right before it
+  attests and once more right before it publishes, hands the package from the job that builds it to the job
   that releases it through the run's artifact service, asks GitHub
   whether a release of the tag exists, signs the build provenance with
   Sigstore's public instance and stores it with GitHub, and creates the
@@ -114,6 +116,30 @@ without it (repository conventions std4 section 7), and a tag that is
 not clearly one of those needs it. Run `bin/verify` before you say a
 change is done.
 
+## The tag of a release
+
+An admin of the repository pushes the tag: `vX.Y.Z`, or with `-alpha.N`,
+`-beta.N` or `-rc.N` behind it; a tag of another shape is refused. An rc and a
+final stand on `main`. An alpha or a beta may stand on its minor's branch,
+`vX.Y`, and `v22_riphub` for 2.0, and so may the rc and the final of a patch,
+once `main` holds a tag of a later minor, an alpha too, and the patch holds the
+last published final of its own minor. No tag stands on a commit that holds a
+tag of a later minor. Keep the branch until the release is out: without it the
+tag is refused. A final is the latest release unless a higher one is published.
+Each job of a release checks that it works on the tagged commit.
+
+**Before you approve a release run**, look yourself; green jobs do not show this:
+the run is of the workflow `release`; its commit is the one meant to be tagged;
+in your own clone, after a fetch, that commit is on `origin/main`, or on
+`origin/vX.Y` (`origin/v22_riphub` for 2.0) for an alpha, a beta or a patch of
+an older minor; `.github/workflows/release.yml` of that commit is the one you know; you read
+`git log <last final>..<commit>`, and every commit in it came by a pull request
+you know; the attempt is 1, or you know why not.
+
+Before you approve a patch from `vX.Y`: the branch and the `v*` tags are
+protected, and you read `git log <last final>..<commit>`; every commit in it
+came by a pull request you know.
+
 ## A release that stopped
 
 Run the failed job again, not the tag: a tag is never moved. `release` takes
@@ -126,6 +152,9 @@ Look at the tag's page first:
   Nothing is run again.
 - A draft was left: a person deletes it, then the job is run again. The
   workflow counts a draft as a release and stops.
+- Nothing stands there, though the package is attested: that names its commit
+  and does no harm. If the tag names another commit now, make no release of it:
+  the next version is the way on.
 - Nothing stands there: run the job again. That is so too when `gh` lost the
   answer to its last call and took the release it had made away; the job
   brings the same bytes again.

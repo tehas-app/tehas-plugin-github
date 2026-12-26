@@ -811,9 +811,14 @@ impl wit_site::GuestTickets for Tickets {
     /// than the bound, and more pages than the page cap, are
     /// `Unread(Cut)` with none read, never a short list; notes past
     /// their bound fall back to the whole read's own words, the body's,
-    /// read before the notes were asked. A read that fails is the
-    /// answer: a ticket not read is never left out. The found keys
-    /// stand in list order.
+    /// read before the notes were asked. "Not there" is said only of
+    /// lists that did not move while they were read; one that did is read
+    /// once more, and is `Unread(Inconsistent)` if it moves again. A
+    /// ticket whose notes are not read whole fails the search only where
+    /// no other ticket holds the marker and that one could
+    /// ([`marked_tickets`]). A read that fails otherwise is the answer: a
+    /// ticket not read is never left out. The found keys stand in list
+    /// order.
     fn find_marked(
         &self,
         mark: wit_site::Mark,
@@ -1097,6 +1102,11 @@ const MARKED_PAGES: u32 = 10;
 /// a ticket's comments whole under.
 const MARKED_NOTES_MAX: usize = 1_000;
 
+/// The seconds in which a note that a ticket counts may still be missing
+/// from the list of its notes: the time the manifest gives a write to be
+/// shown, `adapter.settle_seconds`.
+const MARKED_SETTLES: i64 = 60;
+
 /// The width of a comment's REST number, the word the comment routes
 /// carry under their own type.
 const BIGID_DIGITS: usize = 20;
@@ -1344,11 +1354,23 @@ fn with_editors(
     })
 }
 
-/// The tickets carrying the mark, in list order: the list read page by
-/// page under the mark's and the state's own words, pull requests left
-/// out, more tickets than the bound and more pages than the page cap
-/// both `Unread(Cut)` with none read; then each hit in list order,
-/// whole and its notes, asked of [`marked_hit`].
+/// The tickets carrying the mark and holding the marker, in list order:
+/// each of [`marked_list`], whole and its notes, asked of [`marked_hit`],
+/// a ticket that changed while it was read once more.
+///
+/// The answer is whole or it is none: a caller takes it for every ticket
+/// there is, and the first filed of them, which GitHub lists last, for the
+/// one to keep. So a ticket that could hold the marker and is not read whole
+/// makes the search unread, also where the marker stands on another one:
+/// `Unread(Cut)` where its notes are past their bound ([`Hit::TooMany`]) or
+/// no request is left to read it, else `Unread(Inconsistent)` where it moved
+/// twice. A key that names another item cannot stand on it
+/// ([`crate::markers_edit::names_other`]): such a ticket is passed over.
+///
+/// A question that is `Unread(Cut)`, the call having no requests left or the
+/// host having cut the answer, ends the search. What is found stands where
+/// no ticket that is left could hold the marker. A search that found none
+/// does not know.
 fn marked_tickets(
     host: &mut IssueAsk,
     label: &str,
@@ -1356,52 +1378,107 @@ fn marked_tickets(
     kind: &wit_site::MarkerKind,
     key: &wit_site::MarkerKey,
 ) -> Result<wit_site::WholeTicketKey, Outcome> {
-    let mut hits: Vec<u64> = Vec::new();
-    let mut read_to_the_end = false;
-    for page in 1..=MARKED_PAGES {
-        let answer = host.ask("tickets.find_marked", marked_list_call(label, state, page))?;
-        let root: serde_json::Value =
-            serde_json::from_slice(&answer.body).map_err(|_| Outcome::Unread(Unread::Malformed))?;
-        let items = root.as_array().ok_or(Outcome::Unread(Unread::Malformed))?;
-        if items.len() > MARKED_PER_PAGE {
-            return Err(Outcome::Unread(Unread::Inconsistent));
-        }
-        let short = items.len() < MARKED_PER_PAGE;
-        for item in items {
-            if item.get("pull_request").is_some_and(|p| !p.is_null()) {
-                continue;
-            }
-            let number = item
-                .get("number")
-                .and_then(serde_json::Value::as_u64)
-                .filter(|n| *n > 0)
-                .ok_or(Outcome::Unread(Unread::Malformed))?;
-            hits.push(number);
-            if hits.len() > MARKED_MAX {
-                return Err(Outcome::Unread(Unread::Cut));
-            }
-        }
-        if short {
-            read_to_the_end = true;
-            break;
-        }
-    }
-    // More pages than the page cap is `Unread(Cut)`, never a short
-    // list: the tenth page answering full says the site holds more.
-    if !read_to_the_end {
-        return Err(Outcome::Unread(Unread::Cut));
-    }
+    let hits = issue::twice(host, |host| marked_list(host, label, state))?;
     // The standing of an editor that is not ours is asked once per
     // account within one search: the same maintainer mending several
     // hits costs one permission read (tehas-app/tehas-plugin-github#196).
     let mut standing: std::collections::BTreeMap<u64, bool> = std::collections::BTreeMap::new();
     let mut found = Vec::new();
-    for number in hits {
-        if marked_hit(host, &mut standing, number, kind, key)? {
-            found.push(wit_site::TicketKey::Number(number.to_string()));
+    let mut moved = false;
+    let other = |number: &u64| crate::markers_edit::names_other(kind, key, *number);
+    for (at, &number) in hits.iter().enumerate() {
+        let mut short = None;
+        match issue::twice(host, |host| {
+            marked_hit(host, &mut standing, &mut short, number, kind, key)
+        }) {
+            Ok(Hit::Marked) => found.push(wit_site::TicketKey::Number(number.to_string())),
+            Ok(Hit::Unmarked) => {}
+            Ok(Hit::TooMany) if !other(&number) => return Err(Outcome::Unread(Unread::Cut)),
+            Ok(Hit::TooMany) => {}
+            Err(Outcome::Unread(Unread::Inconsistent)) => moved |= !other(&number),
+            Err(Outcome::Unread(Unread::Cut))
+                if !found.is_empty() && hits[at..].iter().all(other) =>
+            {
+                break;
+            }
+            Err(why) => return Err(why),
         }
     }
+    if moved {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
     Ok(found)
+}
+
+/// What one ticket is to the search.
+enum Hit {
+    /// The marker stands on it.
+    Marked,
+    /// The marker does not stand on it.
+    Unmarked,
+    /// Its notes are past their bound, and what was read has no marker.
+    TooMany,
+}
+
+/// The numbers of the tickets carrying the mark, in list order: the list
+/// read under the mark's and the state's own words, pull requests left
+/// out, as long as a page names a next one, for a page may give fewer
+/// items than it has places, or is full. More tickets than the bound and
+/// more pages than the page cap are both `Unread(Cut)`. GitHub gives no
+/// count of the list, and a ticket that leaves it moves the later ones over
+/// a page's edge: every page but the last is read again at the end, and one
+/// that does not hold the same items is `Unread(Inconsistent)`.
+fn marked_list(host: &mut IssueAsk, label: &str, state: &str) -> Result<Vec<u64>, Outcome> {
+    let mut hits: Vec<u64> = Vec::new();
+    let mut pages: Vec<Vec<u64>> = Vec::new();
+    loop {
+        // More pages than the page cap is `Unread(Cut)`, never a short
+        // list: here the tenth page was not the last one.
+        if pages.len() == MARKED_PAGES as usize {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        let (page, next) = marked_list_page(host, label, state, pages.len() as u32 + 1)?;
+        hits.extend(page.iter().filter(|(_, ticket)| *ticket).map(|(no, _)| no));
+        if hits.len() > MARKED_MAX {
+            return Err(Outcome::Unread(Unread::Cut));
+        }
+        if !next && page.len() < MARKED_PER_PAGE {
+            break;
+        }
+        pages.push(page.into_iter().map(|(no, _)| no).collect());
+    }
+    for (at, held) in (1..).zip(&pages) {
+        let (again, _) = marked_list_page(host, label, state, at)?;
+        if !again.iter().map(|(no, _)| no).eq(held) {
+            return Err(Outcome::Unread(Unread::Inconsistent));
+        }
+    }
+    Ok(hits)
+}
+
+/// The items of one page of the list, each its number and whether it is a
+/// ticket, a pull request being none; and whether the page names a next one.
+fn marked_list_page(
+    host: &mut IssueAsk,
+    label: &str,
+    state: &str,
+    page: u32,
+) -> Result<(Vec<(u64, bool)>, bool), Outcome> {
+    let malformed = Outcome::Unread(Unread::Malformed);
+    let answer = host.ask("tickets.find_marked", marked_list_call(label, state, page))?;
+    let root: serde_json::Value =
+        serde_json::from_slice(&answer.body).map_err(|_| malformed.clone())?;
+    let items = root.as_array().ok_or(malformed.clone())?;
+    if items.len() > MARKED_PER_PAGE {
+        return Err(Outcome::Unread(Unread::Inconsistent));
+    }
+    let read = items.iter().map(|item| {
+        let number = item.get("number").and_then(serde_json::Value::as_u64);
+        let ticket = item.get("pull_request").is_none_or(|p| p.is_null());
+        Some((number.filter(|n| *n > 0)?, ticket))
+    });
+    let read = read.collect::<Option<_>>().ok_or(malformed)?;
+    Ok((read, crate::reads_rest::has_next(&answer.headers)))
 }
 
 /// One page of the list: the mark's word under `labels`, the state
@@ -1443,18 +1520,47 @@ fn marked_list_call(label: &str, state: &str, page: u32) -> Call {
 /// marker of an author who is not ours simply does not mark. The body
 /// not vouching, the notes are read page by page; past their bound,
 /// and past the page cap, the whole read's own words had their say
-/// before the notes were asked and did not vouch, and the read is
-/// `Unread(Cut)`, never a short answer (the industry, whose cut
+/// before the notes were asked and did not vouch, and the ticket is
+/// [`Hit::TooMany`], never a short answer (the industry, whose cut
 /// re-read without notes keeps the hit where the body vouches and cuts
-/// the call where it does not). A read that fails is the answer: a
-/// ticket not read is never left out.
+/// where it does not). A read that fails is the answer: a ticket not
+/// read is never left out.
 fn marked_hit(
     host: &mut IssueAsk,
     standing: &mut std::collections::BTreeMap<u64, bool>,
+    short: &mut Option<ShortNotes>,
     number: u64,
     kind: &wit_site::MarkerKind,
     key: &wit_site::MarkerKey,
-) -> Result<bool, Outcome> {
+) -> Result<Hit, Outcome> {
+    let (whole, sent) = marked_issue(host, number)?;
+    let (_, body) = crate::reads_rest::read_markers_of(&whole.raw, Some(number));
+    if crate::markers_edit::holds(&body, kind, key) && marked_ours(&whole.author) {
+        if whole.updated == whole.created {
+            return Ok(Hit::Marked);
+        }
+        // The issue moved since it opened: the body's own last edit
+        // settles the marker, the labels having moved the issue being
+        // no edit of the body at all (tehas-app/tehas-plugin-github#196).
+        if body_vouch(host, standing, number, kind, key)? {
+            return Ok(Hit::Marked);
+        }
+    }
+    // Past the bound the notes are no read taken whole: the body had
+    // its say above, and did not vouch.
+    if whole.comments > MARKED_NOTES_MAX {
+        return Ok(Hit::TooMany);
+    }
+    let settled = sent.is_some_and(|sent| sent - whole.updated > MARKED_SETTLES);
+    marked_note(host, standing, short, (&whole, settled), kind, key)
+}
+
+/// A reading of a ticket's notes that gave fewer than the ticket counts:
+/// that count, when the ticket last changed, and the notes in their order.
+type ShortNotes = (usize, i64, Vec<String>);
+
+/// The own read of ticket `number`, and when it was sent, where it says so.
+fn marked_issue(host: &mut IssueAsk, number: u64) -> Result<(issue::Issue, Option<i64>), Outcome> {
     let answer = host.ask(
         "tickets.find_marked_issue",
         Call {
@@ -1465,39 +1571,38 @@ fn marked_hit(
             trigger: None,
         },
     )?;
-    let whole = issue::read_issue(number, &answer.body)?;
-    let (_, body) = crate::reads_rest::read_markers_of(&whole.raw, Some(number));
-    if crate::markers_edit::holds(&body, kind, key) && marked_ours(&whole.author) {
-        if whole.updated == whole.created {
-            return Ok(true);
-        }
-        // The issue moved since it opened: the body's own last edit
-        // settles the marker, the labels having moved the issue being
-        // no edit of the body at all (tehas-app/tehas-plugin-github#196).
-        if body_vouch(host, standing, number, kind, key)? {
-            return Ok(true);
-        }
-    }
-    // Past the bound the notes are no read taken whole: the body had
-    // its say above, and did not vouch.
-    if whole.comments > MARKED_NOTES_MAX {
-        return Err(Outcome::Unread(Unread::Cut));
-    }
-    issue::twice(host, |host| marked_note(host, standing, number, kind, key))
+    let sent = crate::status::sent_at(&answer.headers);
+    Ok((issue::read_issue(number, &answer.body)?, sent))
 }
 
-/// Whether a note of ticket `number` marks it, its notes read page by page.
+/// Whether a note of the ticket marks it, its notes read page by page.
 /// `Unread(Inconsistent)` where a note's text and its last edit do not
-/// agree ([`note_vouch`]): the caller then reads the notes once more, their
-/// pages and their edits both, and an answer that still is so stands.
+/// agree ([`note_vouch`]), and where no note marks it but the notes are not
+/// known to be all: fewer than the ticket's own read `whole` counts, or,
+/// over more than one page, where a note deleted between two pages moves
+/// the later ones over the edge, a ticket that a read after the last page
+/// does not give with the count and the time `whole` has. The caller then
+/// reads the ticket once more, and an answer that still is so stands.
+///
+/// But a count that stays above the notes GitHub lists is no doubt for
+/// ever. A note that is counted may be a new one that is not listed yet: the
+/// ticket has to be `settled`, its last change, which a new note is, more
+/// than [`MARKED_SETTLES`] before its read was sent. Then one page is the
+/// answer, for it is of one moment and no note leaves it for another. More
+/// pages are where a second reading gives the same count and time of the
+/// ticket and the same notes in the same order as the first, kept in
+/// `short`: a note deleted between two pages is on a page before that edge
+/// in the first reading and gone from the second.
 fn marked_note(
     host: &mut IssueAsk,
     standing: &mut std::collections::BTreeMap<u64, bool>,
-    number: u64,
+    short: &mut Option<ShortNotes>,
+    (whole, settled): (&issue::Issue, bool),
     kind: &wit_site::MarkerKind,
     key: &wit_site::MarkerKey,
-) -> Result<bool, Outcome> {
-    let mut seen = 0usize;
+) -> Result<Hit, Outcome> {
+    let number = whole.number;
+    let mut seen: Vec<String> = Vec::new();
     let mut pages = 0u32;
     loop {
         pages += 1;
@@ -1525,7 +1630,7 @@ fn marked_note(
                 continue;
             }
             if !edited.contains(&comment.id) {
-                return Ok(true);
+                return Ok(Hit::Marked);
             }
             // The marker is ours and the page says the note was
             // edited: its last edit settles the vouch as the body's own
@@ -1534,21 +1639,36 @@ fn marked_note(
             let stamp = stamps.find(|(id, _)| id.to_string() == comment.id);
             let updated = stamp.map_or(comment.created, |(_, at)| *at);
             if note_vouch(host, standing, number, comment, updated)? {
-                return Ok(true);
+                return Ok(Hit::Marked);
             }
             // Below triage the note does not mark and the search goes
             // on: a stranger could have planted it.
         }
-        seen += page.comments.len();
-        if page.comments.len() < MARKED_PER_PAGE || !page.next {
-            return Ok(false);
+        seen.extend(page.comments.into_iter().map(|comment| comment.id));
+        if !page.next {
+            break;
         }
         // Past the bound, and past the page cap, the notes are no read
         // taken whole: the body had its say before they were asked,
         // and did not vouch.
-        if seen >= MARKED_NOTES_MAX || pages >= MARKED_PAGES {
-            return Err(Outcome::Unread(Unread::Cut));
+        if seen.len() >= MARKED_NOTES_MAX || pages >= MARKED_PAGES {
+            return Ok(Hit::TooMany);
         }
+    }
+    let mut all = seen.len() >= whole.comments;
+    if !all {
+        let now = (whole.comments, whole.updated, seen);
+        all = settled && (pages == 1 || short.as_ref() == Some(&now));
+        *short = Some(now);
+    }
+    if all && pages > 1 {
+        let (again, _) = marked_issue(host, number)?;
+        all = again.comments == whole.comments && again.updated == whole.updated;
+    }
+    if all {
+        Ok(Hit::Unmarked)
+    } else {
+        Err(Outcome::Unread(Unread::Inconsistent))
     }
 }
 

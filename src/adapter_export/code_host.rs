@@ -862,12 +862,12 @@ impl wit_site::GuestCodeHost for CodeHost {
     /// page read answers it whole: a page that says more follows
     /// carries the cursor to read on from, a last page gives the count
     /// its nodes give, and what it cannot say is its own word, nothing
-    /// half read. Above the answered page the ports' rule (tehas
-    /// Decided 128): the timed tags keep the document's order — its
-    /// time ordering is what answers the newest made first —, the
-    /// untimed follow after them, each group keeping its order within
-    /// itself, the list cut to the first asked, and `more` the page
-    /// info's own word, never a guess. Before any request: a `first`
+    /// half read. The document asks for the tags by the date of the
+    /// commit each names, newest first, which is the ports' order: the
+    /// page's order is kept as it comes, a tag with no time of its own
+    /// where its commit puts it. The list is cut to the first asked, and
+    /// `more` says that a tag was left out, by the page or by that cut.
+    /// Before any request: a `first`
     /// of 0 asks none, which is no ask the port has, the ports'
     /// `Refused(Invalid)`, recorded, with nothing asked.
     fn recent_tags(&self, first: u32) -> Answer<wit_site::TookTag> {
@@ -878,15 +878,10 @@ impl wit_site::GuestCodeHost for CodeHost {
             Ok(())
         };
         checked_on(self, "code_host", check)?;
-        let took = self.read_words("code_host", "recent-tags", no_words(), read_recent_tags)?;
-        let (mut items, untimed): (Vec<wit_site::Tag>, Vec<wit_site::Tag>) =
-            took.items.into_iter().partition(|tag| tag.at.is_some());
-        items.extend(untimed);
-        items.truncate(first as usize);
-        Ok(wit_site::TookTag {
-            items,
-            more: took.more,
-        })
+        let mut took = self.read_words("code_host", "recent-tags", no_words(), read_recent_tags)?;
+        took.more |= took.items.len() > first as usize;
+        took.items.truncate(first as usize);
+        Ok(took)
     }
 
     /// A served persisted read: the body names `OneTag` and gives no

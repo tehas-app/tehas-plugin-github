@@ -66,7 +66,9 @@ pub const BEFORE_MAX: usize = 8;
 /// The `first` of [`CHANGE_CLOSES`].
 const PAGE: usize = 100;
 
-/// The numbers the log names of the changes left out for one reason.
+/// The numbers the log names of the changes left out for one reason. Of those
+/// that waited ([`InOrder::waited`]), or found no place to wait
+/// ([`Why::all_told`]), it names all.
 const TOLD_MAX: usize = 5;
 
 /// The labels a list gives of a change.
@@ -216,6 +218,10 @@ pub(crate) enum Why {
     Withheld,
     /// The cursor has no room to keep the change.
     Cursor,
+    /// As many changes wait as a place keeps.
+    Places,
+    /// Call after call had no question for it.
+    Passed,
 }
 
 /// What became of a change that is not whole.
@@ -230,6 +236,13 @@ enum Left {
 }
 
 impl Why {
+    /// Whether the log names every change left out for this. They are at most
+    /// the ones one call lists, twelve pages of a hundred, and the ones that
+    /// waited before it, so the line stays under twenty thousand bytes.
+    fn all_told(self) -> bool {
+        matches!(self, Why::Places | Why::Cursor | Why::Passed)
+    }
+
     fn words(self) -> String {
         match self {
             Why::Links => format!("more than {LINKS_MAX} links"),
@@ -245,13 +258,16 @@ impl Why {
             Why::Room => "the answer has no room for the links".to_string(),
             Why::Withheld => "GitHub counts more links than it gives".to_string(),
             Why::Cursor => "the place of the read has no room to keep them".to_string(),
+            Why::Places => "as many from forks wait as the read keeps".to_string(),
+            Why::Passed => "no call had a question left for their links".to_string(),
         }
     }
 }
 
 /// The changes not whole, by what became of them and by why, in one line:
-/// how many, and of each reason the first numbers.
-fn told(short: &BTreeMap<(Left, Why), Vec<u64>>) -> Option<String> {
+/// how many, and of each reason the first numbers. Of those left out it names
+/// every one that `waited`, beside the first of the others.
+fn told(short: &BTreeMap<(Left, Why), Vec<u64>>, waited: &BTreeSet<u64>) -> Option<String> {
     let of = |left: Left| {
         let groups: Vec<_> = short
             .iter()
@@ -261,12 +277,19 @@ fn told(short: &BTreeMap<(Left, Why), Vec<u64>>) -> Option<String> {
         let words: Vec<String> = groups
             .iter()
             .map(|((_, why), numbers)| {
-                let first: Vec<String> = numbers
-                    .iter()
-                    .take(TOLD_MAX)
-                    .map(|number| format!("#{number}"))
-                    .collect();
-                let rest = match numbers.len().saturating_sub(TOLD_MAX) {
+                let most = if why.all_told() {
+                    numbers.len()
+                } else {
+                    TOLD_MAX
+                };
+                let mut others = 0;
+                let named = numbers.iter().filter(|number| {
+                    let always = left == Left::Out && waited.contains(number);
+                    others += usize::from(!always);
+                    always || others <= most
+                });
+                let first: Vec<String> = named.map(|number| format!("#{number}")).collect();
+                let rest = match numbers.len().saturating_sub(first.len()) {
                     0 => String::new(),
                     rest => format!(" and {rest} more"),
                 };
@@ -305,7 +328,8 @@ pub enum Fate {
 ///
 /// - one past [`LINKS_MAX`] or with more labels than a list gives is never
 ///   read whole. It is left out, whoever opened it and wherever its branch is;
-/// - one that the call has no question for waits;
+/// - one that the call has no question for waits. The caller asks for those of
+///   the repository first, so one from a fork waits for a later call;
 /// - one of the repository that the site counts more links of than it gives
 ///   ([`Why::Withheld`]) waits as long as the call can move on without it.
 ///   Then it is asked for twice, since a link can be counted a moment before
@@ -322,7 +346,11 @@ pub struct InOrder {
     asks: usize,
     /// Why the last question had no answer, where that ended the questions.
     ended: Option<Why>,
+    /// Whether that answer was of no change.
+    limited: bool,
     short: BTreeMap<(Left, Why), Vec<u64>>,
+    /// The changes that waited before this call.
+    waited: BTreeSet<u64>,
 }
 
 impl Default for InOrder {
@@ -330,12 +358,20 @@ impl Default for InOrder {
         InOrder {
             asks: ASKS_MAX,
             ended: None,
+            limited: false,
             short: BTreeMap::new(),
+            waited: BTreeSet::new(),
         }
     }
 }
 
 impl InOrder {
+    /// Notes the changes that waited before this call. The log names each of
+    /// them that is left out, whatever the reason.
+    pub(crate) fn waited(&mut self, numbers: impl Iterator<Item = u64>) {
+        self.waited.extend(numbers);
+    }
+
     /// The questions a change needs to be whole, none where it is whole or
     /// never will be.
     pub fn asks(change: &wit::ChangeDigest) -> usize {
@@ -349,6 +385,16 @@ impl InOrder {
     /// answer for any change.
     pub fn left(&self) -> usize {
         self.asks
+    }
+
+    /// Whether the questions ended with an answer that is of no change.
+    pub(crate) fn limited(&self) -> bool {
+        self.limited
+    }
+
+    /// Why no question is left, where an answer ended them all.
+    pub(crate) fn ended(&self) -> Option<Why> {
+        self.ended
     }
 
     /// Settles one change. `beside` is the count of questions the call has
@@ -449,12 +495,13 @@ impl InOrder {
         if last || of_all {
             (self.asks, self.ended) = (0, Some(why));
         }
+        self.limited |= of_all;
         (!of_all).then_some(why)
     }
 
     /// The line for the log.
     pub fn told(&self) -> Option<String> {
-        told(&self.short)
+        told(&self.short, &self.waited)
     }
 }
 
@@ -660,7 +707,7 @@ pub fn read_links<A: Ask>(
             settled.cut.insert(one.change.no.clone());
         }
     }
-    settled.told = told(&short);
+    settled.told = told(&short, &BTreeSet::new());
     for change in changes {
         let one = change.no.parse::<u64>().ok().and_then(|no| all.get(&no));
         if let Some(one) = one.filter(|one| one.whole) {

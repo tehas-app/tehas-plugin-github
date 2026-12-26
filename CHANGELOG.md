@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## v2.1.0-beta.3 (2026-12-26)
+
+The third beta of the plugin line for tehas 2.3. The read of changed pull requests no longer passes over one that is touched while its list is read, and reads those of the repository first. The search for a ticket by its marker says that there is none only where it read its lists whole. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.
+
+### Changes
+
+- The read of changed pull requests no longer passes over one that is touched while or right after its list is read. A pull request touched in the last seconds comes with a later read, and until then the read says that more waits (tehas-app/tehas-plugin-github#408).
+- The read of changed pull requests reads those of the repository first, and those from forks follow. One from a fork that closes more than fifty issues comes with the same read or a later one, whole, and until then the read says that more waits. Up to twenty wait at a time. Where more than twenty wait, some are left out, and the log names each.
+- The recent tags come in GitHub's own order, newest first by the date of the commit each names. A tag with no time of its own stands by its commit like the rest, not after all others, and the read says that there are more tags where the list was cut short (tehas-app/tehas-plugin-github#346).
+- The search for a ticket by its marker says that there is none only where the lists it read stood still. Where a note or a ticket left its list meanwhile, it reads once more, and says that it does not know if that happens again. A ticket that always counts more notes than GitHub lists is no such case once its last change is more than a minute old: what GitHub lists is the answer, and where the notes are more than one page, once two readings give the same.
+- A ticket whose notes the search cannot read whole no longer stops the search for a question or a park, whose marker names its ticket by the number: where that is another ticket, the marker is found there, or told as not there. For every other marker, and for one that names that very ticket, the search says that it does not know, also where the marker stands on another ticket: what it gives is every ticket there is with the marker. It says so too where it has no requests left before it read every ticket that could hold the marker, or before it found one.
+- Each job of a release checks that it works on the tagged commit, and the tag is looked at once more before the package is attested and before the release is made.
+
+### Adopter action
+
+- There is nothing to install. The tehas that takes up this line pins its version itself.
+- This version is for a tehas 2.3 from its third beta on, as v2.1.0-beta.2 is.
+- No stored query is new, and the GitHub App needs no new permission.
+
+### Known issues
+
+- The known issues of v2.1.0-beta.2 stand here too, but for the one on a pull request that is touched right after the list of changed ones was read.
+- Where more than twenty pull requests from forks that close more than fifty issues each wait for a later read, some are left out. The log names each, and one that is left out comes again when it changes.
+- Where a read's answers are full because of very long texts, and more than five such pull requests from forks come with each of several reads in a row, some of them can be left out too. The log names each. It was shown with a made-up site, not seen at GitHub.
+
 ## v2.1.0-beta.2 (2026-12-26)
 
 The second beta of the plugin line for tehas 2.3. Its reads of changed tickets and blueprints no longer pass over an issue that is touched while its list is read, and a ticket's text and its last edit are of one moment. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.

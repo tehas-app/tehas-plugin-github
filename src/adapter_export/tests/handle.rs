@@ -2809,16 +2809,18 @@ fn unknown_names_nothing() {
 }
 
 /// Blueprint 7 at acme/widget, which changed after it was opened: its text
-/// and last edit (`IssueText`) have no recording, so the request is a row
-/// of `tests/replay/NOT_SERVED.md` and answers as the site not reached; the
-/// read fails with it.
-fn replay_edited_blueprint() -> Keys {
+/// and last edit are of the one answer to `IssueText`.
+pub(super) fn replay_edited_blueprint() -> Keys {
     let depth = wit_site::Depth::Cut(world::DepthCut { notes: 0 });
-    let (got, asked) = replayed_not_served("acme", "widget", serde_json::json!({}), || {
+    let (got, asked) = replayed("acme", "widget", serde_json::json!({}), || {
         Blueprints::default().blueprint("7".to_string(), depth)
     });
-    assert!(not_reached(&got), "{got:?}");
-    assert_eq!(asked.len(), 1);
+    let blueprint = got.expect("the blueprint");
+    assert_eq!(blueprint.title, "A fixture ticket");
+    assert!(blueprint.comments.more);
+    let editor = blueprint.editor.expect("the account of the last edit");
+    assert_eq!(blueprint.edited, Some(1_797_944_279));
+    assert_eq!(editor.login, "bob");
     asked
 }
 
@@ -2913,7 +2915,6 @@ fn every_graphql_exchange_is_asked_by_a_replayed_law() {
 fn every_law_request_no_recording_answers_is_a_row_and_asked() {
     let mut asked = replay_changes_by_number();
     asked.extend(replay_time_filtered());
-    asked.extend(replay_edited_blueprint());
     let rows = super::recorded_transport::not_served_requests();
     assert!(!rows.is_empty(), "no row of the laws' requests");
     let unasked: Vec<_> = rows.iter().filter(|x| !asked.contains(x)).collect();

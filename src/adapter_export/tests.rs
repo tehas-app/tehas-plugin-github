@@ -14,6 +14,7 @@ mod deltas;
 mod editors;
 mod handle;
 mod identity;
+mod marked;
 mod runs;
 mod texts;
 mod ticket_reads;
@@ -448,13 +449,12 @@ const COMPOSING_LAWS: &[&str] = &[
     "find_marked_refuses_the_whole_call_when_an_edit_or_standing_ask_ends_not_found",
     "find_marked_refuses_the_whole_call_on_a_custom_role_answer_of_another_account",
     "find_marked_vouches_our_note_found_on_the_second_page_of_edits",
-    // The timed tags in the document's order: no recording of the
-    // time-ordered document's answer stands here yet.
-    "the_recent_tags_answer_the_timed_tags_in_the_documents_order",
-    // The untimed after the timed, each group keeping its order.
-    "the_recent_tags_put_the_untimed_after_the_timed_each_keeping_its_order",
-    // The cut to the first asked, `more` the page info's own word.
-    "the_recent_tags_are_cut_to_the_first_and_more_is_the_pages_word",
+    // The tags in the document's order, beside a made page the recorded one.
+    "the_recent_tags_answer_in_the_documents_order",
+    // A tag with no time of its own among the others.
+    "a_recent_tag_with_no_time_stands_by_its_commit",
+    // The cut to the first asked, `more` where one was left out.
+    "the_recent_tags_are_cut_to_the_first_and_more_says_one_was_left_out",
     // A page saying more on no cursor is the standing read's word.
     "a_recent_tags_page_saying_more_with_nothing_to_say_so_is_the_reads_word",
     // A refused page fails the call, never a short list.
@@ -901,7 +901,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_long_list_of_one_second_without_a_date_is_read_to_its_end",
     "an_answer_without_its_time_is_a_doubt_and_no_loss",
     "a_call_without_changes_asks_two_questions",
-    "a_change_held_back_is_said_to_wait_until_its_second_is_over",
+    "a_change_held_back_is_said_to_wait_until_its_seconds_are_over",
     "a_change_held_back_is_said_to_wait_beside_a_comment_that_stands",
     "a_bad_answer_beside_a_change_held_back_loses_nothing",
     "comments_without_an_answer_behind_a_change_left_out_still_come",
@@ -910,7 +910,7 @@ const COMPOSING_LAWS: &[&str] = &[
     "a_change_from_a_fork_without_an_answer_comes_with_a_later_read",
     "a_change_from_a_fork_is_asked_for_three_times_and_no_more",
     "a_change_that_is_gone_is_not_asked_for_again",
-    "a_place_keeps_three_changes_and_names_every_other",
+    "a_place_keeps_twenty_changes_and_names_every_other",
     "a_cursor_with_no_room_keeps_no_change_and_every_taken_item",
     "a_change_that_never_answers_keeps_no_other_from_its_turn",
     "a_question_by_number_without_an_answer_is_a_try",
@@ -927,18 +927,45 @@ const COMPOSING_LAWS: &[&str] = &[
     // Issues touched while their list is read: a site in motion, which no
     // recording is of.
     "a_call_of_issues_that_wait_asks_no_more_than_one_that_gives",
+    "a_call_of_changes_that_wait_asks_no_more_than_one_that_gives",
     "a_comment_on_an_issue_that_waits_comes_once",
     "a_comment_that_stands_beside_an_issue_that_waits_asks_nothing_twice",
     "a_hundred_runs_behind_a_touch_each_ask_the_same",
     "a_page_without_its_time_is_in_doubt_for_as_long_as_a_call_lasts",
-    "a_change_from_a_fork_first_met_by_an_answer_of_no_change_fails_the_call",
+    "a_change_from_a_fork_first_met_by_an_answer_of_no_change_holds_no_other",
     "what_is_held_back_comes_once_when_the_minute_is_over",
     "an_issue_touched_again_and_again_holds_back_no_other",
     "a_list_at_rest_without_its_time_is_read_to_its_end",
     "a_late_page_gives_nothing_past_the_first_one",
     "the_time_of_the_first_page_counts_for_those_behind_it_without_one",
-    "a_fourth_change_from_a_fork_without_an_answer_is_left_out_and_holds_no_other",
-    "a_fourth_change_from_a_fork_met_by_an_answer_of_no_change_waits_with_the_list",
+    "a_date_that_stands_still_holds_back_until_something_newer_is_listed",
+    "a_date_that_a_later_page_shows_to_be_wrong_holds_nothing_back",
+    "a_call_with_nothing_but_what_waits_fails_where_the_comments_have_no_answer",
+    "changes_from_forks_and_one_that_waits_together_hold_back_no_other",
+    "a_call_of_taken_changes_that_did_not_end_says_more_waits",
+    "a_call_of_taken_changes_keeps_its_place_before_the_held_seconds",
+    "a_page_without_its_time_before_a_dated_one_keeps_the_earlier_place",
+    "a_read_that_finds_nothing_leaves_the_place_before_the_last_second",
+    "a_fourth_change_from_a_fork_without_an_answer_is_kept_and_holds_no_other",
+    "a_fourth_change_from_a_fork_met_by_an_answer_of_no_change_is_kept_beside_the_list",
+    // The changes of the repository before those from forks.
+    "changes_of_the_repository_come_in_the_call_that_lists_them",
+    "the_links_of_the_repository_are_asked_for_first",
+    "changes_from_forks_take_turns",
+    "every_change_that_waited_and_is_left_out_is_named",
+    "a_page_of_changes_from_forks_is_given_or_named",
+    "a_long_history_gives_every_change_from_a_fork",
+    "a_change_touched_in_a_long_read_comes_in_its_newest_state_last",
+    "an_answer_of_no_change_is_said_by_the_next_read_of_the_list",
+    "a_change_from_a_fork_without_a_place_comes_when_it_is_touched_again",
+    "a_change_from_a_fork_waits_a_hundred_calls_for_a_question",
+    "the_changes_that_need_the_most_questions_are_left_out_first",
+    "a_change_from_a_fork_waits_through_any_number_of_full_answers",
+    "a_change_of_the_repository_is_put_off_by_one_call_at_most",
+    "a_change_that_waited_takes_no_room_of_new_comments",
+    "a_change_from_a_fork_before_them_keeps_no_other_where_pages_take_long",
+    "a_cursor_near_its_end_leaves_the_repository_its_pace",
+    "a_place_of_an_earlier_version_is_read",
     "a_project_touched_in_every_second_is_read_on_call_by_call",
     "an_issue_touched_beside_a_question_comes_in_its_last_state",
     "an_issue_waits_with_the_place_before_it_until_its_seconds_are_over",
@@ -1819,6 +1846,7 @@ fn replay_every_law() -> Keys {
     keys.extend(replay_board_siblings());
     keys.extend(replay_board_more_pages());
     keys.extend(replay_ticket());
+    keys.extend(handle::replay_edited_blueprint());
     keys
 }
 
