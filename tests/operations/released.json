@@ -98,6 +98,9 @@
     "v2.1.0-alpha.4": {
       "DeltaIssuesPage": "9fc77a8e81f99e49d204779215e3b56461306c7ff58efce9fdc3a6545d846dc9",
       "DeltaPullsOldestPage": "3033c3b1d64d20cc8d9f3c02d64eb65a6e51dd991e624b1e0b7da88c4dbf5cc5"
+    },
+    "v2.1.0-beta.2": {
+      "IssueText": "59d8f791dccb88214d7d2750583be4a7d1ceb237bc703a12634eceba7152bd74"
     }
   }
 }

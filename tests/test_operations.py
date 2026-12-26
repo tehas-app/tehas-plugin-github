@@ -92,10 +92,11 @@ class Provenance(unittest.TestCase):
 
 
 class Released(unittest.TestCase):
-    """A document keeps its name only with its text. What takes the stored
-    queries of another release, an industry or a factory of an older one,
-    knows each by its name and its sha256, so a text that changes under a
-    name it knows is refused there; a new name is one it does not know."""
+    """A document keeps its name only with its text, and none leaves the
+    package. What takes the stored queries of another release, an industry or
+    a factory of an older one, knows each by its name and its sha256, so a
+    text that changes under a name it knows is refused there, and so is a
+    name that is gone; a new name is one it does not know."""
 
     def test_a_document_of_a_release_keeps_its_text(self) -> None:
         released = json.loads(RELEASED.read_text(encoding="utf-8"))
@@ -103,7 +104,9 @@ class Released(unittest.TestCase):
         self.assertGreater(len(released["operations"]), 60)
         now = {op["name"]: op["sha256"] for op in json.loads(SOURCE.read_text(encoding="utf-8"))["operations"]}
         for release, operations in [(released["release"], released["operations"]), *released["prereleases"].items()]:
-            changed = sorted(name for name, sha256 in operations.items() if now.get(name, sha256) != sha256)
+            missing = sorted(set(operations) - set(now))
+            self.assertEqual(missing, [], f"of {release} and not in the package: {missing}")
+            changed = sorted(name for name, sha256 in operations.items() if now[name] != sha256)
             self.assertEqual(changed, [], f"changed since {release} under the same name: {changed}")
 
     def test_a_prerelease_lists_what_it_brought_first(self) -> None:

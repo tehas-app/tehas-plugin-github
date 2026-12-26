@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## v2.1.0-beta.4 (2026-12-26)
+
+The fourth beta of the plugin line for tehas 2.3. Its package holds every stored query of v2.0.0 and of the versions since. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.
+
+### Changes
+
+- The stored query `BodyEdit` is in the package again, beside `IssueText`. The plugin does not ask it; an industry that takes this version passes it on for factories of earlier versions. No stored query of v2.0.0 or a later version is missing now, and none of them has changed.
+
+### Adopter action
+
+- There is nothing to do. The tehas that takes up this line pins its version itself.
+- This version is for a tehas 2.3 from its third beta on, as v2.1.0-beta.3 is. Behind an industry, a factory takes this version only after the industry has it.
+- The GitHub App needs no new permission.
+
+### Known issues
+
+- The known issues of v2.1.0-beta.3 stand here too.
+
 ## v2.1.0-beta.3 (2026-12-26)
 
 The third beta of the plugin line for tehas 2.3. The read of changed pull requests no longer passes over one that is touched while its list is read, and reads those of the repository first. The search for a ticket by its marker says that there is none only where it read its lists whole. It speaks the interface between tehas and the plugin, the world `tehas:adapter@3.1.0`. No final release of tehas can load it. For test hosts only.

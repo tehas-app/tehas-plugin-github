@@ -128,7 +128,7 @@ fn owner_and_name_are_the_only_instance_words_of_a_persisted_route() {
                             variable.name.as_str(),
                             variable.ty.as_str()
                         ),
-                        ("IssueText", "number", "number")
+                        ("BodyEdit" | "IssueText", "number", "number")
                             | ("IssueCommentEdits", "number", "number")
                             | ("IssueCommentEdits", "cursor", "cursor")
                             // The smaller pages of a list that carries
